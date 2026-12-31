@@ -258,27 +258,42 @@ try {
     await call('get_ui_state')
     same((await save()).words, expected, 'after it was opened again')
   })
-  await check('F9 on numbers of figures and tables: one the engine cannot count keeps its text', async () => {
+  await check('F9 on numbers of figures and tables: one without a switch is counted like the others', async () => {
     const number = (label, code, was, words) => p(text(label) + field(code, was) + text(words))
     await open(await docx(number('图', ' SEQ 图 \\* ARABIC ', '8', '甲') + number('图', ' SEQ 图 ', '9', '乙') + number('图', ' SEQ 图 \\* ARABIC ', '9', '丙') + number('表', 'SEQ 表', '7', '丁') + other))
     await f9(all)
-    same((await save()).words, ['图1甲', '图9乙', '图2丙', '表7丁', '别的段落'], 'numbers')
+    same((await save()).words, ['图1甲', '图2乙', '图3丙', '表1丁', '别的段落'], 'numbers')
   })
-  const numbered = (label, code, was, words) => p(text(label) + field(code, was) + text(words))
-  const series = {
-    'counted anew in every chapter': [numbered('图1-', ' SEQ 图 \\* ARABIC \\s 1 ', '1', '甲') + numbered('图1-', ' SEQ 图 \\* ARABIC \\s 1 ', '2', '乙') + p('<w:pPr><w:outlineLvl w:val="0"/></w:pPr>' + text('第二章')) + numbered('图2-', ' SEQ 图 \\* ARABIC \\s 1 ', '1', '丙')],
-    'in Chinese numerals': [numbered('图', ' SEQ 图 \\* CHINESENUM3 ', '一', '甲') + numbered('图', ' SEQ 图 \\* CHINESENUM3 ', '二', '乙')],
-    'with a name written in two ways': [numbered('图', ' SEQ Figure \\* ARABIC ', '1', '甲') + numbered('图', ' SEQ "Figure" \\* ARABIC ', '2', '乙')],
-    'that begins with 5': [numbered('图', ' SEQ 图 \\r 5 ', '9', '甲') + numbered('图', ' SEQ 图 \\* ARABIC ', '9', '乙'), ['图5甲', '图6乙']],
+  // The words of real Word: it counts the figures of a chapter from 1, Chinese numerals and a name however it is
+  // written. The engine does not, so these keep what the file shows, and what it can count is counted.
+  const numbered = (label, code, was, words = '。') => p(text(label) + field(code, was) + text(words))
+  const chapter = words => p('<w:pPr><w:outlineLvl w:val="0"/></w:pPr>' + text(words))
+  for (const figure of ['图', 'Figure']) {
+    const plain = ` SEQ ${figure} \\* ARABIC `, anew = plain + '\\s 1 ', annex = ' SEQ 附件 \\* ARABIC ', table = ' SEQ Table \\* ARABIC '
+    const series = {
+      'of chapters': [chapter('第一章') + numbered('图1-', anew, '1') + chapter('第二章') + numbered('图2-', anew, '1') + numbered('图2-', anew, '2') + chapter('第三章') + numbered('图3-', anew, '1')],
+      'not of chapters': [numbered('图', plain, '7') + numbered('图', plain, '8') + numbered('图', plain, '9'), ['图1。', '图2。', '图3。']],
+      'of both kinds in one file': [chapter('第一章') + numbered('图1-', anew, '1') + numbered('表', table, '7') + chapter('第二章') + numbered('图2-', anew, '1') + numbered('图2-', anew, '2') + numbered('表', table, '7') + numbered('附件', annex, '7'),
+        ['第一章', '图1-1。', '表1。', '第二章', '图2-1。', '图2-2。', '表2。', '附件1。']],
+      'in Chinese numerals': [numbered('图', ` SEQ ${figure} \\* CHINESENUM3 `, '一') + numbered('图', ` SEQ ${figure} \\* CHINESENUM3 `, '二')],
+      'with a name written in two ways': [numbered('图', plain, '1') + numbered('图', ` SEQ "${figure}" \\* ARABIC `, '2')],
+      'that begin with 5': [numbered('图', ` SEQ ${figure} \\r 5 `, '9') + numbered('图', plain, '9'), ['图5。', '图6。']],
+      'that begin with 5, one of them of chapters': [numbered('图', ` SEQ ${figure} \\r 5 `, '9') + numbered('图', anew, '9')],
+    }
+    for (const [name, [body, updated]] of Object.entries(series)) await check(`F9 on numbers ${name}, ${figure}`, async () => {
+      const bytes = await docx(body + other), file = await read(bytes), words = updated ? [...updated, '别的段落'] : file.words
+      await open(bytes)
+      await f9(all)
+      const saved = await save()
+      same(saved.words, words, 'after F9')
+      same(saved.codes, file.codes, 'codes')
+      if (!updated) return
+      await call('undo')
+      same((await save()).words, file.words, 'after one undo')
+      await call('redo')
+      same((await save()).words, words, 'after one redo')
+    })
   }
-  for (const [name, [body, updated]] of Object.entries(series)) await check('F9 on numbers ' + name, async () => {
-    const bytes = await docx(body + numbered('表', ' SEQ 表 \\* ARABIC ', '8', '丁') + other), file = await read(bytes)
-    await open(bytes)
-    await f9(all)
-    const saved = await save()
-    same(saved.words, [...updated || file.words.slice(0, -2), '表1丁', '别的段落'], 'words')
-    same(saved.codes, file.codes, 'codes')
-  })
   await check('accepting all revisions leaves numbers of chapters alone', async () => {
     const code = ' SEQ 图 \\* ARABIC \\s 1 ', gone = `<w:p><w:del w:id="9" w:author="甲" w:date="2026-01-01T00:00:00Z">${field(code, '1').replace(/<(\/?)w:t(?=[ >])/g, '<$1w:delText').replace(/instrText/g, 'delInstrText')}</w:del>${text('删')}</w:p>`
     await open(await docx(gone + numbered('图1-', code, '2', '乙') + numbered('图2-', code, '1', '丙') + other))

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import JSZip from 'jszip'
 import { REPEATED } from './docxStuckLink.js'
-import { nameMarkAt, readableSequence, releaseNames, hasNameMark, entryNames, restoreEntries, isNumbering, restoreNumberings, numberingCodes, uncountedNames } from './docxFieldNames.js'
+import { nameMarkAt, readableSequence, releaseNames, hasNameMark, entryNames, restoreEntries, isNumbering, restoreNumberings, uncountedNames } from './docxFieldNames.js'
 
 // Word fields the user has not touched keep the words of the file, on screen and
 // in the saved file (dev-board#3118).
@@ -42,13 +42,15 @@ function portable(xml) {
   return depth === 0 && least >= -1 && starts === 0
 }
 
-export function holdFieldText(xml, name) {
+/** `sequences`, when given, receives the code of every numbering (SEQ). */
+export function holdFieldText(xml, name, sequences) {
   if (!/<w:(?:fldChar|fldSimple)\b/.test(xml)) return xml
   const comment = name === 'word/comments.xml', open = [], edits = []
   // Text between `from` and `to` is a field's result; `where` is just inside its first code element with more than spaces.
   const decide = ({ code, where, start, inner, separate, pieces }, end) => {
     if (where < 0) return
     const type = (code.trim().match(/^(?:=|[^\s\\"=]+)/)?.[0] || '').toUpperCase()
+    if (type === 'SEQ') sequences?.push(code)
     const deleted = xml.startsWith('<w:delInstrText', start.at)
     const carry = (to, kind) => {
       const data = xml.slice(start.at, to)
@@ -131,8 +133,8 @@ export async function holdFields(bytes, opening = {}) {
   try {
     const zip = await JSZip.loadAsync(bytes)
     if (!zip.file('word/document.xml')) return bytes
-    const codes = [], held = await rewriteParts(zip, bytes, (xml, name) => { for (const code of numberingCodes(xml)) codes.push(code); return holdFieldText(xml, name) })
-    opening.fixedNumbers = uncountedNames(codes)
+    const sequences = [], held = await rewriteParts(zip, bytes, (xml, name) => holdFieldText(xml, name, sequences))
+    opening.fixedNumbers = uncountedNames(sequences)
     return held
   } catch (error) {
     console.warn('[docx-fields] Opening without holding field texts:', error)

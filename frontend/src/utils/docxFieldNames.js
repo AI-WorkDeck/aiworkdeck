@@ -129,14 +129,14 @@ function numberings(xml) {
 const COUNTED = /^\s*[Ss][Ee][Qq]\s+(?:"[^"]*"|[^\s\\"]+)(?:\s*\\(?:r\s*\d+|[nc]|\*(?:\s*(?:MERGEFORMAT(?![\s\S]*\\\*)|ARABIC|Arabic|arabic)|\s+(?:ROMAN|roman|ALPHABETIC|alphabetic)))(?![^\s\\]))*\s*$/
 export function uncountedNames(codes) {
   const spellings = new Map(), names = new Set()
-  for (const code of codes.map(plain)) {
-    const written = code.match(/^\s*SEQ\s+([^\\]*)/i)[1].trim(), name = written.replaceAll('"', '').trim().toLowerCase()
+  for (const code of codes) {
+    const written = (code.match(/^\s*SEQ\s+([^\\]*)/i)?.[1] || '').trim(), name = written.replaceAll('"', '').trim().toLowerCase()
+    if (!name) continue
     if (!COUNTED.test(code) || (spellings.get(name) ?? written) !== written) names.add(name)
     spellings.set(name, written)
   }
   return [...names]
 }
-export const numberingCodes = xml => /SEQ/i.test(xml) ? numberings(xml).map(one => one.code) : []
 export const isNumbering = code => /^\s*SEQ\s/i.test(code)
 export const numberingNames = (part, xml) => numberings(xml).map(({ key, code, shown }, index) => NUMBERING + [part, index, key, shown, code].join('\0'))
 
