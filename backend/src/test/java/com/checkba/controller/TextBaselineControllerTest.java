@@ -188,7 +188,7 @@ class TextBaselineControllerTest {
         assertEquals(403, check(opened, sha(opened)).getStatusCode().value(), "a client reads but does not write");
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession(any())).thenReturn(null);
-            assertEquals(403, controller.textBaseline("11", multipart(opened), sha(opened), "session", null).getStatusCode().value());
+            assertEquals(403, controller.textBaseline("11", multipart(opened), null, sha(opened), "session", null).getStatusCode().value());
         }
     }
 
@@ -196,10 +196,30 @@ class TextBaselineControllerTest {
         byte[] opened = docx(p("Loaded."), "");
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("session")).thenReturn(3L);
-            assertEquals(404, controller.textBaseline("12", multipart(opened), sha(opened), "session", null).getStatusCode().value());
-            assertEquals(404, controller.textBaseline("abc", multipart(opened), sha(opened), "session", null).getStatusCode().value());
+            assertEquals(404, controller.textBaseline("12", multipart(opened), null, sha(opened), "session", null).getStatusCode().value());
+            assertEquals(404, controller.textBaseline("abc", multipart(opened), null, sha(opened), "session", null).getStatusCode().value());
             file.setIsDeleted(true);
-            assertEquals(404, controller.textBaseline("11", multipart(opened), sha(opened), "session", null).getStatusCode().value());
+            assertEquals(404, controller.textBaseline("11", multipart(opened), null, sha(opened), "session", null).getStatusCode().value());
+        }
+    }
+
+    // dev-board#3186: a late check answers after a save already replaced the file. The bytes it opened stand in for
+    // the file on disk, but only when they are the bytes named by sha.
+    @Test void aLateCheckComparesAgainstTheBytesItOpened() throws Exception {
+        byte[] opened = docx(p("1. The buyer pays 100.") + p("3. Governing law is Singapore."), "");
+        Files.write(document, docx(p("Saved before the check answered."), ""));
+        byte[] reopened = docx(p("1. The buyer pays 100."), "");
+        try (var auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("session")).thenReturn(3L);
+            var response = controller.textBaseline("11", multipart(reopened),
+                    new MockMultipartFile("opened", "contract.docx", "application/octet-stream", opened), sha(opened), "session", null);
+            assertEquals(200, response.getStatusCode().value(), String.valueOf(response.getBody()));
+            assertEquals("lossy", response.getBody().get("verdict"));
+            assertEquals(List.of("text"), response.getBody().get("kinds"));
+            byte[] other = docx(p("Something else."), "");
+            var mismatch = controller.textBaseline("11", multipart(reopened),
+                    new MockMultipartFile("opened", "contract.docx", "application/octet-stream", other), sha(opened), "session", null);
+            assertEquals(409, mismatch.getStatusCode().value(), "bytes that are not the ones named by sha do not count");
         }
     }
 
@@ -208,7 +228,7 @@ class TextBaselineControllerTest {
     private ResponseEntity<Map<String, Object>> check(byte[] reopened, String sha) {
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("session")).thenReturn(3L);
-            return controller.textBaseline("11", multipart(reopened), sha, "session", null);
+            return controller.textBaseline("11", multipart(reopened), null, sha, "session", null);
         }
     }
 
