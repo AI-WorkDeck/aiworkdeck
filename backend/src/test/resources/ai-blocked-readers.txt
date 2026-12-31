@@ -17,7 +17,7 @@ EditorBridgeService 1
 EvidenceTextExtractor 1
 ExtractionRunService 1
 FileContextLoader 3
-FileController 6
+FileController 7
 FileTools 4
 GitProviderSource 1
 ImAgentService 1
@@ -143,10 +143,11 @@ OcrExportService 1
 OcrResultCache 2
 OfficeInputRecoveryStore 1
 OfficeSaveGuard 2
+SaveConflictGuard 2
 PendingMergeStore 1
 PendingOfficeDraftStore 5
 ProjectFileCleanCopyService 1
-ProjectFileContentService 7
+ProjectFileContentService 10
 ProjectFilePdfLocateController 1
 ProjectFilePdfService 3
 ProjectObjectTransferService 5
