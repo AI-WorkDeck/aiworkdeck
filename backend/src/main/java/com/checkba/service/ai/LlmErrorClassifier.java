@@ -351,15 +351,46 @@ public final class LlmErrorClassifier {
         return classify(err) == Kind.QUOTA_EXHAUSTED && !"openrouter_credits".equals(limitSource(err));
     }
 
+    private static final java.util.regex.Pattern SERVICE_UNAVAILABLE_ERROR =
+            java.util.regex.Pattern.compile("\"error\"\\s*:\\s*\"service_unavailable\"", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Our website gateway returned an uncertain outcome where the request may already have been accepted and processed
+     * (dev-board#3172): HTTP 409 with JSON {@code "error":"service_unavailable"} from nginx fallback, or legacy nginx
+     * HTML {@code 405 Not Allowed} on POST. Other providers' 409 responses and own-AI accounts return false.
+     */
+    public static boolean isGatewayUncertainOutcome(Throwable err) {
+        if (findOwnAi(err) != null) return false;
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http) {
+                return isGatewayUncertainStatus(http.code(), http.getMessage());
+            }
+        }
+        return false;
+    }
+
+    static boolean isGatewayUncertainStatus(int code, String body) {
+        if (body == null) return false;
+        if (code == 409) return SERVICE_UNAVAILABLE_ERROR.matcher(body).find();
+        if (code == 405) {
+            String b = body.toLowerCase(Locale.ROOT);
+            return b.contains("405 not allowed") && (b.contains("<html") || b.contains("nginx"));
+        }
+        return false;
+    }
+
     /**
      * Surely nothing was charged for this failed request: it never left, or was refused before a model ran. False when in doubt
-     * (a timeout, a broken connection, a gateway error), because the model may have answered all the same (dev-board#3010).
+     * (a timeout, a broken connection, a gateway error, or our website gateway's uncertain 409/405), because the model may have
+     * answered all the same (dev-board#3010, dev-board#3172).
      */
     public static boolean isSurelyUncharged(Throwable err) {
         for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
             if (t instanceof com.checkba.service.account.AccountException || t instanceof ChatModelFactory.RegionNotAllowedException) return true;
             if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http)
-                return http.code() == 503 || http.code() >= 400 && http.code() < 500 && http.code() != 408;
+                return http.code() == 503
+                        || (http.code() >= 400 && http.code() < 500 && http.code() != 408
+                                && !isGatewayUncertainStatus(http.code(), http.getMessage()));
         }
         return classify(err) == Kind.NETWORK_UNREACHABLE;
     }

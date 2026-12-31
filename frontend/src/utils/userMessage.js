@@ -20,7 +20,7 @@ import {
 export const ERROR_KEYS = Object.freeze([
   'offline', 'timeout', 'localServiceDown', 'signInRequired', 'sessionExpired', 'forbidden',
   'balanceLow', 'balanceLowTurn', 'balanceTooLowForRequest', 'platformCreditsUnavailable', 'rateLimited', 'modelUnavailable', 'modelKeyInvalid', 'streamInterrupted',
-  'serverError', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
+  'serverError', 'requestOutcomeUncertain', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
   'marketplaceUnavailable', 'pluginInstallFailed', 'accountReconnect', 'modelNotConfigured', 'localOnlyChat', 'unknown',
   ...OWN_AI_ERROR_KEYS,
 ])
@@ -31,7 +31,7 @@ const ACTION = {
   localOnlyChat: '',
   offline: 'retry', timeout: 'retry', localServiceDown: 'retry', signInRequired: 'signIn',
   sessionExpired: 'signIn', modelKeyInvalid: 'signIn', rateLimited: 'retry', modelUnavailable: 'retry',
-  streamInterrupted: 'retry', serverError: 'retry', conflict: 'refresh', notFound: 'refresh',
+  streamInterrupted: 'retry', serverError: 'retry', requestOutcomeUncertain: 'retry', conflict: 'refresh', notFound: 'refresh',
   marketplaceUnavailable: 'refresh', pluginInstallFailed: 'retry', accountReconnect: 'reconnect', unknown: 'retry',
   // Q29: retrying with an empty wallet fails the same way; the button opens top-up instead.
   balanceLow: 'topUp',

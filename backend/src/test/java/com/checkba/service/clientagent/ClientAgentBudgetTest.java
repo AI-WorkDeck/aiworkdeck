@@ -950,4 +950,29 @@ class ClientAgentBudgetTest {
             assertNull(agent().getLimitNoticeAt(), "it has a limit of its own already");
         } finally { agents.deleteAll(many); }
     }
+
+    @Test
+    void gateway409AndNginx405CountTowardBudgetWhileOther409StaysUncharged() {
+        String unfinished409 = "{\"error\":\"service_unavailable\",\"message\":\"The server did not finish responding. Your request may already have been processed. Please check the result before trying again.\"}";
+        host.does.put(MAIN, new AnswerHost.RawReply(409, "application/json", unfinished409));
+        used(client, 0);
+        assertEquals("ESCALATED", ask(client).get("outcome"));
+        assertEquals(List.of(MAIN), host.asked, "409 never retries or switches models");
+        assertTrue(row(client).getUsedMicros() > 0, "gateway 409 service_unavailable may have been charged and must count toward monthly budget");
+
+        host.asked.clear();
+        String nginx405 = "<html><head><title>405 Not Allowed</title></head><body><center><h1>405 Not Allowed</h1></center><hr><center>nginx</center></body></html>";
+        host.does.put(MAIN, new AnswerHost.RawReply(405, "text/html", nginx405));
+        used(client, 0);
+        assertEquals("ESCALATED", ask(client).get("outcome"));
+        assertEquals(List.of(MAIN), host.asked);
+        assertTrue(row(client).getUsedMicros() > 0, "legacy nginx 405 on POST may have been processed and must count toward monthly budget");
+
+        host.asked.clear();
+        host.does.put(MAIN, new AnswerHost.RawReply(409, "application/json", "{\"error\":\"conflict\",\"message\":\"Resource conflict\"}"));
+        used(client, 0);
+        assertEquals("ESCALATED", ask(client).get("outcome"));
+        assertEquals(List.of(MAIN), host.asked);
+        assertEquals(0, row(client).getUsedMicros(), "other provider 409 stays uncharged");
+    }
 }
