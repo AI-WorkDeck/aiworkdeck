@@ -5571,7 +5571,7 @@ $color-accent: var(--awd-mint); // Mint Green
   box-sizing: border-box;
   background: var(--awd-surface);
   border: 1px solid var(--awd-border);
-  border-radius: var(--awd-island-radius, 10px);
+  border-radius: var(--awd-island-radius);
   box-shadow: var(--awd-shadow-island);
   transition: background var(--awd-motion-fast) ease;
 }

@@ -4,9 +4,9 @@
 <template>
   <section class="firm-files" :aria-label="$t('workbench.firm.files')">
     <div class="firm-files-bar">
-      <input
-        class="firm-files-search" type="text" :value="query" :placeholder="$t('workbench.firm.searchFiles')" :aria-label="$t('workbench.firm.searchFiles')"
-        @input="query = $event.target ? $event.target.value : $event.detail.value">
+      <component
+        :is="'input'" class="firm-files-search" type="text" :value="query" :placeholder="$t('workbench.firm.searchFiles')" :aria-label="$t('workbench.firm.searchFiles')"
+        @input="query = $event.target.value" />
       <component
         :is="'button'" v-if="canAdd" type="button" class="firm-files-btn"
         :title="$t('workbench.chatMode.newDocument')" :aria-label="$t('workbench.chatMode.newDocument')" @click="$emit('create')">
