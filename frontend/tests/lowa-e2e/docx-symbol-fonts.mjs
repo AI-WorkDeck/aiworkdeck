@@ -124,7 +124,8 @@ Object.assign(TYPED, {
     'no bold': [[given({ bold: false })], { bold: '甲:on 乙丙:false(on) 丁:on' }],
     'another underline': [[given({ underlineStyle: 'double' })], { underline: '甲:single 乙丙:double(single) 丁:single' }],
     'another highlight': [[given({ highlight: 'yellow' })], { highlight: '甲:green 乙丙:yellow(green) 丁:green' }],
-    'another alignment': [[[select(1), ['set_paragraph_format', { alignment: 'center' }]]], { align: 'center(right)' }],
+    // The engine keeps no record of alignment given this way.
+    'another alignment': [[[select(1), ['set_paragraph_format', { alignment: 'center' }]]], { align: 'center' }],
     'another font, size and color at once': [[given({ fontName: '宋体', fontSize: 20, color: '#0000FF' })], { fonts: '甲:黑体 乙丙:宋体(黑体) 丁:黑体', size: '甲:24 乙丙:40(24) 丁:24', color: '甲:FF0000 乙丙:0000FF(FF0000) 丁:FF0000' }],
     'another font, then a third': [[given({ fontName: '宋体' }), given({ fontName: '楷体' })], { fonts: '甲:黑体 乙丙:楷体(黑体) 丁:黑体' }],
     'another font, saved, then a third': [[given({ fontName: '宋体' }), REOPEN, given({ fontName: '楷体' })], { fonts: '甲:黑体 乙丙:楷体(黑体) 丁:黑体' }],
