@@ -1,0 +1,133 @@
+#!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Tables that say nothing about their cell margins do not get the engine's own on saving (dev-board#3197). Through the
+// host's own relay, in the real engine: typed in and saved three times, then opened and saved again. Margins the file
+// has, or the user chose, stay as they are, and so do those of a new table.
+//   node tests/lowa-e2e/docx-cell-margins.mjs
+// Env: LOWA_DIST_DIR, LOWA_ENGINE_DIR, LOWA_E2E_PORT, PUPPETEER_EXECUTABLE_PATH (see _boot.mjs); LOWA_E2E_OUT keeps the files.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import JSZip from 'jszip'
+import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
+import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
+import { docx } from './fixtures/untouched-text-docx.mjs'
+
+const TYPED = 'ZQX改动处', keep = process.env.LOWA_E2E_OUT
+const p = text => `<w:p>${text && `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`}</w:p>`
+const PRICES = [['阶段', '价款'], ['第一阶段', '人民币 32,000,000 元'], ['第二阶段', '人民币 8,000,000 元']]
+const PARTIES = [['甲方（盖章）', '乙方（盖章）'], ['', '']]
+const table = (rows, properties = '') => `<w:tbl><w:tblPr>${properties}<w:tblW w:w="5000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2500"/><w:gridCol w:w="2500"/></w:tblGrid>${rows.map(row => `<w:tr>${row.map(text => `<w:tc><w:tcPr><w:tcW w:w="2500" w:type="dxa"/></w:tcPr>${p(text)}</w:tc>`).join('')}</w:tr>`).join('')}</w:tbl>${p('')}`
+const margins = sides => `<w:tblCellMar>${sides.map(([side, w]) => `<w:${side} w:w="${w}" w:type="dxa"/>`).join('')}</w:tblCellMar>`
+const withMargins = (rows, sides) => table(rows).replace('</w:tblPr>', margins(sides) + '</w:tblPr>')
+async function contract(body, { mode = 15, styles = '' } = {}) {
+  const bytes = await docx(p('价款与支付') + body + p('本合同一式两份。') + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="851" w:footer="992" w:gutter="0"/></w:sectPr>', { mode })
+  if (!styles) return bytes
+  const zip = await JSZip.loadAsync(bytes), add = async (name, before, text) => zip.file(name, (await zip.file(name).async('string')).replace(before, text + before))
+  zip.file('word/styles.xml', `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${styles}</w:styles>`)
+  await add('[Content_Types].xml', '</Types>', '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>')
+  await add('word/_rels/document.xml.rels', '</Relationships>', '<Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>')
+  return zip.generateAsync({ type: 'uint8array' })
+}
+/** Of each table: its left and right margin (null: it has none), its indent, and its words. */
+async function tables(bytes) {
+  const xml = await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')
+  return xml.split('<w:tbl>').slice(1).map(text => {
+    const one = text.split('</w:tbl>')[0], own = one.match(/<w:tblCellMar>.*?<\/w:tblCellMar>/)?.[0]
+    const side = names => Number(own.match(new RegExp(`<w:(?:${names}) w:w="(\\d+)"`))?.[1] ?? NaN)
+    return { margins: own ? [side('left|start'), side('right|end')] : null, indent: Number(one.match(/<w:tblInd w:w="(-?\d+)"/)?.[1] ?? 0), words: [...one.matchAll(/<w:t(?: [^>]*)?>([^<]*)/g)].map(m => m[1]).join('') }
+  })
+}
+
+const DEBUG = `
+  debug_cell_margins(p) { // what the user does in the table's properties
+    const one = xModel.getTextTables().getByIndex(0);
+    for (const name of one.getCellNames()) for (const side of ['Left', 'Right']) one.getCellByName(name).setPropertyValue(side + 'BorderDistance', p.to);
+    return { success: true };
+  },
+`
+function patchServed(urlPath, content) {
+  if (urlPath === '/office_thread.js') {
+    const s = content.toString('utf8')
+    assert.ok(s.includes('const EXEC = {'), 'office_thread.js: anchor missing')
+    return Buffer.from(s.replace('const EXEC = {', 'const EXEC = {\n' + DEBUG), 'utf8')
+  }
+  if (/^\/assets\/editor-.*\.js$/.test(urlPath)) return Buffer.from(content.toString('utf8').replace(/(["'])get_hyperlink_at_cursor\1/, '$&,"debug_cell_margins"'), 'utf8')
+  return content
+}
+
+preflight()
+if (keep) fs.mkdirSync(keep, { recursive: true })
+const server = await startServer({ patchServed }), browser = await launchBrowser(await loadPuppeteer())
+let failed = 0
+try {
+  const page = await openEditor(browser, { clipboard: false })
+  let receive, written
+  const inPage = async (action, { bytes, ...params }) => {
+    const answer = await page.evaluate(async (a, q, b64) => {
+      if (b64) q.bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
+      const result = { ...await window.__loExecutor.executeCommand(a, q) }
+      if (result.bytes) result.bytes = btoa(Array.from(new Uint8Array(result.bytes), c => String.fromCharCode(c)).join(''))
+      return result
+    }, action, params, bytes && Buffer.from(bytes).toString('base64'))
+    if (answer.bytes) answer.bytes = written = new Uint8Array(Buffer.from(answer.bytes, 'base64'))
+    return answer
+  }
+  const relay = createRelayExecutor({
+    subscribe: handler => { receive = handler; return () => {} },
+    send: ({ __lo, reqId, action, params }) => { inPage(action, params).then(result => receive({ __lo, type: 'result', reqId, result })) },
+  })
+  const run = async (action, params) => {
+    const result = await relay.executeCommand(action, params)
+    assert.equal(result.success, true, action + ': ' + JSON.stringify(result).slice(0, 300))
+    return result
+  }
+  /** Opens, changes and saves three times, opens the last one and saves it again: every time the tables have to be the same. */
+  const check = async (name, source, expected, change = async () => {}) => {
+    try {
+      await run('load_document', { name: 'a.docx', bytes: source })
+      await change()
+      await run('insert_at_cursor', { text: TYPED })
+      let bytes, first
+      for (const time of ['first', 'second', 'third', 'opened again']) {
+        if (time === 'opened again') await run('load_document', { name: 'a.docx', bytes })
+        bytes = (await run('export_document', { name: 'a.docx' })).bytes
+        const found = await tables(bytes)
+        if (keep) fs.writeFileSync(path.join(keep, `${name}-${time}.docx`), bytes)
+        // Opened again, the engine adds the border of a table it made itself to the margin (0 -> 15). Not ours: the file has margins there.
+        const same = list => time === 'opened again' ? list.filter(one => !one.words.includes('新表')) : list
+        if (!first) { first = found; expected(found, await tables(written)) } else assert.deepEqual(same(found), same(first), time)
+      }
+      console.log('PASS', name, JSON.stringify(first.map(one => [one.margins, one.indent])))
+    } catch (error) { failed++; console.log('FAIL', name, '\n' + error.message.slice(0, 1500)) }
+  }
+  const of = found => found.map(one => one.margins)
+
+  for (const mode of [12, 15]) {
+    await check(`none in the file, mode ${mode}`, await contract(table(PRICES) + table(PARTIES, '<w:tblInd w:w="300" w:type="dxa"/>'), { mode }), (found, raw) => {
+      assert.deepEqual(of(raw), [[108, 108], [108, 108]], 'the engine still writes its own; if not, docxCellMargins.js can go')
+      assert.deepEqual(of(found), [null, null])
+      assert.deepEqual(found.map(one => one.indent), [0, 300])
+    })
+  }
+  const style = own => `<w:style w:type="table" w:styleId="Prices"><w:name w:val="Prices"/>${own && `<w:tblPr>${own}</w:tblPr>`}</w:style>`
+  await check('a style without them', await contract(table(PRICES, '<w:tblStyle w:val="Prices"/>'), { styles: style('') }), found => assert.deepEqual(of(found), [null]))
+  await check('a style that has them', await contract(table(PRICES, '<w:tblStyle w:val="Prices"/>'), { styles: style(margins([['left', 108], ['right', 108]])) }), (found, raw) => assert.deepEqual(found, raw))
+  for (const sides of [[['left', 108], ['right', 108]], [['left', 108]], [['right', 200]], [['left', 0], ['right', 0]]]) {
+    await check('in the file, ' + sides.join(' '), await contract(withMargins(PRICES, sides)), (found, raw) => assert.deepEqual(found, raw))
+  }
+  await check('chosen by the user', await contract(table(PRICES)), (found, raw) => {
+    assert.deepEqual(found, raw)
+    assert.ok(found[0].margins.every(w => Math.abs(w - 284) <= 2), JSON.stringify(found))
+  }, () => inPage('debug_cell_margins', { to: 500 }).then(answer => assert.equal(answer.success, true, JSON.stringify(answer))))
+  await check('a new table', await contract(table(PRICES)), (found, raw) => {
+    assert.equal(found.length, 2)
+    const at = found.findIndex(one => one.words.includes('新表'))
+    assert.deepEqual(found[at], raw[at])
+    assert.ok(found[at].margins)
+    assert.equal(found[1 - at].margins, null)
+  }, () => run('insert_table', { rows: [['新表', '数量'], ['设备', '3']] }))
+} finally { await browser.close(); server.close() }
+if (failed) { console.error(failed + ' failed'); process.exit(1) }
+console.log('all passed')
