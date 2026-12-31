@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Loads the website's TypeScript modules for one site (NEXT_PUBLIC_AWD_SITE) and prints their values. Started by website.mjs.
+// Loads the website's TypeScript modules for one site (NEXT_PUBLIC_AWD_SITE) and prints their values, all read at one given
+// time. Started by website.mjs: website-probe.mjs <website> <time>
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { registerHooks } from 'node:module'
@@ -8,6 +9,14 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = process.argv[2]
+// Before any module of the website is loaded: "now" is the given time, however it is asked for. Other dates stay as they are.
+const now = Date.parse(process.argv[3])
+if (Number.isNaN(now)) throw new Error('website-probe.mjs needs the time at which it reads the website')
+Date.now = () => now
+globalThis.Date = new Proxy(Date, {
+  construct: (target, args, as) => Reflect.construct(target, args.length ? args : [now], as),
+  apply: (target) => new target(now).toString(),
+})
 const candidates = (p) => [p, `${p}.ts`, `${p}.tsx`, `${p}.json`, path.join(p, 'index.ts')]
 registerHooks({
   resolve(specifier, context, next) {

@@ -736,6 +736,16 @@ components:
           type: string
           enum:
             - 2026-10-27
+    MobileAssistantConsent:
+      type: object
+      required:
+        - enabled
+      properties:
+        enabled: *a1
+        consentVersion:
+          type: string
+          nullable: true
+          description: 开启时必填，填用户这次看到并同意的说明的版本，只接受 2026-10-27 或 2026-12-29。停用时可以不传、为 null 或任意值，都不核对。正开着时再传较旧的一版，记录不变；停用后再开启，按这次传的版本记录。
     MobileAssistantStatus:
       type: object
       required:
@@ -754,6 +764,10 @@ components:
         consentEnabled: *a1
         consentVersion:
           type: string
+          description: 服务端认的最早一版说明，不是该账户同意的版本
+        reconfirmRequired:
+          type: boolean
+          description: 用户没有停用助理、且记录的不是最新一版说明时为 true，客户端应请用户重新确认最新一版。不受计费、备份和「只认新版」开关影响，所以 enabled 或 consentEnabled 为 false 时也可能为 true
         notice:
           type: string
         summaryCount:
@@ -1936,7 +1950,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/MobileWorkspaceConsent"
+              $ref: "#/components/schemas/MobileAssistantConsent"
       responses:
         "200":
           description: 成功或错误信封；账户与项目范围由服务端验证
