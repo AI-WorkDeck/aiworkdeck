@@ -8,6 +8,8 @@ import { resolveInitialViewMode, resolveLayoutDefault } from '../../src/pages/pr
 const source = readFileSync(new URL('../../src/pages/project-overview/firmLayout.js', import.meta.url), 'utf8')
 const { firmLayoutData, firmLayoutComputed, firmLayoutMethods, FIRM_SIDE_PANES_MAX } = await import('data:text/javascript,' + encodeURIComponent(source
   .replace("'./chatMode.js'", `'${new URL('../../src/pages/project-overview/chatMode.js', import.meta.url)}'`)
+  .replace("'./firmTrail.js'", `'${new URL('../../src/pages/project-overview/firmTrail.js', import.meta.url)}'`)
+  .replace("'../../config/icons.js'", `'${new URL('../../src/config/icons.js', import.meta.url)}'`)
   .replace("import { sourceChannelLabel } from '@/utils/conversationSource.js'", 'const sourceChannelLabel = value => value')
   .replace("import { getAiConversations } from '@/services/api.js'", 'const getAiConversations = id => globalThis.firmChats(id)')))
 

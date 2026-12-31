@@ -14,6 +14,14 @@
           @tap="toggleFirmSidebar" @keydown.enter.prevent="toggleFirmSidebar" @keydown.space.prevent="toggleFirmSidebar">
           <svg class="tool-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path v-for="(d, gi) in GLYPHS.panelLeft" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </view>
+        <view v-if="isFirmMode" class="top-bar-btn firm-trail-btn" :class="{ 'is-disabled': !firmTrailState.back }" role="button" :tabindex="firmTrailState.back ? 0 : -1" :aria-disabled="firmTrailState.back ? null : 'true'"
+          :title="$t('workbench.firm.goBack')" :aria-label="$t('workbench.firm.goBack')" @tap="stepFirmTrail(-1)" @keydown.enter.prevent="stepFirmTrail(-1)" @keydown.space.prevent="stepFirmTrail(-1)">
+          <svg class="tool-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path v-for="(d, gi) in GLYPHS.arrowLeft" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </view>
+        <view v-if="isFirmMode" class="top-bar-btn firm-trail-btn is-forward" :class="{ 'is-disabled': !firmTrailState.forward }" role="button" :tabindex="firmTrailState.forward ? 0 : -1" :aria-disabled="firmTrailState.forward ? null : 'true'"
+          :title="$t('workbench.firm.goForward')" :aria-label="$t('workbench.firm.goForward')" @tap="stepFirmTrail(1)" @keydown.enter.prevent="stepFirmTrail(1)" @keydown.space.prevent="stepFirmTrail(1)">
+          <svg class="tool-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path v-for="(d, gi) in GLYPHS.arrowLeft" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+        </view>
 
         <view class="project-info" :class="{ 'no-project-info': !hasNamedProject, 'is-solo-header': soloLocalProject && !collabLinked }">
           <!-- Logo moved to center -->
@@ -354,6 +362,7 @@
              dev-board#1047 曾把它挪到 rail 底部，dev-board#1062 维护者要求改回右上角。
              有无项目两态都渲染，也不按 isClientView 收。 -->
         <AccountEntry
+          v-if="!isFirmMode"
           :logged-in="accountSignedIn"
           :pending="accountEntryPending"
           :display-name="userDisplayName || (currentUser && currentUser.displayName) || ''"
@@ -1056,8 +1065,31 @@
         <view class="resize-handle" :title="$t('workbench.resizePanel')" @touchstart="startResize('left', $event)" @mousedown="startResize('left', $event)"></view>
       </view>
 
+      <FirmRail v-if="isFirmMode" :items="firmRailItems" :line="!chatSidebarCollapsed" @pick="pickFirmRail">
+        <AccountEntry
+          rail
+          :logged-in="accountSignedIn"
+          :pending="accountEntryPending"
+          :display-name="userDisplayName || (currentUser && currentUser.displayName) || ''"
+          :avatar-url="(currentUser && currentUser.avatarUrl) || ''"
+          :wallet-visible="walletChipVisible"
+          :wallet-low="walletLow"
+          :notice-text="accountNoticeText"
+          :client-view="isClientView"
+          :message-unread="messageCenterUnread"
+          :message-partial="messageCenterBadgePartial"
+          @login="onAccountLogin"
+          @account="onAvatarMenuAccount"
+          @grace-info="showTrialInfo = true"
+          @messages="openMessageCenterTab({ startWhereNeeded: true })"
+          @schedule="onAvatarMenuSchedule"
+          @settings="onAvatarMenuSettings"
+          @sign-out="onAvatarMenuSignOut"
+        />
+      </FirmRail>
+      <MarketSidebarPanel v-if="isFirmMode && !chatSidebarCollapsed && firmSidePane === 'market'" class="firm-market" @open-detail="openFirmMarketDetail" />
       <FirmSidebar
-        v-if="isFirmMode && !chatSidebarCollapsed"
+        v-else-if="isFirmMode && !chatSidebarCollapsed"
         ref="firmSidebar"
         :project-id="projectId"
         :beside-ids="firmBesideIds"
@@ -1073,6 +1105,7 @@
         @select-conversation="openFirmConversation"
         @new-chat="startFirmChat"
         @create-matter="leaveWorkbench('/pages/newproject/index')"
+        @open-in-workbench="openMatterInWorkbench"
         @connect-ai="openSettingsTab({ nav: 'ai', service: $event ? 'own-ai:' + $event : '' })"
       />
       <ChatModeSidebar
@@ -3108,6 +3141,7 @@ import { getDdNotifications, readDdNotification } from '@/services/ddWorkflow'
 import { ddRequestSignals } from '@/utils/ddWorkflow'
 import ChatInterface from '@/components/ChatInterface.vue'
 import ChatModeSidebar from '@/components/chat/ChatModeSidebar.vue'
+import FirmRail from '@/components/firm/FirmRail.vue'
 import FirmSidebar from '@/components/firm/FirmSidebar.vue'
 import FirmStart from '@/components/firm/FirmStart.vue'
 import FirmChatPane from '@/components/firm/FirmChatPane.vue'
@@ -3326,6 +3360,7 @@ export default {
     SubmitDraftGuide,
     ChatInterface,
     ChatModeSidebar,
+    FirmRail,
     FirmSidebar,
     FirmStart,
     FirmChatPane,
@@ -5393,6 +5428,7 @@ export default {
       // 焦点在 LOWA webview 内时按键被 webview 吞掉收不到，属已知边界）
       this._ideKeymapHandler = (e) => {
         if (!this.isActiveOverviewInstance()) return
+        if ((e.metaKey || e.ctrlKey) && e.altKey) return this.onFirmTrailKey(e)
         if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return
         const k = (e.key || '').toLowerCase()
         if (k === 'p') {
@@ -5634,6 +5670,7 @@ export default {
     // 打开或切到一份文件就看文件，不停在清单上
     activeFileIdLeft() { this.firmFilesOpen = false },
     activeFileIdRight() { this.firmFilesOpen = false },
+    firmPlace: { immediate: true, handler(place) { this.noteFirmPlace(place) } },
     viewMode() { this.firmNudge = false; this.$nextTick(() => this.fitHeader()) },
     chatSidebarCollapsed() { this.$nextTick(() => this.fitHeader()) },
     activeDynamicPlugin(p) {

@@ -5543,6 +5543,20 @@ $color-accent: var(--awd-mint); // Mint Green
   pointer-events: auto;
 }
 
+/* 事务所：中间整块是一张贴着顶栏和左栏的纸，里面几列之间只隔一条细线（1px 的缝露出底色） */
+.page-project-overview.firm-mode {
+  .workbench { padding: 0 6px 6px 0; }
+  .workbench-main { gap: 1px; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md); background: var(--awd-border); overflow: hidden; }
+  .workbench-main > :is(.side-panel, .content-area) { border: 0; border-radius: 0; box-shadow: none; }
+  &.chat-canvas-open .workbench-main > .side-panel-ai { border: 0; }
+  .firm-rail { padding-top: 4px; }
+  .firm-market { flex: none; width: 280px; }
+}
+.firm-trail-btn.is-disabled { opacity: .35; pointer-events: none; }
+.firm-trail-btn.is-forward svg { transform: scaleX(-1); }
+[dir='rtl'] .firm-trail-btn svg { transform: scaleX(-1); }
+[dir='rtl'] .firm-trail-btn.is-forward svg { transform: none; }
+
 /* 事务所：对话上面是它自己的标题行（对话布局仍不要这一行） */
 .page-project-overview.firm-mode .side-panel-ai :deep(.chat-header),
 .firm-pane-col :deep(.chat-header) {
@@ -5570,9 +5584,6 @@ $color-accent: var(--awd-mint); // Mint Green
   overflow: hidden;
   box-sizing: border-box;
   background: var(--awd-surface);
-  border: 1px solid var(--awd-border);
-  border-radius: var(--awd-island-radius);
-  box-shadow: var(--awd-shadow-island);
   transition: background var(--awd-motion-fast) ease;
 }
 .firm-pane-col.is-drop { background: var(--awd-surface-2); }
@@ -5591,7 +5602,7 @@ $color-accent: var(--awd-mint); // Mint Green
 /* 事务所：顶上只放左栏没有的。左栏开着时案件名就在里面，这里不再写一遍 */
 .page-project-overview.firm-side-open .project-title-row > :is(.project-name, .project-switcher),
 .page-project-overview.firm-side-open .project-info .project-meta { display: none; }
-.page-project-overview.firm-mode .header-left { gap: 8px; }
+.page-project-overview.firm-mode .header-left { gap: 6px; }
 .firm-files-toggle.is-off { visibility: hidden; }
 .firm-files-host { z-index: 3; }
 .firm-files-tab.active { color: var(--awd-text); background: var(--awd-surface-2); }
@@ -5627,8 +5638,7 @@ $color-accent: var(--awd-mint); // Mint Green
 
 /* 没开文件时文件区不占位，对话与助理来回点，中间那块的边不挪 */
 .page-project-overview.firm-mode:not(.chat-canvas-open):not(.firm-assistant) .workbench-main > .content-area {
-  margin-inline-start: -6px;
-  border-width: 0;
+  margin-inline-start: -1px;
 }
 
 /* 事务所布局的空对话：标题、案件、输入框居中，常用任务收成下面一行 */

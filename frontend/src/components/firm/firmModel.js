@@ -10,6 +10,8 @@ export const SEEN_KEY = 'awd_firm_seen'
 export const OPEN_MATTERS_KEY = 'awd_firm_open_matters'
 export const ASSISTANT_HEIGHT_KEY = 'awd_firm_assistant_height'
 export const AI_ENTRY_HIDDEN_KEY = 'awd_firm_ai_entry_hidden'
+export const ASSISTANT_ORDER_KEY = 'awd_firm_assistant_order'
+export const MATTER_ORDER_KEY = 'awd_firm_matter_order'
 
 // 收起的案件只露一个状态，越靠前越要紧
 const URGENCY = ['waiting', 'error', 'running', 'unread', 'paused']
@@ -41,6 +43,38 @@ export function conversationState(conversation, { currentId = null, seen = null 
 
 export function matterState(states) {
   return URGENCY.find(state => states.includes(state)) || ''
+}
+
+/** 助理头像角上的标记：等你决定的先说，再是最近一条出了错，再是正在做；都没有就不画 */
+export function assistantState(item, states) {
+  if (item.pendingCount > 0 || states.includes('waiting')) return 'waiting'
+  if (states[0] === 'error') return 'error'
+  return item.runningCount > 0 || states.includes('running') ? 'running' : ''
+}
+
+/** 助理的先后：'needs' 要你决定、出错、有新结果的提到前面，其余照原来的次序 */
+export function sortAssistants(rows, order) {
+  if (order !== 'needs') return rows
+  const rank = row => { const at = ['waiting', 'error'].indexOf(row.state); return at >= 0 ? at : row.unread ? 2 : 3 }
+  return [...rows].sort((a, b) => rank(a) - rank(b))
+}
+
+/** 案件的先后：'recent' 最近有动静的在前，'name' 按名称；临时项目总在最后 */
+export function sortMatters(rows, order) {
+  if (order !== 'recent' && order !== 'name') return rows
+  const latest = row => Math.max(0, ...row.conversations.map(item => time(item.updatedAt)))
+  const by = order === 'name' ? (a, b) => String(a.name).localeCompare(String(b.name)) : (a, b) => latest(b) - latest(a)
+  return [...rows].sort((a, b) => (a.scratch ? 1 : 0) - (b.scratch ? 1 : 0) || by(a, b))
+}
+
+/** 只看某一种状态的对话（'waiting' / 'unread'）；正在看的那条留着，免得点开就从眼前消失 */
+export function onlyRows(rows, only, currentId) {
+  if (!only) return rows
+  return rows.flatMap(row => {
+    const hit = row.conversations.some(item => item.state === only)
+    const shown = row.conversations.filter(item => item.state === only || String(item.conversationId) === String(currentId || ''))
+    return hit || shown.length ? [{ ...row, open: true, shown, all: false, hidden: 0 }] : []
+  })
 }
 
 /** 置顶在前，其余按最近更新 */

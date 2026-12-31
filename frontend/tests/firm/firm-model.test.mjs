@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  agoOf, clampAssistantHeight, conversationState, conversationTitle, firmMatters, isMatterOpen, matterState, matterAvatar, mergeRecent, searchRows, sortConversations, startMatters, visibleConversations,
+  agoOf, assistantState, clampAssistantHeight, conversationState, conversationTitle, firmMatters, isMatterOpen, matterState, matterAvatar, mergeRecent, onlyRows, searchRows, sortAssistants, sortConversations, sortMatters, startMatters, visibleConversations,
 } from '../../src/components/firm/firmModel.js'
 
 const at = minutes => new Date(Date.UTC(2026, 11, 30, 8, minutes)).toISOString()
@@ -91,4 +91,32 @@ test('工作台引入的左栏组件都登记过（漏登记时页面不报错�
   const source = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
   const registered = source.slice(source.indexOf('\n  components: {'), source.indexOf('\n  },', source.indexOf('\n  components: {')))
   for (const name of ['ChatModeSidebar', 'FirmSidebar', 'FirmStart', 'FirmChatPane', 'FirmFiles']) assert.match(registered, new RegExp(`\\b${name},`))
+})
+
+test('助理头像角上只画一种状态：等你决定最先，其次出错，再是正在做', () => {
+  assert.equal(assistantState({ pendingCount: 1 }, ['error']), 'waiting')
+  assert.equal(assistantState({}, ['running', 'waiting']), 'waiting')
+  assert.equal(assistantState({}, ['error', 'running']), 'error')
+  assert.equal(assistantState({}, ['running', 'error']), 'running', '更早那条出过错、最近一条在做，照最近的说')
+  assert.equal(assistantState({ runningCount: 1 }, []), 'running')
+  assert.equal(assistantState({}, ['', 'unread']), '')
+})
+
+test('助理选「需要你的在前」才换次序，同一档里照原来的先后', () => {
+  const rows = [{ id: 1, state: '' }, { id: 2, state: 'running' }, { id: 3, state: '', unread: true }, { id: 4, state: 'error' }, { id: 5, state: 'waiting' }]
+  assert.deepEqual(sortAssistants(rows, 'needs').map(r => r.id), [5, 4, 3, 1, 2])
+  assert.deepEqual(sortAssistants(rows, '').map(r => r.id), [1, 2, 3, 4, 5])
+})
+
+test('案件换次序时临时项目总在最后', () => {
+  const rows = [{ id: 1, name: 'B', conversations: [{ updatedAt: at(1) }] }, { id: 2, name: 'Z', scratch: true, conversations: [{ updatedAt: at(50) }] }, { id: 3, name: 'A', conversations: [] }, { id: 4, name: 'C', conversations: [{ updatedAt: at(9) }] }]
+  assert.deepEqual(sortMatters(rows, 'recent').map(r => r.id), [4, 1, 3, 2])
+  assert.deepEqual(sortMatters(rows, 'name').map(r => r.id), [3, 1, 4, 2])
+  assert.equal(sortMatters(rows, 'added'), rows)
+})
+
+test('只看未读：没有的案件不列，正在看的那条不会从眼前消失', () => {
+  const rows = [{ id: 1, conversations: [{ conversationId: 'a', state: 'unread' }, { conversationId: 'b', state: '' }] }, { id: 2, conversations: [{ conversationId: 'c', state: '' }] }, { id: 3, conversations: [{ conversationId: 'd', state: '' }] }]
+  assert.deepEqual(onlyRows(rows, 'unread', 'c').map(r => [r.id, r.open, r.shown.map(i => i.conversationId)]), [[1, true, ['a']], [2, true, ['c']]])
+  assert.equal(onlyRows(rows, '', 'c'), rows)
 })

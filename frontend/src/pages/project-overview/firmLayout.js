@@ -3,6 +3,8 @@
 // 「事务所」布局在工作台页面上的那一份：并排开着的几条对话、右侧的文件、新用户默认用哪种布局。
 // 照 headerFold.js 的写法展开进 data / computed / methods，`this` 是 project-overview 页面。
 import { LAYOUT_DEFAULT_KEY, LAYOUT_NUDGED_KEY, USED_BEFORE_KEYS, resolveLayoutDefault } from './chatMode.js'
+import { firmTrail } from './firmTrail.js'
+import { ICONS } from '../../config/icons.js'
 import { sourceChannelLabel } from '@/utils/conversationSource.js'
 import { getAiConversations } from '@/services/api.js'
 
@@ -16,9 +18,40 @@ export const firmLayoutData = () => ({
   firmDropPane: null, // 正把文件拖到哪一条上
   firmFilesOpen: false, // 开着文件标签时，点「文件」回到清单
   firmNudge: false, // 老用户升级后提示一次有新布局
+  firmSidePane: '', // 左栏换成了什么：'' = 助理和案件，'market' = 插件
+  firmTrailState: firmTrail.state(), // 顶栏后退 / 前进各能不能走
 })
 
+/** 窄图标栏里图标库没有的两个 */
+const RAIL_ICONS = {
+  home: ['M12 3 3 7.5l9 4.5 9-4.5L12 3Z', 'M3 12l9 4.5 9-4.5', 'M3 16.5 12 21l9-4.5'],
+  messages: ['M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9', 'M13.73 21a2 2 0 0 1-3.46 0'],
+  vault: ['M4 19.5A2.5 2.5 0 0 1 6.5 17H20', 'M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z', 'M9 7h7', 'M9 11h5'],
+}
+
 export const firmLayoutComputed = {
+  /** 窄图标栏：左栏那两段，和不属于哪一条对话的几个去处 */
+  firmRailItems() {
+    if (!this.isFirmMode) return []
+    const tab = this.chatCanvasVisible && !this.firmFilesShown ? this.shellActiveTab : null
+    const calendar = (this.LEFT_SIDEBAR_PLUGINS || []).find(plugin => plugin.key === 'plugin-calendar')
+    const at = tab && { 'message-center': 'messages', vault: 'vault', plugin: tab.pluginId, calendar: 'calendar' }[tab.tabType]
+    const active = this.firmSidePane || (['messages', 'calendar', 'vault'].includes(at) ? at : 'home')
+    return [
+      { key: 'home', label: this.$t('workbench.firm.railHome'), icon: RAIL_ICONS.home },
+      { key: 'messages', label: this.$t('messageCenter.title'), icon: RAIL_ICONS.messages, count: this.messageCenterUnread || 0, partial: this.messageCenterBadgePartial },
+      ...(calendar ? [{ key: 'calendar', label: this.railLabelOf(calendar), hint: this.railScheduleCount > 0 ? this.$t('calendar.railScheduleTitle', this.railScheduleSummary) : '', icon: ICONS.calendar, count: this.railScheduleCount }] : []),
+      { key: 'vault', label: this.$t('vault.railLabel'), icon: RAIL_ICONS.vault },
+      { key: 'market', label: this.$t('config.sidebar.market'), icon: ICONS.blocks },
+    ].map(item => ({ ...item, active: item.key === active }))
+  },
+  /** 现在在哪儿，记进后退 / 前进 */
+  firmPlace() {
+    if (!this.isFirmMode) return ''
+    if (this.firmAssistantShown) return `a:${this.focusedAssistantId}`
+    if (this.projectId == null) return ''
+    return this.currentConversationId ? `c:${this.projectId}:${this.currentConversationId}` : `p:${this.projectId}`
+  },
   firmPanesShown() { return this.isFirmMode && !this.firmAssistantShown && this.firmPanes.length > 0 },
   firmBesideIds() { return this.firmPanes.map(pane => pane.conversationId).filter(Boolean).map(String) },
   firmCanSplit() { return this.firmPanes.length < FIRM_SIDE_PANES_MAX },
@@ -189,6 +222,49 @@ export const firmLayoutMethods = {
   async addFirmFiles() {
     await this.onOverviewChooseFiles()
     await this.loadChatWorkspaceFiles().catch(() => {})
+  },
+  // ---- 窄图标栏、后退和前进 ----
+  pickFirmRail(key) {
+    if (key === 'home' || key === 'market') {
+      const again = !this.chatSidebarCollapsed && this.firmSidePane === (key === 'market' ? 'market' : '')
+      this.firmSidePane = key === 'market' ? 'market' : ''
+      if (this.chatSidebarCollapsed) this.toggleFirmSidebar()
+      // 已经在这儿了又点一次：收起右侧，回到对话
+      else if (key === 'home' && again && !this.firmAssistantShown) this.chatCanvasOpen = false
+      return
+    }
+    this.firmSidePane = ''
+    this.firmFilesOpen = false
+    this.chatCanvasOpen = true
+    if (key === 'messages') this.openMessageCenterTab({ startWhereNeeded: true })
+    else if (key === 'calendar') this.openCalendarTab()
+    else if (key === 'vault') this.openVaultTab()
+  },
+  openFirmMarketDetail(spec) {
+    this.firmFilesOpen = false
+    this.chatCanvasOpen = true
+    this.openMarketDetail(spec)
+  },
+  noteFirmPlace(place) {
+    firmTrail.visit(place)
+    this.firmTrailState = firmTrail.state()
+  },
+  stepFirmTrail(delta) {
+    const place = firmTrail.step(delta)
+    this.firmTrailState = firmTrail.state()
+    if (!place) return
+    if (place.assistantId) return this.openAssistantTab(place.assistantId)
+    return place.conversationId ? this.openFirmConversation(place) : this.startFirmChat(place.projectId)
+  },
+  onFirmTrailKey(event) {
+    if (!this.isFirmMode || event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+    event.preventDefault()
+    event.stopPropagation()
+    this.stepFirmTrail((event.key === 'ArrowLeft') === (document.documentElement.dir === 'rtl') ? 1 : -1)
+  },
+  openMatterInWorkbench(projectId) {
+    if (String(projectId) === String(this.projectId)) return this.switchViewMode('ide')
+    return this.leaveWorkbench(`/pages/project-overview/project-overview?id=${projectId}&mode=ide`)
   },
   toggleFirmSidebar() {
     this.chatSidebarCollapsed = !this.chatSidebarCollapsed

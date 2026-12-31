@@ -134,7 +134,11 @@ test('Defect 5: AccountEntry renders dedicated visible Message Center button eve
   const src = read('components/account/AccountEntry.vue')
   assert.match(src, /header-messages-btn/, 'AccountEntry exposes a dedicated top-bar Message Center button')
   const btnTag = src.slice(src.lastIndexOf('<view', src.indexOf('header-messages-btn')), src.indexOf('>', src.indexOf('header-messages-btn')) + 1)
-  assert.match(btnTag, /v-if="!clientView"/, 'dedicated Message Center button must be gated only by !clientView, not !signedIn')
+  assert.match(btnTag, /v-if="!clientView && !rail"/, 'dedicated Message Center button must be gated only by !clientView, not !signedIn')
+  // 「事务所」里这一份放在窄图标栏，铃铛由图标栏自己出，同样不看登没登录
+  const items = read('pages/project-overview/firmLayout.js').match(/firmRailItems\(\) \{[\s\S]*?\n  \},/)[0]
+  assert.match(items, /messages/)
+  assert.doesNotMatch(items, /signedIn/)
 })
 
 test('Defect 6: completion toast names source file + summary subtitle and prevents mid-word Chinese wrap', async t => {
