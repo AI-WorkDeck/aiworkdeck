@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /**
  * When a file gets the implicit label of AI-generated content (dev-board#3049, GB 45438-2025). The record itself holds
@@ -28,6 +29,9 @@ import java.util.UUID;
  * <li>A file the user already has never gets a new record when the AI edits it. A record that is there is kept, also in
  *     what is made from the file (PDF, a redrawn picture): removing it is not allowed.</li>
  * </ul>
+ * A new Word, PowerPoint or Excel file also gets the visible label "AI生成内容" (dev-board#3062) unless the user asked for
+ * none; the record is there either way.
+ *
  * Nothing here throws: a file that cannot be marked is delivered without a record.
  */
 @Service
@@ -35,10 +39,15 @@ public class AigcFileLabels {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AigcFileLabels.class);
 
+    /** Ledger sources of an answer the user exported or copied; every other one is a file the AI made. */
+    static final String EXPORTED = "export-answer", COPIED = "copy-answer";
+
     private final boolean localMode;
     private final SiteProfileService sites;
     private final ChatModelFactory models;
     private final AigcLabelLedger ledger;
+    /** Set by {@link VisibleLabelService}, which needs this class first. Nobody asked = the label is on. */
+    private volatile BooleanSupplier noVisibleLabel = () -> false;
 
     public AigcFileLabels(@Value("${security.local-mode:false}") boolean localMode, SiteProfileService sites,
                           ChatModelFactory models, AigcLabelLedger ledger) {
@@ -56,16 +65,45 @@ public class AigcFileLabels {
 
     public byte[] stamp(byte[] bytes, String ext, String source, Long userId, String conversationId) {
         try {
-            if (!AigcFileMark.supports(ext) || AigcFileMark.read(bytes, ext) != null) return bytes;
+            if (!AigcFileMark.supports(ext)) return bytes;
             String producer = generatedBy();
             if (producer == null) return bytes;
+            // An exported answer has a rule of its own, exportAnswer().
+            boolean may = AigcVisibleMark.supports(ext) && !EXPORTED.equals(source);
+            byte[] shown = may && !visibleLabelOff() ? AigcVisibleMark.add(bytes, ext) : bytes;
+            if (AigcFileMark.read(shown, ext) != null) return shown;
             String id = UUID.randomUUID().toString();
-            byte[] marked = AigcFileMark.write(bytes, ext, AigcLabel.content(producer, id));
-            if (marked != bytes) remember(id, source, userId, conversationId);
+            byte[] marked = AigcFileMark.write(shown, ext, AigcLabel.content(producer, id));
+            if (marked != shown) remember(id, source, userId, conversationId, may ? AigcVisibleMark.on(marked, ext) : null);
             return marked;
         } catch (RuntimeException e) {
             return unmarked(bytes, e);
         }
+    }
+
+    /**
+     * An answer the user exports to Word, or sends out of the app: one line in the ledger either way, with the time and
+     * whether the visible label was on it (dev-board#3062).
+     *
+     * @param record  every call of the conversation was the platform's, so the implicit record may name our provider
+     * @param visible put "AI生成内容" on top; false = the user asked for no visible label
+     */
+    public byte[] exportAnswer(byte[] docx, Long userId, String conversationId, boolean record, boolean visible) {
+        try {
+            byte[] shown = visible ? AigcVisibleMark.docx(docx) : docx;
+            String id = UUID.randomUUID().toString();
+            String producer = record ? generatedBy() : null;
+            byte[] marked = producer == null ? shown : AigcFileMark.write(shown, "docx", AigcLabel.content(producer, id));
+            remember(id, EXPORTED, userId, conversationId, visible && AigcVisibleMark.onDocx(shown));
+            return marked;
+        } catch (RuntimeException e) {
+            return unmarked(docx, e);
+        }
+    }
+
+    /** An answer the user copied. Only the time, a number and the conversation, not the text. */
+    public void copiedAnswer(Long userId, String conversationId, boolean visible) {
+        remember(UUID.randomUUID().toString(), COPIED, userId, conversationId, visible);
     }
 
     public void stamp(Path file, String ext, String source) {
@@ -152,9 +190,34 @@ public class AigcFileLabels {
         return localMode && models.isDomesticPlatform() ? AigcProvider.nameFor(sites) : null;
     }
 
-    private void remember(String id, String source, Long userId, String conversationId) {
+    void noVisibleLabelWhen(BooleanSupplier turnedOff) {
+        noVisibleLabel = turnedOff;
+    }
+
+    /** A new Word, PowerPoint or Excel file made right now would get the visible label. */
+    public boolean labelsNewFiles() {
         try {
-            ledger.add(id, userId, conversationId, source);
+            return generatedBy() != null && !visibleLabelOff();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private boolean visibleLabelOff() {
+        try {
+            return noVisibleLabel.getAsBoolean();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private void remember(String id, String source, Long userId, String conversationId) {
+        remember(id, source, userId, conversationId, null);
+    }
+
+    private void remember(String id, String source, Long userId, String conversationId, Boolean visible) {
+        try {
+            ledger.add(id, userId, conversationId, source, visible);
         } catch (java.io.IOException e) {
             // The label is what the standard asks for; without the line the number just cannot be looked up here.
             log.warn("[AIGC] label record not kept: {}", e.getClass().getSimpleName());

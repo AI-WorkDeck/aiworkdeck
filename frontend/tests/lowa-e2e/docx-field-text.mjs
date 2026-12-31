@@ -42,7 +42,7 @@ async function docx(body, { header, footer } = {}) {
 
 // Every story of a saved file: its words by paragraph, the deleted ones, and the code of every field, spaces trimmed.
 async function read(bytes) {
-  const zip = await JSZip.loadAsync(bytes), out = { words: [], deleted: '', codes: [], xml: '' }
+  const zip = await JSZip.loadAsync(bytes), out = { bytes, words: [], deleted: '', codes: [], xml: '' }
   for (const name of Object.keys(zip.files).filter(n => /^word\/(?:document|header\d*|footer\d*)\.xml$/.test(n)).sort()) {
     const xml = await zip.file(name).async('string')
     out.xml += xml
@@ -59,7 +59,7 @@ async function read(bytes) {
 const server = await startServer(), browser = await launchBrowser(await loadPuppeteer())
 let failed = 0
 try {
-  const page = await openEditor(browser, { clipboard: false })
+  let page = await openEditor(browser, { clipboard: false })
   const call = async (action, params = {}) => {
     const { bytes, ...rest } = params
     const answer = await page.evaluate(async (a, q, data) => {
@@ -79,7 +79,8 @@ try {
   const open = async bytes => {
     baseline = await readDocxBaseline(bytes)
     found = new Map()
-    must((await call('load_document', { name: 't.docx', bytes: await holdFields(bytes), authorName: '乙' })).success, 'not opened')
+    const opening = {}, held = await holdFields(bytes, opening)
+    must((await call('load_document', { name: 't.docx', bytes: held, authorName: '乙', ...opening })).success, 'not opened')
   }
   const save = async () => {
     const result = await guardDocxExport(await call('export_document', { name: 't.docx', fileType: 'docx' }), { baseline, log() {} })
@@ -257,11 +258,81 @@ try {
     await call('get_ui_state')
     same((await save()).words, expected, 'after it was opened again')
   })
-  await check('F9 on numbers of figures and tables: one the engine cannot count keeps its text', async () => {
+  await check('F9 on numbers of figures and tables: one without a switch is counted like the others', async () => {
     const number = (label, code, was, words) => p(text(label) + field(code, was) + text(words))
     await open(await docx(number('图', ' SEQ 图 \\* ARABIC ', '8', '甲') + number('图', ' SEQ 图 ', '9', '乙') + number('图', ' SEQ 图 \\* ARABIC ', '9', '丙') + number('表', 'SEQ 表', '7', '丁') + other))
     await f9(all)
-    same((await save()).words, ['图1甲', '图9乙', '图2丙', '表7丁', '别的段落'], 'numbers')
+    same((await save()).words, ['图1甲', '图2乙', '图3丙', '表1丁', '别的段落'], 'numbers')
+  })
+  // The words of real Word: it counts the figures of a chapter from 1, Chinese numerals and a name however it is
+  // written. The engine does not, so these keep what the file shows, and what it can count is counted.
+  const numbered = (label, code, was, words = '。') => p(text(label) + field(code, was) + text(words))
+  const chapter = words => p('<w:pPr><w:outlineLvl w:val="0"/></w:pPr>' + text(words))
+  for (const figure of ['图', 'Figure']) {
+    const plain = ` SEQ ${figure} \\* ARABIC `, anew = plain + '\\s 1 ', annex = ' SEQ 附件 \\* ARABIC ', table = ' SEQ Table \\* ARABIC '
+    const series = {
+      'of chapters': [chapter('第一章') + numbered('图1-', anew, '1') + chapter('第二章') + numbered('图2-', anew, '1') + numbered('图2-', anew, '2') + chapter('第三章') + numbered('图3-', anew, '1')],
+      'not of chapters': [numbered('图', plain, '7') + numbered('图', plain, '8') + numbered('图', plain, '9'), ['图1。', '图2。', '图3。']],
+      'of both kinds in one file': [chapter('第一章') + numbered('图1-', anew, '1') + numbered('表', table, '7') + chapter('第二章') + numbered('图2-', anew, '1') + numbered('图2-', anew, '2') + numbered('表', table, '7') + numbered('附件', annex, '7'),
+        ['第一章', '图1-1。', '表1。', '第二章', '图2-1。', '图2-2。', '表2。', '附件1。']],
+      'in Chinese numerals': [numbered('图', ` SEQ ${figure} \\* CHINESENUM3 `, '一') + numbered('图', ` SEQ ${figure} \\* CHINESENUM3 `, '二')],
+      'with a name written in two ways': [numbered('图', plain, '1') + numbered('图', ` SEQ "${figure}" \\* ARABIC `, '2')],
+      'with a quoted name': [numbered('图', ` SEQ "${figure}" \\* ARABIC `, '7') + numbered('图', ` SEQ "${figure}" \\* ARABIC `, '8') + numbered('图', ` SEQ "${figure}" \\* ARABIC `, '9')],
+      'with a bookmark behind the name': [numbered('图', plain, '7') + numbered('图', plain, '8') + numbered('图', ` SEQ ${figure} _RefA \\* ARABIC `, '7')],
+      'that begin with 5': [numbered('图', ` SEQ ${figure} \\r 5 `, '9') + numbered('图', plain, '9'), ['图5。', '图6。']],
+      'that begin with 5, one of them of chapters': [numbered('图', ` SEQ ${figure} \\r 5 `, '9') + numbered('图', anew, '9')],
+    }
+    for (const [name, [body, updated]] of Object.entries(series)) await check(`F9 on numbers ${name}, ${figure}`, async () => {
+      const bytes = await docx(body + other), file = await read(bytes), words = updated ? [...updated, '别的段落'] : file.words
+      await open(bytes)
+      await f9(all)
+      const saved = await save()
+      same(saved.words, words, 'after F9')
+      same(saved.codes, file.codes, 'codes')
+      if (!updated) return
+      await call('undo')
+      same((await save()).words, file.words, 'after one undo')
+      await call('redo')
+      same((await save()).words, words, 'after one redo')
+    })
+  }
+  // A reference shows the words of its bookmark: with a number in it that stays, it stays too, as one to that reference does.
+  const ofChapter = ' SEQ 图 \\* ARABIC \\s 1 ', figureAt = (id, name, label, was, words = '') => p(named(id, name, text(label) + field(ofChapter, was) + text(words)))
+  const chapters = () => docx(chapter('第一章') + figureAt(11, '_RefA', '图1-', '1') + chapter('第二章') + figureAt(12, '_RefB', '图2-', '1') + chapter('第三章') + figureAt(13, '_RefC', '图3-', '1') +
+    p(named(14, '_RefT', text('表') + field(' SEQ 表 \\* ARABIC ', '7'))) + p(text('图3-') + field(ofChapter, '2') + named(15, '_RefW', text('付款'))) +
+    p(named(16, '_RefR', text('见二：') + field(' REF _RefB \\h ', '图2-1')) + text('；')) + p(text('见三：') + field(' REF _RefC \\h ', '图3-1') + text('；')) + p(text('转引：') + field(' REF _RefR \\h ', '见二：图2-1') + text('；')) +
+    p(text('见表：') + field(' REF _RefT \\h ', '表7') + text('；')) + p(text('见文：') + field(' REF _RefW \\h ', '旧') + text('；')) + p(text('页码：') + field(' PAGEREF _RefC \\h ', '9') + text('；')) + other)
+  await check('F9 on references to numbers of chapters', async () => {
+    const bytes = await chapters(), file = await read(bytes)
+    const news = file.words.map(w => ({ '表7': '表1', '见表：表7；': '见表：表1；', '见文：旧；': '见文：付款；', '页码：9；': '页码：1；' })[w] || w)
+    await open(bytes)
+    await f9(all)
+    same((await save()).words, news, 'after F9')
+    await call('undo')
+    same((await save()).words, file.words, 'after one undo')
+    await call('redo')
+    same((await save()).words, news, 'after one redo')
+  })
+  await check('F9 behind one reference to a number of a chapter', async () => {
+    const bytes = await chapters(), file = await read(bytes)
+    await open(bytes)
+    for (const words of ['见二：', '转引：', '见三：']) await f9(async () => { await select(words)(); must((await call('collapse_selection', { to: 'end' })).success, 'no caret') })
+    same((await save()).words, file.words, 'after F9')
+  })
+  for (const action of ['accept', 'reject']) await check(`references to numbers of chapters after ${action}ing all revisions`, async () => {
+    const see = (name, was) => p(text('见：') + field(` REF ${name} \\h `, was) + text('；'))
+    await open(await docx(chapter('第一章') + p(del(21, text('图1-') + field(ofChapter, '1') + text('删'))) + figureAt(11, '_RefA', '图1-', '2', '存') +
+      chapter('第二章') + p(named(12, '_RefB', text('图2-') + field(ofChapter, '1') + del(22, text('旧')) + ins(23, text('新')))) + p(named(13, '_RefW', del(24, text('甲')) + ins(25, text('乙')) + text('款'))) +
+      see('_RefA', '图1-2存') + see('_RefB', '图2-1旧') + see('_RefW', '甲款') + other))
+    must((await call('resolve_all_revisions', { action })).success, 'not done')
+    const accepted = action === 'accept'
+    same((await save()).words, ['第一章', ...(accepted ? [] : ['图1-1删']), '图1-2存', '第二章', accepted ? '图2-1新' : '图2-1旧', accepted ? '乙款' : '甲款', '见：图1-2存；', accepted ? '见：图2-1新；' : '见：图2-1旧；', accepted ? '见：乙款；' : '见：甲款；', '别的段落'], 'words')
+  })
+  await check('accepting all revisions leaves numbers of chapters alone', async () => {
+    const code = ' SEQ 图 \\* ARABIC \\s 1 ', gone = `<w:p><w:del w:id="9" w:author="甲" w:date="2026-01-01T00:00:00Z">${field(code, '1').replace(/<(\/?)w:t(?=[ >])/g, '<$1w:delText').replace(/instrText/g, 'delInstrText')}</w:del>${text('删')}</w:p>`
+    await open(await docx(gone + numbered('图1-', code, '2', '乙') + numbered('图2-', code, '1', '丙') + other))
+    must((await call('resolve_all_revisions', { action: 'accept' })).success, 'not accepted')
+    same((await save()).words, ['删', '图1-2乙', '图2-1丙', '别的段落'], 'words')
   })
   await check('F9 in a document that is only for reading changes nothing', async () => {
     const bytes = await mixed()
@@ -412,6 +483,32 @@ try {
     const after = await save()
     same(after.words, before.words.map(w => w.replace('别的', '改过的')), 'words')
     same((after.xml.match(/<wp:anchor/g) || []).length, 1, 'shapes')
+  })
+  // ---- names and index entries, which the engine writes in its own way and in the language of its interface ----
+  const entry = c => mark('begin') + code(` ${c} `) + mark('end')
+  const captions = [
+    p(field('TOC \\c &quot;Figure&quot; \\h', '图一的目录行')), // the switches of a table of figures as the engine orders them: only the name is looked at
+    ...['Figure', 'Table', 'Illustration', 'Drawing', 'Text', 'Equation', '图', '图示'].map(name => p(text(name + ' ') + field(`SEQ ${name} \\* ARABIC`, '1') + text(' 图注'))),
+    // what else a caption's code can say; Writer drops it, or the name itself when no switch follows
+    ...[['SEQ 甲 \\* ARABIC \\s 1', '1'], ['SEQ 甲 \\* ARABIC \\s 1', '2'], ['SEQ 甲 \\r 5', '5'], ['SEQ 乙 \\h', ''], ['SEQ 乙 \\c', '1'], ['SEQ 乙 \\n', '3'],
+      ['SEQ 丙 \\* MERGEFORMAT', '1'], ['SEQ 丁 \\* CHINESENUM3', '一'], ['SEQ 戊 \\* roman \\* MERGEFORMAT', 'i'], ['SEQ 己', '1'], ['SEQ &quot;庚&quot;', '1'], ['seq 辛 \\* arabic', '1'], ['SEQ Figure', '2'], ['SEQ Table \\s 1', '1'],
+    ].map(([code, shown]) => p(text('编号 ') + field(code, shown) + text(' 其他写法'))),
+    p(text('条目') + entry('XE &quot;合同:解除&quot; \\b') + entry('XE &quot;违约&quot; \\i') + entry('XE &quot;管辖&quot; \\t &quot;见仲裁&quot;') + entry('XE &quot;保密&quot;') + entry('TC &quot;附件一&quot; \\f C \\l 2') + entry('TC &quot;附件二&quot;')),
+  ].join('') + other
+  for (const language of ['zh-CN', 'zh-TW', 'en-US']) await check(`names of numberings and index entries keep the code they have, interface in ${language}`, async () => {
+    await page.close()
+    page = await openEditor(browser, { clipboard: false, query: 'uilang=' + language })
+    const bytes = await docx(captions), before = await read(bytes)
+    await open(bytes)
+    await change('别的段落', '改过的段落')
+    const saved = await save(), words = before.words.map(w => w.replace('别的', '改过的')), codes = file => file.codes.map(c => c.replaceAll('&quot;', '"'))
+    same(codes(saved), codes(before), 'codes')
+    same(saved.words, words, 'words')
+    must(!/_awd|ADDIN awd/.test(saved.xml), 'a mark is left')
+    await open(saved.bytes)
+    const again = await save()
+    same(codes(again), codes(before), 'codes after a second save')
+    same(again.words, words, 'words after a second save')
   })
 } finally { await browser.close(); server.close() }
 console.log(failed ? failed + ' failed' : 'all passed')

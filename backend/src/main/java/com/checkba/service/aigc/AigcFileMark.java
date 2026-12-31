@@ -207,7 +207,7 @@ public final class AigcFileMark {
         return null;
     }
 
-    private static String freeId(Document rels) {
+    static String freeId(Document rels) {
         NodeList all = rels.getElementsByTagNameNS(RELS_NS, "Relationship");
         java.util.Set<String> used = new java.util.HashSet<>();
         for (int i = 0; i < all.getLength(); i++) used.add(((Element) all.item(i)).getAttribute("Id"));
@@ -217,33 +217,43 @@ public final class AigcFileMark {
     }
 
     /** Same prefix as the root element, so the new element does not redeclare the namespace. */
-    private static String qualified(Document doc, String name) {
+    static String qualified(Document doc, String name) {
         String prefix = doc.getDocumentElement().getPrefix();
         return prefix == null ? name : prefix + ":" + name;
     }
 
-    private static ZipFile open(byte[] bytes) throws IOException {
+    static ZipFile open(byte[] bytes) throws IOException {
         return ZipFile.builder().setSeekableByteChannel(new SeekableInMemoryByteChannel(bytes)).get();
     }
 
     private static byte[] part(ZipFile zip, String name) throws IOException {
+        return part(zip, name, MAX_PART);
+    }
+
+    static byte[] part(ZipFile zip, String name, int max) throws IOException {
         ZipArchiveEntry entry = zip.getEntry(name);
         if (entry == null) throw new IOException("part missing");
         try (InputStream in = zip.getInputStream(entry)) {
-            byte[] data = in.readNBytes(MAX_PART + 1);
-            if (data.length > MAX_PART) throw new IOException("part too large");
+            byte[] data = in.readNBytes(max + 1);
+            if (data.length > max) throw new IOException("part too large");
             return data;
         }
     }
 
     /** Untouched entries are copied compressed, in their order; the parts in {@code changed} are replaced or added. */
-    private static byte[] rewrite(ZipFile zip, Map<String, byte[]> changed) throws IOException {
+    static byte[] rewrite(ZipFile zip, Map<String, byte[]> changed) throws IOException {
+        return rewrite(zip, changed, java.util.Set.of());
+    }
+
+    /** Same, without the entries in {@code dropped}. */
+    static byte[] rewrite(ZipFile zip, Map<String, byte[]> changed, java.util.Set<String> dropped) throws IOException {
         Map<String, byte[]> left = new LinkedHashMap<>(changed);
         SeekableInMemoryByteChannel sink = new SeekableInMemoryByteChannel();
         try (ZipArchiveOutputStream out = new ZipArchiveOutputStream(sink)) {
             long time = -1;
             for (ZipArchiveEntry entry : java.util.Collections.list(zip.getEntriesInPhysicalOrder())) {
                 if (time < 0) time = entry.getTime();
+                if (dropped.contains(entry.getName())) continue;
                 byte[] data = left.remove(entry.getName());
                 if (data != null) {
                     put(out, entry.getName(), data, entry.getTime());
@@ -359,11 +369,11 @@ public final class AigcFileMark {
         return builder;
     }
 
-    private static Document parse(byte[] xml) throws Exception {
+    static Document parse(byte[] xml) throws Exception {
         return builder().parse(new ByteArrayInputStream(xml));
     }
 
-    private static byte[] serialize(Document doc) throws Exception {
+    static byte[] serialize(Document doc) throws Exception {
         doc.setXmlStandalone(true);
         var transformer = TransformerFactory.newDefaultInstance().newTransformer();
         transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");

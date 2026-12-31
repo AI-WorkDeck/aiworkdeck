@@ -166,7 +166,9 @@ Run-Native "$Resources\jre\bin\java.exe" @('-Dfile.encoding=UTF-8','-Dstdout.enc
     $stageFailures += "core: $_"
 }
 try {
-Run-Native "$Resources\python\python.exe" @('-I','-m','venv',"$Root\dpia-venv") 'dpia-venv'
+# The venv shares the installed app's standard library; -I ignores the variable, so -B too.
+$env:PYTHONDONTWRITEBYTECODE = '1'
+Run-Native "$Resources\python\python.exe" @('-I','-B','-m','venv',"$Root\dpia-venv") 'dpia-venv'
 $python = "$Root\dpia-venv\Scripts\python.exe"
 $env:PYTHONIOENCODING = 'utf-8'
 $env:DSH_DPIA_PDF_FONT = "$Resources\frontend\dist\zetaoffice\cjk-kai.ttf"

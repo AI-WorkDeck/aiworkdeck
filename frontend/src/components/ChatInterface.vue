@@ -545,7 +545,9 @@
           <div v-else-if="msg.role === 'ASSISTANT'" class="assistant-root-wrapper">
              <RootBubble
                :bubble="reviewBubbleView(turn, msg)"
+               :conversation-id="currentConversationId"
                :user-message="turn.user?.bubble.content || ''"
+               :start-file-id="turn.user?.bubble.openFileId"
                :is-latest="index === bubbles.length - 1"
                :review-states="reviewStates"
                :file-changes="filesForBubble(msg)"

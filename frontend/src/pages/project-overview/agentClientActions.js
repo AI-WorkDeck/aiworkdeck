@@ -1318,7 +1318,9 @@ export const agentClientActionMethods = {
             // fileId，子任务才能区分意见书与参考文件。派发那一刻从实际 executor 反查
             // （resolveLibreExecutorFileId），等待期间用户切了活跃编辑器也不跟着变；
             // 查不到就明确 null，不猜、不拿用户传入的 fileId 冒充。
-            const isAgentDocReadAction = commandAction === 'get_document_text' || commandAction === 'get_paragraph'
+            // the backend writes tracked changes onto a read only when both came from the same document (dev-board#3140)
+            const isAgentDocReadAction = ['get_document_text', 'get_paragraph', 'list_revisions', 'find_text_locations',
+                'get_clauses', 'get_outline', 'get_cursor_context', 'table_read'].includes(commandAction)
             const readSourceFileId = isAgentDocReadAction && typeof this.resolveLibreExecutorFileId === 'function'
                 ? (this.resolveLibreExecutorFileId(this.libreOfficeExecutor) ?? null)
                 : null

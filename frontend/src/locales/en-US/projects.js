@@ -226,6 +226,7 @@ export default {
     conflictMark: "Not saved: changed elsewhere",
     saveAgain: "Save again",
     leaveTitle: "Some case details are not saved",
+    docsTitle: "Some documents are not saved",
     leaveBody: "Not saved: {fields}. If you leave without saving, these changes will be lost.",
     stay: "Stay here",
     discardLeave: "Don't save, leave",

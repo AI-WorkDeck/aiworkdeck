@@ -125,3 +125,11 @@
 `vite.business-plugins.config.js` 必须统一 root、传入模块 ID 和生成的导入目标路径分隔符；Windows 路径不能直接与 POSIX 前缀比较。Desktop Build 的前端步骤明确用 Bash，`build:h5` 后校验非空 `dist/build/h5/index.html`，避免 PowerShell 将前一步失败掩盖为后续编辑器构建成功。随包插件的 Vue scope/chunk hash 受构建绝对路径影响，跨平台校验以源码、结构和运行行为为准。
 
 `desktop/scripts/patch-nsis-known-folder.js` 在 postinstall 精确回移 electron-builder PR#9769，修复 24.13.3 首装路径查询后的固定长度越界读取；未知模板结构必须失败，不能跳过。来源见 `desktop/scripts/UPSTREAM.md`。打包后 Windows 跑 `test-nsis-known-folder.ps1`：旧读法在保护页负例中应以 0xC0000005 退出，实际修复块和真实 KnownFolder 查询应成功。随后仍执行真实安装→重装→卸载关联测试；失败保留安装器一天，并记录 SHA256 与 Windows Application 崩溃事件。首轮失败未取得 fault module/dump，不把相同退出码当成已证明同一根因。
+6.5.8. **软件开着时装、卸载，以及 Windows 关机注销**（dev-board#3130）：后端被直接杀掉时本机 H2 库可能留下坏索引，
+   所以两处都先请它正常关库。① `build/installer.nsh` 的 `customCheckAppRunning`：先弹 electron-builder 原有的
+   「正在运行」提示（静默安装不弹），再用不带 `/F` 的 `taskkill` 发 `WM_CLOSE`，外壳按平常退出，对已装的旧版也有效；
+   最多等 60 秒多一点，之后才落到 electron-builder 自带的 `_CHECK_APP_RUNNING`（它直接结束安装目录下所有进程）。
+   定义了这个宏，模板就不再自带 `getProcessInfo.nsh` 与 `Var pid`，两行由 `installer.nsh` 补上；**升级 electron-builder
+   要回头核 `allowOnlyOneInstallerInstance.nsh`**。② 关机注销不走 `before-quit`：`main.js` 监听主窗口的 `session-end`，
+   由 `services/session-end.js` 堵住主线程最多 4.5 秒，等后端进程真正退出；处理函数一返回系统就会结束外壳，
+   所以这里不能改成 promise。CI 用 `scripts/test-backend-clean-stop.ps1` 对真安装包各走一遍（注销是发消息模拟的）。

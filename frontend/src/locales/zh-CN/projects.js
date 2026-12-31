@@ -227,6 +227,7 @@ export default {
     conflictMark: "未保存：别处已改过",
     saveAgain: "再存一次",
     leaveTitle: "有案件信息没保存",
+    docsTitle: "有文档没保存",
     leaveBody: "{fields}还没存上。不保存就离开，这些改动会丢失。",
     stay: "留在这里",
     discardLeave: "不保存，离开",

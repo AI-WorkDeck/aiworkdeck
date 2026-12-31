@@ -1691,6 +1691,31 @@ export function withdrawCrossBorderConsent() {
   return changeCrossBorderConsent('DELETE')
 }
 
+/** 复制、导出回答时的可见标识「AI生成内容」（dev-board#3062）：这个对话要不要加、要不要先问。不带对话号 = 设置页。 */
+export function getVisibleLabel(conversationId) {
+  const query = conversationId ? `?conversationId=${encodeURIComponent(conversationId)}` : ''
+  return request({ url: `/api/ai/visible-label${query}`, method: 'GET', timeout: 5000, accountPrompt: false })
+}
+
+/** off = 申请不加；termsVersion 是用户看到的那一版条款 */
+export function setVisibleLabelOff(off, termsVersion) {
+  return request({ url: '/api/ai/visible-label', method: 'PUT', data: { off, termsVersion } })
+}
+
+/** 只记在这台电脑上：什么时候复制过、带没带标识，不含文字 */
+export function recordAnswerCopied(conversationId, labelled) {
+  return request({ url: '/api/ai/visible-label/copied', method: 'POST', data: { conversationId, labelled }, accountPrompt: false })
+}
+
+/** AI 直接生成的文件（dev-board#3062）：要不要问，以及刚才那批里还带标识的文件 */
+export function getLabelledFiles(projectId) {
+  return request({ url: `/api/ai/visible-label/made?projectId=${encodeURIComponent(projectId)}`, method: 'GET', accountPrompt: false })
+}
+
+export function removeVisibleLabel(projectId, fileIds) {
+  return request({ url: '/api/ai/visible-label/made/remove', method: 'POST', data: { projectId, fileIds } })
+}
+
 export function getSiteStatus() {
   return request({
     url: '/api/site',
@@ -2593,6 +2618,11 @@ export function extractArchive(projectId, fileId) {
       'Content-Type': 'application/json',
     },
   });
+}
+
+/** {running}: whether the local backend is still writing or registering files in bulk, in any project. */
+export function getFileWork() {
+  return request({ url: '/api/desktop/file-work', method: 'GET', timeout: 5000, logBody: false, accountPrompt: false });
 }
 
 // 创建文件
@@ -5719,8 +5749,8 @@ export const markVaultNoteChecked = (path) => vaultCall('/review/check', 'POST',
 export const askVault = (question) => vaultCall('/ask', 'POST', { question }, 150000);
 // 首次引导（dev-board#2007）：把一个资料文件夹整理成知识库
 export const scanVaultOnboarding = (path) => vaultCall('/onboarding/scan', 'POST', { path });
-export const startVaultOnboarding = (path) => vaultCall('/onboarding/start', 'POST', { path });
-export const resumeVaultOnboarding = () => vaultCall('/onboarding/resume', 'POST', {});
+export const startVaultOnboarding = (path, destination) => vaultCall('/onboarding/start', 'POST', { path, destination });
+export const resumeVaultOnboarding = (destination) => vaultCall('/onboarding/resume', 'POST', { destination });
 export const pauseVaultOnboarding = () => vaultCall('/onboarding/pause', 'POST', {});
 export const getVaultOnboarding = () => vaultCall('/onboarding/status').then((d) => (d && d.job) || null);
 export const dismissVaultOnboarding = () => vaultCall('/onboarding/dismiss', 'POST', {});

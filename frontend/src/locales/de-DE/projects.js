@@ -205,6 +205,7 @@ export default {
     "conflictMark": "Nicht gespeichert: anderswo geändert",
     "saveAgain": "Erneut speichern",
     "leaveTitle": "Einige Falldaten sind nicht gespeichert",
+    "docsTitle": "Einige Dokumente sind nicht gespeichert",
     "leaveBody": "Nicht gespeichert: {fields}. Wenn Sie ohne Speichern gehen, gehen diese Änderungen verloren.",
     "stay": "Hier bleiben",
     "discardLeave": "Nicht speichern, verlassen",

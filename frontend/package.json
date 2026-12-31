@@ -112,6 +112,7 @@
     "test:lowa-table-cell-hidden-deletions": "node tests/lowa-e2e/table-cell-hidden-deletions.mjs",
     "test:lowa-ppt-ai-slide-body": "node tests/lowa-e2e/ppt-ai-slide-body.mjs",
     "test:lowa-word-parity": "node tests/lowa-e2e/word-parity.mjs",
+    "test:lowa-proxy-members": "node tests/lowa-e2e/proxy-members.mjs",
     "test:lowa-field-text": "node tests/lowa-e2e/docx-field-text.mjs",
     "test:lowa-generated": "node tests/lowa-e2e/generated-docx.mjs",
     "test:lowa-reply": "node tests/lowa-e2e/reply-insertion.mjs",

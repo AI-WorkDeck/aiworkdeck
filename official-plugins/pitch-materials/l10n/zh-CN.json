@@ -331,7 +331,7 @@
   "panel.rfp.dropRfpHint": "已按公告正文生成初稿，拖入正式招标文件自动补全评分细则。",
   "panel.rfp.dropRfpNoDraft": "把正式招标文件放进这个项目，可以自动补全评分细则。",
   "panel.leads.searchOnce": "搜一次 {price}",
-  "panel.leads.autoRefresh": "每天自动更新一次",
+  "panel.leads.autoRefresh": "每天自动更新一次，每次 {price}",
   "panel.leads.detailPrice": "读取正文 {price}",
   "panel.leads.noBody": "公告没有正文",
   "panel.leads.updatedAt": "更新于 {time}",
