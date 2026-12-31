@@ -2082,6 +2082,9 @@ export default {
     scheduleFocusRetry(epoch) {
       if (this._backendHealthDisposed || !epoch || epoch !== this._activeEpoch) return
       if (this._focusRetryTimer) return
+      // Not answered yet, or a replay is running: the handoff gives the keyboard over when it is done. Retrying
+      // meanwhile cannot succeed, and on a busy computer the used-up budget dropped the keys still waiting (dev-board#3089).
+      if (this._awaitingActiveAck || this._inputHandoff?.isReplaying?.()) return
       const activeEl = typeof document !== 'undefined' ? document.activeElement : null
       if (this.isInteractiveFocusOutsideEditor(activeEl, { respectSiblingFrame: true })) return
       if (!this.isHostWindowFocused()) return
@@ -2109,6 +2112,7 @@ export default {
       }, delay)
     },
     focusEditorIfSafe() {
+      if (this._inputHandoff?.isReplaying?.()) return false // the frame is inert; the replay hands the keyboard over when it ends
       if (!this.isEditorInputActive() || this.paneFocused === false || !this.ready || this.loadingOverlayVisible || this.docLoadFailed) return false
       const activeEl = typeof document !== 'undefined' ? document.activeElement : null
       if (this.isInteractiveFocusOutsideEditor(activeEl, { respectSiblingFrame: true })) {

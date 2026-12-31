@@ -88,6 +88,7 @@
     "test:lowa-tab-switch-iframe": "node tests/lowa-e2e/tab-switch-iframe-focus.mjs",
     "test:lowa-comparison-contract": "node tests/lowa-e2e/comparison-contract-versions.mjs",
     "test:lowa-e2e": "node tests/lowa-e2e/run.mjs",
+    "test:lowa-list-click": "node tests/lowa-e2e/list-click-typing.mjs",
     "test:lowa-own-draft": "node tests/lowa-e2e/own-draft-record-changes.mjs",
     "test:lowa-new-document-templates": "node tests/lowa-e2e/new-document-templates.mjs",
     "test:lowa-aigc-record": "node tests/lowa-e2e/aigc-record-save.mjs",
