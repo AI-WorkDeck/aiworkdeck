@@ -59,3 +59,7 @@
 ## 查到的条文与回答内容不一致时的提示（dev-board#3072）
 - `LawArticleContentCheck`（桌面挂 `RunGuard.lawContent`、并入 `sourceNotice`/`guard.amountNote`；手机端挂 `MobileAssistantService` 回答末段）：只比对本轮成功从法律数据库/官方法律网页查到且未截断的条文，只提示两种能稳妥判断的不一致——(1) 用引号直接引用条文原话与查到的原文不符；(2) 明确归因于条文的期限、比例/倍数或金额与查到的原文不符。
 - 保守防误报：省略号/「（略）」节选按段有序匹配；统一标点、全半角、繁简、中阿数字及等价单位（`1年=12个月`、`6个月=半年`、`15日=15天`、`30%=百分之三十`、`2倍=两倍=二倍`）；同一条保留新旧多版本，命中任一版本不报，明确引用未查到的版本年份时保守不报；短术语引号、无引号纯转述、本案合同/案情数字、算式内数字、截断原文与同句含未查到条文时均不报。提示文案走 `AssignmentTexts.lawContentMismatchNotice`（简/繁/英按回答语言自适应），点明条号与具体差异，不改模型原文、不写「已核对」。回归：`LawArticleContentCheckTest`、`AgentOrchestratorInboxTest.statuteContentMismatchIsNotedOnDesktopWithoutFalsePositives`、`MobileAssistantServiceTest.statuteContentMismatchIsNotedOnMobileWithoutFalsePositives`。
+
+## #3050 补齐（PR #2924，从 ai-chat.md 移来）
+
+自配/直连法宝的 `PluginMcpException` 与 `Error calling MCP server|tool` 同样换成不可用标记；900001 只在作错误码时认（不吞 1900001、900001元、第900001条）。`LawSourceDownPolicy` 按 `noteRoundOffered`（编排器每轮记下发集合）认出本轮从未下发法宝工具（问答模式、交办运行、未登录），与「查过但一条没查到」一并按严格态标未核实；问答模式只是引用条文、没写「已核实」时不再补一轮，由 `finalNotice` 直接附说明；「未查到」按分句豁免，同句另引的条文照标；查到一部分、另一部分失败又不点条号写「经核实」时另有更正提醒。回归 `Law*3050Test`（五个类，从 0.99.1 搬来）。
