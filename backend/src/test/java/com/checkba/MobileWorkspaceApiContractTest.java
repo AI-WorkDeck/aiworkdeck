@@ -117,6 +117,27 @@ class MobileWorkspaceApiContractTest {
                 .andExpect(jsonPath("$.code").value(1));
         assertNotNull(AuthController.getUserIdFromSession(sid));
     }
+    /** dev-board#3088：停用不看版本号；开启认新旧两版；日程只认自己那一版。 */
+    @Test void assistantTakesBothNoticeVersionsAndTurningOffNeedsNone() throws Exception {
+        String sid=register(),other=register();String path="/api/mobile/assistant/settings";
+        for(String each:List.of(sid,other)) put("/api/mobile/backup-consent",each,Map.of("enabled",true,"consentVersion","2026-10-11"));
+        put(path,sid,Map.of("enabled",true,"consentVersion","2026-10-27")).andExpect(jsonPath("$.data.consentEnabled").value(true))
+                .andExpect(jsonPath("$.data.reconfirmRequired").value(true)).andExpect(jsonPath("$.data.consentVersion").value("2026-10-27"));
+        put(path,other,Map.of("enabled",true,"consentVersion","2026-10-27"));
+        put(path,sid,Map.of("enabled",true,"consentVersion","2026-12-29")).andExpect(jsonPath("$.data.consentEnabled").value(true))
+                .andExpect(jsonPath("$.data.reconfirmRequired").value(false));
+        put(path,sid,Map.of("enabled",true,"consentVersion","2026-10-27")).andExpect(jsonPath("$.data.reconfirmRequired").value(false));
+        put(path,sid,Map.of("enabled",true,"consentVersion","2099-01-01")).andExpect(jsonPath("$.code").value(1));
+        put(path,sid,Map.of("enabled",true)).andExpect(jsonPath("$.code").value(1));
+        put(path,sid,Map.of("enabled",false)).andExpect(jsonPath("$.data.consentEnabled").value(false));
+        put(path,sid,Map.of("enabled",true,"consentVersion","2026-12-29"));
+        put(path,sid,Map.of("enabled",false,"consentVersion","2099-01-01")).andExpect(jsonPath("$.data.consentEnabled").value(false));
+        mvc.perform(get("/api/mobile/assistant/status").header("X-Session-Id",other)).andExpect(openApi().isValid(validator))
+                .andExpect(jsonPath("$.data.consentEnabled").value(true)).andExpect(jsonPath("$.data.reconfirmRequired").value(true));
+        put("/api/mobile/calendar/settings",sid,Map.of("enabled",true,"consentVersion","2026-12-29")).andExpect(jsonPath("$.code").value(1));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(path).contentType(APPLICATION_JSON)
+                .content("{\"enabled\":false}")).andExpect(jsonPath("$.data").doesNotExist());
+    }
     @Test void feedbackMineReturnsOnlyOwnPublishedReplyAndMatchesOpenApi() throws Exception {
         assertFalse(feedbackUpload.isConfigured(), "Synthetic feedback must never reach the production inbox");
         assertFalse(optimizer.isEnabled(), "Tests must never send maintainer notifications");
