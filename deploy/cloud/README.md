@@ -255,6 +255,10 @@
 | `<站点>-ai`（可选，`AWD_HC_AI_SITES`） | 官网 AI 网关 15 分钟内被拒 ≥3 条且 0 条成功 | 1（窗口自带去抖） |
 | `zdr-<模型>` | `AWD_HC_ZDR_MODELS` 里的模型在 OpenRouter 上没有 ZDR 供应商，或清单拉取失败（默认不启用；每 24 小时查一次，故障时每天提醒一次） | 1 |
 
+短信里的名称是中文，由 `AWD_HC_SMS_NAMES`（标签=名称）加检查种类拼成，例如「国内云端不可用」。**短信名称里不能出现网址或域名**，
+阿里云会拒收（`isv.PARAM_NOT_SUPPORT_URL`）；邮件和日志仍用 `addin-health` 这种原名。
+跨机拨测的短信名称取 `/etc/aiworkdeck/site-probe.json` 每个目标的 `sms_name`，同样写中文、不写域名。
+
 报一次后保持安静直到恢复（恢复只发邮件，短信模板只有「失败」一种），持续故障每 6 小时再提醒。
 `--dry-run` 只打印不发、不写状态；`--test` 发一条测试告警。阈值见 `deploy/ops/health-check.env.example`。
 
