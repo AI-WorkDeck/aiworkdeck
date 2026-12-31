@@ -114,6 +114,7 @@ public class ClientAgentBuilderService {
         Set<String> unreadable = new HashSet<>();
         if (folders.isEmpty()) return new Snapshot(out, 0, 0, blocked, unreadable);
         VaultAiMarks.Marks marks = aiMarks.current();
+        long chosen = vault.selectionNumber();
         for (VaultService.Entry e : notesIn(folders)) {
             VaultService.NoteView note;
             try { note = vault.read(e.path()); } catch (IOException | RuntimeException ex) { skipped++; unreadable.add(e.path()); continue; }
@@ -123,6 +124,7 @@ public class ClientAgentBuilderService {
             out.add(new ClientAgentKnowledge.Doc(e.path(), content));
             chars += content.length();
         }
+        if (!vault.isSelected(chosen)) throw new IllegalArgumentException(LangText.of("知识库刚换了，请重试", "The knowledge base has just changed; please try again"));
         return new Snapshot(out, skipped, chars, blocked, unreadable);
     }
 

@@ -210,6 +210,18 @@ test('the relay hands the editor held bytes for opening, comparing and merging',
   await Promise.all(calls)
 })
 
+test('the relay tells the editor which numbers of the files it must not count', async () => {
+  const chapters = await docx({ 'word/document.xml': part(field(' SEQ 图 \\* ARABIC \\s 1 ', '1')), 'word/footnotes.xml': part(field(' SEQ Table \\* CHINESENUM3 ', '一')).replaceAll('w:document', 'w:footnotes') })
+  const plain = await docx({ 'word/document.xml': part(field(' SEQ 图 \\* ARABIC ', '1')) }), sent = []
+  const relay = createRelayExecutor({ send: m => { sent.push(m) }, subscribe: () => () => {} })
+  const calls = [relay.executeCommand('load_document', { bytes: chapters }), relay.executeCommand('load_document', { bytes: plain }),
+    relay.executeCommand('build_comparison_document', { baseBytes: plain, revisedBytes: chapters }), relay.executeCommand('load_document', { name: 'blank' })]
+  for (let i = 0; i < 100 && sent.length < 4; i++) await new Promise(r => setTimeout(r, 10))
+  relay.dispose()
+  await Promise.all(calls)
+  assert.deepEqual(sent.map(m => m.params.fixedNumbers), [['图', 'table'], [], ['图', 'table'], undefined])
+})
+
 test('the relay gives the fields back whatever name the export is given', async () => {
   const bytes = await holdFields(await docx({ 'word/document.xml': part(field(' DATE ', '旧')) }))
   for (const name of ['合同.修订稿', '合同.docx', undefined]) {

@@ -198,7 +198,7 @@ LocalAsrClient 1
 MeetingTranscriptionService 4
 
 [the team knowledge base: vault storage and sync; every AI reader filters marked copies through VaultAiMarks]
-VaultService 10
+VaultService 11
 VaultSyncEngine 4
 VaultSyncState 3
 # VaultLocalAiFolders does not check the mark: it reads the list of closed folders, the names in a folder and file attributes, never a note, and answers only which places are closed.
