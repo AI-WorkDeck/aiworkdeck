@@ -150,15 +150,22 @@ export const fileOpenTabsMethods = {
     },
     // A click in the file list leaves the keyboard on the list, so typing after switching back
     // to an already-open document went nowhere (dev-board#3089). Hand the keyboard to the editor
-    // of the document now shown. Arrow keys in the list (file-navigate) do not come here and keep
-    // the list's focus; a document still loading takes the keyboard when its loading screen ends.
+    // of the document now shown. The editor itself never takes the keyboard from the file list
+    // (it is an outside control): releaseListKeyboard lets go first. Arrow keys in the list
+    // (file-navigate) do not come here and keep the list's focus; a document still loading keeps
+    // what is typed and takes the keyboard when it is ready. With the same document open in both
+    // panes, the editor of the focused pane takes it.
     giveKeyboardToShownEditor(file) {
       if (!file || file.isFolder) return
       this.$nextTick(() => {
         const refs = this._libreRefs || {}
         for (const pane of ['left', 'right']) {
           const ed = refs[pane + ':' + file.id]
-          if (!ed || ed.active === false || typeof ed.focusEditorIfSafe !== 'function') continue
+          if (!ed || typeof ed.focusEditorIfSafe !== 'function') continue
+          const shown = typeof ed.isEditorInputActive === 'function' ? ed.isEditorInputActive() : ed.active !== false
+          if (!shown || ed.paneFocused === false) continue
+          if (!ed.ready || ed.loadingOverlayVisible || ed.docLoadFailed) return
+          if (ed._inputHandoff?.isReplaying?.()) return // the replay hands the keyboard over when it ends
           try { ed.focusEditorIfSafe() } catch (e) { /* ignore */ }
           return
         }
