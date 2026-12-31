@@ -84,7 +84,7 @@ public class MobileCalendarService {
         for(var dir:directories.findByUserIdAndDeviceId(user,device)) known.put(dir.getProjectKey(),dir);
         var row=snapshots.findByUserIdAndDeviceId(user,device).orElseGet(MobileCalendarSnapshot::new);
         if(row.getSourceUpdatedAt()!=null && !source.isAfter(row.getSourceUpdatedAt()))
-            return Map.of("accepted",false,"syncedAt",row.getSyncedAt().toString());
+            return Map.of("accepted",false,"syncedAt",row.getSyncedAt().toString(),"truncated",row.isTruncated());
         List<Map<String,Object>> events=new ArrayList<>();
         Set<String> ids=new HashSet<>();
         for(var event:incoming) {
