@@ -41,7 +41,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 - `ci-details.md`：Maven 缓存与 Central 回退、字体来源、时序用例、drawio 跳过、Windows teardown。红线：不许把 `setup-java cache: maven` 或别的 `~/.m2` 保存加回来；不用固定等待或重跑碰绿代替完成信号；Windows 上删临时目录用异步 `fs.rm`；文字契约检查里的已知结果，故障修好时必须移除对应预期。
 - `app-e2e.md`：冷启动全配方、J13 资源包、流式等待、陈旧断言。跑全应用测试前必读。红线：自起 dev server 必须同时指向同一个隔离后端；上传端点只用数字 `id`；发版前看 skip 清单有没有新面孔。
 - `electron-e2e.md`：桌面 e2e、CDP 输入、meeting-e2e、真机走查的环境地雷。红线：进程树整棵收，CDP 端口不写死；不退回页面内伪造点击；隔离一律用 `AWD_HOME`；断言中文的套件先写语言。
-- `backend-tests.md`：`@SpringBootTest`、H2 文件锁、常量内联、`@Table` 列名、`@ConditionalOnMissingBean`。红线：desktop profile 的测试必须覆盖 `spring.datasource.url`，不得指向真实库；H2 绝不退回 `AUTO_SERVER=TRUE`；`indexes` / `uniqueConstraints` 写 snake_case 物理列名；改跨类常量后 `mvn clean test`；删「零引用」的 bean 前先查条件装配。
+- `backend-tests.md`：`@SpringBootTest`、H2 文件锁、常量内联、`@Table` 列名、`@ConditionalOnMissingBean`。红线：desktop profile 的测试必须覆盖 `spring.datasource.url`，不得指向真实库；H2 绝不退回 `AUTO_SERVER=TRUE`；本机库只在打开之前复制（`DesktopDatabaseBackup`），绝不自动修复、替换或清空；`indexes` / `uniqueConstraints` 写 snake_case 物理列名；改跨类常量后 `mvn clean test`；删「零引用」的 bean 前先查条件装配。
 - `worktree-traps.md`：dev vite 变脏、`node_modules` 落后、`dist/zetaoffice` glue 过期。红线：只借兄弟 worktree 的 `lowa/` 与字体，glue 一律本树构建。
 
 **服务器**
