@@ -77,7 +77,7 @@ test('editor page relays the switch request and the shown editor runs the Go men
     ...names.map(n => n === 'runCommandById' ? id => ran.push(id) : () => {}))
   for (const active of [true, false]) {
     let event
-    const vm = { file: { id: 7 }, active }
+    const vm = { file: { id: 7 }, active, recentLostInputNotice: () => '' }
     vm.subscribeHostEvents = editor.methods.subscribeHostEvents.bind(vm)
     vm.subscribeHostEvents({ subscribe(fn) { event = fn; return () => {} } })
     event({ __lo: 'lo-relay', type: 'tab-cycle', step: 1 })
