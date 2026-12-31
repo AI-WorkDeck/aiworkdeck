@@ -11,7 +11,9 @@ the layout and become {PAGE} etc. Every other field (cross-reference, date, sum,
 document property, table of contents) must keep the words the file had: nobody
 asked for an update. A PAGEREF is written {like this}: a heading that a save has moved
 inside it would disappear at the next update in Word. Drop-down form fields and macro
-buttons count with the words Word shows, which come from their definition. First-page and even-page headers count even when the document
+buttons count with the words Word shows, which come from their definition. An equation or symbol
+stored without a result counts as {its code}: Word works those out itself. {locked} stands where a
+field has the lock that keeps Word from updating it. First-page and even-page headers count even when the document
 has them switched off; Writer drops those, Word does not show them.
 --edited TEXT: a paragraph containing TEXT was changed on purpose; it is the only
 kind of paragraph allowed to differ. --typed TEXT: TEXT was typed somewhere; without
@@ -24,6 +26,7 @@ import xml.etree.ElementTree as ET
 W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
 R = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
 MC = '{http://schemas.openxmlformats.org/markup-compatibility/2006}'
+CODE_ONLY = {'EQ', 'SYMBOL'}
 LAYOUT = {'PAGE', 'NUMPAGES', 'SECTIONPAGES', 'SECTION'}
 DEFINED = {'FORMDROPDOWN', 'MACROBUTTON', 'GOTOBUTTON'}  # Word shows the definition, not the stored result
 CHARS = {'tab': '\t', 'ptab': '\t', 'br': '\n', 'cr': '\n', 'noBreakHyphen': '\u2011', 'softHyphen': '\u00ad'}
@@ -48,6 +51,10 @@ class Reader:
         if self.stack:
             self.stack[-1].append(text)
 
+    def lock(self, node):
+        if node.get(W + 'fldLock') in ('1', 'true', 'on') and self.stack and not any(f['code'] for f in self.fields):
+            self.stack[-1].append('{locked}')
+
     def open_result(self, field):
         words = ''.join(field['instr']).split()
         field['kind'] = words[0].upper() if words else ''
@@ -66,6 +73,8 @@ class Reader:
         field = self.fields.pop()
         if field['code']:
             self.fields.append(field); self.open_result(field); self.fields.pop()
+            if field['kind'].lstrip('\\') in CODE_ONLY and self.stack and not any(f['code'] for f in self.fields):
+                self.stack[-1].append('{' + ' '.join(''.join(field['instr']).split()) + '}')
         if field['kind'] == 'PAGEREF' and self.stack and '{' in self.stack[-1]:
             self.stack[-1].append('}')
 
@@ -108,6 +117,7 @@ class Reader:
         elif name == 'fldChar':
             kind = node.get(W + 'fldCharType')
             if kind == 'begin':
+                self.lock(node)
                 entries = [e.get(W + 'val') or '' for e in node.iter(W + 'listEntry')]
                 chosen = [e.get(W + 'val') or '0' for k in ('result', 'default') for e in node.iter(W + k)]
                 index = int(chosen[0]) if chosen and chosen[0].isdigit() else 0
@@ -117,6 +127,7 @@ class Reader:
             elif kind == 'end' and self.fields:
                 self.close()
         elif name == 'fldSimple':
+            self.lock(node)
             field = {'code': True, 'kind': '', 'instr': [node.get(W + 'instr') or ''], 'choice': ''}
             self.fields.append(field)
             self.open_result(field)
