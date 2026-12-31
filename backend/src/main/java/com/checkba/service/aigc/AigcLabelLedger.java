@@ -35,8 +35,12 @@ public class AigcLabelLedger {
     private static final boolean POSIX = FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** {@code conversationId} is null for a generation outside a conversation; {@code source} says what made the file. */
-    public record Entry(String id, String at, Long userId, String conversationId, String source) {}
+    /**
+     * {@code conversationId} is null for a generation outside a conversation; {@code source} says what made the file.
+     * {@code visible}: an exported or copied answer, or a new Word, PowerPoint or Excel file, has the visible label
+     * (dev-board#3062); null for the rest.
+     */
+    public record Entry(String id, String at, Long userId, String conversationId, String source, Boolean visible) {}
 
     private final Path file;
 
@@ -57,12 +61,17 @@ public class AigcLabelLedger {
         return com.checkba.brand.BrandConfig.get().dataDir().resolve("aigc-labels");
     }
 
-    public synchronized void add(String id, Long userId, String conversationId, String source) throws IOException {
+    public void add(String id, Long userId, String conversationId, String source) throws IOException {
+        add(id, userId, conversationId, source, null);
+    }
+
+    public synchronized void add(String id, Long userId, String conversationId, String source, Boolean visible) throws IOException {
         if (file == null) return;
         ObjectNode line = JSON.createObjectNode().put("id", id).put("at", Instant.now().toString());
         if (userId != null) line.put("userId", userId);
         if (conversationId != null) line.put("conversationId", conversationId);
         line.put("source", source);
+        if (visible != null) line.put("visible", visible);
         createPrivately();
         // A line cut short by a crash must not swallow the next one: start on a new line, blank ones are skipped.
         Files.writeString(file, "\n" + line + "\n", StandardCharsets.UTF_8, StandardOpenOption.APPEND);
@@ -80,6 +89,41 @@ public class AigcLabelLedger {
             log.warn("[AIGC] label records could not be read: {}", e.getClass().getSimpleName());
         }
         return null;
+    }
+
+    /**
+     * The files with the visible label the AI made last for this user since {@code since}: all of one conversation, or of
+     * one job outside a conversation. A job in the background may not have noted whose it was; it counts for everyone.
+     */
+    public synchronized List<Entry> lastLabelledFiles(Long userId, Instant since) {
+        List<Entry> files = new ArrayList<>();
+        if (file == null || !Files.isRegularFile(file)) return files;
+        try {
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                Entry e = parse(line);
+                if (e != null && Boolean.TRUE.equals(e.visible()) && (e.userId() == null || e.userId().equals(userId))
+                        && !AigcFileLabels.EXPORTED.equals(e.source()) && !AigcFileLabels.COPIED.equals(e.source())
+                        && madeAt(e).isAfter(since)) files.add(e);
+            }
+        } catch (IOException e) {
+            log.warn("[AIGC] label records could not be read: {}", e.getClass().getSimpleName());
+        }
+        if (files.isEmpty()) return files;
+        String last = job(files.get(files.size() - 1));
+        files.removeIf(e -> !last.equals(job(e)));
+        return files;
+    }
+
+    static Instant madeAt(Entry e) {
+        try {
+            return Instant.parse(e.at());
+        } catch (RuntimeException broken) {
+            return Instant.EPOCH;
+        }
+    }
+
+    private static String job(Entry e) {
+        return e.conversationId() != null ? "c:" + e.conversationId() : "s:" + e.source();
     }
 
     public void deleteConversation(String conversationId) {
@@ -131,7 +175,8 @@ public class AigcLabelLedger {
             JsonNode n = JSON.readTree(line);
             return new Entry(n.path("id").asText(null), n.path("at").asText(null),
                     n.hasNonNull("userId") ? n.get("userId").asLong() : null,
-                    n.path("conversationId").asText(null), n.path("source").asText(null));
+                    n.path("conversationId").asText(null), n.path("source").asText(null),
+                    n.hasNonNull("visible") ? n.get("visible").asBoolean() : null);
         } catch (IOException e) {
             return null;
         }

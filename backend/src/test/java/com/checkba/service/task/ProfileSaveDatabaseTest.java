@@ -432,8 +432,10 @@ class ProfileSaveDatabaseTest {
 
     @Test
     void aTaskThatWasChangedIsKept() {
+        // 完成时建的任务当天到期：钉住今天，改到的那天才一定不是同一天
+        clock(new UserClock(false, "cn", Clock.fixed(Instant.parse("2026-12-24T04:00:00Z"), ZoneOffset.UTC)));
         List<Map<String, Object>> changes = List.of(Map.of("title", "改过"), Map.of("notes", "加了备注"), Map.of("status", "OPEN"),
-                Map.of("dueDate", "2027-01-01"), Map.of("assigneeId", 11), Map.of("priority", "HIGH"));
+                Map.of("dueDate", "2026-12-25"), Map.of("assigneeId", 11), Map.of("priority", "HIGH"));
         when(members.hasReadPermission(project, 11L)).thenReturn(true);
         for (Map<String, Object> change : changes) {
             String uid = completed("甲");

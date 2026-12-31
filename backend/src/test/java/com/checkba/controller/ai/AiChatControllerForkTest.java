@@ -192,4 +192,37 @@ class AiChatControllerForkTest {
         verify(exporter).exportAnswerToDocx(3L, null, 7L, "a.docx", "b", "all");
         verify(exporter, times(3)).exportAnswerToDocx(3L, null, 7L, "a.docx", "b", null);
     }
+
+    @Test
+    @DisplayName("dev-board#3062：要考虑可见标识的对话，按记下的回答导出；隐藏标识仍只看是否全部由平台生成")
+    void anExportFollowsTheVisibleLabelChoice() {
+        var exporter = mock(com.checkba.service.ai.AiDocxExportService.class);
+        var usage = mock(com.checkba.repository.TokenUsageRepository.class);
+        var access = mock(com.checkba.service.ProjectFileAccessService.class);
+        var labels = mock(com.checkba.service.aigc.VisibleLabelService.class);
+        when(access.canAddFiles(3L, 7L)).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "aiDocxExportService", exporter);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "tokenUsageRepository", usage);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "fileAccess", access);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "visibleLabels", labels);
+        var platform = new com.checkba.model.entity.TokenUsage(); platform.setCostSource("platform");
+        var own = new com.checkba.model.entity.TokenUsage(); own.setCostSource("estimated");
+        when(usage.findByConversationId("all")).thenReturn(java.util.List.of(platform));
+        when(usage.findByConversationId("mixed")).thenReturn(java.util.List.of(platform, own));
+        when(usage.findByConversationId("own")).thenReturn(java.util.List.of(own));
+        when(labels.labelFor("all")).thenReturn(false);
+        when(labels.labelFor("mixed")).thenReturn(true);
+        when(labels.labelFor("own")).thenReturn(null);
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession(any())).thenReturn(7L);
+            for (String id : new String[]{"all", "mixed", "own"}) {
+                var request = new AiChatController.AiExportDocxRequest();
+                request.setProjectId(3L); request.setFileName("a"); request.setMarkdown("b"); request.setConversationId(id);
+                controller.exportDocx(request, "sess");
+            }
+        }
+        verify(exporter).exportAnswerToDocx(3L, null, 7L, "a.docx", "b", "all", true, false);
+        verify(exporter).exportAnswerToDocx(3L, null, 7L, "a.docx", "b", "mixed", false, true);
+        verify(exporter).exportAnswerToDocx(3L, null, 7L, "a.docx", "b", null);
+    }
 }

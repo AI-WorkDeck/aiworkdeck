@@ -48,7 +48,7 @@ try{
   const wordRoot=nativePdf?join(dir,'word-render'):root;
   if(nativePdf&&existsSync(wordRoot))throw Error('RENDER_OUTPUT_EXISTS_USE_NEW_ATTEMPT');
   // Host adaptation: use the configured product Python for the shipped renderer (also on Windows).
-  const r=spawnSync(process.env.AWD_DPIA_PYTHON_RENDERER?store.assets.python():renderer,[...(process.env.AWD_DPIA_PYTHON_RENDERER?[renderer]:[]),document,'--output_dir',wordRoot,'--emit_pdf'],{encoding:'utf8',timeout:240000,maxBuffer:1_000_000});
+  const r=spawnSync(process.env.AWD_DPIA_PYTHON_RENDERER?store.assets.python():renderer,[...(process.env.AWD_DPIA_PYTHON_RENDERER?[renderer]:[]),document,'--output_dir',wordRoot,'--emit_pdf'],{encoding:'utf8',timeout:240000,maxBuffer:1_000_000,env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}});
   if(r.error||r.status!==0){store.reports.save(caseId,requestId,{phase:'render_failed',reason:(r.stderr||r.error?.message||'Renderer failed').slice(-2000)});throw Error('DOCUMENT_RENDER_FAILED');}
   if(hash(readFileSync(document))!==digest)throw Error('REPORT_CHANGED_DURING_RENDER');
   let nativeReceipt={};
@@ -56,7 +56,7 @@ try{
    safeFile(caseDir,join(dir,'native-report.pdf'),50_000_000);safeFile(caseDir,join(dir,'pdf-bindings.json'));mkdirSync(root,{mode:0o700});
    pdfOperation({mode:'merge',job,out:dir,appendix:safeFile(caseDir,join(wordRoot,'report.pdf'),50_000_000),destination:join(root,'report.pdf')});
    const poppler=process.env.DSH_DPIA_PDFTOPPM||join(homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/pdftoppm');
-   const fontConfig=join(homedir(),'.config/codex-docs/fontconfig-macos-cjk.conf'),pdfEnvironment={...process.env};if(!pdfEnvironment.FONTCONFIG_FILE&&existsSync(fontConfig)){pdfEnvironment.FONTCONFIG_FILE=fontConfig;pdfEnvironment.FONTCONFIG_PATH=dirname(fontConfig);}
+   const fontConfig=join(homedir(),'.config/codex-docs/fontconfig-macos-cjk.conf'),pdfEnvironment={...process.env,PYTHONDONTWRITEBYTECODE:'1'};if(!pdfEnvironment.FONTCONFIG_FILE&&existsSync(fontConfig)){pdfEnvironment.FONTCONFIG_FILE=fontConfig;pdfEnvironment.FONTCONFIG_PATH=dirname(fontConfig);}
    // The host's PDFium wrapper implements only this fixed page-rendering command.
    const rendered=spawnSync(process.env.AWD_DPIA_PYTHON_RENDERER?store.assets.python():poppler,[...(process.env.AWD_DPIA_PYTHON_RENDERER?[poppler]:[]),'-r','120','-png',join(root,'report.pdf'),join(root,'page')],{encoding:'utf8',timeout:240000,maxBuffer:100000,env:pdfEnvironment});
    if(rendered.error||rendered.status!==0){store.reports.save(caseId,requestId,{phase:'render_failed',reason:(rendered.stderr||rendered.error?.message||'PDF rendering failed').slice(-2000)});throw Error('NATIVE_PDF_RENDER_FAILED');}

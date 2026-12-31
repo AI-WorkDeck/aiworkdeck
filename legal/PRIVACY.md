@@ -1,6 +1,6 @@
 # AI WorkDeck 隐私说明
 
-更新日期：2026-12-29
+更新日期：2027-01-01
 
 本说明描述 AI WorkDeck 桌面应用及 Office/WPS 插件的两件事：
 
@@ -98,6 +98,8 @@
 
 **剪贴板插件（桌面端，默认关闭）。** 系统级剪贴板记录须你在剪贴板面板里点「开始记录」后才启动；开启后，你在任何软件里复制的文字、图片和文件路径（可能包括密码、验证码和其他事项的材料）会保存在本机（应用本地数据库与数据目录 `storage/clipboard/<用户>/`），剪贴板功能本身不上传这些内容，也不交给 AI 模型；你把某条记录插入文档或对话后，按该文档或对话的规则处理。复制文件时，应用仅获得读取该文件的授权，用于在面板中显示。「暂停记录」随时停止采集，「全部清空」删除已保存的记录。升级前没有做过选择的用户，升级后同样默认关闭；此前已记录的内容保留，可在面板中清空。
 
+**本机数据库备份（桌面端）。** 为防意外断电或强行关机损坏数据，软件会在启动时把本机数据库复制到同一数据目录的 `database-backups/` 文件夹：每天第一次启动一份，上次没有正常退出时另加一份。备份只存在本机，不上传。每天第一次启动留的备份，最多保留最近三份；上次没有正常退出时留的备份，最多保留最近两份。两类分开计算，新的只替换同一类里旧的。你在软件里删除的对话、记录等内容，可能还留在较早的备份里，直到那份备份被替换。没有正常退出时留的备份，要等以后又有没有正常退出的情况才会被替换，可能保留很久。想提前清掉，可以退出软件后自行删除该文件夹。
+
 **AI Firm 插件（可选）。** 启用插件后，本机通过宿主声明式连接向案源平台（`ai-firm.aiworkdeck.com`）请求脱敏案源摘要，并在已连接 AI WorkDeck 账户后向官网请求短期、仅限本插件使用的签名身份与通行证状态断言（不向外发请求传递你的账户 `awdk_` 主密钥，也不读取或上传本机工作区文件）。订阅通行证后，仅当你填写执业资料并提交提案报价时，所填律师执业资料、报价区间与提案说明才发往案源平台展示给对应客户；仅当客户选定你承接该案时，案件联系信息与当前工作区操作所需的审阅版本才在双方之间交换与保存。
 
 ## 二之二、你主动触发的云端中转
@@ -170,6 +172,10 @@ AI 在案件里记住的习惯和事项，存在你的电脑上；项目在团�
 
 你在桌面端同意或撤回同意「AI 内容可能涉及境外处理」时，桌面端会把这次回答发给国内站官网（www.aiworkdeck.com），作为你是否同意过的证明；断网时先存在本机，连上后补发，升级前已在本机同意过的补发一次并注明是补记。只记账户编号、同意或撤回、回答的时间、收到的时间、告知版本、来自桌面端、是否补发，以及一个只用来避免重复的随机编号，不含电脑名称、IP 地址、邮箱和你的任何文件或对话。这次发送和其他访问一样，会在官网访问日志中留下 IP 地址和时间，按访问日志的保存期限处理。记录在账户存续期间保留，注销后再保留 3 年，之后删除；遇到投诉、监管问询或争议时，留到处理完。
 
+## 三之四、会留下的记录：不加 AI 可见标识的申请（国内站账户）
+
+国内版桌面端把 AI 的回答复制出去或导出为 Word 时，默认在开头加「AI生成内容」；AI 在项目里新建的 Word、PPT、Excel 文件也默认带这个标识。你申请不加，或之后撤回申请时，桌面端会把这次申请或撤回发给国内站官网（www.aiworkdeck.com）；断网时先存在本机，连上后补发。只记账户编号、申请或撤回、发生的时间、收到的时间、当时的条款版本，以及一个只用来避免重复的随机编号，不含你复制、导出或让 AI 新建了什么、是在什么时候，也不含文件名和对话；复制、导出和新建文件的时间只记在你的电脑上。桌面端还会定时向官网查询现行的条款版本，查询不带账户信息。这些发送和查询和其他访问一样，会在官网访问日志中留下 IP 地址和时间，按访问日志的保存期限处理。申请有效期间一直保留，撤回或账户注销后再保留 184 天，之后删除；遇到投诉、监管问询或争议时，留到处理完。
+
 ## 四、怎么让它不经过我们
 
 「系统管理 → 平台服务」里每一项都可以改档，改完立即生效：
@@ -202,11 +208,11 @@ CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址�
 仅当你从源码包或源码仓手动运行本地开发演示脚本 `./scripts/quickstart.sh` 时，脚本会默认执行以下两类只读公开构件下载；桌面安装包、Office/WPS 插件与常规生产服务端均不发起这些请求：
 
 1. **预构建后端 JAR**：当源码包附带与当前源码提交号一致的 `scripts/quickstart/prebuilt-backend.manifest.json` 时，默认通过 HTTPS 从阿里云北京公开只读对象存储桶 `awd-gf-demo-image.oss-cn-beijing.aliyuncs.com`（`/demo/quickstart/sha-<提交号>/` 路径）下载对应平台的预构建后端 JAR 包，以跳过本地 Maven 编译。脚本不信任同桶 `.sha256` 文件，所有下载字节在运行前均按源码包内清单核对提交号、字节数与 SHA256，校验失败或下载失败时立即删除临时文件并退回本地 Maven 构建，绝不启动未通过校验的 JAR。设置 `AWD_NO_PREBUILT=1` 可完全关闭此下载并始终在本地构建。
-2. **浏览器文档编辑器引擎与字体（LOWA）**：默认构建前端编辑器包装页并由 `demo/tools/fetch-lowa.mjs` 通过 HTTPS 下载固定版本的 LibreOffice WASM 引擎与开源字体，依次尝试：
-   - 北京公开只读对象存储桶 `awd-gf-demo-image.oss-cn-beijing.aliyuncs.com`（引擎 `/demo/lowa/<引擎版本>/`，字体 `/demo/fonts/`）；
-   - 官网引擎源 `www.aiworkdeck.com`（`/lowa-engine/<引擎版本>/`）与国际镜像 `www.workdeck.ai`（`/lowa-engine/<引擎版本>/`）；
-   - 当上述字体副本不可达或校验不通过时，回退至上游开源字体源 `cdn.jsdelivr.net`、`github.com` 与 `raw.githubusercontent.com`。
-   所有引擎与字体文件仅按仓库内固定清单（`demo/lowa-engine.sha256.json` 与 `desktop/scripts/fetch-lowa-assets.js` 的 `FONT_PINS`/`METRIC_FONT_PINS`）逐字节校验 SHA256，绝不信任桶内 `.sha256` 文件；下载失败、构建失败或校验不通过时立即删除未校验文件，演示仍以只读预览模式启动且绝不加载未通过校验的引擎。设置 `AWD_NO_EDITOR=1` 可关闭此下载并跳过编辑器安装。
+2. **浏览器文档编辑器引擎与字体（LOWA）**：默认构建前端编辑器包装页并由 `demo/tools/fetch-lowa.mjs` 通过 HTTPS 下载固定版本的 LibreOffice WASM 引擎与开源字体：
+   - 引擎：先从官网 `www.aiworkdeck.com`（`/lowa-engine/<引擎版本>/`）下载，下载失败或校验不通过时改从国际镜像 `www.workdeck.ai`（`/lowa-engine/<引擎版本>/`）下载；
+   - 字体：直接从上游开源字体源 `cdn.jsdelivr.net`、`github.com`（会跳转到 `release-assets.githubusercontent.com`）与 `raw.githubusercontent.com` 下载。
+   你自行设置 `LOWA_BASE_URL`、`LOWA_ENGINE_COPY` 或 `LOWA_FONT_BASE` 时，会先访问你指定的地址。
+   所有引擎与字体文件仅按仓库内固定清单（`demo/lowa-engine.sha256.json` 与 `desktop/scripts/fetch-lowa-assets.js` 的 `FONT_PINS`/`METRIC_FONT_PINS`）逐字节校验 SHA256，绝不信任下载源提供的 `.sha256` 文件；下载失败、构建失败或校验不通过时立即删除未校验文件，演示仍以只读预览模式启动且绝不加载未通过校验的引擎。设置 `AWD_NO_EDITOR=1` 可关闭此下载并跳过编辑器安装。
 
 上述请求仅读取公开构建与开源字体文件，不上传你的文档、项目、账户凭据或任何用户数据；对应存储或托管服务会依各自隐私政策获知你的来源 IP 地址、请求时间与客户端标识（`User-Agent`）。
 
@@ -289,7 +295,7 @@ CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址�
 
 # AI WorkDeck Privacy Note
 
-Last updated: 2026-12-29
+Last updated: 2027-01-01
 
 ## Part 1 — Platform services
 
@@ -360,6 +366,8 @@ Chat membership does not grant project access. Files and chat records enter a pr
 
 **Tencent Meeting plugin (optional).** After installation and activation from the marketplace, actions such as checking the connection, signing in or syncing invoke the official `tmeet` CLI on your device, which connects directly to Tencent Meeting. The official CLI manages authorization credentials. Meeting lists and sync settings are cached locally; transcripts are fetched on demand and retained in local job results; materials you choose to archive are written to the current project and are not uploaded to the plugin marketplace. The CLI account is shared by programs running as the same operating-system user, so signing out also affects those programs. When you choose to generate minutes or action items, the archived material is processed by your selected model through the existing AI conversation flow. When a case is deleted, the meeting transcripts synced to it and the meeting list and sync settings the plugin cached for it on that device are deleted with it; local files that cannot be removed at that moment are removed automatically later. Only the recording numbers and the deletion time are kept, so that the next sync does not bring them back.
 
+**Backups of the local database (desktop).** To guard against damage from a power cut or a forced shutdown, the app copies its database on this computer to the `database-backups/` folder in the same data directory when it starts: once on the first start of a day, and once more when it was not closed normally the last time. The copies stay on this computer and are not uploaded. Up to three copies from the first start of a day are kept, and up to two copies from starts after the app was not closed normally. The two kinds are counted separately, and a new copy only replaces an older one of the same kind. Conversations, records and other content you delete in the app may remain in an earlier copy until that copy is replaced. A copy made after the app was not closed normally is replaced only when that happens again, so it may be kept for a long time. To remove the copies sooner, quit the app and delete the folder yourself.
+
 **AI Firm plugin (optional).** When enabled, the desktop requests redacted lead previews from the intake service (`ai-firm.aiworkdeck.com`) via host-managed connections and, when your AI WorkDeck account is connected, obtains a short-lived, plugin-scoped signed assertion of your account and pass status from the website (your master `awdk_` account key is never sent to external plugin services, and local workspace files are never scanned or uploaded). After purchasing a prepaid pass, only the bar profile, fee/turnaround quote and pitch you explicitly submit are sent to the intake platform for client comparison; full client contact details and case materials unlock only if the client selects you for that matter.
 
 **Cloud relays you trigger yourself.** The items below happen only when you actively use the feature; the content passes through, or is stored on, our servers. Retention and deletion follow the backend code; where the code does not settle it, we say "per server configuration".
@@ -400,6 +408,8 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 
 **What is kept: your answers on AI processing outside mainland China (China-site accounts).** When you agree in the desktop app that AI content may be processed outside mainland China, or withdraw that, the desktop app sends this answer to the China website (www.aiworkdeck.com) as proof of whether you agreed. Without a connection it is kept on your computer and sent later; a consent you gave on this computer before the upgrade is sent once and marked as added later. The record holds only the account ID, whether you agreed or withdrew, when you answered, when we received it, the notice version, that it came from the desktop app, whether it was sent later, and a random number used only to avoid duplicates. It holds no computer name, IP address or email, and none of your files or conversations. Like any other visit, the request leaves your IP address and the time in our website access logs, which are kept for the access-log retention period. The record is kept while the account exists and for 3 years after the account is closed, then deleted; if there is a complaint, a regulator's inquiry or a dispute, it is kept until that is resolved.
 
+**What is kept: your request to leave out the visible AI label (China-site accounts).** When you copy an AI answer or export it to Word, the China edition of the desktop app puts "AI生成内容" (AI-generated content) at the top by default. Word, PowerPoint and Excel files that AI creates in a project carry the same label by default. When you ask for no label, or later withdraw that request, the desktop app sends the request or withdrawal to the China website (www.aiworkdeck.com). Without a connection it is kept on your computer and sent later. The record holds only the account ID, whether it is a request or a withdrawal, when it was made, when we received it, the version of the terms at that time, and a random number used only to avoid duplicates. It does not hold what you copied, exported or had AI create, when you did so, file names or conversations; the times of copies, exports and new files are recorded on your computer only. The desktop app also asks the website from time to time which version of the terms is in force, without any account information. Like any other visit, these requests leave your IP address and the time in our website access logs, which are kept for the access-log retention period. The record is kept while the request is in effect and for 184 days after it is withdrawn or the account is closed, then deleted; if there is a complaint, a regulator's inquiry or a dispute, it is kept until that is resolved.
+
 **How to keep it off our servers.** Under Settings → Platform Services each item can be switched to your own key (the desktop app then connects to that vendor directly), to an on-device tier where one exists (on-device meeting transcription ships in a later version), or disabled entirely. Existing installs that already have a vendor key configured stay on their own key and are not moved. Team-hosted server deployments and the Office add-in are always own-key; the platform-sourced tier is not offered to them.
 
 **App update checks.** Once a site is chosen, the desktop app periodically downloads a signed update manifest and, when a newer version exists, the matching update package or installer. Everything downloaded is verified against the public key built into the app and the hashes in the manifest before use. These requests only fetch files; no document, project or account data is uploaded, and the server sees your IP address and the time of the request. Hosts used: our update source `www.aiworkdeck.com` (the `/update/desktop/` path) and GitHub Release downloads on `github.com` (GitHub redirects to its own file-storage host to serve the file). The China site tries our update source first and GitHub second; the international site tries GitHub first and, **if GitHub cannot be reached (for example on a mainland-China network), falls back to our update source**, which serves the same signed files. Clean builds use only the update source stamped into the installer, and isolated instances (for example with `AWD_HOME` set) do not check for updates.
@@ -409,7 +419,7 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 **Local quickstart prebuilt backend and browser editor download (from-source demo).** Only when you manually run the local from-source demo script `./scripts/quickstart.sh`, the script performs up to two read-only public artifact downloads by default; the desktop app, Office/WPS add-in, and normal production servers never make these requests:
 
 - **Prebuilt backend JAR:** When run from a release source tarball containing a commit-matched `scripts/quickstart/prebuilt-backend.manifest.json`, the script downloads the platform's prebuilt backend JAR over HTTPS from the public read-only Alibaba Cloud Beijing OSS bucket `awd-gf-demo-image.oss-cn-beijing.aliyuncs.com` (under `/demo/quickstart/sha-<commit>/`) to avoid a local Maven compile. It never trusts same-bucket `.sha256` files; downloaded bytes are verified against the commit-bound SHA256 and byte length in the source tarball's manifest before execution, and any mismatch or failure deletes the temporary file and falls back to a local Maven build without launching the JAR. Set `AWD_NO_PREBUILT=1` to disable this download completely and always build locally.
-- **Browser document editor engine and fonts (LOWA):** By default, the script builds the editor wrapper page and runs `demo/tools/fetch-lowa.mjs` over HTTPS to fetch the pinned LibreOffice WASM engine and open-source fonts from: (1) the public read-only Beijing OSS bucket `awd-gf-demo-image.oss-cn-beijing.aliyuncs.com` (engine under `/demo/lowa/<engine-version>/`, fonts under `/demo/fonts/`); (2) engine fallbacks `www.aiworkdeck.com` (`/lowa-engine/<engine-version>/`) and `www.workdeck.ai` (`/lowa-engine/<engine-version>/`); and (3) upstream open-source font fallbacks `cdn.jsdelivr.net`, `github.com`, and `raw.githubusercontent.com` only if the OSS font copy is unreachable or fails verification. Every engine and font file is verified byte-for-byte against the repository's pinned checksums (`demo/lowa-engine.sha256.json` and `FONT_PINS` / `METRIC_FONT_PINS` in `desktop/scripts/fetch-lowa-assets.js`), never trusting `.sha256` files in the bucket. On download, build, or checksum failure, unverified engine files are deleted and never loaded, and the demo starts in read-only preview mode instead. Set `AWD_NO_EDITOR=1` to disable editor download and installation.
+- **Browser document editor engine and fonts (LOWA):** By default, the script builds the editor wrapper page and runs `demo/tools/fetch-lowa.mjs` over HTTPS to fetch the pinned LibreOffice WASM engine and open-source fonts. The engine comes from `www.aiworkdeck.com` (`/lowa-engine/<engine-version>/`), or from the international mirror `www.workdeck.ai` (`/lowa-engine/<engine-version>/`) if that download fails or does not pass verification. The fonts come directly from their upstream open-source hosts `cdn.jsdelivr.net`, `github.com` (which redirects to `release-assets.githubusercontent.com`), and `raw.githubusercontent.com`. If you set `LOWA_BASE_URL`, `LOWA_ENGINE_COPY`, or `LOWA_FONT_BASE` yourself, the address you give is contacted first. Every engine and font file is verified byte-for-byte against the repository's pinned checksums (`demo/lowa-engine.sha256.json` and `FONT_PINS` / `METRIC_FONT_PINS` in `desktop/scripts/fetch-lowa-assets.js`), never trusting `.sha256` files offered by a download source. On download, build, or checksum failure, unverified engine files are deleted and never loaded, and the demo starts in read-only preview mode instead. Set `AWD_NO_EDITOR=1` to disable editor download and installation.
 
 These requests fetch only public build artifacts and open-source fonts and upload no documents, projects, credentials, or user data. The receiving storage or hosting services observe your source IP address, timestamp, and `User-Agent` under their respective privacy policies.
 

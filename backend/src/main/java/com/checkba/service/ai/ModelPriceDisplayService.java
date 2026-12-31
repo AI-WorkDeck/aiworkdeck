@@ -141,14 +141,15 @@ public class ModelPriceDisplayService {
     }
 
     private synchronized CompletableFuture<Snapshot> startFetch(String owner) {
+        if (inflight != null && owner.equals(inflight.owner()) && !inflight.future().isDone()) {
+            return inflight.future();
+        }
         // currentRate() 读 cached 与走到这里之间，上一次后台取数可能刚好完成并写入缓存（inflight 随即 isDone）；
         // 不在锁内复核就会为同一份刚写好的结果再发一次出站请求。
+        // 必须排在 isDone 之后：先写缓存、后算完成，反过来看会漏掉两次判断之间刚写好的那一份（dev-board#1484）。
         Snapshot latest = cached;
         if (latest != null && latest.freshFor(owner, System.currentTimeMillis())) {
             return CompletableFuture.completedFuture(latest);
-        }
-        if (inflight != null && owner.equals(inflight.owner()) && !inflight.future().isDone()) {
-            return inflight.future();
         }
         CompletableFuture<Snapshot> future = CompletableFuture.supplyAsync(() -> {
             ChargedRate rate = null;

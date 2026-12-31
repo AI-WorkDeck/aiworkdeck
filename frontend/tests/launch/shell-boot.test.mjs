@@ -27,6 +27,15 @@ test('a backend that never answers ends in null at the desktop\'s 120 s deadline
   assert.ok(c.now() >= 120000 && c.now() < 120000 + 1500)
 })
 
+test('dev-board#3130: the wait ends early once waiting cannot help, and not before', async () => {
+  const c = clock(); let asked = 0
+  const status = await waitBackend({ ...c, probe: async () => { throw new Error('refused') }, giveUp: async () => ++asked === 3 })
+  assert.equal(status, null)
+  assert.equal(asked, 3)
+  assert.equal(c.now(), 3000)
+  assert.deepEqual(await waitBackend({ ...clock(), probe: async () => ({ ok: 1 }), giveUp: () => assert.fail('the backend answered') }), { ok: 1 })
+})
+
 test('dev-board#2364: a probe that hangs is cut off by its own timeout and the next probe answers', { timeout: 3000 }, async () => {
   const c = clock(); let calls = 0
   const status = await waitBackend({
@@ -326,4 +335,27 @@ test('localServiceRetry: a non-healthy snapshot drops a credit earned while the 
   backend.push('healthy'); await flush()
   assert.equal(retries, 1, 'the next healthy retries once')
   r.dispose()
+})
+
+test('launch: a local database that cannot be opened ends the wait and shows where it and the copies are (dev-board#3130)', async () => {
+  const database = { file: '/data/local.mv.db', backupDir: '/data/database-backups' }
+  let health = { state: 'restarting', ok: false }
+  let changed
+  const host = { backend: { getHealth: async () => health, onStatus: () => () => {}, onHealthChanged: (fn) => { changed = fn; return () => {} } } }
+  const vm = makeVm(loadSfcOptions(new URL('../../src/pages/launch/launch.vue', import.meta.url), { host, isDesktopHost: () => true }))
+  const { giveUp } = vm.backendWaitOptions()
+  assert.equal(await giveUp(), false, 'a backend that is only slow is waited for')
+  health = { ...health, database }
+  assert.equal(await giveUp(), true)
+  assert.deepEqual(vm.database, database)
+
+  vm.database = null
+  vm.subscribeBackendStatus()
+  changed({ state: 'healthy', ok: true })
+  assert.equal(vm.database, null)
+  changed(health)
+  assert.deepEqual(vm.database, database, 'the note may come after the page is shown')
+
+  const template = launch.slice(0, launch.indexOf('<script>'))
+  for (const part of ['databaseUnreadable', 'database.file', 'databaseBackups', 'database.backupDir', 'databaseNoBackup']) assert.ok(template.includes(part), part)
 })

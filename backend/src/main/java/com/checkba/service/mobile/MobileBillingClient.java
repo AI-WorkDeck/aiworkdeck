@@ -52,6 +52,20 @@ public interface MobileBillingClient {
                 CloudBillingText.get("unavailable"), "sign_in_changes_disabled");
     }
 
+    /** 官网已注销的一个账户；{@code closedAt} 取到下一个整点。 */
+    record ClosedAccount(String accountId, java.time.Instant closedAt) {}
+
+    record ClosedAccounts(List<ClosedAccount> accounts, boolean more) {}
+
+    /**
+     * 官网 {@code since} 起（含，null = 从头）注销的账户，早的在前，一次一页（dev-board#2970）。
+     * 接着读下一页时，{@code since} 与 {@code after} 传上一页最后一个的时间与账户号。
+     */
+    default ClosedAccounts closedAccounts(java.time.Instant since, String after) {
+        throw new MobileBillingException(MobileBillingKind.DISABLED,
+                CloudBillingText.get("unavailable"), "closed_accounts_disabled");
+    }
+
     /**
      * 国内站：用平台现有的模型判断一段提问（question）或回答（answer）能不能继续，回 ALLOW / BLOCK / REVIEW
      * （dev-board#3046）。不带账户，费用由平台承担；没能判断时抛异常，由调用方决定重试。

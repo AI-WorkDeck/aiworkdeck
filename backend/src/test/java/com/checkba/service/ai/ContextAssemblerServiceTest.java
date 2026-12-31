@@ -106,6 +106,56 @@ class ContextAssemblerServiceTest {
         org.mockito.Mockito.verify(vault).context(eq("律师函落款怎么写"), eq(false), any());
     }
 
+    /** dev-board#2669：取共享记忆时官网说这个账户已离开团队，同时并行取好的旧团队摘录不许进上下文。 */
+    @Test
+    void excerptsOfATeamLeftDuringThisTurnAreNotInjected() {
+        com.checkba.service.vault.VaultKnowledgeService vault = mock(com.checkba.service.vault.VaultKnowledgeService.class);
+        when(vault.scope()).thenReturn("team:t1", "personal");
+        when(vault.context(eq("律师函落款怎么写"), eq(false), any())).thenReturn(
+                new com.checkba.service.vault.VaultKnowledgeService.Context("\n旧团队的摘录\n", false, 0),
+                new com.checkba.service.vault.VaultKnowledgeService.Context("\n个人知识库\n", false, 0));
+        assembler.setVaultKnowledgeServiceForTest(vault);
+        assembler.setContextExecutorForTest(Runnable::run);
+        String system = ((SystemMessage) assembler.assemble("conv-1", "run-1", "律师函落款怎么写", null, null,
+                null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text();
+        assertFalse(system.contains("旧团队的摘录"));
+        assertTrue(system.contains("个人知识库"));
+    }
+
+    /** Review of #2577: the excerpts fetched again can come from a team left during that fetch too; they are checked before going in. */
+    @Test
+    void excerptsFetchedAgainAreCheckedBeforeTheyGoIn() {
+        com.checkba.service.vault.VaultKnowledgeService vault = mock(com.checkba.service.vault.VaultKnowledgeService.class);
+        when(vault.scope()).thenReturn("team:t1", "team:t2", "personal");
+        when(vault.context(eq("律师函落款怎么写"), eq(false), any())).thenReturn(
+                new com.checkba.service.vault.VaultKnowledgeService.Context("\n第一个团队的摘录\n", false, 0),
+                new com.checkba.service.vault.VaultKnowledgeService.Context("\n第二个团队的摘录\n", false, 0),
+                new com.checkba.service.vault.VaultKnowledgeService.Context("\n个人知识库\n", false, 0));
+        assembler.setVaultKnowledgeServiceForTest(vault);
+        assembler.setContextExecutorForTest(Runnable::run);
+        String system = ((SystemMessage) assembler.assemble("conv-1", "run-1", "律师函落款怎么写", null, null,
+                null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text();
+        assertFalse(system.contains("第一个团队的摘录"));
+        assertFalse(system.contains("第二个团队的摘录"));
+        assertTrue(system.contains("个人知识库"));
+    }
+
+    /** A knowledge base that keeps changing during the turn gives no excerpts at all, after a few tries. */
+    @Test
+    void excerptsAreLeftOutWhenTheKnowledgeBaseKeepsChanging() {
+        com.checkba.service.vault.VaultKnowledgeService vault = mock(com.checkba.service.vault.VaultKnowledgeService.class);
+        java.util.concurrent.atomic.AtomicInteger scopes = new java.util.concurrent.atomic.AtomicInteger();
+        when(vault.scope()).thenAnswer(call -> "team:t" + scopes.incrementAndGet());
+        when(vault.context(eq("律师函落款怎么写"), eq(false), any()))
+                .thenReturn(new com.checkba.service.vault.VaultKnowledgeService.Context("\n某个团队的摘录\n", false, 0));
+        assembler.setVaultKnowledgeServiceForTest(vault);
+        assembler.setContextExecutorForTest(Runnable::run);
+        String system = ((SystemMessage) assembler.assemble("conv-1", "run-1", "律师函落款怎么写", null, null,
+                null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text();
+        assertFalse(system.contains("某个团队的摘录"));
+        org.mockito.Mockito.verify(vault, org.mockito.Mockito.atMost(3)).context(eq("律师函落款怎么写"), eq(false), any());
+    }
+
     @Test
     void historicalAttachmentsRemainReachableWithoutReadingTheirContents() {
         when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(
@@ -2536,6 +2586,47 @@ class ContextAssemblerServiceTest {
         assertTrue(all.contains("<cursor_paragraph id=\"123\"") && all.contains("]]&gt;"), "原文进 CDATA 围栏且转义闭合符");
         assertFalse(all.contains("anchorId=__ai_anchor_3"), "非编辑器生成的锚点名一律丢弃");
         assertTrue(last.contains("doc_get_paragraph"), "锚点被丢弃时退回先回读该段");
+    }
+
+    @Test
+    @DisplayName("选区和光标段落：文件里有修订就附上清单，不判断命中没命中")
+    void selectionAndCursorParagraphCarryTheTrackedChangesOfTheFile() throws Exception {
+        String deleted = "第三条 违约金为合同总价的20%。";
+        String inserted = "第三条 违约金为合同总价的5%。";
+        com.checkba.model.entity.ProjectFile file = new com.checkba.model.entity.ProjectFile();
+        file.setId(123L);
+        file.setProjectId(88L);
+        file.setName("合同.docx");
+        when(projectFileService.getFile(123L)).thenReturn(file);
+        when(projectFileService.getFileBytes(org.mockito.ArgumentMatchers.eq(123L), org.mockito.ArgumentMatchers.anyInt())).thenReturn(com.checkba.service.ai.tools.TrackedDocx.of(
+                "<w:p>" + com.checkba.service.ai.tools.TrackedDocx.del(deleted) + "</w:p><w:p>"
+                        + com.checkba.service.ai.tools.TrackedDocx.ins(inserted) + "</w:p>"
+                        + "<w:p><w:r><w:t>第四条 本合同自双方盖章之日起生效。</w:t></w:r></w:p>"));
+        when(legalTools.read_document("123")).thenReturn("合同");
+        com.checkba.service.ai.context.ProjectContextHolder.setProjectId("88");
+        try {
+            AiAgentController.ContextItem item = new AiAgentController.ContextItem();
+            item.setId("123");
+            item.setName("合同.docx");
+            item.setFileType("docx");
+            item.setSelectionText(deleted);
+            assertTrue(allText(item).contains("正文：删「" + deleted + "」"), "选区");
+            item.setSelectionText(null);
+            item.setCursorParagraphText(inserted);
+            assertTrue(allText(item).contains("正文：加「" + inserted + "」"), "光标段落");
+            item.setCursorParagraphText("第四条 本合同自双方盖章之日起生效。");
+            assertTrue(allText(item).contains("<tracked_changes>"), "哪一段有修订不靠文字去猜，清单照附");
+            file.setProjectId(99L);
+            item.setCursorParagraphText(inserted);
+            assertFalse(allText(item).contains("<tracked_changes>"), "别的项目的文件不去读");
+        } finally {
+            com.checkba.service.ai.context.ProjectContextHolder.clear();
+        }
+    }
+
+    private String allText(AiAgentController.ContextItem item) {
+        return assembler.assemble("conv-tc", "run-tc", "违约金是多少", null, item, null, null, "88", AgentMode.AGENT, 1L, null)
+                .stream().map(com.checkba.service.ai.context.ChatMessageText::of).reduce("", String::concat);
     }
 
     // ==================== 工具协议变体（gap P2） ====================

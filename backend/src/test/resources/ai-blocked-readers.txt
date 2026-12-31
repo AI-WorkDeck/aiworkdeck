@@ -4,7 +4,7 @@
 [checks the mark]
 AssignmentEngine 1
 ContentSearchService 2
-ContextAssemblerService 2
+ContextAssemblerService 3
 ContractReviewService 1
 DdExportService 2
 DesktopRefHandler 1
@@ -38,13 +38,14 @@ ProjectFileController 2
 ProjectFileService 24
 ProjectFileTextExtractor 3
 ProjectRagService 1
-ProjectService 3
+ProjectService 2
 ProjectTreeManifestService 1
 SensitiveController 9
 SessionTitleSuggester 2
 SlideMediaTools 1
 TabularTableReaderService 1
 TemplateTools 1
+TrackedChangeNotes 1
 VaultAiMarks 3
 VaultDocumentConverter 6
 VaultOnboardingService 2
@@ -54,11 +55,12 @@ WebVerifyTools 1
 AccountClosureLedger 2
 AccountRestoreReplay 1
 AccountService 1
-AigcLabelLedger 2
+AigcLabelLedger 3
 ArchiveSigningKeyService 2
 BrandConfig 2
 CapabilityInstallService 1
 CapabilitySourceFetchService 1
+DesktopDatabaseBackup 4
 DesktopDatabaseLockGuard 1
 EnterpriseDataTools 1
 EntitlementService 1
@@ -152,9 +154,10 @@ ProjectFileContentService 7
 ProjectFilePdfLocateController 1
 ProjectFilePdfService 3
 ProjectObjectTransferService 5
-ProjectRepoService 14
+ProjectRepoService 13
 PluginCaseFiles 1
-ProjectCleanupService 1
+DeletedCaseRepoScan 2
+OwnedTree 2
 ProvenanceService 1
 RepoGcStamp 6
 RetainedOriginalStore 14
@@ -163,6 +166,8 @@ VersionObjectSharing 6
 ScratchTransferService 2
 SensitiveOoxml 1
 SensitiveService 4
+# ShareholderMeetingService compares the bytes of two files to see whether the copy in the workpaper folder is the same one; the AI is given the file id and name.
+ShareholderMeetingService 1 checked
 StorageLocationService 6
 UserController 1
 VersionController 3 checked
@@ -193,7 +198,7 @@ LocalAsrClient 1
 MeetingTranscriptionService 4
 
 [the team knowledge base: vault storage and sync; every AI reader filters marked copies through VaultAiMarks]
-VaultService 10
+VaultService 11
 VaultSyncEngine 4
 VaultSyncState 3
 # VaultLocalAiFolders does not check the mark: it reads the list of closed folders, the names in a folder and file attributes, never a note, and answers only which places are closed.
@@ -210,3 +215,4 @@ EditLedgerFiles 4
 
 [looks only for the label of AI-generated content in the file; no text comes out]
 AigcFileLabels 2
+VisibleLabelFiles 2

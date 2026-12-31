@@ -460,6 +460,19 @@ public class ToolDisclosurePolicy {
             List.of("删一行", "删除一行", "删掉一行", "删一列", "删除一列", "删掉一列"),
             List.of("delete", "remove", "drop"));
 
+    /**
+     * 「删掉……第5项“饮水机”这一行」「把饮水机那行去掉」：动词和「行 / 列」之间隔着品名，上面的固定短语命不中（dev-board#3097，
+     * 首轮看不到删行工具，模型就拿改字的工具只划掉一格）。只在一句之内找，行 / 列前必须有「这 / 那 / 整 / 第几 / 最后」之类的
+     * 指称，「银行」「执行」「删除第三条」都不算。放回删行工具，连同读表工具：删之前要先看清行号。
+     */
+    private static final String ROW_REF_ZH = "(?:[这那该此整]一?整?|第\\s*[0-9一二三四五六七八九十百]+\\s*|最后[一两二三四五0-9]*)[行列](?![为政使动业程驶列明举入出])";
+    private static final String ROW_DELETE_VERB_ZH = "(?:删|去掉|去除|移除|拿掉)";
+    private static final java.util.regex.Pattern TABLE_ROW_DELETE_ZH = java.util.regex.Pattern.compile(
+            ROW_DELETE_VERB_ZH + "[^。！？；\\n]{0,40}?" + ROW_REF_ZH
+                    + "|" + ROW_REF_ZH + "[^。！？；，\\n]{0,15}?(?:" + ROW_DELETE_VERB_ZH + "|不要了)");
+    private static final Set<String> TABLE_ROW_DELETE_TOOLS =
+            Set.of("doc_table_delete", "doc_table_read", "office_table_delete", "office_table_read");
+
     private static List<String> tableEditPhrases(List<String> zh, List<String> verbs) {
         List<String> out = new ArrayList<>(zh);
         for (String verb : verbs) {
@@ -563,6 +576,9 @@ public class ToolDisclosurePolicy {
                     break;
                 }
             }
+        }
+        if (TABLE_ROW_DELETE_ZH.matcher(normalized).find()) {
+            hinted.addAll(TABLE_ROW_DELETE_TOOLS);
         }
         return hinted;
     }

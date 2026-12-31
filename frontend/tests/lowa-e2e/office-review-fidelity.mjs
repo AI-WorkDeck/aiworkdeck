@@ -28,11 +28,16 @@ test('real editor export keeps the original password through the production seal
       const bytes = fs.readFileSync(new URL('../../../fixtures/contracts/revision-stress-notes.docx', import.meta.url))
       const loaded = await execute('load_document', { name: 'notes.docx', bytes: [...bytes], recordChanges: false })
       assert.equal(loaded.success, true)
-      assert.ok(loaded.officeFeatures.revisions > 0, 'the actual model contains revisions')
+      // dev-board#3142: Word is not counted while the file opens or is saved, only when asked, in slices
+      assert.equal('officeFeatures' in loaded, false)
+      const counted = await execute('get_office_features', { editSession: loaded.editSession, editGen: loaded.editGen })
+      assert.equal(counted.success, true, 'nothing after opening counts as an edit')
+      assert.ok(counted.officeFeatures.revisions > 0, 'the actual model contains revisions')
+      assert.equal('officeFeatures' in await execute('export_document', { name: 'notes.docx', fileType: 'docx' }), false)
       for (let i = 0; i < 20; i++) {
         const result = await execute('debug_office_feature_stack')
         assert.equal(result.success, true)
-        assert.deepEqual(result.features, loaded.officeFeatures, 'save evidence keeps the same counts')
+        assert.deepEqual(result.features, counted.officeFeatures, 'save evidence keeps the same counts')
         assert.equal(result.stackUsed, 0, 'caught foreign-story comparisons must not consume WASM stack')
       }
     })

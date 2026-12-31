@@ -448,7 +448,7 @@ public class DocumentEditTools implements AgentToolComponent {
                     "Markdown 标记不会原样落入文档：编辑器会实时把它转换成律所标准格式" +
                     "（楷体_GB2312/Arial、主标题 16 号加粗居中、正文 12 号两端对齐、表格 Grid 边框等），" +
                     "所以不要为了排版手动加空行或符号装饰。";
-            return createdHere == null ? message : GeneratedFileLocation.createdResult(file, message);
+            return createdHere == null ? message : GeneratedFileLocation.createdResult(file, message + visibleLabelNote());
         } catch (Exception e) {
             log.error("Failed to start doc stream", e);
             return newFileError(e);
@@ -517,11 +517,16 @@ public class DocumentEditTools implements AgentToolComponent {
             // Updated to call 'find_text_locations' which returns detailed positions
             String raw = editorBridgeService.executeEditorCommand("find_text_locations", 
                     java.util.Map.of("keyword", keyword, "matchCase", matchCase != null ? matchCase : false));
-            return oneBasedMatchIndexes(raw);
+            return withTrackedChanges(oneBasedMatchIndexes(raw));
         } catch (Exception e) {
             log.error("Failed to find text", e);
             return "Error: " + e.getMessage();
         }
+    }
+
+    /** Every read of the open document goes through this, so the model is told which words are not accepted yet. */
+    private String withTrackedChanges(String raw) {
+        return TrackedChangeNotes.annotate(raw, editorBridgeService::executeEditorCommand, projectFileService);
     }
 
     /**
@@ -589,7 +594,7 @@ public class DocumentEditTools implements AgentToolComponent {
             params.put("text", text);
             // 核对放在 worker 一侧与替换同一条命令里完成，核对与改写之间没有空隙
             if (expectedText != null && !expectedText.isEmpty()) params.put("expectedText", expectedText);
-            return editorBridgeService.executeEditorCommand("replace_selection", params);
+            return withClearedCellNote(editorBridgeService.executeEditorCommand("replace_selection", params));
         } catch (Exception e) {
             log.error("Failed to replace selection", e);
             return "Error: " + e.getMessage();
@@ -689,7 +694,7 @@ public class DocumentEditTools implements AgentToolComponent {
      * 超时/停止回执的「结局未知、不要原样重发」那句话就在里面。
      */
     static String insertStepFailure(String raw, String step) {
-        if (EditorBridgeService.isEditorBootingOutput(raw)) {
+        if (EditorBridgeService.isEditorBootingOutput(raw) || EditorBridgeService.isNotExecutedOutput(raw)) {
             return raw;
         }
         try {
@@ -735,8 +740,8 @@ public class DocumentEditTools implements AgentToolComponent {
         String rejected = rejectBadParagraphIndex(paragraphIndex);
         if (rejected != null) return rejected;
         try {
-            return editorBridgeService.executeEditorCommand("get_paragraph", 
-                    java.util.Map.of("index", paragraphIndex));
+            return withTrackedChanges(editorBridgeService.executeEditorCommand("get_paragraph",
+                    java.util.Map.of("index", paragraphIndex)));
         } catch (Exception e) {
             log.error("Failed to get paragraph", e);
             return "Error: " + e.getMessage();
@@ -776,7 +781,7 @@ public class DocumentEditTools implements AgentToolComponent {
     public String doc_get_outline() {
         log.info("Tool: doc_get_outline called");
         try {
-            return editorBridgeService.executeEditorCommand("get_outline", null);
+            return withTrackedChanges(editorBridgeService.executeEditorCommand("get_outline", null));
         } catch (Exception e) {
             log.error("Failed to get outline", e);
             return "Error: " + e.getMessage();
@@ -945,7 +950,7 @@ public class DocumentEditTools implements AgentToolComponent {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             if (startParagraph != null) params.put("startParagraph", startParagraph);
             if (maxParagraphs != null) params.put("maxParagraphs", maxParagraphs);
-            return editorBridgeService.executeEditorCommand("get_document_text", params);
+            return withTrackedChanges(editorBridgeService.executeEditorCommand("get_document_text", params));
         } catch (Exception e) {
             log.error("Failed to get document text", e);
             return "Error: " + e.getMessage();
@@ -959,7 +964,7 @@ public class DocumentEditTools implements AgentToolComponent {
     public String doc_get_clauses() {
         log.info("Tool: doc_get_clauses called");
         try {
-            return editorBridgeService.executeEditorCommand("get_clauses", null);
+            return withTrackedChanges(editorBridgeService.executeEditorCommand("get_clauses", null));
         } catch (Exception e) {
             log.error("Failed to get clauses", e);
             return "Error: " + e.getMessage();
@@ -971,7 +976,7 @@ public class DocumentEditTools implements AgentToolComponent {
     public String doc_get_cursor_context() {
         log.info("Tool: doc_get_cursor_context called");
         try {
-            return editorBridgeService.executeEditorCommand("get_cursor_context", null);
+            return withTrackedChanges(editorBridgeService.executeEditorCommand("get_cursor_context", null));
         } catch (Exception e) {
             log.error("Failed to get cursor context", e);
             return "Error: " + e.getMessage();
@@ -1053,13 +1058,28 @@ public class DocumentEditTools implements AgentToolComponent {
     /**
      * 整段删除后修订模式只标删文字、段落标记保留成空段落；模型曾因此反复找/选/替换空段落，
      * 空转 13–42 轮（g16「删除第三条」）。回执为空段落时明确告知这是完成状态。
+     * 清空的是表格里的一格时说的是另一句：整行还在（dev-board#3097，AI 只划掉品名就说整行已删）。
      */
     static String withEmptyParagraphNote(String result) {
         if (result == null || !result.contains("\"paragraphAfterEdit\":\"\"")) return result;
+        if (result.contains(TABLE_CELL_KEY)) return withClearedCellNote(result);
         int end = result.lastIndexOf('}');
         if (end < 0) return result;
         return result.substring(0, end)
                 + ",\"note\":\"整段文字已标删。修订模式下段落标记保留为一个空段落，这是正常结果、没有工具能单独删除它；不要再查找、选中或替换空段落，直接向用户汇报完成。\"}";
+    }
+
+    private static final String TABLE_CELL_KEY = "\"tableCell\":{";
+
+    /** 编辑器回执带 tableCell 且该段已空：只清空了表格的一格，不许当成整行已删。其他回执原样返回。 */
+    static String withClearedCellNote(String result) {
+        if (result == null || !result.contains("\"paragraphAfterEdit\":\"\"") || !result.contains(TABLE_CELL_KEY)) return result;
+        int end = result.lastIndexOf('}');
+        if (end < 0) return result;
+        return result.substring(0, end)
+                + ",\"note\":\"只清空了表格里 tableCell 这一格的文字，整行还在，同一行其他格没有动。用户要删的是整行时还没有完成："
+                + "接着用 doc_table_delete(axis=row, target=tableCell.row, tableIndex=tableCell.tableIndex) 删整行（会先请用户确认）；"
+                + "用户只要清空这一格时，如实说只清空了这一格，不要说整行已删。\"}";
     }
 
     @ToolMeta(displayName = "删除选区", category = "document", fileEffect = "MODIFIED", access = ToolMeta.Access.WRITE)
@@ -1067,7 +1087,7 @@ public class DocumentEditTools implements AgentToolComponent {
     public String doc_delete_selection() {
         log.info("Tool: doc_delete_selection called");
         try {
-            return editorBridgeService.executeEditorCommand("delete_selection", null);
+            return withClearedCellNote(editorBridgeService.executeEditorCommand("delete_selection", null));
         } catch (Exception e) {
             log.error("Failed to delete selection", e);
             return "Error: " + e.getMessage();
@@ -1349,7 +1369,7 @@ public class DocumentEditTools implements AgentToolComponent {
             if (tableName != null && !tableName.isEmpty()) params.put("tableName", tableName);
             if (maxRows != null) params.put("maxRows", maxRows);
             if (maxCols != null) params.put("maxCols", maxCols);
-            return editorBridgeService.executeEditorCommand("table_read", params);
+            return withTrackedChanges(editorBridgeService.executeEditorCommand("table_read", params));
         } catch (Exception e) {
             log.error("Failed to read table", e);
             return "Error: " + e.getMessage();
@@ -1742,7 +1762,8 @@ public class DocumentEditTools implements AgentToolComponent {
     public String doc_list_revisions() {
         log.info("Tool: doc_list_revisions called");
         try {
-            return editorBridgeService.executeEditorCommand("list_revisions", null);
+            return TrackedChangeNotes.annotateList(editorBridgeService.executeEditorCommand("list_revisions",
+                    java.util.Map.of("limit", TrackedChangeNotes.REVISION_LIMIT)), projectFileService);
         } catch (Exception e) {
             log.error("Failed to list revisions", e);
             return "Error: " + e.getMessage();
@@ -2500,6 +2521,13 @@ public class DocumentEditTools implements AgentToolComponent {
         }
     }
 
+    /** Tells the model that the label in the file it just made is not a leftover to clean up (dev-board#3062). */
+    private String visibleLabelNote() {
+        return aigcLabels == null || !aigcLabels.labelsNewFiles() ? "" : com.checkba.service.LangText.of(
+                "文件里已有的「AI生成内容」（Word 在第一段，PPT 在第一页角上，表格在末尾的工作表）是法定标识，不要删除、改写或移动，也不要另外再加。",
+                " The text \"AI生成内容\" already in the file (first paragraph in Word, a corner of the first slide, the last sheet in Excel) is a required label. Do not delete, change or move it, and do not add another one.");
+    }
+
     @ToolMeta(displayName = "新建演示文稿", category = "slides", fileEffect = "ADDED")
     @Tool("新建一个原生可编辑的 16:9 PPTX（含一页空白）并打开；已有 Word 参考文档时也在这里新建。\n"
             + "何时用：用户要做 PPT。slide_* 工具在创建成功前可能不可见，不要等它们出现再建。有参考文档时先看结构和实际渲染（doc_export_pdf 后 pdf_inspect_visual purpose=reference），只有结构化文字不能确定外观。\n"
@@ -2527,7 +2555,7 @@ public class DocumentEditTools implements AgentToolComponent {
             editorBridgeService.sendOpenFileAction(file);
             return GeneratedFileLocation.createdResult(file, com.checkba.service.LangText.of(
                     "已创建可编辑演示文稿，含1张空白页。打开后先读取页面尺寸，再组合幻灯片工具制作。",
-                    "Created an editable presentation with one blank slide. Read its dimensions after opening, then compose it with slide tools."));
+                    "Created an editable presentation with one blank slide. Read its dimensions after opening, then compose it with slide tools.") + visibleLabelNote());
         } catch (Exception e) { return newFileError(e); }
     }
 
@@ -2568,7 +2596,7 @@ public class DocumentEditTools implements AgentToolComponent {
             editorBridgeService.sendRefreshFilesAction();
             editorBridgeService.sendOpenFileAction(file);
             return GeneratedFileLocation.createdResult(file, String.format("已创建空白表格文件并发送打开指令。文件ID: %d, 文件名: %s。" +
-                    "请等待编辑器加载完成后，用 sheet_write_cells 写入内容。", file.getId(), file.getName()));
+                    "请等待编辑器加载完成后，用 sheet_write_cells 写入内容。", file.getId(), file.getName()) + visibleLabelNote());
         } catch (Exception e) {
             log.error("Failed to create xlsx file", e);
             return newFileError(e);

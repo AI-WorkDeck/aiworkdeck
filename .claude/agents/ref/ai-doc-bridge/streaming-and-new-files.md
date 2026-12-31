@@ -30,6 +30,19 @@
 - 本版没盖：`.md/.txt/.csv/.svg/.drawio`、插件写的文件、Office / WPS 加载项里新建的文件、AI 合成的语音。
 - 测试：`AigcFileMarkTest`、`AigcFileLabelsTest`、`AigcLabelLedgerTest`，各写入点的用例在各自的测试类里（夹具 `AigcTestLabels`）；编辑器保存后标识仍在由 `npm run test:lowa-aigc-record` 守。手机助手回答的标识见 `ref/mobile-sync/personal-assistant.md`。
 
+## 可见标识「AI生成内容」：复制、导出回答与 AI 新建的文件（dev-board#3062，只限国内版桌面端）
+
+- **范围**：回答下方的「复制」和「导出为 Word」；AI 直接新建的 docx / pptx / xlsx（`AigcFileLabels.stamp`，与隐藏标识同一处）。插入文档、替换选中文字、改原有文件、存入知识库、表格和代码块的复制、手机端与 Office / WPS 加载项、`.md/.txt/.csv`、图片都不加。由带标识的文件转出的 PDF 自然带着，不再另加。
+- **判断**（`service/aigc/VisibleLabelService`）：上面 `AigcFileLabels.enabled()` + 这个对话的用量记录里**有一条**来自平台。隐藏标识要**全部**来自平台才写（它写了公司名），两者不要合并成一个条件。从手机复制来的对话在本机没有用量记录，判断不出，不加。
+- **默认带**。不带只有一种情况：当前连着的官网账户，在**现行条款版本**下申请过。换账户、撤回、条款换版本都恢复成带；没有已生效的条款（`GET /api/account/ai-label` 回空或 404）时不问、不给开关、一律带。
+- **位置**（`AigcVisibleMark`）：Word 是正文最前面单独一段小灰字；PPT 是第一页空角的小文本框（右下、左下、右上、左上依次找，都有内容就末尾加一页，`AigcSlideMark`）；Excel 是末尾名为「AI生成内容」的工作表，不插行、打开仍停在原表（`AigcSheetMark`）。GB 45438-2025 没有提页眉，不要挪进页眉；文字固定为中文「AI生成内容」，不翻译，前端词条用 `{label}`。复制时是第一行。
+- **AI 新建文件不当场问**：先按默认带着写完，一轮从「在跑」到「停了」、窗口又在前面时才问（`pages/project-overview/aiMadeFiles.js`）；没人在就等回来，打开项目时补问。选了「不加」再问要不要把刚才那批（本人、7 天内最近一批、`VisibleLabelFiles`）里的也去掉：只去掉我们写的那一处，改过的不动，存不下盘的文件不动。
+- **空白稿里标识先占了第一段**：`office_thread.js` 的 `streamEnsureActive` 要把光标移到标识后面、按空文档算，`stream_insert` 的 `complete` 分支要先调它再拆段；否则首个 `#` 不再是居中主标题、正文沿用小灰字。新建工具的返回里要告诉模型别动标识（`DocumentEditTools.visibleLabelNote`）。
+- **留在本机**：每次复制、导出在 `labels.jsonl` 记一行（`source` 为 `copy-answer` / `export-answer`，`visible` 记带没带）。**不许上传**。
+- **发给官网**（`VisibleLabelRecordSender`）：只有申请和撤回，四项 `id / answer / answeredAt / termsVersion`；选「保留标识」不发。加字段要先改 `legal/PRIVACY.md` 和官网接口。
+- 前端：询问和加那一行都在 `utils/visibleLabel.js`，导出加不加由后端定；设置在「隐私与数据」（`DocGeneratorSetting.vue`，词条 `account.visibleLabel*`）。
+- 测试：`AigcVisibleMarkTest`、`AigcVisibleMarkFormatsTest`、`VisibleLabelFilesTest`、`VisibleLabelControllerTest`、`npm run test:lowa-aigc-record`、`VisibleLabelServiceTest`、`VisibleLabelRecordSenderTest`、`frontend/tests/chat/visible-label.test.mjs`。
+
 ## 已知地雷（节选）
 
 - **AI 新建文件一律带上目的地**：新增「在项目里建文件」的工具时必须有可选 `parentFolderId` 并走 `createAgentFile`，否则用户指定的文件夹在结构上就无法表达（dev-board#465 的症状：文件默默出现在项目根目录、无任何报错）。`NewFileFolderContractTest` 反射扫 `@P`，漏了即转红。

@@ -30,7 +30,7 @@ class StyleNumberingTest(unittest.TestCase):
             with open(os.path.join(wd, "state.json"), "w", encoding="utf-8") as f:
                 json.dump({"sentences": ["x"], "files": ["a.txt"],
                            "picked_files": ["a.txt"], "picked_spans": []}, f)
-            out = subprocess.run([sys.executable, "-I", _PIPELINE, "next"], cwd=wd,
+            out = subprocess.run([sys.executable, "-I", "-B", _PIPELINE, "next"], cwd=wd,
                                  capture_output=True, text=True, check=True).stdout
         # 上游 v3.1.0 的提示带括号说明（「1 奇川风（当事人与客户）/ 2 歸藏风…」），
         # 所以逐对核：提示里出现的每个「编号 风格名」都必须与 pick.STYLES 一致。

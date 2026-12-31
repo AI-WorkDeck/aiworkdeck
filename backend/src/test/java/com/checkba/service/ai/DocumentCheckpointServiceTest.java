@@ -415,6 +415,49 @@ class DocumentCheckpointServiceTest {
         verify(storage, never()).save(eq("projects/1/A.docx"), any());
     }
 
+    private DocumentCheckpointService.RestoreFailure undoWith(String failingPhase, String answer) throws Exception {
+        when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", "projects/1/A.docx"));
+        fakeStorage(1L, "projects/1/A.docx", "baseline".getBytes());
+        service.ensureCheckpoint("conv-1", 1L, 7L);
+        when(editorBridgeService.executeEditorCommand(eq("doc_checkpoint_restore"), any())).thenAnswer(inv ->
+                failingPhase.equals(((java.util.Map<?, ?>) inv.getArgument(1)).get("phase")) ? answer : "{\"success\":true}");
+        var result = service.restoreForUser("conv-1", 7L);
+        assertTrue(service.hasCheckpoint("conv-1"), "没退回就要留着快照，可以再点一次");
+        return result.outcome().failures().get(0);
+    }
+
+    @Test
+    @DisplayName("撤销没有页面接手：文件一个字节没动，如实报「没变」，也不再等一次收尾")
+    void undoNobodyTookLeavesTheFileUnchanged() throws Exception {
+        var failure = undoWith("prepare", "{\"error\":\"x\",\"code\":\"EDITOR_NOT_EXECUTED\",\"retryable\":true}");
+        assertTrue(failure.unchanged());
+        assertFalse(failure.error().contains("EDITOR_"), failure.error());
+        verify(storage, never()).save(eq("projects/1/A.docx"), any());
+        verify(editorBridgeService, org.mockito.Mockito.times(1)).executeEditorCommand(eq("doc_checkpoint_restore"), any());
+    }
+
+    @Test
+    @DisplayName("文件已经写回、编辑器没有重新载入：不能说文件没变")
+    void undoWrittenBackButNotReloadedIsNotReportedAsUnchanged() throws Exception {
+        var failure = undoWith("reload", EditorBridgeService.TIMEOUT_RESULT_JSON);
+        assertFalse(failure.unchanged());
+        assertEquals(com.checkba.service.LangText.of(DocumentCheckpointService.NOT_RELOADED_ZH, DocumentCheckpointService.NOT_RELOADED_EN), failure.error());
+        verify(storage).save(eq("projects/1/A.docx"), any());
+    }
+
+    @Test
+    @DisplayName("读不出修改前的内容：文件没变，原因不带技术报错")
+    void unreadableSnapshotIsReportedInPlainWords() throws Exception {
+        when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", "projects/1/A.docx"));
+        when(projectFileService.getFileBytes(1L)).thenReturn("baseline".getBytes());
+        service.ensureCheckpoint("conv-1", 1L, 7L);
+        when(editorBridgeService.executeEditorCommand(eq("doc_checkpoint_restore"), any())).thenReturn("{\"success\":true}");
+        when(storage.load(anyString())).thenThrow(new RuntimeException("NoSuchKey: 0xDEAD"));
+        var failure = service.restoreForUser("conv-1", 7L).outcome().failures().get(0);
+        assertTrue(failure.unchanged());
+        assertFalse(failure.error().contains("NoSuchKey"), failure.error());
+    }
+
     /** 字节级假存储：save 记下、load 读回同一份字节，「文件当前内容」也从这里取（dev-board#2087）。 */
     private java.util.Map<String, byte[]> fakeStorage(Long fileId, String path, byte[] initial) throws Exception {
         java.util.Map<String, byte[]> blobs = new java.util.concurrent.ConcurrentHashMap<>();

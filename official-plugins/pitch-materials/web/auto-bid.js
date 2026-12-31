@@ -87,15 +87,17 @@
       ceilingKind: ceiling ? ceiling.kind : '',
       ceilingUnsure: !!(ceiling && ceiling.unsure),
       ceilingMixed: !!(ceiling && ceiling.mixed),
+      ceilingRated: !!(ceiling && ceiling.rated),
+      ceilingShared: (ceiling && ceiling.shared) || 0,
       ceilingFound: ceiling ? ceiling.found : [],
       quoteLoose: !core.isFixedQuote(quotes.find((q) => q.id === quoteId))
     };
   }
 
-  /** 交给成稿工具比对的限价：公告的数认得清、报价也是固定总价时才有，否则 0（不比）。 */
+  /** 交给成稿工具比对的限价：公告的数认得清（或多个包组同一个限价）、报价也是固定总价时才有，否则 0（不比）。 */
   function limitFor(core, library, quoteId, ceiling) {
     const quote = ((library && library.quotes) || []).find((q) => q.id === quoteId);
-    return ceiling && core.isFixedQuote(quote) ? ceiling.amount : 0;
+    return ceiling && core.isFixedQuote(quote) ? ceiling.amount || ceiling.shared : 0;
   }
 
   async function tryFetchSharedEntries(host, queryText) {
@@ -551,10 +553,12 @@
         };
         const keptNotice = noticeGone ? '' : noticePath || (prev && prev.lead && String(prev.lead.leadId) === String(lead.leadId) && prev.noticePath) || '';
         if (keptNotice) failedRecord.noticePath = keptNotice;
+        // 待办记录只有一条，可能是另一个项目留下的：稿子记录只在同一个项目里接着用
+        const sameProject = prev && String(prev.projectId || '') === String(projectId);
         if (generatedDraftForRetry) failedRecord.generatedDraft = generatedDraftForRetry;
-        else if (prev && prev.generatedDraft) failedRecord.generatedDraft = prev.generatedDraft;
+        else if (sameProject && prev.generatedDraft) failedRecord.generatedDraft = prev.generatedDraft;
         if (autoDraftForRetry) failedRecord.autoDraft = autoDraftForRetry;
-        else if (prev && prev.autoDraft) failedRecord.autoDraft = prev.autoDraft;
+        else if (sameProject && prev.autoDraft) failedRecord.autoDraft = prev.autoDraft;
         await saveStorageJson(host, pendingKey, failedRecord);
       }
       throw err;
@@ -618,7 +622,11 @@
     // 公告里查到的价格原文与正式文件一起看：两边不一致时都列出来，不比
     const before = (existingMatrix && existingMatrix.draftReview) || {};
     const ceiling = leadsCore.priceCeiling((before.ceilingFound || []).concat(String(text || '')).join('\n'));
-    if (ceiling && before.ceilingMixed) Object.assign(ceiling, { amount: 0, unsure: true, mixed: true });
+    if (ceiling && before.ceilingMixed) {
+      // 公告只写了预算、招标文件才写限价的，用招标文件的；公告写过限价的，两边要是同一个数
+      const agreed = before.ceilingShared ? ceiling.same === before.ceilingShared : before.ceilingKind === 'budget' && !before.ceilingRated;
+      Object.assign(ceiling, { amount: 0, unsure: true, mixed: true, rated: ceiling.rated || !!before.ceilingRated, shared: agreed ? ceiling.same : 0 });
+    }
     let autoDraft = merged.matrix.autoDraft || null;
     if (!draftManuallyEdited) {
       if (onProgress) onProgress('generate', {});

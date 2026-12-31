@@ -484,6 +484,23 @@ class AgentOrchestratorOpinionCompletionCheckTest {
         assertTrue(sseEvents.contains("cancelled"), "要给前端明确的取消事件：" + sseEvents);
     }
 
+    @Test
+    @DisplayName("补检后续轮为空收尾：收尾前已显示的正文只存一次，排在核验过程卡之前")
+    void textShownBeforeTheCheckIsSavedOnceWhenTheFollowUpRoundIsEmpty() {
+        skillActive();
+        String premature = "已按您的要求完成修订。";
+        run("conv-fold",
+                AiMessage.from(premature),
+                AiMessage.from(List.of(ToolExecutionRequest.builder().id("f").name("final").arguments("{}").build())));
+
+        String persisted = lastPersistedAssistant();
+        assertEquals(persisted.indexOf(premature), persisted.lastIndexOf(premature),
+                "收尾前正文只能存一次：" + persisted);
+        assertTrue(persisted.indexOf(premature) >= 0
+                        && persisted.indexOf(premature) < persisted.indexOf("收尾核验"),
+                "收尾前正文要在核验过程卡之前：" + persisted);
+    }
+
     // ==================== 负例：不该补检的路径一律不补 ====================
 
     @Test

@@ -545,7 +545,9 @@
           <div v-else-if="msg.role === 'ASSISTANT'" class="assistant-root-wrapper">
              <RootBubble
                :bubble="reviewBubbleView(turn, msg)"
+               :conversation-id="currentConversationId"
                :user-message="turn.user?.bubble.content || ''"
+               :start-file-id="turn.user?.bubble.openFileId"
                :is-latest="index === bubbles.length - 1"
                :review-states="reviewStates"
                :file-changes="filesForBubble(msg)"
@@ -1177,7 +1179,7 @@ import BackgroundTaskIndicator from './BackgroundTaskIndicator.vue'
 import AgentInbox from './AgentInbox.vue'
 import NowDoingStrip from './AgentMessage/NowDoingStrip.vue'
 import { useAgentStream } from '@/composables/useAgentStream.js'
-import { formatUndoFiles, isEmptyFailedTurn, needsServerRollback, shouldOfferRunUndo, undoResultView } from '@/utils/agentRunControl.js'
+import { beginUndoHold, formatUndoFiles, isEmptyFailedTurn, needsServerRollback, shouldOfferRunUndo, takeUnfinishedUndo, undoResultView } from '@/utils/agentRunControl.js'
 import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
@@ -1425,6 +1427,9 @@ export default {
     const componentClaims = new Map()
     const backgroundedPacks = new Set()
     let chatAlive = true
+    // 装完组件、选完识别方式后自动重发的是原来那条，仍按那时开着的文件算
+    const openFileWhenAsked = () =>
+      [...bubbles.value].reverse().find(b => String(b?.role).toUpperCase() === 'USER')?.openFileId ?? null
     const userMessageCount = () =>
       bubbles.value.filter((b) => b && String(b.role).toUpperCase() === 'USER').length
     const releaseComponentClaim = (packId) => {
@@ -1484,6 +1489,7 @@ export default {
         uni.showToast({ title: t('components.chatResending'), icon: 'none' })
         await sendMessage({
           prompt: text,
+          fileId: openFileWhenAsked(),
           projectId: props.projectId,
           modelId: currentModelId.value,
           mode: currentModeId.value,
@@ -1533,7 +1539,7 @@ export default {
         return body => cancelOcrRouting(body, scope)
       },
       resend: async (prompt) => {
-        await sendMessage({ prompt, projectId: props.projectId, modelId: currentModelId.value,
+        await sendMessage({ prompt, fileId: openFileWhenAsked(), projectId: props.projectId, modelId: currentModelId.value,
           mode: currentModeId.value, skillIds: currentSkillIds() })
         scrollToBottom()
       },
@@ -1552,7 +1558,7 @@ export default {
       // 关掉卡片不撤销任何东西：服务端的这张卡 30 分钟后自行过期，没有在途的上传
       cancel: () => Promise.resolve(),
       resend: async (prompt) => {
-        await sendMessage({ prompt, projectId: props.projectId, modelId: currentModelId.value,
+        await sendMessage({ prompt, fileId: openFileWhenAsked(), projectId: props.projectId, modelId: currentModelId.value,
           mode: currentModeId.value, skillIds: currentSkillIds() })
         scrollToBottom()
       },
@@ -1666,6 +1672,8 @@ export default {
       return sendAgentMessage({
       // 眼前开着助理写的文件：每条发送路径都要带（有当前文档时 useAgentStream 会丢掉它，dev-board#2588）
       assistantFileOpen: props.assistantFileOpen,
+      // 此刻开着的那份，用户摘掉「当前文档」也照记：只用来核对编辑器指令，不发给后端
+      fileId: props.activeTab?.id ?? null,
       ...options,
       clientRequestId,
       decisionAssistEnabled: Object.prototype.hasOwnProperty.call(options, 'decisionAssistEnabled')
@@ -3850,6 +3858,7 @@ export default {
     const confirmRollback = async () => {
       const resendDecisionAssist = syncDecisionAssistPreference()
       const resendDecisionAssistOwner = decisionAssistOwner
+      const openFileId = props.activeTab?.id ?? null
       const targetIndex = rollbackTargetIndex.value
       const locator = rollbackTargetId.value
       const content = rollbackTargetContent.value
@@ -3948,6 +3957,7 @@ export default {
             projectId: props.projectId,
             modelId: currentModelId.value,
             mode: currentModeId.value,
+            fileId: openFileId,
             skillIds: currentSkillIds(),
             activeContext: resendActiveContext,
             askedAs: askedId(source),
@@ -4014,6 +4024,7 @@ export default {
       const taskMessage = pendingTaskMessage.value
       pendingTaskMessage.value = null
       dropComponentPending()
+      const openFileId = props.activeTab?.id ?? null   // 点发送的这一刻；下面还要存盘、传图，其间可能换文件
       const canned = sendingCanned
       sendingCanned = false
       // 插件镜像会话只读（dev-board#298）：输入区已换成说明条，这里再拦一道
@@ -4275,6 +4286,7 @@ export default {
         mode: attempt.mode, // Agent 模式: ASK, PLAN, AGENT
         activeContext: attempt.activeContext, // NEW: Auto-detected active tab context
         assistantFileOpen: attempt.assistantFileOpen,
+        fileId: openFileId,
         // ASK 模式下 skill 不生效，一律不带——省得后端与面板的状态各说各话
         skillIds: attempt.skillIds,
         decisionAssistEnabled: attempt.decisionAssistEnabled,
@@ -4399,7 +4411,7 @@ export default {
     // 撤销本次 AI 修改（用户控制 3/4）。快照只在后端内存里（24 小时、新一轮开始即替换），
     // 所以入口出不出要问后端；按「会话 + 最后一条气泡」记一份，换了就重新问。
     const runUndo = ref({ key: '', available: false, files: [], state: 'idle' })
-    const agentRunApi = (path, method = 'GET') => fetch(`${getApiBaseUrl()}/api/agent/${path}/${currentConversationId.value}`, {
+    const agentRunApi = (path, method = 'GET', id = currentConversationId.value) => fetch(`${getApiBaseUrl()}/api/agent/${path}/${id}`, {
       method,
       headers: { 'Content-Type': 'application/json', 'X-Session-Id': getSessionId() || '' }
     })
@@ -4428,6 +4440,7 @@ export default {
     }
     const handleUndoRun = () => {
       const current = runUndo.value
+      const conversationId = currentConversationId.value
       if (current.state !== 'idle' || !current.available || isStreaming.value) return
       uni.showModal({
         title: t('chat.undoRunConfirmTitle'),
@@ -4436,27 +4449,38 @@ export default {
         success: async (res) => {
           if (!res.confirm || runUndo.value !== current) return
           current.state = 'running'
+          const files = formatUndoFiles(current.files, t)
+          const release = beginUndoHold({ files, title: t('chat.undoRunRunning'), ui: { showLoading: o => uni.showLoading(o), hideLoading: () => uni.hideLoading() }, overlay: on => setGlobalOverlay(on, 'undo-run') })
           let view
           try {
             // dev-board#1963：轮次结束时后端关掉了本会话的 SSE，恢复要下发给编辑器的
             // doc_checkpoint_restore 没有通道可走。先接回来；接不上由后端回 EDITOR_DISCONNECTED。
-            await reattachSSE(currentConversationId.value)
-            const response = await agentRunApi('undo', 'POST')
+            await reattachSSE(conversationId)
+            const response = await agentRunApi('undo', 'POST', conversationId)
             let body = null
             try { body = await response.json() } catch (e) { /* 读不出来按状态码判 */ }
-            view = undoResultView(response.status, body, t)
+            view = undoResultView(response.status, body, t, files)
             if (view.state === 'done' || body?.status === 'partial') announceAiChangesWithdrawn()
           } catch (e) {
-            view = { state: 'idle', message: t('chat.undoRunFailed', { error: e.message || String(e) }) }
+            console.warn('[ChatInterface] undo result unknown:', e)
+            view = undoResultView(0, null, t, files)
+          } finally {
+            release()
           }
-          if (runUndo.value !== current) return
-          current.state = view.state === 'gone' ? 'idle' : view.state
-          if (view.state === 'gone') current.available = false
+          // 接回连接会重建气泡，入口可能已换成同一段对话的新一份；人在别的对话时只告知结果
+          const shown = runUndo.value.key.startsWith(`${conversationId}:`) ? runUndo.value : current
+          shown.state = view.state === 'gone' ? 'idle' : view.state
+          if (view.state === 'gone') shown.available = false
           if (view.state === 'done') uni.showToast({ title: view.message, icon: 'none' })
           else uni.showModal({ title: t('chat.undoRunConfirmTitle'), content: view.message, showCancel: false, confirmText: t('chat.gotIt') })
         }
       })
     }
+    onMounted(() => {
+      if (props.assistantMode || typeof localStorage === 'undefined') return
+      const files = takeUnfinishedUndo(localStorage)
+      if (files) uni.showModal({ title: t('chat.undoRunConfirmTitle'), content: t('chat.undoRunUnconfirmed', { files }), showCancel: false, confirmText: t('chat.gotIt') })
+    })
 
     const toggleFollowUpMode = () => {
       followUpMode.value = followUpMode.value === 'steer' ? 'queue' : 'steer'
@@ -6054,6 +6078,7 @@ export default {
         uni.showToast({ title: t('chat.busyToast'), icon: 'none' })
         return null
       }
+      const openFileId = props.activeTab?.id ?? null
       let activeContext = null
       const selectionText = options && typeof options.selectionText === 'string' ? options.selectionText.trim() : ''
       const chipTab = activeDocChip.value || (props.activeTab && isContextEligibleTab(props.activeTab)
@@ -6083,6 +6108,7 @@ export default {
         projectId: props.projectId,
         modelId: currentModelId.value,
         mode: 'AGENT',
+        fileId: openFileId,
         skillIds: currentSkillIds(),
         ...(activeContext ? { activeContext } : {})
       })

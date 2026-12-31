@@ -83,8 +83,8 @@ public class MobileAssistantDesktopCopyService {
     public List<Envelope> pending(Long user,String deviceId) {
         lock(user); String device=identity(deviceId); List<Envelope> out=new ArrayList<>();
         for(var row:copies.findTop10ByUserIdAndTargetDeviceIdAndStatusOrderByIdAsc(user,device,"QUEUED")) {
-            refresh(row);
-            if("QUEUED".equals(row.getStatus())) out.add(new Envelope(row.getRequestId(),row.getConversationId(),
+            boolean paused=refresh(row);
+            if(!paused && "QUEUED".equals(row.getStatus())) out.add(new Envelope(row.getRequestId(),row.getConversationId(),
                     row.getTargetProjectUid(),row.getTargetDeviceId(),row.getTargetProjectKey(),row.getSnapshotJson(),
                     row.getSha256(),row.getMessageCount(),row.getExpiresAt()));
         }
@@ -108,17 +108,23 @@ public class MobileAssistantDesktopCopyService {
         }
         return receipt(row);
     }
-    private void refresh(MobileAssistantDesktopCopy row) {
-        if(!"QUEUED".equals(row.getStatus())) return;
-        if(!row.getExpiresAt().isAfter(Instant.now())) { finish(row,"EXPIRED","EXPIRED"); return; }
+    /** Returns true when the copy only waits for the person to confirm the latest notice: keep it, do not send it. */
+    private boolean refresh(MobileAssistantDesktopCopy row) {
+        if(!"QUEUED".equals(row.getStatus())) return false;
+        if(!row.getExpiresAt().isAfter(Instant.now())) { finish(row,"EXPIRED","EXPIRED"); return false; }
         var consent=consents.accessState(row.getUserId());
         if(consent.isEmpty() || !consent.get().getEnabled() || consent.get().getRevision()!=row.getConsentRevision()) {
-            finish(row,"FAILED","SOURCE_UNAVAILABLE"); return;
+            finish(row,"FAILED","SOURCE_UNAVAILABLE"); return false;
         }
-        try { assistant.readableCopyTurns(row.getUserId(),row.getSourceConversationId(),row.getConsentRevision(),sourceIds(row)); }
-        catch(IllegalArgumentException revoked) { finish(row,"FAILED","SOURCE_UNAVAILABLE"); return; }
+        boolean paused=assistant.noticePending(consent.get());
+        try {
+            if(paused) assistant.requireCopySource(row.getUserId(),row.getSourceConversationId(),sourceIds(row));
+            else assistant.readableCopyTurns(row.getUserId(),row.getSourceConversationId(),row.getConsentRevision(),sourceIds(row));
+        }
+        catch(IllegalArgumentException revoked) { finish(row,"FAILED","SOURCE_UNAVAILABLE"); return false; }
         try { requireTarget(row.getUserId(),row.getTargetDeviceId(),row.getTargetProjectKey(),row.getTargetProjectUid()); }
-        catch(IllegalArgumentException removed) { finish(row,"FAILED","TARGET_UNAVAILABLE"); }
+        catch(IllegalArgumentException removed) { finish(row,"FAILED","TARGET_UNAVAILABLE"); return false; }
+        return paused;
     }
     private List<Long> sourceIds(MobileAssistantDesktopCopy row) {
         try { return mapper.readValue(row.getSourceTurnIdsJson(),new com.fasterxml.jackson.core.type.TypeReference<List<Long>>() {}); }

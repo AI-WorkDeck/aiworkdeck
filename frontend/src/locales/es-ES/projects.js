@@ -205,6 +205,7 @@ export default {
     "conflictMark": "Sin guardar: modificado en otro lugar",
     "saveAgain": "Guardar de nuevo",
     "leaveTitle": "Hay datos del asunto sin guardar",
+    "docsTitle": "Hay documentos sin guardar",
     "leaveBody": "Sin guardar: {fields}. Si sale sin guardar, estos cambios se perderán.",
     "stay": "Quedarse aquí",
     "discardLeave": "No guardar y salir",

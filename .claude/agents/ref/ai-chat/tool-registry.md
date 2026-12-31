@@ -37,6 +37,8 @@ PLAN（「计划并确认」）此前只靠提示词禁止调用工具，工具�
 
 **用户本句说「不改文件」时不动既有文件（dev-board#2531）**：`AgentOrchestrator.forbidsEdits` 认「先不要改文件 / 不改文档 / 别动合同 / 这份文件先不要动 / 先不要修改，列出问题 / 不做任何修改 / don't edit the document yet / no edits / without editing the document」。「不改 + 文件类宾语」须是分句结尾（「不要修改第3条以外的内容」不算）；同一条消息里别处还有明确的改动动作（`POSITIVE_EDIT`：改成/替换/另存/调整/用修订/加批注…，「不要改原文件，另存一份修改版」）也不算——但只看不带「告诉我/列出/哪些/应该/吗/？/which/should」的分句，「先不要改文件，告诉我第三条应该改成什么」仍是只审不改；转述与假设（「客户说不改合同」「如果对方不改合同」）不认。成立时只摘掉、只拒绝**改动或删除既有文件**的工具（`ToolRegistry.changesExistingFiles`：内置 fileEffect=MODIFIED 或 DESTRUCTIVE；插件 JAR / MCP / 非只读声明式插件按会改算；另加 `NO_EDIT_ALSO_BLOCKED`：`text_find_replace`、`ref_edit`、`move_files`、`rename_project_file`、`version_pull`、`dispatch_subtask`（子任务不知道本轮说了不改），以及 overwrite 的 `write_file`），回模型 `NO_EDIT_TOOL_REFUSAL`；计划、记忆、事项、`doc_review_full_text`、新建文件照常可用。`claimsUnexecutedEdit` 也不把这类句子当修改请求。只看本句，下一条说「改吧」照常写。实录：Kimi K3 先答「未改动文档」，又写了 28 处修订。回归 `AgentOrchestratorNoEditTurnTest`、`eval/ReadOnlyToolsTest.noEditTurnsBlockOnlyToolsThatChangeExistingFiles`。
 
+**转述文件里已有的修订，不算谎称改了文件（dev-board#3140）**：`AgentOrchestrator.claimsUnexecutedEdit` 在本轮没有成功的改动、答复里却有「已…删除 / 改为」时追问一次，仍不改就附「本轮没有执行任何修改」。放过一处要**同时**满足两条：用户这句只在问已有的改动（`onlyAsksAboutPastEdits`：「哪些条款已经被删掉？」「对方改了哪些地方？」，同一句另有修改要求就不算）；答复里这一处是转述（`reportsRecordedChange`：「第三条已被删除」「已标记删除，尚未接受」「对方已…」），句中有「我 / 为您 / 把 / 将」一律不算。放宽时两边都要有测试：`ClaimedToolNudgeTest.reportingRecordedChangesIsNotAnEditClaim` 与 `falseEditClaimsAreStillCaught`。只认中文转述；英文答复的判断没有动。
+
 **「列事项」纠正不跨分句（dev-board#2532）**：`LIST_REQUEST` 的名词与「列出/有哪些」之间不跨逗号、分号、冒号、顿号；开着文档时命中片段里带「合同/协议/条款/第X条」等条款词的不算（`asksForItemList`）。此前「审阅许可范围、地域、期限和分许可条款，列出不一致的地方」命中，答完又追出一段「没有查询事项的工具」。
 
 ## 模型自写的工具结果不放行（dev-board#1975 / #1981）

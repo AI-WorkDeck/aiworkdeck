@@ -1,0 +1,483 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Word fields in the real engine, opened and saved the way the product does it (dev-board#3118):
+// no mark of ours stays in a saved file, F9 is one undo step, a reference follows its target when
+// all revisions are resolved, and what the opened file already had never stops a save.
+//   npm run build:zetaoffice && LOWA_ENGINE_DIR=... npm run test:lowa-field-text [-- --only <words>]
+import fs from 'node:fs'
+import JSZip from 'jszip'
+import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
+import { holdFields } from '../../src/utils/docxFieldText.js'
+import { guardDocxExport, readDocxBaseline } from '../../src/utils/docxSaveGuard.js'
+
+const at = process.argv.indexOf('--only'), only = at < 0 ? '' : process.argv[at + 1]
+preflight()
+
+const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"'
+const MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.'
+const who = id => `w:id="${id}" w:author="甲" w:date="2026-01-01T00:00:00Z"`
+const run = content => `<w:r>${content}</w:r>`
+const text = value => run(`<w:t xml:space="preserve">${value}</w:t>`)
+const mark = kind => run(`<w:fldChar w:fldCharType="${kind}"/>`)
+const code = value => run(`<w:instrText xml:space="preserve">${value}</w:instrText>`)
+const field = (instruction, result) => mark('begin') + code(instruction) + mark('separate') + text(result) + mark('end')
+const deleted = xml => xml.replace(/(<\/?w:)t(?=[\s>])/g, '$1delText').replace(/(<\/?w:)instrText/g, '$1delInstrText')
+const ins = (id, xml) => `<w:ins ${who(id)}>${xml}</w:ins>`
+const del = (id, xml) => `<w:del ${who(id)}>${deleted(xml)}</w:del>`
+const named = (id, name, xml) => `<w:bookmarkStart w:id="${id}" w:name="${name}"/>${xml}<w:bookmarkEnd w:id="${id}"/>`
+const p = xml => `<w:p>${xml}</w:p>`
+const cell = xml => `<w:tc><w:tcPr><w:tcW w:w="2800" w:type="dxa"/></w:tcPr>${p(xml)}</w:tc>`
+const table = rows => `<w:tbl><w:tblPr><w:tblW w:w="5600" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2800"/><w:gridCol w:w="2800"/></w:tblGrid>${rows.map(r => `<w:tr>${r.map(cell).join('')}</w:tr>`).join('')}</w:tbl>`
+
+async function docx(body, { header, footer } = {}) {
+  const zip = new JSZip(), parts = [['header1', 'header', header], ['footer1', 'footer', footer]].filter(part => part[2])
+  zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${MIME}document.main+xml"/>${parts.map(([name, kind]) => `<Override PartName="/word/${name}.xml" ContentType="${MIME}${kind}+xml"/>`).join('')}</Types>`)
+  const relations = items => `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${items.map(([id, type, target]) => `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/>`).join('')}</Relationships>`
+  zip.file('_rels/.rels', relations([['rId1', 'officeDocument', 'word/document.xml']]))
+  zip.file('word/_rels/document.xml.rels', relations(parts.map(([name, kind]) => [name, kind, name + '.xml'])))
+  for (const [name, kind, xml] of parts) zip.file(`word/${name}.xml`, `<?xml version="1.0" encoding="UTF-8"?><w:${kind === 'header' ? 'hdr' : 'ftr'} ${NS}>${xml}</w:${kind === 'header' ? 'hdr' : 'ftr'}>`)
+  zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8"?><w:document ${NS}><w:body>${body}<w:sectPr>${parts.map(([name, kind]) => `<w:${kind}Reference w:type="default" r:id="${name}"/>`).join('')}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`)
+  return zip.generateAsync({ type: 'uint8array' })
+}
+
+// Every story of a saved file: its words by paragraph, the deleted ones, and the code of every field, spaces trimmed.
+async function read(bytes) {
+  const zip = await JSZip.loadAsync(bytes), out = { bytes, words: [], deleted: '', codes: [], xml: '' }
+  for (const name of Object.keys(zip.files).filter(n => /^word\/(?:document|header\d*|footer\d*)\.xml$/.test(n)).sort()) {
+    const xml = await zip.file(name).async('string')
+    out.xml += xml
+    for (const [paragraph] of xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)) {
+      const words = [...paragraph.matchAll(/<w:t(?: [^>]*)?>([^<]*)</g)].map(m => m[1]).join('')
+      if (words) out.words.push(words)
+    }
+    for (const m of xml.matchAll(/<w:delText(?: [^>]*)?>([^<]*)</g)) out.deleted += m[1]
+    for (const m of xml.matchAll(/<w:(?:instrText|delInstrText)[^>]*>([^<]*)<|<w:fldSimple [^>]*?w:instr="([^"]*)"/g)) out.codes.push((m[1] ?? m[2]).trim())
+  }
+  return out
+}
+
+const server = await startServer(), browser = await launchBrowser(await loadPuppeteer())
+let failed = 0
+try {
+  let page = await openEditor(browser, { clipboard: false })
+  const call = async (action, params = {}) => {
+    const { bytes, ...rest } = params
+    const answer = await page.evaluate(async (a, q, data) => {
+      if (data) q.bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0))
+      const r = await window.__loExecutor.executeCommand(a, q)
+      if (!r?.bytes) return { ...r }
+      let s = ''
+      for (const b of new Uint8Array(r.bytes)) s += String.fromCharCode(b)
+      return { ...r, bytes: undefined, data: btoa(s) }
+    }, action, rest, bytes && Buffer.from(bytes).toString('base64'))
+    if (answer.data) answer.bytes = new Uint8Array(Buffer.from(answer.data, 'base64'))
+    return answer
+  }
+  const must = (value, words) => { if (!value) throw new Error(words) }
+  const same = (actual, expected, words) => must(JSON.stringify(actual) === JSON.stringify(expected), `${words}\n      expected ${JSON.stringify(expected)}\n      actual   ${JSON.stringify(actual)}`)
+  let baseline
+  const open = async bytes => {
+    baseline = await readDocxBaseline(bytes)
+    found = new Map()
+    const opening = {}, held = await holdFields(bytes, opening)
+    must((await call('load_document', { name: 't.docx', bytes: held, authorName: '乙', ...opening })).success, 'not opened')
+  }
+  const save = async () => {
+    const result = await guardDocxExport(await call('export_document', { name: 't.docx', fileType: 'docx' }), { baseline, log() {} })
+    must(result.success, 'save refused: ' + result.code)
+    return read(result.bytes)
+  }
+  const change = async (from, to) => {
+    const found = await call('find_text_locations', { keyword: from })
+    must((await call('replace_at_position', { anchor: found.matches[0].anchorId, newText: to, __agent: true })).success, 'not changed: ' + from)
+  }
+  // As a person does it: by the time of the key press the focus has gone from the canvas to the input box.
+  const wait = ms => new Promise(r => setTimeout(r, ms))
+  const input = () => page.waitForFunction(() => document.activeElement?.tagName === 'INPUT', { timeout: 5000 })
+  // Finding words puts bookmarks in the document, an undo step each: a test that counts its steps finds them first.
+  let found = new Map()
+  const find = async words => {
+    if (!found.has(words)) found.set(words, (await call('find_text_locations', { keyword: words })).matches?.[0]?.anchorId)
+    return found.get(words)
+  }
+  const select = words => async () => must((await call('set_selection', { anchor: await find(words) })).success, 'not selected: ' + words)
+  // A mouse click right behind the words. The caret the engine reports can be some pixels off the screen (its own
+  // toolbars): the click is repeated by as much as it missed.
+  let clicked = null
+  const behind = words => async () => {
+    let x = 0, y = 0, before = ''
+    for (let i = 0; i < 6; i++) {
+      await select(words)()
+      await wait(600) // or the next click counts as a double click
+      const seen = await call('get_cursor_rect', { selectionRects: true }), goal = seen.selectionRects?.end || seen.nativeCaret
+      const at = await page.evaluate((c, x, y) => {
+        const r = document.querySelector('#qtcanvas').getBoundingClientRect(), s = r.width / c.frameWidth
+        return { x: r.left + x * s, y: r.top + Math.max(0, r.height - c.frameHeight * s) + y * s }
+      }, goal, goal.x + x, goal.y + goal.height / 2 + y)
+      await page.mouse.click(at.x, at.y)
+      clicked = at
+      await wait(300)
+      const caret = (await call('get_cursor_rect')).nativeCaret, dx = goal.x - caret.x, dy = goal.y - caret.y
+      before = (await call('get_cursor_context', { radius: 20 })).before
+      if (Math.abs(dx) < 2 && Math.abs(dy) < 2 && (!before || before.endsWith(words) || before.endsWith('\n'))) return // a result in a cell is not in `before`
+      if (Math.abs(dy) < 2) x += dx // on another line dx says nothing
+      y += dy
+    }
+    throw new Error(`no click behind ${words}, the last one came behind ${before}`)
+  }
+  const press = async (...keys) => { await input(); await wait(300); for (const key of keys) { await page.keyboard.down(key) } for (const key of keys.reverse()) await page.keyboard.up(key); await wait(300) }
+  // `place` puts the caret or the selection where F9 is to work.
+  const f9 = async place => {
+    await page.click('#qtcanvas')
+    await input()
+    await place()
+    await input()
+    await wait(600)
+    await page.keyboard.press('F9')
+    await wait(800)
+    await call('get_ui_state')
+  }
+  const all = async () => { await behind('别的')(); must((await call('ui_command', { name: 'select_all' })).success, 'not all selected') }
+  const check = async (name, fn) => {
+    if (!name.includes(only)) return
+    try { await fn(); console.log('PASS ' + name) } catch (e) { failed++; console.log('FAIL ' + name + '\n      ' + e.message) }
+  }
+
+  // ---- M1: codes without a leading space ----
+  const amounts = [[text('甲'), text('100')], [text('乙'), text('200')]]
+  const other = p(text('别的段落'))
+  const written = {
+    'complex field': [p(field('DATE \\@ &quot;yyyy&quot;', '2019')) + other],
+    'code in two pieces': [p(mark('begin') + code('') + code('STYLE') + code('REF 9') + mark('separate') + text('第一章') + mark('end')) + other],
+    'fldSimple': [p(`<w:fldSimple w:instr="AUTHOR">${text('某律师')}</w:fldSimple>`) + other],
+    'field with a field inside its code': [p(mark('begin') + code('IF ') + field('PAGE', '1') + code(' = 1 &quot;是&quot; &quot;否&quot;') + mark('separate') + text('原来的字') + mark('end')) + other],
+    'header and footer': [other, { header: p(field('STYLEREF 9', '原章名') + text('页眉')), footer: p(`<w:fldSimple w:instr="TITLE">${text('原标题')}</w:fldSimple>` + text('页脚')) }],
+    'tracked insertion': [p(text('前') + ins(5, field('TITLE', '原标题'))) + other],
+    'tracked deletion': [p(text('前') + del(5, field('TITLE', '原标题')) + text('后')) + other],
+    'table formula': [table([...amounts, [text('合计'), field('=SUM(ABOVE)', '301')]]) + other],
+  }
+  for (const [name, [body, more]] of Object.entries(written)) await check('no mark is left in a saved file, code without a space in front: ' + name, async () => {
+    const bytes = await docx(body, more), before = await read(bytes)
+    await open(bytes)
+    const seen = JSON.stringify(await call('get_document_text', {}))
+    must(!seen.includes('awd'), 'the text given to the AI has the mark: ' + seen)
+    await change('别的段落', '改过的段落')
+    const after = await save()
+    must(!/ADDIN\s*awd/.test(after.xml), 'mark left: ' + after.codes)
+    // The engine writes a header and a footer twice, for the first page and for the rest.
+    same([...new Set(after.words)], before.words.map(w => w.replace('别的', '改过的')), 'words')
+    must(after.deleted.startsWith(before.deleted), 'deleted words ' + after.deleted)
+    const codes = file => [...new Set(file.codes.map(c => c.replace(/\s+/g, '')))].join('')
+    same(codes(after), codes(before), 'codes')
+  })
+  await check('F9 works on a formula without a space in front of its code', async () => {
+    await open(await docx(written['table formula'][0]))
+    await change('100', '500')
+    await f9(behind('301'))
+    must((await save()).words.includes('700'), 'the sum is not 700')
+  })
+
+  await check('F9 with the focus on the canvas, right after the click, updates too', async () => {
+    await open(await docx(written['table formula'][0]))
+    await change('100', '500')
+    await behind('301')()
+    await page.focus('#qtcanvas')
+    await page.keyboard.press('F9')
+    await new Promise(r => setTimeout(r, 800))
+    must((await save()).words.includes('700'), 'the sum is not 700')
+  })
+  await check('F9 in the margin view of revisions updates, and the view stays', async () => {
+    await open(await docx(written['table formula'][0]))
+    await change('100', '500')
+    must((await call('set_revision_view', { mode: 'margin' })).mode === 'margin', 'no margin view')
+    await f9(behind('301'))
+    must((await save()).words.includes('700'), 'the sum is not 700')
+  })
+
+  // ---- M2: F9 is one undo step ----
+  await check('one undo takes back one F9, one redo brings it again', async () => {
+    await open(await docx(table([...amounts, [text('合计'), field(' =SUM(ABOVE) ', '300')]]) + p(text('间隔')) + table([[text('丙'), text('1')], [text('合计'), field(' =SUM(ABOVE) ', '9')]]) + other))
+    await find('别的')
+    await change('100', '500')
+    const sums = async () => { const { words } = await save(); return [words[1], words[5], words[9 + 1]] }
+    same(await sums(), ['500', '300', '9'], 'before F9')
+    await f9(all)
+    same(await sums(), ['500', '700', '1'], 'after F9')
+    await call('undo')
+    same(await sums(), ['500', '300', '9'], 'after one undo')
+    await call('redo')
+    same(await sums(), ['500', '700', '1'], 'after one redo')
+    await call('undo')
+    await call('undo')
+    same(await sums(), ['100', '300', '9'], 'after two undos')
+  })
+
+  // ---- F9 is for the place of the caret or the selection, as in Word ----
+  const mixed = () => docx(
+    table([[text('甲'), text('100')], [text('乙'), text('200')], [text('合计'), field(' =SUM(ABOVE) ', '300')], [text('平均'), field(' =AVERAGE(B1:B2) ', '150')]]) +
+    p(text('签订日期：') + field(' DATE \\@ &quot;yyyy&quot; ', '2019')) +
+    p(named(2, '_Ref200', text('第六条 付款'))) +
+    p(text('手打编号：') + field(' REF _Ref200 \\h ', '6.2') + text('；')) +
+    p(text('再次引用：') + field(' REF _Ref200 \\h ', '6.3') + text('；')) +
+    p(text('图') + field(' SEQ 图 \\* ARABIC ', '8') + text('示意')) +
+    table([[text('丙'), text('1')], [text('小计'), field(' =SUM(ABOVE) ', '9')]]) + other)
+  const year = String(new Date().getFullYear())
+  // [what is selected, the words that change: from, to]
+  const places = {
+    'the caret in a sum': [behind('300'), [['300', '700']]],
+    'the caret in the words before a date': [behind('签订'), []],
+    'the caret before a date': [behind('签订日期：'), [['签订日期：2019', '签订日期：' + year]]],
+    'the caret before a reference': [behind('手打编号：'), [['手打编号：6.2；', '手打编号：第六条 付款；']]],
+    'the caret in plain words': [behind('别的'), []],
+    'the caret in another cell of the table': [behind('平均'), []],
+    'two cells of a table': [async () => { await behind('300')(); await press('Shift', 'ArrowDown') }, [['300', '700'], ['150', '350']]],
+    'words without a field': [select('签订日期'), []],
+    'words with a date in them': [async () => { await behind('签')(); for (let i = 0; i < 6; i++) await press('Shift', 'ArrowRight') }, [['签订日期：2019', '签订日期：' + year]]],
+    'the caret before the number of a figure': [behind('图'), [['图8示意', '图1示意']]],
+    'everything': [all, [['300', '700'], ['150', '350'], ['签订日期：2019', '签订日期：' + year], ['手打编号：6.2；', '手打编号：第六条 付款；'], ['再次引用：6.3；', '再次引用：第六条 付款；'], ['图8示意', '图1示意'], ['9', '1']]],
+  }
+  for (const [name, [place, changes]] of Object.entries(places)) await check('F9 updates only what is at the place: ' + name, async () => {
+    const bytes = await mixed(), edited = (await read(bytes)).words.map(w => w === '100' ? '500' : w)
+    await open(bytes)
+    await change('100', '500')
+    same((await save()).words, edited, 'before F9')
+    await f9(place)
+    const expected = edited.map(w => changes.find(([from]) => from === w)?.[1] ?? w)
+    const { words } = await save()
+    same(words, expected, 'after F9')
+    if (changes.length) {
+      await call('undo')
+      same((await save()).words, edited, 'after one undo')
+      await call('redo')
+      same((await save()).words, expected, 'after one redo')
+    }
+    // Saved, closed and opened again: the new words are there, and nothing moves by itself.
+    const saved = await call('export_document', { name: 't.docx', fileType: 'docx' })
+    const file = (await guardDocxExport(saved, { baseline, log() {} })).bytes
+    await open(file)
+    await call('get_ui_state')
+    same((await save()).words, expected, 'after it was opened again')
+  })
+  await check('F9 on numbers of figures and tables: one without a switch is counted like the others', async () => {
+    const number = (label, code, was, words) => p(text(label) + field(code, was) + text(words))
+    await open(await docx(number('图', ' SEQ 图 \\* ARABIC ', '8', '甲') + number('图', ' SEQ 图 ', '9', '乙') + number('图', ' SEQ 图 \\* ARABIC ', '9', '丙') + number('表', 'SEQ 表', '7', '丁') + other))
+    await f9(all)
+    same((await save()).words, ['图1甲', '图2乙', '图3丙', '表1丁', '别的段落'], 'numbers')
+  })
+  // The words of real Word: it counts the figures of a chapter from 1, Chinese numerals and a name however it is
+  // written. The engine does not, so these keep what the file shows, and what it can count is counted.
+  const numbered = (label, code, was, words = '。') => p(text(label) + field(code, was) + text(words))
+  const chapter = words => p('<w:pPr><w:outlineLvl w:val="0"/></w:pPr>' + text(words))
+  for (const figure of ['图', 'Figure']) {
+    const plain = ` SEQ ${figure} \\* ARABIC `, anew = plain + '\\s 1 ', annex = ' SEQ 附件 \\* ARABIC ', table = ' SEQ Table \\* ARABIC '
+    const series = {
+      'of chapters': [chapter('第一章') + numbered('图1-', anew, '1') + chapter('第二章') + numbered('图2-', anew, '1') + numbered('图2-', anew, '2') + chapter('第三章') + numbered('图3-', anew, '1')],
+      'not of chapters': [numbered('图', plain, '7') + numbered('图', plain, '8') + numbered('图', plain, '9'), ['图1。', '图2。', '图3。']],
+      'of both kinds in one file': [chapter('第一章') + numbered('图1-', anew, '1') + numbered('表', table, '7') + chapter('第二章') + numbered('图2-', anew, '1') + numbered('图2-', anew, '2') + numbered('表', table, '7') + numbered('附件', annex, '7'),
+        ['第一章', '图1-1。', '表1。', '第二章', '图2-1。', '图2-2。', '表2。', '附件1。']],
+      'in Chinese numerals': [numbered('图', ` SEQ ${figure} \\* CHINESENUM3 `, '一') + numbered('图', ` SEQ ${figure} \\* CHINESENUM3 `, '二')],
+      'with a name written in two ways': [numbered('图', plain, '1') + numbered('图', ` SEQ "${figure}" \\* ARABIC `, '2')],
+      'with a quoted name': [numbered('图', ` SEQ "${figure}" \\* ARABIC `, '7') + numbered('图', ` SEQ "${figure}" \\* ARABIC `, '8') + numbered('图', ` SEQ "${figure}" \\* ARABIC `, '9')],
+      'with a bookmark behind the name': [numbered('图', plain, '7') + numbered('图', plain, '8') + numbered('图', ` SEQ ${figure} _RefA \\* ARABIC `, '7')],
+      'that begin with 5': [numbered('图', ` SEQ ${figure} \\r 5 `, '9') + numbered('图', plain, '9'), ['图5。', '图6。']],
+      'that begin with 5, one of them of chapters': [numbered('图', ` SEQ ${figure} \\r 5 `, '9') + numbered('图', anew, '9')],
+    }
+    for (const [name, [body, updated]] of Object.entries(series)) await check(`F9 on numbers ${name}, ${figure}`, async () => {
+      const bytes = await docx(body + other), file = await read(bytes), words = updated ? [...updated, '别的段落'] : file.words
+      await open(bytes)
+      await f9(all)
+      const saved = await save()
+      same(saved.words, words, 'after F9')
+      same(saved.codes, file.codes, 'codes')
+      if (!updated) return
+      await call('undo')
+      same((await save()).words, file.words, 'after one undo')
+      await call('redo')
+      same((await save()).words, words, 'after one redo')
+    })
+  }
+  // A reference shows the words of its bookmark: with a number in it that stays, it stays too, as one to that reference does.
+  const ofChapter = ' SEQ 图 \\* ARABIC \\s 1 ', figureAt = (id, name, label, was, words = '') => p(named(id, name, text(label) + field(ofChapter, was) + text(words)))
+  const chapters = () => docx(chapter('第一章') + figureAt(11, '_RefA', '图1-', '1') + chapter('第二章') + figureAt(12, '_RefB', '图2-', '1') + chapter('第三章') + figureAt(13, '_RefC', '图3-', '1') +
+    p(named(14, '_RefT', text('表') + field(' SEQ 表 \\* ARABIC ', '7'))) + p(text('图3-') + field(ofChapter, '2') + named(15, '_RefW', text('付款'))) +
+    p(named(16, '_RefR', text('见二：') + field(' REF _RefB \\h ', '图2-1')) + text('；')) + p(text('见三：') + field(' REF _RefC \\h ', '图3-1') + text('；')) + p(text('转引：') + field(' REF _RefR \\h ', '见二：图2-1') + text('；')) +
+    p(text('见表：') + field(' REF _RefT \\h ', '表7') + text('；')) + p(text('见文：') + field(' REF _RefW \\h ', '旧') + text('；')) + p(text('页码：') + field(' PAGEREF _RefC \\h ', '9') + text('；')) + other)
+  await check('F9 on references to numbers of chapters', async () => {
+    const bytes = await chapters(), file = await read(bytes)
+    const news = file.words.map(w => ({ '表7': '表1', '见表：表7；': '见表：表1；', '见文：旧；': '见文：付款；', '页码：9；': '页码：1；' })[w] || w)
+    await open(bytes)
+    await f9(all)
+    same((await save()).words, news, 'after F9')
+    await call('undo')
+    same((await save()).words, file.words, 'after one undo')
+    await call('redo')
+    same((await save()).words, news, 'after one redo')
+  })
+  await check('F9 behind one reference to a number of a chapter', async () => {
+    const bytes = await chapters(), file = await read(bytes)
+    await open(bytes)
+    for (const words of ['见二：', '转引：', '见三：']) await f9(async () => { await select(words)(); must((await call('collapse_selection', { to: 'end' })).success, 'no caret') })
+    same((await save()).words, file.words, 'after F9')
+  })
+  for (const action of ['accept', 'reject']) await check(`references to numbers of chapters after ${action}ing all revisions`, async () => {
+    const see = (name, was) => p(text('见：') + field(` REF ${name} \\h `, was) + text('；'))
+    await open(await docx(chapter('第一章') + p(del(21, text('图1-') + field(ofChapter, '1') + text('删'))) + figureAt(11, '_RefA', '图1-', '2', '存') +
+      chapter('第二章') + p(named(12, '_RefB', text('图2-') + field(ofChapter, '1') + del(22, text('旧')) + ins(23, text('新')))) + p(named(13, '_RefW', del(24, text('甲')) + ins(25, text('乙')) + text('款'))) +
+      see('_RefA', '图1-2存') + see('_RefB', '图2-1旧') + see('_RefW', '甲款') + other))
+    must((await call('resolve_all_revisions', { action })).success, 'not done')
+    const accepted = action === 'accept'
+    same((await save()).words, ['第一章', ...(accepted ? [] : ['图1-1删']), '图1-2存', '第二章', accepted ? '图2-1新' : '图2-1旧', accepted ? '乙款' : '甲款', '见：图1-2存；', accepted ? '见：图2-1新；' : '见：图2-1旧；', accepted ? '见：乙款；' : '见：甲款；', '别的段落'], 'words')
+  })
+  await check('accepting all revisions leaves numbers of chapters alone', async () => {
+    const code = ' SEQ 图 \\* ARABIC \\s 1 ', gone = `<w:p><w:del w:id="9" w:author="甲" w:date="2026-01-01T00:00:00Z">${field(code, '1').replace(/<(\/?)w:t(?=[ >])/g, '<$1w:delText').replace(/instrText/g, 'delInstrText')}</w:del>${text('删')}</w:p>`
+    await open(await docx(gone + numbered('图1-', code, '2', '乙') + numbered('图2-', code, '1', '丙') + other))
+    must((await call('resolve_all_revisions', { action: 'accept' })).success, 'not accepted')
+    same((await save()).words, ['删', '图1-2乙', '图2-1丙', '别的段落'], 'words')
+  })
+  await check('F9 in a document that is only for reading changes nothing', async () => {
+    const bytes = await mixed()
+    must((await call('load_document', { name: 't.dotx', bytes: await holdFields(bytes) })).readOnlyReason, 'not read-only')
+    must((await call('ui_command', { name: 'update_fields' })).code === 'FORMAT_READ_ONLY', 'not refused')
+    await page.focus('#qtcanvas')
+    await call('ui_command', { name: 'select_all' })
+    await page.keyboard.press('F9')
+    await wait(800)
+    must(JSON.stringify(await call('get_document_text', {})).includes('签订日期：2019'), 'the date has changed')
+  })
+  for (const type of ['xlsx', 'pptx']) await check('F9 does nothing in ' + type, async () => {
+    const blank = fs.readFileSync(new URL(`../../../backend/src/main/resources/new-document/blank-${type === 'xlsx' ? 'a4' : '16x9'}.${type}`, import.meta.url))
+    must((await call('load_document', { name: 't.' + type, bytes: blank })).success, 'not opened')
+    must((await call('ui_command', { name: 'update_fields' })).skipped, 'not skipped')
+  })
+  await check('F9 on one reference after another: every undo takes back its own', async () => {
+    await open(await mixed())
+    await find('手打编号：')
+    await find('再次引用：')
+    const refs = async () => (await save()).words.filter(w => /引用|手打/.test(w)).map(w => w.split('：')[1])
+    await f9(behind('手打编号：'))
+    await f9(behind('再次引用：'))
+    same(await refs(), ['第六条 付款；', '第六条 付款；'], 'after two F9')
+    await call('undo')
+    same(await refs(), ['第六条 付款；', '6.3；'], 'after one undo')
+    await call('undo')
+    same(await refs(), ['6.2；', '6.3；'], 'after two undos')
+    await call('redo')
+    same(await refs(), ['第六条 付款；', '6.3；'], 'after one redo')
+  })
+
+  await check('a save leaves what was undone ready for redo, with references in the file', async () => {
+    await open(await mixed())
+    await change('100', '500')
+    await call('undo')
+    must((await save()).words.includes('100'), 'not undone')
+    must((await call('redo')).success, 'nothing to redo')
+    must((await save()).words.includes('500'), 'not redone')
+  })
+
+  // Finding words leaves bookmarks, and a save with those in the file locks the undo list anyway: so the place is
+  // clicked in a file opened anew.
+  for (const [what, words, old] of [['table formula', '301', '301'], ['date', '签订日期：', '签订日期：2019'], ['reference', '手打编号：', '手打编号：6.2']]) await check(`a save after undoing F9 leaves the update ready for redo: ${what}`, async () => {
+    const bytes = await docx(table([[text('甲'), text('100')], [text('乙'), text('200')], [text('合计'), field(' =SUM(ABOVE) ', '301')]]) +
+      p(text('签订日期：') + field(' DATE \\@ &quot;yyyy&quot; ', '2019')) + p(named(2, '_Ref200', text('第六条'))) + p(text('手打编号：') + field(' REF _Ref200 \\h ', '6.2')) + other)
+    await open(bytes)
+    await behind(words)()
+    const at = clicked
+    await open(bytes)
+    await wait(1000)
+    await f9(() => page.mouse.click(at.x + (what === 'table formula' ? 15 : 0), at.y)) // in the number, not on the edge of its cell
+    const updated = (await save()).words
+    must(!updated.includes(old), 'not updated')
+    await call('undo')
+    for (let i = 0; i < 3; i++) must((await save()).words.includes(old), 'not undone')
+    must((await call('redo')).success, 'nothing to redo')
+    same((await save()).words, updated, 'after redo')
+    await call('undo')
+    must((await save()).words.includes(old), 'not undone again')
+    must(!(await call('undo')).success, 'a save has added an undo step')
+  })
+
+  // ---- M3: references when all revisions are resolved ----
+  const revised = del(10, text('100万元')) + ins(11, text('200万元'))
+  const contract = () => docx(
+    p(text('合同总价：') + named(1, '_Ref100', revised) + text('。')) +
+    p(named(2, '_Ref200', text('第六条 付款'))) +
+    p(text('修订在书签外') + ins(12, text('新增的字')) + named(3, '_Ref300', text('附件一'))) +
+    p(text('保证金') + ins(13, text('为') + named(4, '_Ref400', text('五万元')))) +
+    p(text('引用总价：') + field(' REF _Ref100 \\h ', '100万元')) +
+    p(text('手打编号：') + field(' REF _Ref200 \\h ', '6.2')) +
+    p(text('手打附件：') + field(' REF _Ref300 \\h ', '附件1')) + other)
+  for (const [action, price] of [['accept', '200万元'], ['reject', '100万元']]) await check(`a reference to revised words follows them after ${action} all; the others keep theirs`, async () => {
+    const bytes = await contract()
+    await open(bytes)
+    if (action === 'reject') { await f9(all); must((await save()).words.includes('引用总价：200万元'), 'F9 gives the words as revised') }
+    must((await call('resolve_all_revisions', { action })).success, 'not resolved')
+    const { words } = await save()
+    must(words.includes(`合同总价：${price}。`), 'price ' + words)
+    same(words.filter(w => /^(?:引用|手打)/.test(w)).map(w => w.split('：')[1]), [price, ...(action === 'accept' ? ['6.2', '附件1'] : ['第六条 付款', '附件一'])], 'references')
+  })
+
+  // ---- what is on screen after opening ----
+  await check('an opened file shows the words it has', async () => {
+    await open(await docx(p(named(2, '_Ref200', text('第六条 付款'))) + p(text('手打编号：') + field(' REF _Ref200 \\h ', '6.2')) + p(text('目标已删：') + field(' REF _Ref999 \\h ', '7.1')) + p(text('章：') + field('STYLEREF 9', '第一章')) + p(text('图') + field(' SEQ 图 ', '8'))))
+    await call('get_ui_state')
+    const seen = JSON.stringify(await call('get_document_text', {}))
+    for (const words of ['手打编号：6.2', '目标已删：7.1', '章：第一章', '图8']) must(seen.includes(words), words + ' in ' + seen)
+  })
+
+  // ---- M4: what the opened file already had never stops a save ----
+  const legal = {
+    'the outer code starts with a field': p(text('标题：') + mark('begin') + field(' QUOTE &quot;TITLE&quot; ', 'TITLE') + mark('separate') + text('原合同标题') + mark('end')),
+    'a link an earlier version damaged': p(`<w:hyperlink w:anchor="here">${mark('begin') + text('页条款目录链接') + code(' PAGE ') + mark('separate') + text('1') + mark('end')}</w:hyperlink>`),
+    'a link that starts with a field in a field': p(`<w:hyperlink w:anchor="here">${mark('begin') + field(' QUOTE &quot;TITLE&quot; ', 'TITLE') + mark('separate') + text('原标题') + mark('end') + text('条')}</w:hyperlink>`),
+    'words in the code, no result': p(text('按钮：') + mark('begin') + code(' MACROBUTTON NoMacro ') + text('双击此处填写') + mark('end')),
+    'a formula in the code': p(text('公式：') + mark('begin') + code(' IF 1 = 1 &quot;') + '<m:oMath><m:r><m:t>x+1</m:t></m:r></m:oMath>' + code('&quot; &quot;0&quot; ') + mark('separate') + text('原结果') + mark('end')),
+  }
+  for (const [name, body] of Object.entries(legal)) await check('a file that came this way can be saved: ' + name, async () => {
+    const bytes = await docx(body + other), before = await read(bytes)
+    await open(bytes)
+    await change('别的段落', '改过的段落')
+    const after = await save()
+    // Words an earlier version left in a code are gone once the engine has read the file (v0.99.0 too): nothing to compare.
+    must(after.words.includes('改过的段落') && (name.includes('damaged') || after.words[0].startsWith(before.words[0])), 'words ' + after.words)
+  })
+
+  // ---- a link that starts with its page number, then a floating shape ----
+  await check('a floating shape after the page number in a link: words and shape are saved', async () => {
+    const box = '<a:off x="0" y="0"/><a:ext cx="360000" cy="360000"/>'
+    const shape = run(`<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" Requires="wps"><w:drawing><wp:anchor xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="2" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>900000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>300000</wp:posOffset></wp:positionV><wp:extent cx="360000" cy="360000"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="7" name="s"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm>${box}</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice></mc:AlternateContent>`)
+    const bytes = await docx(p(text('前文')) + p(`<w:hyperlink w:anchor="here"><w:fldSimple w:instr=" PAGE ">${text('1')}</w:fldSimple>${shape}${text('页条款')}</w:hyperlink>`) + other), before = await read(bytes)
+    await open(bytes)
+    await change('别的段落', '改过的段落')
+    const after = await save()
+    same(after.words, before.words.map(w => w.replace('别的', '改过的')), 'words')
+    same((after.xml.match(/<wp:anchor/g) || []).length, 1, 'shapes')
+  })
+  // ---- names and index entries, which the engine writes in its own way and in the language of its interface ----
+  const entry = c => mark('begin') + code(` ${c} `) + mark('end')
+  const captions = [
+    p(field('TOC \\c &quot;Figure&quot; \\h', '图一的目录行')), // the switches of a table of figures as the engine orders them: only the name is looked at
+    ...['Figure', 'Table', 'Illustration', 'Drawing', 'Text', 'Equation', '图', '图示'].map(name => p(text(name + ' ') + field(`SEQ ${name} \\* ARABIC`, '1') + text(' 图注'))),
+    // what else a caption's code can say; Writer drops it, or the name itself when no switch follows
+    ...[['SEQ 甲 \\* ARABIC \\s 1', '1'], ['SEQ 甲 \\* ARABIC \\s 1', '2'], ['SEQ 甲 \\r 5', '5'], ['SEQ 乙 \\h', ''], ['SEQ 乙 \\c', '1'], ['SEQ 乙 \\n', '3'],
+      ['SEQ 丙 \\* MERGEFORMAT', '1'], ['SEQ 丁 \\* CHINESENUM3', '一'], ['SEQ 戊 \\* roman \\* MERGEFORMAT', 'i'], ['SEQ 己', '1'], ['SEQ &quot;庚&quot;', '1'], ['seq 辛 \\* arabic', '1'], ['SEQ Figure', '2'], ['SEQ Table \\s 1', '1'],
+    ].map(([code, shown]) => p(text('编号 ') + field(code, shown) + text(' 其他写法'))),
+    p(text('条目') + entry('XE &quot;合同:解除&quot; \\b') + entry('XE &quot;违约&quot; \\i') + entry('XE &quot;管辖&quot; \\t &quot;见仲裁&quot;') + entry('XE &quot;保密&quot;') + entry('TC &quot;附件一&quot; \\f C \\l 2') + entry('TC &quot;附件二&quot;')),
+  ].join('') + other
+  for (const language of ['zh-CN', 'zh-TW', 'en-US']) await check(`names of numberings and index entries keep the code they have, interface in ${language}`, async () => {
+    await page.close()
+    page = await openEditor(browser, { clipboard: false, query: 'uilang=' + language })
+    const bytes = await docx(captions), before = await read(bytes)
+    await open(bytes)
+    await change('别的段落', '改过的段落')
+    const saved = await save(), words = before.words.map(w => w.replace('别的', '改过的')), codes = file => file.codes.map(c => c.replaceAll('&quot;', '"'))
+    same(codes(saved), codes(before), 'codes')
+    same(saved.words, words, 'words')
+    must(!/_awd|ADDIN awd/.test(saved.xml), 'a mark is left')
+    await open(saved.bytes)
+    const again = await save()
+    same(codes(again), codes(before), 'codes after a second save')
+    same(again.words, words, 'words after a second save')
+  })
+} finally { await browser.close(); server.close() }
+console.log(failed ? failed + ' failed' : 'all passed')
+process.exit(failed ? 1 : 0)

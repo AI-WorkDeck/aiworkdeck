@@ -17,6 +17,8 @@ import dev.langchain4j.model.chat.ChatLanguageModel;
 import dev.langchain4j.model.openai.OpenAiChatModel;
 import dev.langchain4j.model.output.Response;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -594,6 +596,171 @@ class MobileAssistantServiceTest {
         when(quota.subscriptionQuota(user)).thenReturn(0L);when(quota.canRead(user)).thenReturn(false);when(quota.canWrite(user)).thenReturn(false);when(quota.canUse(user)).thenReturn(false);
         assertThrows(IllegalArgumentException.class,()->service.settings(user,true,MobileAssistantService.CONSENT_VERSION));
         verifyNoInteractions(models);
+    }
+    /** dev-board#3088：新旧两版说明都有效；正开着时记录不退回旧版，停用后再开启按这次的版本记；停用不看版本号。 */
+    static final String OLD_NOTICE="2026-10-27",NEW_NOTICE="2026-12-29";
+    MobileAssistantConsent consent(Long owner) {return consents.findById(owner).orElseThrow();}
+    @ParameterizedTest @ValueSource(strings={OLD_NOTICE,NEW_NOTICE})
+    void eitherNoticeVersionTurnsTheAssistantOnAndWorks(String version) {
+        var status=service.settings(user,true,version);
+        assertEquals(true,status.get("enabled"));assertEquals(true,status.get("consentEnabled"));assertEquals("ready",status.get("reason"));
+        assertEquals(version,consent(user).getConsentVersion());
+        assertEquals("ready",service.snapshot(user,snapshot("合成资料")).get("status"));
+        assertEquals("completed",service.chat(user,chat("你好")).get("status"));
+        assertEquals(1,service.search(user,"").size());
+    }
+    @Test void onlySomeoneWhoAgreedToTheOldNoticeAndIsOnIsAskedAgain() {
+        assertEquals(false,service.status(user).get("reconfirmRequired"),"never agreed");
+        assertEquals(true,service.settings(user,true,OLD_NOTICE).get("reconfirmRequired"));
+        assertEquals(OLD_NOTICE,service.status(user).get("consentVersion"),"older apps keep reading the same value");
+        when(quota.canUse(user)).thenReturn(false);
+        assertEquals(true,service.status(user).get("reconfirmRequired"),"a billing pause does not change what was agreed to");
+        when(quota.canUse(user)).thenReturn(true);
+        assertEquals(false,service.settings(user,false,OLD_NOTICE).get("reconfirmRequired"),"off");
+        assertEquals(false,service.settings(user,true,NEW_NOTICE).get("reconfirmRequired"));
+        assertEquals(OLD_NOTICE,service.status(user).get("consentVersion"));
+    }
+    @ParameterizedTest @NullSource @ValueSource(strings={"",OLD_NOTICE,NEW_NOTICE,"2099-01-01","not a version and longer than the thirty-two characters the column holds"})
+    void turningOffNeverLooksAtTheVersion(String version) {
+        service.settings(user,true,NEW_NOTICE);service.settings(other,true,OLD_NOTICE);
+        service.snapshot(user,snapshot("合成资料"));service.chat(user,chat("你好"));
+        String conversation=UUID.randomUUID().toString();persistCopyTurn(conversation,"completed",0);
+        var request=desktopRequest();var exporter=desktopExporter();desktopTx(()->exporter.create(user,conversation,request));
+        assertFalse(turns.findAll().stream().noneMatch(t->user.equals(t.getUserId())));
+        var status=service.settings(user,false,version);
+        assertTrue(turns.findAll().stream().noneMatch(t->user.equals(t.getUserId())),"conversations are cleared");
+        var copy=desktopCopies.findByUserIdAndRequestId(user,request.requestId()).orElseThrow();
+        assertEquals("FAILED",copy.getStatus());assertEquals("SOURCE_UNAVAILABLE",copy.getError());assertNull(copy.getSnapshotJson());
+        assertEquals(false,status.get("enabled"));assertEquals(false,status.get("consentEnabled"));
+        assertTrue(summaries.findByUserIdOrderByUpdatedAtDesc(user).isEmpty());
+        assertEquals(NEW_NOTICE,consent(user).getConsentVersion(),"what was agreed to is not rewritten by turning off");
+        assertTrue(consent(other).isEnabled(),"another account is untouched");
+    }
+    @ParameterizedTest @NullSource @ValueSource(strings={"2099-01-01",OLD_NOTICE})
+    void turningOffBeforeEverAgreeingLeavesNoRecord(String version) {
+        assertEquals(false,service.settings(user,false,version).get("consentEnabled"));
+        assertTrue(consents.findById(user).isEmpty());
+    }
+    @ParameterizedTest @NullSource @ValueSource(strings={"","2099-01-01","2026-10-28"})
+    void turningOnStillNeedsAKnownVersion(String version) {
+        assertThrows(IllegalArgumentException.class,()->service.settings(user,true,version));
+        assertTrue(consents.findById(user).isEmpty());
+        service.settings(user,true,OLD_NOTICE);
+        assertThrows(IllegalArgumentException.class,()->service.settings(user,true,version));
+        assertEquals(OLD_NOTICE,consent(user).getConsentVersion());
+    }
+    @Test void anOlderAppCannotTakeTheRecordBackWhileTheAssistantIsOn() {
+        service.settings(user,true,OLD_NOTICE);service.settings(user,true,NEW_NOTICE);
+        assertEquals(false,service.settings(user,true,OLD_NOTICE).get("reconfirmRequired"));
+        assertEquals(NEW_NOTICE,consent(user).getConsentVersion());
+    }
+    @Test void turningOnAgainAfterTurningOffRecordsTheNoticeShownThisTime() {
+        service.settings(user,true,NEW_NOTICE);service.settings(user,false,OLD_NOTICE);
+        var status=service.settings(user,true,OLD_NOTICE);
+        assertEquals(true,status.get("enabled"));assertEquals(true,status.get("reconfirmRequired"));
+        assertEquals(OLD_NOTICE,consent(user).getConsentVersion());
+        assertEquals(false,service.settings(user,true,NEW_NOTICE).get("reconfirmRequired"));
+        assertEquals(NEW_NOTICE,consent(user).getConsentVersion());
+    }
+    @Test void anUnknownRecordedVersionIsNotReplacedByTheOldNoticeWhileOn() {
+        service.settings(user,true,NEW_NOTICE);
+        var row=consent(user);row.setConsentVersion("2099-01-01");consents.saveAndFlush(row);
+        service.settings(user,true,OLD_NOTICE);
+        assertEquals("2099-01-01",consent(user).getConsentVersion());
+        assertEquals(true,service.settings(user,true,NEW_NOTICE).get("enabled"),"the person can still confirm the newest notice");
+        assertEquals(NEW_NOTICE,consent(user).getConsentVersion());
+    }
+    @Test void latestOnlyTellsAnOlderAppToUpdateFirst() {
+        String known="请阅读并确认最新个人助理说明",update="请先更新应用，再阅读并确认最新个人助理说明";
+        for(String version:new String[]{null,"","2099-01-01"}) assertEquals(known,refusal(version));
+        service.setLatestConsentOnly(true);
+        assertEquals(update,refusal(OLD_NOTICE));
+        for(String version:new String[]{null,"","2099-01-01"}) assertEquals(known,refusal(version));
+    }
+    String refusal(String version) {return assertThrows(IllegalArgumentException.class,()->service.settings(user,true,version)).getMessage();}
+    /** 只差确认新版时，待转存只暂停：不投递、不作废，恢复后照常送达。 */
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void latestOnlyPausesAWaitingCopyUntilConfirmedOrSwitchedBack(boolean confirm) {
+        service.settings(user,true,OLD_NOTICE);
+        String conversation=UUID.randomUUID().toString();persistCopyTurn(conversation,"completed",0);
+        var request=desktopRequest();var exporter=desktopExporter();desktopTx(()->exporter.create(user,conversation,request));
+        service.setLatestConsentOnly(true);
+        assertTrue(desktopTx(()->exporter.pending(user,device)).isEmpty(),"nothing is sent while paused");
+        assertEquals("QUEUED",desktopTx(()->exporter.get(user,request.requestId())).status());
+        assertEquals("QUEUED",desktopTx(()->exporter.history(user,conversation)).get(0).status());
+        assertNotNull(desktopCopies.findByUserIdAndRequestId(user,request.requestId()).orElseThrow().getSnapshotJson());
+        if(confirm) assertEquals(true,service.settings(user,true,NEW_NOTICE).get("enabled")); else service.setLatestConsentOnly(false);
+        assertEquals(1,desktopTx(()->exporter.pending(user,device)).size());
+    }
+    @ParameterizedTest @ValueSource(strings={"off","regranted","source","backup","expired"})
+    void aPausedCopyStillEndsWhenItsGroundsAreGone(String reason) {
+        service.settings(user,true,OLD_NOTICE);
+        String conversation=UUID.randomUUID().toString();var turn=persistCopyTurn(conversation,"completed",0);
+        var request=desktopRequest();var exporter=desktopExporter();desktopTx(()->exporter.create(user,conversation,request));
+        service.setLatestConsentOnly(true);
+        switch(reason) {
+            case "off" -> service.settings(user,false,null);
+            case "regranted" -> {var row=consent(user);row.setRevision(row.getRevision()+1);consents.saveAndFlush(row);}
+            case "source" -> turns.deleteById(turn.getId());
+            case "backup" -> {var owner=users.findById(user).orElseThrow();owner.setFileCloudBackupEnabled(false);users.saveAndFlush(owner);}
+            default -> {var row=desktopCopies.findByUserIdAndRequestId(user,request.requestId()).orElseThrow();row.setExpiresAt(Instant.now().minusSeconds(1));desktopCopies.saveAndFlush(row);}
+        }
+        assertTrue(desktopTx(()->exporter.pending(user,device)).isEmpty());
+        assertEquals("expired".equals(reason) ? "EXPIRED" : "FAILED",desktopTx(()->exporter.get(user,request.requestId())).status());
+        assertNull(desktopCopies.findByUserIdAndRequestId(user,request.requestId()).orElseThrow().getSnapshotJson());
+    }
+    @Test void confirmingTheNewNoticeRestoresTheAssistantInLatestOnlyMode() {
+        service.settings(user,true,OLD_NOTICE);service.snapshot(user,snapshot("合成资料"));
+        service.setLatestConsentOnly(true);
+        assertThrows(IllegalArgumentException.class,()->service.chat(user,chat("你好")));
+        var status=service.settings(user,true,NEW_NOTICE);
+        assertEquals(true,status.get("enabled"));assertEquals(false,status.get("reconfirmRequired"));
+        assertEquals(1,service.search(user,"").size(),"summaries made before are still there");
+        assertEquals("completed",service.chat(user,chat("你好")).get("status"));
+    }
+    @Test void confirmingTheNewNoticeDoesNotInterruptARunningAnswerOrAWaitingCopy() {
+        service.settings(user,true,OLD_NOTICE);
+        String conversation=UUID.randomUUID().toString();persistCopyTurn(conversation,"completed",0);
+        var request=desktopRequest();var exporter=desktopExporter();desktopTx(()->exporter.create(user,conversation,request));
+        when(model.generate(anyList(),anyList())).thenAnswer(call -> {
+            service.settings(user,true,NEW_NOTICE);return Response.from(AiMessage.from("确认期间生成的回答"));
+        });
+        assertEquals("completed",service.chat(user,chat("你好")).get("status"));
+        assertEquals(1,desktopTx(()->exporter.pending(user,device)).size());
+        long before=consent(user).getRevision();
+        service.settings(user,false,null);service.settings(user,true,NEW_NOTICE);
+        assertEquals(before+2,consent(user).getRevision(),"off and on again still starts a new grant");
+    }
+    @Test void confirmingIsPerAccount() {
+        service.settings(user,true,OLD_NOTICE);service.settings(other,true,OLD_NOTICE);
+        service.settings(user,true,NEW_NOTICE);
+        assertEquals(false,service.status(user).get("reconfirmRequired"));
+        assertEquals(true,service.status(other).get("reconfirmRequired"));
+        assertEquals(OLD_NOTICE,consent(other).getConsentVersion());
+    }
+    @Test void latestOnlySwitchCanBeTurnedOnAndBackOff() {
+        service.settings(user,true,OLD_NOTICE);service.snapshot(user,snapshot("合成资料"));service.settings(other,true,NEW_NOTICE);
+        service.setLatestConsentOnly(true);
+        var status=service.status(user);
+        assertEquals(false,status.get("consentEnabled"));assertEquals("assistant_consent_required",status.get("reason"));
+        assertEquals(true,status.get("reconfirmRequired"));assertEquals(NEW_NOTICE,status.get("consentVersion"));
+        assertThrows(IllegalArgumentException.class,()->service.chat(user,chat("你好")));
+        assertThrows(IllegalArgumentException.class,()->service.settings(user,true,OLD_NOTICE));
+        assertEquals(true,service.status(other).get("enabled"));
+        assertFalse(summaries.findByUserIdOrderByUpdatedAtDesc(user).isEmpty(),"nothing is deleted");
+        service.setLatestConsentOnly(false);
+        assertEquals(true,service.status(user).get("enabled"));assertEquals(1,service.search(user,"").size());
+        service.setLatestConsentOnly(true);
+        assertEquals(false,service.settings(user,false,OLD_NOTICE).get("consentEnabled"));
+        assertTrue(summaries.findByUserIdOrderByUpdatedAtDesc(user).isEmpty());
+    }
+    @Test void calendarSyncStillTakesOnlyItsOwnNotice() {
+        assertThrows(IllegalArgumentException.class,()->desktopTx(()->calendar.settings(user,true,NEW_NOTICE)));
+        assertThrows(IllegalArgumentException.class,()->desktopTx(()->calendar.settings(user,false,NEW_NOTICE)));
+        desktopTx(()->calendar.settings(user,true,OLD_NOTICE));
+        service.settings(user,true,NEW_NOTICE);service.settings(user,false,null);
+        assertEquals(OLD_NOTICE,desktopTx(()->calendar.settings(user)).get("consentVersion"));
+        assertEquals(true,desktopTx(()->calendar.settings(user)).get("enabled"));
     }
     @Test void cloudSummaryUsesActualBackupAndServerProjectNameAndDeduplicatesContent() throws Exception {
         enable();source("甲方张三为原告，乙方李四为被告。诉讼金额人民币123456元。");
