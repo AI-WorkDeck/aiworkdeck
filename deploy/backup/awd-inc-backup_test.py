@@ -17,6 +17,7 @@ import random
 import resource
 import shutil
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -426,6 +427,20 @@ class BackupRestore(Case):
         result, out = self.restore()
         self.assertEqual((result["missing"], result["fallbacks"]), ([], 0))
         self.same_tree(self.data, out + "/cloud/data")
+
+    def test_big_bodies_are_sent_in_small_blocks(self):
+        """The socket timeout covers one sendall(): 100 MiB in one call fails on a line below about 0.9 MB/s."""
+        sizes, real = [], socket.socket.sendall
+
+        def sendall(sock, data, *flags):
+            sizes.append(len(data))
+            return real(sock, data, *flags)
+        self.addCleanup(setattr, socket.socket, "sendall", real)
+        socket.socket.sendall = sendall
+        self.oss("backup").put_bytes("inc/blobs/x", b"x" * (8 << 20))
+        self.assertGreaterEqual(sum(sizes), 8 << 20)
+        self.assertLessEqual(max(sizes), 1 << 20)
+        self.assertEqual(self.fake.lengths, [("PUT", str(8 << 20))])
 
     def test_no_done_whatever_upload_fails(self):
         self.seed()
