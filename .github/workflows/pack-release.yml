@@ -206,6 +206,7 @@ jobs:
         run: |
           set -euo pipefail
           SVC="${{ steps.svc.outputs.name }}"
+          export PYTHONDONTWRITEBYTECODE=1
           # the CPython this job already bundled (no setup-python needed)
           "desktop/bundled/${{ matrix.plat }}/python/python.exe" desktop/scripts/check-win-dll-deps.py \
             "desktop/bundled/${{ matrix.plat }}/pysvc/$SVC/lib"
@@ -254,6 +255,7 @@ jobs:
           else
             PY="$PWD/desktop/bundled/win-x64/python/python.exe"
           fi
+          export PYTHONDONTWRITEBYTECODE=1
           export PYTHONPATH="$ROOT/lib"
           # 环境变量直接交给原生 Python，不能沿用 /d/... 的 Bash 路径。
           if [ "${{ matrix.plat }}" = "win-x64" ]; then export PYTHONPATH="$(cygpath -w "$PYTHONPATH")"; fi

@@ -366,3 +366,6 @@ export async function readZipEntryText(bytes, entryName) {
     return null
   }
 }
+
+/** rewriteEntry for other modules: one part replaced, every other entry byte for byte the same. */
+export const rewriteZipPart = rewriteEntry
