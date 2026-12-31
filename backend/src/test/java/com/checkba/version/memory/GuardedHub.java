@@ -10,6 +10,7 @@ import org.eclipse.jgit.transport.BasePackFetchConnection;
 import org.eclipse.jgit.transport.BasePackPushConnection;
 import org.eclipse.jgit.transport.FetchConnection;
 import org.eclipse.jgit.transport.PackTransport;
+import org.eclipse.jgit.transport.PreReceiveHook;
 import org.eclipse.jgit.transport.PushConnection;
 import org.eclipse.jgit.transport.ReceivePack;
 import org.eclipse.jgit.transport.Transport;
@@ -39,7 +40,7 @@ final class GuardedHub {
     private static final Map<String, Served> SERVED = new ConcurrentHashMap<>();
     private static final AtomicInteger NEXT = new AtomicInteger();
 
-    private record Served(Path dir, MemoryRealm realm) { }
+    private record Served(Path dir, MemoryRealm realm, PreReceiveHook hook) { }
 
     /** JGit only keeps a weak reference to a registered protocol. */
     private static final TransportProtocol PROTOCOL = new TransportProtocol() {
@@ -75,8 +76,13 @@ final class GuardedHub {
 
     /** The bare repository at {@code dir}, served for {@code realm}. */
     static String url(Path dir, MemoryRealm realm) {
+        return url(dir, realm, MemoryReceiveGuard.preReceive(realm));
+    }
+
+    /** The bare repository at {@code dir}, with {@code hook} deciding what it takes. */
+    static String url(Path dir, MemoryRealm realm, PreReceiveHook hook) {
         String host = "hub" + NEXT.incrementAndGet();
-        SERVED.put(host, new Served(dir, realm));
+        SERVED.put(host, new Served(dir, realm, hook));
         return SCHEME + "://" + host + "/memory.git";
     }
 
@@ -105,7 +111,7 @@ final class GuardedHub {
         @Override
         public PushConnection openPush() throws TransportException {
             Repository remote = remote();
-            return new Push(this, remote, served.realm());
+            return new Push(this, remote, served.hook());
         }
 
         @Override
@@ -177,7 +183,7 @@ final class GuardedHub {
     private static final class Push extends BasePackPushConnection {
         private final Thread worker;
 
-        Push(PackTransport transport, Repository remote, MemoryRealm realm) throws TransportException {
+        Push(PackTransport transport, Repository remote, PreReceiveHook hook) throws TransportException {
             super(transport);
             Pipes pipes;
             try {
@@ -188,7 +194,7 @@ final class GuardedHub {
             }
             worker = pipes.serve("guarded-hub-receive", remote, (in, out) -> {
                 ReceivePack rp = new ReceivePack(remote);
-                rp.setPreReceiveHook(MemoryReceiveGuard.preReceive(realm));
+                rp.setPreReceiveHook(hook);
                 rp.receive(in, out, null);
             });
             init(pipes.clientIn, pipes.clientOut);

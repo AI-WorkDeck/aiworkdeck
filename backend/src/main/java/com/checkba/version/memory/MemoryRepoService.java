@@ -356,7 +356,7 @@ public class MemoryRepoService {
                         default -> {
                             rejected = true;
                             msg.append(u.getRemoteName()).append(':').append(u.getStatus());
-                            if (u.getMessage() != null && !u.getMessage().isBlank()) msg.append(" (").append(u.getMessage()).append(')');
+                            if (u.getMessage() != null && !u.getMessage().isBlank()) msg.append(" (").append(oneLine(u.getMessage())).append(')');
                             msg.append(' ');
                         }
                     }
@@ -367,6 +367,21 @@ public class MemoryRepoService {
         } catch (Exception e) {
             throw new VersionException("推送记忆仓库失败: " + repoKey, e);
         }
+    }
+
+    /** The most of a remote's message that is kept. */
+    static final int REMOTE_MESSAGE_CHARS = 300;
+
+    /**
+     * Text from the other side (a remote's message, a pushed path) as one line of at most
+     * {@link #REMOTE_MESSAGE_CHARS} characters, so it cannot write lines of its own into the log.
+     */
+    static String oneLine(String text) {
+        String s = text.replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}\\s]+", " ").trim();
+        if (s.length() <= REMOTE_MESSAGE_CHARS) return s;
+        int cut = REMOTE_MESSAGE_CHARS;
+        if (Character.isHighSurrogate(s.charAt(cut - 1))) cut--;
+        return s.substring(0, cut) + "…";
     }
 
     /**

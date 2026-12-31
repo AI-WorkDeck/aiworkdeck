@@ -262,6 +262,28 @@ class ConversationNotesAndTheSharedRepositoryTest {
     }
 
     /**
+     * What a library says when it turns a push away reaches the log, so it is kept to one short line: a library can
+     * not write lines of its own into the log. What it says stays readable.
+     */
+    @Test
+    void whatALibrarySaysIsKeptToOneShortLine() throws Exception {
+        old.sync();
+        String says = "first line\nWARN made-up entry\r\n\u001b[31mred\u2028" + "y".repeat(5000);
+        old.url = GuardedHub.url(tmp.resolve("hub.git"), MemoryRealm.project(1), (pack, commands) -> {
+            for (org.eclipse.jgit.transport.ReceiveCommand cmd : commands) {
+                cmd.setResult(org.eclipse.jgit.transport.ReceiveCommand.Result.REJECTED_OTHER_REASON, says);
+            }
+        });
+        old.sharedText = "改过的一条";
+        MemoryRepoService.PushOutcome out = old.trySync();
+        assertFalse(out.pushed());
+        String m = out.message();
+        assertTrue(m.contains("first line WARN made-up entry"), m);
+        assertTrue(m.chars().noneMatch(c -> Character.isISOControl(c) || c == '\u2028' || c == '\u2029'), m);
+        assertTrue(m.length() <= 400, "length " + m.length());
+    }
+
+    /**
      * A project note larger than the size the library reads whole is still shared. Before, the library turned it
      * away, the computer dropped its unsent history, exported the same note again from its database, and was turned
      * away again on every sync.

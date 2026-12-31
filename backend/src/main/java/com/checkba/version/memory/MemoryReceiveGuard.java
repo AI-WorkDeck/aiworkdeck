@@ -176,7 +176,8 @@ public final class MemoryReceiveGuard {
     private static Private privateNotes(Repository repo, AnyObjectId tip, Collection<? extends AnyObjectId> known,
                                         Collection<String> recordedPrivate) throws IOException {
         String key = cacheKey(repo);
-        Scanned before = key == null ? null : SCANNED.get(key);
+        Scanned cached = key == null ? null : SCANNED.get(key);
+        Scanned before = cached;
         if (before != null) {
             for (ObjectId t : before.tips()) {
                 if (!repo.getObjectDatabase().has(t)) {
@@ -221,10 +222,33 @@ public final class MemoryReceiveGuard {
                 }
             }
         }
-        if (key != null) SCANNED.put(key, new Scanned(Set.copyOf(tips), Set.copyOf(uids), Set.copyOf(blobs)));
+        if (key != null) remember(key, cached, new Scanned(Set.copyOf(tips), Set.copyOf(uids), Set.copyOf(blobs)));
         Set<String> all = new HashSet<>(uids);
         if (recordedPrivate != null) recordedPrivate.forEach(u -> { if (u != null) all.add(u); });
         return new Private(all, blobs);
+    }
+
+    /**
+     * Keeps {@code now} for {@code key}. When another check stored something after {@code read} was taken, the two
+     * are joined instead of the later one replacing the earlier: each one's tips were read in full, so the join of
+     * their tips, ids and bytes holds too, and nothing either of them found is lost.
+     */
+    private static void remember(String key, Scanned read, Scanned now) {
+        synchronized (SCANNED) {
+            Scanned current = SCANNED.get(key);
+            if (current == null || current == read) {
+                SCANNED.put(key, now);
+            } else {
+                SCANNED.put(key, new Scanned(union(current.tips(), now.tips()), union(current.uids(), now.uids()),
+                        union(current.blobs(), now.blobs())));
+            }
+        }
+    }
+
+    private static <T> Set<T> union(Set<T> a, Set<T> b) {
+        Set<T> all = new HashSet<>(a);
+        all.addAll(b);
+        return Set.copyOf(all);
     }
 
     private static String cacheKey(Repository repo) {
@@ -269,7 +293,14 @@ public final class MemoryReceiveGuard {
             } else {
                 text = new String(loader.getBytes(), StandardCharsets.UTF_8);
             }
-            if (privateFrontMatter(text, seen.uids())) return path;
+            if (privateFrontMatter(text, seen.uids())) {
+                if (frontMatterNotClosed(text)) {
+                    // a note whose front matter is longer than what is read would be turned away on every sync
+                    log.warn("memory note turned away: its front matter does not end within the {} bytes read: path={}",
+                            large ? FRONT_MATTER_BYTES : size, MemoryRepoService.oneLine(path));
+                }
+                return path;
+            }
             if (large) continue;
             List<String> privateLines = new ArrayList<>();
             for (String line : MemoryDocumentService.topicListLines(text)) {
@@ -297,8 +328,7 @@ public final class MemoryReceiveGuard {
      * change nothing. Front matter that is there but cannot be read counts as private.
      */
     static boolean privateFrontMatter(String text, Set<String> privateUids) {
-        String t = text.startsWith("\uFEFF") ? text.substring(1) : text;
-        if (t.startsWith("---\r\n")) t = t.replace("\r\n", "\n");
+        String t = frontMatterText(text);
         if (!t.startsWith("---\n")) return false;
         int end = t.indexOf("\n---\n", 3);
         if (end < 0) return true;
@@ -314,6 +344,17 @@ public final class MemoryReceiveGuard {
         if (scope != null && "conversation".equalsIgnoreCase(String.valueOf(scope).trim())) return true;
         Object uid = fm.get("uid");
         return uid != null && privateUids.contains(String.valueOf(uid).trim());
+    }
+
+    /** Whether {@code text} opens front matter that does not end within it. */
+    static boolean frontMatterNotClosed(String text) {
+        String t = frontMatterText(text);
+        return t.startsWith("---\n") && t.indexOf("\n---\n", 3) < 0;
+    }
+
+    private static String frontMatterText(String text) {
+        String t = text.startsWith("\uFEFF") ? text.substring(1) : text;
+        return t.startsWith("---\r\n") ? t.replace("\r\n", "\n") : t;
     }
 
     /** The lines of {@code path} in {@code commit}; a version too large to read counts as having none. */

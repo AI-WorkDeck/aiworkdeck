@@ -19,58 +19,54 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.spy;
 
 /**
  * Checking a push does not read the whole history again each time: after the first check of a repository, a push
- * of one new version only reads that version. Rough timing on a made-up repository with a few thousand versions.
+ * of one new version only reads that version. Counted, not timed: every version whose tree the check reads opens one
+ * object reader on the repository, so the readers a check opens are a count of the versions it read plus a few.
  */
 class MemoryReceiveGuardHistoryTimingTest {
 
-    private static final int VERSIONS = 3000;
+    private static final int VERSIONS = 1000;
     private static final int PROJECT_FILES = 50;
     private static final int PUSHES = 9;
+    /** Readers a check opens that are not one per version read. */
+    private static final int FIXED_READERS = 10;
 
-    @TempDir Path warmDir;
     @TempDir Path dir;
 
     @Test
     void aPushOfOneVersionDoesNotReadTheWholeHistoryAgain() throws Exception {
-        measure(warmDir, 300);   // warm up the code paths on another repository
-        long[] times = measure(dir, VERSIONS);
-        long full = times[0];
-        long[] later = Arrays.copyOfRange(times, 1, times.length);
-        Arrays.sort(later);
-        long median = later[later.length / 2];
-        System.out.printf("history check over %d versions: first %.2f ms, later pushes median %.2f ms (all later: %s)%n",
-                VERSIONS, full / 1e6, median / 1e6, Arrays.toString(Arrays.stream(later).mapToObj(t -> String.format("%.2f", t / 1e6)).toArray()));
-        assertTrue(median * 5 < full, "later pushes " + median + " ns against the first " + full + " ns");
-    }
-
-    /** Builds a history, checks it once whole, then checks {@link #PUSHES} pushes of one new version each. */
-    private static long[] measure(Path at, int versions) throws Exception {
-        try (Git git = Git.init().setDirectory(at.toFile()).setInitialBranch("master").call()) {
+        try (Git git = Git.init().setDirectory(dir.toFile()).setInitialBranch("master").call()) {
             Repository repo = git.getRepository();
+            AtomicInteger readers = new AtomicInteger();
+            Repository counted = spy(repo);
+            doAnswer(inv -> {
+                readers.incrementAndGet();
+                return inv.callRealMethod();
+            }).when(counted).newObjectReader();
             History h = new History(repo);
             ObjectId base = null, tip = null;
-            for (int i = 0; i < versions; i++) {
+            for (int i = 0; i < VERSIONS; i++) {
                 tip = h.next();
-                if (i == versions - 2) base = tip;
+                if (i == VERSIONS - 2) base = tip;
             }
-            long[] times = new long[PUSHES + 1];
-            long start = System.nanoTime();
-            assertNull(MemoryReceiveGuard.privateChange(repo, tip, List.of(base)));
-            times[0] = System.nanoTime() - start;
+            assertNull(MemoryReceiveGuard.privateChange(counted, tip, List.of(base)));
+            int first = readers.getAndSet(0);
+            assertTrue(first >= VERSIONS, "the first check reads the whole history: " + first);
             for (int p = 1; p <= PUSHES; p++) {
                 ObjectId known = tip;
                 tip = h.next();
-                start = System.nanoTime();
-                assertNull(MemoryReceiveGuard.privateChange(repo, tip, List.of(known)));
-                times[p] = System.nanoTime() - start;
+                assertNull(MemoryReceiveGuard.privateChange(counted, tip, List.of(known)));
+                int later = readers.getAndSet(0);
+                assertTrue(later <= FIXED_READERS, "push " + p + " reads only what is new: " + later);
             }
-            return times;
         }
     }
 

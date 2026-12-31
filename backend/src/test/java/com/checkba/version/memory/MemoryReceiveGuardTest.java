@@ -338,6 +338,56 @@ class MemoryReceiveGuardTest {
         taken(push(library, commit()));
     }
 
+    @Test
+    void aByteOrderMarkBeforeFrontMatterThatSaysConversationIsTurnedAway() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + OTHER + ".md", "\uFEFF" + frontMatter("uid: " + OTHER + "\nscope: conversation", PRIVATE_TEXT));
+        turnedAway(push(library, commit()));
+    }
+
+    // ---- front matter longer than the start of a large note that is read ----
+
+    /** Front matter longer than {@link MemoryReceiveGuard#FRONT_MATTER_BYTES}, for a project note. */
+    private static String longFrontMatter(String body) {
+        return frontMatter("uid: " + OTHER + "\nscope: project\nmetadata:\n  documentPath: "
+                + "m".repeat(MemoryReceiveGuard.FRONT_MATTER_BYTES + 1024), body);
+    }
+
+    /** A note that is read whole is read whole: its long front matter is read to the end and it is taken. */
+    @Test
+    void longFrontMatterOfANoteReadWholeIsTaken() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + OTHER + ".md", longFrontMatter("新的一条"));
+        taken(push(library, commit()));
+    }
+
+    /**
+     * A large note whose front matter does not end within the part that is read is turned away, because what it says
+     * about itself cannot be read; and the log says so, naming the file and not what it holds, so a note that is
+     * turned away on every sync can be found.
+     */
+    @Test
+    void aLargeNoteWhoseFrontMatterRunsPastWhatIsReadIsTurnedAwayAndLogged() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + OTHER + ".md", longFrontMatter(LARGE));
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger(MemoryReceiveGuard.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> logged =
+                new ch.qos.logback.core.read.ListAppender<>();
+        logged.start();
+        logger.addAppender(logged);
+        try {
+            turnedAway(push(library, commit()));
+        } finally {
+            logger.detachAppender(logged);
+        }
+        List<String> warnings = logged.list.stream()
+                .filter(e -> e.getLevel() == ch.qos.logback.classic.Level.WARN)
+                .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage).toList();
+        assertTrue(warnings.stream().anyMatch(w -> w.contains("project/" + OTHER + ".md")), warnings.toString());
+        assertTrue(warnings.stream().noneMatch(w -> w.contains("mmmm")), "the log does not hold what the note says");
+    }
+
     // ---- S4: the reason is in the language of the app ----
 
     @Test
