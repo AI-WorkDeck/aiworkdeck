@@ -200,11 +200,100 @@ test('a paragraph end that was added and deleted again gets back the half the en
   assert.doesNotMatch(await through(body, x => dropped(x).replace(/<w:del w:id="6"[^>]*\/>/, '')), /<w:rPr><w:ins/, 'its deletion rejected')
 })
 
+test('an AI read does not cost a paragraph end added and deleted again its insertion', async () => {
+  // The paragraph's bookmark stands after the character put in, outside that deletion: inside one, the engine drops it
+  // when the revision view is switched. Renamed, it can slide over the deleted paragraph end to the next paragraph.
+  const both = `<w:rPr><w:ins ${by('甲', 5)}/><w:del ${by('乙', 6)}/></w:rPr>`, again = `<w:ins ${by()}><w:del ${by('乙', 2)}>${dt('字')}</w:del></w:ins>`
+  const body = p(again, both) + p(t('隔开'))
+  const { bytes } = await shapeForEngine(await docx(body))
+  assert.match(await read(bytes), /\u2063<\/w:delText><\/w:r><\/w:del><w:bookmarkStart [^>]*w:name="_awdend_[^"]*"\/><w:bookmarkEnd [^>]*\/><\/w:p>/)
+  const dropped = x => x.replace(/<w:ins w:id="5"[^>]*\/>/, '')
+  const slid = x => {
+    const mark = x.match(/<w:bookmarkStart [^>]*w:name="(_awdend_[^"]*)"\/><w:bookmarkEnd [^>]*\/>/)
+    return dropped(x).replace(mark[0], '').replace(/(<w:p>(?:<w:pPr>(?:(?!<\/w:pPr>)[^])*<\/w:pPr>)?)(<w:r><w:t xml:space="preserve">隔开)/, `$1${mark[0].replace(mark[1], mark[1] + '_副本_1')}$2`)
+  }
+  for (const engine of [dropped, slid]) {
+    const back = await through(body, engine)
+    assert.match(back, /<w:rPr><w:ins [^>]*"甲"[^>]*\/><w:del w:id="6" [^>]*\/><\/w:rPr><\/w:pPr><w:ins /, engine.name)
+    assert.doesNotMatch(back, /_awd/, engine.name)
+  }
+})
+
+{
+  // A paragraph end's bookmark that slid past the openings of a change in the next paragraph still stands for the one
+  // before. As the engine writes it: <w:p><w:pPr>…</w:pPr><w:ins …><w:del …><w:bookmarkStart …_副本_1"/>…<w:r>… The next
+  // paragraph opens with a change of its own, which carries no text before the bookmark.
+  const at = (author, id, day) => `w:id="${id}" w:author="${author}" w:date="2026-12-0${day}T01:00:00Z"`
+  const end = id => `<w:rPr><w:ins ${at('甲', id, 1)}/><w:del ${at('甲', id + 1, 2)}/></w:rPr>`
+  const again = (id, text) => `<w:ins ${at('甲', id, 1)}><w:del ${at('甲', id + 1, 2)}>${dt(text)}</w:del></w:ins>`
+  const dropped = x => x.replace(/<w:ins w:id="5\d"[^>]*\/>/g, '')
+  /** Moves the first paragraph end's bookmark to the next paragraph, after the change tags it opens with, renamed. */
+  const slid = x => {
+    const mark = x.match(/<w:bookmarkStart [^>]*w:name="(_awdend_[^"]*)"\/><w:bookmarkEnd [^>]*\/>/)
+    const rest = dropped(x).replace(mark[0], ''), next = rest.indexOf('<w:p>', rest.indexOf('</w:p>'))
+    const opening = rest.slice(next).match(/^<w:p>(?:<w:pPr>(?:(?!<\/w:pPr>)[^])*<\/w:pPr>)?(?:<w:(?:ins|del) [^>]*[^/]>)*/)[0]
+    return rest.slice(0, next + opening.length) + mark[0].replace(mark[1], mark[1] + '_副本_1') + rest.slice(next + opening.length)
+  }
+  const endOf = (xml, i) => xml.match(/<w:p>(?:(?!<\/w:p>)[^])*<\/w:p>/g)[i].match(/^<w:p>(?:<w:pPr>((?:(?!<\/w:pPr>)[^])*)<\/w:pPr>)?/)[1] || ''
+  const nexts = {
+    'the same insertion': `<w:ins ${at('甲', 70, 1)}>${t('新加')}</w:ins>${t('原有')}`,
+    'another author’s insertion': `<w:ins ${at('乙', 70, 3)}>${t('新加')}</w:ins>${t('原有')}`,
+    'a deletion': `<w:del ${at('乙', 70, 3)}>${dt('删掉')}</w:del>${t('原有')}`,
+  }
+  for (const [name, next] of Object.entries(nexts)) test('a renamed paragraph end bookmark slid into a paragraph opening with ' + name, async () => {
+    const back = await through(p(again(1, '先加后删'), end(51)) + p(next), slid)
+    assert.match(endOf(back, 0), /^<w:rPr><w:ins [^>]*"甲"[^>]*\/><w:del [^>]*\/><\/w:rPr>$/, 'the paragraph keeps its end')
+    assert.doesNotMatch(endOf(back, 1), /<w:ins|<w:del/, 'the next paragraph gets none')
+    assert.doesNotMatch(back, /_awd/)
+  })
+  test('a renamed paragraph end bookmark slid into the next of several paragraphs added and deleted again', async () => {
+    // The first one's bookmark slides into the second, which opens with its own change.
+    const back = await through(p(again(1, '一'), end(51)) + p(again(3, '二'), end(53)) + p(again(5, '三'), end(55)) + p(t('隔开')), slid)
+    for (const i of [0, 1, 2]) assert.match(endOf(back, i), /^<w:rPr><w:ins [^>]*"甲"[^>]*\/><w:del [^>]*\/><\/w:rPr>$/, 'paragraph ' + i)
+    assert.equal(endOf(back, 3), '')
+  })
+  test('whitespace before the text a bookmark follows costs no time', async () => {
+    // Each space could be read one way or another before the text says it is no opening: 32 of them took seconds.
+    const late = x => {
+      const mark = x.match(/<w:bookmarkStart [^>]*w:name="(_awdend_[^"]*)"\/><w:bookmarkEnd [^>]*\/>/)
+      const rest = dropped(x).replace(mark[0], ''), next = rest.indexOf('<w:p>', rest.indexOf('</w:p>'))
+      const run = rest.indexOf('</w:r>', next) + '</w:r>'.length
+      return rest.slice(0, run) + mark[0].replace(mark[1], mark[1] + '_副本_1') + rest.slice(run)
+    }
+    const started = Date.now()
+    await through(p(again(1, '先加后删'), end(51)) + p(' '.repeat(32) + t('原有')), late)
+    assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`)
+  })
+}
+
 test('the end of a paragraph goes before section properties, empty ones too', async () => {
   const table = '<w:tbl><w:tblPr/><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>'
   for (const sect of ['<w:sectPr/>', '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>']) {
     const body = p(`<w:del ${by()}>${dt('删')}</w:del>`, `<w:rPr><w:del ${by('甲', 5)}/></w:rPr>` + sect) + table + p('')
     assert.match(await through(body, x => x.replace(/<w:rPr><w:del [^>]*\/><\/w:rPr>/, '')), /<w:pPr><w:rPr><w:del [^>]*\/><\/w:rPr><w:sectPr/)
+  }
+})
+
+test('a mark in deleted text is still ours under the name the engine gives it, in one place only', async () => {
+  // The engine renames bookmarks in deleted text each time the final text is shown, as an AI read does.
+  const renamed = (x, times = '_副本_1') => x.replace(/_is"/g, `_is${times}"`).replace(/(_awdsec_\w+_(?:odd|even|cont))"/g, `$1${times}"`)
+  const mark = `<w:del ${by('甲', 5)}/>`, gone = `<w:del ${by()}>${dt('删')}</w:del>`
+  const table = properties => `<w:tbl><w:tblPr/><w:tr>${properties}<w:tc>${p(gone)}</w:tc></w:tr></w:tbl>`
+  const bodies = [
+    [p(gone, `<w:rPr>${mark}</w:rPr>`) + table('') + p(''), /<w:rPr><w:del [^>]*\/><\/w:rPr>/g],
+    [p(gone, FRAME) + table('') + p(''), /<w:framePr [^>]*>/g],
+    [p(t('一'), '<w:sectPr/>') + p(gone) + '<w:sectPr><w:type w:val="oddPage"/></w:sectPr>', /w:val="oddPage"/g],
+  ]
+  for (const [body, lost] of bodies) {
+    const engine = x => lost.source.includes('odd') || lost.source.includes('frame') ? x : x.replace(lost, '')
+    const count = async change => {
+      const back = await through(body, x => change(engine(x)))
+      assert.doesNotMatch(back, /_awd/, 'none stays in the file')
+      return (back.match(lost) || []).length
+    }
+    for (const times of ['_副本_1', '_副本_1_副本_1', '_Copy_1']) assert.equal(await count(x => renamed(x, times)), 1, times)
+    const second = (x, name) => x.replace('<w:body>', `<w:body><w:p><w:bookmarkStart w:id="77" w:name="${x.match(/_awd[^"]*/)[0]}${name}"/><w:bookmarkEnd w:id="77"/></w:p>`)
+    assert.equal(await count(x => renamed(second(x, ''))), 0, 'the same name in two places')
   }
 })
 
