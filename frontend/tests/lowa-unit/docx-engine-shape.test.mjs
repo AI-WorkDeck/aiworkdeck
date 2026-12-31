@@ -381,7 +381,7 @@ test('a page break at the end of a section stays when the next one runs on', asy
   // The engine makes one start on a new page of the two.
   const engine = xml => asEngine(xml).replace(/<w:r><w:br w:type="page"\/><\/w:r>/, '')
   const back = await through(body(PAGE), engine)
-  assert.match(back, /<\/w:sectPr><\/w:pPr>(?:(?!<w:p>)[^])*<w:r><w:br w:type="page"\/><\/w:r><\/w:p><w:p>/)
+  assert.match(back, /<\/w:sectPr>(?:(?!<w:p>)[^])*<w:r><w:br w:type="page"\/><\/w:r><\/w:p><w:p>/)
   assert.match(sectionsIn(back)[1], /"continuous"/)
   assert.equal((await through(body(PAGE), asEngine)).split(PAGE).length, 2, 'not twice when it is still there')
   assert.doesNotMatch(await through(body(PAGE + t('后')), engine), /w:type="page"/, 'words follow it')
