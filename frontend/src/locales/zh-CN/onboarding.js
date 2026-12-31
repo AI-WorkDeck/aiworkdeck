@@ -133,5 +133,9 @@ export default {
     // ARM 版 Windows（Mac 虚拟机）转译运行首启以分钟计，明说，免得用户反复点重试（dev-board#341）
     bootingEmulated: '检测到虚拟化/转译环境，首次启动可能需要几分钟，请耐心等待',
     detailLabel: '详细信息：',
+    databaseUnreadable: '本机数据库打不开。软件没有清空，也没有换掉原文件。',
+    databaseFile: '数据库的位置：',
+    databaseBackups: '备份的位置：',
+    databaseNoBackup: '还没有备份。',
   },
 }

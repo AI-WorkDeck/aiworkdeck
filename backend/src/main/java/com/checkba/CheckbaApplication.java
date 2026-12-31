@@ -16,7 +16,7 @@ public class CheckbaApplication {
         com.checkba.config.SystemProxies.followOnWindows();
         com.checkba.version.JGitFastEnvironment.install();
         SpringApplication application = new SpringApplication(CheckbaApplication.class);
-        application.addListeners(new com.checkba.localcore.DesktopDatabaseLockGuard());
+        application.addListeners(new com.checkba.localcore.DesktopDatabaseBackup(), new com.checkba.localcore.DesktopDatabaseLockGuard());
         com.checkba.config.StartupTrace.configure(application);
         com.checkba.localcore.LocalCoreApplication.configure(application);
         application.run(args);
