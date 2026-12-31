@@ -517,6 +517,7 @@ test('of a tracked change of font, the old one goes where it belongs; a run with
   for (const [own, had, wanted] of [
     [font('宋体') + '<w:b/>' + font('黑体'), '<w:rPr></w:rPr>', [font('宋体') + '<w:b/>', `<w:rPr>${font('黑体')}</w:rPr>`]],
     [font('宋体') + font('黑体'), '<w:rPr><w:rStyle w:val="a"/><w:i/></w:rPr>', [font('宋体'), `<w:rPr><w:rStyle w:val="a"/>${font('黑体')}<w:i/></w:rPr>`]],
+    [font('宋体') + font('黑体') + '<w:b/><w:sz w:val="40"/>', '<w:rPr><w:b/></w:rPr>', [font('宋体') + '<w:b/><w:sz w:val="40"/>', `<w:rPr>${font('黑体')}<w:b/></w:rPr>`]],
     [font('宋体') + font('黑体'), '', [font('宋体'), `<w:rPr>${font('黑体')}</w:rPr>`]],
     [font('宋体') + font('黑体'), '<w:rPr/>', [font('宋体'), `<w:rPr>${font('黑体')}</w:rPr>`]],
   ]) {

@@ -846,9 +846,9 @@ async function trackedFormats(source) {
  * what it says the run had before: Word shows the old font, and the engine reads it again. The old one goes
  * where it belongs. Only a run with two is told apart from one that has no more than its own.
  */
-const TWO_FONTS = /(<w:rPr>(?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*<w:rFonts\s[^>]*\/>(?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*)(<w:rFonts\s[^>]*\/>)(<w:rPrChange\s[^>]*>)(?:<w:rPr>(<w:rStyle\s[^>]*\/>)?|(?:<w:rPr\/>)?(?=<\/w:rPrChange>))/g
-const placeOldFonts = xml => xml.replace(TWO_FONTS, (all, before, old, change, style = '') =>
-  before + change + '<w:rPr>' + style + old + (all.includes('<w:rPr>', before.length) ? '' : '</w:rPr>'))
+const TWO_FONTS = /(<w:rPr>(?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*<w:rFonts\s[^>]*\/>(?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*)(<w:rFonts\s[^>]*\/>)((?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*<w:rPrChange\s[^>]*>)(?:<w:rPr>(<w:rStyle\s[^>]*\/>)?|(?:<w:rPr\/>)?(?=<\/w:rPrChange>))/g
+const placeOldFonts = xml => xml.replace(TWO_FONTS, (all, before, old, rest, style = '') =>
+  before + rest + '<w:rPr>' + style + old + (all.includes('<w:rPr>', before.length) ? '' : '</w:rPr>'))
 
 /**
  * The export of a document opened from shapeForEngine's bytes, with its own section starts and without added marks.
