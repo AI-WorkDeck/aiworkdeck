@@ -142,7 +142,7 @@ const patch = spawnSync(process.execPath, [fileURLToPath(new URL('./build-patch-
   ...(one.profile === 'standard' ? [] : ['--profile', one.profile]), '--installed', JSON.stringify(installed),
   ...(published ? ['--prev', path.join(work, 'online.json')] : []), '--out', path.join(work, 'patch')], { stdio: 'inherit' })
 if (patch.status !== 0) stop('The update was not made, see above')
-await finalize(work, version, signingKey, platforms)
+await finalize(work, version, signingKey, { prev: published && JSON.parse(published), platforms, profile: one.profile === 'standard' ? undefined : one.profile, installed })
 
 for (const dir of ['assets', 'installers']) fs.mkdirSync(path.join(out, dir), { recursive: true })
 for (const name of fs.readdirSync(path.join(work, 'patch')).filter((n) => n.startsWith('patch-'))) fs.copyFileSync(path.join(work, 'patch', name), path.join(out, 'assets', name))

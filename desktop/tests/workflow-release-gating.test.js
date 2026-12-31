@@ -758,3 +758,26 @@ test('ci.yml: DPIA and PPT suites are job-gated by changed paths on PRs and alwa
   }
   assert.ok(!wf.on.pull_request || !wf.on.pull_request.paths, 'no workflow-level paths filter: it would leave required checks pending')
 })
+
+test('the update signing key is used in one step only: the release job, after the checks, into a draft', () => {
+  const { jobs } = loadWorkflow('desktop-build.yml')
+  const uses = Object.entries(jobs).flatMap(([job, { env, steps }]) => [{ env }, ...(steps || [])]
+    .filter((part) => JSON.stringify(part).includes('UPDATE_SIGNING_KEY')).map((step) => [job, step.name]))
+  assert.deepEqual(uses, [['release', 'Check the manifest, add full installers, sign']])
+  assert.ok(!jobs.release.steps.some((s) => s.uses?.startsWith('actions/upload-artifact')), 'the signed manifest stays in the draft')
+  assert.equal(jobs.release.steps.find((s) => s.uses?.startsWith('softprops/action-gh-release')).with.draft, true)
+})
+
+test('a tag build stops at the start when the pinned previous manifest is not the published one', () => {
+  const step = loadWorkflow('desktop-build.yml').jobs['patch-gate'].steps.find((s) => s.name === 'Pinned previous manifest is the published one')
+  assert.match(step.run, /sha256sum -c SHA256SUMS\ncurl -fsSL .*update\/desktop\/manifest\.json \| cmp - manifest\.json/)
+  assert.equal(step.shell, 'bash', 'pipefail: an unreachable site stops it too')
+})
+
+test('clean-update-feed.yml keeps the signed list in a draft release, never in a run artifact', () => {
+  const { steps } = loadWorkflow('clean-update-feed.yml').jobs.sign
+  assert.ok(!steps.some((s) => s.uses?.startsWith('actions/upload-artifact')))
+  const creates = steps.filter((s) => /gh release/.test(s.run))
+  assert.equal(creates.length, 1)
+  assert.match(creates[0].run, /^gh release create .*manifest\.json\.sig[^]* --draft --prerelease /)
+})
