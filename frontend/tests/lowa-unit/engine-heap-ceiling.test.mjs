@@ -26,7 +26,8 @@ const timer = (fn, ms) => { const t = setTimeout(fn, ms); if (ms >= 10000) t.unr
 const ctx = vm.createContext({ setTimeout: timer, clearTimeout, Promise, Date, JSON, Math, Number, globalThis: {} })
 vm.runInContext(moduleSlice('const ENGINE_HEAP_HARD_AT', '\n}\n'), ctx)
 const methods = vm.runInContext('({' + ['engineHeapPolicy', 'scheduleEngineHeapCheck', 'checkEngineHeap', 'watchEngineHeap', 'engineRenewBlocked',
-  'renewAtCeiling', 'finishCeilingRenew', 'afterEngineRenewed', 'currentRevisionView', 'noteViewPosition', 'onGuestProcessGone'].map(body).join(',\n') + '})', ctx)
+  'renewAtCeiling', 'finishCeilingRenew', 'afterEngineRenewed', 'currentRevisionView', 'noteViewPosition', 'onGuestProcessGone',
+  'forgetTextLossCopy', 'dropSaveStateOfLostEngine'].map(body).join(',\n') + '})', ctx)
 ctx.uni = { showToast() {} }
 
 const MB = 1048576
