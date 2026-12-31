@@ -39,11 +39,13 @@
 //   ends       The end of a paragraph right before a table loses that it was added or deleted: a paragraph deleted
 //              whole would leave an empty line behind. Any other end that was both added and deleted keeps the deletion
 //              only. A hidden bookmark at that end keeps it for the export.
+//   indents    An indent switched off in characters is not written back (docxIndents.js).
 //
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
 import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
+import { markIndents, noIndents, noteStyleIndents, restoreIndents, restoreStyleIndents } from './docxIndents.js'
 
-const DOCUMENT = 'word/document.xml'
+const DOCUMENT = 'word/document.xml', STYLES = 'word/styles.xml'
 const MARK = '_awdsec_', MARK_ID = 990000000, REVISION_ID = 980000000
 const STARTS = { oddPage: 'odd', evenPage: 'even', continuous: 'cont' }
 const TYPES = { odd: 'oddPage', even: 'evenPage', cont: 'continuous' }
@@ -761,17 +763,17 @@ export async function shapeForEngine(source) {
     const sections = [], frames = [], ends = []
     let changes = new Set()
     let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
-    const beside = noneBeside()
+    const beside = noneBeside(), indents = noIndents(Math.random().toString(36).slice(2, 10))
     const count = part => {
       for (const p of floatingPictures(part)) { if (p.tracked) pictures++; if (p.left >= 0 || p.right >= 0) known = true }
       besideOf(part, beside)
     }
-    const named = part => {
+    const named = (part, main) => {
       const next = part.includes(OTHER_AUTHOR) ? part : nameNestedAuthors(nameNeighbourAuthors(part))
       if (next !== part) nested = true
       const full = fillEnds(next)
       if (full !== next) filled = true
-      return full
+      return markIndents(full, indents, main)
     }
     for (const [id, name] of headers) {
       if (!done.has(name)) {
@@ -810,11 +812,13 @@ export async function shapeForEngine(source) {
       next = marked
     }
     count(next)
-    next = named(next)
+    next = named(next, true)
+    const styles = await readZipEntryText(bytes, STYLES)
+    if (editable(styles)) noteStyleIndents(styles, indents)
     bytes = await rewritten(bytes, DOCUMENT, xml, () => next)
     const [name, settings] = tables ? await settingsOf(bytes) : []
     if (name && (mode = olderMode(settings))) bytes = await rewritten(bytes, name, settings, s => s.replace(MODE, ''))
-    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || pictures || formatted || mode || nested || numbers || filled || beside.outside.size ? { sections, frames, ends, changes, pictures, known, formatted, mode, nested, numbers, filled, beside } : null }
+    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || pictures || formatted || mode || nested || numbers || filled || beside.outside.size || indents.kept.size || indents.styles.size ? { sections, frames, ends, changes, pictures, known, formatted, mode, nested, numbers, filled, beside, indents: [indents] } : null }
   } catch (error) {
     console.warn('[docx-shape] opened as is:', error)
     return { bytes: source, state: null }
@@ -839,11 +843,12 @@ async function hasParagraphChanges(source) {
 /**
  * The export of a document opened from shapeForEngine's bytes, with its own section starts and without added marks.
  * `revisions`: the places the export marked where it may have left a tracked change out. `changed` gets the names of the
- * parts rewritten. Throws when the added marks cannot all be taken out.
+ * parts rewritten. `opening`: nobody can have changed anything yet. Throws when the added marks cannot all be taken out.
  */
-export async function restoreFromEngine(exported, state, revisions = [], changed = new Set()) {
-  const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size
-  if (!all && !state?.sections.length && !state?.frames.length && !state?.ends.length && !state?.mode) return exported
+export async function restoreFromEngine(exported, state, revisions = [], changed = new Set(), opening = false) {
+  const indents = state?.indents || [], styled = indents.filter(one => one.styles.size)
+  const all = indents.some(one => one.elsewhere) || revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size
+  if (!all && !state?.sections.length && !state?.frames.length && !state?.ends.length && !state?.mode && !styled.length && !indents.some(one => one.kept.size)) return exported
   let bytes = asBytes(exported)
   if (!isPackage(bytes)) return exported
   // A part that cannot be read may hold our marks.
@@ -861,6 +866,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (state?.numbers && next.includes(OF_NUMBER)) next = returnNumbers(next)
     if (state?.pictures) next = dropPictureMarks(next, state.known)
     if (state?.frames.length) next = restoreFrames(next, state.frames)
+    for (const one of indents) next = restoreIndents(next, one, opening)
     if (state?.ends.length) next = restoreEnds(next, state.ends, state.changes)
     return state?.sections.length ? restoreSections(next, state.sections) : next
   }
@@ -870,6 +876,9 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
   }
   const [name, settings] = state?.mode ? await settingsOf(bytes, read) : []
   if (name) bytes = await rewritten(bytes, name, settings, s => restoreMode(s, state.mode), changed)
+  // Two files may each have a style of this name: only that of a single one is known.
+  const styles = styled.length === 1 && await read(STYLES)
+  if (editable(styles)) bytes = await rewritten(bytes, STYLES, styles, xml => restoreStyleIndents(xml, styled[0], opening), changed)
   return bytes
 }
 
@@ -878,7 +887,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
 const FILES = { load_document: ['bytes'], compare_document: ['baseBytes'],
   build_comparison_document: ['baseBytes', 'revisedBytes'], build_merge_draft: ['baseBytes', 'otherBytes', 'mainBytes'] }
 
-const NOTHING = () => ({ sections: [], frames: [], ends: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, beside: noneBeside() })
+const NOTHING = () => ({ sections: [], frames: [], ends: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, beside: noneBeside(), indents: [] })
 
 /** The host's executor with both directions applied. Commands sent while a file is being reworded go after it, in order. */
 export function withEngineShape({ executeCommand, dispose }) {
@@ -894,7 +903,7 @@ export function withEngineShape({ executeCommand, dispose }) {
     if (action === 'load_document' && result?.success && result.baselineBytes) {
       const { baselineBytes, baselineRevisionMarks, ...rest } = result, changed = new Set()
       try {
-        const bytes = await restoreFromEngine(baselineBytes, opened || state, baselineRevisionMarks || [], changed)
+        const bytes = await restoreFromEngine(baselineBytes, opened || state, baselineRevisionMarks || [], changed, true)
         const refusal = changed.size && await (await import('./docxSaveGuard.js')).recheckRewritten({ success: true, bytes: baselineBytes }, bytes, changed)
         if (!refusal) return { ...rest, baselineBytes: bytes }
         return { ...rest, baselineError: refusal.code || 'baseline restore failed' }
@@ -941,7 +950,7 @@ export function withEngineShape({ executeCommand, dispose }) {
         if (action === 'compare_document') states.push(state)
         result = run(action, files.length ? next : params, callOpts, files.length ? {
           sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), ends: states.flatMap(s => s.ends), changes: new Set(states.flatMap(s => [...s.changes])), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
-          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), beside: noneBeside(states.map(s => s.beside)),
+          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), indents: states.flatMap(s => s.indents), beside: noneBeside(states.map(s => s.beside)),
           mode: action === 'compare_document' ? state.mode : states[0]?.mode || '',
         } : blank)
       })
