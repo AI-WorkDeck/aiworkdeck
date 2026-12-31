@@ -97,11 +97,17 @@ final class DocxLookGuard {
         return losses;
     }
 
-    /** Whether each margin of the old box is now under the name of the next side, and that makes a difference. */
+    /**
+     * Whether the margins have moved on to other sides of the box, and that makes a difference. Each save moves them one
+     * side further, so a file saved more than once may have them two or three sides on.
+     */
     private static boolean turned(Box was, Box now) {
         long[] m = was.margins();
-        long[] turned = was.direction().equals("vert270") ? new long[]{m[1], m[2], m[3], m[0]} : new long[]{m[3], m[0], m[1], m[2]};
-        return !same(now.margins(), m) && same(now.margins(), turned);
+        if (same(now.margins(), m)) return false;
+        for (int by = 1; by < 4; by++) {
+            if (same(now.margins(), new long[]{m[by], m[(by + 1) % 4], m[(by + 2) % 4], m[(by + 3) % 4]})) return true;
+        }
+        return false;
     }
 
     private static boolean same(long[] a, long[] b) {

@@ -58,6 +58,9 @@ class DocxLookGuardTest {
         String upwards = " vert=\"vert270\" lIns=\"1000\" tIns=\"20000\" rIns=\"30000\" bIns=\"40000\"";
         assertEquals(List.of("body:甲>"), boxes(box(upwards, "甲"), box(" vert=\"vert270\" bIns=\"1000\" lIns=\"20000\" tIns=\"30000\" rIns=\"40000\"", "甲")));
         assertEquals(List.of(), boxes(box(upwards, "甲"), box(upwards.replace("1000\"", "1300\""), "甲")));
+        // Saved twice, three times: two and three sides on.
+        assertEquals(List.of("body:甲>"), boxes(box(upwards, "甲"), box(" vert=\"vert270\" rIns=\"1000\" bIns=\"20000\" lIns=\"30000\" tIns=\"40000\"", "甲")));
+        assertEquals(List.of("body:甲>"), boxes(box(upwards, "甲"), box(" vert=\"vert270\" tIns=\"1000\" rIns=\"20000\" bIns=\"30000\" lIns=\"40000\"", "甲")));
     }
 
     @Test void marginsTheUserSetPass() throws IOException {
