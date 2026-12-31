@@ -108,7 +108,7 @@
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
-            <scope>runtime</scope>
+            <!-- compile，不是 runtime：org/h2/mvstore 下有两个改过的 H2 类要编译（UPSTREAM.md，dev-board#3130） -->
         </dependency>
         <dependency>
             <groupId>cn.hutool</groupId>
