@@ -28,7 +28,9 @@ print(db.execute("select count(*) from card").fetchone()[0])
 
 class Case(unittest.TestCase):
     def setUp(self):
-        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="awd-snap-test."))
+        # The unit has PrivateTmp, so it cannot see anything the test puts in /tmp or /var/tmp.
+        outside = "/opt" if os.environ.get("AWD_BACKUP_TEST_SYSTEMD") else None
+        self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="awd-snap-test.", dir=outside))
         self.addCleanup(shutil.rmtree, self.tmp, True)
         os.chmod(self.tmp, 0o755)
         self.live, self.out = os.path.join(self.tmp, "live"), os.path.join(self.tmp, "out")
@@ -196,7 +198,10 @@ class SnapshotTest(Case):
         self.addCleanup(subprocess.run, ["systemctl", "daemon-reload"])
         subprocess.run(["systemctl", "daemon-reload"], check=True)
         subprocess.run(["systemd-analyze", "verify", "/etc/systemd/system/awd-sqlite-snapshot.timer"], check=True)
-        subprocess.run(["systemctl", "start", "awd-sqlite-snapshot.service"], check=True)
+        if subprocess.run(["systemctl", "start", "awd-sqlite-snapshot.service"]).returncode:
+            subprocess.run(["journalctl", "--sync"])
+            self.fail(subprocess.run(["journalctl", "-u", "awd-sqlite-snapshot.service", "-n", "20", "-o", "cat"],
+                                     stdout=subprocess.PIPE, universal_newlines=True).stdout)
         self.assertEqual(len(self.files()), 1)
         self.assertFalse(os.path.exists(box))
         os.remove(self.db)
