@@ -34,8 +34,12 @@ class AigcVisibleMarkTest {
     }
 
     private static byte[] docx(String documentXml) throws Exception {
-        Map<String, byte[]> parts = parts(AigcTestLabels.sample("docx"));
-        parts.put("word/document.xml", documentXml.getBytes(StandardCharsets.UTF_8));
+        return with(AigcTestLabels.sample("docx"), "word/document.xml", documentXml);
+    }
+
+    static byte[] with(byte[] file, String name, String xml) throws Exception {
+        Map<String, byte[]> parts = parts(file);
+        parts.put(name, xml.getBytes(StandardCharsets.UTF_8));
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(out)) {
             for (var part : parts.entrySet()) {

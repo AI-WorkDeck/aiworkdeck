@@ -628,7 +628,7 @@
                   </text>
                   <text v-else-if="update.phase === 'preparing'" class="comp-sub">{{ $t(updatePreparingKey) }}</text>
                   <text v-else-if="update.phase === 'ready'" class="comp-sub">
-                    {{ $t('admin.updateReady', { version: update.available && update.available.version }) }}
+                    {{ updateHold.busy ? $t('shell.updateWaitFiles') : $t('admin.updateReady', { version: update.available && update.available.version }) }}
                   </text>
                   <text v-else-if="update.phase === 'error'" class="comp-error">{{ $t('admin.updateCheckFailedMsg', { error: update.error }) }}</text>
                   <text v-else-if="update.verifyBlocked" class="comp-sub">{{ $t('admin.updateVerifyBlocked') }}</text>
@@ -644,6 +644,7 @@
                   <button
                     v-if="update.phase === 'ready'"
                     class="comp-btn primary"
+                    :disabled="updateHold.busy"
                     @tap="handleUpdateRestart"
                   >
                     {{ $t('admin.restartNowButton') }}
@@ -1143,6 +1144,7 @@ import { effectiveModelSetting, modelFieldsToSave } from '@/utils/modelSettings.
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { accountPageUrl, siteBaseUrl, activeSite, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
 import { host } from '@/services/host.js'
+import { checkUpdateHold, restartForUpdate, updateHold } from '@/utils/updateHold.js'
 import { signOut } from '@/utils/signOut.js'
 import { requireAccount, requireSubscription, broadcastAccountChanged, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { recordAccountConsents } from '@/utils/accountConsent.js'
@@ -1373,6 +1375,7 @@ export default {
       // 组件管理与首次登录面板共用同一张卡片，下载走应用级单例（dev-board#581）：
       // 别的入口转入后台的下载，进这一页就能看到同一份实时进度。
       optional: componentDownloads,
+      updateHold,
       // 软件更新状态（主进程 update-service 快照；事件推送增量刷新）
       update: {
         phase: 'idle',
@@ -2097,14 +2100,15 @@ export default {
         uni.showToast({ title: this.$t('admin.updateCheckToastFailed'), icon: 'none' })
       }
     },
-    handleUpdateRestart() {
+    async handleUpdateRestart() {
+      if (await checkUpdateHold()) return
       uni.showModal({
         title: this.$t('admin.restartAppTitle'),
         content: this.$t('admin.restartAppContent', {
           version: this.update.available ? this.update.available.version : this.$t('admin.newVersionFallback'),
         }),
         success: (r) => {
-          if (r.confirm) host.update.restart()
+          if (r.confirm) restartForUpdate()
         },
       })
     },

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, rmSync, readdirSync, readFileSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WorkDeckAdapter } from '../runtime/adapter.mjs';
@@ -159,4 +159,40 @@ test('CLI runs through an installation directory alias', t => {
   const response = JSON.parse(result.stdout.trim());
   assert.equal(response.result.ok, true);
   assert.equal(response.result.value.title, '合成安装路径');
+});
+
+// The configured Python can be the one inside the installed app: a .pyc written there breaks the app's signature.
+test('the reportlab check runs Python with bytecode writing off', { skip: process.platform === 'win32' }, async t => {
+  const { Reports } = await import('../runtime/upstream/reports.js');
+  const root = mkdtempSync(join(tmpdir(), 'awd-dpia-python-'));
+  const previous = process.env.PYTHONDONTWRITEBYTECODE;
+  delete process.env.PYTHONDONTWRITEBYTECODE;
+  t.after(() => {
+    if (previous !== undefined) process.env.PYTHONDONTWRITEBYTECODE = previous;
+    rmSync(root, { recursive: true, force: true });
+  });
+  const python = join(root, 'python'), log = join(root, 'log');
+  writeFileSync(python, `#!/bin/sh\necho "$2 [$PYTHONDONTWRITEBYTECODE]" >> '${log}'\n`, { mode: 0o755 });
+  new Reports({ assets: { python: () => python } }).dependencies('pdf');
+  const lines = readFileSync(log, 'utf8').trim().split('\n');
+  assert.equal(lines.length, 2);
+  for (const line of lines) assert.match(line, /\[1\]$/);
+});
+
+test('every process the runtime starts has bytecode writing off', () => {
+  const dir = fileURLToPath(new URL('../runtime/', import.meta.url));
+  let launches = 0;
+  for (const file of readdirSync(dir, { recursive: true }).filter(f => /\.m?js$/.test(f) && !/(?:^|[\\/])test[\\/]/.test(f))) {
+    const source = readFileSync(join(dir, file), 'utf8');
+    for (const { index } of source.matchAll(/\b(?:spawn|spawnSync|execFile|execFileSync)\(/g)) {
+      launches++;
+      // The whole call by its parentheses, or the environment object its options name.
+      let end = source.indexOf('(', index), depth = 0;
+      do { if (source[end] === '(') depth++; else if (source[end] === ')') depth--; end++; } while (depth && end < source.length);
+      const call = source.slice(index, end), named = call.match(/\benv:(\w+)/)?.[1];
+      const options = named ? source.match(new RegExp(`\\b${named}=\\{[^}]*\\}`))?.[0] || '' : call;
+      assert.match(options, /PYTHONDONTWRITEBYTECODE: ?'1'/, `${file}: ${call.slice(0, 120)}`);
+    }
+  }
+  assert.ok(launches > 15, `found ${launches}`);
 });
