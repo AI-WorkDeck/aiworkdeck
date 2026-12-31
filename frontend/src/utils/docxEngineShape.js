@@ -380,7 +380,8 @@ function wordsOf(row) {
     if (paragraph) { before = undefined; continue }
     if (beside) continue
     const key = [...new Set(tags.map(sameChange))].sort().join('\n')
-    if (!key) plain += row.slice(at, end).replace(/<w:rPr>[^]*?<\/w:rPr>/, '').replace(/<w:(?:tab|br|cr|sym|drawing|pict|object)[ />]/g, '.<').replace(/>\s+</g, '><').replace(/<[^>]*>/g, '').length
+    if (!key) plain += row.slice(at, end).replace(/<w:rPr>[^]*?<\/w:rPr>/, '').replace(/<w:(?:tab|br|cr|sym|drawing|pict|object)[ />]/g, '.<').split('<')
+      .map(part => part.slice(part.indexOf('>') + 1)).filter(words => words.trim()).join('').length
     else if (key !== before) tracked.set(key, (tracked.get(key) || 0) + 1)
     before = key
   }
