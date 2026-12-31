@@ -231,8 +231,8 @@ function readSection(source) {
   }
 }
 
-// A page break as the last thing in the paragraph that ends a section, not a tracked change.
-const PAGE_BREAK = /<w:br\s[^>]*w:type="page"[^>]*>/, ENDS_IN_BREAK = new RegExp('^(?![^]*<w:(?:ins|del|moveFrom|moveTo) )[^]*' + PAGE_BREAK.source + '(?![^]*<w:(?:t|tab|br|sym|drawing|pict|object)[\\s/>])')
+// A page break as the last thing in the paragraph that ends a section, itself not added or deleted while changes were tracked.
+const PAGE_BREAK = /<w:br\s[^>]*w:type="page"[^>]*>/, ENDS_IN_BREAK = new RegExp(PAGE_BREAK.source + '(?!(?:(?!<w:(?:ins|del|moveFrom|moveTo) )[^])*</w:(?:ins|del|moveFrom|moveTo)>)(?![^]*<w:(?:t|tab|br|sym|drawing|pict|object)[\\s/>])')
 
 const pageBreaks = xml => xml.split(PAGE_BREAK).length - 1
 

@@ -81,7 +81,7 @@ final class DocxSectionGuard {
                         boolean own = edge.endsWith("first") ? one.firstPage : !edge.endsWith("even") || evenAndOdd;
                         shown.put(edge, current.getOrDefault(own ? edge : edge.substring(0, 7) + "default", ""));
                     }
-                    if (one.pageBreak) one.setup.put("page break at its end", "on");
+                    if (one.pageBreak) one.setup.put(ENDING_BREAK, "on");
                     if (mirrored) one.setup.put("mirrored margins", "on");
                     list.add(new Section(one.type, one.width, one.height, one.columns(), one.margins, one.setup, one.start, one.format, one.chapter, shown));
                 }
@@ -128,7 +128,8 @@ final class DocxSectionGuard {
             names.addAll(is.setup().keySet());
             for (String name : names) {
                 String had = was.setup().get(name), has = is.setup().get(name);
-                if (!Objects.equals(had, has)) found.add(at + name + ": " + had + " -> " + has);
+                // The editor writes some a file does not have: none is lost by that.
+                if (!Objects.equals(had, has) && !(had == null && name.equals(ENDING_BREAK))) found.add(at + name + ": " + had + " -> " + has);
             }
             // The first section counts from 1 whether it says so or not.
             if (!Objects.equals(was.start(), is.start()) && !(i == 0 && "1".equals(was.start() == null ? is.start() : was.start()) && (was.start() == null || is.start() == null))) found.add(at + "page number start: " + was.start() + " -> " + is.start());
@@ -162,6 +163,7 @@ final class DocxSectionGuard {
 
     // ---- reading ----
 
+    private static final String ENDING_BREAK = "page break at its end";
     private static final java.util.Set<String> ENDINGS = java.util.Set.of("t", "tab", "br", "sym", "drawing", "pict", "object");
 
     private static final class Raw {

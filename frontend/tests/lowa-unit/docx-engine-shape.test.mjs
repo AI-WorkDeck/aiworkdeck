@@ -390,6 +390,8 @@ test('a page break at the end of a section stays when the next one runs on', asy
   assert.equal((await through(body(PAGE + PAGE), asEngine)).split(PAGE).length, 3, 'both of two')
   assert.doesNotMatch(await through(body(PAGE + t('后')), engine), /w:type="page"/, 'words follow it')
   assert.doesNotMatch(await through(body(`<w:ins ${by()}>${PAGE}</w:ins>`), engine), /w:type="page"/, 'a tracked one is not put back as settled')
+  const beside = await through(body(`<w:ins ${by()}>${t('加')}</w:ins>${PAGE}`), engine)
+  assert.match(beside, /<\/w:ins>(?:(?!<w:ins)[^])*<w:br w:type="page"\/>/, 'words added beside it are another matter')
   assert.doesNotMatch(await through(body(''), asEngine), /w:type="page"/)
 })
 

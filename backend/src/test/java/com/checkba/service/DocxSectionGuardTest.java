@@ -118,6 +118,7 @@ class DocxSectionGuardTest {
         String ends = "<w:p><w:pPr><w:sectPr>" + A4 + "</w:sectPr></w:pPr>";
         assertEquals(List.of("section 1 page break at its end: on -> null"), changes(text(ends + page + "</w:p>" + next), text(ends + "</w:p>" + next)));
         assertEquals(List.of("section 1 page break at its end: on -> null"), changes(text(ends + words + page + "</w:p>" + next), text(ends + words + "</w:p>" + next)));
+        assertEquals(List.of(), changes(text(ends + words + "</w:p>" + next), text(ends + words + page + "</w:p>" + next)), "the editor writes some of its own");
         assertEquals(List.of(), changes(text(ends + page + words + "</w:p>" + next), text(ends + words + "</w:p>" + next)), "one with words behind it is not a section's end");
     }
 
