@@ -32,7 +32,7 @@ function harness(kind = 'writer', appTheme) {
     installKeyHandler() {}, installModifyListener() {}, installSelectionListener() {}, dropAiAnchors() {}, resetRevisionView() {}, paintViewFrame() {},
     mkProp: (Name, Value) => ({ Name, Value }), CANCELLED: {}, INFLIGHT: {},
     RESOLVE_REVISION_ACTIONS: new Set(), FINAL_TEXT_ACTIONS: new Set(), wantsFinalText: () => false, setRedlineAuthor() {}, AI_AUTHOR: 'QA',
-    officeModelFeatures: () => null, noteRedlinesMayHaveBeenRemoved() {}, isImpressDoc: () => kind === 'impress', releaseRetiredParaRanges() {}, bulkFinalTextPlan: () => null,
+    officeModelFeatures: () => null, editReceipt: () => ({ editSession: 's', editGen: 1 }), noteRedlinesMayHaveBeenRemoved() {}, isImpressDoc: () => kind === 'impress', releaseRetiredParaRanges() {}, bulkFinalTextPlan: () => null,
   }
   vm.createContext(state)
   vm.runInContext(boot + '\nconst EXEC = {' + load + ' get_ui_state(){return {success:true}}, set_app_theme(p){noteTheme(p.mode); return {success:true}}, set_host_context_menu(){return {success:true}}, set_style_profile(){return {success:true}}};\n' + exec, state)

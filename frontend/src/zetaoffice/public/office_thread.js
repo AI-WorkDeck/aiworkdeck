@@ -161,7 +161,430 @@ function prepareEmbeddedOfficeImports() {
 }
 function loadOfficeComponent(url, target, flags, args) {
   prepareEmbeddedOfficeImports();
-  return desktop.loadComponentFromURL(url, target, flags, args);
+  const loaded = holdingFieldTexts(function () { return desktop.loadComponentFromURL(url, target, flags, args); });
+  if (loaded) watchFieldUpdates(loaded);
+  return loaded;
+}
+
+// ---- 引用与题注编号显示的文字（dev-board#3118） ---------------------------
+// 交叉引用、页码引用、题注编号在文件里存着显示的文字。Writer 会重算：目标书签已不在的「6.2」变成「错误: 引用源
+// 未找到」，指向手打编号的变成空白。规矩与 Word 一致：没人点「更新域」就一字不动。装载刚完成、第一次排版之前
+// 记下原文字并关掉这份文档的自动更新；整篇第一次排完时 Writer 仍会重算一遍，所以排版结束和导出前各写回一次。
+// 其余会自己变的域由宿主在装载前换成 Writer 不重算的写法（utils/docxFieldText.js），不经过这里。
+// 每份装载过的文档（RuntimeUID）→ [[域, 显示的文字], …]。只留最近两份：换文档时旧的一份要到新的一份就位才关。
+const heldTexts = new Map();
+function fieldTexts() { try { return (heldTexts.size && heldTexts.get(xModel.getPropertyValue('RuntimeUID'))) || []; } catch (e) { return []; } }
+function heldFields(model) {
+  const found = [], en = model.getTextFields().createEnumeration();
+  while (en.hasMoreElements()) {
+    const field = en.nextElement();
+    try {
+      const sequence = field.supportsService('com.sun.star.text.textfield.SetExpression') && field.getTextFieldMaster().getPropertyValue('SubType') === 1;
+      if (sequence || field.supportsService('com.sun.star.text.textfield.GetReference')) found.push([field, String(field.getPropertyValue('CurrentPresentation'))]);
+    } catch (e) { log('field text not read: ' + errStr(e)); }
+  }
+  return found;
+}
+function holdingFieldTexts(load) {
+  let broadcaster = null, listener = null;
+  try {
+    broadcaster = context.getServiceManager().createInstanceWithContext('com.sun.star.frame.GlobalEventBroadcaster', context);
+    listener = zetajs.unoObject([css.document.XDocumentEventListener], {
+      disposing() {},
+      documentEventOccured(event) {
+        if (event.EventName !== 'OnLoadFinished') return;
+        try {
+          const model = event.Source;
+          if (!model.supportsService('com.sun.star.text.TextDocument')) return;
+          const texts = heldFields(model);
+          if (!texts.length) return;
+          heldTexts.set(model.getPropertyValue('RuntimeUID'), texts);
+          if (heldTexts.size > 2) heldTexts.delete(heldTexts.keys().next().value);
+          model.createInstance('com.sun.star.document.Settings').setPropertyValue('FieldAutoUpdate', false);
+          model.addDocumentEventListener(zetajs.unoObject([css.document.XDocumentEventListener], {
+            disposing() {},
+            documentEventOccured(e) { if (e.EventName === 'OnLayoutFinished' && fieldTexts() === texts) restoreFieldTexts(); },
+          }));
+        } catch (e) { log('field texts not recorded: ' + errStr(e)); }
+      },
+    });
+    broadcaster.addDocumentEventListener(listener);
+  } catch (e) { log('field texts not held: ' + errStr(e)); }
+  try { return load(); }
+  finally { try { if (listener) broadcaster.removeDocumentEventListener(listener); } catch (e) {} }
+}
+// 导出会先把没排完的版面排完，那一刻 Writer 重算一遍；所以先排完，再写回，再导出。
+function settleFieldTexts() {
+  if (!fieldTexts().length) return;
+  try { ctrl.getPropertyValue('PageCount'); } catch (e) { log('layout not finished: ' + errStr(e)); }
+  restoreFieldTexts();
+}
+function restoreFieldTexts() { writeFieldTexts(fieldTexts()); }
+function writeFieldTexts(texts) {
+  eachFieldQuietly(texts, function (field, text) {
+    if (field.getPropertyValue('CurrentPresentation') !== text) field.setPropertyValue('CurrentPresentation', text);
+  });
+}
+// Not an edit: unlocked, the engine records an undo step for every text written and drops what waits for redo.
+function eachFieldQuietly(texts, fn) {
+  if (!texts.length) return;
+  withViewOnlyChange(function () {
+    let um = null;
+    try { um = xModel.getUndoManager(); um.lock(); } catch (e) { um = null; log('undo not locked: ' + errStr(e)); }
+    try {
+      for (const [field, text] of texts) try { fn(field, text); } catch (e) {} // 域已被删掉
+    } finally { if (um) um.unlock(); }
+  });
+}
+// The held references to a bookmark with words in it that wait for a decision. Writer computes a reference
+// without the deleted words, so its text is the same before and after accepting and says nothing about them.
+function referencesToRevisedWords() {
+  const marks = xModel.getBookmarks(), revised = new Map();
+  return fieldTexts().filter(function ([field]) {
+    let name = '';
+    try {
+      if (!field.supportsService('com.sun.star.text.textfield.GetReference')) return false;
+      name = String(field.getPropertyValue('SourceName') || '');
+      if (!name || !marks.hasByName(name)) return false;
+      if (!revised.has(name)) revised.set(name, holdsRevisedWords(marks.getByName(name).getAnchor(), name));
+    } catch (e) { log('reference target not read: ' + errStr(e)); revised.set(name, false); }
+    return revised.get(name);
+  });
+}
+function holdsRevisedWords(anchor, name) {
+  const c = anchor.getText().createTextCursorByRange(anchor.getStart());
+  c.gotoStartOfParagraph(false);
+  c.gotoRange(anchor.getEnd(), true);
+  c.gotoEndOfParagraph(true);
+  // `before`: words of the mark ahead of the first sign of a revision; an end without a start says they are in one.
+  let inside = false, open = false, signs = false, before = false;
+  for (const paragraphs = c.createEnumeration(); paragraphs.hasMoreElements();) {
+    const paragraph = paragraphs.nextElement();
+    if (!paragraph.supportsService('com.sun.star.text.Paragraph')) continue;
+    for (const portions = paragraph.createEnumeration(); portions.hasMoreElements();) {
+      const portion = portions.nextElement(), type = String(portion.getPropertyValue('TextPortionType'));
+      if (type === 'Bookmark') {
+        if (portion.getPropertyValue('Bookmark').getName() === name) inside = !!portion.getPropertyValue('IsStart');
+      } else if (type === 'Redline') {
+        open = !!portion.getPropertyValue('IsStart');
+        if (!open && !signs && before) return true;
+        signs = true;
+      } else if (inside && portion.getString()) {
+        if (open) return true;
+        if (!signs) before = true;
+      }
+    }
+  }
+  return false;
+}
+
+// ---- F9 on the fields the host holds (utils/docxFieldText.js) -------------
+// Writer leaves those alone, so their new text is worked out here: table formulas, today's date and time, document
+// properties. Whatever cannot be worked out for certain keeps the text it has.
+// A number as people write it in a table cell: null for no digits at all, NaN for digits that are not one plain number.
+function writtenNumber(text) {
+  const m = /^(\()?((?:RMB|CNY|USD|[¥￥$])?)\s*(-?)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(元?)(\))?$/.exec(String(text).trim());
+  if (!m || !m[1] !== !m[7]) return /\d/.test(text) ? NaN : null;
+  return { value: Number(m[4].replace(/,/g, '') + (m[5] || '')) * (m[1] || m[3] ? -1 : 1), before: m[2], after: m[6], grouped: m[4].indexOf(',') > 0, decimals: m[5] ? m[5].length - 1 : 0 };
+}
+function shapeNumber(value, before, after, grouped, decimals, integers) {
+  const exact = Number(Math.abs(value).toFixed(10));
+  if (!(exact < 1e15) || (value < 0 && before)) return null;
+  const [whole, part] = (Math.round(exact * Math.pow(10, decimals) + 1e-6) / Math.pow(10, decimals)).toFixed(decimals).split('.');
+  const digits = whole.padStart(integers || 1, '0');
+  return (value < 0 ? '-' : '') + before + (grouped ? digits.replace(/\B(?=(\d{3})+$)/g, ',') : digits) + (part ? '.' + part : '') + after;
+}
+function letterIndex(name) { return name.toUpperCase().split('').reduce(function (n, c) { return n * 26 + c.charCodeAt(0) - 64; }, 0) - 1; }
+// rows: the texts of the table, row by row; row/column: the cell of the formula.
+function formulaText(code, old, rows, row, column) {
+  const m = /^\s*=([^\\]*)(?:\\#\s*("[^"]*"|\S+)\s*)?(?:\\\*\s*MERGEFORMAT\s*)?$/i.exec(code);
+  if (!m) return null;
+  const unsure = function () { throw new Error('unsure'); };
+  const seen = []; // how the numbers it adds up are written
+  const number = function (text) {
+    const n = writtenNumber(text);
+    if (Number.isNaN(n)) unsure();
+    if (n) seen.push(n);
+    return n && n.value;
+  };
+  const at = function (r, c) { const text = rows[r] && rows[r][c]; if (text == null) unsure(); return text; };
+  // The run of numbers next to the formula. A number behind a gap is left to the user: Word stops there.
+  const side = function (name) {
+    const line = [];
+    if (name === 'LEFT') for (let c = column - 1; c >= 0; c--) line.push(at(row, c));
+    else if (name === 'RIGHT') for (let c = column + 1; c < rows[row].length; c++) line.push(at(row, c));
+    else for (let r = row + (name === 'ABOVE' ? -1 : 1); r >= 0 && r < rows.length; r += name === 'ABOVE' ? -1 : 1) {
+      if (rows[r].length === rows[row].length) line.push(at(r, column));
+      else if (column === rows[row].length - 1) line.push(at(r, rows[r].length - 1)); // merged cells before it
+      else if (rows[r].some(function (text) { return /\d/.test(text); })) unsure();
+      else line.push('');
+    }
+    const values = line.map(number), gap = values.indexOf(null);
+    if (gap >= 0 && values.slice(gap).some(function (v) { return v !== null; })) unsure();
+    return values.filter(function (v) { return v !== null; });
+  };
+  const area = function (from, to) {
+    const a = /^([A-Z]+)(\d+)$/i.exec(from), b = /^([A-Z]+)(\d+)$/i.exec(to), out = [];
+    for (let r = Math.min(a[2], b[2]); r <= Math.max(a[2], b[2]); r++) {
+      for (let c = Math.min(letterIndex(a[1]), letterIndex(b[1])); c <= Math.max(letterIndex(a[1]), letterIndex(b[1])); c++) {
+        if (r - 1 === row && c === column) unsure(); // itself
+        const v = number(at(r - 1, c));
+        if (v !== null) out.push(v);
+      }
+    }
+    return out;
+  };
+  const sum = function (list) { return list.reduce(function (a, b) { return a + b; }, 0); };
+  const functions = {
+    SUM: sum, COUNT: function (l) { return l.length; }, PRODUCT: function (l) { return l.reduce(function (a, b) { return a * b; }, 1); },
+    AVERAGE: function (l) { return sum(l) / l.length; }, MAX: function (l) { return Math.max.apply(null, l); }, MIN: function (l) { return Math.min.apply(null, l); },
+  };
+  const tokens = m[1].match(/\d+(?:\.\d+)?|[A-Za-z]+\d+|[A-Za-z]+|\S/g) || [];
+  let i = 0;
+  const factor = function () {
+    const t = tokens[i++];
+    if (t === '-') return -factor();
+    if (t === '(') { const v = total(); if (tokens[i++] !== ')') unsure(); return v; }
+    if (/^\d/.test(t || '')) return Number(t);
+    if (/^[A-Za-z]+\d+$/.test(t || '')) { const v = area(t, t); if (!v.length) unsure(); return v[0]; }
+    const apply = Object.prototype.hasOwnProperty.call(functions, String(t).toUpperCase()) && functions[String(t).toUpperCase()];
+    if (!apply || tokens[i++] !== '(') unsure();
+    let list = [], next;
+    do {
+      const a = tokens[i];
+      if (/^(ABOVE|BELOW|LEFT|RIGHT)$/i.test(a || '')) { i++; list = list.concat(side(a.toUpperCase())); }
+      else if (tokens[i + 1] === ':' && /^[A-Za-z]+\d+$/.test(a) && /^[A-Za-z]+\d+$/.test(tokens[i + 2] || '')) { i += 3; list = list.concat(area(a, tokens[i - 1])); }
+      else list.push(total());
+      next = tokens[i++];
+    } while (next === ',' || next === ';');
+    if (next !== ')' || !list.length) unsure();
+    return apply(list);
+  };
+  const product = function () { let v = factor(); while (tokens[i] === '*' || tokens[i] === '/') v = tokens[i++] === '*' ? v * factor() : v / factor(); return v; };
+  const total = function () { let v = product(); while (tokens[i] === '+' || tokens[i] === '-') v = tokens[i++] === '+' ? v + product() : v - product(); return v; };
+  let value;
+  try { value = total(); } catch (e) { return null; }
+  if (i !== tokens.length || !Number.isFinite(value)) return null;
+  const was = writtenNumber(old) || { value: NaN, before: '', after: '', grouped: false, decimals: 0 };
+  if (Math.abs(was.value - value) < 1e-9) return old;
+  if (m[2]) {
+    const f = /^([^#0.,;'x\\+-]*)([#0,]*[#0])(?:\.([#0]+))?([^#0.,;'x\\+-]*)$/.exec(m[2].replace(/^"|"$/g, ''));
+    if (!f || (f[3] || '').indexOf('#') >= 0) return null;
+    return shapeNumber(value, f[1], f[4], f[2].indexOf(',') >= 0, (f[3] || '').length, f[2].replace(/[^0]/g, '').length);
+  }
+  const needed = (String(Number(Math.abs(value).toFixed(10))).split('.')[1] || '').length;
+  const decimals = Math.max.apply(null, [was.decimals || 0, Math.min(2, needed)].concat(seen.map(function (n) { return n.decimals; })));
+  return shapeNumber(value, was.before || '', was.after || '', was.grouped || seen.some(function (n) { return n.grouped; }), decimals);
+}
+// DATE \@ "yyyy年M月d日" and TIME \@ "HH:mm" with figures only; names of months and days depend on the language.
+function clockText(code, now) {
+  const m = /^\s*(?:DATE|TIME)\s+\\@\s*(?:"([^"]*)"|(\S+))\s*(?:\\\*\s*MERGEFORMAT\s*)?$/i.exec(code);
+  if (!m) return null;
+  const pad = function (n, width) { return String(n).padStart(width, '0'); };
+  const parts = { yyyy: now.getFullYear(), yy: pad(now.getFullYear() % 100, 2), M: now.getMonth() + 1, d: now.getDate(), H: now.getHours(), h: now.getHours() % 12 || 12, m: now.getMinutes(), s: now.getSeconds() };
+  let known = true;
+  const text = (m[1] || m[2]).replace(/'([^']*)'|([A-Za-z])\2*/g, function (all, literal) {
+    if (literal !== undefined) return literal;
+    const one = all.replace(/^[YDS]+$/, function (x) { return x.toLowerCase(); });
+    if (Object.prototype.hasOwnProperty.call(parts, one)) return parts[one];
+    if (one.length === 2 && 'MdHhms'.indexOf(one[0]) >= 0) return pad(parts[one[0]], 2);
+    known = false;
+    return all;
+  });
+  return known ? text : null;
+}
+function propertyText(code) {
+  const m = /^\s*(TITLE|SUBJECT|AUTHOR|KEYWORDS|COMMENTS)\s*(?:\\\*\s*MERGEFORMAT\s*)?$/i.exec(code);
+  if (!m) return null;
+  const value = xModel.getDocumentProperties()[{ TITLE: 'Title', SUBJECT: 'Subject', AUTHOR: 'Author', KEYWORDS: 'Keywords', COMMENTS: 'Description' }[m[1].toUpperCase()]];
+  return (Array.isArray(value) ? value.join(', ') : String(value || '')) || null;
+}
+// The table's texts as they read with every pending revision accepted: a cell must not count a deleted amount.
+function tableTexts(table) {
+  const rows = [];
+  for (const name of table.getCellNames()) {
+    const at = /^([A-Z]+)(\d+)$/.exec(name);
+    if (!at) return null; // split cells
+    const parts = [], en = table.getCellByName(name).createEnumeration();
+    let open = null;
+    while (en.hasMoreElements()) {
+      const para = en.nextElement();
+      if (!para.supportsService('com.sun.star.text.Paragraph')) return null;
+      const rec = paragraphRevisionRecord(para, open);
+      if (rec.unsupported) return null;
+      open = rec.openAtEnd;
+      parts.push(acceptedText(rec));
+    }
+    (rows[at[2] - 1] = rows[at[2] - 1] || [])[letterIndex(at[1])] = parts.join('\n').trim();
+  }
+  return rows;
+}
+// As in Word, F9 is for the field at the caret, or for those in the selection: what it changes, the user sees.
+// Gives a test for the anchor of a field.
+function selectionTest() {
+  const cells = tableCellSelection(), sel = cells ? ctrl.getSelection() : selectionRange();
+  if (!sel) return function () { return false; };
+  const name = cells && ctrl.getViewCursor().getPropertyValue('TextTable').getName();
+  const corners = cells && String(sel.getRangeName()).split(':').map(parseCellRef);
+  const within = function (v, a, b) { return v >= Math.min(a, b) && v <= Math.max(a, b); };
+  // Touching is enough for a caret: it stands behind the field after a click at the end of a cell.
+  const start = cells ? null : sel.getStart(), end = cells ? null : sel.getEnd();
+  let text = null, least = 1;
+  // Select all in a document that starts with a table starts in a cell and ends in the body: one text has both.
+  if (!cells) for (const one of [sel, end, xModel]) {
+    try { least = one.getText().compareRegionStarts(start, end) === 0 ? 0 : 1; text = one.getText(); break; } catch (e) {}
+  }
+  return function (place) {
+    while (place) {
+      if (text) {
+        try { return text.compareRegionStarts(start, place.getEnd()) >= least && text.compareRegionStarts(place.getStart(), end) >= least; }
+        catch (e) {} // in another text: a table or a frame in the selection may hold it
+      }
+      const cell = place.getPropertyValue('Cell'), holder = cell ? place.getPropertyValue('TextTable') : place.getPropertyValue('TextFrame');
+      if (!holder) return false;
+      if (cells && cell && holder.getName() === name) {
+        const at = parseCellRef(cell.getPropertyValue('CellName')), a = corners[0], b = corners[corners.length - 1];
+        return !!(at && a && b) && within(at.row, a.row, b.row) && within(at.col, a.col, b.col);
+      }
+      place = holder.getAnchor();
+    }
+    return false;
+  };
+}
+// References and numbers: the engine updates all of them at once, so those outside the selection get their text back.
+// `changed` takes the place and the old paragraph of every field that gets a new text (see reportFieldUpdates).
+function updateReferences(native, command, selected, changed) {
+  restoreFieldTexts();
+  const texts = heldFields(xModel);
+  const before = texts.filter(function (f) { try { return selected(f[0].getAnchor()); } catch (e) { return false; } });
+  if (!before.length) return;
+  const old = before.map(function (f) { return [f[0].getAnchor(), paragraphTextOf(f[0].getAnchor())]; });
+  // The engine writes a number again only when its value changes, and it has counted them all along: forget the value.
+  const numbers = before.filter(function (f) { return f[0].supportsService('com.sun.star.text.textfield.SetExpression'); });
+  eachFieldQuietly(numbers, function (field) { field.setPropertyValue('Value', -1); });
+  native.dispatch(command, [mkProp('SynchronMode', true)]);
+  const now = before.map(function (f) {
+    // Still forgotten: a number the engine cannot count (it reads a SEQ code without a switch as one without a name).
+    return numbers.includes(f) && f[0].getPropertyValue('Value') === -1 ? f : [f[0], String(f[0].getPropertyValue('CurrentPresentation'))];
+  });
+  writeFieldTexts(texts);
+  const put = function (changed) {
+    restoreFieldTexts();
+    writeFieldTexts(changed);
+    if (fieldTexts().length) fieldTexts().splice(0, Infinity, ...heldFields(xModel));
+  };
+  put(now);
+  const news = old.filter(function (v, i) { return now[i][1] !== before[i][1]; });
+  if (!news.length) return;
+  changed.push(...news);
+  // The engine keeps no undo of this. Without one, undo would take back the user's edit before it.
+  xModel.getUndoManager().addUndoAction(zetajs.unoObject([css.document.XUndoAction], {
+    getTitle() { return '更新域'; },
+    undo() { put(before); },
+    redo() { put(now); },
+  }));
+  xModel.setModified(true);
+}
+function updateHeldFields(selected, changed) {
+  const en = xModel.getTextFields().createEnumeration(), now = new Date(), tables = new Map();
+  while (en.hasMoreElements()) {
+    const field = en.nextElement();
+    try {
+      if (!field.supportsService('com.sun.star.text.Fieldmark')) continue;
+      const parameters = field.getParameters(), key = 'vnd.oasis.opendocument.field.code';
+      const given = parameters.hasByName(key) ? parameters.getByName(key) : '';
+      const code = /^\s*ADDIN awd ([\s\S]*)$/.exec(String(given && given.val !== undefined ? given.val : given));
+      if (!code) continue;
+      const result = field.getAnchor();
+      if (!selected(result)) continue;
+      const old = result.getString();
+      let text = clockText(code[1], now) || propertyText(code[1]);
+      if (/^\s*=/.test(code[1])) {
+        const cell = result.getPropertyValue('Cell'), table = cell && result.getPropertyValue('TextTable');
+        const at = cell && /^([A-Z]+)(\d+)$/.exec(cell.getPropertyValue('CellName'));
+        if (!at) continue;
+        const name = table.getName(), row = at[2] - 1;
+        if (!tables.has(name)) tables.set(name, tableTexts(table));
+        const rows = tables.get(name), column = letterIndex(at[1]);
+        text = rows ? formulaText(code[1], old, rows, row, column) : null;
+        if (rows && text !== null) rows[row][column] = rows[row][column].replace(old, function () { return text; }); // later formulas add it up
+      }
+      if (text === null || text === old) continue;
+      changed.push([result, paragraphTextOf(result)]);
+      // Inside the field: replacing its whole range would leave plain text behind.
+      withRecordChangesOff(function () {
+        const c = result.getText().createTextCursorByRange(result.getEnd());
+        c.goLeft(1, false);
+        result.getText().insertString(c, text, false);
+        c.gotoRange(result.getEnd(), false);
+        c.goLeft(1 + text.length, false);
+        c.goLeft(old.length, true);
+        if (c.getString() === old) c.setString('');
+      });
+    } catch (e) { log('field not updated: ' + errStr(e)); }
+  }
+}
+
+// The check of a save against the file (dev-board#2775) stops text that changed where the user did nothing: tell it
+// what F9 changed, after the undo step is closed, so that undoing it takes the exemption back too.
+function reportFieldUpdates(changed) {
+  if (typeof noteSessionText !== 'function') return; // that check is a change of its own
+  for (const [place, old] of changed) {
+    noteSessionText('removed', old);
+    noteSessionText('touched', paragraphTextOf(place));
+  }
+}
+
+// The user asks for new field results: these are the texts to keep from here on (see holdingFieldTexts).
+function fieldUpdateDispatch(native, url) {
+  return zetajs.unoObject([css.frame.XDispatch], {
+    dispatch(command, args) {
+      if (url.Complete === '.uno:UpdateFields') {
+        if (!isReviewWritable()) return;
+        const selected = selectionTest();
+        const changed = [];
+        inUndoStep('更新域', function () { updateReferences(native, command, selected, changed); updateHeldFields(selected, changed); });
+        reportFieldUpdates(changed);
+        return;
+      }
+      native.dispatch(command, [mkProp('SynchronMode', true)]);
+      if (url.Complete === '.uno:UpdateAll') {
+        fieldTexts().splice(0, Infinity, ...heldFields(xModel));
+        inUndoStep('更新域', function () { updateHeldFields(function () { return true; }, []); });
+      }
+      restoreFieldTexts();
+    },
+    addStatusListener(listener, command) { native.addStatusListener(listener, command); },
+    removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
+  });
+}
+
+// On the frame of every loaded document. A provider of its own: the one for comments keeps its fixed list of commands.
+const FIELD_UPDATES = ['.uno:UpdateFields', '.uno:UpdateAll', '.uno:UpdateAllIndexes', '.uno:UpdateCurIndex'];
+let fieldUpdateWatch = null;
+function watchFieldUpdates(model) {
+  try {
+    if (!model.supportsService('com.sun.star.text.TextDocument')) return;
+    const frame = model.getCurrentController().getFrame();
+    let slave = null, master = null;
+    const query = function (url, target, flags) {
+      const native = slave ? slave.queryDispatch(url, target, flags) : null;
+      return native && FIELD_UPDATES.indexOf(url.Complete) >= 0 ? fieldUpdateDispatch(native, url) : native;
+    };
+    const interceptor = zetajs.unoObject([css.frame.XDispatchProviderInterceptor, css.frame.XInterceptorInfo], {
+      getInterceptedURLs() { return FIELD_UPDATES; },
+      queryDispatch: query,
+      queryDispatches(requests) { return requests.map(function (r) { return query(r.FeatureURL, r.FrameName, r.SearchFlags); }); },
+      getSlaveDispatchProvider() { return slave; },
+      setSlaveDispatchProvider(provider) { slave = provider; },
+      getMasterDispatchProvider() { return master; },
+      setMasterDispatchProvider(provider) { master = provider; },
+    });
+    const previous = fieldUpdateWatch;
+    frame.registerDispatchProviderInterceptor(interceptor);
+    fieldUpdateWatch = { frame: frame, interceptor: interceptor };
+    if (previous) { try { previous.frame.releaseDispatchProviderInterceptor(previous.interceptor); } catch (e) {} } // its frame is gone
+  } catch (e) { log('field updates not watched: ' + errStr(e)); }
 }
 
 // LibreOffice import filter names by extension — used only for the stream-load
@@ -323,6 +746,7 @@ function dropAiAnchors() {
 // 区间靠摘前建的文字光标记住（光标不依附书签）；不进撤销栈、不记修订，modified 由导出方复原。
 function withoutAiAnchors(fn) {
   if (!isWriterDoc()) return fn();
+  settleFieldTexts();
   const bms = xModel.getBookmarks();
   const names = ((bms.getElementNames && bms.getElementNames()) || []).filter(n => String(n).indexOf(ANCHOR_PREFIX) === 0);
   if (!names.length) return fn();
@@ -3252,6 +3676,7 @@ const UI_COMMANDS = {
   // ---- [P1 自建工具栏] 插入 / 视图 ----
   page_break: '.uno:InsertPagebreak',
   formatting_marks: '.uno:ControlCodes',                  // 显示/隐藏格式标记
+  update_fields: '.uno:UpdateFields',                     // F9，见 fieldUpdateDispatch；只对可编辑的 Writer 文档
 };
 
 // Where a range sits in a table: { tableIndex (0-based), row (1-based), cell: 'B6' } as doc_table_* take them, or null in
@@ -8130,6 +8555,7 @@ function yieldMacrotask() { return new Promise(function (r) { setTimeout(r, 0); 
 // dev-board#2169: sliced review reads (list_revisions sliced) yield this often; a superseded read says so by code.
 const REVIEW_READ_SLICE_MS = 40;
 const REVIEW_READ_SUPERSEDED = 'REVIEW_READ_SUPERSEDED';
+READ_ONLY_ACTIONS.add('get_office_features');
 function postProgress(p, done, total) { if (p && p.__reqId) post('progress', { reqId: p.__reqId, done: done, total: total }); }
 // 批量改稿期间锁住控制器与动作锁：否则每一条修订 / 每一个属性写入都让 Writer
 // 重排版+重绘一次，150 命中实测每处 130-200ms 大头在这里，不在 LCS。锁在一批之内，
@@ -10003,6 +10429,7 @@ const EXEC = {
     if (name === 'escape') return deselect();
     const url = UI_COMMANDS[name];
     if (!url) return { success: false, message: 'ui_command not allowed: ' + (p.name || '') };
+    if (name === 'update_fields' && !(isWriterDoc() && isReviewWritable())) return { success: true, name: name, skipped: true };
     const alignMap = { align_left: 'left', align_center: 'center', align_right: 'right', align_justify: 'justify' };
     // 被拒绝（工作表受保护等）要原样回给工具栏，不能当成功（dev-board#2344）
     const done = (r) => (r && r.success === false ? r : { success: true, name: name });
@@ -11343,7 +11770,7 @@ const EXEC = {
     // dev-board#2237: in the user's Final view the docx body is the All Markup one, but word/settings.xml says
     // <w:revisionView w:insDel="0"/> (Word would open with every revision hidden). The executor client takes that element
     // out of the bytes; showing the changes for the export instead would pull the page to the caret on every autosave.
-    const officeFeatures = officeModelFeatures();
+    const officeFeatures = exportFeatures(p, edit);
     const revisionsHiddenInSettings = ext === 'docx' && isWriterDoc() && layoutHidesChanges() && !(p && p.showChanges);
     try {
       const store = function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); };
@@ -11377,7 +11804,7 @@ const EXEC = {
     for (const c of chunks) { u8.set(c, off); off += c.length; }
     const done = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen, officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, officeFeatures === undefined ? {} : { officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
@@ -11389,6 +11816,35 @@ const EXEC = {
     if (typeof CompressionStream !== 'function') return stored();
     return deflateChanges(changes).then(function (c) { return done(zipRewrite(u8, c) || u8); },
       function (e) { log('deflateChanges: ' + errStr(e)); return stored(); });
+  },
+  // dev-board#3142: what the model holds (revisions, comments), read in slices so a key waits for one slice at most.
+  // With editSession/editGen the answer is about exactly that state: any edit since ends it (superseded). Without, it
+  // starts over after an edit until the document stays still long enough, or waitMs is up.
+  get_office_features(p) {
+    const at = p && p.editSession ? p : null, deadline = Date.now() + (Number(p && p.waitMs) || 0);
+    const superseded = { success: false, code: REVIEW_READ_SUPERSEDED };
+    return (async function () {
+      const session = editReceipt().editSession;
+      for (;;) {
+        const edit = editReceipt(), epoch = paraIndexEpoch;
+        if (edit.editSession !== session || (at && (at.editSession !== session || at.editGen !== edit.editGen))) return superseded;
+        const steps = isWriterDoc() ? writerFeatureSteps() : null;
+        if (!steps) return Object.assign({ success: true, officeFeatures: officeModelFeatures() }, edit);
+        let step = null, sliceStart = Date.now();
+        try {
+          while (!(step = steps.next()).done) {
+            if (Date.now() - sliceStart < REVIEW_READ_SLICE_MS) continue;
+            await yieldMacrotask();
+            // An export or a view switch moves positions without an edit: only the count starts over.
+            if (editReceipt().editSession !== session || editGen !== edit.editGen || epoch !== paraIndexEpoch) break;
+            sliceStart = Date.now();
+          }
+        } finally { steps.return(); }
+        if (step.done) return Object.assign({ success: true, officeFeatures: step.value }, edit);
+        if (!at && Date.now() >= deadline) return superseded;
+        await new Promise(function (r) { setTimeout(r, 200); });
+      }
+    })();
   },
   // 导出当前文档为 PDF 字节（dev-board#886，宿主发起：原生「导出为 PDF」入口经
   // export-pdf-request 转到这里）。同 export_document 的 private:stream 写法——不落
@@ -13257,6 +13713,7 @@ const EXEC = {
         }
         if (last < pattern.length) xt.insertString(cur, pattern.slice(last), false);
         try { xModel.getTextFields().refresh(); } catch (e) {}
+        restoreFieldTexts();
       }
       if (p && (p.fontName != null || p.fontSize != null || p.fontNameAsian != null)) {
         const all = xt.createTextCursor();
@@ -13405,6 +13862,7 @@ const EXEC = {
       index.setPropertyValue('Title', title);
       xText.insertTextContent(vc, index, false);
       index.update();
+      restoreFieldTexts();
     } catch (e) { return tableFail('insert_toc failed: ' + errStr(e)); }
     let tocText = '';
     try { tocText = index.getAnchor().getString() || ''; } catch (e) {}
@@ -13854,12 +14312,20 @@ const EXEC = {
     if (action !== 'accept' && action !== 'reject') return tableFail("action must be accept|reject");
     const before = countRedlines();
     suspendModifyListener(); // 引擎内部逐条处理修订，每条都会回调监听器（见 suspendModifyListener）
+    const shown = function () { return fieldTexts().map(function (f) { try { return f[0].getPropertyValue('CurrentPresentation'); } catch (e) { return null; } }); };
     try {
+      if (before > 0 && fieldTexts().length) xModel.getTextFields().refresh();
+      const earlier = shown(), revised = before > 0 ? referencesToRevisedWords() : [];
       css.frame.DispatchHelper.create(context).executeDispatch(
         ctrl.getFrame(), action === 'accept' ? '.uno:AcceptAllTrackedChanges' : '.uno:RejectAllTrackedChanges', '', 0, []);
       // A REF cache can still contain the former mixed revision text after its
       // target resolves. Refresh only after all changes have been resolved.
-      if (before > 0 && countRedlines() === 0) xModel.getTextFields().refresh();
+      // Only those whose target the revisions changed: the others keep the text of the file (see holdingFieldTexts).
+      if (before > 0 && countRedlines() === 0) {
+        xModel.getTextFields().refresh();
+        shown().forEach(function (text, i) { const held = fieldTexts()[i]; if (text !== null && (text !== earlier[i] || revised.indexOf(held) >= 0)) held[1] = text; });
+      }
+      restoreFieldTexts();
     } finally { resumeModifyListener(); }
     const after = countRedlines(); // 前后各数一次（原先结束时数了两遍 O(N)）
     return { success: true, action: action, resolved: before - after, remaining: after };
@@ -17799,6 +18265,13 @@ function formatReadOnlyAllows(action, params) {
     || ['sheet_select_range', 'sheet_search', 'set_host_context_menu', 'set_style_profile', 'cancel'].includes(action);
 }
 
+// dev-board#3142: a Word save counts only when the host asks: the server found revisions or comments missing, and the
+// document moved on after the sliced count the host already has (officeCountedAt). Excel and PPT are counted as before.
+function exportFeatures(p, edit) {
+  const at = p && p.officeCountedAt;
+  if (isWriterDoc() && (!at || (at.editSession === edit.editSession && at.editGen === edit.editGen))) return undefined;
+  return officeModelFeatures();
+}
 // Model evidence, read independently of the exported package. Unknown/large lists grant no allowance.
 function officeModelFeatures() {
   if (isCalcDoc() || isImpressDoc()) {
@@ -17826,19 +18299,71 @@ function officeModelFeatures() {
     } catch (_) { return null; }
     finally { releaseUno(pages); }
   }
-  if (!isWriterDoc()) return null;
+  return isWriterDoc() ? runSteps(writerFeatureSteps()) : null;
+}
+function runSteps(steps) {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+// dev-board#3142: Word evidence, one revision or text field per step, so get_office_features can let typing in between.
+// Reading a revision costs several ms here, so only what the grouping needs is read: type and author, and the position
+// only where the previous revision has the same type and author. Neighbours that touch count as one, as in list_revisions.
+function* writerFeatureSteps() {
+  let redlines = null, redline = null, previous = null, fields = null, enumeration = null, field = null;
+  const release = function (item) { if (item) releaseUno(item.start, item.end); };
+  // RedlineStart/RedlineEnd are the mark and the point, not the left and right edge (see list_revisions).
+  const locate = function (item) {
+    if (item.located) return item;
+    item.located = true;
+    try {
+      item.start = item.redline.getPropertyValue('RedlineStart'); item.end = item.redline.getPropertyValue('RedlineEnd');
+      let text = null;
+      try {
+        if (item.start && item.end) {
+          text = item.start.getText();
+          if (text.compareRegionStarts(item.start, item.end) < 0) { const t = item.start; item.start = item.end; item.end = t; }
+        }
+      } catch (e) { /* ranges from different stories stay as listed */ } finally { releaseUno(text); }
+    } catch (e) {}
+    return item;
+  };
   try {
-    if (countRedlines() > 500 || countComments() > 500) return null;
-    const result = EXEC.list_revisions({ limit: 500, locate: false });
-    if (!result || !result.success || !Array.isArray(result.revisions)) return null;
-    let revisions = 0, previous = null;
-    for (const item of result.revisions) {
-      if (item.type !== 'Insert' && item.type !== 'Delete') { previous = null; continue; }
-      if (!previous || !item.contiguous || item.type !== previous.type || item.author !== previous.author) revisions++;
-      previous = item;
+    redlines = xModel.getRedlines();
+    const count = redlines.getCount();
+    if (count > 500) return null;
+    let revisions = 0;
+    for (let i = 0; i < count; i++) {
+      redline = redlines.getByIndex(i);
+      const item = { redline: redline, start: null, end: null, located: false, type: '', author: '' };
+      try { item.type = String(redline.getPropertyValue('RedlineType')); } catch (e) {}
+      const counted = item.type === 'Insert' || item.type === 'Delete';
+      if (counted) {
+        try { item.author = redline.getPropertyValue('RedlineAuthor'); } catch (e) {}
+        const joins = previous && previous.type === item.type && previous.author === item.author
+          && rangeStartsEqual(locate(previous).end, locate(item).start);
+        if (!joins) revisions++;
+      }
+      if (previous) { release(previous); releaseUno(previous.redline); }
+      previous = counted ? item : null;
+      if (!counted) releaseUno(redline);
+      redline = null;
+      yield;
     }
-    return { revisions: revisions, comments: countComments() };
+    let comments = 0;
+    fields = xModel.getTextFields(); enumeration = fields.createEnumeration();
+    while (enumeration.hasMoreElements()) {
+      field = enumeration.nextElement();
+      if (field.supportsService && field.supportsService('com.sun.star.text.textfield.Annotation') && ++comments > 500) return null;
+      releaseUno(field); field = null;
+      yield;
+    }
+    return { revisions: revisions, comments: comments };
   } catch (_) { return null; }
+  finally {
+    if (previous) { release(previous); releaseUno(previous.redline); }
+    releaseUno(redline, redlines, field, enumeration, fields);
+  }
 }
 
 function execCommand(reqId, action, params) {
@@ -17848,7 +18373,9 @@ function execCommand(reqId, action, params) {
   const finish = function (result) {
     delete CANCELLED[reqId];
     delete INFLIGHT[reqId];
-    if (action === 'load_document' && result && result.success && params && params.bytes) result.officeFeatures = officeModelFeatures();
+    // Word is counted later, in slices (get_office_features): counting here held a long revised file back for seconds.
+    if (action === 'load_document' && result && result.success && params && params.bytes)
+      Object.assign(result, editReceipt(), isWriterDoc() ? {} : { officeFeatures: officeModelFeatures() });
     if (action === 'get_review_context' && result && result.success) result.cursorRectRaw = EXEC.get_cursor_rect();
     // dev-board#2262: an AI write advances the generation when it has finished (async ones included), and every AI
     // command result reports the document's session and generation; the host passes it to the backend unchanged.
