@@ -535,12 +535,22 @@ class SaveConflictCopyTest {
         try (var zip = new java.util.zip.ZipOutputStream(out)) {
             zip.putNextEntry(new java.util.zip.ZipEntry("[Content_Types].xml"));
             zip.write(("<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                    + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
                     + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
                     + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"
                     + "</Types>").getBytes(StandardCharsets.UTF_8));
             zip.putNextEntry(new java.util.zip.ZipEntry("word/document.xml"));
             zip.write(("<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document " + WNS + "><w:body>" + body + "</w:body></w:document>")
                     .getBytes(StandardCharsets.UTF_8));
+            // Package relationships, so the Office package check that runs after the text check can open it.
+            zip.putNextEntry(new java.util.zip.ZipEntry("_rels/.rels"));
+            zip.write(("<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                    + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>"
+                    + "</Relationships>").getBytes(StandardCharsets.UTF_8));
+            zip.putNextEntry(new java.util.zip.ZipEntry("word/_rels/document.xml.rels"));
+            zip.write(("<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                    + (footnotes.isEmpty() ? "" : "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes\" Target=\"footnotes.xml\"/>")
+                    + "</Relationships>").getBytes(StandardCharsets.UTF_8));
             if (!footnotes.isEmpty()) {
                 zip.putNextEntry(new java.util.zip.ZipEntry("word/footnotes.xml"));
                 zip.write(("<?xml version=\"1.0\"?><w:footnotes " + WNS + ">" + footnotes + "</w:footnotes>").getBytes(StandardCharsets.UTF_8));
