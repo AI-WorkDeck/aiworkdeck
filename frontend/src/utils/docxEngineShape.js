@@ -226,22 +226,25 @@ function readSection(source) {
 /** `token` tells this opening's marks from ones pasted in from another document; `kept` gets what the marks stand for. */
 function shapeSections(xml, headerText, token, kept) {
   const sections = sectionsOf(xml), read = sections.map(({ start, end }) => readSection(xml.slice(start, end))), headers = headersOf(read, headerText), edits = []
+  // The rest of the paragraph holding a break is still the section before, with any text box anchored in it.
+  const froms = sections.map((_, i) => { const before = sections[i - 1]; return before ? Math.max(before.end, elementEnd(xml, lastStart(xml, before.start, 'w:p'), 'w:p')) : 0 })
   let styled = read[0]
   const needs = read.map((was, i) => {
     const { own, any } = headers[i], continuous = was.type === 'continuous' && i > 0
     // The engine gives a section a page style of its own, or lets it run on in the one before.
     const paged = continuous ? own || was.paper !== read[i - 1].paper || any && was.title && !styled.title : was.type === 'oddPage' || was.type === 'evenPage'
     if (!continuous || paged) styled = was
-    const lost = was.type === 'nextColumn' || was.chapStyle || (continuous && !paged ? was.title !== styled.title || was.start || was.format !== 'decimal' : written(was.format) !== was.format)
+    // After a continuous section the engine lets one that starts with a table run on as well.
+    was.table = i > 0 && !continuous && read[i - 1].type === 'continuous' && /<w:(?:p|tbl)[\s/>]/.exec(xml.slice(froms[i], froms[i] + 5000))?.[0].startsWith('<w:tbl')
+    const lost = was.table || was.type === 'nextColumn' || was.chapStyle || (continuous && !paged ? was.title !== styled.title || was.start || was.format !== 'decimal' : written(was.format) !== was.format)
     return { paged, lost }
   })
   // With one mark goes one for every section: of two sections made one by deleting the break, the first says what it is.
   const marked = needs.some(({ paged, lost }) => paged || lost)
-  let from = 0
   sections.forEach(({ start, end }, i) => {
     const { sect, ...was } = read[i], { missing } = headers[i], p = /<w:p(?=[\s>])[^>]*>/g
     let { paged } = needs[i], m = null
-    p.lastIndex = from
+    p.lastIndex = froms[i]
     if (marked) do m = p.exec(xml); while (m?.[0].endsWith('/>'))
     if (m && m.index < start) {
       const at = propertiesEnd(xml, m.index, 'w:pPr'), id = MARK_ID + i
@@ -252,8 +255,6 @@ function shapeSections(xml, headerText, token, kept) {
       const now = withReferences(xml.slice(start, end), missing)
       edits.push([start, end, paged ? withType(now, 'nextPage') : now])
     }
-    // The rest of the paragraph holding the break is still this section, with any text box anchored in it.
-    from = i < sections.length - 1 ? Math.max(end, elementEnd(xml, lastStart(xml, start, 'w:p'), 'w:p')) : end
   })
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }
@@ -266,7 +267,7 @@ function withReferences(sect, references) {
 /** The section properties of an export with what the opened file had; anything set differently since then stays. */
 function asOpened(sect, was) {
   const now = readSection(sect)
-  if (was.type !== 'nextPage' && now.type === 'nextPage') { sect = withType(sect, was.type); now.type = was.type }
+  if (was.type !== 'nextPage' && now.type === 'nextPage' || was.table && now.type === 'continuous') { sect = withType(sect, was.type); now.type = was.type }
   // Nothing of these is written for a section that runs on in the page style of the one before.
   const runsOn = was.type === 'continuous' && !/<w:pgNumType\s/.test(now.sect)
   const start = now.start || (runsOn ? was.start : undefined)

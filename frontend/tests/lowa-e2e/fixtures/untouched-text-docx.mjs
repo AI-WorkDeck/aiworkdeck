@@ -73,18 +73,19 @@ function sections(types, { extra = '', evenAndOdd = false } = {}) {
   })
   return docx(body, { headers, evenAndOdd })
 }
-/** Sections said in full: `[type, what else its properties hold, headers and footers by kind, paragraphs, what the last paragraph also holds]`, taken over from the one before when left out. */
+/** Sections said in full: `[type, what else its properties hold, headers and footers by kind, paragraphs, what the last paragraph also holds, what comes first]`, taken over from the one before when left out. */
 function varied(list) {
   const headers = {}, last = list.length - 1
-  const body = list.map(([type, extra = '', own = {}, count = 2, held = ''], i) => {
+  const body = list.map(([type, extra = '', own = {}, count = 2, held = '', first = ''], i) => {
     const refs = Object.entries(own).map(([key, words]) => { const [kind, when] = key.split(' '), id = kind + when + i; headers[id] = p(r(words)); return `<w:${kind}Reference w:type="${when}" r:id="${id}"/>` }).join('')
     const properties = `<w:sectPr>${refs}${type && `<w:type w:val="${type}"/>`}${extra.includes('<w:pgSz') ? '' : UPRIGHT}${extra}</w:sectPr>`
     const words = Array.from({ length: count }, (_, n) => r(`第${i + 1}节第${n + 1}段`)), end = words.pop()
-    return words.map(inner => p(inner)).join('') + (i < last ? p(end + held, properties) : p(end) + properties)
+    return first + words.map(inner => p(inner)).join('') + (i < last ? p(end + held, properties) : p(end) + properties)
   }).join('')
   return docx(body, { headers })
 }
 const UPRIGHT = '<w:pgSz w:w="11906" w:h="16838"/>', TURNED = '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>', FIRST = '<w:titlePg/>'
+const TABLE = `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>${p(r('表内文字'))}</w:tc></w:tr></w:tbl>`
 const BOX = `<w:r><w:pict><v:rect xmlns:v="urn:schemas-microsoft-com:vml" id="box" style="position:absolute;margin-left:200pt;margin-top:0;width:90pt;height:40pt;z-index:1"><v:textbox><w:txbxContent>${p(r('框内文字'))}</w:txbxContent></v:textbox></v:rect></w:pict></w:r>`
 const numbered = attributes => `<w:pgNumType ${attributes}/>`
 const one = (body, parts) => docx(p(r('正文第一段')) + body + sect(), parts)
@@ -166,6 +167,7 @@ export const cases = async () => [
   ['sections continuous after a first page', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }], ['continuous', ''], ['', '']]), true],
   ['sections continuous with a first page', await varied([['', '', { 'header default': '常' }], ['continuous', FIRST]]), true],
   ['sections text box where a section ends', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }, 2, BOX], ['continuous', ''], ['', '']]), true],
+  ['sections table first after a continuous one', await varied([['', '', { 'header default': '甲' }], ['continuous', ''], ['', '', {}, 2, '', TABLE], ['continuous', ''], ['oddPage', '', {}, 2, '', TABLE]]), true],
   ['sections first page used later', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }], ['', ''], ['', FIRST]]), true],
   ['sections cover with a header and no footer', await varied([['', FIRST, { 'header first': '首', 'footer default': '脚' }], ['', '']]), true],
   ['sections first page left blank later', await varied([['', '', { 'header default': '常', 'footer default': '脚' }], ['', ''], ['', FIRST]]), true],

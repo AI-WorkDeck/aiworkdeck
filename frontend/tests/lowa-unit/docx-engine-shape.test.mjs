@@ -365,6 +365,14 @@ test('a text box in the paragraph of a section break belongs to the section befo
   assert.ok(at > opened.indexOf('框') && at < opened.indexOf('二'))
 })
 
+test('a section that starts with a table after a continuous one keeps its start', async () => {
+  const table = `<w:tbl><w:tr><w:tc>${p(t('表'))}</w:tc></w:tr></w:tbl>`
+  const saved = async (type, first) => sectionsIn(await through(p(t('一'), section(A4)) + p(t('二'), section(A4, 'continuous')) + first + p(t('三')) + section(A4, type), xml => { const at = xml.lastIndexOf('<w:sectPr'); return xml.slice(0, at) + section(A4, 'continuous') + xml.slice(xml.indexOf('</w:sectPr>', at) + 11) }))[2]
+  assert.match(await saved('nextPage', table), /w:val="nextPage"/)
+  assert.match(await saved('oddPage', table), /w:val="oddPage"/)
+  assert.match(await saved('nextPage', ''), /w:val="continuous"/, 'made continuous since')
+})
+
 test('page number formats and a next-column start the engine does not write come back, unless set differently since', async () => {
   const body = p(t('一'), section(A4 + '<w:pgNumType w:fmt="numberInDash"/>')) + p(t('二'), section(A4, 'nextColumn')) + p(t('三')) + section(A4 + '<w:pgNumType w:start="1" w:chapStyle="1" w:chapSep="hyphen"/>')
   const engine = xml => asEngine(xml).replace('w:fmt="numberInDash"', 'w:fmt="decimal"').replace('"nextColumn"', '"nextPage"').replace(' w:chapStyle="1" w:chapSep="hyphen"', ' w:fmt="decimal"')
