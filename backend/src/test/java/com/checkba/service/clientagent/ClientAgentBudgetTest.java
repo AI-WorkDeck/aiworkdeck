@@ -950,4 +950,76 @@ class ClientAgentBudgetTest {
             assertNull(agent().getLimitNoticeAt(), "it has a limit of its own already");
         } finally { agents.deleteAll(many); }
     }
+
+    @Test
+    void gateway409AndNginx405CountTowardBudgetWhileOther409StaysUncharged() {
+        String unfinished409 = "{\"error\":\"service_unavailable\",\"message\":\"The server did not finish responding. Your request may already have been processed. Please check the result before trying again.\"}";
+        host.does.put(MAIN, new AnswerHost.RawReply(409, "application/json", unfinished409));
+        used(client, 0);
+        assertEquals("ESCALATED", ask(client).get("outcome"));
+        assertEquals(List.of(MAIN), host.asked, "409 never retries or switches models");
+        assertTrue(row(client).getUsedMicros() > 0, "gateway 409 service_unavailable may have been charged and must count toward monthly budget");
+
+        host.asked.clear();
+        String nginx405 = "<html><head><title>405 Not Allowed</title></head><body><center><h1>405 Not Allowed</h1></center><hr><center>nginx</center></body></html>";
+        host.does.put(MAIN, new AnswerHost.RawReply(405, "text/html", nginx405));
+        used(client, 0);
+        assertEquals("ESCALATED", ask(client).get("outcome"));
+        assertEquals(List.of(MAIN), host.asked);
+        assertTrue(row(client).getUsedMicros() > 0, "legacy nginx 405 on POST may have been processed and must count toward monthly budget");
+
+        host.asked.clear();
+        host.does.put(MAIN, new AnswerHost.RawReply(409, "application/json", "{\"error\":\"conflict\",\"message\":\"Resource conflict\"}"));
+        used(client, 0);
+        assertEquals("ESCALATED", ask(client).get("outcome"));
+        assertEquals(List.of(MAIN), host.asked);
+        assertEquals(0, row(client).getUsedMicros(), "other provider 409 stays uncharged");
+
+        // dev-board#3172 Item 12: real website nested payloads (lib/platform-ai/proxy.ts:29-39) and nginx flat
+        // unfinished.json (deploy/nginx/unfinished.json) may have been charged and MUST count the FIRST model's hold
+        // (> 2 * 5596 * 20, strictly larger than SECOND_COST so a fallback answer cannot mask an uncharged bug).
+        for (AnswerHost.RawReply uncertain503 : List.of(
+                new AnswerHost.RawReply(503, "application/json",
+                        "{\"error\":{\"code\":\"usage_pending\",\"type\":\"usage_pending\",\"message\":\"本次用量待核对，可到账户页查看\"}}"),
+                new AnswerHost.RawReply(503, "application/json",
+                        "{\"error\":\"usage_pending\",\"message\":\"Usage verification is pending.\"}"),
+                new AnswerHost.RawReply(503, "application/json", unfinished409))) {
+            host.asked.clear();
+            host.does.put(MAIN, uncertain503);
+            used(client, 0);
+            ask(client);
+            assertTrue(row(client).getUsedMicros() > 2 * 5596 * 20,
+                    "uncertain 503 must count first model's hold (not only SECOND_COST): " + uncertain503);
+        }
+
+        for (AnswerHost.RawReply uncertain409 : List.of(
+                new AnswerHost.RawReply(409, "application/json",
+                        "{\"error\":{\"code\":\"request_already_submitted\",\"type\":\"request_already_submitted\",\"message\":\"该请求已受理，请勿重复提交\"}}"),
+                new AnswerHost.RawReply(409, "application/json",
+                        "{\"error\":{\"code\":\"request_id_conflict\",\"type\":\"request_id_conflict\",\"message\":\"请求编号已用于其他内容\"}}"))) {
+            host.asked.clear();
+            host.does.put(MAIN, uncertain409);
+            used(client, 0);
+            assertEquals("ESCALATED", ask(client).get("outcome"));
+            assertEquals(List.of(MAIN), host.asked);
+            assertTrue(row(client).getUsedMicros() > 2 * 5596 * 20,
+                    "uncertain website 409 must count toward budget: " + uncertain409);
+        }
+
+        // Fresh client to stay under per-client ask rate limit when verifying uncharged 503 cases
+        Long secondClient = codes.issueClientCode(projectId, lawyer, "合成客户二", false).clientUserId();
+        for (AnswerHost.RawReply uncharged503 : List.of(
+                new AnswerHost.RawReply(503, "application/json",
+                        "{\"error\":\"service_unavailable\",\"message\":\"The service is updating, please try again in a moment.\"}"),
+                new AnswerHost.RawReply(503, "application/json",
+                        "{\"error\":{\"code\":\"not_configured\",\"type\":\"not_configured\",\"message\":\"平台 AI 尚未配置完成\"}}"),
+                new AnswerHost.RawReply(503, "application/json",
+                        "{\"error\":{\"code\":\"reconciliation_required\",\"type\":\"reconciliation_required\",\"message\":\"平台 AI 用量正在核对，暂时无法接受新请求\"}}"))) {
+            host.asked.clear();
+            host.does.put(MAIN, uncharged503);
+            used(secondClient, 0);
+            ask(secondClient);
+            assertEquals(SECOND_COST, row(secondClient).getUsedMicros(), "uncharged 503 must not count first model: " + uncharged503);
+        }
+    }
 }
