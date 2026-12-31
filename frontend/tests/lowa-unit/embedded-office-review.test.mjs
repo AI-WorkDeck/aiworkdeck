@@ -13,7 +13,7 @@ const pkg=target=>rel('x/package',target)
 function check(parts,failed=false){return inspect(Object.keys(parts),n=>parts[n],failed)}
 test('R1: protected dispatcher permits reading but refuses writing and unknown commands',()=>{
  const start=source.indexOf('  if (formatReadOnlyModel &&',source.indexOf('function execCommand('));const guard=source.slice(start,source.indexOf('  INFLIGHT[reqId]',start))
- const model={};let result;const scope={UI_COMMANDS_NOT_EDITING:vm.runInNewContext(source.match(/const UI_COMMANDS_NOT_EDITING = (new Set\([^;]*\));/)[1]),nativeKeyDoc:()=>false,xModel:model,formatReadOnlyModel:model,formatReadOnlyReason:'embedded',finish:r=>result=r,agentOnlyReads:a=>/^(get_|list_)/.test(a),SLIDE_READ_ACTION_RE:/^slide_(get_|read_|goto$|show_)/}
+ const model={};let result;const scope={inputHeldRefuses:()=>false,UI_COMMANDS_NOT_EDITING:vm.runInNewContext(source.match(/const UI_COMMANDS_NOT_EDITING = (new Set\([^;]*\));/)[1]),nativeKeyDoc:()=>false,xModel:model,formatReadOnlyModel:model,formatReadOnlyReason:'embedded',finish:r=>result=r,agentOnlyReads:a=>/^(get_|list_)/.test(a),SLIDE_READ_ACTION_RE:/^slide_(get_|read_|goto$|show_)/}
  if(source.includes('function formatReadOnlyAllows('))scope.formatReadOnlyAllows=vm.runInNewContext('('+loadWorkerFunctions(['formatReadOnlyAllows']).formatReadOnlyAllows.toString()+')',scope)
  const run=vm.runInNewContext('(function(action,params){'+guard+'finish({success:true})})',scope)
  for(const name of ['select_all','page_up','page_down','line_start','line_end','line_start_sel','line_end_sel','word_left','word_right','word_left_sel','word_right_sel','escape','formatting_marks']){run('ui_command',{name});assert.equal(result.success,true,name)}

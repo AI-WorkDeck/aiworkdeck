@@ -57,6 +57,7 @@ try {
     const at = await toPage(raw.selectionRects ? raw.selectionRects.end : raw.nativeCaret)
     return { x: at.x + (raw.selectionRects ? -6 : 30), y: at.y }
   }
+  const cdp = await page.createCDPSession()
   const click = (at, o) => page.mouse.click(at.x, at.y, o)
   const shiftUp = async n => { await page.keyboard.down('Shift'); for (let i = 0; i < n; i++) { await page.keyboard.press('ArrowUp'); await pause(80) } await page.keyboard.up('Shift') }
 
@@ -165,6 +166,18 @@ try {
       const now = await body()
       assert.equal(now.replace('kk', ''), text); assert.match(now, /foxtrokk|foxtrkk|foxtrotkk/); await undoTo(body, text)
       await click({ x: word.x, y: word.y }); await settle()
+    })
+    // With the engine idle, text still open in the input method goes with the click, as it always did.
+    await check('Chinese input: confirmed text goes to the click before it, nothing is lost' + when, async () => {
+      await begin(); await cdp.send('Input.imeSetComposition', { text: 'ceshi', selectionStart: 5, selectionEnd: 5 }); await pause(150)
+      await click(word); await pause(150)
+      await cdp.send('Input.imeSetComposition', { text: 'zhongwen', selectionStart: 8, selectionEnd: 8 }); await pause(80)
+      await cdp.send('Input.insertText', { text: '\u4e2d\u6587' }); await settle()
+      const now = await body()
+      await undoTo(body, text)
+      assert.equal(now.replace('\u4e2d\u6587', '').replace('ceshi', ''), text, now)
+      assert.match(now, /char[a-z]*\u4e2d\u6587[a-z]* delta/, 'confirmed at the click')
+      if (ms) assert.match(now, /foxt[a-z]*ceshi[a-z]* words/, 'typed before the click')
     })
   }
 

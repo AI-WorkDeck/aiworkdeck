@@ -37,7 +37,7 @@ function editor(o = {}) {
     calls, ready: true, file: { id: 7 }, docKind: 'writer', dirty: true, saving: false, docLoadFailed: false, statusKey: 'ready',
     memoryRenewing: false, renewTyped: '', engineNotice: '', inputError: '', uiRefreshKey: 0, $refs: {}, _cmdBusy: 0, _heapCheckedAt: 0, heapUsed: 600 * MB,
     canWrite: true, formatReadOnly: false, log: [], appendLog(m) { this.log.push(m) }, $t: (k, p) => k + (p ? JSON.stringify(p) : ''),
-    focusRenewInput() { calls.push('blockInput') }, focusEditor() { calls.push('focusEditor') },
+    isEditorInputActive: () => true, focusRenewInput() { calls.push('blockInput') }, focusEditor() { calls.push('focusEditor') },
     tryRenewEngine() { calls.push('tryRenewEngine') }, watchEngineHeap(ms) { calls.push('watch'); this.nextProbeMs = ms },
     async flushSave() { calls.push('flushSave'); this.dirty = false; return true },
     async remountEditor() { calls.push('remount') },
