@@ -168,6 +168,9 @@ test('the copy the engine makes of the range of a comment goes', () => {
 test('revisions still hide when the bookmarks cannot be read', () => {
   const v = view()
   v.run("xModel.getBookmarks = function () { throw new Error('no bookmarks') }")
+  // The failure is reported once, and only it: any other line still fails the test.
+  v.run("var logged = []; log = function (line) { if (!/^copied bookmarks not settled: /.test(line)) throw new Error('unexpected log: ' + line); logged.push(line) }")
   assert.equal(v.run('applyShowChanges(false)'), null)
   assert.equal(v.state.showChanges, false)
+  assert.deepEqual([...v.run('logged')], ['copied bookmarks not settled: Error: no bookmarks'])
 })
