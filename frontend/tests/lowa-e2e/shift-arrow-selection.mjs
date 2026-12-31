@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// dev-board#3163: Shift+Left "often" selected nothing. A moment after every selection change the page measures both ends
+// dev-board#3163: Shift+Left "often" selected nothing. A moment after every selection change the page measured both ends
 // of the selection (for dragging the selected text), and putting the selection back left its moving end on the right: the
-// next Shift+Left or Shift+Up took the selection back instead of growing it. Only key presses with a pause between them
-// show it, so every key is pressed both ways here. Real keys, real engine.
+// next Shift+Left or Shift+Up took the selection back instead of growing it, and Shift+Down past a short line forgot its
+// column. Only key presses with a pause between them show it, so every key is pressed both ways here. The page now
+// measures when the mouse next moves, so the mouse is also moved between the presses. Real keys, real engine.
 import assert from 'node:assert/strict'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 
@@ -30,10 +31,14 @@ try {
     await pause(150)
   }
   const selected = async () => String((await ok('get_selection', {})).text || '')
-  // The page reads the ends of the selection 35 ms after it changes, once the engine is idle.
-  const press = async (mods, key, times, gap) => {
+  let nudge = 0
+  const press = async (mods, key, times, gap, mouse = false) => {
     for (const m of mods) await page.keyboard.down(m)
-    for (let i = 0; i < times; i++) { await page.keyboard.press(key); if (gap) await pause(gap) }
+    for (let i = 0; i < times; i++) {
+      await page.keyboard.press(key)
+      if (mouse) { await pause(60); await page.mouse.move(600 + (nudge ^= 1), 300) }
+      if (gap) await pause(gap)
+    }
     for (const m of mods.slice().reverse()) await page.keyboard.up(m)
     await pause(250)
     return selected()
@@ -51,20 +56,20 @@ try {
     ['Shift+Alt+Left', ['Shift', 'Alt'], 'ArrowLeft'], ['Shift+Alt+Right', ['Shift', 'Alt'], 'ArrowRight'], ['Shift+Alt+Up', ['Shift', 'Alt'], 'ArrowUp'], ['Shift+Alt+Down', ['Shift', 'Alt'], 'ArrowDown'],
     ['Shift+' + MOD + '+Left', ['Shift', MOD], 'ArrowLeft'], ['Shift+' + MOD + '+Right', ['Shift', MOD], 'ArrowRight'], ['Shift+' + MOD + '+Up', ['Shift', MOD], 'ArrowUp'], ['Shift+' + MOD + '+Down', ['Shift', MOD], 'ArrowDown'],
   ]
-  const everyKey = async (where, keys = combos) => {
+  const everyKey = async (where, keys = combos, mouse = false) => {
     for (const [name, mods, key] of keys) {
       await caretBefore('此处停')
       const once = await press(mods, key, 1, 0)
       await caretBefore('此处停')
       const fast = await press(mods, key, 3, 0)
       await caretBefore('此处停')
-      const slow = await press(mods, key, 3, 400)
+      const slow = await press(mods, key, 3, 400, mouse)
       check(`${where}: ${name} selects (${once.length} characters, ${slow.length} after three presses)`, () => {
         assert.ok(once.length > 0, 'one press selected nothing')
         assert.ok(slow.length >= once.length, `three presses selected ${slow.length}, one selected ${once.length}`)
-        // Line by line, measuring the ends in between makes Writer forget the column it aims for: one character either way
-        // at each of the two pauses. The end that stays put must not move at all.
-        const byLine = /^Shift\+(Alt\+)?(Up|Down)$/.exec(name)
+        // Measuring the ends in between makes Writer forget the column it aims for: one character either way at each of
+        // the two pauses. The end that stays put must not move at all.
+        const byLine = mouse && /^Shift\+(Alt\+)?(Up|Down)$/.exec(name)
         if (!byLine) return assert.equal(slow, fast, 'presses with a pause between them select something else than quick ones')
         const [long, short] = slow.length > fast.length ? [slow, fast] : [fast, slow]
         assert.ok(long.length - short.length <= 2, `with pauses ${slow.length} characters, without ${fast.length}`)
@@ -73,6 +78,19 @@ try {
     }
   }
   await everyKey('plain')
+  const backwards = combos.filter(([name]) => /Left$|^Shift\+Up$/.test(name))
+  await everyKey('plain, the mouse moves in between', backwards, true)
+
+  await caretBefore('此处停')
+  const at = await page.evaluate(async () => {
+    const c = (await window.__loExecutor.executeCommand('get_cursor_rect', {})).nativeCaret, s = document.getElementById('qtcanvas').getBoundingClientRect()
+    const scale = s.width / c.frameWidth, menu = Math.max(0, s.height - c.frameHeight * scale)
+    return { x: s.left + c.x * scale, y: s.top + menu + (c.y + c.height / 2) * scale }
+  })
+  await press(['Shift'], 'ArrowRight', 3, 0)
+  await page.mouse.move(at.x + 10, at.y); await pause(250); await page.mouse.move(at.x + 12, at.y)
+  const pointer = await page.evaluate(() => document.getElementById('qtcanvas').style.cursor)
+  check('text selected with the keys can still be picked up with the mouse', () => assert.equal(pointer, 'default'))
 
   await caretBefore('此处停')
   const grown = []
@@ -102,11 +120,10 @@ try {
       await ok('clear_anchors', {})
     }
   }
-  const backwards = combos.filter(([name]) => /Left$|^Shift\+Up$/.test(name))
   for (const mode of ['all', 'final', 'balloons']) {
     await ok('set_revision_view', { mode, user: true })
     await pause(500)
-    await everyKey('changes, ' + mode, backwards)
+    await everyKey('changes, ' + mode, backwards, true)
   }
 } finally {
   await browser.close()
