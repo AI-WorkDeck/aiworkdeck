@@ -47,7 +47,12 @@ async function looks(bytes) {
     return [...run.matchAll(/<w:sym w:font="([^"]+)" w:char="(\w+)"\/>|<w:t(?: [^>]*)?>([^<]+)/g)].map(([, f, c, text]) => text ? [...text].map(shown).join('') : `<${f} ${parseInt(c, 16).toString(16).toUpperCase()}>`).join('')
   }).join('')
   const xml = await part('document')
-  return { text: signs(xml.slice(xml.indexOf('<w:body>'))), notes: (await Promise.all(['footnotes', 'endnotes'].map(part))).map(signs).join('') }
+  // Each run with its font, and in brackets the one it had before a recorded change; Word opens no file that gives two.
+  const fonts = [...xml.matchAll(/<w:r><w:rPr>((?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*)(?:<w:rPrChange[ >]((?:(?!<\/w:rPrChange>)[^])*)<\/w:rPrChange>)?<\/w:rPr><w:t(?: [^>]*)?>([^<]*)/g)].map(([, own, had = '', words]) => {
+    const named = inner => [...inner.matchAll(/<w:rFonts [^>]*w:eastAsia="([^"]*)"/g)].map(([, f]) => f).join('+')
+    return words + ':' + named(own) + (named(had) && `(${named(had)})`)
+  }).join(' ')
+  return { fonts, text: signs(xml.slice(xml.indexOf('<w:body>'))), notes: (await Promise.all(['footnotes', 'endnotes'].map(part))).map(signs).join('') }
 }
 
 const NOTES = {
@@ -106,6 +111,8 @@ Object.assign(TYPED, {
   'the user picks Wingdings right behind a symbol': [choice(wingdings), null, [select(1), pick('Wingdings'), type('a'), type('b')], { text: `${sign}<Wingdings 61><Wingdings 62> 是 ${sign} 否` }],
   'the user picks another font right behind a symbol': [choice(wingdings), null, [select(1), pick('Arial'), type('ab')], { text: `${sign}ab 是 ${sign} 否` }],
   'the user gives text saved as symbols an ordinary font': [choice(wingdings + w('<w:sym w:font="Wingdings" w:char="0041"/><w:sym w:font="Wingdings" w:char="6539"/>', SONG)), null, [select(1, 2), ['format_selection', { fontName: '宋体' }]], { text: `${sign}A改 是 ${sign}<Wingdings 41><Wingdings 6539> 否` }],
+  'the user gives ordinary text another font': [p(w('<w:t>甲乙丙丁</w:t>', SONG.replaceAll('宋体', '黑体') + '<w:b/>')), null, [select(1, 2), ['format_selection', { fontName: '宋体' }]], { text: '甲乙丙丁', fonts: '甲:黑体 乙丙:宋体(黑体) 丁:黑体' }],
+  'the user gives ordinary text another size': [p(w('<w:t>甲乙丙丁</w:t>', SONG.replaceAll('宋体', '黑体'))), null, [select(1, 2), ['format_selection', { fontSize: 20 }]], { text: '甲乙丙丁', fonts: '甲:黑体 乙丙:黑体(黑体) 丁:黑体' }],
   'a symbol of the font typed beside one': [choice(wingdings), null, [select(1), type('\uf0fe')], { text: `${sign}<Wingdings F0FE> 是 ${sign} 否` }],
   'one undo takes the typed text away': [choice(wingdings), null, [select(1), type('改c'), undo], { text: `${sign} 是 ${sign} 否` }],
   'bold text in Markdown behind a symbol': [choice(wingdings), null, [select(1), type('**粗A**后')], { text: `${sign}粗A后 是 ${sign} 否` }],

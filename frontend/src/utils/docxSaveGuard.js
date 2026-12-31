@@ -5,6 +5,7 @@ import { SaxesParser } from 'saxes'
 import { findStuckLink } from './docxStuckLink.js'
 import { rewriteEntry, showRevisionsInWord } from './docxAppProps.js'
 import { fieldCodeCheck, releaseFields, repairFieldStart, withoutFieldMarks } from './docxFieldText.js'
+import { isHeaderPart, headerWraps } from './docxHeaderWraps.js'
 import { numberingNames } from './docxFieldNames.js'
 
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
@@ -190,6 +191,7 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
       const fields = fieldCodeCheck()
       if (!await checkPart(entry, deadline, fields.onTag, fields.onText)) inherited.add(entry.name)
       for (const place of [...fields.found(), ...fields.entries(entry.name)]) inherited.add(place)
+      if (isHeaderPart(entry.name)) for (const wrap of headerWraps(await entry.async('string'))) inherited.add(wrap)
       if (fields.numbered()) for (const place of numberingNames(entry.name, await entry.async('string'))) inherited.add(place)
     }
     return inherited
