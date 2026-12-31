@@ -508,8 +508,15 @@ try {
     const bytes = await docx(silent + other), before = await read(bytes)
     await open(bytes)
     must((await call('set_track_changes', { on: true })).success, 'revisions not on')
-    await select('带圈○甲之后')()
-    must((await call('delete_selection')).success, 'not deleted')
+    await behind('别的')() // the keyboard goes to the document
+    await select('带圈')() // the engine's search does not run across a field: the line is selected with the keyboard
+    await input()
+    await page.keyboard.press('Home')
+    await page.keyboard.down('Shift')
+    await page.keyboard.press('End')
+    await page.keyboard.up('Shift')
+    await page.keyboard.press('Delete')
+    await wait(800)
     const gone = await save()
     must(/<w:delInstrText[^>]*> ?eq /.test(gone.xml), 'the deleted code is not in the file: ' + gone.xml.slice(0, 1500))
     must(gone.deleted.includes('之后'), 'deleted ' + gone.deleted)
