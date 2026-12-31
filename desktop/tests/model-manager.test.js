@@ -970,3 +970,67 @@ test('#3167 quitting the app kills a downloader that ignores SIGTERM at once, so
   await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
   assert.equal(linesOf(order)[0], 'new-source-start;old-alive=false')
 })
+
+// ---- dev-board#3167 review round 5: the downloader exits on its own while a grandchild without our output lives ----
+
+// The first source starts a grandchild with stdio 'ignore' that ignores SIGTERM, waits until that grandchild is set
+// up (it records its PID after installing the handler), then exits with `exitCode` by itself. Nothing is stalled.
+function naturalCloseManager(t, root, exitCode, events, onEvent) {
+  const order = path.join(root, 'order.log')
+  const gcFile = path.join(root, 'grandchild.pid')
+  t.after(() => killRecorded(gcFile))
+  const grandchild = `process.on('SIGTERM', () => {}); require('fs').appendFileSync(${JSON.stringify(gcFile)}, process.pid + '\\n'); setTimeout(() => process.exit(0), 5000); setInterval(() => {}, 1000)`
+  const mm = createModelManager({
+    dataDir: root, resourcesPath: null, packaged: false,
+    onProgress: (e) => { events.push(e); if (onEvent) onEvent(e) }, progressPollMs: 20, stallMs: 1e9, killGraceMs: 200,
+    spawnSpecOverride: (component, ctx, source) => {
+      const code = source === 'modelscope'
+        ? `
+          const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
+          fs.mkdirSync(path.join(process.cwd(), 'models', 'kokoro'), { recursive: true });
+          spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: 'ignore' });
+          const ready = setInterval(() => {
+            if (!fs.existsSync(${JSON.stringify(gcFile)})) return
+            clearInterval(ready);
+            ${exitCode === 0 ? `{ ${fixtureCode(component.id)} }` : ''}
+            process.exit(${exitCode});
+          }, 20);
+        `
+        : `
+          const fs = require('fs');
+          let alive = false;
+          try { process.kill(Number(fs.readFileSync(${JSON.stringify(gcFile)}, 'utf8')), 0); alive = true } catch (e) {}
+          fs.appendFileSync(${JSON.stringify(order)}, 'next-source-start;grandchild-alive=' + alive + '\\n');
+          { ${fixtureCode(component.id)} }
+          process.exit(0);
+        `
+      return { cmd: process.execPath, args: ['-e', code], env: process.env, cwd: root }
+    }
+  })
+  return { mm, order, gcFile }
+}
+const pidAlive = (file) => { try { process.kill(Number(linesOf(file)[0]), 0); return true } catch (e) { return false } }
+
+test('#3167 POSIX: a source that exits 1 while its ignored-stdio grandchild lives does not start the next source until the grandchild is gone', { skip: process.platform === 'win32' && 'POSIX process groups' }, async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, order } = naturalCloseManager(t, root, 1, events)
+  await mm.download('kokoro-models')
+  await waitFor(() => events.some((e) => e.phase === 'done' || e.phase === 'error'), 20000)
+  assert.deepStrictEqual(linesOf(order), ['next-source-start;grandchild-alive=false'])
+  assert.ok(events.some((e) => e.phase === 'done'))
+})
+
+test('#3167 POSIX: a source that exits 0 while its ignored-stdio grandchild lives is not reported done until the grandchild is gone', { skip: process.platform === 'win32' && 'POSIX process groups' }, async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  let aliveAtDone = null
+  const gcFile = path.join(root, 'grandchild.pid')
+  const { mm, order } = naturalCloseManager(t, root, 0, events, (e) => { if (e.phase === 'done') aliveAtDone = pidAlive(gcFile) })
+  await mm.download('kokoro-models')
+  await waitFor(() => events.some((e) => e.phase === 'done' || e.phase === 'error'), 20000)
+  assert.ok(events.some((e) => e.phase === 'done'), JSON.stringify(events.filter((e) => e.phase !== 'progress')))
+  assert.equal(aliveAtDone, false, 'the grandchild was still alive when the download was reported done')
+  assert.deepStrictEqual(linesOf(order), [], 'no second source on success')
+  assert.ok(mm.isInstalled('kokoro-models'))
+})

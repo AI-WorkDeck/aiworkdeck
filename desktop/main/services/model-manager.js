@@ -212,6 +212,11 @@ const STILL_RUNNING = () => t({
 // 卡住/太慢的原因（数值在 download() 里量好），按界面语言渲染
 function reasonText(r) {
   if (r.kind === 'unstoppable') {
+    // leftover：下载进程自己退出了，但它启动的进程（同一进程组）停不掉
+    if (r.leftover) {
+      const what = r.cause ? reasonText(r.cause) : (r.detail || t({ zh: '下载进程已结束', en: 'the download process finished' }))
+      return `${what}${t({ zh: '；下载进程退出后，它启动的进程停止后仍未退出', en: '; processes it started did not exit after they were stopped' })}`
+    }
     return `${reasonText(r.cause)}${t({ zh: '；停止后下载进程仍未退出', en: '; the download process did not exit after it was stopped' })}`
   }
   if (r.kind === 'stalled') return t({ zh: `${r.seconds} 秒内没有收到新数据`, en: `no new data for ${r.seconds} s` })
@@ -595,6 +600,23 @@ class ModelManager {
       child.once('error', (e) => { error = String(e.message || e) })
       child.once('close', (code, signal) => {
         if (ended() || job.child !== child || att.abandoned) return
+        // 'close' 只说明直接子进程（及共享其输出的进程）没了。POSIX 上组里若还有进程（如 stdio:'ignore' 的孙进程），
+        // 先走与停滞相同的有界停止（SIGTERM → SIGKILL → 3×宽限上限），确认整组没了才换源或收尾；
+        // 停不掉就不换源、不报成功（它可能还在写目录），按「旧的下载进程无法停止」结束并记入 lingering。
+        if (!groupAlive(child, this.killOpts.platform)) return settleClosed(code, signal)
+        att.abandoned = true // 不再按停滞/过慢判这次尝试
+        killAndWait(child, this.killOpts).then((gone) => {
+          if (ended() || job.child !== child) return
+          if (gone) return settleClosed(code, signal)
+          keepLingering(child)
+          const { source, preferIpv4 } = plan[idx]
+          const failed = !(code === 0 && !error)
+          attempts.push({ source, preferIpv4, raw: '', detail: '', slow: true,
+            reason: { kind: 'unstoppable', leftover: true, detail: failed ? (errLine || lastLine || error || `download exited ${code ?? signal}`) : '' } })
+          finish('error', humanDownloadError(attempts))
+        })
+      })
+      const settleClosed = (code, signal) => {
         if (code === 0 && !error) {
           try { saveInventory(id, dir) } catch (e) {
             finish('error', t({ zh: '下载进程已结束，但模型文件不完整。请重新下载以修复。',
@@ -603,7 +625,7 @@ class ModelManager {
           }
           finish('done')
         } else settleFailure(idx, error || `download exited ${code ?? signal}: ${lastLine}`, errLine || lastLine)
-      })
+      }
     }
     try {
       if (beforeStart) await beforeStart()
