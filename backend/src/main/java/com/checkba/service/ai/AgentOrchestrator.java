@@ -1583,6 +1583,8 @@ public class AgentOrchestrator {
         guard.lastPartialSavedLength = body.length();
         String logText = executionLog == null ? "" : executionLog.toString();
         saveAssistantMessageQuietly(guard, projectId, userId, logText + body);
+        // 半截保存不算「已存的正文」：空末轮不能拿它顶掉后来流出的全文（#3050 B5）
+        guard.savedContent = null;
     }
 
     /**
@@ -6512,6 +6514,10 @@ public class AgentOrchestrator {
                         toolRegistry::hasTool, toolRegistry::isReadOnlyTool);
                 if (claimNudge != null) {
                     log.warn("Answer names tools that never ran in {}, injecting one corrective round", conversationId);
+                    // 这一段已经流给律师看过：并进执行日志，后面的保存不能丢了它（#3050 第七轮 B5）
+                    appendBoundedExecutionLog(executionLog, content + "\n");
+                    guard.takeStreamSnapshot();
+                    guard.savedContent = null;   // 先前存的不含这一段（#3050 B5）
                     messages.add(dev.langchain4j.data.message.UserMessage.from(claimNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6524,6 +6530,10 @@ public class AgentOrchestrator {
                 String relistNudge = relistNudgeIfNeeded(guard, agentMode);
                 if (relistNudge != null) {
                     log.warn("Task list answered without task_list in {}, injecting one corrective round", conversationId);
+                    // 这一段已经流给律师看过：并进执行日志，后面的保存不能丢了它（#3050 第七轮 B5）
+                    appendBoundedExecutionLog(executionLog, content + "\n");
+                    guard.takeStreamSnapshot();
+                    guard.savedContent = null;   // 先前存的不含这一段（#3050 B5）
                     messages.add(dev.langchain4j.data.message.UserMessage.from(relistNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6570,6 +6580,10 @@ public class AgentOrchestrator {
                 String rememberNudge = rememberNudgeIfNeeded(guard, agentMode);
                 if (rememberNudge != null) {
                     log.warn("Remember request without save_memory in {}, injecting one corrective round", conversationId);
+                    // 这一段已经流给律师看过：并进执行日志，后面的保存不能丢了它（#3050 第七轮 B5）
+                    appendBoundedExecutionLog(executionLog, content + "\n");
+                    guard.takeStreamSnapshot();
+                    guard.savedContent = null;   // 先前存的不含这一段（#3050 B5）
                     messages.add(dev.langchain4j.data.message.UserMessage.from(rememberNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6757,12 +6771,10 @@ public class AgentOrchestrator {
                 String notice = sourceNotice(conversationId, projectId, guard, userVisibleText(content), false);
                 guard.amountNote = notice.isEmpty() ? null : notice;
             } else if (content.isEmpty()) {
-                // 最后一轮没有正文：前面给过的金额照样提醒，已存的正文不动
+                // 最后一轮没有正文：前面给过的金额照样提醒；已流出的正文照样存（#3050 B5）
                 noteAmountsBeforeStop(guard, projectId);
-                if (guard.amountNote != null) {
-                    saveAssistantMessage(guard, projectId, userId,
-                            guard.savedContent != null ? guard.savedContent : executionLog + guard.streamSnapshot());
-                }
+                String before = guard.savedContent != null ? guard.savedContent : executionLog + guard.streamSnapshot();
+                if (!before.isBlank()) saveAssistantMessage(guard, projectId, userId, before);
             }
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence
