@@ -90,12 +90,19 @@ jobs:
         run: bash desktop/scripts/patch-gate.sh "$GITHUB_REF_NAME"
       - name: Pinned previous manifest is the published one
         # 发版前把 desktop/scripts/prev-manifest/ 换成当前线上那份；没换就停在这里，不用等到打包之后。
-        # 线上那份只用来比对，打包和收口用的都是仓库里固定的那份。
+        # 官网那份和 GitHub 最新公开版那份都要一样，取不到也停：官网还没同步时，只比官网会放过旧的。
+        # 这两份只用来比对，打包和收口用的都是仓库里固定的那份。
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          tag=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | {tag_name, draft, prerelease} | tojson' \
+            | node desktop/scripts/previous-release-tag.js "$GITHUB_REF_NAME")
+          echo "newest public release: $tag"
           cd desktop/scripts/prev-manifest
           sha256sum -c SHA256SUMS
           curl -fsSL --retry 5 --retry-all-errors https://www.aiworkdeck.com/update/desktop/manifest.json | cmp - manifest.json
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern manifest-cn.json --output - | cmp - manifest.json
 
   dependency-scope:
     name: Detect dependency acceptance changes
@@ -766,6 +773,7 @@ jobs:
             --prev desktop/scripts/prev-manifest/manifest.json \
             --out desktop/release/patch
           ls -la desktop/release/patch
+          sha256sum desktop/release/patch/*
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:

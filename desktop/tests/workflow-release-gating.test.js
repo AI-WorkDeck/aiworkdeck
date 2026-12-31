@@ -834,7 +834,8 @@ test('the update signing key is used in one step only: the release job, after th
 
 test('a tag build stops at the start when the pinned previous manifest is not the published one', () => {
   const step = loadWorkflow('desktop-build.yml').jobs['patch-gate'].steps.find((s) => s.name === 'Pinned previous manifest is the published one')
-  assert.match(step.run, /sha256sum -c SHA256SUMS\ncurl -fsSL .*update\/desktop\/manifest\.json \| cmp - manifest\.json/)
+  assert.match(step.run, /sha256sum -c SHA256SUMS\ncurl -fsSL .*update\/desktop\/manifest\.json \| cmp - manifest\.json\ngh release download "\$tag" .*--pattern manifest-cn\.json .*\| cmp - manifest\.json/)
+  assert.match(step.run, /^tag=\$\([^]*previous-release-tag\.js "\$GITHUB_REF_NAME"\)/)
   assert.equal(step.shell, 'bash', 'pipefail: an unreachable site stops it too')
 })
 
