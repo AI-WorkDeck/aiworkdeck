@@ -2011,7 +2011,7 @@ public class ProjectFileService {
             if (!Objects.equals(source.getProjectId(), projectId)) {
                 throw new IllegalArgumentException(LangText.of("跨项目复制不支持", "Cross-project copy is not supported"));
             }
-            createdRoots.add(copyRecursive(projectId, source, targetParentId, userId));
+            createdRoots.add(copyRecursive(projectId, source, targetParentId, userId, false));
         }
         signalChange(projectId, userId);
         return createdRoots;
@@ -2067,9 +2067,18 @@ public class ProjectFileService {
     }
 
     /**
-     * 递归复制文件/文件夹
+     * 复制一份文件，内容没复制成就抛错、整笔回滚，不留没有文件的登记（dev-board#3131）。
+     * {@link #batchCopy} 在自托管与桌面版上只记日志；复制完马上要用内容的走这里。
      */
-    private ProjectFile copyRecursive(Long projectId, ProjectFile source, Long targetParentId, Long userId) {
+    @Transactional
+    public ProjectFile copyFileOrFail(ProjectFile source, Long targetParentId, Long userId) {
+        ProjectFile copy = copyRecursive(source.getProjectId(), source, resolveParentId(source.getProjectId(), targetParentId), userId, true);
+        signalChange(source.getProjectId(), userId);
+        return copy;
+    }
+
+    /** 递归复制文件/文件夹。mustCopy：内容没复制成就抛错，让外层事务整笔回滚。 */
+    private ProjectFile copyRecursive(Long projectId, ProjectFile source, Long targetParentId, Long userId, boolean mustCopy) {
         if (Boolean.TRUE.equals(source.getIsFolder())) {
             String desiredName = source.getName();
             if (Objects.equals(source.getParentId(), targetParentId)) {
@@ -2090,7 +2099,7 @@ public class ProjectFileService {
 
             List<ProjectFile> children = projectFileRepository.findByProjectIdAndParentIdOrderBySortOrderAsc(projectId, source.getId());
             for (ProjectFile child : children) {
-                copyRecursive(projectId, child, savedFolder.getId(), userId);
+                copyRecursive(projectId, child, savedFolder.getId(), userId, mustCopy);
             }
             return savedFolder;
         }
@@ -2128,7 +2137,15 @@ public class ProjectFileService {
             if (officialCloud) removeNewCloudFileOnRollback(projectId, newPath, null);
             try {
                 copyPhysicalFile(source.getFilePath(), newPath);
+                // 写成了才登记清理：这时磁盘上的就是自己写的那份，不会删到别人的
+                if (mustCopy && !officialCloud && cloudStorageQuota != null) removeNewCloudFileOnRollback(projectId, newPath, null);
             } catch (Exception e) {
+                // IllegalArgumentException 的文案会原样给用户看，别的异常只显示「服务器内部错误」；磁盘上的细节只进日志
+                if (mustCopy) {
+                    log.warn("复制文件失败: fileId={}", source.getId(), e);
+                    throw new IllegalArgumentException(LangText.of("文件「" + source.getName() + "」没有复制成功，请检查磁盘空间后重试。",
+                            "Could not copy \"" + source.getName() + "\". Check the free disk space and try again."), e);
+                }
                 if (officialCloud) throw new IllegalStateException("Cloud file copy failed", e);
                 log.warn("复制物理文件失败: sourcePath={}, targetPath={}", LogSafe.chars(source.getFilePath()), LogSafe.chars(newPath), e);
             }

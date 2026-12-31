@@ -22,12 +22,14 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
  * 股东大会核查会话管理：建档、材料关联。
@@ -368,34 +370,51 @@ public class ShareholderMeetingService {
     }
 
     /**
-     * 把材料复制进底稿夹子目录（已在目录内的跳过），返回底稿夹内的有效文件列表。
+     * 把材料复制进底稿夹子目录，返回底稿夹内的有效文件列表。用户挂的是哪份就用哪份：已在目录内的直接用；
+     * 目录里有内容完全一样的同名副本才复用，否则复制一份，同名时加编号，原来那份不动。
+     * 读不到或没复制成就抛错，核查停下（dev-board#3131）。
      */
     private List<ProjectFile> copyIntoFolder(ShareholderMeetingCheck check, List<Long> fileIds,
                                              Long targetFolderId, Long userId) {
-        List<ProjectFile> effective = new ArrayList<>();
-        List<Long> toCopy = new ArrayList<>();
+        Map<Long, ProjectFile> effective = new LinkedHashMap<>();
         for (ProjectFile f : findFiles(fileIds)) {
-            if (targetFolderId.equals(f.getParentId())) {
-                effective.add(f);
-            } else {
-                // 目标目录下已有同名文件（往期已复制过）则直接复用，避免重复副本
-                Optional<ProjectFile> existing = projectFileRepository
-                        .findByProjectIdAndParentIdAndNameAndIsDeletedFalse(
-                                check.getProjectId(), targetFolderId, f.getName());
-                if (existing.isPresent()) {
-                    effective.add(existing.get());
-                } else {
-                    toCopy.add(f.getId());
-                }
-            }
+            byte[] content = bytesOf(f);
+            if (content == null) throw new IllegalArgumentException(LangText.of(
+                    "材料「" + f.getName() + "」读取不到，核查没有开始。请确认文件还在，或重新上传后再关联。",
+                    "Could not read \"" + f.getName() + "\", so the check did not start. Make sure the file still exists, "
+                            + "or upload it again and link it."));
+            ProjectFile used = targetFolderId.equals(f.getParentId()) ? f
+                    : sameCopyIn(targetFolderId, f, content)
+                            .orElseGet(() -> projectFileService.copyFileOrFail(f, targetFolderId, userId));
+            effective.put(used.getId(), used);
         }
-        if (!toCopy.isEmpty()) {
-            com.checkba.model.dto.ProjectFileBatchRequest req = new com.checkba.model.dto.ProjectFileBatchRequest();
-            req.setFileIds(toCopy);
-            req.setTargetParentId(targetFolderId);
-            effective.addAll(projectFileService.batchCopy(check.getProjectId(), req, userId));
+        return new ArrayList<>(effective.values());
+    }
+
+    /** 目录里与 file 同名（或同名加编号）、内容逐字节相同、且 AI 能不能看也相同的那份。 */
+    private Optional<ProjectFile> sameCopyIn(Long folderId, ProjectFile file, byte[] content) {
+        int dot = file.getName().lastIndexOf('.');
+        if (dot == file.getName().length() - 1) dot = -1; // 与加编号的规则一致：结尾的点号不算扩展名
+        String stem = dot > 0 ? file.getName().substring(0, dot) : file.getName();
+        String ext = dot > 0 ? file.getName().substring(dot) : "";
+        Pattern sameName = Pattern.compile(Pattern.quote(stem) + "( \\(\\d+\\))?" + Pattern.quote(ext));
+        for (ProjectFile f : projectFileRepository.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(
+                file.getProjectId(), folderId)) {
+            if (Boolean.TRUE.equals(f.getIsFolder()) || !sameName.matcher(f.getName()).matches()
+                    || ProjectFileAccessService.canAiRead(f) != ProjectFileAccessService.canAiRead(file)) continue;
+            if (Arrays.equals(content, bytesOf(f))) return Optional.of(f);
         }
-        return effective;
+        return Optional.empty();
+    }
+
+    /** 读不出来（文件不在磁盘上等）回 null。 */
+    private byte[] bytesOf(ProjectFile file) {
+        try {
+            return projectFileService.getFileBytes(file.getId());
+        } catch (Exception e) {
+            log.warn("材料内容读取失败: fileId={}", file.getId(), e);
+            return null;
+        }
     }
 
     /**
