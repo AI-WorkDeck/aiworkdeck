@@ -105,3 +105,24 @@ test('并排打开一条已有对话：里面刚建好时报的「没有对话�
   pane.methods.changed.call(fresh.vm, 'c2')
   assert.deepEqual(fresh.sent, [['conversation', 'c2']])
 })
+
+test('软件替用户发话前，正看着助理的先回到案件对话；工作台里不动助理标签', async () => {
+  const host = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  const method = (name) => {
+    const start = host.indexOf(`\n    ${name}() {`) + 1
+    assert.ok(start > 0, name)
+    return host.slice(start, host.indexOf('\n    },', start) + 6)
+  }
+  const methods = new Function(`return { ${method('async resolveChatInterface')}, ${method('leaveFirmAssistant')} }`)()
+  const chat = { sendExternalPrompt() {} }
+  const page = (isFirmMode) => ({ isFirmMode, hasProject: true, showAiPanel: true, rightPaneKey: 'ai', chatCanvasOpen: true, $refs: { chatInterface: chat }, $nextTick: async () => {}, ...methods,
+    leftFiles: [{ id: 'a', tabType: 'assistant' }], rightFiles: [], activeFileIdLeft: 'a', activeFileIdRight: null,
+    get assistantVisible() { return this.activeFileIdLeft === 'a' }, chatHasCanvasTabs: false })
+  const firm = page(true)
+  assert.equal(await firm.resolveChatInterface(), chat)
+  assert.equal(firm.assistantVisible, false)
+  assert.equal(firm.chatCanvasOpen, false)
+  const ide = page(false)
+  assert.equal(await ide.resolveChatInterface(), chat)
+  assert.equal(ide.assistantVisible, true)
+})

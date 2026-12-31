@@ -7108,6 +7108,8 @@ export default {
       // 右侧面板可能停着别的面板（dev-board#180）：要发 prompt 就得先切回对话 tab，
       // 否则消息发出去了、用户看着的还是变量库
       this.rightPaneKey = 'ai'
+      // 事务所里正看着助理：同样先回到案件对话
+      if (this.isFirmMode) this.leaveFirmAssistant()
       for (let i = 0; i < 30; i++) {
         await this.$nextTick()
         const chat = this.$refs.chatInterface
