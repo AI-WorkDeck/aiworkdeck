@@ -15,7 +15,7 @@
         <template v-else>
           <view class="libre-strip-track"><view class="libre-strip-fill" :style="{ width: bootPct + '%' }"></view></view>
           <text v-if="openFailed" class="libre-strip-text libre-strip-error">{{ $t('editor.openFailed.previewNotice', { code: openFailCode }) }}</text>
-          <text v-else-if="bootFailReason" class="libre-strip-text libre-strip-error" role="alert">{{ $t('editor.bootFailedHint', { reason: bootFailReason }) }}</text>
+          <text v-else-if="bootFailReason" class="libre-strip-text libre-strip-error" role="alert">{{ bootFailText }}</text>
           <text v-else-if="stuck" class="libre-strip-text" role="status">{{ $t('editor.loadStalled') }}</text>
           <text v-else class="libre-strip-text">{{ bootStageText }} {{ Math.round(bootPct) }}% — {{ $t('editor.previewReadableHint') }}</text>
           <!-- 引擎中途停掉、又没能重新打开（dev-board#3196）：磁盘上是几点的内容、哪些字可能没存进去 -->
@@ -92,7 +92,7 @@
         <text v-if="!stuck" class="libre-loading-hint">{{ $t('editor.firstOpenHint') }}</text>
         <text v-else class="libre-loading-hint" role="status">{{ $t('editor.loadStalled') }}</text>
         <!-- 引擎 boot 失败：说清楚原因，否则用户只看得到一根不动的进度条。 -->
-        <text v-if="bootFailReason" class="libre-loading-error">{{ $t('editor.bootFailedHint', { reason: bootFailReason }) }}</text>
+        <text v-if="bootFailReason" class="libre-loading-error">{{ bootFailText }}</text>
         <text v-if="chromeInitFailed" class="libre-loading-error">{{ $t('editor.toolbar.viewPrefsFailed') }}</text>
         <text v-if="engineLossText" class="libre-loading-error" role="alert">{{ engineLossText }}</text>
         <!-- 同一阶段长时间无进展（大概率是下载/装载卡住）：给出可点的出路，
@@ -696,6 +696,7 @@ export default {
       legacyCopyBusy: false,
       // 客体页 boot 失败时的原因串（lo-relay 'boot-failed'），显示在加载面板上。
       bootFailReason: '',
+      bootFailResource: false, // an engine file did not arrive; only then the network may be to blame
       // 改字 stale 提示条当前展示的条目 [{linkKey, text, link}]（合并规则见 StaleQueue）
       staleItems: [],
       // 逐段溯源（dev-board#632）。provUnits 是后端按历史算好的「每个单元最后是哪一版
@@ -864,11 +865,16 @@ export default {
     engineLossText() {
       const loss = this.engineLoss
       if (!loss || !(loss.slow || this.stuck || this.openFailed || this.readFailed)) return ''
-      const parts = [loss.at ? this.$t('editor.engineReopenAt', { time: new Date(loss.at).toLocaleTimeString() }) : this.$t('editor.engineReopenDisk')]
-      if (loss.unsaved || loss.unsure) parts.push(this.$t(loss.unsaved ? 'editor.engineUnsavedLost' : 'editor.engineWordsUnsure'))
-      if (loss.copyName) parts.push(this.$t('editor.engineCopyKept', { name: loss.copyName }))
-      parts.push(this.$t('editor.engineReopenClose'))
-      return parts.join(/[。！？]$/.test(parts[0]) ? '' : ' ')
+      return this.lossSentences(loss, this.$t('editor.engineReopenClose'))
+    },
+    // What tells the user that words may be missing, while it is on screen in the tab in front (dev-board#3178)
+    lossOnScreen() {
+      if (this.active === false || !this.file) return ''
+      if (this.loadingOverlayVisible) return this.engineLossText
+      return this.noticeWordsLost ? this.engineNotice : ''
+    },
+    bootFailText() {
+      return this.bootFailResource ? this.$t('editor.bootFailedHint', { reason: this.bootFailReason }) : this.$t('editor.status.bootFailed')
     },
     // 读取失败（D2）：盖住空白原型画布，说清原因并给重试；本机服务恢复后自动重读。
     readFailed() {
@@ -920,6 +926,7 @@ export default {
     },
   },
   watch: {
+    lossOnScreen(text) { if (text) this.lossTold() },
     // 预热备胎过继（librePool.js）：宿主把 file 从 null 换成真实文档。引擎
     // 可能已空白就绪（_endpointUp），也可能仍在 boot——后者只预取字节，
     // onEndpointReady 会照常装载。file→file 换文档不支持（池按实例=文档）。
@@ -2591,10 +2598,11 @@ export default {
     // 'ready' 永远不来，进度条会一直空转——这里落成一个明确的失败态。
     // 引擎已经就绪之后到达的（.catch 也兜 then 体里的异常）一概不理会：
     // 已经能编辑的实例不该被推回失败态。
-    onBootFailed(reason) {
+    onBootFailed(reason, resource = false) {
       if (this._endpointUp || this.ready) return
       if (this.reopenOnceMore('boot failed: ' + reason)) return
       this.bootFailReason = reason
+      this.bootFailResource = resource
       this.statusKey = 'bootFailed'
       clearInterval(this._bootTimer)
       // 失败态下重试按钮就是唯一出路，不必再等 30s 的 stuck 判据
@@ -2966,11 +2974,11 @@ export default {
           // 还在启动时就中止：客体页只发这一条，自己的 boot-failed 不再发。不管它，进度条会空转，「重新加载」也不会换引擎。
           // 不按崩溃处理：启动超过 10 秒的机器会没完没了地重启；重开途中少了什么，engineLoss 里已经记着（dev-board#3196）。
           if (this.file && this._endpointUp) this.onGuestProcessGone('engine aborted')
-          else this.onBootFailed('LibreOffice engine stopped')
+          else this.onBootFailed('LibreOffice engine stopped', msg.resource === true)
         } else if (msg.type === 'boot-failed') {
           this.$emit('engine-failed')
           if (msg.code === EDITOR_NO_WEBGL) this.onNoWebGL()
-          else this.onBootFailed(String(msg.message || ''))
+          else this.onBootFailed(String(msg.message || ''), msg.resource === true)
         }
       })
       // 下行通道：relay executor 只发命令，订阅开关这类「非命令」消息要自己送。
@@ -3402,6 +3410,7 @@ export default {
       this._engineRenewal = { kind: 'crashed', unsaved, unsure, copyName, lastSavedAt: this._savedContentAt || this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
         position: last && this.file && last.fileId === this.file.id ? last.position : null }
       this.engineLoss = { unsaved, unsure, copyName, at: this._engineRenewal.lastSavedAt, since: Date.now(), slow: false }
+      if (unsaved || unsure) this._lossToTell = true
       if (unsaved || unsure) this.savedThisSession = false // nothing says "saved" over words that may be missing
       this._typing = null
       // 崩溃风暴防抖：起不来的引擎会连着 gone 好几次，别陷进重启循环。停在可重试的面板上，不留一块不会动的画面。
@@ -3461,6 +3470,19 @@ export default {
       const watch = this._engineWatch
       return !!watch && watch.silentMs() >= Math.max(CLOSE_MIN_MS, STALL_WORK_FACTOR * (this._fileWorkMs || 0), watch.allowMs())
     },
+    lossSentences(loss, last) {
+      const parts = [loss.at ? this.$t('editor.engineReopenAt', { time: new Date(loss.at).toLocaleTimeString() }) : this.$t('editor.engineReopenDisk')]
+      if (loss.unsaved || loss.unsure) parts.push(this.$t(loss.unsaved ? 'editor.engineUnsavedLost' : 'editor.engineWordsUnsure'))
+      if (loss.copyName) parts.push(this.$t('editor.engineCopyKept', { name: loss.copyName }))
+      if (last) parts.push(last)
+      return parts.join(/[。！？]$/.test(parts[0]) ? '' : ' ')
+    },
+    /** Words may be missing and that was not on screen in front of the user yet: what to say before this editor goes. */
+    untoldLoss() {
+      if (!this._lossToTell) return ''
+      return this.engineLoss ? this.lossSentences(this.engineLoss) : this.engineNotice
+    },
+    lossTold() { this._lossToTell = false },
     /** For the question before closing or quitting without a save: what is on disk, and that the last words may be missing. */
     unsavedCloseDetail() {
       const at = this.engineLoss?.at || this._savedContentAt

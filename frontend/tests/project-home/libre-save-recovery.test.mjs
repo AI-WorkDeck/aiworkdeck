@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { tellLoss } from '../../src/utils/untoldLoss.js'
 import JSZip from 'jszip'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 import { flushDirtyEditors } from '../../src/pages/project-overview/flushDirtyEditors.js'
@@ -301,10 +302,11 @@ function makeCloseVm(confirm) {
     .replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '')
     .replace('export const fileOpenTabsMethods = {', 'return {')
   const modals = [], toasts = []
-  const methods = new Function(...Object.keys(barriers), 'uni', 'activityTracker', s)(...Object.values(barriers), {
+  const uni = globalThis.uni = {
     showModal: opts => { modals.push(opts); opts.success({ confirm }) },
     showToast: opts => toasts.push(opts),
-  }, { stopActivity() {} })
+  }
+  const methods = new Function(...Object.keys(barriers), 'uni', 'activityTracker', 'tellLoss', s)(...Object.values(barriers), uni, { stopActivity() {} }, tellLoss)
   let flushed = 0, discarded = 0
   const inst = { ready: true, isError: true, dirty: true, file: { id: 7 },
     flushSave: async () => { flushed++; return false },
@@ -327,6 +329,27 @@ test('保存失败状态也必须尝试落盘；取消放弃时文档留在标�
   assert.equal(vm.leftFiles.length, 1)
   assert.equal(modals.length, 1)
   assert.deepEqual(counts(), { flushed: 1, discarded: 0 })
+})
+
+test('words may be missing and were not shown yet (dev-board#3178): closing says so, whether it is still opening again or not', async () => {
+  for (const ready of [false, true]) for (const leave of [false, true]) {
+    const { vm, close, modals } = makeCloseVm(leave)
+    let untold = 'on disk: 12:03, last words may be missing'
+    Object.assign(vm._libreRefs['left:7'], { ready, isError: false, dirty: false, saving: false, flushSave: async () => true,
+      untoldLoss: () => untold, lossTold: () => { untold = '' } })
+    await close(7, 'left')
+    assert.equal(modals.length, 1)
+    assert.match(modals[0].content, /last words may be missing/)
+    assert.equal(vm.leftFiles.length, leave ? 0 : 1)
+    assert.equal(untold, '', 'asked once')
+  }
+})
+test('no words missing, or already shown: a file that is opening again closes without a question', async () => {
+  const { vm, close, modals } = makeCloseVm(false)
+  Object.assign(vm._libreRefs['left:7'], { ready: false, dirty: false, untoldLoss: () => '' })
+  await close(7, 'left')
+  assert.equal(modals.length, 0)
+  assert.equal(vm.leftFiles.length, 0)
 })
 
 test('the engine does not answer (dev-board#3178): closing asks, says what is on disk, and the file can be closed', async () => {

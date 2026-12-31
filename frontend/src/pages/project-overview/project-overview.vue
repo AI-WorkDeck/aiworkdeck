@@ -2749,6 +2749,7 @@ import { resolveLooseWorkspace } from './looseFiles.js'
 import { flushDirtyEditors } from './flushDirtyEditors.js'
 import { confirmLeaveWithDrafts, leaveAttempt } from '@/components/project-home/profileWrites.js'
 import { registerQuitSave, unregisterQuitSave } from '@/utils/desktopQuitGuard.js'
+import { tellLoss } from '@/utils/untoldLoss.js'
 import { claimRestartStartup, createRestartRecovery } from './restartRecovery.js'
 import { flushActiveDocument } from './flushActiveDocument.js'
 import { isTabVisibleInPane } from './tabVisibility.js'
@@ -5048,10 +5049,11 @@ export default {
     this.pollDdClientInbox()
     registerQuitSave(this, async ({ withinMs, given } = {}) => {
       if (this._projectVersionBusy) return { failed: 1 }
-      const unsaved = new Set()
-      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true, unsaved, withinMs, given })
+      const unsaved = new Set(), untold = new Set()
+      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true, unsaved, withinMs, given, untold })
       this.flushTabSnapshot()
-      return { ...result, unsaved: [...unsaved] }
+      for (const editor of untold) unsaved.add(editor) // asked about by name, like one that could not be saved
+      return { ...result, failed: unsaved.size, unsaved: [...unsaved] }
     })
     // 多实例守卫：本页经 navigateTo 反复进入时页面栈里会有多个存活实例，每个都在
     // mounted 绑定了全局（ipcRenderer/window 级）监听；全局事件只让最近展示的实例
@@ -6046,8 +6048,9 @@ export default {
       // 标签快照（dev-board#1049）：离开前同步写一次，不等节流
       if (this.flushTabSnapshot) this.flushTabSnapshot()
       try {
+        const untold = new Set()
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true, untold })
         if (result.failed > 0) {
           const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
           if (refused) {
@@ -6057,6 +6060,7 @@ export default {
           } else uni.showToast({ title: this.$t(result.copyOnly ? 'editor.copyOnlyLeave' : 'editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
+        if (untold.size && !await tellLoss([...untold], (k, p) => this.$t(k, p))) return false
       } catch (e) {
         console.warn('[project-overview] flush before leaving failed', e)
         uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
@@ -7207,12 +7211,14 @@ export default {
       // 落盘必须排在 clearSession 之前：会话一清，保存请求就是未授权，
       // 用户「退出登录」等于顺手丢掉最后几秒的修改。
       try {
+        const untold = new Set()
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true, untold })
         if (result.failed > 0) {
           uni.showToast({ title: this.$t(result.copyOnly ? 'editor.copyOnlyLeave' : 'editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
+        if (untold.size && !await tellLoss([...untold], (k, p) => this.$t(k, p))) return false
       } catch (e) {
         console.warn('[project-overview] flush before logout failed', e)
         uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
@@ -8097,8 +8103,9 @@ export default {
     /** 离开 / 可能离开工作台前的落盘（leaveWorkbench 的前半截）。落不下来就提示并返回 false。 */
     async flushBeforeLeaving(attempt = leaveAttempt()) {
       try {
+        const untold = new Set()
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true, untold })
         if (result.failed > 0) {
           const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
           if (refused) {
@@ -8108,6 +8115,7 @@ export default {
           } else uni.showToast({ title: this.$t(result.copyOnly ? 'editor.copyOnlyLeave' : 'editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
+        if (untold.size && !await tellLoss([...untold], (k, p) => this.$t(k, p))) return false
         return await confirmLeaveWithDrafts(this.projectId, attempt)
       } catch (e) {
         console.warn('[project-overview] flush before leaving failed', e)

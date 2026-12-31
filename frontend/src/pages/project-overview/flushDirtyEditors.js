@@ -42,9 +42,11 @@ export function reloadPendingClean(inst) {
   return !!(inst && inst._pendingReload && !inst.dirty && !inst.saving)
 }
 
+// untold: a Set that receives the editors whose engine stopped with words that may be missing, which the user has not seen
+// yet (dev-board#3178). Nothing is left to save for them, so they are not failed: the caller tells the user before leaving.
 // withinMs: the time all of them have together; given: editors the user chose to leave unsaved (quitting, dev-board#3178).
 export async function flushDirtyEditors(libreRefs, plainTextRefs, { timeoutMs = 10000, final = false, unsaved: failed = new Set(),
-  withinMs = 0, given } = {}) {
+  withinMs = 0, given, untold } = {}) {
   const end = withinMs > 0 ? Date.now() + withinMs : Infinity
   const textLike = () => [].concat(plainTextRefs || []).flatMap(refs => Object.values(refs || {}))
   let flushed = 0
@@ -81,6 +83,7 @@ export async function flushDirtyEditors(libreRefs, plainTextRefs, { timeoutMs = 
   for (const inst of textLike()) {
     if (inst && inst.file && (inst.dirty || inst.saving)) failed.add(inst)
   }
+  if (untold) for (const inst of Object.values(libreRefs || {})) if (inst?.file && inst.untoldLoss?.()) untold.add(inst)
   const copyOnly = failed.size > 0 && [...failed].every(inst => inst.savedCopyName && !inst.saving && !late.has(inst))
   return { flushed, failed: failed.size, ...(copyOnly ? { copyOnly } : {}) }
 }

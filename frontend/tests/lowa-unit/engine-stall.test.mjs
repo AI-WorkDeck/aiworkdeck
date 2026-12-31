@@ -22,7 +22,7 @@ const mounted = []
 let clock = 0, late
 const at = () => clock
 const scope = { ...barriers, ...loadFailure, ...watch, createEngineWatch: () => watch.createEngineWatch({ now: at }), observeLocalContentBackend, exportHasLatestInput, createTypingLedger, createRelayExecutor: o => { late = o.onLateResult; return createRelayExecutor(o) },
-  ReviewPanel: null, EditorToolbar: null, EvidenceStaleBar: null, getFileWriteUrl: id => '/upload/' + id,
+  EDITOR_NO_WEBGL: 'EDITOR_NO_WEBGL', ReviewPanel: null, EditorToolbar: null, EvidenceStaleBar: null, getFileWriteUrl: id => '/upload/' + id,
   stampApplication: async b => b, documentStampApplication: async () => null, confirmOfficeDraft: async () => true,
   uni: { $emit() {}, showToast() {} }, host: { zetaoffice: { getEditor: async () => { if (scope.failMount) throw new Error('no page'); return {} } } } }
 const options = new Function(...Object.keys(scope), body)(...Object.values(scope))
@@ -329,4 +329,53 @@ test('typing without a pause: the file is exported and sent when the limit is re
     assert.ok(sent.length >= 2 && sent[0] <= most, `export ${lastExportMs} ms, a key every ${gapMs} ms: saved at ${sent}`)
     for (let i = 1; i < sent.length; i++) assert.ok(sent[i] - sent[i - 1] >= Math.min(10, lastExportMs / 25), 'not more often than the limit: ' + sent)
   }
+})
+
+// The text on the panel and on the strip above the preview. "The network or a firewall may be blocking the engine
+// files" is only for files that did not arrive.
+test('the engine stops while starting: no word about the network; a file that did not arrive: said', () => {
+  const start = (msg, engineLoss = null) => {
+    const vm = editor(() => undefined, { ready: false, statusKey: 'booting', engineLoss, _lossRetried: true })
+    vm._endpointUp = false
+    vm.say(msg)
+    return options.computed.bootFailText.call(vm)
+  }
+  for (const loss of [null, { unsaved: false, unsure: true, at: 0 }]) {
+    assert.equal(start({ type: 'engine-failed' }, loss), 'editor.status.bootFailed')
+    assert.equal(start({ type: 'boot-failed', message: 'uno_main rejected: x' }, loss), 'editor.status.bootFailed')
+    assert.equal(start({ type: 'engine-failed', resource: true }, loss), 'editor.bootFailedHint')
+    assert.equal(start({ type: 'boot-failed', message: 'failed to load soffice.js from /lowa/', resource: true }, loss), 'editor.bootFailedHint')
+  }
+  assert.equal(source.includes("$t('editor.bootFailedHint', { reason: bootFailReason })"), false, 'the template shows bootFailText')
+  assert.equal(source.split('{{ bootFailText }}').length, 3)
+})
+
+// dev-board#3178: words may be missing and the user has not had it on screen yet. Whoever closes the editor asks.
+const loss = { unsaved: false, unsure: true, copyName: '', at: 0, since: 0, slow: false }
+const look = vm => { const now = options.computed.lossOnScreen.call(vm); if (now) options.watch.lossOnScreen.call(vm, now) }
+test('words that may be missing: untold from the stop until it is on screen in front of the user', async () => {
+  const vm = editor(() => ({ success: true }), { realRecovery: true, dirty: false, remountEditor: async () => {}, currentRevisionView: () => null, loadingOverlayVisible: true })
+  vm.noteTyping(); clearTimeout(vm._typingProbeTimer)
+  await vm.onGuestProcessGone('gone')
+  vm.ready = false; vm.engineLossText = ''; look(vm)
+  assert.match(vm.untoldLoss(), /editor\.engineReopenDisk.*editor\.engineWordsUnsure/, 'the first seconds of opening again')
+  vm.active = false; vm.ready = true
+  await vm.afterEngineRenewed()
+  vm.loadingOverlayVisible = false; look(vm)
+  assert.match(vm.untoldLoss(), /editor\.engineWordsUnsure/, 'recovered behind another tab')
+  vm.active = true; look(vm)
+  assert.equal(vm.untoldLoss(), '')
+})
+test('nothing missing: nothing to tell', async () => {
+  const vm = editor(() => ({ success: true }), { realRecovery: true, dirty: false, remountEditor: async () => {}, currentRevisionView: () => null })
+  await vm.onGuestProcessGone('gone')
+  assert.equal(vm.untoldLoss(), '')
+})
+test('a second stop is told again, with what the first one lost', async () => {
+  const vm = editor(() => ({ success: true }), { realRecovery: true, dirty: true, remountEditor: async () => {}, currentRevisionView: () => null })
+  await vm.onGuestProcessGone('gone')
+  vm.lossTold()
+  assert.equal(vm.untoldLoss(), '')
+  await vm.onGuestProcessGone('gone again')
+  assert.match(vm.untoldLoss(), /editor\.engineUnsavedLost/)
 })

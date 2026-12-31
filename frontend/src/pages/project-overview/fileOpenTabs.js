@@ -18,6 +18,7 @@ import { isDocxDoc, runDocxComparison } from '@/utils/docxComparison.js'
 import { errorText } from '@/utils/errorToast.js'
 import { flushEditorsForFiles } from '@/utils/deletedFileTabs.js'
 import { saveWithin } from '@/utils/engineWatch.js'
+import { tellLoss } from '@/utils/untoldLoss.js'
 
 // 轻量文本编辑器（PlainTextEditor.vue）承接的扩展名（dev-board#37）。
 // dev-board#61 插件开发形态起收纳代码文件（js/json/html/css 等），供律师直改插件源码。
@@ -670,16 +671,22 @@ export const fileOpenTabsMethods = {
               }
               const discard = await new Promise((resolve) => uni.showModal({
                 title: this.$t(copy ? 'editor.copyCloseTitle' : 'editor.unsavedCloseTitle'),
-                content: copy ? this.$t('editor.copyCloseBody', { name: copy }) : [this.$t('editor.unsavedCloseBody'), inst.unsavedCloseDetail?.()].filter(Boolean).join('\n'),
+                content: [this.$t(copy ? 'editor.copyCloseBody' : 'editor.unsavedCloseBody', { name: copy }), inst.untoldLoss?.() || (copy ? '' : inst.unsavedCloseDetail?.())].filter(Boolean).join('\n'),
                 confirmText: this.$t(copy ? 'common.close' : 'editor.discardAndClose'),
                 cancelText: this.$t('editor.keepEditing'),
                 success: (res) => resolve(!!res.confirm),
                 fail: () => resolve(false),
               }))
+              inst.lossTold?.()
               if (!discard) return
               inst.discardPendingSave()
             }
           } finally { inst._closePending = false }
+        }
+        // the engine stopped, words may be missing, and the user has not seen that yet (dev-board#3178)
+        if (inst?.untoldLoss?.()) {
+          inst._closePending = true
+          try { if (!await tellLoss([inst], (k, p) => this.$t(k, p))) return } finally { inst._closePending = false }
         }
         // 落盘期间列表可能已变（并发关闭）——重新定位，已被移除则到此为止
         idx = list.findIndex(f => f.id === fileId)
