@@ -331,7 +331,7 @@
   "panel.rfp.dropRfpHint": "Draf dijana daripada teks notis. Seret dokumen tender rasmi untuk melengkapkan kriteria pemarkahan.",
   "panel.rfp.dropRfpNoDraft": "Tambahkan dokumen tender rasmi ke projek ini untuk melengkapkan kriteria pemarkahan secara automatik.",
   "panel.leads.searchOnce": "Cari sekali {price}",
-  "panel.leads.autoRefresh": "Kemas kini automatik sekali sehari",
+  "panel.leads.autoRefresh": "Kemas kini automatik sekali sehari, {price} setiap kali",
   "panel.leads.detailPrice": "Baca notis {price}",
   "panel.leads.noBody": "Notis tanpa kandungan",
   "panel.leads.updatedAt": "Dikemas kini: {time}",

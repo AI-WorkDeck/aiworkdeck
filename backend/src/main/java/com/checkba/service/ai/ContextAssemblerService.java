@@ -159,6 +159,8 @@ public class ContextAssemblerService {
     /** 团队知识库的自动检索（A3，dev-board#1998）；字段注入 + required=false，与上面同一口径。 */
     @Autowired(required = false)
     private com.checkba.service.vault.VaultKnowledgeService vaultKnowledgeService;
+    /** Fetches of the knowledge base part in one turn while it keeps changing, before leaving it out. */
+    private static final int VAULT_TRIES = 3;
 
     /**
      * 模板画像解析（dev-board#729 ②）：末位提醒要直接告诉模型「本项目有没有画像」。
@@ -643,6 +645,7 @@ public class ContextAssemblerService {
         // 交办运行同样没有，而且知识库里的「AI Memory」就是团队记忆，整段不给
         java.util.function.Supplier<String> vaultTask = vaultKnowledgeService != null && !assistantWorkspace && !assignmentRun
                 ? () -> vaultContext(userPrompt, english, ledger) : null;
+        final String vaultScope = vaultTask == null ? null : vaultKnowledgeService.scope();
         java.util.function.Supplier<String> memIndexFuture = fanOut(memIndexTask, projectId, conversationId, userId);
         java.util.function.Supplier<String> vaultFuture = fanOut(vaultTask, projectId, conversationId, userId);
         java.util.function.Supplier<Optional<ProjectMemory>> projectMemoryFuture =
@@ -1270,7 +1273,20 @@ public class ContextAssemblerService {
         
         // 团队知识库（A3）：本机有知识库时提醒可查，并附上与本轮问题相关的摘录（随问题变，放 volatileText）。
         if (vaultFuture != null) {
+            // 上面取共享记忆时官网可能刚说这个账户已不在团队：并行取的那段出自旧团队的文件夹，重取；
+            // 重取的那段同样要核对，一直在换就这一轮不放知识库摘录
+            String fetchedFrom = vaultScope;
             String vaultBlock = vaultFuture.get();
+            for (int tried = 1; ; tried++) {
+                String scopeNow = vaultKnowledgeService.scope();
+                if (java.util.Objects.equals(fetchedFrom, scopeNow)) break;
+                if (tried >= VAULT_TRIES) {
+                    vaultBlock = null;
+                    break;
+                }
+                fetchedFrom = scopeNow;
+                vaultBlock = vaultTask.get();
+            }
             if (vaultBlock != null && !vaultBlock.isBlank()) volatileText.append(vaultBlock);
         }
 

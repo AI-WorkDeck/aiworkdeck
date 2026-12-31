@@ -24,6 +24,8 @@
 // isolated<->non-isolated boundary, which would need on-device validation
 // first. (Transfer stays a possible later optimization — see #47 notes.)
 
+import { withEngineShape } from '../utils/docxEngineShape.js'
+
 const TAG = 'lo-relay' // ignore unrelated messages on a shared channel
 
 /**
@@ -267,7 +269,11 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
       const packages = Object.entries(params || {}).filter(([, value]) => sources.includes(value) && isZip(value))
       if (!packages.length) { if (preparing) preparing.then(() => post(params)); else post(params); return }
       const prepared = import('../utils/docxFieldText.js')
-        .then(async ({ holdFields }) => ({ ...params, ...Object.fromEntries(await Promise.all(packages.map(async ([key, value]) => [key, await holdFields(value)]))) }))
+        .then(async ({ holdFields }) => {
+          const opening = packages.map(() => ({}))
+          const held = await Promise.all(packages.map(async ([key, value], i) => [key, await holdFields(value, opening[i])]))
+          return { ...params, ...Object.fromEntries(held), fixedNumbers: opening.flatMap(one => one.fixedNumbers || []) }
+        })
         .catch(error => { console.warn('[docx-fields] Unavailable:', error); return params })
       const turn = Promise.all([prepared, preparing]).then(([held]) => { if (preparing === turn) preparing = null; post(held) })
       preparing = turn
@@ -300,7 +306,7 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
     pending.clear()
     tombstones.clear()
   }
-  return { executeCommand, dispose }
+  return withEngineShape({ executeCommand, dispose })
 }
 
 /**

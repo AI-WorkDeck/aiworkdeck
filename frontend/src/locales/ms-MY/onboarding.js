@@ -123,6 +123,10 @@ export default {
     "retry": "Cuba lagi",
     "bootingLocal": "Sedang memulakan perkhidmatan tempatan",
     "bootingEmulated": "Persekitaran maya/emulasi dikesan. Pelancaran pertama mungkin mengambil masa beberapa minit, sila tunggu.",
-    "detailLabel": "Butiran: "
+    "detailLabel": "Butiran: ",
+    "databaseUnreadable": "Pangkalan data pada komputer ini tidak dapat dibuka. Aplikasi tidak mengosongkan atau menggantikan fail asal.",
+    "databaseFile": "Lokasi pangkalan data:",
+    "databaseBackups": "Lokasi sandaran:",
+    "databaseNoBackup": "Belum ada sandaran."
   }
 }

@@ -8,7 +8,7 @@
   <scroll-view scroll-y class="vh">
     <view class="vh-inner">
       <view class="vh-head">
-        <text class="vh-title">{{ $t('vault.teamVault') }}</text>
+        <text class="vh-title">{{ $t(team && !team.team ? 'vault.railLabel' : 'vault.teamVault') }}</text>
         <text class="vh-scope">{{ scope }}</text>
         <text v-if="org" class="vh-org" :title="org">{{ org }}</text>
       </view>

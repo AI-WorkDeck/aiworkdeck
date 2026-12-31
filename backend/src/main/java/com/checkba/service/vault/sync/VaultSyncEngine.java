@@ -67,6 +67,7 @@ public final class VaultSyncEngine {
     private final Path root;
     private final VaultSyncState state;
     private final Clock clock;
+    private final java.util.function.BooleanSupplier selected;
     private volatile boolean admin;
     private volatile List<VaultSyncApi.Lock> locks = List.of();
 
@@ -77,7 +78,20 @@ public final class VaultSyncEngine {
     /** 上一个文件的拉取刚因「离线」失败：再来一个就是真离线，本轮停下。 */
     private boolean lastApplyOffline;
 
+    /** 同步途中知识库换了（离开团队、换位置）：这一轮到此为止。 */
+    static final class Superseded extends RuntimeException {
+        Superseded() {
+            super("vault changed during sync", null, false, false);
+        }
+    }
+
     public VaultSyncEngine(VaultSyncApi api, String vaultId, Path rootReal, VaultSyncState state, boolean admin, Clock clock) {
+        this(api, vaultId, rootReal, state, admin, clock, () -> true);
+    }
+
+    VaultSyncEngine(VaultSyncApi api, String vaultId, Path rootReal, VaultSyncState state, boolean admin, Clock clock,
+                    java.util.function.BooleanSupplier selected) {
+        this.selected = selected;
         this.api = api;
         this.vaultId = vaultId;
         this.root = rootReal;
@@ -98,6 +112,15 @@ public final class VaultSyncEngine {
         return state;
     }
 
+    boolean selected() {
+        return selected.getAsBoolean();
+    }
+
+    /** 每个文件动手之前问一次。团队与文件夹在一个引擎里固定成对，所以一个文件做到一半可以做完。 */
+    void requireSelected() {
+        if (!selected()) throw new Superseded();
+    }
+
     /** 路径是否在锁定文件夹里（锁对管理员不生效）。 */
     public boolean lockedForMe(String path) {
         return !admin && lockedFolder(path) != null;
@@ -115,6 +138,7 @@ public final class VaultSyncEngine {
     // ================================================================ 一轮
 
     public Report sync() throws IOException {
+        requireSelected(); // 还没开始就换了：不写也不发
         pulled = 0;
         pushed = 0;
         conflicts.clear();
@@ -152,6 +176,7 @@ public final class VaultSyncEngine {
         String after = null;
         long cursor = -1;
         while (true) {
+            requireSelected();
             VaultSyncApi.TreePage page = api.tree(vaultId, after, 1000);
             if (cursor < 0) cursor = page.cursor();
             for (VaultSyncApi.Rev r : page.files()) applyIsolated(r);
@@ -166,6 +191,7 @@ public final class VaultSyncEngine {
     // ================================================================ 拉
 
     void pull() throws IOException {
+        requireSelected();
         long since = state.data().cursor;
         Map<String, VaultSyncApi.Rev> latest = new LinkedHashMap<>();
         while (true) {
@@ -195,6 +221,7 @@ public final class VaultSyncEngine {
      * 连着两个文件都「离线」才算真断网，照旧抛出让本轮停下。
      */
     private void applyIsolated(VaultSyncApi.Rev r) throws IOException {
+        requireSelected();
         VaultSyncState.Retry prior = state.data().retry.remove(r.fileId());
         try {
             applyRemote(r);
@@ -334,6 +361,7 @@ public final class VaultSyncEngine {
 
         // 2. 改名（本地路径 ≠ 服务器路径）
         for (String p : new ArrayList<>(files.keySet())) {
+            requireSelected();
             VaultSyncState.Entry e = files.get(p);
             if (e == null || p.equals(e.serverPath()) || !local.containsKey(p)) continue;
             if (!pushable(p) || !pushable(e.serverPath())) continue;
@@ -351,6 +379,7 @@ public final class VaultSyncEngine {
 
         // 3. 更新与 4. 新建
         for (String p : local.keySet()) {
+            requireSelected();
             VaultSyncState.Entry e = files.get(p);
             if (e != null && !p.equals(e.serverPath())) continue; // 改名没成功，下一轮再说
             if (e != null && unchanged(p, e)) continue;
@@ -370,6 +399,7 @@ public final class VaultSyncEngine {
 
         // 5. 删除
         for (String m : missing) {
+            requireSelected();
             VaultSyncState.Entry e = files.get(m);
             if (e == null) continue;
             if (lockedForMe(e.serverPath())) {

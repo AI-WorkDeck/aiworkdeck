@@ -13,7 +13,6 @@ import logging
 import base64
 import re
 import time
-import requests
 from io import BytesIO
 from typing import Optional, List
 from openai import DefaultHttpxClient, OpenAI
@@ -21,6 +20,7 @@ from PIL import Image
 from .base import ImageProvider
 from . import image_policy
 from config import get_config
+from utils import safe_fetch
 
 logger = logging.getLogger(__name__)
 
@@ -300,9 +300,9 @@ class OpenAIImageProvider(ImageProvider):
                     if markdown_matches and not is_openrouter:
                         image_url = markdown_matches[0]  # Use the first image URL found
                         try:
-                            response = requests.get(image_url, timeout=30, stream=True)
-                            response.raise_for_status()
-                            image = Image.open(BytesIO(response.content))
+                            # [checkba] dev-board#2624: the URL comes from the model reply; every hop is address-checked
+                            data = safe_fetch.fetch(image_url, max_bytes=safe_fetch.IMAGE_MAX_BYTES, timeout=30)
+                            image = Image.open(BytesIO(data))
                             image.load()  # Ensure image is fully loaded
                             logger.debug(f"Successfully downloaded image from Markdown URL: {image.size}, {image.mode}")
                             return image
@@ -315,9 +315,9 @@ class OpenAIImageProvider(ImageProvider):
                     if url_matches and not is_openrouter:
                         image_url = url_matches[0]
                         try:
-                            response = requests.get(image_url, timeout=30, stream=True)
-                            response.raise_for_status()
-                            image = Image.open(BytesIO(response.content))
+                            # [checkba] dev-board#2624: the URL comes from the model reply; every hop is address-checked
+                            data = safe_fetch.fetch(image_url, max_bytes=safe_fetch.IMAGE_MAX_BYTES, timeout=30)
+                            image = Image.open(BytesIO(data))
                             image.load()
                             logger.debug(f"Successfully downloaded image from plain URL: {image.size}, {image.mode}")
                             return image

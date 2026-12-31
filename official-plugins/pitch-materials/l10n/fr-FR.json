@@ -331,7 +331,7 @@
   "panel.rfp.dropRfpHint": "Brouillon généré depuis l’avis. Déposez le dossier d’appel d’offres officiel pour compléter les critères de notation.",
   "panel.rfp.dropRfpNoDraft": "Ajoutez le dossier d’appel d’offres officiel à ce projet pour compléter automatiquement les critères de notation.",
   "panel.leads.searchOnce": "Rechercher une fois {price}",
-  "panel.leads.autoRefresh": "Actualiser automatiquement une fois par jour",
+  "panel.leads.autoRefresh": "Actualiser automatiquement une fois par jour, {price} à chaque fois",
   "panel.leads.detailPrice": "Lire l’avis {price}",
   "panel.leads.noBody": "Avis sans texte",
   "panel.leads.updatedAt": "Mis à jour : {time}",

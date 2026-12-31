@@ -7,7 +7,7 @@ import os
 import json
 import re
 import logging
-import requests
+from io import BytesIO
 from typing import List, Dict, Optional, Union
 from textwrap import dedent
 from PIL import Image
@@ -28,6 +28,7 @@ from .prompts import (
 )
 from .ai_providers import get_text_provider, get_image_provider, TextProvider, ImageProvider
 from config import get_config
+from utils import safe_fetch
 
 logger = logging.getLogger(__name__)
 
@@ -309,11 +310,11 @@ class AIService:
         """
         try:
             logger.debug(f"Downloading image from URL: {url}")
-            response = requests.get(url, timeout=30, stream=True)
-            response.raise_for_status()
+            # [checkba] dev-board#2624: the URL comes from project material; every hop is address-checked
+            data = safe_fetch.fetch(url, max_bytes=safe_fetch.IMAGE_MAX_BYTES, timeout=30)
             
             # 从响应内容创建 PIL Image
-            image = Image.open(response.raw)
+            image = Image.open(BytesIO(data))
             # 确保图片被加载
             image.load()
             logger.debug(f"Successfully downloaded image: {image.size}, {image.mode}")

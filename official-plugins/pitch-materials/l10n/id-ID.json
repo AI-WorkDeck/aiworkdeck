@@ -331,7 +331,7 @@
   "panel.rfp.dropRfpHint": "Draf dibuat dari isi pengumuman. Seret dokumen RFP resmi untuk melengkapi kriteria penilaian.",
   "panel.rfp.dropRfpNoDraft": "Tambahkan dokumen RFP resmi ke proyek ini untuk melengkapi kriteria penilaian secara otomatis.",
   "panel.leads.searchOnce": "Cari sekali {price}",
-  "panel.leads.autoRefresh": "Perbarui otomatis sekali sehari",
+  "panel.leads.autoRefresh": "Perbarui otomatis sekali sehari, {price} setiap kali",
   "panel.leads.detailPrice": "Baca pengumuman {price}",
   "panel.leads.noBody": "Pengumuman tanpa isi",
   "panel.leads.updatedAt": "Diperbarui: {time}",

@@ -488,6 +488,7 @@
     if (changed || !nextStatus.available) {
       invalidateLeadsCache(changed || !nextStatus.available);
     }
+    await dropAutoOnPriceChange();
   }
 
   function currentLeadQuery() {
@@ -541,30 +542,63 @@
   }
   const scoreSource = () => (state.libraryLoaded ? state.library : (state.leads.profileCache || state.library));
 
-  const readAuto = async () => {
-    const saved = await autoBid.readStorageJson(awd, sKey('bidLeadAuto'), {});
+  /**
+   * 每天自动更新的设置：onPrice 是律师亲手勾上时看到的价格，空的就是没勾；lastDate 是今天不再自动搜的日期。
+   * 0.3.2 发布前的记录只有 seenPrice / off，是搜索成功后自动写的，不算律师勾过，一律当没勾。
+   */
+  const readAuto = async (key) => {
+    const saved = await autoBid.readStorageJson(awd, key || sKey('bidLeadAuto'), {});
     return saved && typeof saved === 'object' ? saved : {};
   };
+  const autoOn = () => !!searchPrice() && state.leads.auto.onPrice === searchPrice();
+
+  /** 价格和勾选时不一样了：取消勾选并存下来，以后变回原价也要律师重新勾。 */
+  async function dropAutoOnPriceChange() {
+    const price = searchPrice();
+    if (!price || !state.leads.auto.onPrice || state.leads.auto.onPrice === price) return;
+    const key = sKey('bidLeadAuto');
+    state.leads.auto = Object.assign({}, state.leads.auto, { onPrice: '' });
+    const saved = await readAuto(key);
+    if (saved.onPrice && saved.onPrice !== price) await autoBid.saveStorageJson(awd, key, Object.assign({}, saved, { onPrice: '' }));
+  }
+
+  /** 律师勾选或取消。勾的当天不搜，从隔天起每天最多一次。 */
+  async function setAutoRefresh(price) {
+    const key = sKey('bidLeadAuto');
+    try {
+      const saved = await readAuto(key);
+      const next = Object.assign({}, saved, price ? { onPrice: price, lastDate: today() } : { onPrice: '' });
+      await autoBid.saveStorageJsonStrict(awd, key, next);
+      if (key === sKey('bidLeadAuto')) state.leads.auto = next;
+    } catch (e) {
+      notice(t('panel.leads.autoSaveFailed'), 'error');
+    }
+    render();
+  }
 
   /**
    * 付费前先占住「今天已更新」，两个窗口同时打开也只有一个去搜。存储没有锁：写下自己的记号，
    * 稍等再读回来，还是自己的才算占到。存不下就不自动付费，免得每次打开都扣一次。
    */
   async function claimAutoRefresh(price) {
-    const saved = await readAuto();
+    const key = sKey('bidLeadAuto');
+    const saved = await readAuto(key);
+    if (key !== sKey('bidLeadAuto')) return false;
     state.leads.auto = saved;
-    if (saved.off || saved.seenPrice !== price || saved.lastDate === today()) return false;
+    if (saved.onPrice !== price || saved.lastDate === today()) return false;
     const claim = Math.random().toString(36).slice(2);
     try {
-      await autoBid.saveStorageJsonStrict(awd, sKey('bidLeadAuto'), Object.assign({}, saved, { lastDate: today(), claim }));
+      await autoBid.saveStorageJsonStrict(awd, key, Object.assign({}, saved, { lastDate: today(), claim }));
     } catch (e) { return false; }
     await new Promise((r) => setTimeout(r, 30));
-    state.leads.auto = await readAuto();
-    return state.leads.auto.claim === claim && !state.leads.auto.off;
+    const latest = await readAuto(key);
+    if (key !== sKey('bidLeadAuto')) return false;
+    state.leads.auto = latest;
+    return latest.claim === claim && latest.onPrice === price;
   }
 
   /**
-   * mode：'cache' 只看上次结果，绝不付费；'auto' 先看上次结果，律师按这个价格点过搜索、没有关掉、
+   * mode：'cache' 只看上次结果，绝不付费；'auto' 先看上次结果，律师按这个价格勾了每天自动更新、
    * 今天还没付费搜过时才更新一次；'user' 律师点了标着价格的按钮。
    */
   async function searchLeads(mode) {
@@ -612,7 +646,7 @@
       }
       state.leads.loading = false;
       const auto = state.leads.auto;
-      if (mode !== 'auto' || !price || auto.off || auto.seenPrice !== price || auto.lastDate === today()
+      if (mode !== 'auto' || !price || auto.onPrice !== price || auto.lastDate === today()
         || !(await claimAutoRefresh(price))) { render(); return; }
     }
     if (mySeq !== searchSeq || reqAccount !== state.accountKey || reqEpoch !== accountEpoch) return;
@@ -633,9 +667,11 @@
       showLeads(list, total, at);
       if (mode === 'user') {
         notice('');
-        // 搜成了才开始每天自动更新
-        state.leads.auto = Object.assign(await readAuto(), { seenPrice: price, lastDate: today() });
-        await autoBid.saveStorageJson(awd, sKey('bidLeadAuto'), state.leads.auto);
+        // 今天已经搜过，勾了每天自动更新的今天也不再搜；绝不在这里替律师勾上
+        const autoKey = sKey('bidLeadAuto');
+        const next = Object.assign({}, await readAuto(autoKey), { lastDate: today() });
+        await autoBid.saveStorageJson(awd, autoKey, next);
+        if (autoKey === sKey('bidLeadAuto')) state.leads.auto = next;
       }
     } catch (e) {
       if (myGen !== leadsGen || mySeq !== searchSeq || reqAccount !== state.accountKey || reqEpoch !== accountEpoch) return;
@@ -715,20 +751,14 @@
       }),
       el('span', { text: t('panel.leads.includeForecast') })
     ]);
-    const autoToggle = state.leads.auto.seenPrice ? el('label', { className: 'pm-check pm-auto-toggle' }, [
+    const autoPrice = searchPrice();
+    const autoToggle = autoPrice ? el('label', { className: 'pm-check pm-auto-toggle' }, [
       el('input', {
         type: 'checkbox',
-        checked: !state.leads.auto.off,
-        onchange: (e) => {
-          const off = !e.target.checked;
-          readAuto().then(async (saved) => {
-            const next = Object.assign({}, state.leads.auto, saved, { off });
-            await autoBid.saveStorageJsonStrict(awd, sKey('bidLeadAuto'), next);
-            state.leads.auto = next;
-          }).catch(() => notice(t('panel.leads.autoSaveFailed'), 'error')).then(render);
-        }
+        checked: autoOn(),
+        onchange: (e) => { setAutoRefresh(e.target.checked ? autoPrice : ''); }
       }),
-      el('span', { text: t('panel.leads.autoRefresh') })
+      el('span', {}, priced('panel.leads.autoRefresh', autoPrice))
     ]) : null;
     const priceNode = searchPrice()
       ? el('span', { className: 'pm-leads-price' }, priced('panel.leads.priceHint', searchPrice()))

@@ -26,7 +26,7 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 
 ## 契约
 
-- **位置**：`SystemSettingService` 键 `vault.path.<scope>`（空=默认）；`vault.scope` 缓存 `<scopeKey>\n<团队名>`。scope 为 `team:<id>` 或 `personal`，只在 `GET /api/vault/info?refresh=true` 经既有 `AccountService.fetchTeam()` 刷新，失败沿用缓存。默认 `${user.home}/AI WorkDeck Vault/<团队名|Personal>`——桌面端给后端 `-Duser.home=<AWD_HOME>`，隔离自动成立。
+- **位置**：`SystemSettingService` 键 `vault.path.<scope>`（空=默认）；`vault.scope` 缓存 `<scopeKey>\n<团队名>`。scope 为 `team:<id>` 或 `personal`，经既有 `AccountService.fetchTeam()` 刷新（打开知识库、同步回 403、运行期间每 6 小时），失败沿用缓存。默认 `${user.home}/AI WorkDeck Vault/<团队名|Personal>`——桌面端给后端 `-Duser.home=<AWD_HOME>`，隔离自动成立。
 - **版本号** = 文件字节的 SHA-256（不用 mtime：exFAT/SMB 只有 2 秒精度）。已存在的文件必须带 `expectedRevision` 才能写（不带 = 409，禁止盲写）；大小写不同的同名文件视为同一个（`caseVariant`）。冲突回 409 `conflict`（`revision`，文件已删时 `exists:false`），前端给「载入磁盘版本 / 保留我的修改」。
 - **前端适配器**：每篇笔记一个 `vaultNoteAdapter`，路径与版本在创建时绑定；`PlainTextEditor` 在 mounted 里把 `vault` prop 存成 `_vault`。卸载兜底保存因此永远写回它自己那篇；「载入磁盘版本」先 `discard()` 旧适配器。编辑器经 `registerVaultEditor` 登记到 `_plainTextRefs.vault`，切项目/退出登录/退出应用随 `flushDirtyEditors` 落盘。
 - **显示名称**（#2005）：`vaultTree.js` 只将根目录 `AI Memory` 显示成「团队规矩」/「Team rules」，嵌套的用户同名文件夹不映射；存储、同步、链接和提示词路径不变。笔记标题隐藏 `.md`，重命名仍经 `noteFileName` 补后缀。属性折叠不得解析重写原文；`vault-wording-2005.test.mjs` 逐字节守 BOM、CRLF、混合换行与撤销后的保存。
@@ -59,6 +59,19 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 - 测试用的 `FakeVaultServer` 实现的是 Java 接口，HTTP 回包形状只有 `HttpVaultSyncApiTest` 守着——改协议解析时两边一起看。
 - 状态读取（`status()`、`localVault()`、`lockedFolderForMe`）不能拿同步锁：同步轮次里有网络 IO。
 - 本地联调：官网副本要带上仓库里跟踪的 `data/articles.json`（只拷代码不拷 `data/` 时开发服务器重启后 500）；桌面用 `AI_ACCOUNT_BASE_URL` 指向本地官网，`POST /api/account/connect {key}` 连接，`GET /api/vault/info?refresh=true` 切到团队 vault。
+
+**离开团队（dev-board#2669）**：官网明确说这个账户不在本机知识库的那个团队时，范围立刻换成个人（或新团队），团队记忆、`vault_search` / `vault_read`、自动摘录与知识库问答随之不再用旧文件夹。
+- **只有一处决定属于哪个团队**：`VaultService.teamAnswered`。会带回答案的请求先 `askTeam()` 取号，晚到的旧回答丢掉（现在是个人知识库也一样）。来源：每轮取共享记忆（`VaultMemoryGateway.listSpaces`）、打开知识库、知识库首页、同步回 403、每 6 小时；知识库问答不等官网，超过 3 分钟没有回答才在后台问，下一个问题起生效。
+- **发出前再核一次**：知识库问答在真正调模型前（`VaultAskService.Ai.complete` 的 `stillChosen`）、对话摘录在第二次取回后拼进上下文前，都再核选择号；变了就不发、重新读。最多试 `VaultService.SELECTION_TRIES`（3）次，仍在变就抛 `vault_changed`（`VaultService.changed()`），对话这一轮不带知识库摘录。
+- 后台来的回答（`mayJoin=false`：共享记忆、首页、同步、定时）只管离开与换团队；同一团队改名不更新 `scopeName`（默认文件夹名取自它，不能在后台换文件夹），打开知识库（`info?refresh=true`）时才更新。
+- **只认完整的回答**（`TeamAnswer`）：团队要有有效 id 与名称；「不在团队」要明说（`team:null` 且带 `invites`，或唯一一行 `no_team` 且 `available:false`）。其余一律不改，也不记为核对过。
+- `VaultMemoryGateway.listSpaces` 只在官网没给出有效回答（离线、未连接、回包不全）或回答就是这个团队时，才用本机同步文件夹顶上团队那一行；这一轮官网明说「不在团队 / 在另一个团队」，即使旧回答被丢掉、范围还没换，也不顶上。官网（`lib/shared-memory.ts` `memorySpaces`）对已移出的账户回 `{id:null, scope:"team", available:false, reason:"no_team"}`，`GET /api/account/team` 回 `{team:null, invites:[…]}`。
+- `VaultSyncService` 两把锁：`round` 排同步与其他联网操作；`lock` 只护引擎更换与排程，不跨网络、不推送——每轮对话取本机总表与换知识库都要它。
+- **团队与文件夹一次读出**：`VaultService.Selection`（范围、文件夹、选择号）不可变，换团队或换位置就换号。同步引擎从头到尾用一份，开始前与每个文件动手前核对号，变了就停；要「先判断再写入」的（团队记忆工具、存入文件、标为已核、首次整理）取号后经 `whileSelected` 写。不要再分别调 `scope()` 与 `root()` 配对用。
+- **整理资料的目的地**在点「开始」时定下（先于联网检查）、写进 job.json 并显示；知识库换了就停在 `vault_changed`，界面问过人、带着看到的那个号（`Place.number`）才改写到现在的。没有记录目的地的旧任务一律先问。排队中的历史、锁定、恢复、暂停遇到换库回 409 `vault_changed`，不落到现在这个团队上。
+- 文件留在本机，位置记在 `vault.left`，`Info.leftPath` 让界面底部提示一行。
+- **默认文件夹有归属**（`vault.folderOwner.*`，旧数据看同步记录）：同名的另一个团队得到带短后缀的文件夹，否则新团队会读到、还会同步走旧团队的笔记。
+- 律所记忆每次都问官网，没有本机副本。回归 `LeftTeamMemoryTest`、`VaultReviewTest`。
 
 ## AI 检索（A3，dev-board#1998）
 
