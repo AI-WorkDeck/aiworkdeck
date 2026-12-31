@@ -182,6 +182,24 @@ test('a file that is slow to open or export is given in proportion', async () =>
   }
 })
 
+// Measured: typing right after opening a contract full of changes, while the page reads the whole text for the writing
+// aids. The host does not see those reads, only that the engine was silent for 42 seconds and then answered.
+test('once silent for a while and then answering: from then on this file is given four times that', async () => {
+  let up = false
+  const vm = editor(() => (up ? { success: true } : undefined))
+  key(vm)
+  await pass(vm, 40)
+  up = true
+  vm.say({ type: 'modified' }); vm._engineAsked = false
+  await vm.executor.executeCommand('get_ui_state', {}, { background: true })
+  up = false
+  key(vm)
+  await pass(vm, 150)
+  assert.deepEqual(vm.gone, [])
+  await pass(vm, 20)
+  assert.equal(vm.gone.length, 1)
+})
+
 test('autosave waiting on a stopped engine does not hide it once an export was timed', async () => {
   const vm = editor(() => undefined, { _fileWorkMs: 900 })
   vm.executor.executeCommand('export_document', {})

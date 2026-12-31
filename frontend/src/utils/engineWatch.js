@@ -19,8 +19,9 @@ export const CLOSE_MIN_MS = 20000
 export const CLOSE_MAX_MS = 120000
 
 export function createEngineWatch({ now = Date.now } = {}) {
-  let given = 0, settled = 0, silent = 0, last = now(), long = [] // the commands in hand that may take long
-  const settle = (n) => { silent = 0; settled = Math.max(settled, n); long = long.filter(c => c.n > settled) }
+  let given = 0, settled = 0, silent = 0, longest = 0, last = now(), long = [] // the commands in hand that may take long
+  const heard = () => { longest = Math.max(longest, silent); silent = 0 }
+  const settle = (n) => { heard(); settled = Math.max(settled, n); long = long.filter(c => c.n > settled) }
   return {
     /** Something the engine has to handle. Returns its number, for answered(). */
     gave(ms = 0) {
@@ -32,9 +33,11 @@ export function createEngineWatch({ now = Date.now } = {}) {
     /** The engine answered number n, so it has handled everything given before it (it works in order). */
     answered: settle,
     /** Any other sign of life: progress, a change it reports, a late result. */
-    heard() { silent = 0 },
+    heard,
     owes: () => settled < given,
     silentMs: () => (settled < given ? silent : 0),
+    /** The longest silence that ended by itself: this file does keep the engine that busy. A stop never ends, so never counts. */
+    longestMs: () => longest,
     /** The longest wait the work in hand may take. */
     allowMs: () => Math.max(0, ...long.map(c => c.ms)),
     tick() {

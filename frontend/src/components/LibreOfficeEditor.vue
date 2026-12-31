@@ -3339,6 +3339,8 @@ export default {
       watch?.tick()
       if (this.engineLoss && !this.ready) { this.watchReopening(); return }
       if (!watch?.owes() || !this.ready || !this.file || this.docLoadFailed || this._nativeSurface || !this.executor) return
+      // the page's own reads are not seen here, only how long the engine was silent before it answered again
+      this._fileWorkMs = Math.max(this._fileWorkMs || 0, watch.longestMs())
       const silent = watch.silentMs()
       if (silent >= Math.max(STALL_MIN_MS, STALL_WORK_FACTOR * (this._fileWorkMs || 0), watch.allowMs())) {
         this.onGuestProcessGone('engine not responding for ' + Math.round(silent / 1000) + 's')
