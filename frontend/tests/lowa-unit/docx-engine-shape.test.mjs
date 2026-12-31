@@ -200,6 +200,25 @@ test('a paragraph end that was added and deleted again gets back the half the en
   assert.doesNotMatch(await through(body, x => dropped(x).replace(/<w:del w:id="6"[^>]*\/>/, '')), /<w:rPr><w:ins/, 'its deletion rejected')
 })
 
+test('an AI read does not cost a paragraph end added and deleted again its insertion', async () => {
+  // The paragraph's bookmark stands after the character put in, outside that deletion: inside one, the engine drops it
+  // when the revision view is switched. Renamed, it can slide over the deleted paragraph end to the next paragraph.
+  const both = `<w:rPr><w:ins ${by('甲', 5)}/><w:del ${by('乙', 6)}/></w:rPr>`, again = `<w:ins ${by()}><w:del ${by('乙', 2)}>${dt('字')}</w:del></w:ins>`
+  const body = p(again, both) + p(t('隔开'))
+  const { bytes } = await shapeForEngine(await docx(body))
+  assert.match(await read(bytes), /\u2063<\/w:delText><\/w:r><\/w:del><w:bookmarkStart [^>]*w:name="_awdend_[^"]*"\/><w:bookmarkEnd [^>]*\/><\/w:p>/)
+  const dropped = x => x.replace(/<w:ins w:id="5"[^>]*\/>/, '')
+  const slid = x => {
+    const mark = x.match(/<w:bookmarkStart [^>]*w:name="(_awdend_[^"]*)"\/><w:bookmarkEnd [^>]*\/>/)
+    return dropped(x).replace(mark[0], '').replace(/(<w:p>(?:<w:pPr>(?:(?!<\/w:pPr>)[^])*<\/w:pPr>)?)(<w:r><w:t xml:space="preserve">隔开)/, `$1${mark[0].replace(mark[1], mark[1] + '_副本_1')}$2`)
+  }
+  for (const engine of [dropped, slid]) {
+    const back = await through(body, engine)
+    assert.match(back, /<w:rPr><w:ins [^>]*"甲"[^>]*\/><w:del w:id="6" [^>]*\/><\/w:rPr><\/w:pPr><w:ins /, engine.name)
+    assert.doesNotMatch(back, /_awd/, engine.name)
+  }
+})
+
 test('the end of a paragraph goes before section properties, empty ones too', async () => {
   const table = '<w:tbl><w:tblPr/><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>'
   for (const sect of ['<w:sectPr/>', '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>']) {
