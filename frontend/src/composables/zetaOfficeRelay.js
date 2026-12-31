@@ -235,7 +235,10 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
       : (ACTION_BUDGET_MS[action] ? Math.max(timeoutMs, ACTION_BUDGET_MS[action]) : timeoutMs)
     if (callOpts && callOpts.onIssued) { try { callOpts.onIssued(reqId) } catch (e) { /* ignore */ } }
     return new Promise((resolve) => {
-      const timer = waitForCompletion ? null : setTimeout(() => {
+      // dev-board#3186: the deadline starts when the command is actually posted, not while the host is still preparing
+      // it (holdFields) or queued behind another document's preparation: that wait is not the engine's.
+      const entry = { resolve, timer: null, onProgress: callOpts && callOpts.onProgress }
+      const arm = () => waitForCompletion ? null : setTimeout(() => {
         if (pending.has(reqId)) {
           pending.delete(reqId)
           tombstones.set(reqId, action)
@@ -246,18 +249,19 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
           resolve({ success: false, message, error: message, code: 'EDITOR_RESULT_TIMEOUT', outcomeUnknown: true, retryable: false })
         }
       }, budget)
-      pending.set(reqId, { resolve, timer, onProgress: callOpts && callOpts.onProgress })
+      pending.set(reqId, entry)
       // 传输层拒收（典型是参数里混进了 Vue 响应式 Proxy，结构化克隆报 DataCloneError）：
       // iframe postMessage 同步抛，Electron webview.send 返回被拒的 Promise。这条命令
       // 根本没发出去、对端永远不会回——当场以失败收场，不干等满预算，也不立墓碑。
       const sendFailed = (e) => {
         if (!pending.has(reqId)) return
-        clearTimeout(timer)
+        clearTimeout(entry.timer)
         pending.delete(reqId)
         resolve({ success: false, message: 'LibreOffice relay send failed: ' + action + ': ' + (e && e.message ? e.message : String(e)) })
       }
       const post = params => {
         if (!pending.has(reqId)) return
+        entry.timer = arm()
         try {
           const sent = send({ __lo: TAG, type: 'exec', reqId, action, params, ...(waitForCompletion ? { waitForCompletion: true } : {}) })
           if (sent && typeof sent.then === 'function') sent.then(null, sendFailed)
@@ -281,6 +285,19 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
       if (openedBaseline && result?.success === false && !result.outcomeUnknown && docxBaseline === openedBaseline) docxBaseline = previousBaseline
       // Both LOWA and native Writer, including autosave, Save As and exports,
       // cross this relay before callers can publish bytes or accept a save.
+      // The open-time baseline (dev-board#2775) stands for a save of the untouched file: the same check and field release.
+      if (action === 'load_document' && result?.success && result.baselineBytes) {
+        try {
+          const { guardDocxExport } = await import('../utils/docxSaveGuard.js')
+          const checked = await guardDocxExport({ success: true, bytes: result.baselineBytes }, { baseline: await openedBaseline })
+          const { baselineBytes, ...rest } = result
+          return disposed ? terminalResult : checked?.success && checked.bytes ? { ...rest, baselineBytes: checked.bytes }
+            : { ...rest, baselineRevisionMarks: undefined, baselineError: checked?.code || 'baseline check failed' }
+        } catch (error) {
+          const { baselineBytes, baselineRevisionMarks, ...rest } = result
+          return disposed ? terminalResult : { ...rest, baselineError: 'baseline check unavailable' }
+        }
+      }
       if (action !== 'export_document' || !result?.success || !result.bytes) return result
       try {
         const { guardDocxExport } = await import('../utils/docxSaveGuard.js')
