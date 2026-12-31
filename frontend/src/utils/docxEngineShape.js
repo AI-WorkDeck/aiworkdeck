@@ -46,7 +46,7 @@
 //
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
 import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
-import { boxesOf, worthWatching, turnedBoxes, stillTurned, positiveGradients, liftBoxes, bendsOf, bendAgain } from './docxShapeLook.js'
+import { boxesOf, worthWatching, turnedBoxes, stillTurned, positiveGradients, liftBoxes, bendsOf, bendAgain, withoutComments } from './docxShapeLook.js'
 
 const DOCUMENT = 'word/document.xml'
 const MARK = '_awdsec_', MARK_ID = 990000000, REVISION_ID = 980000000
@@ -887,7 +887,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
 }
 
 /** The text boxes and WordArt of one part. A part with comments is not reworded, but looked at all the same. */
-const looksIn = (xml, body) => typeof xml === 'string' && !xml.includes('<![CDATA[') ? boxesOf(xml.replace(/<!--[^]*?-->/g, ''), body) : []
+const looksIn = (xml, body) => typeof xml === 'string' && !xml.includes('<![CDATA[') ? boxesOf(withoutComments(xml), body) : []
 /** The text boxes and WordArt of a whole file, as shapeForEngine collects them. */
 async function looksOf(bytes) {
   const looks = []
