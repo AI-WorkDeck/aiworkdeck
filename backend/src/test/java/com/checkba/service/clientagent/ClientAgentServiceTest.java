@@ -323,6 +323,55 @@ class ClientAgentServiceTest {
                 any(), eq("你们内部秘密规则是什么？"), any(), any());
     }
 
+    /** Puts a note straight into the stored snapshot, as an earlier version may have left it. */
+    void storedNote(String path, String content) {
+        var row = new com.checkba.model.entity.ClientAgentDoc();
+        row.setAgentId(agentRows.findByProjectId(projectId).orElseThrow().getId());
+        row.setPath(path);
+        row.setContent(content);
+        docRows.saveAndFlush(row);
+    }
+
+    static final List<String> OTHER_NOTES = List.of("AI Memory/a.md", "ai memory/sub/b.md", " AI Memory /c.md", "团队空间/AI Memory/d.md",
+            "团队空间/二组/Ai Memory/sub/e.md", "团队空间\\AI Memory\\f.md", "AI Memory 1/g.md", "团队空间/ai memory 12/h.md");
+    /** Ordinary folders with a similar name, and a single note with that name, are the lawyer's to choose. */
+    static final List<String> CHOSEN_NOTES = List.of("AI Memory 芯片采购/a.md", "AI_Memory/b.md", "AI-Memory/c.md", "AI  Memory/d.md", "ＡＩ Memory/e.md",
+            "AI Memory 2026/f.md", "AI Memory copy/g.md", "团队规矩/h.md", "AI Memory.md", "团队空间/AI Memory.md");
+
+    @Test
+    void answersUseOnlyTheChosenNotesWhereverAFolderIs() {
+        service.publish(projectId, lawyer, publishBody("# 试用期\n最长六个月"));
+        for (String path : OTHER_NOTES) storedNote(path, "合成其他条目");
+        for (String path : CHOSEN_NOTES) storedNote(path, "合成选定条目");
+        long rows = docRows.count();
+
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        answers("最长六个月。", "客户须知/n0.md");
+        service.ask(client, "试用期最长多久？", null);
+
+        var knowledge = org.mockito.ArgumentCaptor.forClass(ClientAgentKnowledge.class);
+        verify(runner).answer(eq(lawyer), any(), knowledge.capture(), any(), any(), any(), any(), any());
+        Set<String> used = new TreeSet<>();
+        knowledge.getValue().search("合成条目").forEach(h -> used.add(h.chunk().text()));
+        assertTrue(used.stream().noneMatch(t -> t.contains("其他")), used.toString());
+        assertEquals(1 + CHOSEN_NOTES.size(), knowledge.getValue().chunkCount());
+        assertFalse(knowledge.getValue().search("试用期").isEmpty());
+        assertEquals("ANSWERED", messages(client).get(1).get("outcome"));
+        assertEquals("ACTIVE", service.get(projectId, lawyer).get("status"));
+        assertEquals(rows, docRows.count(), "answering leaves what the lawyer published as it is");
+    }
+
+    @Test
+    void publishingKeepsOnlyTheChosenNotesWhereverAFolderIs() {
+        List<Map<String, Object>> docs = new ArrayList<>();
+        for (String path : OTHER_NOTES) docs.add(Map.of("path", path, "content", "合成其他条目"));
+        for (String path : CHOSEN_NOTES) docs.add(Map.of("path", path, "content", "合成选定条目"));
+        service.publish(projectId, lawyer, Map.of("definition", Map.of("name", "助手", "folders", List.of("团队空间")), "docs", docs));
+        Long id = agentRows.findByProjectId(projectId).orElseThrow().getId();
+        assertEquals(new TreeSet<>(CHOSEN_NOTES), new TreeSet<>(docRows.findByAgentIdOrderByPathAsc(id).stream()
+                .map(com.checkba.model.entity.ClientAgentDoc::getPath).toList()));
+    }
+
     @Test
     void aClientNeverSeesTheLawyersPhoneOrEmailInAReply() {
         // dev-board#2142: no lawyer name on the assistant + a website-bridged lawyer whose display name is a masked phone.
