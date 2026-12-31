@@ -34,6 +34,24 @@ class VerificationCodeStoreTest {
     }
 
     @Test
+    @DisplayName("isPending：只认还等着输入的那枚码；核销、过期、换新码后为否，且不计验错次数")
+    void isPendingIsReadOnly() {
+        String code = store.issue("login", "13800000000");
+        String wrong = code.equals("000000") ? "111111" : "000000";
+        for (int i = 0; i < 20; i++) assertFalse(store.isPending("login", "13800000000", wrong));
+        assertFalse(store.isPending("bind", "13800000000", code));
+        assertTrue(store.isPending("login", "13800000000", code));
+        assertTrue(store.verify("login", "13800000000", code));
+        assertFalse(store.isPending("login", "13800000000", code), "已核销");
+
+        String expired = store.issue("bind", "13800000000");
+        clock.addAndGet(VerificationCodeStore.TTL.toMillis() + 1);
+        assertFalse(store.isPending("bind", "13800000000", expired), "已过期");
+        String renewed = store.issue("bind", "13800000000");
+        assertEquals(expired.equals(renewed), store.isPending("bind", "13800000000", expired), "已换新码");
+    }
+
+    @Test
     @DisplayName("scene 隔离：login 码不能用于 bind")
     void scenesAreIsolated() {
         String code = store.issue("login", "13800000000");

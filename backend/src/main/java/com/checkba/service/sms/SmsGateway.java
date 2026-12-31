@@ -3,6 +3,8 @@
 
 package com.checkba.service.sms;
 
+import java.util.function.BooleanSupplier;
+
 /**
  * 短信通道。按号码归属地分流：大陆走阿里云（{@link SmsService}），
  * 境外走国际通道（{@link TwilioSmsGateway}）。两条路各自独立开关，互不影响——
@@ -18,4 +20,12 @@ public interface SmsGateway {
 
     /** 发送验证码；失败抛 {@link IllegalArgumentException}（文案不得含「登录/未授权/请先」）。 */
     void sendVerificationCode(String phone, String code);
+
+    /**
+     * 同上；有备用线路的通道会在没送达时用同一个码补发，补发前先问 {@code stillNeeded}
+     * （这枚码是否还等着用户输入）。没有备用线路的通道忽略它。
+     */
+    default void sendVerificationCode(String phone, String code, BooleanSupplier stillNeeded) {
+        sendVerificationCode(phone, code);
+    }
 }

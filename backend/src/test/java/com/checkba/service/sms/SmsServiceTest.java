@@ -6,9 +6,16 @@ package com.checkba.service.sms;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -129,5 +136,152 @@ class SmsServiceTest {
                 assertFalse(logs.assertClean(c[2]).contains("13800138000"));
             }
         }
+    }
+
+    // ---- 备用账号 ----
+
+    private static final String PHONE = "13800138000";
+    private static final String CODE = "654321";
+    private static final String ACCEPTED = "{\"Code\":\"OK\",\"BizId\":\"biz-1\"}";
+    private static final String REJECTED = "{\"Code\":\"isv.AMOUNT_NOT_ENOUGH\",\"Message\":\"" + PHONE + "\"}";
+
+    /** 假阿里云：按账号给发送结果，按序给回执（最后一条一直重复）；记下每次发送用的账号和请求体。 */
+    private static final class FakeAliyun implements SmsTransport {
+        final List<String> sends = new CopyOnWriteArrayList<>();
+        final List<String> queries = new CopyOnWriteArrayList<>();
+        final Map<String, String> sendReply = new ConcurrentHashMap<>(Map.of("ak1", ACCEPTED, "ak2", ACCEPTED));
+        final List<String> receipts;
+
+        FakeAliyun(String... receipts) {
+            this.receipts = List.of(receipts);
+        }
+
+        @Override
+        public Reply postForm(String url, String body, String authorization) {
+            if (body.contains("Action=QuerySendDetails")) {
+                queries.add(body);
+                return new Reply(200, receipts.get(Math.min(queries.size(), receipts.size()) - 1));
+            }
+            sends.add(body);
+            return new Reply(200, sendReply.get(body.contains("AccessKeyId=ak1") ? "ak1" : "ak2"));
+        }
+
+        SmsService service() {
+            return new SmsService(this, true, new SmsService.Account("ak1", "s1", "SignA", "TPL_A"),
+                    new SmsService.Account("ak2", "s2", "SignB", "TPL_B"), Duration.ofMillis(100));
+        }
+    }
+
+    private static String receipt(int status, String errCode) {
+        return "{\"Code\":\"OK\",\"SmsSendDetailDTOs\":{\"SmsSendDetailDTO\":[{\"SendStatus\":" + status
+                + ",\"ErrCode\":\"" + errCode + "\",\"PhoneNum\":\"" + PHONE + "\",\"Content\":\"" + CODE + "\"}]}}";
+    }
+
+    private static void waitUntil(BooleanSupplier done) throws InterruptedException {
+        for (int i = 0; i < 500 && !done.getAsBoolean(); i++) Thread.sleep(10);
+        assertTrue(done.getAsBoolean(), "5 秒内没等到");
+    }
+
+    private static void assertBackupSentSameCode(String body) {
+        assertTrue(body.contains("AccessKeyId=ak2") && body.contains("SignName=SignB") && body.contains("TemplateCode=TPL_B"), body);
+        assertTrue(body.contains("PhoneNumbers=" + PHONE) && body.contains(SmsService.pctEncode("{\"code\":\"" + CODE + "\"}")), body);
+    }
+
+    @Test
+    @DisplayName("备用账号四项缺一即不启用：只发一次、不查回执")
+    void incompleteBackupChangesNothing() throws Exception {
+        for (int missing = 0; missing < 4; missing++) {
+            String[] b = {"ak2", "s2", "SignB", "TPL_B"};
+            b[missing] = "";
+            FakeAliyun aliyun = new FakeAliyun(receipt(2, "MK:0009"));
+            new SmsService(aliyun, true, new SmsService.Account("ak1", "s1", "SignA", "TPL_A"),
+                    new SmsService.Account(b[0], b[1], b[2], b[3]), Duration.ofMillis(20)).sendVerificationCode(PHONE, CODE);
+            Thread.sleep(60);
+            assertEquals(1, aliyun.sends.size());
+            assertEquals(0, aliyun.queries.size());
+        }
+    }
+
+    @Test
+    @DisplayName("首选账号没受理：当场用备用账号发同一个码，用户无感")
+    void rejectedPrimaryFallsBackImmediately() {
+        FakeAliyun aliyun = new FakeAliyun(receipt(3, "DELIVERED"));
+        aliyun.sendReply.put("ak1", REJECTED);
+        assertDoesNotThrow(() -> aliyun.service().sendVerificationCode(PHONE, CODE));
+        assertEquals(2, aliyun.sends.size());
+        assertBackupSentSameCode(aliyun.sends.get(1));
+    }
+
+    @Test
+    @DisplayName("两个账号都没受理：抛业务错误，日志有固定字样")
+    void bothRejected() {
+        FakeAliyun aliyun = new FakeAliyun(receipt(1, ""));
+        aliyun.sendReply.putAll(Map.of("ak1", REJECTED, "ak2", REJECTED));
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+            var e = assertThrows(IllegalArgumentException.class, () -> aliyun.service().sendVerificationCode(PHONE, CODE));
+            assertNoLogoutSubstring(e.getMessage());
+            assertFalse(logs.assertClean("短信两个账号都没有受理").contains(PHONE));
+        }
+    }
+
+    @Test
+    @DisplayName("回执失败：备用账号用同一个码补发一次；日志只有错误码，没有号码和验证码")
+    void failedReceiptResendsOnce() throws Exception {
+        FakeAliyun aliyun = new FakeAliyun(receipt(1, ""), receipt(2, "MK:0009"));
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+            aliyun.service().sendVerificationCode(PHONE, CODE);
+            waitUntil(() -> logs.text().contains("备用账号已补发"));
+            Thread.sleep(150);
+            String out = logs.assertClean("短信回执失败: code=MK:0009");
+            assertFalse(out.contains(PHONE) || out.contains(CODE), out);
+        }
+        assertEquals(2, aliyun.sends.size());
+        assertBackupSentSameCode(aliyun.sends.get(1));
+        String query = aliyun.queries.get(0);
+        assertTrue(query.contains("AccessKeyId=ak1") && query.contains("BizId=biz-1") && query.contains("PhoneNumber=" + PHONE), query);
+        assertTrue(query.matches(".*SendDate=\\d{8}(&.*)?"), query);
+    }
+
+    @Test
+    @DisplayName("到点没有送达回执（含查询被拒、回包不是 JSON）：补发一次")
+    void missingReceiptResends() throws Exception {
+        for (String reply : new String[]{receipt(1, ""), "{\"Code\":\"isv.DENIED\"}", "not json"}) {
+            FakeAliyun aliyun = new FakeAliyun(reply);
+            aliyun.service().sendVerificationCode(PHONE, CODE);
+            waitUntil(() -> aliyun.sends.size() == 2);
+            assertBackupSentSameCode(aliyun.sends.get(1));
+        }
+    }
+
+    @Test
+    @DisplayName("已送达就停；码已用掉或已换新也不补发")
+    void noResendWhenDeliveredOrNoLongerNeeded() throws Exception {
+        FakeAliyun delivered = new FakeAliyun(receipt(3, "DELIVERED"));
+        delivered.service().sendVerificationCode(PHONE, CODE);
+        FakeAliyun used = new FakeAliyun(receipt(2, "MK:0009"));
+        CountDownLatch asked = new CountDownLatch(1);
+        used.service().sendVerificationCode(PHONE, CODE, () -> {
+            asked.countDown();
+            return false;
+        });
+        assertTrue(asked.await(5, TimeUnit.SECONDS));
+        waitUntil(() -> delivered.queries.size() == 1);
+        Thread.sleep(200);
+        assertEquals(1, delivered.queries.size());
+        assertEquals(1, delivered.sends.size());
+        assertEquals(1, used.sends.size());
+    }
+
+    @Test
+    @DisplayName("补发也没受理：不影响已返回的请求，只写一行固定字样")
+    void failedResendIsLogged() throws Exception {
+        FakeAliyun aliyun = new FakeAliyun(receipt(2, "MK:0009"));
+        aliyun.sendReply.put("ak2", REJECTED);
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+            assertDoesNotThrow(() -> aliyun.service().sendVerificationCode(PHONE, CODE));
+            waitUntil(() -> logs.text().contains("短信补发失败"));
+            assertFalse(logs.assertClean("code=isv.AMOUNT_NOT_ENOUGH").contains(PHONE));
+        }
+        assertEquals(2, aliyun.sends.size());
     }
 }

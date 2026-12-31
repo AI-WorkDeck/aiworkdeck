@@ -169,7 +169,7 @@ public class SmsAuthService {
         SmsGateway gateway = gatewayFor(phone); // 先确认通道可用，避免白占一次冷却
         String code = codeStore.issue(scene, phone);
         try {
-            gateway.sendVerificationCode(phone, code);
+            gateway.sendVerificationCode(phone, code, () -> codeStore.isPending(scene, phone, code));
         } catch (RuntimeException e) {
             // 没发出去就不该占用户的冷却期（当日配额不回滚：网关受理即可能计费）
             codeStore.invalidate(scene, phone);

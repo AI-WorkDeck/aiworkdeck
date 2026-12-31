@@ -123,6 +123,13 @@ public class VerificationCodeStore {
         return ok[0];
     }
 
+    /** 这枚码是否还等着用户输入（没核销、没被新码换掉、没过期）。只看不动，不计验错次数。 */
+    public boolean isPending(String scene, String target, String code) {
+        Entry entry = codes.get(key(scene, target));
+        return entry != null && nowMillis.getAsLong() <= entry.expiresAt
+                && constantTimeEquals(entry.codeHash, sha256(code));
+    }
+
     /** 回收一枚未消费的码（发送失败时回滚冷却，不回滚当日计数——网关受理即可能计费）。 */
     public void invalidate(String scene, String target) {
         codes.remove(key(scene, target));
