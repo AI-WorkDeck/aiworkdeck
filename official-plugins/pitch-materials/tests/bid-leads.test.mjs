@@ -715,7 +715,7 @@ test('two-stage dropped RFP detection ignores generated folders and localized an
 test('manifest keeps pitch-materials id, global scope, project_create permission, and UI stays clean of decorative subtitle', () => {
   const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'))
   assert.equal(manifest.id, 'pitch-materials')
-  assert.equal(manifest.version, '0.3.1')
+  assert.equal(manifest.version, '0.3.2')
   assert.equal(manifest.contributes.views[0].scope, 'global')
   assert.ok(manifest.permissions.includes('project_create'))
   assert.ok(manifest.permissions.includes('network'))
