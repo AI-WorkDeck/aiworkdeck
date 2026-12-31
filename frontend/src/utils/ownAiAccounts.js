@@ -197,6 +197,8 @@ export function backendReasonToErrorKey(reason) {
  * Keys never appear here — only booleans and non-secret metadata.
  * When `activeKnown` is false (backend state could not be read), or the active account is one this
  * version does not know, no row is marked active: it must never look like Official AI.
+ * `plansFirst` false puts the two plans below the API keys. `plansOffered` false leaves them out, except one that is
+ * in use or still signed in: its owner must be able to see it, switch away and sign out.
  */
 export function buildOwnAiRows({
   desktopAccounts = {},
@@ -205,6 +207,8 @@ export function buildOwnAiRows({
   activeProvider = null,
   ready = true,
   activeKnown = true,
+  plansFirst = true,
+  plansOffered = true,
 } = {}) {
   const active = (activeKnown && activeProvider) || null
   const officialRow = {
@@ -303,7 +307,8 @@ export function buildOwnAiRows({
     }
   })
 
-  return [officialRow, ...planRows, ...ownRows]
+  const plans = plansOffered ? planRows : planRows.filter((row) => row.active || row.signedIn)
+  return plansFirst ? [officialRow, ...plans, ...ownRows] : [officialRow, ...ownRows, ...plans]
 }
 
 /**

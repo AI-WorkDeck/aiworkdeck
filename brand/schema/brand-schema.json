@@ -310,6 +310,7 @@
         "chatRoom": { "type": "boolean", "default": false, "description": "The chat room of the website. Read by: W." },
         "quiz": { "type": "boolean", "default": false, "description": "The fun personality quiz for lawyers (法人格测试). Read by: W." },
         "membershipTiers": { "type": "boolean", "default": false, "description": "Member levels (会员等级), including the credits they add to a top-up. Read by: W, F." },
+        "cnPlanAccounts": { "type": "boolean", "default": true, "description": "false = the desktop app on the Chinese site does not offer the ChatGPT and Claude plans in Settings; one that is already signed in stays visible. The international site always offers them. Read by: F." },
         "mobileAssistantUpsell": { "type": "boolean", "default": true, "description": "Recharge and subscription screens in the mobile apps. Read by: M." },
         "baoqingtianRechargeHint": { "type": "boolean", "default": false, "description": "Phone hint that sends 包晴天 accounts to the 包晴天 app to recharge. Read by: M. Default brand: true (today's behaviour)." },
         "baoqingtianPointsBilling": { "type": "boolean", "default": false, "description": "Billing through 包晴天 points (billingLine=bqt). Read by: B, F, W, M. Default brand: true (today's behaviour)." }

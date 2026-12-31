@@ -548,6 +548,7 @@ test('OwnAiAccountsSection: save never auto-switches; removing active switches f
   const AwdSelectStub = { name: 'AwdSelect', props: ['range', 'value', 'disabled'], template: '<div />' }
   const AwdSwitchStub = { name: 'AwdSwitch', props: ['checked'], template: '<div />' }
   const SectionComp = compileSfcComponent('components/admin/OwnAiAccountsSection.vue', {
+    CN_PLAN_ACCOUNTS: true,
     host,
     getOwnAiAccount,
     setOwnAiActive,
@@ -602,6 +603,7 @@ test('OwnAiAccountsSection: save never auto-switches; removing active switches f
 
   // 3. Backend 404 hides own-AI section and keeps official-models slot visible
   const Section404 = compileSfcComponent('components/admin/OwnAiAccountsSection.vue', {
+    CN_PLAN_ACCOUNTS: true,
     host,
     getOwnAiAccount: async () => { throw Object.assign(new Error('Not Found'), { status: 404 }) },
     setOwnAiActive,
@@ -696,6 +698,7 @@ function mountOwnAiSection({ host, getOwnAiAccount, setOwnAiActive, saveOwnAiMod
   const AwdSelectStub = { name: 'AwdSelect', props: ['range', 'value', 'disabled'], template: '<div />' }
   const AwdSwitchStub = { name: 'AwdSwitch', props: ['checked'], template: '<div />' }
   const SectionComp = compileSfcComponent('components/admin/OwnAiAccountsSection.vue', {
+    CN_PLAN_ACCOUNTS: true,
     host,
     getOwnAiAccount,
     setOwnAiActive,

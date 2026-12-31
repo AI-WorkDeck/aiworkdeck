@@ -216,6 +216,9 @@
           {{ busy ? $t('admin.ownAi.planRechecking') : $t('admin.ownAi.planRecheck') }}
         </component>
       </view>
+      <text v-if="row.program !== 'ok' || row.signingIn" class="own-ai-note own-ai-note-warn">
+        {{ $t('admin.ownAi.regionRestrictedNote', { provider: shortDisplayName }) }}
+      </text>
       <text v-if="row.program !== 'ok' || row.signingIn" class="own-ai-note">
         {{ privacyNote }}
       </text>

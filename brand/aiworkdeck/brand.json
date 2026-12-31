@@ -204,6 +204,7 @@
     "chatRoom": true,
     "quiz": true,
     "membershipTiers": true,
+    "cnPlanAccounts": true,
     "mobileAssistantUpsell": true,
     "baoqingtianRechargeHint": true,
     "baoqingtianPointsBilling": true

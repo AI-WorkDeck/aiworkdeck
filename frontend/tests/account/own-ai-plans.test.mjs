@@ -97,7 +97,7 @@ function translateEn(key, params = {}) {
   return cur.replace(/\{(\w+)\}/g, (_, k) => (params && params[k] != null ? String(params[k]) : `{${k}}`))
 }
 
-function mountPlansSection({ host, getOwnAiAccount, setOwnAiActive, saveOwnAiModels, saveOwnAiPlanAutocomplete = async (enabled) => ({ ...await getOwnAiAccount(), planAutocompleteEnabled: enabled }), props = {}, t = translateZh }) {
+function mountPlansSection({ host, getOwnAiAccount, setOwnAiActive, saveOwnAiModels, saveOwnAiPlanAutocomplete = async (enabled) => ({ ...await getOwnAiAccount(), planAutocompleteEnabled: enabled }), props = {}, t = translateZh, cnPlans = true }) {
   const dom = sharedDom
   const root = dom.window.document.createElement('div')
   dom.window.document.body.appendChild(root)
@@ -118,6 +118,7 @@ function mountPlansSection({ host, getOwnAiAccount, setOwnAiActive, saveOwnAiMod
     template: '<button type="button" class="stub-switch" :aria-checked="String(!!checked)" @click="$emit(\'change\', !checked)">{{ checked ? "ON" : "OFF" }}</button>',
   }
   const SectionComp = compileSfcComponent('components/admin/OwnAiAccountsSection.vue', {
+    CN_PLAN_ACCOUNTS: cnPlans,
     host,
     getOwnAiAccount,
     setOwnAiActive,
@@ -1056,5 +1057,44 @@ test('Usage-limited plan row shows Recheck button; clicking it calls planRecheck
   } finally {
     m.cleanup()
     delete globalThis.uni
+  }
+})
+
+test('the Chinese site lists the plans below the API keys, or not at all; one in use or signed in always stays', async () => {
+  const none = { program: 'not_installed', signedIn: false }
+  const shown = async ({ site, cnPlans, plans = { 'chatgpt-plan': none, 'claude-plan': none }, active = null }) => {
+    const m = mountPlansSection({
+      host: { ownAi: { status: async () => ({ ok: true, accounts: {}, legacy: 'none', delivered: true, plans }) } },
+      getOwnAiAccount: async () => ({ active, ready: true, accounts: {} }),
+      setOwnAiActive: async () => ({}), saveOwnAiModels: async () => ({}), props: { site }, cnPlans,
+    })
+    try {
+      await tick(15)
+      return [...m.root.querySelectorAll('[data-own-ai-provider]')].map((e) => e.getAttribute('data-own-ai-provider'))
+    } finally { m.cleanup() }
+  }
+  const keys = ['deepseek', 'claude', 'openai', 'openrouter', 'custom'], plans = ['chatgpt-plan', 'claude-plan']
+  for (const cnPlans of [true, false]) assert.deepEqual(await shown({ site: 'intl', cnPlans }), ['official', ...plans, ...keys])
+  for (const site of ['cn', '']) {
+    assert.deepEqual(await shown({ site, cnPlans: true }), ['official', ...keys, ...plans])
+    assert.deepEqual(await shown({ site, cnPlans: false }), ['official', ...keys])
+  }
+  assert.deepEqual(await shown({ site: 'cn', cnPlans: false, plans: { 'chatgpt-plan': SIGNED_IN, 'claude-plan': none } }), ['official', ...keys, 'chatgpt-plan'])
+  assert.deepEqual(await shown({ site: 'cn', cnPlans: false, active: 'claude-plan' }), ['official', ...keys, 'claude-plan'])
+})
+
+test('a plan whose program is missing or outdated says where it cannot be used, before anything is installed', async () => {
+  for (const program of ['not_installed', 'outdated']) {
+    const m = mountPlansSection({
+      host: { ownAi: { status: async () => ({ ok: true, accounts: {}, legacy: 'none', delivered: true, plans: { 'chatgpt-plan': { program, version: '0.1.0' }, 'claude-plan': { program, version: '0.1.0' } } }) } },
+      getOwnAiAccount: async () => ({ active: null, ready: true, accounts: {} }),
+      setOwnAiActive: async () => ({}), saveOwnAiModels: async () => ({}), props: { site: 'intl' },
+    })
+    try {
+      await tick(15)
+      for (const id of ['chatgpt-plan', 'claude-plan']) {
+        assert.match(m.root.querySelector(`[data-own-ai-provider="${id}"]`).textContent, /不支持在中国大陆、香港和澳门使用/, `${id} ${program}`)
+      }
+    } finally { m.cleanup() }
   }
 })

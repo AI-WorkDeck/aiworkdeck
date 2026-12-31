@@ -193,6 +193,7 @@
 </template>
 
 <script>
+import { CN_PLAN_ACCOUNTS } from '@/config/brand.js'
 import { host } from '@/services/host.js'
 import { getOwnAiAccount, setOwnAiActive, saveOwnAiModels, saveOwnAiPlanAutocomplete } from '@/services/api.js'
 import { getCurrentUser } from '@/utils/auth.js'
@@ -225,6 +226,8 @@ export default {
   props: {
     /** Optional provider to open immediately (e.g. from chat error "Go to Settings"). */
     focusProvider: { type: String, default: '' },
+    /** 'cn' | 'intl', '' until known. Only the international site shows the two plans above the API keys. */
+    site: { type: String, default: '' },
     /** Polling interval (ms) while backend is preparing or awaiting key delivery. */
     pollIntervalMs: { type: Number, default: 2500 },
     /** Polling interval (ms) while a ChatGPT/Claude plan sign-in is in progress (INTERFACE-PLANS §4: 1s). */
@@ -270,6 +273,8 @@ export default {
         activeProvider: this.activeProvider,
         ready: this.backendReady,
         activeKnown: this.activeKnown,
+        plansFirst: this.site === 'intl',
+        plansOffered: CN_PLAN_ACCOUNTS || this.site === 'intl',
       })
     },
     anyPlanSigningIn() {
