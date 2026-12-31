@@ -97,7 +97,7 @@ test('0.99.2 feed: latestMajor 0.100, channel 0.100 offers the 0.99.2 installers
   }
 })
 
-test('a later 0.99.x patch (0.99.3) is refused: channel 0.99 must stay below 0.99.2', (t) => {
+test('an unregistered 0.99.3 is refused as a channel 0.99 patch (register it to ship it; release-channel-later.test.js)', (t) => {
   const prev = JSON.parse(JSON.stringify(PREV))
   prev.latestMajor = '0.100'
   prev.channels['0.100'] = { latest: '0.99.2', components: [] }

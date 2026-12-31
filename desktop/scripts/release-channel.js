@@ -17,6 +17,11 @@
 // 0.99.2 carries the batch planned as 0.100.0 (new shell, LOWA engine, dependencies, fonts, built-in skills).
 // Installed 0.99.0 / 0.99.1 apps must take it as a full installer, so it is published in channel 0.100; channel 0.99
 // stays at 0.99.1. 0.100.0 later uses the same channel.
+//
+// A later 0.99.x release (0.99.3, ...) must go the same way: add it here before tagging, e.g. '0.99.3': '0.100'.
+// Then 0.99.0, 0.99.1 and 0.99.2 apps all get it as a full installer from channel 0.100, and it takes 0.100.0 the
+// same way later (desktop/tests/release-channel-later.test.js). Unregistered, the pipeline refuses it: in channel
+// 0.99 it would reach 0.99.0 / 0.99.1 apps as a patch without the new shell.
 const FULL_INSTALLER_RELEASES = Object.freeze({ '0.99.2': '0.100' })
 
 const PLAIN = /^(\d+)\.(\d+)\.(\d+)(?:-.+)?$/
@@ -31,56 +36,62 @@ function ownMajor(version) {
   return t ? t.split('.').slice(0, 2).join('.') : null
 }
 
-/** The channel a release is written into. */
-function channelOf(version) {
-  const t = triple(version)
-  if (!t) return null
-  return FULL_INSTALLER_RELEASES[t] || ownMajor(version)
-}
-
-/** True when this release reaches installed apps of its own X.Y as a full installer, not as a patch. */
-function isFullInstallerRelease(version) {
-  const t = triple(version)
-  return !!t && Object.prototype.hasOwnProperty.call(FULL_INSTALLER_RELEASES, t)
-}
-
 const compare = (a, b) => {
   const pa = a.split('.').map(Number), pb = b.split('.').map(Number)
   for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1
   return 0
 }
 
-/**
- * Refuses a manifest that would offer a full-installer release as a patch: its own channel X.Y must stay below it.
- * Also refuses any channel holding a release that belongs elsewhere, and a latestMajor below a written channel.
- */
-function assertChannels(manifest) {
-  const channels = (manifest && manifest.channels) || {}
-  for (const [key, channel] of Object.entries(channels)) {
-    const latest = channel && channel.latest
-    if (!triple(latest)) continue
-    if (channelOf(latest) !== key) {
-      throw new Error(`channels["${key}"].latest is ${latest}, which belongs in channel ${channelOf(latest)}`)
-    }
+/** The rules for a given table of full-installer releases. Tests pass a table with releases not yet registered. */
+function createReleaseChannel(releases) {
+  /** The channel a release is written into. */
+  function channelOf(version) {
+    const t = triple(version)
+    if (!t) return null
+    return releases[t] || ownMajor(version)
   }
-  for (const [version, target] of Object.entries(FULL_INSTALLER_RELEASES)) {
-    const own = ownMajor(version)
-    const latest = channels[own] && channels[own].latest
-    if (triple(latest) && compare(triple(latest), version) >= 0) {
-      throw new Error(`channels["${own}"].latest is ${latest}: ${version} ships as a full installer in channel ${target}, ` +
-        `and channel ${own} must stay below it, or installed ${own}.x apps would take it as a patch`)
-    }
-    if (channels[target] && manifest.latestMajor) {
-      const [a, b] = manifest.latestMajor.split('.').map(Number), [c, d] = target.split('.').map(Number)
-      if (a < c || (a === c && b < d)) throw new Error(`latestMajor ${manifest.latestMajor} is below channel ${target}, which installed apps would then never read`)
-    }
+
+  /** True when this release reaches installed apps of its own X.Y as a full installer, not as a patch. */
+  function isFullInstallerRelease(version) {
+    const t = triple(version)
+    return !!t && Object.prototype.hasOwnProperty.call(releases, t)
   }
-  return manifest
+
+  /**
+   * Refuses a manifest that would offer a full-installer release as a patch: its own channel X.Y must stay below it.
+   * Also refuses any channel holding a release that belongs elsewhere, and a latestMajor below a written channel.
+   */
+  function assertChannels(manifest) {
+    const channels = (manifest && manifest.channels) || {}
+    for (const [key, channel] of Object.entries(channels)) {
+      const latest = channel && channel.latest
+      if (!triple(latest)) continue
+      if (channelOf(latest) !== key) {
+        throw new Error(`channels["${key}"].latest is ${latest}, which belongs in channel ${channelOf(latest)}`)
+      }
+    }
+    for (const [version, target] of Object.entries(releases)) {
+      const own = ownMajor(version)
+      const latest = channels[own] && channels[own].latest
+      if (triple(latest) && compare(triple(latest), version) >= 0) {
+        throw new Error(`channels["${own}"].latest is ${latest}: ${version} ships as a full installer in channel ${target}, ` +
+          `and channel ${own} must stay below it, or installed ${own}.x apps would take it as a patch`)
+      }
+      if (channels[target] && manifest.latestMajor) {
+        const [a, b] = manifest.latestMajor.split('.').map(Number), [c, d] = target.split('.').map(Number)
+        if (a < c || (a === c && b < d)) throw new Error(`latestMajor ${manifest.latestMajor} is below channel ${target}, which installed apps would then never read`)
+      }
+    }
+    return manifest
+  }
+
+  return { channelOf, isFullInstallerRelease, assertChannels }
 }
 
-module.exports = { FULL_INSTALLER_RELEASES, channelOf, isFullInstallerRelease, assertChannels }
+module.exports = { FULL_INSTALLER_RELEASES, createReleaseChannel, ...createReleaseChannel(FULL_INSTALLER_RELEASES) }
 
 if (require.main === module) {
+  const { channelOf, isFullInstallerRelease } = module.exports
   const [cmd, version] = process.argv.slice(2)
   if (cmd === 'channel' && channelOf(version)) console.log(channelOf(version))
   else if (cmd === 'full') process.exitCode = isFullInstallerRelease(version) ? 0 : 1
