@@ -52,7 +52,7 @@ export async function docx(body, { headers = {}, footnotes = {}, endnotes = {}, 
 }
 
 /** Sections of two paragraphs, each with its own header and footer. */
-function sections(types, { extra = '', evenAndOdd = false } = {}) {
+function sections(types, { extra = '', evenAndOdd = false, start = r } = {}) {
   const headers = {}, last = types.length - 1
   let body = ''
   types.forEach((type, i) => {
@@ -62,7 +62,7 @@ function sections(types, { extra = '', evenAndOdd = false } = {}) {
       return [kind, when, id]
     }))
     const properties = sect({ refs, type, extra: i ? extra : '' })
-    body += p(r(`第${i + 1}节正文一`)) + (i < last ? p(r(`第${i + 1}节正文末`), properties) : p(r(`第${i + 1}节正文末`)) + properties)
+    body += p(start(`第${i + 1}节正文一`)) + (i < last ? p(r(`第${i + 1}节正文末`), properties) : p(r(`第${i + 1}节正文末`)) + properties)
   })
   return docx(body, { headers, evenAndOdd })
 }
@@ -115,6 +115,8 @@ export const cases = async () => [
   ['sections all odd', await sections(['oddPage', 'oddPage', 'oddPage']), true],
   ['sections odd, numbering restarts, even headers', await sections(['', 'oddPage'], { evenAndOdd: true, extra: '<w:pgNumType w:start="1"/>' }), true],
   ['sections continuous with own headers', await sections(['', 'continuous']), true],
+  ['sections odd, even and continuous, each starting with a deletion', await sections(['', 'oddPage', 'evenPage', 'continuous'], { start: t => tracked('del', d('删掉的')) + r(t) }), true],
+  ['sections odd, even and continuous, each starting with a paragraph deleted whole', await sections(['', 'oddPage', 'evenPage', 'continuous'], { start: t => tracked('del', d(t)) }), true],
   ['sections next page', await sections(['', 'nextPage', '']), false],
   ['header ends with a floating table', await docx(p(r('正文第一段')) + sect({ refs: [['header', 'default', 'header1']] }), { headers: {
     header1: `<w:tbl><w:tblPr><w:tblpPr w:vertAnchor="page" w:horzAnchor="page" w:tblpX="500" w:tblpY="400"/><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid><w:tr>${cell(p(r('标志')))}${cell(p(r('某某律师事务所')) + p(r('地址一行')) + p(r('电话末行')))}</w:tr></w:tbl>` } }), true],
@@ -149,6 +151,8 @@ export const cases = async () => [
   ['frame opening the file, a table of frames, changes after it', await docx(p(r('信头'), FRAME) + table([[p(r('甲方'), FRAME), p(r('乙方'), FRAME)]]) + changed() + sect()), true],
   ['dropped capital, changes after it', await one(p(r('首'), '<w:keepNext/>' + DROPPED) + p(r('字下沉')) + changed()), true],
   ['frame with changes in it and right after it', await one(p(r('边注') + tracked('ins', r('框里加的')) + tracked('del', d('框里删的')), FRAME) + changed()), true],
+  ['frame starting with a deletion, changes after it', await one(p(tracked('del', d('框里删的')) + r('边注'), FRAME) + changed()), true],
+  ['frame in a table cell starting with a deletion, changes after it', await one(table([[p(tracked('del', d('格里删的')) + r('甲方'), FRAME), p(tracked('del', d('整格删的')), FRAME)]]) + changed()), true],
   ...await Promise.all([0, 1, 2, 3].map(async before => [`added and deleted whole and formatted, ${before} changes before`, await formatted(before), true])),
   ...await Promise.all([['ins', 'added'], ['del', 'deleted']].flatMap(([kind, said]) => [['footnote', FOOT], ['endnote', END]].map(async ([note, number]) => [`${note}s ${said} whole`, await notes(kind, note, number), true]))),
   ...await resolved('accept', r('加上的')), ...await resolved('reject', ''),
@@ -159,6 +163,12 @@ export const cases = async () => [
 
 const decode = t => t.replace(/&(lt|gt|quot|apos|amp);/g, (_, n) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[n])
 const attr = (tag, name) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]
+
+/** The bookmarks of ours left in a file. */
+export async function ours(bytes) {
+  const zip = await JSZip.loadAsync(bytes)
+  return (await Promise.all(zip.file(/^word\/[^/]*\.xml$/).map(part => part.async('string')))).flatMap(xml => xml.match(/_awd(?:sec|frame|end|row)_[^"]*/g) || [])
+}
 
 /** The file as text, for exact comparison; what is written differently but means the same reads the same. */
 export async function story(bytes) {

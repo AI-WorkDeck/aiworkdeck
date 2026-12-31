@@ -163,25 +163,46 @@ function shapeSections(xml, headerText, token) {
   return applied(xml, edits)
 }
 
+/**
+ * This opening's bookmarks in an export, as [position, name], and the edits that remove them. `pattern`: their names.
+ * A copied paragraph brings a second one, its name ending in a number: removed, but it says nothing. The engine also
+ * renames one in deleted text, in the language of the program ("…_副本_1"), each time the revision view is switched, as an
+ * AI read does: that one is still ours when no other has its name, or another change of it, elsewhere.
+ */
+function marksIn(xml, pattern) {
+  const edits = [], found = new Map()
+  for (const m of xml.matchAll(new RegExp('<w:bookmarkStart\\s[^>]*w:name="(' + pattern + ')([^"]*)"[^>]*/>', 'g'))) {
+    edits.push([m.index, m.index + m[0].length, ''])
+    const close = xml.slice(m.index).match(new RegExp('<w:bookmarkEnd\\s[^>]*w:id="' + attr(m[0], 'w:id') + '"[^>]*/>'))
+    if (close) edits.push([m.index + close.index, m.index + close.index + close[0].length, ''])
+    if (/^\d/.test(m[2])) continue
+    const { own, renamed } = found.get(m[1]) || found.set(m[1], { own: [], renamed: [] }).get(m[1])
+    ;(m[2] ? renamed : own).push(m.index)
+  }
+  const marks = [...found].flatMap(([name, { own, renamed }]) => {
+    if (own.length) return own.map(at => [at, name])
+    return new Set(renamed.map(at => xml.indexOf('</w:p>', at))).size === 1 ? [[renamed[0], name]] : []
+  })
+  return { marks: marks.sort((a, b) => a[0] - b[0]), edits }
+}
+/** The same for bookmarks something was kept under: [position, what was kept]. */
+function keptMarks(xml, prefix, taken) {
+  const kept = new Map(taken), { marks, edits } = marksIn(xml, prefix + '(?:' + [...new Set(taken.map(([name]) => name.slice(prefix.length).split('_')[0]))].join('|') + ')_\\d+_is')
+  return { marks: marks.filter(([, name]) => kept.has(name)).map(([at, name]) => [at, kept.get(name)]), edits }
+}
+
+const sectionMarks = (xml, tokens) => marksIn(xml, MARK + '(?:' + tokens.join('|') + ')_\\d+_(?:odd|even|cont)')
 function restoreSections(xml, tokens) {
-  // A copied paragraph brings a second mark, its name ending in a number: removed, but it says nothing.
-  const all = [...xml.matchAll(new RegExp('<w:bookmarkStart\\s[^>]*w:name="' + MARK + '(?:' + tokens.join('|') + ')_\\d+_(odd|even|cont)(\\d*)"[^>]*/>', 'g'))]
-  const marks = all.filter(m => !m[2])
-  if (!all.length) return xml
-  const edits = []
+  const { marks, edits } = sectionMarks(xml, tokens)
+  if (!edits.length) return xml
   let from = 0, unplaced = marks
   for (const { start, end } of sectionsOf(xml)) {
     // A paragraph carrying the section's properties holds its bookmark after them.
     const paragraphEnd = xml.slice(end).match(/^\s*<\/w:pPr>/) ? xml.indexOf('</w:p>', end) : end
-    const mark = unplaced.find(m => m.index >= from && m.index < paragraphEnd)
-    if (mark) edits.push([start, end, withType(xml.slice(start, end), TYPES[mark[1]])])
-    unplaced = unplaced.filter(m => m.index >= paragraphEnd)
+    const mark = unplaced.find(([at]) => at >= from && at < paragraphEnd)
+    if (mark) edits.push([start, end, withType(xml.slice(start, end), TYPES[mark[1].split('_').at(-1)])])
+    unplaced = unplaced.filter(([at]) => at >= paragraphEnd)
     from = paragraphEnd
-  }
-  for (const m of all) {
-    edits.push([m.index, m.index + m[0].length, ''])
-    const close = xml.match(new RegExp('<w:bookmarkEnd\\s[^>]*w:id="' + attr(m[0], 'w:id') + '"[^>]*/>'))
-    if (close) edits.push([close.index, close.index + close[0].length, ''])
   }
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }
@@ -233,20 +254,16 @@ function shapeFrames(xml, elsewhere, token, taken) {
 }
 
 function restoreFrames(xml, taken) {
-  const kept = new Map(taken), edits = []
-  for (const m of xml.matchAll(new RegExp('<w:bookmarkStart\\s[^>]*w:name="(' + FRAME + '\\w+?_is)(\\d*)"[^>]*/>', 'g'))) {
-    if (!kept.has(m[1])) continue
-    edits.push([m.index, m.index + m[0].length, ''])
-    const close = xml.slice(m.index).match(new RegExp('<w:bookmarkEnd\\s[^>]*w:id="' + attr(m[0], 'w:id') + '"[^>]*/>'))
-    if (close) edits.push([m.index + close.index, m.index + close.index + close[0].length, ''])
-    const start = lastStart(xml, m.index, 'w:p'), inside = tagEnd(xml, start), end = propertiesEnd(xml, start, 'w:pPr')
-    // A copy, or a paragraph since joined to the end of another one, is not the one that had the position.
-    if (m[2] || start < 0 || end > m.index || /<w:r[ >]/.test(xml.slice(end, m.index))) continue
+  const { marks, edits } = keptMarks(xml, FRAME, taken)
+  for (const [mark, position] of marks) {
+    const start = lastStart(xml, mark, 'w:p'), inside = tagEnd(xml, start), end = propertiesEnd(xml, start, 'w:pPr')
+    // A paragraph since joined to the end of another one is not the one that had the position.
+    if (start < 0 || end > mark || /<w:r[ >]/.test(xml.slice(end, mark))) continue
     const properties = end > inside ? xml.slice(inside, end) : '<w:pPr/>'
     const [head] = properties.match(/^<w:pPr>(?:\s*<w:(?:pStyle|keepNext|keepLines|pageBreakBefore)(?: [^>]*)?\/>)*/) || ['']
     // A paragraph given a position of its own since then keeps that one.
-    if (!head) edits.push([inside, end, '<w:pPr>' + kept.get(m[1]) + '</w:pPr>'])
-    else if (!properties.startsWith('<w:framePr', head.length)) edits.push([inside + head.length, inside + head.length, kept.get(m[1])])
+    if (!head) edits.push([inside, end, '<w:pPr>' + position + '</w:pPr>'])
+    else if (!properties.startsWith('<w:framePr', head.length)) edits.push([inside + head.length, inside + head.length, position])
   }
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }
