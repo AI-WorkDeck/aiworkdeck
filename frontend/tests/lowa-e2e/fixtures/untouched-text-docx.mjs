@@ -116,6 +116,17 @@ const GRID = () => table([[p(r('甲')), p(r('乙'))]])
 const [INSERTED, DELETED] = ['ins', 'del'].map(kind => words => p(tracked(kind, kind === 'del' ? d(words) : r(words)), kind === 'del' ? DEL_END() : INS_END()))
 const controlled = inner => `<w:sdt><w:sdtPr><w:id w:val="77"/></w:sdtPr><w:sdtContent>${inner}</w:sdtContent></w:sdt>`
 const movedWhole = (kind, id) => `<w:p><w:pPr><w:rPr><w:${kind} ${by()}/></w:rPr></w:pPr><w:${kind}RangeStart w:id="${id}" w:author="张三" w:date="2026-12-01T00:00:00Z" w:name="move1"/>${tracked(kind, r('挪走的一段'))}</w:p><w:${kind}RangeEnd w:id="${id}"/>`
+/** Changes around no text at all, as the editor itself wrote them up to 0.99.1: in empty paragraphs they stay, next to text the engine drops them. */
+async function hollow() {
+  const empty = (kind, end, own = '', author) => p(tracked(kind, '<w:r><w:rPr></w:rPr></w:r>', author), end() + own), nested = () => p(tracked('ins', tracked('del', '<w:r><w:rPr></w:rPr></w:r>', '李四')), BOTH())
+  const beside = around => one(p(r('前') + around + r('后')) + empty('del', DEL_END) + GRID() + p(r('最后一段')))
+  return [
+    ['empty paragraphs deleted or added before tables, a change around nothing in them', await one(empty('del', DEL_END) + GRID() + empty('ins', INS_END) + GRID() + nested() + GRID() + p(r('最后一段'))), true],
+    ['empty paragraphs deleted or added in the text, a change around nothing in them', await one(p(r('开头')) + empty('del', DEL_END) + p(r('隔开')) + empty('ins', INS_END) + p(r('又隔开')) + nested() + p(r('最后一段'))), false],
+    ['empty paragraphs deleted or added that end sections, a change around nothing in them', await one(empty('del', DEL_END, sect()) + p(r('隔开')) + empty('ins', INS_END, CONTINUOUS()) + p(r('最后一段'))), true],
+    ['change around nothing next to text', await beside(tracked('del', '<w:r><w:rPr></w:rPr></w:r>')), true, [], await beside(''), { settled: 1 }],
+  ]
+}
 const beforeTable = (...paragraphs) => one(paragraphs.map(inner => inner + GRID()).join('') + p(r('最后一段')))
 /** Of the paragraphs before tables, the change in the first one is settled: its end is no change any more, the others are. */
 const settled = async (action, left) => {
@@ -220,6 +231,13 @@ export const cases = async () => [
   ['floating picture after a deletion', await beside(tracked('del', d('删掉的')) + PICTURE), false],
   ['floating picture between deletions', await beside(tracked('del', d('删一')) + PICTURE + tracked('del', d('删二'))), true],
   ['floating picture before an insertion', await beside(PICTURE + tracked('ins', r('加上的'))), true],
+  ...await Promise.all([['added whole', x => tracked('ins', x), n => p(tracked('ins', n + r('注文')), INS_END())], ['with an end added and deleted', x => x, n => p(n + tracked('ins', r('加的字')), BOTH()) + p(r('第二段'))]].map(async ([said, cited, note]) => {
+    const sign = (inner = '') => `<w:r><w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol" w:eastAsia="Symbol" w:cs="Symbol"/></w:rPr>${inner}<w:sym w:font="Symbol" w:char="F0A7"/></w:r>`
+    return [`footnote with a sign of its own, ${said}`, await one(p(r('前文') + cited(sign('<w:footnoteReference w:customMarkFollows="1" w:id="1"/>')) + r('后文')), { footnotes: { 1: note(sign()) } }), true]
+  })),
+  ...await Promise.all(['(1)', '注a'].map(async sign => [`footnote added whole with the sign ${sign} of its own`, await one(p(r('前文') + tracked('ins', `<w:r><w:footnoteReference w:customMarkFollows="1" w:id="1"/><w:t>${sign}</w:t></w:r>`) + r('后文')),
+    { footnotes: { 1: p(tracked('ins', r(sign) + r(' 注文')), INS_END()) } }), true])),
+  ...await hollow(),
   ['footnote number before a deletion', await one(p(r('前文') + cite(1) + r('后文')), { footnotes: { 1: p(FOOT + tracked('del', d('删掉的')) + r('留下的')) } }), true],
   // The paragraph ends that are changes themselves stay so when a picture is taken out of a change next to them.
   ['paragraphs split and joined, floating picture before a deletion', await one(p(r('前半'), INS_END()) + p(r('后半')) + p(r('甲段') + PICTURE + tracked('del', d('甲段的尾巴')), DEL_END()) + p(r('乙段')) + p(r('最后一段'))), true],
@@ -341,6 +359,7 @@ export async function story(bytes) {
   const rels = Object.fromEntries([...(await read('word/_rels/document.xml.rels')).matchAll(/<Relationship\s[^>]*>/g)].map(([rel]) => [attr(rel, 'Id'), 'word/' + attr(rel, 'Target')]))
   const notes = {}
   const text = xml => {
+    xml = xml.replace(/<w:(ins|del)( [^>]*)><w:r>(?:<w:rPr\/>|<w:rPr><\/w:rPr>)?<\/w:r><\/w:\1>/g, '<w:nothing w:kind="$1"$2/>')
     let out = '', kind = '', last = ''
     const say = (words, next = within.at(-1) || '') => { if (kind !== next) out += (kind && '}') + (next && next + '{'); kind = next; out += words }
     const within = [], who = tag => attr(tag, 'w:author') + ' ' + attr(tag, 'w:date')
@@ -362,6 +381,7 @@ export async function story(bytes) {
       else if (name === 'w:br') say('\v')
       else if (/^w:(foot|end)noteReference$/.test(name)) say('[' + notes[name[2] + attr(tag, 'w:id')] + ']')
       else if (name === 'w:framed') say(`(frame ${tag.match(/w:[a-zA-Z]+="[^"]*"/g).sort().join(' ')})`, '')
+      else if (name === 'w:nothing') say(`(${attr(tag, 'w:kind')} around nothing ${who(tag)})`, '')
       else if (name === 'w:tblpPr') say(`(table at ${attr(tag, 'w:tblpX')} ${attr(tag, 'w:tblpY')})`, '')
       else if (name === 'w:lastOfSection') last = '§'
       else if (name === 'w:markOf') mark += `(${attr(tag, 'w:kind')} ${who(tag)})`

@@ -50,6 +50,7 @@
 //   hollow     Into a paragraph with nothing but a tracked end the engine writes a second change, around no text at all.
 //              The export goes without: accepting the paragraph would take two marks out of the file and the editor
 //              knows of one, and elsewhere such a change would stand in for a mark that was lost.
+//              Those a file came with are taken out before the engine reads it and put back into their paragraphs.
 //   signs      Notes with a sign of their own: see docxNoteSign.js.
 //   shapes     The engine puts text boxes behind pictures, turns gradients round and makes plain text of WordArt. Negative
 //              gradient angles are opened as the positive ones that mean the same. The opened file is compared with the
@@ -462,6 +463,12 @@ function marksOf(xml, always = false) {
   return some || always ? { lists, changes: changesIn(xml), some } : null
 }
 
+/**
+ * How a part is read for its marks: a note without the sign of its own it starts with, which the engine writes by itself,
+ * in another form or inside the change next to it. Nothing moves, so what is found stands in the part as it is.
+ */
+const unsigned = (name, document) => /^(?:foot|end)notes$/.test(partOfFile(name)) ? part => dropMarks(part, document, partOfFile(name).slice(0, -1), JOINER) : part => part
+
 const lettersOf = ({ key }) => key.slice(key.indexOf('|') + 1)
 
 /**
@@ -587,10 +594,11 @@ function partOf(some, all) {
  * `tell` gets how many of them it had to leave out although their changes may still be there: the save must not pass
  * for complete then, and the count of all changes alone does not show it once others were made. And how many went for
  * certain with the change they belong to, accepted, rejected or taken out: the editor never knew of those marks.
+ * `seen`: the part as it was read when it was opened, see unsigned.
  */
-function restoreMarks(xml, { lists, changes }, nth = 0, tell = () => {}) {
-  const now = outline(xml), joined = [...splitBreaks(lists[0], now.lists[0], now.continuous), ...splitEmpty(xml, lists[0], now.lists[0])]
-  if (joined.length) return restoreMarks(joinBreaks(xml, joined), { lists, changes }, nth, tell)
+function restoreMarks(xml, { lists, changes }, nth = 0, tell = () => {}, seen = part => part) {
+  const read = seen(xml), now = outline(read), joined = [...splitBreaks(lists[0], now.lists[0], now.continuous), ...splitEmpty(xml, lists[0], now.lists[0])]
+  if (joined.length) return restoreMarks(joinBreaks(xml, joined), { lists, changes }, nth, tell, seen)
   const left = changesIn(xml), open = !changes.size || [...changes].some(change => left.has(change))
   const split = [], loose = [], pairs = [], copied = new Set()
   lists.forEach((list, i) => {
@@ -599,21 +607,21 @@ function restoreMarks(xml, { lists, changes }, nth = 0, tell = () => {}) {
     for (const pair of paired(both ? lists[1] : list, now.lists[i], split, nearby)) { pairs.push(pair); if (both) copied.add(pair) }
     for (const one of nearby) { loose.push(one); if (both) copied.add(one) }
   })
-  if (split.length) return restoreMarks(joinBreaks(xml, split), { lists, changes }, nth, tell)
-  const edits = [], rows = new Map(), copies = new Map(), unsure = new Map()
+  if (split.length) return restoreMarks(joinBreaks(xml, split), { lists, changes }, nth, tell, seen)
+  const edits = [], rows = new Map(), copies = new Map(), unsure = new Map(), putBack = new Map()
   let id = REVISION_ID + 9000000 + nth * 300000, missed = 0, settled = 0
   const numbered = tag => tag.replace(/ w:id="[^"]*"/, () => ' w:id="' + id++ + '"').replace(/\/?>$/, '/>')
   for (const pair of pairs) {
     const [{ row }, its, how] = pair, into = how === 'end' ? unsure : copied.has(pair) ? copies : rows
     if (row?.tags.length && its.row) (into.get(row) || into.set(row, new Set()).get(row)).add(its.row)
   }
-  const wordsNow = row => (row.under ? row : Object.assign(row, wordsOf(xml.slice(row.start, row.end))))
+  const wordsNow = row => (row.under ? row : Object.assign(row, wordsOf(read.slice(row.start, row.end))))
   /** An end without words of its own in its change follows those of its row in that change, or else those of the file. */
   const stands = (change, row, its) => {
     const keys = row ? [...row.under].filter(key => key.split('\n').includes(change)) : []
     return keys.length ? !!its && keys.every(key => wordsNow(its).under.has(key)) : changes.has(change) ? left.has(change) : open
   }
-  const words = p => (p.words ??= p.end < 0 ? '' : xml.slice(p.start, p.end))
+  const words = p => (p.words ??= p.end < 0 ? '' : read.slice(p.start, p.end))
   const under = (its, { tag }) => wordsUnder(words(its), sameChange(tag))
   /** Whether a paragraph still holds all that the opened one had in a change; `count` 0: it had nothing in it. */
   const holds = (its, one) => one.count > 0 && stretches(words(its), sameChange(one.tag)) >= one.count && under(its, one) === one.had
@@ -658,9 +666,10 @@ function restoreMarks(xml, { lists, changes }, nth = 0, tell = () => {}) {
     const sure = one => next === nextNow || how === 'same' && !!text && text === whole && (!one.count || ended(its, one))
     // Elsewhere the engine keeps the deletion, so a paragraph without it has had it rejected.
     const missing = said.filter(({ tag }) => !there.includes(kindOf(tag))), put = end < 0 ? [] : missing.filter(one => sure(one) && same(one)), ends = put.map(({ tag }) => tag)
+    putBack.set(its, ends.map(kindOf))
     for (const one of missing) {
       if (put.includes(one) || !lost && !one.outer) continue
-      if ((one.count ? !without(its, one) : stillStands(one)) || retimed(words(its), sameChange(one.tag), paragraph.held) || moved(paragraph, one)) missed += lost ? 1 : 0
+      if ((one.count ? !without(its, one) : stillStands(one)) || retimed(words(its), sameChange(one.tag), paragraph.held) || moved(paragraph, one)) missed++
       else if (!copied.has(pair) && (!paragraph.kept || one.outer)) settled++
     }
     const own = properties.replace(OWN_CHANGES, part => GONE.repeat(part.length)), back = ends.map(numbered).join('')
@@ -680,13 +689,23 @@ function restoreMarks(xml, { lists, changes }, nth = 0, tell = () => {}) {
       edits.push([at, at + (none >= 0 ? 8 : 0), '<w:rPr>' + back + old + '</w:rPr>'])
     }
   }
+  // The hollow changes the file came with: back into a paragraph that is still empty and still ends as it did. Others went,
+  // each a change fewer; those on both sides are one change by now only when no more of them are found than without it.
+  for (const pair of pairs) {
+    const [{ hollow, empty, said = [] }, its, how] = pair
+    if (!hollow) continue
+    const from = its.end < 0 ? 0 : propertiesEnd(xml, its.start, 'w:pPr'), ends = its.end < 0 ? [] : [...endMarks(xml.slice(tagEnd(xml, its.start), from)).map(kindOf), ...(putBack.get(its) || [])]
+    if (empty && its.empty && (how === 'same' || how === 'place') && said.every(({ tag }) => ends.includes(kindOf(tag)))) edits.push([from, its.end, hollow.kept.replace(/ w:id="[^"]*"/g, () => ' w:id="' + id++ + '"')])
+    else if (!copied.has(pair)) settled += hollow.own + (how === 'same' ? Math.max(0, hollow.joined - Math.max(0, countedChanges(xml.slice(from, Math.max(from, its.end))) - hollow.rest)) : 0)
+  }
+  for (const pair of loose) if (pair[0].hollow && !copied.has(pair)) settled += pair[0].hollow.own + (pair[1].length ? 0 : pair[0].hollow.joined)
   // One of several that say the same, or without a place of its own: left out, and told of when one of them has its change.
   for (const pair of loose) {
     const [paragraph, could] = pair, { said = [], lost, key, row } = paragraph
     for (const one of said) {
       if (!lost && !one.outer) continue
       const change = sameChange(one.tag)
-      if (could.some(its => unmarkedNow(its, one) && (one.count ? holds(its, one) : its.key === key && stands(change, row, its.row)) || retimed(words(its), change, paragraph.held)) || moved(paragraph, one)) missed += lost ? 1 : 0
+      if (could.some(its => unmarkedNow(its, one) && (one.count ? holds(its, one) : its.key === key && stands(change, row, its.row)) || retimed(words(its), change, paragraph.held)) || moved(paragraph, one)) missed++
       else if (!copied.has(pair) && (!paragraph.kept || one.outer) && (could.length ? !left.has(change) || one.count > 0 && !could.some(its => stretches(words(its), change)) : true)) settled++
     }
   }
@@ -873,6 +892,8 @@ function gatherDeletedText(xml) {
   return applied(xml, edits)
 }
 
+// Stands in a hollow change that is put back, until those of the engine are gone.
+const KEPT = '\u0002'
 const TRACKED = '(?:ins|del|moveFrom|moveTo)'
 const TRACKED_TAG = new RegExp('<w:' + TRACKED + ' [^>]*[^/]>|</w:' + TRACKED + '>', 'g')
 /** Whether the run starting at `run` stands inside a tracked insertion, deletion or move. */
@@ -888,13 +909,15 @@ function withoutEmptied(xml) {
   return xml.replaceAll(GONE, '')
 }
 const withoutEmptyRuns = xml => xml.replace(new RegExp('<w:r(?: [^>]*)?>(?:<w:rPr/>|<w:rPr>(?:(?!</w:rPr>)[^])*</w:rPr>)?<w:(t|delText)(?: [^>]*)?>' + GONE + '+</w:\\1></w:r>', 'g'), GONE)
-/** Drops the changes around runs that hold nothing, with those runs. */
-function withoutHollow(xml) {
+const HOLLOW = new RegExp('<w:(' + TRACKED.slice(3, -1) + ') [^>]*[^/]>(?:' + GONE + '|<w:r(?: [^>]*)?>(?:<w:rPr/>|<w:rPr>(?:(?!</w:rPr>|<w:rPrChange[ >])[^])*</w:rPr>)?</w:r>)+</w:\\1>', 'g')
+/** The same part with GONE all over the changes around runs that hold nothing: nothing moves. */
+function hollowed(xml) {
   if (!TRACKS.test(xml) || xml.includes(GONE)) return xml
-  const hollow = new RegExp('<w:(' + TRACKED.slice(3, -1) + ') [^>]*[^/]>(?:' + GONE + '|<w:r(?: [^>]*)?>(?:<w:rPr/>|<w:rPr>(?:(?!</w:rPr>)[^])*</w:rPr>)?</w:r>)+</w:\\1>', 'g')
-  for (let next; (next = xml.replace(hollow, GONE)) !== xml;) xml = next
-  return xml.replaceAll(GONE, '')
+  for (let next; (next = xml.replace(HOLLOW, part => GONE.repeat(part.length))) !== xml;) xml = next
+  return xml
 }
+/** Drops those changes with their runs, but for the ones put back with KEPT in them. */
+const withoutHollow = xml => xml.includes(GONE) ? xml : hollowed(xml).replaceAll(GONE, '').replaceAll(KEPT, '')
 /** The changes in a part as the server counts them (OfficePackageLoss): one next to another of its kind by the same person is the same. */
 function countedChanges(xml) {
   const previous = ['']
@@ -908,8 +931,31 @@ function countedChanges(xml) {
   }
   return count
 }
-/** How many of them go when an opened part is saved without its hollow ones. */
-const hollowIn = xml => { const without = withoutHollow(xml); return without === xml ? 0 : countedChanges(xml) - countedChanges(without) }
+/**
+ * The hollow changes a file came with, by paragraph: [list, place in it, { kept: as they are put back, own: how many the
+ * server counts in them, joined: how many fewer it finds because what stands on both sides of one is then the same change,
+ * rest: how many it finds in the text without them }]. The file is opened without them: the engine drops one next to text,
+ * and makes a tracked paragraph end of one that stands alone.
+ */
+function hollowsOf(xml) {
+  const blank = hollowed(xml), found = []
+  if (blank === xml) return found
+  const { lists } = outline(xml), all = lists.flat().filter(one => one.end >= 0), own = new Map()
+  for (const { 0: { length }, index } of blank.matchAll(new RegExp(GONE + '+', 'g'))) {
+    // The last one that starts before it and ends after it: a box stands in a paragraph of its own.
+    const holder = all.reduce((last, one) => one.start < index && one.end > index && !(last?.start > one.start) ? one : last, undefined)
+    if (holder) own.set(holder, [...(own.get(holder) || []), [index, index + length]])
+  }
+  lists.forEach((list, i) => list.forEach((one, k) => {
+    const spans = own.get(one)
+    if (!spans) return
+    const from = propertiesEnd(xml, one.start, 'w:pPr'), text = spans.map(([start, end]) => xml.slice(start, end))
+    const rest = countedChanges(applied(xml.slice(from, one.end), spans.map(([start, end]) => [start - from, end - from, '']))), fewer = countedChanges(xml.slice(from, one.end)) - rest
+    const alone = Math.min(fewer, text.reduce((sum, part) => sum + countedChanges(part), 0))
+    found.push([i, k, { kept: text.join('').replaceAll('</w:r>', KEPT + '</w:r>'), own: alone, joined: fewer - alone, rest }])
+  }))
+  return found
+}
 const escaped = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 /** A run's own text as deleted text; the text of a box it holds stays. */
 const asDeleted = run => run.split(/(<mc:AlternateContent>[^]*<\/mc:AlternateContent>|<w:pict[ >][^]*<\/w:pict>)/)
@@ -1215,7 +1261,7 @@ export async function shapeForEngine(source) {
     const headers = await targetsOf(bytes, DOCUMENT, HEADERS), text = new Map(), done = new Map()
     const sections = [], frames = [], marks = [], looks = [], bends = new Map()
     let joined = false
-    let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false, hollow = 0
+    let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
     const beside = noneBeside()
     const count = part => {
       for (const p of floatingPictures(part)) { if (p.tracked) pictures++; if (p.left >= 0 || p.right >= 0) known = true }
@@ -1223,8 +1269,9 @@ export async function shapeForEngine(source) {
     }
     // Read with the characters fillEnds puts in, so that an empty paragraph can be told from one whose change was accepted.
     const noteMarks = (part, name) => {
-      const kind = partOfFile(name), own = marksOf(fillEnds(part), kind === 'header')
-      hollow += hollowIn(part)
+      const kind = partOfFile(name), hollows = hollowsOf(part), own = marksOf(unsigned(name, xml)(fillEnds(withoutHollow(part))), kind === 'header' || hollows.length > 0)
+      for (const [list, place, hollow] of hollows) own.lists[list][place].hollow = hollow
+      if (own) own.some ||= hollows.length > 0
       if (own) marks.push({ ...own, part: kind })
       if (EMPTY_CELLS.test(part) && !part.includes(JOINER)) joined = true
     }
@@ -1248,7 +1295,7 @@ export async function shapeForEngine(source) {
           elsewhere ||= TRACKS.test(part)
           tables ||= part.includes('</w:tbl>')
           noteMarks(closeFloatingTable(part), name)
-          bytes = await rewritten(bytes, name, part, x => named(closeFloatingTable(positiveGradients(dropCopiedGoBacks(x)))))
+          bytes = await rewritten(bytes, name, part, x => named(closeFloatingTable(positiveGradients(dropCopiedGoBacks(withoutHollow(x))))))
         }
       }
       text.set(id, done.get(name))
@@ -1259,7 +1306,7 @@ export async function shapeForEngine(source) {
     bendsOf(xml, bends)
     const shapes = worthWatching(looks) ? { looks, bends } : null
     const formatted = xml.includes('<w:pPrChange'), signs = hasOwnMarks(xml)
-    let next = positiveGradients(dropCopiedGoBacks(xml))
+    let next = positiveGradients(dropCopiedGoBacks(withoutHollow(xml)))
     if (/<w:(?:footnote|endnote)Reference\s/.test(next)) {
       next = splitNoteRuns(next)
       for (const name of ['word/footnotes.xml', 'word/endnotes.xml']) {
@@ -1270,7 +1317,7 @@ export async function shapeForEngine(source) {
         besideOf(freed, beside)
         elsewhere ||= TRACKS.test(notes)
         noteMarks(notes, name)
-        bytes = await rewritten(bytes, name, notes, () => named(dropMarks(plainNoteControls(dropCopiedGoBacks(freed)), xml, name.slice(5, -5))))
+        bytes = await rewritten(bytes, name, notes, () => named(dropMarks(plainNoteControls(dropCopiedGoBacks(withoutHollow(freed))), xml, name.slice(5, -5))))
       }
     }
     if (/<w:delText[\s>]/.test(next)) next = gatherDeletedText(next)
@@ -1285,7 +1332,7 @@ export async function shapeForEngine(source) {
     bytes = await rewritten(bytes, DOCUMENT, xml, () => next)
     const [name, settings] = tables ? await settingsOf(bytes) : []
     if (name && (mode = olderMode(settings))) bytes = await rewritten(bytes, name, settings, s => s.replace(MODE, ''))
-    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || marks.length || joined || pictures || formatted || mode || nested || numbers || filled || hollow || signs || beside.outside.size || shapes ? { sections, frames, marks, joined, pictures, known, formatted, mode, nested, numbers, filled, hollow, signs, beside, shapes } : null }
+    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || marks.length || joined || pictures || formatted || mode || nested || numbers || filled || signs || beside.outside.size || shapes ? { sections, frames, marks, joined, pictures, known, formatted, mode, nested, numbers, filled, signs, beside, shapes } : null }
   } catch (error) {
     console.warn('[docx-shape] opened as is:', error)
     return { bytes: source, state: null }
@@ -1358,15 +1405,18 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
   }
   for (const name of await storiesOf(bytes, STORIES)) {
     const xml = plain ? await readZipEntryText(bytes, name) : await read(name)
+    const seen = state?.signs ? unsigned(name, await read(DOCUMENT)) : undefined
     if (editable(xml)) bytes = await rewritten(bytes, name, xml, text => {
       let next = change(state?.joined ? dropJoiners(text) : text)
       if (state?.marks.length) {
+        // Those the engine wrote would keep an empty paragraph from being told as one.
+        next = withoutHollow(next)
         const own = marksFor(name, next, state.marks)
         // None of the opened headers for certain: any of them may be meant whose changes are still in it.
         if (!own) missed += Math.max(...headers.map(marks => marksCount(marks, changesIn(next))))
         own?.forEach((marks, nth) => {
           // Without these marks the rest of the export is still right, and none of ours is in it, so only they stay out.
-          try { next = restoreMarks(next, marks, nth, (left, gone) => { missed += left; settled.set(marks, Math.max(gone, settled.get(marks) || 0)) }) } catch (error) {
+          try { next = restoreMarks(next, marks, nth, (left, gone) => { missed += left; settled.set(marks, Math.max(gone, settled.get(marks) || 0)) }, seen) } catch (error) {
             console.warn('[docx-shape] tracked paragraph ends and rows left out:', error)
             missed += marksCount(marks)
           }
@@ -1376,7 +1426,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     }, changed)
   }
   // Of a header written several times only one is counted.
-  const gone = [...settled.values()].reduce((sum, n) => sum + n, state?.hollow || 0)
+  const gone = [...settled.values()].reduce((sum, n) => sum + n, 0)
   if (missed || gone) tell(missed, gone)
   for (const kind of state?.signs ? ['footnote', 'endnote'] : []) {
     const marks = signsOf(await read(DOCUMENT), kind), part = 'word/' + kind + 's.xml', xml = marks.size && await read(part)
@@ -1427,7 +1477,7 @@ async function showsTurned({ turned, opened } = {}, bytes) {
 const FILES = { load_document: ['bytes'], compare_document: ['baseBytes'],
   build_comparison_document: ['baseBytes', 'revisedBytes'], build_merge_draft: ['baseBytes', 'otherBytes', 'mainBytes'] }
 
-const NOTHING = () => ({ own: false, sections: [], frames: [], marks: [], joined: false, pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, hollow: 0, signs: false, beside: noneBeside(), shapes: null })
+const NOTHING = () => ({ own: false, sections: [], frames: [], marks: [], joined: false, pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, signs: false, beside: noneBeside(), shapes: null })
 
 /** The host's executor with both directions applied. Commands sent while a file is being reworded go after it, in order. */
 export function withEngineShape({ executeCommand, dispose }) {
@@ -1502,7 +1552,7 @@ export function withEngineShape({ executeCommand, dispose }) {
         result = run(action, files.length ? next : params, callOpts, files.length ? {
           own: action === 'load_document' || action === 'compare_document' && state.own,
           sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), marks: action === 'compare_document' ? state.marks : states.flatMap(s => s.marks), joined: states.some(s => s.joined), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
-          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), hollow: action === 'compare_document' ? state.hollow : states.reduce((n, s) => n + s.hollow, 0), signs: states.some(s => s.signs), beside: noneBeside(states.map(s => s.beside)),
+          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), signs: states.some(s => s.signs), beside: noneBeside(states.map(s => s.beside)),
           mode: action === 'compare_document' ? state.mode : states[0]?.mode || '',
           shapes: action === 'compare_document' ? state.shapes : action === 'load_document' ? states[0]?.shapes || null : null,
         } : blank)

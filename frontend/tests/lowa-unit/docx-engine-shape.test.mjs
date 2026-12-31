@@ -29,11 +29,41 @@ async function through(body, engine = xml => xml, { marks, ...parts } = {}) {
 }
 
 test('every sample says the same once reworded and put back', async () => {
-  for (const [name, file] of await cases()) {
-    const { bytes, state } = await shapeForEngine(file), back = await restoreFromEngine(bytes, state)
+  for (const [name, file, , , result, { settled } = {}] of await cases()) {
+    const { bytes, state } = await shapeForEngine(file), sign = name.match(/with the sign (\S+) of its own/)?.[1]
+    // The engine writes such a sign into the note by itself.
+    const back = await restoreFromEngine(sign ? await write(bytes, xml => xml.replace('<w:r></w:r>', t(sign)), 'footnotes') : bytes, state)
     // The compatibility mode is put back into the one the engine writes itself, see below.
-    assert.deepEqual({ ...await story(back), mode: '' }, { ...await story(file), mode: '' }, name)
+    assert.deepEqual({ ...await story(back), mode: '' }, { ...await story(settled ? result : file), mode: '' }, name)
     assert.doesNotMatch(await read(back), /_awd(?:sec|frame|rev|end)_|[\u2062\u2063\u2064\u0001]/, name)
+  }
+})
+
+// Copied from the real engine: the sign of a note written as a letter where the file had w:sym, and one that nobody
+// tracked taken into the insertion behind it.
+test('the sign of its own a note starts with does not hide the marks at its paragraph ends', async () => {
+  const sign = (inner, tag = '') => `<w:r><w:rPr><w:rStyle w:val="FR"/>${tag}</w:rPr>${inner}</w:r>`, added = inner => `<w:ins ${by()}>${inner}</w:ins>`
+  const INS = `<w:rPr><w:ins ${by()}/></w:rPr>`, BOTH = `<w:rPr><w:ins ${by()}/><w:del ${by()}/></w:rPr>`, SYMBOL = '<w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/>'
+  const ends = xml => [...xml.matchAll(/<w:pPr>(?:(?!<\/w:pPr>)[^])*<\/w:pPr>/g)].flatMap(([own]) => own.match(/<w:(?:ins|del)(?= )/g) || []).join('')
+  for (const kind of ['footnote', 'endnote']) {
+    for (const [mark, tag, engine = mark] of [['<w:sym w:font="Symbol" w:char="F0A7"/>', SYMBOL, '<w:t>\uf0a7</w:t>'], ['<w:t>\uf0a7</w:t>', SYMBOL], ['<w:t>*</w:t>', ''], ['<w:t>(1)</w:t>', '']]) {
+      const cited = m => sign(`<w:${kind}Reference w:customMarkFollows="1" w:id="1"/>${m}`, tag)
+      for (const [body, note, saved, wanted] of [
+        [m => added(cited(m)), m => p(added(sign(m, tag) + t(' 注文')), INS), m => p(added(sign(m)) + added(t(' 注文'))), '<w:ins'],
+        [cited, m => p(sign(m, tag) + added(t('加的字')), BOTH) + p(t('第二段')), m => p(added(sign(m)) + added(t('加的字')), `<w:rPr><w:del ${by()}/></w:rPr>`) + p(t('第二段')), '<w:ins<w:del'],
+      ]) {
+        const { bytes, state } = await shapeForEngine(await docx(p(t('正文') + body(mark)) + p(t('尾')), { [kind + 's']: { 1: note(mark) } }))
+        const swap = x => xml => xml.replace(/(<w:(?:foot|end)note [^>]*w:id="1"[^>]*>)(?:(?!<\/w:(?:foot|end)note>)[^])*/, (_, start) => start + x)
+        const exported = await write(await write(bytes, swap(saved(engine)), kind + 's'), xml => xml.replace(mark, engine)), told = []
+        const back = await read(await restoreFromEngine(exported, state, [], new Set(), (...n) => told.push(n)), kind + 's')
+        assert.equal(ends(back), wanted, `${kind} ${mark}`)
+        assert.deepEqual(told, [], `${kind} ${mark}: nothing to tell of`)
+        assert.doesNotMatch(back, /\u200d/)
+        // With the words of the note gone for others the marks are still not put back.
+        const other = await read(await restoreFromEngine(await write(exported, xml => xml.replace(/ 注文|加的字/, '别的'), kind + 's'), state), kind + 's')
+        assert.doesNotMatch(ends(other), /<w:ins/, `${kind} ${mark}: other words`)
+      }
+    }
   }
 })
 
@@ -215,6 +245,20 @@ test('a mark whose change the engine gave another time is told of, not taken for
   assert.deepEqual(await told(x => x.replace(/T00:00:00Z/g, 'T00:01:00Z')), [1, 0])
   assert.deepEqual(await told(x => x.replace(/<w:del .*?<\/w:del>/, '')), [0, 1], 'accepted')
   assert.deepEqual(await told(x => x.replace(/<w:del [^>]*>|<\/w:del>/g, '')), [0, 1], 'rejected')
+})
+
+test('the lost insertion at the end of a paragraph added and deleted again is told of where no table follows too', async () => {
+  const both = (inner, id) => p(`<w:ins ${by('甲', id)}><w:del ${by('乙', id + 1)}>${dt(inner)}</w:del></w:ins>`, `<w:rPr><w:ins ${by('甲', id + 2)}/><w:del ${by('乙', id + 3)}/></w:rPr>`)
+  const lost = x => x.replace(/<w:rPr><w:ins [^>]*\/>/g, '<w:rPr>'), later = x => x.replace(/T00:00:00Z/g, 'T00:01:00Z')
+  for (const [body, change, wanted] of [
+    [both('先加后删', 1) + p(t('尾')), x => later(lost(x)), [1, 0]],
+    // One of three that say the same is gone, and nobody can say which: none is marked again, and all are told of.
+    [both('同', 1) + both('同', 5) + both('同', 9) + p(t('尾')), x => lost(x).replace(/<w:p>.*?<\/w:p>/, ''), [3, 0]],
+  ]) {
+    const { bytes, state } = await shapeForEngine(await docx(body)), told = []
+    await restoreFromEngine(await write(bytes, change), state, [], new Set(), (...n) => told.push(n))
+    assert.deepEqual(told, [wanted])
+  }
 })
 
 test('two insertions with an inserted paragraph break between them stay one', async () => {
@@ -721,7 +765,7 @@ const LEFT_OUT = inner => `<w:document ${W}><w:body>${p('<w:bookmarkStart w:id="
 const change = author => [{ name: '_awdrev_0', changes: [{ type: 'Insert', author }] }]
 
 // Copied from the real engine: it writes a change around an empty run into a paragraph with nothing but a tracked end.
-test('a change around no text is not saved, and one the file came with is told of', async () => {
+test('a change around no text is not saved, but one the file came with is', async () => {
   const run = '<w:r><w:rPr></w:rPr></w:r>', end = kind => `<w:rPr><w:${kind} ${by()}></w:${kind}></w:rPr>`
   const xml = body => `<w:document ${W}><w:body>${body}</w:body></w:document>`
   const hollow = p(t('前')) + p(`<w:ins ${by()}>${run}</w:ins>`, end('ins')) + p(`<w:ins ${by()}><w:del ${by('乙')}>${run}<w:r/></w:del></w:ins>`.replace('<w:r/>', '<w:r w:rsidR="1"></w:r>'), end('del')) + p(t('尾'))
@@ -732,13 +776,51 @@ test('a change around no text is not saved, and one the file came with is told o
     assert.equal(await read(await restoreFromEngine(await write(await docx(p(t('一'))), () => xml(hollow)), state)), xml(clean))
   }
   const file = await docx(hollow), saved = await saving(file, () => write(file, () => xml(hollow)))
-  assert.equal(await read(saved.bytes), xml(clean))
-  assert.deepEqual([saved.settledRevisions, saved.unplacedRevisions || 0], [3, 0], 'as many as the server finds fewer')
+  assert.equal((await read(saved.bytes)).replace(/ w:id="\d+"/g, ''), xml(hollow).replace(/ w:id="\d+"/g, ''))
+  assert.deepEqual([saved.settledRevisions || 0, saved.unplacedRevisions || 0], [0, 0])
   // Anything in it, and it stays.
-  for (const inner of [t('字'), '<w:r><w:tab/></w:r>', '<w:r><w:br/></w:r>', PICTURE, run + t('字'), '<w:bookmarkStart w:id="3" w:name="B"/>' + run]) {
+  for (const inner of [t('字'), '<w:r><w:tab/></w:r>', '<w:r><w:br/></w:r>', PICTURE, run + t('字'), '<w:bookmarkStart w:id="3" w:name="B"/>' + run, `<w:r><w:rPr><w:rPrChange ${by()}/></w:rPr></w:r>`]) {
     const body = xml(p(`<w:ins ${by()}>${inner}</w:ins>`)), made = await write(await docx(p(t('一'))), () => body)
     assert.equal(await restoreFromEngine(made, null), made, inner)
   }
+})
+
+// What the engine makes of them was read from its exports: next to text they are gone, alone they come back with a tracked
+// end of the paragraph, and before a table the paragraph comes back without either.
+test('the changes around no text that a file came with are put back, or told of as many as are gone', async () => {
+  const hollow = (kind, who) => `<w:${kind} ${by(who)}><w:r><w:rPr/></w:r></w:${kind}>`, end = kind => `<w:rPr><w:${kind} ${by()}/></w:rPr>`
+  const xml = body => `<w:document ${W}><w:body>${body}</w:body></w:document>`, plain = text => text.replace(/ w:id="\d+"/g, '')
+  const other = p(`<w:ins ${by()}>${t('别处')}</w:ins>`), said = saved => [saved.settledRevisions || 0, saved.unplacedRevisions || 0]
+  const section = '<w:sectPr><w:type w:val="nextPage"/></w:sectPr>', table = '<w:tbl><w:tr><w:tc>' + p(t('格')) + '</w:tc></w:tr></w:tbl>'
+  // Nothing changed: the whole file as it was. `made` is what the engine writes for the paragraph.
+  for (const [name, body, made] of [
+    ['deleted before a table', x => p(x ? '' : hollow('del'), x ? '' : end('del')) + table],
+    ['inserted before a table', x => p(x ? '' : hollow('ins'), x ? '' : end('ins')) + table],
+    ['deleted at a section end', x => p(x ? `<w:del ${by()}><w:r><w:delText>\u2063</w:delText></w:r></w:del><w:r><w:t>\u2063</w:t></w:r>` : hollow('del'), (x ? '' : end('del')) + section) + p(t('再'))],
+    ['an end that is not tracked', x => p(x ? '' : hollow('ins')) + p(t('再'))],
+    ['an insertion deleted', x => p(x ? hollow('del', '乙') : `<w:ins ${by()}>${hollow('del', '乙')}</w:ins>`, x ? `<w:rPr><w:del ${by('乙')}/></w:rPr>` : `<w:rPr><w:ins ${by()}/><w:del ${by('乙')}/></w:rPr>`) + p(t('再'))],
+  ]) {
+    const whole = own => p(t('首')) + body(own) + other + p(t('尾')), file = await docx(whole(false)), saved = await saving(file, () => write(file, () => xml(whole(true))))
+    assert.deepEqual(said(saved), [0, 0], name)
+    assert.equal(plain(await read(saved.bytes)), plain(xml(whole(false))), name)
+  }
+  // The engine is not given them, so that it makes no tracked end of one.
+  assert.doesNotMatch(await read((await shapeForEngine(await docx(p(hollow('ins')) + other))).bytes), /<w:r><w:rPr\/><\/w:r>/)
+  // Next to text: one is gone, and two more when the engine makes one change of those on both sides; typed between them, not.
+  const cut = text => `<w:del ${by()}><w:r><w:delText>${text}</w:delText></w:r></w:del>`
+  for (const [name, from, to, told] of [
+    ['in text', t('前') + hollow('del') + t('后'), t('前后'), 1],
+    ['beside the same change', cut('删') + hollow('del'), cut('删'), 0],
+    ['between two of the same person', cut('删一') + hollow('ins', '乙') + cut('删二'), cut('删一删二'), 2],
+    ['both of them accepted', t('前') + cut('删一') + hollow('ins', '乙') + cut('删二'), t('前'), 2],
+    ['typed between them', cut('删一') + hollow('ins', '乙') + cut('删二'), cut('删一') + t('字') + cut('删二'), 1],
+  ]) {
+    const file = await docx(p(from) + other), saved = await saving(file, () => write(file, () => xml(p(to) + other)))
+    assert.deepEqual(said(saved), [told, 0], name)
+  }
+  // The deletion of such a paragraph accepted: with its mark the hollow one goes too.
+  const file = await docx(p(t('首')) + p(hollow('del'), end('del')) + p(t('再')) + other), saved = await saving(file, () => write(file, () => xml(p(t('首')) + p(t('再')) + other)))
+  assert.deepEqual(said(saved), [1, 0])
 })
 
 test('a save that putting back would break is refused, with the message there is', async () => {

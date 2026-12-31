@@ -50,14 +50,15 @@ try {
       for (const action of ['get_completion_context', 'capture_writing_context']) await send(action, {})   // they may have nothing to say here
     }
   }
-  for (const [i, [name, source, loses, edits = [], result, { unplaced = 0, floats } = {}]] of (await cases()).entries()) {
+  for (const [i, [name, source, loses, edits = [], result, { unplaced = 0, settled = 0, floats } = {}]] of (await cases()).entries()) {
     if (!name.includes(process.argv[2] || '') || i % parts !== part - 1) continue
     // The engine never gives back all the memory of a file, with or without the rewording: a long run needs a new one now and then.
     if (count++ % 40 === 0) { await browser?.close(); page = await openEditor(browser = await launchBrowser(puppeteer), { clipboard: false }) }
     const save = async (step, left = 0) => {
-      const { bytes, unplacedRevisions = 0 } = await run('export_document', { name: 'a.docx' })
+      const { bytes, unplacedRevisions = 0, settledRevisions = 0 } = await run('export_document', { name: 'a.docx' })
       if (keep) fs.writeFileSync(path.join(keep, `${name}-${step}.docx`), bytes)
       assert.equal(unplacedRevisions, off ? 0 : left, step + ': marks without a place')
+      if (step === 'untouched' && !off) assert.equal(settledRevisions, settled, step + ': marks told of as gone')
       assert.deepEqual(await doubled(bytes), [], step + ': no paragraph with its properties written twice')
       assert.deepEqual(await ours(bytes), [], step + ': no bookmark of ours in the file')
       return bytes
@@ -85,7 +86,7 @@ try {
       for (const [, kind, author, words] of given.body.matchAll(/(?:^|[^{}]*?)(ins|del) ([^{} ]*) [^{} ]*\{([^{}]*)\}/g)) {
         for (const word of words.split(/\[picture\]|[#¶§\v\[\]]/)) assert.ok(!word || revisions.some(v => v.type === (kind === 'del' ? 'Delete' : 'Insert') && v.author === author && v.text.includes(word)), `listed as opened: ${kind} ${author} ${word}`)
       }
-      assert.deepEqual(anyone(await story(await save('untouched'))), anyone(given), 'saved as it is')
+      assert.deepEqual(anyone(await story(await save('untouched'))), settled ? before : anyone(given), 'saved as it is')
       await run('insert_at_cursor', { text: TYPED })
       for (const [action, { text, ...params }] of edits) {
         const found = async () => (await run('list_revisions', { limit: 500 })).revisions.find(v => v.text === text)?.index

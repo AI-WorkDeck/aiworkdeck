@@ -20,6 +20,13 @@ test('a mark at the start of its note is taken out before opening, and nothing e
   }
 })
 
+test('for comparing, the letters of a mark are covered and nothing moves', () => {
+  const sym = '<w:sym w:font="Symbol" w:char="F0A7"/>', words = run('<w:t>注文</w:t>')
+  assert.equal(dropMarks(note(run('<w:t>(</w:t>') + run('<w:t>1)注文</w:t>')), reference('<w:t>(1)</w:t>'), 'footnote', '#'), note(run('<w:t>#</w:t>') + run('<w:t>##注文</w:t>')))
+  assert.equal(dropMarks(note(run('<w:t/>') + run('<w:t>\uf0a7</w:t>') + words), reference(sym), 'footnote', '#'), note(run('<w:t/>') + run('<w:t>#</w:t>') + words))
+  assert.equal(dropMarks(note(run(sym) + words), reference(sym), 'footnote', '#'), note(run(sym) + words))
+})
+
 test('the mark of a note gets the font it has in the text', () => {
   for (const kind of ['footnote', 'endnote']) {
     const marks = marksOf(reference('<w:t>\uf0a7</w:t>', 'Symbol', kind), kind), written = note(run('<w:t>\uf0a7</w:t>', '<w:rStyle w:val="FR"/>') + run('<w:t>注文</w:t>'), kind)
@@ -40,3 +47,18 @@ test('a mark of several characters is not left behind the note once more', () =>
   for (const xml of [three + run('<w:t>后(1)</w:t>'), reference('<w:t>*</w:t>') + run('<w:t>*后</w:t>')]) assert.equal(dropDoubled(xml), xml)
 })
 
+// Copied from the real engine: the letters in a change of their own that says the same, and a mark of two scripts in two runs.
+test('nor behind a note in a change, nor in several runs, and what the user typed stays', () => {
+  const by = (id, author = '甲') => `w:id="${id}" w:author="${author}" w:date="2026-12-01T00:00:00Z"`, ins = (id, inner, author) => `<w:ins ${by(id, author)}>${inner}</w:ins>`
+  const three = reference('<w:t>(1)</w:t>'), left = '<w:r><w:rPr></w:rPr><w:t>(1)</w:t></w:r>', after = run('<w:t>后</w:t>')
+  assert.equal(dropDoubled(ins(0, three) + ins(1, left) + after), ins(0, three) + after)
+  assert.equal(dropDoubled(ins(0, three) + ins(1, run('<w:t>(1)加</w:t>'))), ins(0, three) + ins(1, run('<w:t>加</w:t>')))
+  const both = (a, b, inner) => `<w:ins ${by(a)}><w:del ${by(b, '乙')}>${inner}</w:del></w:ins>`, gone = reference('<w:delText>(1)</w:delText>')
+  assert.equal(dropDoubled(both(0, 1, gone) + both(2, 3, left.replaceAll('w:t>', 'w:delText>')) + after), both(0, 1, gone) + after)
+  const two = reference('<w:t>注a</w:t>'), halves = [run('<w:t>注</w:t>'), run('<w:t>a</w:t>')]
+  assert.equal(dropDoubled(two + halves.join('') + after), two + after)
+  assert.equal(dropDoubled(ins(0, two) + ins(1, halves[0]) + ins(2, halves[1]) + after), ins(0, two) + after)
+  // Once only, so the same letters typed after it stay; and those in another change, or half a mark, are not the engine's.
+  assert.equal(dropDoubled(ins(0, three) + ins(1, left) + ins(2, left)), ins(0, three) + ins(2, left))
+  for (const xml of [ins(0, three) + ins(1, left, '乙'), three + ins(1, left), ins(0, three) + left, two + halves[0] + after]) assert.equal(dropDoubled(xml), xml)
+})
