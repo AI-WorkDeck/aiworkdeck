@@ -646,7 +646,10 @@ export default {
     },
     localContentSaveText() {
       if (!this.statusKey.endsWith('Failed')) return ''
-      if (this.localSaveReason === 'DOCX_INVALID_XML') return this.invalidDocxLink ? this.$t('editor.invalidDocxLink', this.invalidDocxLink) : this.$t('editor.invalidDocxSave')
+      if (this.localSaveReason === 'DOCX_INVALID_XML') {
+        const reason = this.invalidDocxLink ? this.$t('editor.invalidDocxLink', this.invalidDocxLink) : this.$t('editor.invalidDocxSave')
+        return this.invalidDocxCopied ? reason : this.$t('editor.invalidDocxNoCopy', { reason })
+      }
       if (this.localSaveReason === 'OPERATION_CANCELLED') return this.$t('editor.status.contentSaveReloadRequired')
       if (this.localSaveReason === 'CONTENT_CONFLICT') return this.$t('editor.status.contentSaveConflict')
       if (this.localSaveReason === 'VERSION_BUSY') return this.$t('editor.status.localVersionSaveBusy')

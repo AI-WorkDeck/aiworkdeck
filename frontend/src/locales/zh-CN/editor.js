@@ -4,6 +4,7 @@
 // CompareDocDialog / VariablePanel / DrawioEditor 的用户可见文案。
 export default {
   invalidDocxSave: "此次保存未成功，原文件未被改动。请保持文档打开，逐步撤销最近几次编辑，每次重试保存，直到成功。",
+  invalidDocxNoCopy: "{reason}新打的字还没有存进文件，请先把它们复制到别处保存。",
   invalidDocxLink: "此次保存未成功：原文件未被改动，您的修改还没有存进去。问题出在“{paragraph}”这一段里的链接“{link}”：它以页码（或其他自动内容）开头，后面紧跟脚注号、图片或公式。请在链接里的页码后面加一个空格，再保存一次。如果仍然不行，请先关闭“记录修订”，再加这个空格。",
   officeToolNames: {
     "deadline_compute": "计算法定期限",
