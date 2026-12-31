@@ -56,6 +56,11 @@ public interface StorageService {
         // no-op：见 javadoc
     }
 
+    /** 这份文件是否仍逐字节等于 {@link #createFromTemplate} 会放下的空白文档；拿不准一律 false。 */
+    default boolean isUntouchedTemplate(String fileId) throws StorageException {
+        return false;
+    }
+
     /**
      * 删除文件
      *
