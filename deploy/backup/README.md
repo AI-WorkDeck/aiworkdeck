@@ -18,7 +18,7 @@
 - **上传完成后必须比对整文件 CRC64**，对不上就不记状态、不写 `DONE`。OSS 没返回 CRC64 也算失败。
 - **正式桶只接受 20/4/5 和 19/4/4**（过期 / 再留 / 续期天数）。其他天数只有名字含 `test` 的桶能用。
 - **`rules_file` 必须是从桶里读回来的规则，不是打算设的规则。** 过期、旧版本、7 天清未完成分片、清失效删除标记，四条都要启用并盖住新目录，缺一条就一个字节也不上传。
-- **每次往桶里写过期规则，先跑 `python3 -I check-rule-overlap.py 规则.xml`，不通过就不写。** 「清失效删除标记」和「按天过期」在 OSS 里都算过期动作，不能写进同一条规则，前缀重叠时默认拒收（`Overlap for same action type Expiration`），所以要带请求头 `x-oss-allow-same-action-overlap: true`。带了它，写错的重叠规则 OSS 也照收，只能靠这一步拦。规则整份一次替换，写完读回核对。
+- **每次往桶里写过期规则，先跑 `python3 -I check-rule-overlap.py 规则.xml`，不通过就不写。** 它只放行现有规则文件用到的写法：一条规则一个 `Prefix`、`Status` 是 `Enabled`，`Expiration` 里只写 `Days` 或 `ExpiredObjectDeleteMarker` 其中一项。`Filter`、`Not`、`Tag`、`Date` 和不认识的标签一律不通过。 「清失效删除标记」和「按天过期」在 OSS 里都算过期动作，不能写进同一条规则，前缀重叠时默认拒收（`Overlap for same action type Expiration`），所以要带请求头 `x-oss-allow-same-action-overlap: true`。带了它，写错的重叠规则 OSS 也照收，只能靠这一步拦。规则整份一次替换，写完读回核对。
 - **先导数据库，后扫文件；Git 仓库先读引用，后读对象；引用里先读 `refs/`，后读 `packed-refs`。**
 - **读三次都在变的文件，算备份失败**，文件名记在 `state_dir` 的 `unsettled-file.txt`，日志里不写。确实一直在写、写坏一点也无妨的（如日志），在该来源的 `allow_unstable` 里写明路径，写法同 `exclude`；放行的个数记进 `DONE`，`verify` 每天告警。超过 100 MiB 的不放行。
 - **正在用的 SQLite 库（连同 `-wal`、`-shm`）必须写进 `exclude`，另走快照。** 主文件和 `-wal` 分开读，各自读得稳，合起来也可能是坏的，脚本查不出来。
@@ -32,6 +32,7 @@
 
 ```bash
 T="python3 -I awd-inc-backup.py"
+python3 -I check-rule-overlap.py 规则.xml && 写入命令   # 往桶里写过期规则，用 && 连起来，不通过就不会写
 $T rules   --config C --xml 读回的规则.xml      # 往新目录写之前先过这一条
 $T backup  --config C
 $T restore --config C --list
@@ -132,6 +133,7 @@ $T lag report  --config C
 
 ```bash
 python3 -I deploy/backup/awd-inc-backup_test.py
+python3 -I deploy/backup/check-rule-overlap_test.py
 ```
 
 超过 5 GB 的文件要加 `AWD_BACKUP_TEST_LARGE=1`，数据库导出要加 `AWD_BACKUP_TEST_PG=1`，CI 两样都跑。

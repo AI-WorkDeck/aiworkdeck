@@ -29,18 +29,53 @@ def xml(*rules, ns=""):
 GOOD = [("full/", DAYS % 21 + OLD), ("inc/", DAYS % 20 + OLD), ("runtimes/", OLD), ("", MARKERS + PARTS)]
 
 
+NS = ("", ' xmlns="http://doc.oss-cn-hangzhou.aliyuncs.com"')
+
+
 class Overlap(unittest.TestCase):
     def test_only_the_marker_rule_may_overlap(self):
-        self.assertEqual(C.wrong_overlaps(xml(*GOOD)), [])
+        for ns in NS:
+            self.assertEqual(C.problems_in(xml(*GOOD, ns=ns)), [])
+        self.assertEqual(C.problems_in(xml(*GOOD, ns=' xmlns:o="http://x"').replace("</", "</o:").replace("<", "<o:")
+                                       .replace("<o:/o:", "</o:")), [])
 
-    def test_mistakes(self):
+    def test_overlaps(self):
         for extra in (("", DAYS % 21), ("inc/blobs/", DAYS % 5), ("inc", DAYS % 21), ("inc/", OLD), ("full/", PARTS),
                       ("inc/", MARKERS)):
-            for ns in ("", ' xmlns="http://doc.oss-cn-hangzhou.aliyuncs.com"'):
-                self.assertTrue(C.wrong_overlaps(xml(*(GOOD + [extra]), ns=ns)), extra)
+            for ns in NS:
+                found = C.problems_in(xml(*(GOOD + [extra]), ns=ns))
+                self.assertTrue(found and all("重叠" in x for x in found), (extra, found))
 
-    def test_no_rules_is_not_a_pass(self):
-        self.assertTrue(C.wrong_overlaps(xml()))
+    def test_only_known_forms_pass(self):
+        both = "<Expiration><Days>1</Days><ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker></Expiration>"
+        date = "<Expiration><%s>2027-01-01T00:00:00.000Z</%s></Expiration>"
+        # Each stands alone under a prefix that nothing else covers, so only the form itself can be the reason.
+        for actions, why in (
+                (both, "只能写一项"), (both.replace("Days", "CreatedBeforeDate"), "只能写一项"),
+                (MARKERS + DAYS % 1, "两个 Expiration"), (DAYS % 1 + MARKERS, "两个 Expiration"),
+                (OLD + OLD, "两个 Noncurrent"), ("<Prefix>inc/</Prefix>" + OLD, "两个 Prefix"),
+                (date % ("Date", "Date"), "只能写一项"), (date % ("CreatedBeforeDate", "CreatedBeforeDate"), "只能写一项"),
+                ("<Tag><Key>a</Key><Value>b</Value></Tag>" + OLD, "不认识的写法 Tag"),
+                ("<Filter><Prefix>inc/</Prefix></Filter>" + OLD, "不认识的写法 Filter"),
+                ("<Filter><Not><Prefix>inc/</Prefix></Not></Filter>" + OLD, "不认识的写法 Filter"),
+                ("<Not><Prefix>inc/</Prefix></Not>" + OLD, "不认识的写法 Not"),
+                ("<Expiraton><Days>1</Days></Expiraton>", "不认识的写法 Expiraton"),
+                ("<Transition><Days>1</Days><StorageClass>IA</StorageClass></Transition>", "不认识的写法 Transition"),
+                (DAYS % 0, "值不对"), (MARKERS.replace("true", "false"), "值不对"), ("<Expiration/>", "只能写一项"),
+                ("", "没有动作")):
+            for ns in NS:
+                found = C.problems_in(xml(("alone/", actions), ns=ns))
+                self.assertTrue(len(found) == 1 and why in found[0], (actions, found))
+        one = xml(("alone/", OLD))
+        for old, new in (("<Prefix>alone/</Prefix>", ""), ("alone/<", " alone/<"), ("Enabled", "Disabled"),
+                         ("<Status>Enabled</Status>", "")):
+            self.assertIn("要有一个 Prefix", C.problems_in(one.replace(old, new))[0])
+
+    def test_not_a_rules_file(self):
+        self.assertIn("只能有 Rule", C.problems_in(xml())[0])
+        self.assertIn("只能有 Rule", C.problems_in(xml(*GOOD).replace("LifecycleConfiguration", "Other"))[0])
+        self.assertIn("只能有 Rule", C.problems_in(xml(*GOOD).replace("</Life", "<Rules/></Life"))[0])
+        self.assertIn("不是完整的 XML", C.problems_in(xml(*GOOD)[:-5])[0])
 
     def test_exit_code(self):
         with tempfile.TemporaryDirectory() as d:
@@ -49,8 +84,9 @@ class Overlap(unittest.TestCase):
                 with open(path, "w") as f:
                     f.write(xml(*rules))
                 run = subprocess.run([sys.executable, "-I", SCRIPT, path], stdout=subprocess.PIPE,
-                                     env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+                                     env=dict(os.environ, LC_ALL="C"))
                 self.assertEqual(run.returncode, code)
+                self.assertIn("不能写" if code else "通过", run.stdout.decode("utf-8"))
 
 
 if __name__ == "__main__":
