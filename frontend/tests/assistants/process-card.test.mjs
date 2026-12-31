@@ -14,7 +14,7 @@ const Vue = require('vue/dist/vue.cjs.js')
 const read = path => readFileSync(new URL('../../src/' + path, import.meta.url), 'utf8')
 const NAMES = { list_matter_tasks: '查看案件日程', list_matter_files: '查看案件文件' }
 const DEPS = {
-  ThinkingCard: { template: '<i class="thinking" />' }, SubtaskResultCard: {}, FileTypeIcon: {},
+  ThinkingCard: { template: '<i class="thinking" />' }, SubtaskResultCard: {}, AwdFold: { props: ['open'], template: '<slot v-if="open" />' }, FileTypeIcon: {},
   toolDisplayName: code => NAMES[String(code).split('(')[0]] || code, toolFileSubject: () => null,
   humanizeToolOutput: () => null, isInternalToolOutput: () => false, copyToClipboard() {}, isEnglish: () => false, t: key => key,
   editProblem: () => null, editTarget: () => '', editTargetStart: () => '',

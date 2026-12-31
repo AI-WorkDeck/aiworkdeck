@@ -29,6 +29,7 @@ test('storage keys and mode normalizers are stable', () => {
   assert.equal(STARTUP_ENTRY_MODE_KEY, 'awd_startup_entry_mode')
   assert.equal(VIEW_MODE_STORAGE_KEY, 'awd_last_view_mode')
   assert.equal(normalizeViewMode('chat'), 'chat')
+  assert.equal(normalizeViewMode('firm'), 'firm')
   for (const value of ['ide', 'last', '', null, undefined]) assert.equal(normalizeViewMode(value), 'ide')
   assert.equal(normalizeStartupEntryMode('chat'), 'chat')
   assert.equal(normalizeStartupEntryMode('last'), 'last')
@@ -39,6 +40,8 @@ test('initial view mode follows query, startup preference, then welcome fallback
   assert.equal(resolveInitialViewMode({ queryMode: 'ide', startupEntryMode: 'chat' }), 'ide')
   assert.equal(resolveInitialViewMode({ queryMode: 'chat', startupEntryMode: 'welcome' }), 'chat')
   assert.equal(resolveInitialViewMode({ startupEntryMode: 'chat' }), 'chat')
+  assert.equal(resolveInitialViewMode({ queryMode: 'firm', startupEntryMode: 'welcome' }), 'firm')
+  assert.equal(resolveInitialViewMode({ startupEntryMode: 'last', lastViewMode: 'firm' }), 'firm')
   assert.equal(resolveInitialViewMode({ startupEntryMode: 'last', lastViewMode: 'chat' }), 'chat')
   assert.equal(resolveInitialViewMode({ startupEntryMode: 'last', lastViewMode: 'invalid' }), 'ide')
   assert.equal(resolveInitialViewMode({ startupEntryMode: 'welcome', lastViewMode: 'chat' }), 'ide')
@@ -56,6 +59,8 @@ test('scratch detection and welcome-only tab handling', () => {
 test('canvas requires chat mode, an explicit open request and a non-welcome tab', () => {
   const tabs = [{ id: 1, name: 'a.docx' }]
   assert.equal(shouldShowChatCanvas({ viewMode: 'chat', chatCanvasOpen: true, openTabs: tabs }), true)
+  assert.equal(shouldShowChatCanvas({ viewMode: 'firm', chatCanvasOpen: true, openTabs: tabs }), true)
+  assert.equal(hasNonWelcomeOpenTabs([{ tabType: 'assistant' }], 'firm'), false, '事务所里助理不占画布')
   assert.equal(shouldShowChatCanvas({ viewMode: 'ide', chatCanvasOpen: true, openTabs: tabs }), false)
   assert.equal(shouldShowChatCanvas({ viewMode: 'chat', chatCanvasOpen: false, openTabs: tabs }), false)
   assert.equal(shouldShowChatCanvas({ viewMode: 'chat', chatCanvasOpen: true, openTabs: [{ tabType: 'welcome' }] }), false)
@@ -143,7 +148,7 @@ test('workbench header mode switcher, welcome quick chat, and chat sidebar contr
   const sidebarSrc = readFileSync(new URL('../../src/components/chat/ChatModeSidebar.vue', import.meta.url), 'utf8')
 
   assert.match(overviewSrc, /class="mode-switch-capsule"/)
-  assert.match(overviewSrc, /<ChatModeSidebar[\s\S]*?v-if="isChatMode"/)
+  assert.match(overviewSrc, /<FirmSidebar[\s\S]*?v-if="isFirmMode"[\s\S]*?<ChatModeSidebar\s+v-else-if="isChatMode"/)
   assert.match(overviewSrc, /ensureScratchWorkspaceLoaded\(\)/)
   assert.match(overviewSrc, /handlePromoteScratchWorkspace\(\)/)
   assert.match(welcomeSrc, /class="welcome-quick-chat"/)

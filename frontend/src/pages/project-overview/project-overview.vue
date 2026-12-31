@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="page-project-overview" :class="{ 'quick-look-open': !!quickLookFile, 'compact-mode': isCompactLayout, 'flyout-open': projectSwitcherOpen || themeMenuOpen, 'is-resizing': resizing && resizing.active, 'rail-edit-mode': railEditMode, 'no-project': !hasProject, 'chat-mode': isChatMode, 'chat-canvas-open': chatCanvasVisible, 'scratch-workspace': isScratchWorkspace }">
+  <view class="page-project-overview" :class="{ 'quick-look-open': !!quickLookFile, 'compact-mode': isCompactLayout, 'flyout-open': projectSwitcherOpen || themeMenuOpen, 'is-resizing': resizing && resizing.active, 'rail-edit-mode': railEditMode, 'no-project': !hasProject, 'chat-mode': isChatMode, 'firm-mode': isFirmMode, 'firm-assistant': firmAssistantShown, 'chat-canvas-open': chatCanvasVisible, 'scratch-workspace': isScratchWorkspace }">
     <!-- 顶部固定项目信息 -->
     <view class="project-header">
       <view class="header-left">
@@ -132,6 +132,9 @@
           </view>
           <view class="mode-switch-item" :class="{ active: viewMode === 'ide' }" :title="$t('workbench.chatMode.modeIdeTitle')" role="tab" :aria-selected="viewMode === 'ide' ? 'true' : 'false'" @click="switchViewMode('ide')">
             <text class="mode-switch-label" :data-label="$t('workbench.chatMode.modeIde')">{{ $t('workbench.chatMode.modeIde') }}</text>
+          </view>
+          <view class="mode-switch-item" :class="{ active: viewMode === 'firm' }" :title="$t('workbench.firm.modeTitle')" role="tab" :aria-selected="viewMode === 'firm' ? 'true' : 'false'" @click="switchViewMode('firm')">
+            <text class="mode-switch-label" :data-label="$t('workbench.firm.mode')">{{ $t('workbench.firm.mode') }}</text>
           </view>
         </view>
       </view>
@@ -1038,8 +1041,24 @@
         <view class="resize-handle" :title="$t('workbench.resizePanel')" @touchstart="startResize('left', $event)" @mousedown="startResize('left', $event)"></view>
       </view>
 
+      <FirmSidebar
+        v-if="isFirmMode"
+        :collapsed="chatSidebarCollapsed"
+        :project-id="projectId"
+        :current-conversation-id="currentConversationId || ''"
+        :conversations="chatHistoryList"
+        :assistant-state="assistantState"
+        :assistants-available="assistantsAvailable"
+        :active-assistant-id="firmAssistantShown ? focusedAssistantId : null"
+        @toggle-collapse="chatSidebarCollapsed = !chatSidebarCollapsed; $nextTick(() => triggerWorkbenchResize())"
+        @open-assistant="openAssistantTab"
+        @select-conversation="openFirmConversation"
+        @new-chat="startFirmChat"
+        @create-matter="leaveWorkbench('/pages/newproject/index')"
+        @connect-ai="openSettingsTab({ nav: 'ai' })"
+      />
       <ChatModeSidebar
-        v-if="isChatMode"
+        v-else-if="isChatMode"
         :collapsed="chatSidebarCollapsed"
         :project="project"
         :is-scratch="isScratchWorkspace"
@@ -2086,7 +2105,8 @@
               <ChatInterface
                 v-if="hasProject"
                 ref="chatInterface"
-                :carry-draft-on-leave="isScratchWorkspace"
+                :carry-draft-on-leave="isScratchWorkspace || carryDraftToMatter"
+                :composer-model="isFirmMode"
                 :visible="showAiPanel && rightPaneKey === 'ai'"
                 :onVnodeMounted="notifyRestartRecovery"
                 :project-id="String(projectId)"
@@ -2127,7 +2147,11 @@
                 @open-settings="openSettingsTab"
                 @manage-skills="goToPluginMarket"
                 @transcribe-audio="onTranscribeAudio"
-              />
+              >
+                <template v-if="isFirmMode" #home-lead>
+                  <FirmStart :projects="switcherProjects" :project-id="projectId" @pick="moveFirmDraft" />
+                </template>
+              </ChatInterface>
             </view>
 
             <!-- 停靠到右侧的面板：一个 key 一条显式分支（加新面板照此加一条，
@@ -3003,6 +3027,8 @@ import { getDdNotifications, readDdNotification } from '@/services/ddWorkflow'
 import { ddRequestSignals } from '@/utils/ddWorkflow'
 import ChatInterface from '@/components/ChatInterface.vue'
 import ChatModeSidebar from '@/components/chat/ChatModeSidebar.vue'
+import FirmSidebar from '@/components/firm/FirmSidebar.vue'
+import FirmStart from '@/components/firm/FirmStart.vue'
 import {
   STARTUP_ENTRY_MODE_KEY,
   VIEW_MODE_STORAGE_KEY,
@@ -3218,6 +3244,8 @@ export default {
     SubmitDraftGuide,
     ChatInterface,
     ChatModeSidebar,
+    FirmSidebar,
+    FirmStart,
     MarkdownPreview,
     BuiltinWorkflowEditor,
     PluginPane, // Added
@@ -3561,6 +3589,7 @@ export default {
       projectSwitcherQuery: '',
       projectSwitcherOpen: false, // IDE 化最近项目切换器
       switcherProjects: [],
+      carryDraftToMatter: false,
       switcherLoading: false,
       switcherLoadFailed: false, // 拉取最近项目失败：与"确实没有其他最近项目"的空态区分开，不能吞成同一句文案
       versionWorkStatus: { enabled: false, working: false, changedCount: 0, onDraft: null }, // 底部状态栏工作状态点（顶栏胶囊已去掉）
@@ -4071,10 +4100,18 @@ export default {
       return railActiveKey({ plugins: this.dynamicPlugins, contextKey: this.shellContextKey, leftPaneKey: this.leftPaneKey, sidebarCollapsed: this.sidebarCollapsed })
     },
     isChatMode() {
-      return this.viewMode === 'chat'
+      return this.viewMode !== 'ide'
+    },
+    /** 「事务所」：主屏与对话布局同一套，左栏换成助理 + 案件 */
+    isFirmMode() {
+      return this.viewMode === 'firm'
+    },
+    /** 事务所里点了助理：中间整片是它的页面，案件对话先让开（不卸载，进行中的一轮照跑） */
+    firmAssistantShown() {
+      return this.isFirmMode && this.chatCanvasVisible && this.assistantVisible
     },
     chatHasCanvasTabs() {
-      return hasNonWelcomeOpenTabs([...(this.leftFiles || []), ...(this.rightFiles || [])])
+      return hasNonWelcomeOpenTabs([...(this.leftFiles || []), ...(this.rightFiles || [])], this.viewMode)
     },
     chatCanvasVisible() {
       return shouldShowChatCanvas({
@@ -4854,6 +4891,8 @@ export default {
         if (!this.showAiPanel) this.toggleAiPanel()
         setTimeout(() => this.loadHistoryChat({ conversationId: pendingConversationId }), 600)
       }
+      // 从别的案件点「新对话」进来：不把上次那段拉回来
+      if (query.newChat === '1') this.restoredLastConversation = true
       // 每次进入项目默认展示 AI（dev-board#1419）；只在 onLoad 打开一次，
       // 不在 onShow 或账户刷新中重开，尊重本次访问中的手动关闭。
       if (!this.showAiPanel) this.toggleAiPanel()
@@ -4959,7 +4998,7 @@ export default {
       if (query && query.tab === 'calendar') {
         this.openCalendarTab({ focus: query.focus || '', group: query.group || '' })
       }
-      if (this.isChatMode) await this.switchViewMode('chat')
+      if (this.isChatMode) await this.switchViewMode(this.viewMode)
     }).catch((error) => {
       console.error('[project-overview] 初始化对话模式失败', error)
       uni.showToast({ title: errorText(error, this.$t('workbench.chatMode.scratchFailed')), icon: 'none' })
@@ -5892,7 +5931,7 @@ export default {
     },
     openFile(file, options = {}) {
       if (!options.restartRecovery) this.cancelRestartRecovery()
-      if (this.viewMode === 'chat') {
+      if (this.isChatMode) {
         this.chatCanvasOpen = true
         this.$nextTick(() => this.triggerWorkbenchResize())
       }
@@ -8816,7 +8855,7 @@ export default {
     // Handle artifact open-tab event from ChatInterface
     // Creates a virtual .md tab in the left pane with typewriter effect
     handleArtifactOpenTab(artifactInfo) {
-      if (this.viewMode === 'chat') {
+      if (this.isChatMode) {
         this.chatCanvasOpen = true
         this.$nextTick(() => this.triggerWorkbenchResize())
       }
@@ -10348,8 +10387,8 @@ export default {
 
     async switchViewMode(targetMode, options = {}) {
       const mode = normalizeViewMode(targetMode)
-      if (mode === 'chat' && this.isClientView) return false
-      if (mode === 'chat') {
+      if (mode !== 'ide' && this.isClientView) return false
+      if (mode !== 'ide') {
         try {
           if (!this.hasProject) await this.ensureScratchWorkspaceLoaded()
         } catch (error) {
@@ -10359,13 +10398,16 @@ export default {
         this.aiPanelMounted = true
         this.showAiPanel = true
         this.rightPaneKey = 'ai'
-        this.viewMode = 'chat'
+        this.viewMode = mode
         if (options.openCanvas !== undefined) this.chatCanvasOpen = Boolean(options.openCanvas)
-        else this.chatCanvasOpen = hasNonWelcomeOpenTabs([...(this.leftFiles || []), ...(this.rightFiles || [])])
+        else this.chatCanvasOpen = hasNonWelcomeOpenTabs([...(this.leftFiles || []), ...(this.rightFiles || [])], mode)
+        if (mode === 'firm') this.leaveFirmAssistant()
         await this.loadChatWorkspaceFiles().catch(() => {})
         await this.fetchChatHistory(true)
       } else {
         this.viewMode = 'ide'
+        // 事务所里正看着助理时回工作台：右栏的案件对话照样让开
+        if (this.assistantVisible) this.syncAiPanelForAssistant(true)
       }
       uni.setStorageSync(VIEW_MODE_STORAGE_KEY, mode)
       this.$nextTick(() => this.triggerWorkbenchResize?.())
@@ -10376,7 +10418,7 @@ export default {
       const prompt = (payload && payload.prompt ? String(payload.prompt) : '').trim()
       // 问题 13：项目已打开时，欢迎页提问 =「在本项目新建对话」，不能续到项目里正在进行的那段对话
       const newChatInProject = this.hasNamedProject
-      const switched = await this.switchViewMode('chat', { openCanvas: false })
+      const switched = await this.switchViewMode(this.isFirmMode ? 'firm' : 'chat', { openCanvas: false })
       if (!switched) return
       await this.$nextTick()
       for (let i = 0; i < 30 && !this.$refs.chatInterface?.sendQuickPrompt; i++) {
@@ -10396,7 +10438,7 @@ export default {
     },
 
     async handleWelcomeQuickCreateDoc(docType = 'docx') {
-      const switched = await this.switchViewMode('chat', { openCanvas: true })
+      const switched = await this.switchViewMode(this.isFirmMode ? 'firm' : 'chat', { openCanvas: true })
       if (switched) await this.handleChatSidebarCreateDoc(docType)
     },
 
@@ -10429,6 +10471,44 @@ export default {
       } catch (error) {
         uni.showToast({ title: errorText(error, this.$t('workbench.chatMode.createFailed')), icon: 'none' })
       }
+    },
+
+    /** 事务所：从助理回到案件对话。右侧还有别的文件就露出它，没有就收起。 */
+    leaveFirmAssistant() {
+      if (!this.assistantVisible) return
+      for (const [list, active] of [['leftFiles', 'activeFileIdLeft'], ['rightFiles', 'activeFileIdRight']]) {
+        const tabs = this[list] || []
+        const current = tabs.find((tab) => tab.id === this[active])
+        if (!current || current.tabType !== 'assistant') continue
+        const other = tabs.find((tab) => tab.tabType !== 'assistant' && tab.tabType !== 'welcome')
+        if (other) this[active] = other.id
+      }
+      if (this.assistantVisible) this.chatCanvasOpen = false
+      this.$nextTick(() => this.triggerWorkbenchResize?.())
+    },
+
+    openFirmConversation({ projectId, conversationId }) {
+      if (String(projectId) !== String(this.projectId)) {
+        this.leaveWorkbench(`/pages/project-overview/project-overview?id=${projectId}&mode=firm&conversationId=${encodeURIComponent(conversationId)}`)
+        return
+      }
+      this.leaveFirmAssistant()
+      if (String(conversationId) !== String(this.currentConversationId || '')) this.loadHistoryChat({ conversationId })
+    },
+
+    /** 空对话里换案件：写了一半的话跟着过去 */
+    async moveFirmDraft(projectId) {
+      this.carryDraftToMatter = true
+      await this.$nextTick()
+      if (!(await this.startFirmChat(projectId))) this.carryDraftToMatter = false
+    },
+
+    startFirmChat(projectId) {
+      if (projectId != null && String(projectId) !== String(this.projectId)) {
+        return this.leaveWorkbench(`/pages/project-overview/project-overview?id=${projectId}&mode=firm&newChat=1`)
+      }
+      this.leaveFirmAssistant()
+      this.handleChatSidebarNewChat()
     },
 
     handleChatSidebarNewChat() {

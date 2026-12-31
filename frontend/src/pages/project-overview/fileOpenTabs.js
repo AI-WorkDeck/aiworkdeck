@@ -225,7 +225,7 @@ export const fileOpenTabsMethods = {
       if (matchesActiveTab({ name, fileId }, active)) {
         const pane = (this.rightFiles || []).includes(active) ? 'right' : 'left'
         // 对话模式收起了画布：卡片的 ↗ 把它展开（patrol 1203-0150）
-        if (this.viewMode === 'chat' && !this.chatCanvasOpen) {
+        if (this.isChatMode && !this.chatCanvasOpen) {
           this.chatCanvasOpen = true
           this.$nextTick(() => this.triggerWorkbenchResize())
         }

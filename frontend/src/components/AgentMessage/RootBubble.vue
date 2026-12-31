@@ -26,10 +26,12 @@
                 <span>{{ activityLabel(entry, index) }}</span>
                 <span class="activity-chevron" :class="{ open: isExpanded(entry, index) }" aria-hidden="true">›</span>
               </button>
-              <div v-if="isExpanded(entry, index)" class="activity-details">
-                <TodoProgressCard v-if="entry.type === 'plan'" :todos="entry.data" :live="bubble.isStreaming" />
-                <ProcessCard v-else v-for="(proc, pi) in entry.procs" :key="pi" :process="proc" @reading-interaction="emit('reading-interaction')" />
-              </div>
+              <AwdFold :open="isExpanded(entry, index)">
+                <div class="activity-details">
+                  <TodoProgressCard v-if="entry.type === 'plan'" :todos="entry.data" :live="bubble.isStreaming" />
+                  <ProcessCard v-else v-for="(proc, pi) in entry.procs" :key="pi" :process="proc" @reading-interaction="emit('reading-interaction')" />
+                </div>
+              </AwdFold>
             </section>
             <template v-else-if="entry.type === 'artifact'">
                <div
@@ -234,6 +236,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch, inject } from 'vue'
 import ThinkingCard from './ThinkingCard.vue'
 import TodoProgressCard from './TodoProgressCard.vue'
 import ProcessCard from './ProcessCard.vue'
+import AwdFold from '../AwdFold.vue'
 import { turnBasisFiles } from './fileBasis.mjs'
 import ArtifactCard from '../ArtifactCard.vue'
 import QuestionCard from './QuestionCard.vue'

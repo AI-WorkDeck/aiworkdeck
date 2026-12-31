@@ -5543,6 +5543,39 @@ $color-accent: var(--awd-mint); // Mint Green
   pointer-events: auto;
 }
 
+/* 没开文件时文件区不占位，对话与助理来回点，中间那块的边不挪 */
+.page-project-overview.firm-mode:not(.chat-canvas-open):not(.firm-assistant) .workbench-main > .content-area {
+  margin-inline-start: -6px;
+  border-width: 0;
+}
+
+/* 事务所布局的空对话：标题、案件、输入框居中，常用任务收成下面一行 */
+.page-project-overview.firm-mode .side-panel-ai {
+  :deep(.empty-flow-container) { align-items: center; padding-inline: clamp(16px, 8%, 96px); animation: firm-start-in 200ms ease-out; }
+  :deep(.empty-flow-container)::before { content: ''; flex: 0 1 26%; }
+  :deep(.empty-top-section) { display: contents; }
+  :deep(.empty-top-section > *) { order: 1; width: 100%; max-width: 760px; }
+  :deep(.empty-middle-section) { order: 2; max-width: 760px; margin-top: 0; }
+  :deep(.empty-top-section > .home-tasks) { order: 3; flex-flow: row wrap; justify-content: center; gap: 4px; margin-top: 12px; }
+  :deep(.home-task) { width: auto; min-height: 30px; padding: 0 10px; align-items: center; border-bottom: 0; border-radius: var(--awd-radius-md); }
+  :deep(.home-task:hover) { background: var(--awd-surface-2); }
+  :deep(.home-task-name) { color: var(--awd-text-2); font-size: var(--awd-panel-fs); }
+  :deep(.home-task-desc) { display: none; }
+  :deep(.empty-bottom-section) { display: none; }
+  :deep(.history-disclaimer) { order: 4; margin-top: auto; }
+  :deep(.empty-middle-section .input-footer) { margin-top: 4px; padding-top: 0; border-top: 0; }
+}
+@keyframes firm-start-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) {
+  .page-project-overview.firm-mode .side-panel-ai :deep(.empty-flow-container) { animation: none; }
+}
+
+/* 事务所布局点了助理：中间整片是它的页面，案件对话只藏不卸载 */
+.page-project-overview.firm-assistant .workbench-main > .side-panel-ai,
+.page-project-overview.firm-assistant .content-area .tabs-bar {
+  display: none;
+}
+
 .page-project-overview.chat-mode .side-resize-handle {
   display: none;
 }

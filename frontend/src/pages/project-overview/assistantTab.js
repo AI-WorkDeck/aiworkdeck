@@ -113,7 +113,7 @@ export const assistantTabMethods = {
 
   /** 看得见助理（左栏列着、或标签开着）时的快节拍；连着读不到就放慢 */
   pollVisibleAssistants() {
-    if ((this.leftPaneKey === 'assistants' && !this.sidebarCollapsed) || this.assistantVisible) this.pollAssistants({ always: false })
+    if ((this.leftPaneKey === 'assistants' && !this.sidebarCollapsed) || this.assistantVisible || this.isFirmMode) this.pollAssistants({ always: false })
   },
 
   /** 恢复标签快照前核对助理还在不在；读不到返回 null（标签先留着，下一次刷新再对齐）。 */
@@ -157,8 +157,10 @@ export const assistantTabMethods = {
       if (typeof uni !== 'undefined') uni.showToast({ title: this.$t('assistants.loadFailed'), icon: 'none' })
       return false
     }
-    // 对话模式的主屏本来就是一段案件对话：先回工作台，一个画面只留一个对话
-    if (this.isChatMode) this.switchViewMode('ide')
+    // 对话模式的主屏本来就是一段案件对话：先回工作台，一个画面只留一个对话。
+    // 事务所布局里助理占中间整片，案件对话让开，不用换布局
+    if (this.isFirmMode) this.chatCanvasOpen = true
+    else if (this.isChatMode) this.switchViewMode('ide')
     const tabId = assistantTabId(assistant.id)
     let pane = PANES.find(([, listKey]) => this[listKey].some(tab => tab.id === tabId))
     if (!pane) {

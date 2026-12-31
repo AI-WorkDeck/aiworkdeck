@@ -1,0 +1,384 @@
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- 「事务所」布局的左栏：上面是助理，下面是案件，案件下面是它的对话。只列、只选；打开哪段对话由工作台做。 -->
+<template>
+  <nav v-if="collapsed" class="firm-side is-collapsed" :aria-label="$t('workbench.firm.sidebar')">
+    <component :is="'button'" type="button" class="firm-icon" :title="$t('workbench.chatMode.expandSidebar')" :aria-label="$t('workbench.chatMode.expandSidebar')" @click="$emit('toggle-collapse')"><FirmGlyph name="panelLeft" /></component>
+    <component :is="'button'" type="button" class="firm-icon" :title="$t('workbench.chatMode.newChat')" :aria-label="$t('workbench.chatMode.newChat')" @click="$emit('new-chat', null)"><FirmGlyph name="plus" /></component>
+  </nav>
+  <nav v-else ref="root" class="firm-side" :aria-label="$t('workbench.firm.sidebar')">
+    <div class="firm-top">
+      <label class="firm-search">
+        <FirmGlyph name="search" />
+        <component :is="'input'" :value="query" type="text" class="firm-search-input" :placeholder="$t('common.search')" :aria-label="$t('workbench.firm.search')" @input="query = $event.target.value" @keydown.esc="query = ''" />
+      </label>
+      <component :is="'button'" type="button" class="firm-icon" :title="$t('workbench.chatMode.newChat')" :aria-label="$t('workbench.chatMode.newChat')" @click="$emit('new-chat', null)"><FirmGlyph name="pencil" /></component>
+      <component :is="'button'" type="button" class="firm-icon" :title="$t('workbench.chatMode.collapseSidebar')" :aria-label="$t('workbench.chatMode.collapseSidebar')" @click="$emit('toggle-collapse')"><FirmGlyph name="panelLeft" /></component>
+    </div>
+    <section v-if="assistantsShown" class="firm-section firm-assistants" :class="{ 'is-shut': !assistantsOpen }" :style="assistantStyle">
+      <header class="firm-head">
+        <component :is="'button'" type="button" class="firm-head-toggle" :aria-expanded="assistantsOpen ? 'true' : 'false'" @click="assistantsOpen = !assistantsOpen">
+          <span>{{ $t('assistants.title') }}</span><FirmGlyph name="chevronRight" class="firm-chevron" :class="{ open: assistantsOpen }" />
+        </component>
+        <component :is="'button'" type="button" class="firm-icon" :title="$t('assistants.create')" :aria-label="$t('assistants.create')" @click="creating = true"><FirmGlyph name="plus" /></component>
+      </header>
+      <div v-show="assistantsOpen" ref="assistantList" class="firm-scroll">
+        <AwdLoadingBlock v-if="!assistantState.loaded && !assistantState.error" :rows="2" />
+        <AwdInlineError v-else-if="!assistantState.loaded" :error="assistantState.error" @action="host.refresh()" />
+        <component :is="'button'" v-else-if="!assistantState.items.length" type="button" class="firm-invite" @click="creating = true">{{ $t('workbench.firm.assistantsEmpty') }}</component>
+        <component
+          :is="'button'" v-for="item in assistantRows" v-else :key="item.id" type="button"
+          class="firm-assistant" :class="{ 'is-active': same(item.id, activeAssistantId) }" :aria-current="same(item.id, activeAssistantId) ? 'page' : null"
+          @click="$emit('open-assistant', item.id)">
+          <span class="firm-assistant-face">
+            <AssistantAvatar :avatar="item.avatar" :name="item.name" large />
+            <span v-if="item.runningCount > 0" class="firm-mark is-running" role="img" :aria-label="$t('assistants.busy')"></span>
+          </span>
+          <span class="firm-assistant-text">
+            <span class="firm-line-row"><span class="firm-assistant-name" dir="auto">{{ item.name }}</span><span v-if="item.last" class="firm-assistant-time">{{ ago(item.last.updatedAt) }}</span></span>
+            <span v-if="assistantLine(item) || item.pendingCount > 0" class="firm-line-row">
+              <span class="firm-assistant-line" dir="auto">{{ assistantLine(item) }}</span>
+              <span v-if="item.pendingCount > 0" class="firm-count" :aria-label="$t('assistants.pendingBadge', { count: item.pendingCount }, item.pendingCount)">{{ item.pendingCount > 99 ? '99+' : item.pendingCount }}</span>
+            </span>
+          </span>
+        </component>
+      </div>
+    </section>
+
+    <div
+      v-if="assistantsShown && assistantsOpen && mattersOpen" class="firm-split" role="separator" tabindex="0" aria-orientation="horizontal"
+      :aria-label="$t('workbench.firm.resize')" :aria-valuenow="assistantHeight || null" @pointerdown="startSplit" @dblclick="setAssistantHeight(0)" @keydown="onSplitKey"></div>
+
+    <section class="firm-section firm-matters" :class="{ 'is-shut': !mattersOpen }">
+      <header class="firm-head">
+        <component :is="'button'" type="button" class="firm-head-toggle" :aria-expanded="mattersOpen ? 'true' : 'false'" @click="mattersOpen = !mattersOpen">
+          <span>{{ $t('workbench.firm.matters') }}</span><FirmGlyph name="chevronRight" class="firm-chevron" :class="{ open: mattersOpen }" />
+        </component>
+        <component :is="'button'" type="button" class="firm-icon" :title="$t('assistants.matters.create')" :aria-label="$t('assistants.matters.create')" @click="$emit('create-matter')"><FirmGlyph name="plus" /></component>
+      </header>
+      <div v-show="mattersOpen" class="firm-scroll">
+        <AwdLoadingBlock v-if="!loaded && !error" :rows="4" />
+        <AwdInlineError v-else-if="!loaded" :error="error" @action="loadMatters" />
+        <component :is="'button'" v-else-if="!matters.length" type="button" class="firm-invite" @click="$emit('create-matter')">{{ $t('workbench.firm.mattersEmpty') }}</component>
+        <span v-else-if="searching && !shownRows.length" class="firm-none">{{ $t('workbench.firm.noMatch') }}</span>
+        <div v-for="matter in shownRows" v-else :key="matter.id" class="firm-matter">
+          <div class="firm-matter-head">
+            <component :is="'button'" type="button" class="firm-matter-toggle" :aria-expanded="matter.open ? 'true' : 'false'" :title="matter.name" @click="toggleMatter(matter, $event)">
+              <AssistantAvatar class="firm-tile" :avatar="matterAvatar(matter.id, matter.name)" small />
+              <span class="firm-matter-name" dir="auto">{{ matter.name }}</span>
+              <FirmGlyph name="chevronRight" class="firm-chevron" :class="{ open: matter.open }" />
+              <span class="firm-gap"></span>
+              <Transition name="firm-mark">
+                <span v-if="!matter.open && matter.state" class="firm-mark" :class="'is-' + matter.state" role="img" :aria-label="stateLabel(matter.state)" :title="stateLabel(matter.state)"></span>
+              </Transition>
+              <span v-if="!matter.open && matter.conversations.length" class="firm-matter-count">{{ matter.conversations.length }}</span>
+            </component>
+            <component :is="'button'" type="button" class="firm-icon firm-hover" :title="$t('workbench.firm.newChatIn')" :aria-label="$t('workbench.firm.newChatIn')" @click="$emit('new-chat', matter.id)"><FirmGlyph name="plus" /></component>
+          </div>
+          <AwdFold :open="matter.open">
+            <span v-if="matter.ready && !matter.conversations.length" class="firm-none">{{ $t('workbench.firm.noChats') }}</span>
+            <component
+              :is="'button'" v-for="chat in matter.shown" :key="chat.conversationId" type="button"
+              class="firm-chat" :class="{ 'is-active': isCurrent(chat), 'is-unread': chat.state === 'unread' }" :aria-current="isCurrent(chat) ? 'page' : null"
+              @click="$emit('select-conversation', { projectId: matter.id, conversationId: chat.conversationId })">
+              <span class="firm-chat-mark"><Transition name="firm-mark"><span v-if="chat.state && chat.state !== 'stopped'" :key="chat.state" class="firm-mark" :class="'is-' + chat.state"></span></Transition></span>
+              <span class="firm-chat-title" dir="auto">{{ chat.title || $t('workbench.chatMode.newChat') }}</span>
+              <span class="firm-chat-side" :class="'is-' + (chat.state || 'idle')">{{ chat.state && chat.state !== 'unread' ? stateLabel(chat.state) : ago(chat.updatedAt) }}</span>
+            </component>
+            <component :is="'button'" v-if="matter.hidden > 0 || matter.all" type="button" class="firm-more" @click="showAll[matter.id] = !matter.all">{{ matter.all ? $t('workbench.firm.showLess') : $t('workbench.firm.showMore', { count: matter.hidden }) }}</component>
+          </AwdFold>
+        </div>
+      </div>
+    </section>
+
+    <footer v-if="assistantsAvailable ? aiEntryShown : true" class="firm-foot">
+      <template v-if="assistantsAvailable">
+        <component :is="'button'" type="button" class="firm-ai" @click="$emit('connect-ai')"><FirmGlyph name="link" /><span>{{ $t('workbench.firm.connectAi') }}</span></component>
+        <component :is="'button'" type="button" class="firm-icon firm-hover" :title="$t('workbench.firm.hideEntry')" :aria-label="$t('workbench.firm.hideEntry')" @click="hideAiEntry"><FirmGlyph name="close" /></component>
+      </template>
+      <span v-else class="firm-foot-note">{{ $t('workbench.firm.assistantsOnDesktop') }}</span>
+    </footer>
+    <AssistantCreateDialog v-if="creating" :names="assistantState.items.map(item => item.name)" @close="creating = false" />
+  </nav>
+</template>
+
+<script>
+import { h } from 'vue'
+import AwdFold from '@/components/AwdFold.vue'
+import AwdLoadingBlock from '@/components/AwdLoadingBlock.vue'
+import AwdInlineError from '@/components/AwdInlineError.vue'
+import AssistantAvatar from '@/components/assistants/AssistantAvatar.vue'
+import AssistantCreateDialog from '@/components/assistants/AssistantCreateDialog.vue'
+import { ICONS } from '@/config/icons.js'
+import { getMyProjects, getAiConversations } from '@/services/api.js'
+import {
+  SEEN_KEY, OPEN_MATTERS_KEY, ASSISTANT_HEIGHT_KEY, AI_ENTRY_HIDDEN_KEY,
+  agoOf, matterAvatar, searchRows, clampAssistantHeight, conversationState, conversationTitle, firmMatters, isMatterOpen, matterState, sortConversations, visibleConversations,
+} from './firmModel.js'
+
+const REFRESH_MS = 5000
+// 跨案件一次取全部对话的接口还没有：先逐个案件取，最多取这么多个，其余展开时再取
+const MATTERS_AHEAD = 12
+
+const FirmGlyph = ({ name }) => h('svg', { class: 'firm-glyph', viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': 'true' },
+  ICONS[name].map(d => h('path', { d, stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })))
+FirmGlyph.props = ['name']
+
+export default {
+  name: 'FirmSidebar',
+  components: { AwdFold, AwdLoadingBlock, AwdInlineError, AssistantAvatar, AssistantCreateDialog, FirmGlyph },
+  inject: { host: { from: 'assistantHost' } },
+  props: {
+    collapsed: { type: Boolean, default: false },
+    projectId: { type: [String, Number], default: null },
+    currentConversationId: { type: String, default: '' },
+    // 正在看的案件的对话清单：它一变就重取，不等下一拍
+    conversations: { type: Array, default: () => [] },
+    assistantState: { type: Object, required: true },
+    assistantsAvailable: { type: Boolean, default: false },
+    activeAssistantId: { type: [String, Number], default: null },
+  },
+  emits: ['toggle-collapse', 'open-assistant', 'select-conversation', 'new-chat', 'create-matter', 'connect-ai'],
+  data: () => ({
+    projects: [], byMatter: {}, loaded: false, error: null, creating: false,
+    assistantsOpen: true, mattersOpen: true, choices: {}, showAll: {}, query: '', assistantTalks: {},
+    assistantHeight: 0, aiEntryShown: true, seen: { since: 0, ids: {} }, now: Date.now(),
+  }),
+  computed: {
+    matters() { return firmMatters(this.projects) },
+    matterRows() {
+      const rows = this.matters.map(project => {
+        const list = this.byMatter[project.id]
+        const conversations = sortConversations(list).map(item => ({
+          ...item, title: conversationTitle(item), state: conversationState(item, { currentId: this.shownConversationId, seen: this.seen }),
+        }))
+        const all = !!this.showAll[project.id]
+        const shown = visibleConversations(conversations, { all, currentId: this.currentConversationId })
+        return {
+          id: project.id, name: project.projectType === 'SCRATCH' ? this.$t('workbench.chatMode.scratchTitle') : project.name, scratch: project.projectType === 'SCRATCH',
+          open: isMatterOpen(project.id, this.choices, this.projectId), ready: !!list, conversations, shown, all, hidden: conversations.length - shown.length,
+          state: matterState(conversations.map(item => item.state)),
+        }
+      })
+      // 临时项目里没有对话、也不在看它时不占一行
+      return rows.filter(row => !row.scratch || row.conversations.length || this.same(row.id, this.projectId))
+    },
+    searching() { return !!this.query.trim() },
+    // 搜索时助理一个都没对上，就整段收走，不留空标题。
+    assistantsShown() { return this.assistantsAvailable && (!this.searching || this.assistantRows.length > 0) },
+    shownRows() { return searchRows(this.matterRows, this.query) || this.matterRows },
+    assistantRows() {
+      const word = this.query.trim().toLocaleLowerCase()
+      return this.assistantState.items
+        .filter(item => !word || String(item.name).toLocaleLowerCase().includes(word))
+        .map(item => ({ ...item, last: sortConversations(this.assistantTalks[item.homeProjectId])[0] || null }))
+    },
+    assistantHomes() { return this.assistantState.items.map(item => item.homeProjectId).filter(id => id != null) },
+    /** 中间正显示助理时，案件的对话都不算正在看 */
+    shownConversationId() { return this.activeAssistantId == null ? this.currentConversationId : '' },
+    assistantStyle() { return this.assistantsOpen && this.mattersOpen && this.assistantHeight ? { height: this.assistantHeight + 'px', maxHeight: 'none' } : null },
+  },
+  watch: {
+    conversations(list) {
+      if (this.projectId != null) this.keep(this.projectId, list.map(item => ({ ...item })))
+    },
+    shownConversationId: { immediate: true, handler() { this.markSeen() } },
+    projectId() { this.loadMatters() },
+    assistantHomes: { immediate: true, handler(now, before) { if (String(now) !== String(before)) this.loadAssistantTalks() } },
+  },
+  created() {
+    this.choices = uni.getStorageSync(OPEN_MATTERS_KEY) || {}
+    this.assistantHeight = Number(uni.getStorageSync(ASSISTANT_HEIGHT_KEY)) || 0
+    this.aiEntryShown = !uni.getStorageSync(AI_ENTRY_HIDDEN_KEY)
+    const seen = uni.getStorageSync(SEEN_KEY)
+    // 头一次用：以前的对话都当看过，不一打开就满屏圆点
+    this.seen = seen && seen.since ? seen : { since: Date.now(), ids: {} }
+    if (!seen || !seen.since) uni.setStorageSync(SEEN_KEY, this.seen)
+    this.markSeen()
+    this.loadMatters()
+  },
+  mounted() { this._timer = setInterval(() => this.refresh(), REFRESH_MS) },
+  beforeUnmount() { clearInterval(this._timer); this._endSplit?.() },
+  methods: {
+    matterAvatar,
+    same: (a, b) => a != null && b != null && String(a) === String(b),
+    isCurrent(chat) { return this.same(chat.conversationId, this.shownConversationId || null) },
+    stateLabel(state) { return this.$t('workbench.firm.state.' + state) },
+    ago(value) { const ago = agoOf(value, this.now); return ago ? this.$t('chat.' + ago.key, { n: ago.n }) : '' },
+    assistantLine(item) {
+      if (item.runningCount > 0) return this.$t('workbench.firm.assistantRunning', { count: item.runningCount }, item.runningCount)
+      if (item.pendingCount > 0) return this.$t('workbench.firm.state.waiting')
+      const said = item.last && conversationTitle({ title: item.last.lastMessage || item.last.title })
+      if (said) return said
+      return item.matterCount > 0 ? this.$t('workbench.firm.assistantMatters', { count: item.matterCount }, item.matterCount) : ''
+    },
+    async loadMatters() {
+      try {
+        const res = await getMyProjects()
+        this.projects = Array.isArray(res) ? res : (res?.data || [])
+        this.loaded = true
+        this.error = null
+        const ahead = this.matters.slice(0, MATTERS_AHEAD)
+        await Promise.all(this.matters.filter(item => ahead.includes(item) || isMatterOpen(item.id, this.choices, this.projectId)).map(item => this.loadConversations(item.id)))
+      } catch (error) { this.error = error }
+    },
+    /** 助理最近一次说了什么、什么时候 */
+    async loadAssistantTalks() {
+      const got = await Promise.all(this.assistantHomes.map(id => getAiConversations(id).then(list => [id, list || []], () => null)))
+      this.assistantTalks = { ...this.assistantTalks, ...Object.fromEntries(got.filter(Boolean)) }
+    },
+    async loadConversations(id) {
+      try { this.keep(id, await getAiConversations(id) || []) } catch { /* 留着上一次的，下一拍再取 */ }
+    },
+    keep(id, list) {
+      this.byMatter = { ...this.byMatter, [id]: list }
+      if (this.same(id, this.projectId)) this.markSeen()
+    },
+    /** 窗口看得见才取；只取展开的和还在跑的案件 */
+    async refresh() {
+      if (document.hidden || this.collapsed || this._refreshing) return
+      this._refreshing = true
+      this.now = Date.now()
+      try {
+        await Promise.all([this.loadAssistantTalks(), ...this.matterRows.filter(row => row.open || row.state === 'running').map(row => this.loadConversations(row.id))])
+      } finally { this._refreshing = false }
+    },
+    markSeen() {
+      const id = this.shownConversationId
+      if (!id) return
+      this.seen = { ...this.seen, ids: { ...this.seen.ids, [id]: Date.now() } }
+      uni.setStorageSync(SEEN_KEY, this.seen)
+    },
+    /** Alt + 点击：全部一起展开或收起 */
+    toggleMatter(matter, event) {
+      const open = !matter.open
+      const targets = event && event.altKey ? this.matterRows : [matter]
+      this.choices = { ...this.choices, ...Object.fromEntries(targets.map(item => [String(item.id), open])) }
+      uni.setStorageSync(OPEN_MATTERS_KEY, this.choices)
+      if (open) targets.filter(item => !item.ready).forEach(item => this.loadConversations(item.id))
+    },
+    hideAiEntry() {
+      this.aiEntryShown = false
+      uni.setStorageSync(AI_ENTRY_HIDDEN_KEY, true)
+    },
+    rootElement() { const root = this.$refs.root; return root && (root.$el || root) },
+    setAssistantHeight(height) {
+      this.assistantHeight = height ? clampAssistantHeight(height, this.rootElement().clientHeight) : 0
+      uni.setStorageSync(ASSISTANT_HEIGHT_KEY, this.assistantHeight)
+    },
+    currentAssistantHeight() { return this.rootElement().querySelector('.firm-assistants').offsetHeight },
+    startSplit(event) {
+      event.preventDefault()
+      const from = event.clientY
+      const height = this.currentAssistantHeight()
+      const move = e => this.setAssistantHeight(height + e.clientY - from)
+      this._endSplit = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', this._endSplit); this._endSplit = null }
+      window.addEventListener('pointermove', move)
+      window.addEventListener('pointerup', this._endSplit)
+    },
+    onSplitKey(event) {
+      const step = { ArrowUp: -8, ArrowDown: 8 }[event.key]
+      if (!step) return
+      event.preventDefault()
+      this.setAssistantHeight(this.currentAssistantHeight() + step)
+    },
+  },
+}
+</script>
+
+<style scoped>
+.firm-side { flex: none; display: flex; flex-direction: column; width: 272px; min-height: 0; box-sizing: border-box; background: var(--awd-bg); border-inline-end: 1px solid var(--awd-border-subtle); color: var(--awd-text); font-size: var(--awd-font-size-body); user-select: none; }
+.firm-side.is-collapsed { width: 40px; align-items: center; gap: 4px; padding-top: 6px; }
+.firm-side :where([type='button']) { margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; line-height: 1.4; cursor: pointer; }
+.firm-side :where([type='button'])::after { border: 0; }
+.firm-side :where([type='button']):focus-visible { outline: var(--awd-focus-width) solid var(--awd-accent-text); outline-offset: -2px; }
+
+.firm-section { display: flex; flex-direction: column; min-height: 0; }
+.firm-assistants { flex: none; max-height: 40%; }
+.firm-matters { flex: 1 1 0; }
+.firm-section.is-shut { flex: none; height: auto; }
+.firm-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 8px 8px; }
+
+.firm-top { flex: none; display: flex; align-items: center; gap: 2px; padding: 8px 8px 4px; }
+.firm-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 30px; margin-inline-end: 4px; padding-inline: 8px; box-sizing: border-box; border: 1px solid var(--awd-border-subtle); border-radius: var(--awd-radius-md); background: var(--awd-surface); color: var(--awd-text-3); cursor: text; transition: border-color var(--awd-motion-fast) ease; }
+.firm-search:focus-within { border-color: var(--awd-accent); }
+.firm-search-input { flex: 1; min-width: 0; width: 0; height: 100%; padding: 0; border: 0; outline: none; background: transparent; color: var(--awd-text); font: inherit; font-size: var(--awd-panel-fs); }
+.firm-search-input::placeholder { color: var(--awd-text-3); }
+.firm-head { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding-inline: 16px 8px; }
+.firm-head-toggle { flex: 1; display: flex; align-items: center; gap: 4px; height: 100%; min-width: 0; color: var(--awd-text-2); font-size: var(--awd-panel-fs); font-weight: 600; }
+.firm-head-toggle:hover { color: var(--awd-text); }
+.firm-head .firm-chevron { opacity: 0; transition: opacity var(--awd-motion-fast) ease, transform 180ms cubic-bezier(.16, 1, .3, 1); }
+.firm-head:hover .firm-chevron, .firm-head-toggle:focus-visible .firm-chevron, .is-shut .firm-chevron { opacity: 1; }
+
+.firm-glyph { flex: none; width: 15px; height: 15px; }
+.firm-icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--awd-radius-md); color: var(--awd-text-2); transition: background-color var(--awd-motion-fast) ease, opacity var(--awd-motion-fast) ease; }
+.firm-icon:hover { background: var(--awd-surface-3); color: var(--awd-text); }
+.firm-chevron { width: 12px; height: 12px; color: var(--awd-text-3); transition: transform 180ms cubic-bezier(.16, 1, .3, 1); }
+.firm-chevron.open { transform: rotate(90deg); }
+[dir='rtl'] .firm-chevron:not(.open) { transform: rotate(180deg); }
+
+.firm-assistant { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 8px; border-radius: var(--awd-radius-md); box-sizing: border-box; transition: background-color var(--awd-motion-fast) ease; }
+.firm-assistant:hover, .firm-chat:hover, .firm-matter-head:hover { background: var(--awd-surface-2); }
+.firm-assistant.is-active, .firm-chat.is-active { background: var(--awd-accent-wash); }
+.firm-assistant-face { position: relative; flex: none; display: grid; }
+.firm-assistant-face .firm-mark { position: absolute; inset-inline-end: -3px; bottom: -3px; box-shadow: 0 0 0 2px var(--awd-bg); background: var(--awd-bg); }
+.firm-assistant-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.firm-line-row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 18px; }
+.firm-line-row > :first-child { flex: 1; min-width: 0; }
+.firm-assistant-time { flex: none; color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); }
+.firm-assistant-name, .firm-assistant-line, .firm-matter-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.firm-assistant-name { font-weight: 500; }
+.firm-assistant-line { color: var(--awd-text-2); font-size: var(--awd-panel-fs); }
+.firm-count { flex: none; min-width: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--awd-accent); color: var(--awd-text-on-accent); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+
+.firm-split { flex: none; position: relative; height: 1px; margin: 0; background: var(--awd-border-subtle); cursor: row-resize; touch-action: none; }
+.firm-split::before { content: ''; position: absolute; inset: -4px 0; z-index: 3; }
+.firm-split:hover, .firm-split:focus-visible { background: var(--awd-accent); outline: none; }
+
+.firm-matter + .firm-matter { margin-top: 2px; }
+.firm-matter-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; height: 30px; border-radius: var(--awd-radius-md); background: var(--awd-bg); }
+.firm-matter-toggle { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding-inline: 6px 8px; }
+.firm-matter-name { flex: 0 1 auto; min-width: 0; font-weight: 600; }
+.firm-gap { flex: 1; }
+.firm-tile { border-radius: var(--awd-radius-sm); }
+.firm-matter-count { color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); font-variant-numeric: tabular-nums; }
+.firm-hover { opacity: 0; }
+.firm-matter-head:hover .firm-hover, .firm-foot:hover .firm-hover, .firm-hover:focus-visible { opacity: 1; }
+.firm-matter-head .firm-icon { position: absolute; inset-inline-end: 4px; width: 24px; height: 24px; }
+/* 悬停时「＋」占的就是计数那块地方，两样不同时出现 */
+.firm-matter-toggle > .firm-mark, .firm-matter-count { transition: opacity var(--awd-motion-fast) ease; }
+.firm-matter-head:is(:hover, :has(.firm-hover:focus-visible)) :is(.firm-matter-toggle > .firm-mark, .firm-matter-count) { opacity: 0; }
+
+.firm-chat { display: flex; align-items: flex-start; gap: 6px; width: 100%; padding-block: 6px; padding-inline: 18px 8px; border-radius: var(--awd-radius-md); box-sizing: border-box; transition: background-color var(--awd-motion-fast) ease; }
+.firm-chat-mark { flex: none; display: grid; place-items: center; width: 12px; height: 18px; }
+.firm-chat-title { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 18px; overflow-wrap: anywhere; }
+.firm-chat.is-unread .firm-chat-title { font-weight: 600; }
+.firm-chat-side { flex: none; color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); line-height: 18px; white-space: nowrap; }
+.firm-chat-side.is-waiting { color: var(--awd-gold-text); }
+.firm-chat-side.is-error { color: var(--awd-danger-text); }
+.firm-chat-side.is-running { color: var(--awd-accent-text); }
+
+.firm-mark { flex: none; box-sizing: border-box; width: 7px; height: 7px; border-radius: 50%; background: var(--awd-accent); }
+.firm-mark.is-waiting { background: var(--awd-gold-line); }
+.firm-mark.is-error { background: var(--awd-danger); }
+.firm-mark.is-paused { background: transparent; border: 1.5px solid var(--awd-text-3); }
+.firm-mark.is-running { width: 11px; height: 11px; background: transparent; border: 1.5px solid var(--awd-border); border-top-color: var(--awd-accent); animation: firm-spin .9s linear infinite; }
+@keyframes firm-spin { to { transform: rotate(360deg); } }
+.firm-mark-enter-active { transition: opacity 150ms ease-out; }
+.firm-mark-enter-from { opacity: 0; }
+
+.firm-none, .firm-more { display: block; padding: 5px 8px; padding-inline-start: 36px; color: var(--awd-text-3); font-size: var(--awd-panel-fs); }
+.firm-more:hover { color: var(--awd-text); }
+.firm-invite { display: block; width: 100%; padding: 8px; border-radius: var(--awd-radius-md); box-sizing: border-box; color: var(--awd-text-2); }
+.firm-invite:hover { background: var(--awd-surface-2); color: var(--awd-text); }
+
+.firm-foot { flex: none; display: flex; align-items: center; height: 40px; padding-inline: 8px; border-top: 1px solid var(--awd-border-subtle); }
+.firm-ai { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 30px; padding-inline: 8px; border-radius: var(--awd-radius-md); color: var(--awd-text-2); }
+.firm-ai:hover { background: var(--awd-surface-2); color: var(--awd-text); }
+.firm-foot-note { padding-inline: 8px; color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); }
+
+@media (prefers-reduced-motion: reduce) {
+  .firm-mark.is-running { animation-duration: 3s; }
+  .firm-chevron, .firm-mark-enter-active { transition: none !important; }
+}
+</style>

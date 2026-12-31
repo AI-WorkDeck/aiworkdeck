@@ -33,7 +33,8 @@
       </div>
     </div>
 
-    <div class="process-body" v-if="isExpanded || noHeader">
+    <AwdFold :open="isExpanded || noHeader">
+    <div class="process-body">
       <!-- Items List -->
       <div class="items-list" v-if="renderItems.length > 0">
         <div v-for="(item, idx) in renderItems" :key="idx" class="process-item">
@@ -116,7 +117,8 @@
                     </div>
                 </div>
 
-                <div v-if="hasOutput(item) && isOutputOpen(idx)" class="tool-output">
+                <AwdFold :open="hasOutput(item) && isOutputOpen(idx)">
+                <div class="tool-output">
                     <!-- 子任务结果单独渲染：dispatch_subtask 的输出是 SubAgentResult 的 JSON，
                          裸 JSON 对律师毫无意义。解析不出预期结构就退回纯文本（下方分支）。 -->
                     <SubtaskResultCard v-if="subtaskResult(item)" :result="subtaskResult(item)" />
@@ -130,6 +132,7 @@
                         {{ $t('chat.outputTruncatedNote') }}
                     </div>
                 </div>
+                </AwdFold>
             </div>
 
         </div>
@@ -146,6 +149,7 @@
 
 
     </div>
+    </AwdFold>
   </div>
 </template>
 
@@ -154,6 +158,7 @@ import { computed, ref, watch } from 'vue'
 import ThinkingCard from './ThinkingCard.vue'
 import SubtaskResultCard from './SubtaskResultCard.vue'
 import FileTypeIcon from '../FileTypeIcon.vue'
+import AwdFold from '../AwdFold.vue'
 import { toolDisplayName } from '@/utils/toolDisplayNames.js'
 import { toolFileSubject } from './fileBasis.mjs'
 import { editProblem, editTarget, editTargetStart } from '@/utils/executionErrors.js'

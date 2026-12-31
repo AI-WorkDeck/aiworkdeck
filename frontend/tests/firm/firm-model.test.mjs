@@ -1,0 +1,82 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import {
+  agoOf, clampAssistantHeight, conversationState, conversationTitle, firmMatters, isMatterOpen, matterState, matterAvatar, searchRows, sortConversations, startMatters, visibleConversations,
+} from '../../src/components/firm/firmModel.js'
+
+const at = minutes => new Date(Date.UTC(2026, 11, 30, 8, minutes)).toISOString()
+const ms = minutes => Date.UTC(2026, 11, 30, 8, minutes)
+
+test('状态只照后端报的；跑完没看过才算新结果，正在看的不算', () => {
+  const of = (runStatus, more) => conversationState({ conversationId: 'a', runStatus, updatedAt: at(10) }, more)
+  assert.deepEqual(['RUNNING', 'AWAITING_APPROVAL', 'AWAITING_INPUT', 'PAUSED', 'INTERRUPTED', 'CANCELLED', 'ERROR', null, 'NEW_ONE'].map(s => of(s)),
+    ['running', 'waiting', 'waiting', 'paused', 'paused', 'stopped', 'error', '', ''])
+  const seen = { since: ms(5), ids: {} }
+  assert.equal(of('FINISHED', { seen }), 'unread')
+  assert.equal(of('FINISHED', { seen, currentId: 'a' }), '')
+  assert.equal(of('FINISHED', { seen: { since: ms(5), ids: { a: ms(11) } } }), '')
+  assert.equal(of('FINISHED', { seen: { since: ms(20), ids: {} } }), '', '第一次用之前就跑完的不算')
+  assert.equal(of('FINISHED'), '')
+})
+
+test('收起的案件只露最要紧的一个状态', () => {
+  assert.equal(matterState(['unread', 'running', 'waiting', 'error']), 'waiting')
+  assert.equal(matterState(['paused', 'running', 'error']), 'error')
+  assert.equal(matterState(['', 'stopped']), '')
+})
+
+test('助理自己的工作区不当案件列，临时项目排最后', () => {
+  const list = firmMatters([{ id: 1, projectType: 'SCRATCH' }, { id: 2, projectType: 'ASSISTANT' }, { id: 3, projectType: 'BLANK' }, null])
+  assert.deepEqual(list.map(item => item.id), [3, 1])
+})
+
+test('置顶在前，其余按最近更新；正在看的那条收不进「还有 n 条」', () => {
+  const list = Array.from({ length: 9 }, (_, i) => ({ conversationId: 'c' + i, updatedAt: at(i), pinned: i === 0 }))
+  const sorted = sortConversations(list)
+  assert.deepEqual(sorted.slice(0, 3).map(c => c.conversationId), ['c0', 'c8', 'c7'])
+  assert.deepEqual(visibleConversations(sorted, { currentId: 'c1' }).map(c => c.conversationId), ['c0', 'c8', 'c7', 'c6', 'c5', 'c1'])
+  assert.equal(visibleConversations(sorted, { all: true }).length, 9)
+  assert.equal(visibleConversations(sorted.slice(0, 6)).length, 6, '只多一条就直接列出来')
+})
+
+test('没点过的只展开正在看的案件，点过的照自己的', () => {
+  assert.equal(isMatterOpen(3, {}, '3'), true)
+  assert.equal(isMatterOpen(3, { 3: false }, 3), false)
+  assert.equal(isMatterOpen(4, { 4: true }, 3), true)
+  assert.equal(isMatterOpen(4, {}, 3), false)
+})
+
+test('助理区的高度、标题与时间', () => {
+  assert.deepEqual([clampAssistantHeight(10, 800), clampAssistantHeight(200, 800), clampAssistantHeight(700, 800)], [88, 200, 320])
+  assert.equal(conversationTitle({ title: '<b>改合同</b>' }), '改合同')
+  assert.equal(conversationTitle({ lastMessage: '一'.repeat(30) }), '一'.repeat(20) + '…')
+  assert.equal(conversationTitle({}), '')
+  assert.deepEqual([agoOf(at(10), ms(10)), agoOf(at(0), ms(5)), agoOf(at(0), ms(150)), agoOf(at(0), ms(3000)), agoOf(null)],
+    [{ key: 'justNow', n: 0 }, { key: 'minutesAgo', n: 5 }, { key: 'hoursAgo', n: 2 }, { key: 'daysAgo', n: 2 }, null])
+})
+
+test('开新对话的一排案件：正在看的打头，其余收进菜单，只多一个就直接列', () => {
+  const list = [1, 2, 3, 4, 5].map(id => ({ id }))
+  const ids = out => [out.shown.map(m => m.id), out.rest.map(m => m.id)]
+  assert.deepEqual(ids(startMatters(list, '3')), [[3, 1, 2], [4, 5]])
+  assert.deepEqual(ids(startMatters(list.slice(0, 4), 3)), [[3, 1, 2, 4], []])
+  assert.deepEqual(ids(startMatters(list, null)), [[1, 2], [3, 4, 5]])
+  assert.equal(matterAvatar(6, '周某劳动仲裁'), 'slate:周')
+})
+
+test('搜索：案件名对上留全部对话，否则只留标题对上的', () => {
+  const rows = [{ name: '周某劳动仲裁', conversations: [{ title: '算赔偿' }] }, { name: '南桥租赁', conversations: [{ title: '回函' }, { title: '赔偿' }] }, { name: '青禾', conversations: [] }]
+  assert.equal(searchRows(rows, ' '), null)
+  assert.deepEqual(searchRows(rows, '周某').map(r => [r.name, r.shown.length, r.open]), [['周某劳动仲裁', 1, true]])
+  assert.deepEqual(searchRows(rows, '赔偿').map(r => r.shown.map(c => c.title)), [['算赔偿'], ['赔偿']])
+  assert.deepEqual(searchRows(rows, '没有'), [])
+})
+
+test('工作台引入的左栏组件都登记过（漏登记时页面不报错，只是整栏不出现）', () => {
+  const source = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  const registered = source.slice(source.indexOf('\n  components: {'), source.indexOf('\n  },', source.indexOf('\n  components: {')))
+  for (const name of ['ChatModeSidebar', 'FirmSidebar', 'FirmStart']) assert.match(registered, new RegExp(`\\b${name},`))
+})

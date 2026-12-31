@@ -632,7 +632,7 @@
        <!-- Top: Welcome Text (between header and input) -->
        <!-- 第一屏问事情，不问工具（dev-board#2460 方案 B）：一句话 + 四个常用任务 + 一个输入框 -->
        <view class="empty-top-section">
-          <text v-if="!assistantMode" class="welcome-text">{{ $t('chat.homeAsk') }}</text>
+          <slot name="home-lead"><text v-if="!assistantMode" class="welcome-text">{{ $t('chat.homeAsk') }}</text></slot>
           <ReviewTaskCard v-if="reviewTask.open" :file="reviewTask.file" :files="reviewTask.files" :parties="reviewTask.parties"
                           :parties-loading="reviewTask.partiesLoading" :hint-index="reviewTask.hintIndex" :output-name="reviewTask.outputName"
                           :busy="reviewTask.busy" :error="reviewTask.error" :blocked="isLocalOnlyProvider ? $t('chat.reviewNeedsCloud') : ''" :choice="reviewTask.choice"
@@ -801,6 +801,9 @@
                     <view v-if="isStreaming && inputPrompt.trim()" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
                        {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                     </view>
+                    <ComposerModel v-if="composerModel" placement="down" :name="currentModelName" :groups="modelGroups" :current-model-id="currentModelId"
+                      :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :empty-state="modelsState"
+                      @open="refreshAiState" @select="selectModel" @retry="refreshChangedAiState" />
                     <button :title="$t('chat.stop')" v-if="isStreaming" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
                     <button :title="$t('chat.sendAria')" type="button" class="send-btn" :class="{ disabled: !inputPrompt.trim() || isUploadingPasted }" :aria-label="$t('chat.sendAria')" @click="handleSubmit(followUpMode)">
                        <text class="send-icon">↑</text>
@@ -1068,6 +1071,9 @@
                 <view v-if="isStreaming && inputPrompt.trim()" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
                    {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                 </view>
+                <ComposerModel v-if="composerModel" placement="up" :name="currentModelName" :groups="modelGroups" :current-model-id="currentModelId"
+                  :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :empty-state="modelsState"
+                  @open="refreshAiState" @select="selectModel" @retry="refreshChangedAiState" />
                 <button :title="$t('chat.stop')" v-if="isStreaming" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
                 <button :title="$t('chat.sendAria')" type="button" class="send-btn" :class="{ disabled: !inputPrompt.trim() || isUploadingPasted }" :aria-label="$t('chat.sendAria')" @click="handleSubmit(followUpMode)">
                    <text class="send-icon">↑</text>
@@ -1199,6 +1205,7 @@ import { useKeepAsk } from '@/composables/useKeepAsk.js'
 import { memoryToOpen } from '@/composables/memoryToOpen.js'
 import KeepAsk from './AgentMessage/KeepAsk.vue'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
+import ComposerModel from './chat/ComposerModel.vue'
 import CrossBorderConsentCard from './account/CrossBorderConsentCard.vue'
 import { mayLeaveMainland, processingGroups } from '@/utils/modelProcessing.js'
 import ReviewTaskCard from './chat/ReviewTaskCard.vue'
@@ -1265,7 +1272,7 @@ import {
 
 export default {
   name: 'ChatInterface',
-  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, CrossBorderConsentCard, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, KeepAsk, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
+  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, ComposerModel, CrossBorderConsentCard, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, KeepAsk, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
   inject: { openSettingsTab: { default: null }, openFileCheckTab: { default: null } },
   methods: {
     goToMcpManagement() {
@@ -1295,6 +1302,8 @@ export default {
     openers: { type: Array, default: () => [] },
     // D11：临时工作区里没发出去的问题，换到下一个项目时带过去（工作台 reLaunch 会整页重挂）
     carryDraftOnLeave: { type: Boolean, default: false },
+    // 模型名放在输入框里（事务所布局）
+    composerModel: { type: Boolean, default: false },
     projectId: String,
     projectName: String,
     conversationTitle: {

@@ -5,17 +5,17 @@ export const STARTUP_ENTRY_MODE_KEY = 'awd_startup_entry_mode'
 export const VIEW_MODE_STORAGE_KEY = 'awd_last_view_mode'
 
 export function normalizeViewMode(mode) {
-  return mode === 'chat' ? 'chat' : 'ide'
+  return mode === 'chat' || mode === 'firm' ? mode : 'ide'
 }
 
 export function normalizeStartupEntryMode(mode) {
-  return mode === 'chat' || mode === 'last' ? mode : 'welcome'
+  return mode === 'chat' || mode === 'firm' || mode === 'last' ? mode : 'welcome'
 }
 
 export function resolveInitialViewMode({ queryMode, startupEntryMode, lastViewMode } = {}) {
-  if (queryMode === 'chat' || queryMode === 'ide') return queryMode
+  if (queryMode === 'chat' || queryMode === 'firm' || queryMode === 'ide') return queryMode
   const startup = normalizeStartupEntryMode(startupEntryMode)
-  if (startup === 'chat') return 'chat'
+  if (startup === 'chat' || startup === 'firm') return startup
   if (startup === 'last') return normalizeViewMode(lastViewMode)
   return 'ide'
 }
@@ -24,12 +24,13 @@ export function isScratchProject(project) {
   return Boolean(project && project.projectType === 'SCRATCH')
 }
 
-export function hasNonWelcomeOpenTabs(openTabs) {
-  return Array.isArray(openTabs) && openTabs.some((tab) => tab && tab.tabType !== 'welcome')
+/** 有没有能放进右侧画布的标签。事务所布局里助理占的是中间，不算画布里的。 */
+export function hasNonWelcomeOpenTabs(openTabs, viewMode) {
+  return Array.isArray(openTabs) && openTabs.some((tab) => tab && tab.tabType !== 'welcome' && !(viewMode === 'firm' && tab.tabType === 'assistant'))
 }
 
 export function shouldShowChatCanvas({ viewMode, chatCanvasOpen, openTabs } = {}) {
-  return Boolean(viewMode === 'chat' && chatCanvasOpen && hasNonWelcomeOpenTabs(openTabs))
+  return Boolean(normalizeViewMode(viewMode) !== 'ide' && chatCanvasOpen && hasNonWelcomeOpenTabs(openTabs))
 }
 
 export function buildCrossProjectContextItem(file, project) {

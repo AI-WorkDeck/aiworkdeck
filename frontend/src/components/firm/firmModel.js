@@ -1,0 +1,125 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 「事务所」布局左栏的判断：对话处在什么状态、案件收起时先说哪一条、哪些案件展开。纯函数，node --test 直接跑。
+
+import { AVATAR_TONES, formatAvatar } from '../../utils/assistantAvatar.js'
+
+/** 每个案件先列这么多条，其余收在「还有 n 条」里 */
+export const FIRST_CONVERSATIONS = 5
+export const SEEN_KEY = 'awd_firm_seen'
+export const OPEN_MATTERS_KEY = 'awd_firm_open_matters'
+export const ASSISTANT_HEIGHT_KEY = 'awd_firm_assistant_height'
+export const AI_ENTRY_HIDDEN_KEY = 'awd_firm_ai_entry_hidden'
+
+// 收起的案件只露一个状态，越靠前越要紧
+const URGENCY = ['waiting', 'error', 'running', 'unread', 'paused']
+
+const time = value => {
+  const at = value ? new Date(value).getTime() : NaN
+  return Number.isNaN(at) ? 0 : at
+}
+
+/** 只有后端报的状态和「跑完还没看过」；停止、看过的不打标记。seen 只存在本机：{ since, ids: { 对话: 看到的时间 } } */
+export function conversationState(conversation, { currentId = null, seen = null } = {}) {
+  if (!conversation) return ''
+  switch (conversation.runStatus) {
+    case 'RUNNING': return 'running'
+    case 'AWAITING_APPROVAL':
+    case 'AWAITING_INPUT': return 'waiting'
+    case 'PAUSED':
+    case 'INTERRUPTED': return 'paused'
+    case 'CANCELLED': return 'stopped'
+    case 'ERROR': return 'error'
+    case 'FINISHED': {
+      if (!seen || String(conversation.conversationId) === String(currentId ?? '')) return ''
+      const since = (seen.ids && seen.ids[conversation.conversationId]) || seen.since || 0
+      return time(conversation.updatedAt) > since ? 'unread' : ''
+    }
+    default: return ''
+  }
+}
+
+export function matterState(states) {
+  return URGENCY.find(state => states.includes(state)) || ''
+}
+
+/** 置顶在前，其余按最近更新 */
+export function sortConversations(list) {
+  return [...(list || [])].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || time(b.updatedAt) - time(a.updatedAt))
+}
+
+/** 左栏列的是案件：助理自己的工作区不在这里；临时项目排在最后 */
+export function firmMatters(projects) {
+  const list = (projects || []).filter(item => item && item.id != null && item.projectType !== 'ASSISTANT')
+  return [...list.filter(item => item.projectType !== 'SCRATCH'), ...list.filter(item => item.projectType === 'SCRATCH')]
+}
+
+/** 案件的色块：同一个案件总是同一个颜色，字取名称的首字 */
+export function matterAvatar(id, name) {
+  return formatAvatar({ tone: AVATAR_TONES[Number(id) % AVATAR_TONES.length], glyph: name })
+}
+
+/** 开新对话时的一排案件：正在看的打头，再列两个最近的，其余收进菜单；只多一个就直接列出来 */
+export function startMatters(matters, currentId, others = 2) {
+  const isCurrent = item => String(item.id) === String(currentId ?? '')
+  const rest = matters.filter(item => !isCurrent(item))
+  const cut = rest.length === others + 1 ? rest.length : others
+  return { shown: [...matters.filter(isCurrent), ...rest.slice(0, cut)], rest: rest.slice(cut) }
+}
+
+/** 搜索：名称对上的案件整个留下；没对上的只留标题对上的对话。空词返回 null，照平常列。 */
+export function searchRows(rows, query) {
+  const word = String(query || '').trim().toLocaleLowerCase()
+  if (!word) return null
+  const hit = text => String(text || '').toLocaleLowerCase().includes(word)
+  return rows.flatMap(row => {
+    const shown = hit(row.name) ? row.conversations : row.conversations.filter(item => hit(item.title))
+    return shown.length || hit(row.name) ? [{ ...row, open: true, shown, all: false, hidden: 0 }] : []
+  })
+}
+
+/** 自己点过的按自己的；没点过的只展开正在看的那个案件 */
+export function isMatterOpen(id, choices, currentProjectId) {
+  const chosen = choices && choices[String(id)]
+  return chosen === undefined ? String(id) === String(currentProjectId ?? '') : !!chosen
+}
+
+/** 要一直露出来的对话：前几条，加上正在看的那条 */
+export function visibleConversations(list, { all = false, currentId = null, first = FIRST_CONVERSATIONS } = {}) {
+  if (all || list.length <= first + 1) return list
+  const head = list.slice(0, first)
+  const current = list.slice(first).find(item => String(item.conversationId) === String(currentId ?? ''))
+  return current ? [...head, current] : head
+}
+
+/** 助理区的高度：不少于一位助理，不超过左栏的四成；没有拖过时按内容来 */
+export function clampAssistantHeight(height, total) {
+  return Math.round(Math.min(Math.max(height, 88), Math.max(88, total * 0.4)))
+}
+
+const stripTags = text => {
+  let out = ''
+  let inTag = false
+  for (const ch of String(text || '')) {
+    if (ch === '<') inTag = true
+    else if (ch === '>') inTag = false
+    else if (!inTag) out += ch
+  }
+  return out.trim()
+}
+export function conversationTitle(item) {
+  if (item.title) return stripTags(item.title)
+  const last = stripTags(item.lastMessage)
+  return last.length > 20 ? last.slice(0, 20) + '…' : last
+}
+
+/** 多久以前：{ key, n }，交给界面取文案 */
+export function agoOf(value, now = Date.now()) {
+  const at = time(value)
+  if (!at) return null
+  const minutes = Math.floor((now - at) / 60000)
+  if (minutes < 1) return { key: 'justNow', n: 0 }
+  if (minutes < 60) return { key: 'minutesAgo', n: minutes }
+  if (minutes < 1440) return { key: 'hoursAgo', n: Math.floor(minutes / 60) }
+  return { key: 'daysAgo', n: Math.floor(minutes / 1440) }
+}
