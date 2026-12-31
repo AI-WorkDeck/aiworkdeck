@@ -251,7 +251,8 @@ function shapeSections(xml, headerText, token, kept) {
       const now = withReferences(xml.slice(start, end), missing)
       edits.push([start, end, paged ? withType(now, 'nextPage') : now])
     }
-    from = end
+    // The rest of the paragraph holding the break is still this section, with any text box anchored in it.
+    from = i < sections.length - 1 ? Math.max(end, elementEnd(xml, lastStart(xml, start, 'w:p'), 'w:p')) : end
   })
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }

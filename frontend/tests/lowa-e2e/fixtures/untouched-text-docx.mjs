@@ -73,18 +73,19 @@ function sections(types, { extra = '', evenAndOdd = false } = {}) {
   })
   return docx(body, { headers, evenAndOdd })
 }
-/** Sections said in full: `[type, what else its properties hold, headers and footers by kind, paragraphs]`, taken over from the one before when left out. */
+/** Sections said in full: `[type, what else its properties hold, headers and footers by kind, paragraphs, what the last paragraph also holds]`, taken over from the one before when left out. */
 function varied(list) {
   const headers = {}, last = list.length - 1
-  const body = list.map(([type, extra = '', own = {}, count = 2], i) => {
+  const body = list.map(([type, extra = '', own = {}, count = 2, held = ''], i) => {
     const refs = Object.entries(own).map(([key, words]) => { const [kind, when] = key.split(' '), id = kind + when + i; headers[id] = p(r(words)); return `<w:${kind}Reference w:type="${when}" r:id="${id}"/>` }).join('')
     const properties = `<w:sectPr>${refs}${type && `<w:type w:val="${type}"/>`}${extra.includes('<w:pgSz') ? '' : UPRIGHT}${extra}</w:sectPr>`
     const words = Array.from({ length: count }, (_, n) => r(`第${i + 1}节第${n + 1}段`)), end = words.pop()
-    return words.map(inner => p(inner)).join('') + (i < last ? p(end, properties) : p(end) + properties)
+    return words.map(inner => p(inner)).join('') + (i < last ? p(end + held, properties) : p(end) + properties)
   }).join('')
   return docx(body, { headers })
 }
 const UPRIGHT = '<w:pgSz w:w="11906" w:h="16838"/>', TURNED = '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>', FIRST = '<w:titlePg/>'
+const BOX = `<w:r><w:pict><v:rect xmlns:v="urn:schemas-microsoft-com:vml" id="box" style="position:absolute;margin-left:200pt;margin-top:0;width:90pt;height:40pt;z-index:1"><v:textbox><w:txbxContent>${p(r('框内文字'))}</w:txbxContent></v:textbox></v:rect></w:pict></w:r>`
 const numbered = attributes => `<w:pgNumType ${attributes}/>`
 const one = (body, parts) => docx(p(r('正文第一段')) + body + sect(), parts)
 const cite = (id, kind = 'footnote') => `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`
@@ -164,6 +165,7 @@ export const cases = async () => [
   ['sections continuous, numbers of their own', await varied([['', '', { 'footer default': '脚' }], ['continuous', numbered('w:fmt="lowerRoman" w:start="3"')], ['continuous', numbered('w:start="1"')]]), true],
   ['sections continuous after a first page', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }], ['continuous', ''], ['', '']]), true],
   ['sections continuous with a first page', await varied([['', '', { 'header default': '常' }], ['continuous', FIRST]]), true],
+  ['sections text box where a section ends', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }, 2, BOX], ['continuous', ''], ['', '']]), true],
   ['sections first page used later', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }], ['', ''], ['', FIRST]]), true],
   ['sections first page left blank later', await varied([['', '', { 'header default': '常', 'footer default': '脚' }], ['', ''], ['', FIRST]]), true],
   ['sections number formats', await varied([['', numbered('w:fmt="numberInDash"')], ['', numbered('w:fmt="chineseCounting"')], ['', numbered('w:start="1" w:chapStyle="1" w:chapSep="hyphen"')]]), true],

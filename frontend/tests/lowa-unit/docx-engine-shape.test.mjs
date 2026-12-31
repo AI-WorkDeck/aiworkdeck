@@ -355,6 +355,13 @@ test('a continuous section keeps its page numbers and has no first page the engi
   assert.match(back, /<w:pgNumType w:fmt="lowerRoman" w:start="3"\/>/)
 })
 
+test('a text box in the paragraph of a section break belongs to the section before it', async () => {
+  const box = `<w:r><w:pict><w:txbxContent>${p(t('框'))}</w:txbxContent></w:pict></w:r>`
+  const body = p(t('一') + box, section(A4)) + p(t('二')) + section(LAND, 'continuous'), opened = await read((await shapeForEngine(await docx(body))).bytes)
+  const at = opened.search(/<w:bookmarkStart [^>]*_awdsec_[0-9a-z]+_1_/)
+  assert.ok(at > opened.indexOf('框') && at < opened.indexOf('二'))
+})
+
 test('page number formats and a next-column start the engine does not write come back, unless set differently since', async () => {
   const body = p(t('一'), section(A4 + '<w:pgNumType w:fmt="numberInDash"/>')) + p(t('二'), section(A4, 'nextColumn')) + p(t('三')) + section(A4 + '<w:pgNumType w:start="1" w:chapStyle="1" w:chapSep="hyphen"/>')
   const engine = xml => asEngine(xml).replace('w:fmt="numberInDash"', 'w:fmt="decimal"').replace('"nextColumn"', '"nextPage"').replace(' w:chapStyle="1" w:chapSep="hyphen"', ' w:fmt="decimal"')
