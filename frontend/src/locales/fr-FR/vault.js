@@ -249,6 +249,7 @@ export default {
   errLocalAiMemory: "« Règles de l’équipe » contient des règles partagées par toute l’équipe. Ce dossier ne peut pas être réservé à l’IA locale, et de tels dossiers ne peuvent pas y être déplacés.",
   errLocalAiList: 'La liste « IA locale uniquement » est illisible. Recréez-la d’abord.',
   localAiOriginal: 'Seule une IA sur cet ordinateur peut lire cette copie. L’IA dans le cloud peut encore lire l’original dans le projet ; pour l’éviter, choisissez « {hide} » pour celui-ci.',
+  localAiOriginalOff: 'Seule une IA sur cet ordinateur peut lire cette copie. L’IA dans le cloud peut encore lire l’original dans le projet.',
   metaSaved: 'Enregistrée par {name} · {time}',
   metaChecked: 'Vérifiée par {name} · {time}',
   namesReplacedTag: 'Noms des clients remplacés',

@@ -214,7 +214,7 @@ run('3 所有离开出口都过这一道：关项目（切换器、菜单）、�
   const bridge = src('utils/appMenuBridge.js')
   assert.match(bridge.slice(bridge.indexOf("case 'closeProject':")), /^case 'closeProject':\s*(\/\/[^\n]*\n\s*)*if \(state\.page === 'workbench'\) \{\s*uni\.\$emit\(COMMAND_EVENT, \{ verb: 'closeProject' \}\)/)
   // 退出 / 关窗口：先问没存上的案件信息
-  assert.match(src('App.vue'), /confirm: async \(options\) => \(await confirmQuitWithDrafts\(options\)\) && confirmProjectExit\(options\)/)
+  assert.match(src('App.vue'), /confirm: async \(options\) => \(await confirmQuitWithDrafts\(options\)\) && \(options\.offline \|\| confirmProjectExit\(options\)\)/)
 })
 
 // ---- 4 ----

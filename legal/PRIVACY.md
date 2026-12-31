@@ -1,6 +1,6 @@
 # AI WorkDeck 隐私说明
 
-更新日期：2026-12-29
+更新日期：2026-12-30
 
 本说明描述 AI WorkDeck 桌面应用及 Office/WPS 插件的两件事：
 
@@ -98,6 +98,8 @@
 
 **剪贴板插件（桌面端，默认关闭）。** 系统级剪贴板记录须你在剪贴板面板里点「开始记录」后才启动；开启后，你在任何软件里复制的文字、图片和文件路径（可能包括密码、验证码和其他事项的材料）会保存在本机（应用本地数据库与数据目录 `storage/clipboard/<用户>/`），剪贴板功能本身不上传这些内容，也不交给 AI 模型；你把某条记录插入文档或对话后，按该文档或对话的规则处理。复制文件时，应用仅获得读取该文件的授权，用于在面板中显示。「暂停记录」随时停止采集，「全部清空」删除已保存的记录。升级前没有做过选择的用户，升级后同样默认关闭；此前已记录的内容保留，可在面板中清空。
 
+**本机数据库备份（桌面端）。** 为防意外断电或强行关机损坏数据，软件会在启动时把本机数据库复制到同一数据目录的 `database-backups/` 文件夹：每天第一次启动一份，上次没有正常退出时另加一份。备份只存在本机，不上传。每天第一次启动留的备份，最多保留最近三份；上次没有正常退出时留的备份，最多保留最近两份。两类分开计算，新的只替换同一类里旧的。你在软件里删除的对话、记录等内容，可能还留在较早的备份里，直到那份备份被替换。没有正常退出时留的备份，要等以后又有没有正常退出的情况才会被替换，可能保留很久。想提前清掉，可以退出软件后自行删除该文件夹。
+
 **AI Firm 插件（可选）。** 启用插件后，本机通过宿主声明式连接向案源平台（`ai-firm.aiworkdeck.com`）请求脱敏案源摘要，并在已连接 AI WorkDeck 账户后向官网请求短期、仅限本插件使用的签名身份与通行证状态断言（不向外发请求传递你的账户 `awdk_` 主密钥，也不读取或上传本机工作区文件）。订阅通行证后，仅当你填写执业资料并提交提案报价时，所填律师执业资料、报价区间与提案说明才发往案源平台展示给对应客户；仅当客户选定你承接该案时，案件联系信息与当前工作区操作所需的审阅版本才在双方之间交换与保存。
 
 ## 二之二、你主动触发的云端中转
@@ -169,6 +171,10 @@ AI 在案件里记住的习惯和事项，存在你的电脑上；项目在团�
 ## 三之三、会留下的记录：AI 境外处理的同意（国内站账户）
 
 你在桌面端同意或撤回同意「AI 内容可能涉及境外处理」时，桌面端会把这次回答发给国内站官网（www.aiworkdeck.com），作为你是否同意过的证明；断网时先存在本机，连上后补发，升级前已在本机同意过的补发一次并注明是补记。只记账户编号、同意或撤回、回答的时间、收到的时间、告知版本、来自桌面端、是否补发，以及一个只用来避免重复的随机编号，不含电脑名称、IP 地址、邮箱和你的任何文件或对话。这次发送和其他访问一样，会在官网访问日志中留下 IP 地址和时间，按访问日志的保存期限处理。记录在账户存续期间保留，注销后再保留 3 年，之后删除；遇到投诉、监管问询或争议时，留到处理完。
+
+## 三之四、会留下的记录：不加 AI 可见标识的申请（国内站账户）
+
+国内版桌面端把 AI 的回答复制出去或导出为 Word 时，默认在开头加「AI生成内容」；AI 在项目里新建的 Word、PPT、Excel 文件也默认带这个标识。你申请不加，或之后撤回申请时，桌面端会把这次申请或撤回发给国内站官网（www.aiworkdeck.com）；断网时先存在本机，连上后补发。只记账户编号、申请或撤回、发生的时间、收到的时间、当时的条款版本，以及一个只用来避免重复的随机编号，不含你复制、导出或让 AI 新建了什么、是在什么时候，也不含文件名和对话；复制、导出和新建文件的时间只记在你的电脑上。桌面端还会定时向官网查询现行的条款版本，查询不带账户信息。这些发送和查询和其他访问一样，会在官网访问日志中留下 IP 地址和时间，按访问日志的保存期限处理。申请有效期间一直保留，撤回或账户注销后再保留 184 天，之后删除；遇到投诉、监管问询或争议时，留到处理完。
 
 ## 四、怎么让它不经过我们
 
@@ -289,7 +295,7 @@ CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址�
 
 # AI WorkDeck Privacy Note
 
-Last updated: 2026-12-29
+Last updated: 2026-12-30
 
 ## Part 1 — Platform services
 
@@ -360,6 +366,8 @@ Chat membership does not grant project access. Files and chat records enter a pr
 
 **Tencent Meeting plugin (optional).** After installation and activation from the marketplace, actions such as checking the connection, signing in or syncing invoke the official `tmeet` CLI on your device, which connects directly to Tencent Meeting. The official CLI manages authorization credentials. Meeting lists and sync settings are cached locally; transcripts are fetched on demand and retained in local job results; materials you choose to archive are written to the current project and are not uploaded to the plugin marketplace. The CLI account is shared by programs running as the same operating-system user, so signing out also affects those programs. When you choose to generate minutes or action items, the archived material is processed by your selected model through the existing AI conversation flow. When a case is deleted, the meeting transcripts synced to it and the meeting list and sync settings the plugin cached for it on that device are deleted with it; local files that cannot be removed at that moment are removed automatically later. Only the recording numbers and the deletion time are kept, so that the next sync does not bring them back.
 
+**Backups of the local database (desktop).** To guard against damage from a power cut or a forced shutdown, the app copies its database on this computer to the `database-backups/` folder in the same data directory when it starts: once on the first start of a day, and once more when it was not closed normally the last time. The copies stay on this computer and are not uploaded. Up to three copies from the first start of a day are kept, and up to two copies from starts after the app was not closed normally. The two kinds are counted separately, and a new copy only replaces an older one of the same kind. Conversations, records and other content you delete in the app may remain in an earlier copy until that copy is replaced. A copy made after the app was not closed normally is replaced only when that happens again, so it may be kept for a long time. To remove the copies sooner, quit the app and delete the folder yourself.
+
 **AI Firm plugin (optional).** When enabled, the desktop requests redacted lead previews from the intake service (`ai-firm.aiworkdeck.com`) via host-managed connections and, when your AI WorkDeck account is connected, obtains a short-lived, plugin-scoped signed assertion of your account and pass status from the website (your master `awdk_` account key is never sent to external plugin services, and local workspace files are never scanned or uploaded). After purchasing a prepaid pass, only the bar profile, fee/turnaround quote and pitch you explicitly submit are sent to the intake platform for client comparison; full client contact details and case materials unlock only if the client selects you for that matter.
 
 **Cloud relays you trigger yourself.** The items below happen only when you actively use the feature; the content passes through, or is stored on, our servers. Retention and deletion follow the backend code; where the code does not settle it, we say "per server configuration".
@@ -399,6 +407,8 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 **What is kept: firm audit log (firm accounts).** When your account belongs to a law firm in the account directory, the official collaboration service (or your firm's team server) keeps an audit log for that firm: sign-ins and wrong passwords (including website password sign-in failures), device connections and revocations, account key issuance and revocation, joining or leaving the firm and firm role changes (the website forwards those to the case service over an internal channel), denied access to firm-restricted resources (one record per person and resource every 10 minutes), projects added to the Case Library and first downloaded to a device, project member changes, project deletion (the project number only, not its name), client access codes and client portal sign-ins, conversation invitations (including the "can see earlier messages" choice) and removals, file downloads through the server, firm cloud switches and conflict committee appointments. Each record has the time, actor, target (such as a file, project or device name), source IP and client identifier. It contains no document content, file content, conversations or prompts, passwords, codes or tokens. Only the firm's administrators can view and export it under Settings → Audit Log. Records are append-only, hash-chained per firm, and removed automatically after 3 years by default. Personal accounts without a firm and the stand-alone desktop record nothing.
 
 **What is kept: your answers on AI processing outside mainland China (China-site accounts).** When you agree in the desktop app that AI content may be processed outside mainland China, or withdraw that, the desktop app sends this answer to the China website (www.aiworkdeck.com) as proof of whether you agreed. Without a connection it is kept on your computer and sent later; a consent you gave on this computer before the upgrade is sent once and marked as added later. The record holds only the account ID, whether you agreed or withdrew, when you answered, when we received it, the notice version, that it came from the desktop app, whether it was sent later, and a random number used only to avoid duplicates. It holds no computer name, IP address or email, and none of your files or conversations. Like any other visit, the request leaves your IP address and the time in our website access logs, which are kept for the access-log retention period. The record is kept while the account exists and for 3 years after the account is closed, then deleted; if there is a complaint, a regulator's inquiry or a dispute, it is kept until that is resolved.
+
+**What is kept: your request to leave out the visible AI label (China-site accounts).** When you copy an AI answer or export it to Word, the China edition of the desktop app puts "AI生成内容" (AI-generated content) at the top by default. Word, PowerPoint and Excel files that AI creates in a project carry the same label by default. When you ask for no label, or later withdraw that request, the desktop app sends the request or withdrawal to the China website (www.aiworkdeck.com). Without a connection it is kept on your computer and sent later. The record holds only the account ID, whether it is a request or a withdrawal, when it was made, when we received it, the version of the terms at that time, and a random number used only to avoid duplicates. It does not hold what you copied, exported or had AI create, when you did so, file names or conversations; the times of copies, exports and new files are recorded on your computer only. The desktop app also asks the website from time to time which version of the terms is in force, without any account information. Like any other visit, these requests leave your IP address and the time in our website access logs, which are kept for the access-log retention period. The record is kept while the request is in effect and for 184 days after it is withdrawn or the account is closed, then deleted; if there is a complaint, a regulator's inquiry or a dispute, it is kept until that is resolved.
 
 **How to keep it off our servers.** Under Settings → Platform Services each item can be switched to your own key (the desktop app then connects to that vendor directly), to an on-device tier where one exists (on-device meeting transcription ships in a later version), or disabled entirely. Existing installs that already have a vendor key configured stay on their own key and are not moved. Team-hosted server deployments and the Office add-in are always own-key; the platform-sourced tier is not offered to them.
 

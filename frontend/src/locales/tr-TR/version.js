@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who}, {name} adlı kişiyi dava dosyasına ekledi",
   "eventMemberRemoved": "{who}, {name} adlı kişiyi dava dosyasından çıkardı",
   "eventMemberRoleChanged": "{who}, {name} adlı kişinin rolünü {role} olarak değiştirdi",
+  "eventOwnerTaken": "{who} projeyi devraldı",
+  "eventOwnerAssigned": "{who}, {name} adlı kişiyi sorumlu yaptı",
   "mergeTabName": "Birleştirme incelemesi: {name}",
   "mergeHeadline": "Birleştirme incelemesi · {name} · {main} {mainCount} yeri değiştirdi · {other} {otherCount} yeri değiştirdi · {conflicts} paragraf her iki tarafta değiştirildi",
   "mergeHeadlineReadonly": "Birleştirilmiş taslak (salt okunur) · {name}",

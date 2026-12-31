@@ -60,6 +60,7 @@ public class CloudStorageQuotaService {
         return plans == null || projectId == null ? 0 : plans.completedFreeBytes(projectId);
     }
     @Value("${storage.postpaid.enabled:false}") private boolean postpaidEnabled;
+    @Value("${" + com.checkba.config.RestoreIsolation.PROPERTY + ":false}") private boolean isolated;
     @Value("${storage.postpaid.safety-limit-bytes:107374182400}") private long safetyLimitBytes;
     @org.springframework.beans.factory.annotation.Autowired private org.springframework.beans.factory.ObjectProvider<CloudStorageMeterService> meters;
     private final MobileBillingService billing;
@@ -80,6 +81,20 @@ public class CloudStorageQuotaService {
         this.users = users;
         this.enabled = enabled;
         this.storage = storage;
+    }
+
+    /**
+     * About how much one project takes up: its files with the trash, and its version objects. For showing to a person,
+     * not for charging. Null when it can't be read just now.
+     */
+    public Long projectBytes(Long projectId) {
+        try {
+            long bytes = files.sumStoredSizeByProjectId(projectId);
+            var objects = localVersionObjects == null ? null : localVersionObjects.getIfAvailable();
+            return objects == null ? bytes : Math.addExact(bytes, Math.max(0, objects.usageBytes(projectId)));
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     public Map<String, Object> usage(Long userId) {
@@ -146,7 +161,10 @@ public class CloudStorageQuotaService {
         }
     }
     public void storageChanging(Long userId) {
-        if(postpaidEnabled && meters!=null && postpaidFor(userId)) meters.getObject().changing(userId);
+        if(!postpaidEnabled || meters==null) return;
+        // dev-board#2715: a server carrying closures out again after a restore can't ask the website. Changes of accounts
+        // metered already are noted here and charged for once it can; anyone else gets a first sample then.
+        if(isolated ? meters.getObject().isMetered(userId) : postpaidFor(userId)) meters.getObject().changing(userId);
     }
     public boolean canWrite(Long userId) { return can(userId,"canWrite"); }
     public boolean canRead(Long userId) { return can(userId,"canRead"); }

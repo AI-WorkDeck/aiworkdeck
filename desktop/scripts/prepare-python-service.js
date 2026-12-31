@@ -111,7 +111,8 @@ function ensurePython(outDir) {
 function installDeps(pyRoot, requirements, libDir) {
   fs.rmSync(libDir, { recursive: true, force: true })
   fs.mkdirSync(libDir, { recursive: true })
-  execFileSync(pythonBin(pyRoot), ['-m', 'pip', 'install', '--no-compile', '--target', libDir, '-r', requirements], { stdio: 'inherit' })
+  execFileSync(pythonBin(pyRoot), ['-m', 'pip', 'install', '--no-compile', '--target', libDir, '-r', requirements],
+    { stdio: 'inherit', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } })
 }
 
 function copyAppSource(srcDir, appDir) {

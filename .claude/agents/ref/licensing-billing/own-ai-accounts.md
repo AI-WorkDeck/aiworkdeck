@@ -6,6 +6,7 @@
 
 - 只在桌面版。密钥由主进程 `desktop/main/own-ai/accounts.js` 管：`<dataDir>/credentials/own-ai-<provider>.enc`，Electron `safeStorage` 加密（解密钥匙在 macOS 钥匙串 / Windows DPAPI）。系统加密不可用（含 Linux `basic_text`）就拒绝保存，**没有明文分支**。存储代码移植自 Orca，见根 `UPSTREAM.md` 第 7 节。
 - provider 固定五个：`deepseek` / `claude` / `openai` / `openrouter` / `custom`。前四个地址由后端写死；`custom` 的地址与密钥封在同一份密文里，换地址必须重填密钥。地址只收 https 或回环 http。
+- 本机 Ollama 用的是它的 OpenAI 兼容接口，默认地址带 `/v1`：`http://127.0.0.1:11434/v1`。回环 + 11434 端口 + 没有路径的地址，后端发请求时补 `/v1`（`OwnAiProvider.completeOllamaBaseUrl`，旧存的照样能用，不改写密文），前端打开和保存时同一规则（`ownAiAccounts.js` 同名函数）；在「本机 Ollama」页签保存时，本机地址不管哪个端口、有没有改过都补（dev-board#3113；本机的别家服务真不带 `/v1`，在另一个页签保存就原样留着）。补 `/v1` 时密钥栏留空，桌面端保留旧密钥，换主机、端口或别的路径不保留。其他自定义地址一个字不动。本机地址连不上（含 404）时，后端载荷写 `AI_OWN_ACCOUNT:ollama:unreachable`，聊天页和 Office 加载项据此显示 `ownAiOllamaUnreachable`（写明地址结尾要有 `/v1`）；远程自定义服务仍是 `custom:unreachable`。`ai.ollama.baseUrl` 与 yml 里的 `http://localhost:11434` 走 Ollama 原生 `/api/*`，**不能**加 `/v1`。
 - 渲染层只有 `checkbaDesktop.ownAi.{status,save,clear}`，**任何返回值都不含密钥**，三个都带 `delivered`（后端是否已收到当前这套密钥；没收到时每次 `status()` 会再送一次，界面据此收起提示，不能拿后端 `ready` 代替），失败只回代码，文案归前端。
 - 后端只在内存里拿（`service/ai/own/OwnAiAccounts`），每次后端变健康、每次保存或移除后，由 `requestOwnedBackend` 用本次子进程的控制令牌整表推送 `POST /api/desktop/own-ai/accounts`。端口上不是自己的子进程时一个字节都不发。不得写进数据库、日志、设置接口或反馈包。
 - 旧版明文存在 `system_setting` 的 `external.openrouter.apiKey`：后端就绪时迁入加密文件，**读回一致后**才经 `legacy-key/clear` 清掉；迁不了（系统加密不可用、地址不合格、已另存了不同的密钥）就原样保留，`status().legacy = 'kept'`。没登记过账户的用户全程不触碰系统钥匙串。

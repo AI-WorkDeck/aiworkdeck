@@ -4,6 +4,7 @@ const path = require('path')
 const { app, BrowserWindow, BrowserView, webContents, ipcMain, shell, desktopCapturer, screen, clipboard, Menu, globalShortcut, nativeTheme, powerMonitor, powerSaveBlocker, dialog } = require('electron')
 const { createServiceManager } = require('./services/service-manager')
 const { BackendSupervisor } = require('./services/backend-supervisor')
+const { withDatabaseNote } = require('./services/database-note')
 const { createBackendDescriptor } = require('./services/backend-service')
 const { createPptxDescriptor } = require('./services/pptx-service')
 const { createMineruDescriptor } = require('./services/mineru-service')
@@ -143,10 +144,11 @@ function configureBackendSupervision(startupFailed = false) {
   backendStartupFailed = startupFailed
   if (backendSupervisor || !services) return
   if (startupFailed && (!services.isOwned('backend') || !services.ports.backend)) return
-  backendSupervisor = new BackendSupervisor(services, (health, verifiedLaunch) => {
+  backendSupervisor = new BackendSupervisor(services, (snapshot, verifiedLaunch) => {
+    const health = withDatabaseNote(snapshot)
     if (health.ok && verifiedLaunch) recordBackendBoot(true, verifiedLaunch)
     if (health.ok && verifiedLaunch) ownAiAccounts().backendReady().catch((e) => console.error('[own-ai]', e.code || e.name))
-    logDesktopEvent('backend-health', health)
+    logDesktopEvent('backend-health', snapshot)
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('checkba:backend-health-changed', health)
     }
@@ -161,10 +163,10 @@ function configureBackendSupervision(startupFailed = false) {
 }
 
 function getBackendHealth() {
-  return backendSupervisor?.getHealth() || {
+  return withDatabaseNote(backendSupervisor?.getHealth() || {
     state: backendStartupFailed ? 'failed' : 'starting', ok: false, owned: false, attempts: 0,
     reason: backendStartupFailed ? 'startup-failed' : '', updatedAt: Date.now()
-  }
+  })
 }
 
 // Bind the verdict to the overlay actually used by this owned launch. A background
@@ -598,6 +600,16 @@ function createMainWindow() {
       mainWindow.setMenuBarVisibility(false)
       mainWindow.setAutoHideMenuBar(false)
     } catch (e) { /* ignore */ }
+    // Shutdown and sign-out skip before-quit; without this the backend is killed while its database is open (dev-board#3130).
+    mainWindow.on('session-end', (event) => {
+      if (quitInProgress) return // the ordinary quit is already stopping it
+      quitInProgress = true
+      const startedAt = Date.now()
+      backendSupervisor?.stop()
+      const stopped = require('./services/session-end').stopBackendBlocking(services)
+      logDesktopEvent('session-end', { stopped, elapsedMs: Date.now() - startedAt, reasons: event?.reasons })
+      if (stopped) app.exit(0)
+    })
   }
 
   // Schedule startup requests before navigation; authentication is installed below.

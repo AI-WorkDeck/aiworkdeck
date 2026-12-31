@@ -171,16 +171,16 @@ export default {
 
 .bs-title {
   margin-top: 22px;
-  font-family: var(--awd-font-serif, 'Songti SC', 'Source Han Serif SC', 'Noto Serif SC', Georgia, serif);
+  font-family: var(--awd-font-sans);
   font-size: 40px;
   line-height: 1.3;
-  font-weight: 500;
-  letter-spacing: 0.01em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--awd-text);
 }
 
 .is-en .bs-title {
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--awd-font-sans);
   font-size: 38px;
 }
 
@@ -255,6 +255,45 @@ export default {
   line-height: 1.7;
   letter-spacing: 0.03em;
   color: var(--awd-text-3);
+}
+
+@media (max-width: 768px) {
+  .brand-showcase {
+    height: auto;
+    padding: 20px 16px;
+    border-radius: var(--awd-radius-lg, 12px);
+  }
+
+  .bs-stage {
+    transform: none !important;
+  }
+
+  .bs-title {
+    margin-top: 10px;
+    font-size: 22px;
+    line-height: 1.35;
+  }
+
+  .is-en .bs-title {
+    font-size: 20px;
+  }
+
+  .bs-lead {
+    margin-top: 10px;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .bs-rule,
+  .bs-sources,
+  .bs-caption {
+    display: none;
+  }
+
+  .bs-foot {
+    position: static;
+    margin-top: 14px;
+  }
 }
 
 .bs-entity-name {

@@ -205,6 +205,7 @@ export default {
     "conflictMark": "Non salvato: modificato altrove",
     "saveAgain": "Salva di nuovo",
     "leaveTitle": "Alcuni dati della pratica non sono salvati",
+    "docsTitle": "Alcuni documenti non sono salvati",
     "leaveBody": "Non salvato: {fields}. Se esci senza salvare, queste modifiche andranno perse.",
     "stay": "Resta qui",
     "discardLeave": "Non salvare, esci",

@@ -119,4 +119,14 @@ class DdMaterialServiceTest {
         assertThrows(DdProcessingException.class, () -> service.importMaterials(job, json.valueToTree(Map.of("requestId", 2))));
         verify(cloud, times(1)).proxyDd(anyLong(), any(), any(), any(), any(), any()); verifyNoInteractions(ai, evidence);
     }
+
+    @Test void reportIsMarkedOnlyWhenItHasParagraphsTheAiWrote(@org.junit.jupiter.api.io.TempDir java.nio.file.Path home) throws Exception { // dev-board#3049
+        service.setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(home, true));
+        model(11, "注册资本一百万元");
+        service.report(job, json.valueToTree(Map.of("requestId", 2)));
+        assertEquals(9L, com.checkba.service.aigc.AigcTestLabels.entryOf(reportBytes, "docx", home, "dd-report-test-job").userId());
+        model(999, "注册资本一百万元");
+        service.report(job, json.valueToTree(Map.of("requestId", 2)));
+        assertNull(com.checkba.service.aigc.AigcTestLabels.record(reportBytes, "docx"), "only fixed notes, nothing of the AI");
+    }
 }

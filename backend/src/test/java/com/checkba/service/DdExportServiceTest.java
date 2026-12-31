@@ -12,8 +12,6 @@ import com.checkba.service.evidence.EvidenceLinkService;
 import com.checkba.service.evidence.EvidenceLinkViews.FileBrief;
 import com.checkba.service.evidence.EvidenceLinkViews.LinkView;
 import com.checkba.service.evidence.EvidenceLinkViews.TargetView;
-import com.checkba.storage.StorageService;
-import com.checkba.storage.StorageServiceFactory;
 import com.checkba.util.style.DocxProfileReader;
 import com.checkba.util.style.StyleProfile;
 import com.checkba.util.style.StyleProfiles;
@@ -29,7 +27,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.ByteArrayInputStream;
-import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -40,19 +37,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
  * dd-exports 三份交付件（底稿目录/查验计划/缺口清单）：分组正确性（含空数据）、
- * docx 套用项目画像、xlsx 列头、同名覆盖不产生副本、跨项目访问被拒。
+ * docx 套用项目画像、xlsx 列头、跨项目访问被拒。同名不覆盖见 SameNameDeliverableTest。
  */
 @ExtendWith(MockitoExtension.class)
 class DdExportServiceTest {
@@ -67,8 +61,6 @@ class DdExportServiceTest {
     @Mock private EvidenceLinkRepository evidenceLinkRepository;
     @Mock private ProjectFileRepository projectFileRepository;
     @Mock private ProjectFileService projectFileService;
-    @Mock private StorageServiceFactory storageServiceFactory;
-    @Mock private StorageService storageService;
     @Mock private DocumentTextService documentTextService;
     @Mock private StyleProfileResolver styleProfileResolver;
     @Mock private ProjectMemberService projectMemberService;
@@ -77,7 +69,7 @@ class DdExportServiceTest {
 
     private DdExportService service() {
         return new DdExportService(evidenceLinkService, evidenceLinkRepository, projectFileRepository,
-                projectFileService, storageServiceFactory, documentTextService, styleProfileResolver,
+                projectFileService, documentTextService, styleProfileResolver,
                 projectMemberService, om);
     }
 
@@ -282,15 +274,11 @@ class DdExportServiceTest {
         ProjectFile folder = folder();
         when(projectFileService.ensureFolderPath(PROJECT_ID, USER_ID, List.of(DdExportService.DELIVERABLE_FOLDER)))
                 .thenReturn(folder);
-        when(projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(PROJECT_ID, FOLDER_ID, "底稿目录.docx"))
-                .thenReturn(Optional.empty());
         ProjectFile created = new ProjectFile();
         created.setId(300L);
         created.setName("底稿目录.docx");
-        created.setFilePath("projects/1/_交付件/底稿目录.docx");
-        when(projectFileService.createFile(eq(PROJECT_ID), eq(FOLDER_ID), eq("底稿目录.docx"), eq("docx"),
-                anyLong(), isNull(), isNull(), eq(USER_ID))).thenReturn(created);
-        when(storageServiceFactory.getStorageService()).thenReturn(storageService);
+        when(projectFileService.writeFileContent(eq(PROJECT_ID), eq(FOLDER_ID), eq("底稿目录.docx"), eq("docx"),
+                any(byte[].class), eq(USER_ID))).thenReturn(created);
 
         DdExportService.ExportResult result = service().export(USER_ID, PROJECT_ID, DOC_FILE_ID, "docket", "docx");
 
@@ -298,9 +286,9 @@ class DdExportServiceTest {
         assertEquals("_交付件/底稿目录.docx", result.path());
         assertEquals(0, result.rows());
 
-        ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
-        verify(storageService).save(eq(created.getFilePath()), captor.capture());
-        byte[] bytes = captor.getValue().readAllBytes();
+        ArgumentCaptor<byte[]> captor = ArgumentCaptor.forClass(byte[].class);
+        verify(projectFileService).writeFileContent(any(), any(), any(), any(), captor.capture(), any());
+        byte[] bytes = captor.getValue();
         StyleProfile back = DocxProfileReader.read(new ByteArrayInputStream(bytes));
         assertEquals("SimSun", back.body().font().eastAsia(), "应套用 StyleProfileResolver 给的项目画像，而不是 house-default（楷体_GB2312）");
     }
@@ -322,22 +310,18 @@ class DdExportServiceTest {
         ProjectFile folder = folder();
         when(projectFileService.ensureFolderPath(PROJECT_ID, USER_ID, List.of(DdExportService.DELIVERABLE_FOLDER)))
                 .thenReturn(folder);
-        when(projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(PROJECT_ID, FOLDER_ID, "底稿目录.xlsx"))
-                .thenReturn(Optional.empty());
         ProjectFile created = new ProjectFile();
         created.setId(301L);
         created.setName("底稿目录.xlsx");
-        created.setFilePath("projects/1/_交付件/底稿目录.xlsx");
-        when(projectFileService.createFile(eq(PROJECT_ID), eq(FOLDER_ID), eq("底稿目录.xlsx"), eq("xlsx"),
-                anyLong(), isNull(), isNull(), eq(USER_ID))).thenReturn(created);
-        when(storageServiceFactory.getStorageService()).thenReturn(storageService);
+        when(projectFileService.writeFileContent(eq(PROJECT_ID), eq(FOLDER_ID), eq("底稿目录.xlsx"), eq("xlsx"),
+                any(byte[].class), eq(USER_ID))).thenReturn(created);
 
         DdExportService.ExportResult result = service().export(USER_ID, PROJECT_ID, DOC_FILE_ID, "docket", "xlsx");
         assertEquals(1, result.rows());
 
-        ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
-        verify(storageService).save(eq(created.getFilePath()), captor.capture());
-        try (XSSFWorkbook wb = new XSSFWorkbook(captor.getValue())) {
+        ArgumentCaptor<byte[]> captor = ArgumentCaptor.forClass(byte[].class);
+        verify(projectFileService).writeFileContent(any(), any(), any(), any(), captor.capture(), any());
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(captor.getValue()))) {
             Row header = wb.getSheetAt(0).getRow(0);
             List<String> headers = List.of("章节", "底稿文件", "编号", "类型", "引用段落路径", "引用段落标题", "引用文字", "查验方式", "状态");
             for (int i = 0; i < headers.size(); i++) {
@@ -345,39 +329,6 @@ class DdExportServiceTest {
                 assertEquals(headers.get(i), c.getStringCellValue(), "第 " + i + " 列列头");
             }
         }
-    }
-
-    // ------------------------------------------------------------ 同名覆盖不产生副本
-
-    @Test
-    @DisplayName("同名再次导出：就地覆盖同一个 fileId，不新建文件、不生成「(1)」副本")
-    void overwritesInPlace() throws Exception {
-        when(projectMemberService.hasWritePermission(PROJECT_ID, USER_ID)).thenReturn(true);
-        when(projectFileRepository.findById(DOC_FILE_ID)).thenReturn(Optional.of(reportFile()));
-        when(evidenceLinkService.listByDoc(USER_ID, PROJECT_ID, DOC_FILE_ID, null, null)).thenReturn(List.of());
-        when(styleProfileResolver.resolve(PROJECT_ID, null)).thenReturn(StyleProfiles.houseDefault());
-
-        ProjectFile folder = folder();
-        when(projectFileService.ensureFolderPath(PROJECT_ID, USER_ID, List.of(DdExportService.DELIVERABLE_FOLDER)))
-                .thenReturn(folder);
-        ProjectFile existing = new ProjectFile();
-        existing.setId(400L);
-        existing.setName("底稿目录.docx");
-        existing.setFilePath("projects/1/_交付件/底稿目录.docx");
-        when(projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(PROJECT_ID, FOLDER_ID, "底稿目录.docx"))
-                .thenReturn(Optional.of(existing));
-        when(storageServiceFactory.getStorageService()).thenReturn(storageService);
-
-        DdExportService svc = service();
-        DdExportService.ExportResult r1 = svc.export(USER_ID, PROJECT_ID, DOC_FILE_ID, "docket", "docx");
-        DdExportService.ExportResult r2 = svc.export(USER_ID, PROJECT_ID, DOC_FILE_ID, "docket", "docx");
-
-        assertEquals(400L, r1.fileId());
-        assertEquals(400L, r2.fileId());
-        assertEquals("_交付件/底稿目录.docx", r2.path());
-        verify(projectFileService, never()).createFile(anyLong(), anyLong(), anyString(), anyString(),
-                anyLong(), any(), any(), anyLong());
-        verify(storageService, times(2)).save(eq(existing.getFilePath()), any(InputStream.class));
     }
 
     // ------------------------------------------------------------ 名字被旧内容占着
@@ -391,27 +342,22 @@ class DdExportServiceTest {
         ProjectFile folder = folder();
         when(projectFileService.ensureFolderPath(PROJECT_ID, USER_ID, List.of(DdExportService.DELIVERABLE_FOLDER)))
                 .thenReturn(folder);
-        when(projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(PROJECT_ID, FOLDER_ID, "底稿目录.xlsx"))
-                .thenReturn(Optional.empty());
         ProjectFile created = new ProjectFile();
         created.setId(302L);
         created.setName("底稿目录 (1).xlsx");
-        created.setFilePath("projects/1/_交付件/底稿目录 (1).xlsx");
-        when(projectFileService.createFile(eq(PROJECT_ID), eq(FOLDER_ID), eq("底稿目录.xlsx"), eq("xlsx"),
-                anyLong(), isNull(), isNull(), eq(USER_ID))).thenReturn(created);
-        when(storageServiceFactory.getStorageService()).thenReturn(storageService);
+        when(projectFileService.writeFileContent(eq(PROJECT_ID), eq(FOLDER_ID), eq("底稿目录.xlsx"), eq("xlsx"),
+                any(byte[].class), eq(USER_ID))).thenReturn(created);
 
         DdExportService.ExportResult result = service().export(USER_ID, PROJECT_ID, DOC_FILE_ID, "docket", "xlsx");
 
         assertEquals(302L, result.fileId());
         assertEquals("_交付件/底稿目录 (1).xlsx", result.path());
-        verify(storageService).save(eq("projects/1/_交付件/底稿目录 (1).xlsx"), any(InputStream.class));
     }
 
     // ------------------------------------------------------------ 跨项目访问被拒
 
     @Test
-    @DisplayName("docFileId 属于别的项目：拒绝，且不触碰证据链接与存储")
+    @DisplayName("docFileId 属于别的项目：拒绝，且不触碰证据链接与文件")
     void rejectsCrossProjectFile() {
         when(projectMemberService.hasWritePermission(PROJECT_ID, USER_ID)).thenReturn(true);
         ProjectFile other = reportFile();
@@ -421,7 +367,7 @@ class DdExportServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> service().export(USER_ID, PROJECT_ID, DOC_FILE_ID, "docket", "docx"));
 
-        verifyNoInteractions(evidenceLinkService, storageServiceFactory, documentTextService);
+        verifyNoInteractions(evidenceLinkService, documentTextService);
         verify(projectFileService, never()).ensureFolderPath(anyLong(), anyLong(), any());
     }
 
@@ -433,7 +379,7 @@ class DdExportServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> service().export(USER_ID, PROJECT_ID, DOC_FILE_ID, "docket", "docx"));
 
-        verifyNoInteractions(evidenceLinkService, projectFileRepository, storageServiceFactory);
+        verifyNoInteractions(evidenceLinkService, projectFileRepository, projectFileService);
     }
 
     @Test

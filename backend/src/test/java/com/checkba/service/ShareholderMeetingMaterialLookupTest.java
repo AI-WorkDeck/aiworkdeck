@@ -6,7 +6,6 @@ package com.checkba.service;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ShareholderMeetingCheckRepository;
-import com.checkba.storage.StorageServiceFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,7 +34,6 @@ class ShareholderMeetingMaterialLookupTest {
     @Mock private ShareholderMeetingCheckRepository checkRepository;
     @Mock private ProjectFileRepository projectFileRepository;
     @Mock private ProjectFileService projectFileService;
-    @Mock private StorageServiceFactory storageServiceFactory;
     @Mock private CninfoAnnouncementService cninfoService;
 
     private ShareholderMeetingService svc;
@@ -43,7 +41,7 @@ class ShareholderMeetingMaterialLookupTest {
     @BeforeEach
     void setUp() {
         svc = new ShareholderMeetingService(checkRepository, projectFileRepository,
-                projectFileService, storageServiceFactory, cninfoService);
+                projectFileService, cninfoService);
     }
 
     private static ProjectFile file(long id, boolean deleted) {

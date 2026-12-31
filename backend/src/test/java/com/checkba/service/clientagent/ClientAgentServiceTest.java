@@ -267,6 +267,43 @@ class ClientAgentServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.ask(client, "长".repeat(ClientAgentService.MAX_QUESTION_CHARS + 1), null));
     }
 
+    /** Many clients asking at the same moment: the assistant's daily number of answers is still kept. */
+    @Test
+    void theDailyNumberOfAnswersHoldsWhenManyClientsAskTogether() throws Exception {
+        service.publish(projectId, lawyer, publishBody("x"));
+        Long agentId = ((Number) service.get(projectId, lawyer).get("agentId")).longValue();
+        List<Long> clients = new ArrayList<>();
+        for (int i = 0; i < 30; i++) clients.add(codes.issueClientCode(projectId, lawyer, "合成客户" + i, false).clientUserId());
+        List<com.checkba.model.entity.ClientAgentMessage> earlier = new ArrayList<>();
+        for (int i = 0; i < ClientAgentService.AGENT_PER_DAY - 10; i++) {
+            var m = new com.checkba.model.entity.ClientAgentMessage();
+            m.setAgentId(agentId); m.setProjectId(projectId); m.setClientUserId(lawyer); m.setRole("AI");
+            m.setText("x"); m.setStatus("done"); m.setCreatedAt(java.time.Instant.now());
+            earlier.add(m);
+        }
+        messageRows.saveAllAndFlush(earlier);
+        var answered = new java.util.concurrent.atomic.AtomicInteger();
+        when(runner.answer(any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(i -> {
+            answered.incrementAndGet();
+            return new ClientAgentPolicy.Result(ClientAgentPolicy.Outcome.ANSWERED, "好的", null, "", List.of());
+        });
+        var answering = java.util.concurrent.Executors.newFixedThreadPool(4); // answers run on their own threads, as in the product
+        ReflectionTestUtils.setField(service, "executor", answering);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(clients.size());
+        try {
+            var start = new java.util.concurrent.CyclicBarrier(clients.size());
+            List<java.util.concurrent.Future<?>> asked = new ArrayList<>();
+            for (Long client : clients) asked.add(pool.submit(() -> { start.await(); return service.ask(client, "问题", null); }));
+            for (var a : asked) a.get(60, java.util.concurrent.TimeUnit.SECONDS);
+            answering.shutdown();
+            assertTrue(answering.awaitTermination(60, java.util.concurrent.TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+            answering.shutdownNow();
+        }
+        assertEquals(10, answered.get());
+    }
+
     @Test
     void publishingIsCapped() {
         List<Map<String, Object>> many = new ArrayList<>();

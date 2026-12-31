@@ -350,6 +350,34 @@ public class AccountService {
         }
     }
 
+    /** POST /api/account/ai-label: a request for no visible label, or its withdrawal (dev-board#3062). Status only, as above. */
+    public int sendVisibleLabelRecord(ConnectionSnapshot connection, Map<String, Object> fields) {
+        try {
+            return transport.send("POST", connection.baseUrl() + "/api/account/ai-label", connection.key(),
+                    objectMapper.writeValueAsString(fields)).status();
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * GET /api/account/ai-label, without the key: the version of the label terms in force. Empty when the site has none
+     * (also a site without this address), null when it did not say.
+     */
+    public String visibleLabelTerms(ConnectionSnapshot connection) {
+        AccountTransport.Reply reply = transport.send("GET", connection.baseUrl() + "/api/account/ai-label", null, null);
+        if (reply.status() == 404) return "";
+        if (reply.status() != 200) return null;
+        try {
+            var version = objectMapper.readTree(reply.body()).get("termsVersion");
+            if (version == null) return null;
+            if (version.isNull()) return "";
+            return version.isTextual() && version.asText().matches("[0-9A-Za-z._-]{1,40}") ? version.asText() : null;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            return null;
+        }
+    }
+
     // ==================== 官网数据拉取 ====================
 
     /** GET /api/account/me —— 余额与账户档案（余额单位是整数分）。 */

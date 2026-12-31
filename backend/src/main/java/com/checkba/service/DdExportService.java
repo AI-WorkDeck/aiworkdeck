@@ -13,9 +13,6 @@ import com.checkba.service.ai.StyleProfileResolver;
 import com.checkba.service.evidence.EvidenceLinkService;
 import com.checkba.service.evidence.EvidenceLinkViews.LinkView;
 import com.checkba.service.evidence.EvidenceLinkViews.TargetView;
-import com.checkba.storage.StorageException;
-import com.checkba.storage.StorageService;
-import com.checkba.storage.StorageServiceFactory;
 import com.checkba.util.DocxStyleHelper;
 import com.checkba.util.style.StyleProfile;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -37,7 +34,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -45,7 +41,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -62,8 +57,8 @@ import java.util.regex.Pattern;
  * 面向客户协作的「尽调清单」插件，本类是新的 EvidenceLink 驱动的交付件导出，两者除了都译作
  * 「尽调/DD」外没有任何代码关联。
  *
- * <p>落盘约定：生成的文件写进项目 {@code _交付件/} 文件夹，同名就地覆盖（不生成「(1)」副本），
- * 写法与 {@code TemplateTools.saveProjectProfile} 同一模式。docx 套用
+ * <p>落盘约定：生成的文件写进项目 {@code _交付件/} 文件夹，从不覆盖已有的：同名就另存带编号的一份
+ * （{@link ProjectFileService#writeFileContent}），以返回的 fileId 与路径为准。docx 套用
  * {@link StyleProfileResolver#resolve} 解出的项目画像；xlsx 用 POI 直接写（与
  * {@code DocumentEditTools.sheet_create_file} 同一条路径，未引入新依赖）。
  */
@@ -115,7 +110,6 @@ public class DdExportService {
     private final EvidenceLinkRepository evidenceLinkRepository;
     private final ProjectFileRepository projectFileRepository;
     private final ProjectFileService projectFileService;
-    private final StorageServiceFactory storageServiceFactory;
     private final DocumentTextService documentTextService;
     private final StyleProfileResolver styleProfileResolver;
     private final ProjectMemberService projectMemberService;
@@ -495,23 +489,9 @@ public class DdExportService {
         }
     }
 
-    /** 同名就地覆盖（不生成「(1)」副本），与 TemplateTools.saveProjectProfile 同一模式。 */
+    /** 从不覆盖：名字被占着就另存带编号的一份，用户改过的旧交付件不动（dev-board#3129）。 */
     private ProjectFile saveIntoDeliverables(Long projectId, Long userId, String fileName, String fileType, byte[] bytes) {
         ProjectFile folder = projectFileService.ensureFolderPath(projectId, userId, List.of(DELIVERABLE_FOLDER));
-        Optional<ProjectFile> existing =
-                projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, folder.getId(), fileName);
-        StorageService storage = storageServiceFactory.getStorageService();
-        ProjectFile target = existing.orElseGet(() -> projectFileService.createFile(
-                projectId, folder.getId(), fileName, fileType, (long) bytes.length, null, null, userId));
-        try {
-            storage.save(target.getFilePath(), new ByteArrayInputStream(bytes));
-        } catch (StorageException e) {
-            throw new IllegalStateException(LangText.of("保存交付件失败: ", "Failed to save deliverable: ") + e.getMessage(), e);
-        }
-        if (existing.isPresent()) {
-            projectFileService.createOrUpdateFile(projectId, folder.getId(), fileName, fileType,
-                    (long) bytes.length, target.getFilePath(), null, userId);
-        }
-        return target;
+        return projectFileService.writeFileContent(projectId, folder.getId(), fileName, fileType, bytes, userId);
     }
 }

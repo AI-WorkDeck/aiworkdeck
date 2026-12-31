@@ -2511,6 +2511,47 @@ class ContextAssemblerServiceTest {
         assertTrue(last.contains("doc_get_paragraph"), "锚点被丢弃时退回先回读该段");
     }
 
+    @Test
+    @DisplayName("选区和光标段落：文件里有修订就附上清单，不判断命中没命中")
+    void selectionAndCursorParagraphCarryTheTrackedChangesOfTheFile() throws Exception {
+        String deleted = "第三条 违约金为合同总价的20%。";
+        String inserted = "第三条 违约金为合同总价的5%。";
+        com.checkba.model.entity.ProjectFile file = new com.checkba.model.entity.ProjectFile();
+        file.setId(123L);
+        file.setProjectId(88L);
+        file.setName("合同.docx");
+        when(projectFileService.getFile(123L)).thenReturn(file);
+        when(projectFileService.getFileBytes(org.mockito.ArgumentMatchers.eq(123L), org.mockito.ArgumentMatchers.anyInt())).thenReturn(com.checkba.service.ai.tools.TrackedDocx.of(
+                "<w:p>" + com.checkba.service.ai.tools.TrackedDocx.del(deleted) + "</w:p><w:p>"
+                        + com.checkba.service.ai.tools.TrackedDocx.ins(inserted) + "</w:p>"
+                        + "<w:p><w:r><w:t>第四条 本合同自双方盖章之日起生效。</w:t></w:r></w:p>"));
+        when(legalTools.read_document("123")).thenReturn("合同");
+        com.checkba.service.ai.context.ProjectContextHolder.setProjectId("88");
+        try {
+            AiAgentController.ContextItem item = new AiAgentController.ContextItem();
+            item.setId("123");
+            item.setName("合同.docx");
+            item.setFileType("docx");
+            item.setSelectionText(deleted);
+            assertTrue(allText(item).contains("正文：删「" + deleted + "」"), "选区");
+            item.setSelectionText(null);
+            item.setCursorParagraphText(inserted);
+            assertTrue(allText(item).contains("正文：加「" + inserted + "」"), "光标段落");
+            item.setCursorParagraphText("第四条 本合同自双方盖章之日起生效。");
+            assertTrue(allText(item).contains("<tracked_changes>"), "哪一段有修订不靠文字去猜，清单照附");
+            file.setProjectId(99L);
+            item.setCursorParagraphText(inserted);
+            assertFalse(allText(item).contains("<tracked_changes>"), "别的项目的文件不去读");
+        } finally {
+            com.checkba.service.ai.context.ProjectContextHolder.clear();
+        }
+    }
+
+    private String allText(AiAgentController.ContextItem item) {
+        return assembler.assemble("conv-tc", "run-tc", "违约金是多少", null, item, null, null, "88", AgentMode.AGENT, 1L, null)
+                .stream().map(com.checkba.service.ai.context.ChatMessageText::of).reduce("", String::concat);
+    }
+
     // ==================== 工具协议变体（gap P2） ====================
 
     private String protocolSystemText(boolean english, AgentMode mode, boolean nativeProtocol) {

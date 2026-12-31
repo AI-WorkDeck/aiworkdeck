@@ -66,6 +66,7 @@ export default {
     "PROJECT_MEMBER_ADDED": "プロジェクトメンバーの追加",
     "PROJECT_MEMBER_REMOVED": "プロジェクトメンバーの削除",
     "PROJECT_MEMBER_ROLE_CHANGED": "プロジェクトメンバーの役割変更",
+    "PROJECT_OWNER_CHANGED": "プロジェクト責任者の変更",
     "CLIENT_INVITE_ISSUED": "クライアントアクセスコードの発行",
     "CLIENT_PORTAL_LOGIN": "クライアントポータルへのサインイン",
     "CLIENT_PORTAL_CHAT_JOINED": "クライアントがポータルのプロジェクトチャットに参加",

@@ -1037,6 +1037,11 @@ export default {
 }
 .markdown-body :deep(table) { width: 100%; border-collapse: collapse; margin: 12px 0; }
 .markdown-body :deep(th),
-.markdown-body :deep(td) { border: 1px solid var(--awd-border); padding: 8px 12px; text-align: left; }
+.markdown-body :deep(td) {
+  border: 1px solid var(--awd-border);
+  padding: 8px 12px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
 .markdown-body :deep(th) { background: var(--awd-surface-2); font-weight: 600; }
 </style>

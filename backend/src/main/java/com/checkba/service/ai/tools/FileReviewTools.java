@@ -161,7 +161,7 @@ public class FileReviewTools implements AgentToolComponent {
             Item it = new Item(f, FileTools.listedPath(f, byId));
             // 权限在调用线程上查（项目上下文是线程变量，工作线程上没有）
             if (!com.checkba.service.ProjectFileAccessService.canAiRead(f)) {
-                it.unread = LangText.of("已设为不给 AI 看", "set as not for the AI");
+                it.unread = com.checkba.service.AiBlockedFeature.on() ? LangText.of("已设为不给 AI 看", "set as not for the AI") : LangText.of("无法读取", "cannot be read");
             } else if (ToolFileGuard.rejectIfCannotRead(f, fileAccess) != null) {
                 it.unread = LangText.of("没有读取权限", "no permission to read");
             }

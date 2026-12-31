@@ -49,6 +49,13 @@ public class AiChatController {
         this.fileAccess = fileAccess;
     }
 
+    private com.checkba.service.aigc.VisibleLabelService visibleLabels;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setVisibleLabels(com.checkba.service.aigc.VisibleLabelService visibleLabels) {
+        this.visibleLabels = visibleLabels;
+    }
+
     public AiChatController(
             ProjectAiMessageService projectAiMessageService,
             AiDocxExportService aiDocxExportService,
@@ -400,13 +407,14 @@ public class AiChatController {
 
             String markdown = request.getMarkdown() != null ? request.getMarkdown() : request.getContent();
 
-            var file = aiDocxExportService.exportMarkdownToDocx(
-                    projectId,
-                    request.getParentId(),
-                    userId,
-                    fileName,
-                    markdown
-            );
+            String conversationId = request.getConversationId();
+            boolean platform = writtenByPlatform(conversationId);
+            Boolean visible = visibleLabels == null ? null : visibleLabels.labelFor(conversationId);
+            var file = visible == null
+                    ? aiDocxExportService.exportAnswerToDocx(projectId, request.getParentId(), userId, fileName, markdown,
+                            platform ? conversationId : null)
+                    : aiDocxExportService.exportAnswerToDocx(projectId, request.getParentId(), userId, fileName, markdown,
+                            conversationId, platform, visible);
 
             return ResponseEntity.ok(file);
         } catch (Exception e) {
@@ -415,7 +423,20 @@ public class AiChatController {
         }
     }
 
+    /**
+     * Every recorded call of this conversation went over the platform channel. The label in the exported file names our
+     * provider, and the user can have answered with their own key before switching (dev-board#3049).
+     */
+    private boolean writtenByPlatform(String conversationId) {
+        if (conversationId == null || conversationId.isBlank()) return false;
+        var calls = tokenUsageRepository.findByConversationId(conversationId);
+        return !calls.isEmpty() && calls.stream()
+                .allMatch(c -> com.checkba.service.ai.PlatformUsageAccountant.SOURCE_PLATFORM.equals(c.getCostSource()));
+    }
+
     public static class AiExportDocxRequest {
+        /** 这条回答所在的对话 */
+        private String conversationId;
         private Long projectId;
         private Long parentId;
         private String fileName;
@@ -437,6 +458,8 @@ public class AiChatController {
         public String getMarkdown() { return markdown; }
         public void setMarkdown(String markdown) { this.markdown = markdown; }
         public String getContent() { return content; }
+        public String getConversationId() { return conversationId; }
+        public void setConversationId(String conversationId) { this.conversationId = conversationId; }
         public void setContent(String content) { this.content = content; }
     }
 }

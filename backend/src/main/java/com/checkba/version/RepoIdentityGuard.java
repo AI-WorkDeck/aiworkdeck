@@ -158,6 +158,9 @@ public class RepoIdentityGuard {
         return new Identity(uid, root == null || root.isBlank() ? null : Path.of(root).toAbsolutePath().normalize().toString());
     }
 
+    /** 版本库或项目记忆库上写着的归属（案卷 uid）；没有写、没有这个库都是 null，读不出来抛错。 */
+    public static String stampOf(Path gitDir) { return readStamp(gitDir); }
+
     static String readStamp(Path gitDir) {
         try {
             FileBasedConfig config = new FileBasedConfig(gitDir.resolve("config").toFile(), FS.DETECTED);

@@ -5,8 +5,8 @@
 The host supplies identity/permission, serializes with all native input, and
 wraps edits in its existing undo lineage guard. A failure after starting an
 edit is unknown: never replay it automatically. No transport/model is created.
-The Myers plan is a direct adaptation of office_thread.js minimalEdits and wordEdits; text
-with paragraph breaks or surrogate pairs uses Writer's whole-range path.
+The Myers plan is a direct adaptation of office_thread.js minimalEdits, wordEdits and lineEdits; a
+range over several paragraphs and text with surrogate pairs use Writer's whole-range path.
 """
 from contextlib import contextmanager
 import os
@@ -225,6 +225,132 @@ def word_phrase_edits(old, edits):
     return edits
 
 
+# Same rules as REWRITTEN_FROM, REWRITTEN_KEPT and SENTENCE in office_thread.js, where the numbers are explained.
+REWRITTEN_FROM, REWRITTEN_KEPT = 12, 0.2
+SENTENCE = re.compile(r'[^%s](?:[^\n]*?(?:[。！？；!?;]|\.(?=[%s]|$(?!\n)))|[^\n]*)' % ((JS_SPACE.pattern[1:-1],) * 2))
+
+
+def line_edits(old, new):
+    """Same rule as lineEdits in office_thread.js (dev-board#3097): a sentence or title both texts have is in no edit."""
+    x, y = list(SENTENCE.finditer(old)), list(SENTENCE.finditer(new))
+    most = [[0] * (len(y) + 1)]
+    for i, one in enumerate(x):
+        row = [0]
+        for j, other in enumerate(y):
+            row.append(max(most[i][j + 1], row[j], most[i][j] + len(one[0]) if one[0] == other[0] else 0))
+        most.append(row)
+    out, i, j, end_old, end_new = [], len(x), len(y), len(old), len(new)
+
+    def between(from_old, from_new):
+        for item in changed_line_edits(old[from_old:end_old], new[from_new:end_new]):
+            out.append(dict(item, start=from_old + item['start']))
+
+    while i and j:
+        if x[i - 1][0] == y[j - 1][0]:
+            i, j = i - 1, j - 1
+            between(x[i].end(), y[j].end())
+            end_old, end_new = x[i].start(), y[j].start()
+        elif most[i][j] == most[i - 1][j]:
+            i -= 1
+        else:
+            j -= 1
+    between(0, 0)
+    return out
+
+
+def changed_line_edits(old, new):
+    """Same rule as changedLineEdits in office_thread.js: lines are paired first, what keeps next to nothing is replaced whole."""
+    o, n = old.split('\n'), new.split('\n')
+
+    def kept(line, edits, least):
+        total, end = 0, len(line)
+        for item in edits + [dict(start=0, delLen=0)]:
+            gap = end - item['start'] - item['delLen']
+            total += gap if gap >= least else 0
+            end = item['start']
+        return total
+
+    def compare(a, b):
+        edits, size = word_edits(a, b), min(len(a), len(b))
+        rewritten = size >= REWRITTEN_FROM and kept(a, edits, 3) < size * REWRITTEN_KEPT
+        return [dict(start=0, delLen=len(a), insText=b)] if rewritten else edits
+
+    if len(o) == 1 and len(n) == 1:
+        return compare(old, new)
+    head, tail, most = 0, 0, min(len(o), len(n))
+    while head < most and o[head] == n[head]:
+        head += 1
+    while tail < most - head and o[len(o) - 1 - tail] == n[len(n) - 1 - tail]:
+        tail += 1
+    rows, cols = len(o) - tail - head, len(n) - tail - head
+
+    def alike(a, b):
+        if a == b:
+            return 1
+        if not a or not b or rows * cols > 900:
+            return 0
+        share = kept(a, minimal_edits(a, b), 1) / max(len(a), len(b))
+        return share if share > 0.3 else 0
+
+    like = [[alike(o[head + i], n[head + j]) for j in range(cols)] for i in range(rows)]
+    best = [[0] * (cols + 1) for _ in range(rows + 1)]
+    for i in reversed(range(rows)):
+        for j in reversed(range(cols)):
+            best[i][j] = max(best[i + 1][j], best[i][j + 1], like[i][j] + best[i + 1][j + 1] if like[i][j] else 0)
+    pairs = [(k, k) for k in range(head)]
+
+    def between(from_old, to_old, from_new, to_new):  # in their order; with fewer new lines the first old ones are dropped
+        count = min(to_old - from_old, to_new - from_new)
+        pairs.extend((head + to_old - count + k, head + from_new + k) for k in range(count))
+
+    i = j = from_old = from_new = 0
+    while i < rows and j < cols:
+        if like[i][j] and best[i][j] == like[i][j] + best[i + 1][j + 1]:
+            between(from_old, i, from_new, j)
+            pairs.append((head + i, head + j))
+            i, j = i + 1, j + 1
+            from_old, from_new = i, j
+        elif best[i][j] == best[i + 1][j]:
+            i += 1
+        else:
+            j += 1
+    between(from_old, rows, from_new, cols)
+    pairs.extend((len(o) - k, len(n) - k) for k in range(tail, 0, -1))
+    # A line that is still there, only joined to another or taken out of one: compared as one text
+    paired_old, paired_new = {a for a, _ in pairs}, {b for _, b in pairs}
+    if (any(line and k not in paired_old and line in new for k, line in enumerate(o))
+            or any(line and k not in paired_new and line in old for k, line in enumerate(n))):
+        return word_edits(old, new)
+    at = [0]
+    for line in o:
+        at.append(at[-1] + len(line) + 1)
+    out = []
+
+    def add(start, length, text):  # left to right; edits that touch are one
+        if out and out[-1]['start'] + out[-1]['delLen'] == start:
+            out[-1]['delLen'] += length
+            out[-1]['insText'] += text
+        else:
+            out.append(dict(start=start, delLen=length, insText=text))
+
+    done_old = done_new = 0
+    for a, b in pairs:
+        # lines dropped or added in front of a line that stays go with the break behind them
+        if a > done_old:
+            add(at[done_old], at[a] - at[done_old], '')
+        if b > done_new:
+            add(at[a], 0, '\n'.join(n[done_new:b]) + '\n')
+        for item in reversed(compare(o[a], n[b])):
+            add(at[a] + item['start'], item['delLen'], item['insText'])
+        done_old, done_new = a + 1, b + 1
+    # those behind the last line that stays go with the break before them
+    if done_old < len(o):
+        add(at[done_old] - 1, len(old) - at[done_old] + 1, '')
+    if done_new < len(n):
+        add(len(old), 0, '\n' + '\n'.join(n[done_new:]))
+    return out[::-1]
+
+
 # Q23: same rule as numericTokenEdits in office_thread.js (the oracle test compares
 # both). An edit that touches a number grows over the unchanged digits, Chinese
 # numerals, %/permille and separators between digits, so 70% -> 30% is redlined as
@@ -425,11 +551,11 @@ def echo_edit_error(anchor_text, echo, paragraph=''):
             + '」，照此替换这段文字会重复出现。newText 只写锚点文字本身的新版本；' + how)
 
 
-def insert_text(cursor, text):
+def insert_text(cursor, text, soft=False):
     story = cursor.getText()
     for index, part in enumerate(text.split('\n')):
         if index:
-            story.insertControlCharacter(cursor, 0, False)  # ControlCharacter.PARAGRAPH_BREAK
+            story.insertControlCharacter(cursor, 1 if soft else 0, False)  # ControlCharacter.LINE_BREAK, PARAGRAPH_BREAK
         if part:
             story.insertString(cursor, part, False)
 
@@ -486,7 +612,7 @@ def is_plain_piece(piece):
 def replacement_plan(old, new, place):
     """Whole words where the word is one plain piece of text, otherwise only the characters that differ."""
     plan = []
-    for item in word_edits(old, new):
+    for item in line_edits(old, new):
         small = minimal_edits(old[item['start']:item['start'] + item['delLen']], item['insText'])
         if item['delLen'] and not (len(small) == 1 and small[0]['delLen'] == item['delLen']):
             try:
@@ -500,36 +626,220 @@ def replacement_plan(old, new, place):
     return plan
 
 
+# Same rules as CHAR_FORMAT and the functions behind it in office_thread.js (dev-board#3097): written text takes the format
+# of the character before it, which is the title's where a bold title ends and the plain body begins.
+CHAR_FORMAT = ('CharBackColor', 'CharCaseMap', 'CharColor', 'CharEscapement', 'CharEscapementHeight', 'CharFontName',
+               'CharFontNameAsian', 'CharHeight', 'CharHeightAsian', 'CharHighlight', 'CharPosture', 'CharPostureAsian',
+               'CharStrikeout', 'CharStyleName', 'CharUnderline', 'CharWeight', 'CharWeightAsian')
+
+
+def char_format(range):
+    """name -> (value, is it inherited)"""
+    return {name: (range.getPropertyValue(name), range.getPropertyState(name).value == 'DEFAULT_VALUE') for name in CHAR_FORMAT}
+
+
+def same_format(a, b):
+    return all(a[name][0] == b[name][0] for name in CHAR_FORMAT)
+
+
+def set_char_format(range, wanted):
+    now = char_format(range)
+    for name, (value, inherited) in wanted.items():
+        if value != now[name][0]:
+            try:
+                if inherited:
+                    range.setPropertyToDefault(name)
+                else:
+                    range.setPropertyValue(name, value)
+            except Exception:  # Writer refuses this one: the others count, and the text is already written
+                pass
+
+
+def in_one_paragraph(range):
+    """Is every line break in the range a soft one?"""
+    paragraphs = range.getText().createTextCursorByRange(range).createEnumeration()
+    paragraphs.nextElement()
+    return not paragraphs.hasMoreElements()
+
+
+def character_before(range):
+    """The character in front of the range in its own paragraph and its format, which new text at the start would take."""
+    cursor = range.getText().createTextCursorByRange(range.getStart())
+    try:
+        if cursor.goLeft(1, True) and cursor.getString() and in_one_paragraph(cursor):
+            return cursor.getString(), char_format(cursor)
+    except Exception:  # nothing readable in front: new text keeps the format Writer gives it
+        return None
+    return None
+
+
+def format_parts(cursor):
+    """The text of the cursor by format: [text, format]."""
+    parts, portions = [], cursor.createEnumeration().nextElement().createEnumeration()
+    while portions.hasMoreElements():
+        portion = portions.nextElement()
+        text = portion.getString()
+        if portion.getPropertyValue('TextPortionType') not in ('Text', 'LineBreak') or not text:
+            continue
+        form = char_format(portion)
+        if parts and same_format(parts[-1][1], form):
+            parts[-1][0] += text
+        else:
+            parts.append([text, form])
+    return parts
+
+
+def split_by_format(texts, new):
+    """How much of the new text belongs to each format of the struck one, as splitByFormat in office_thread.js."""
+    out, begin, k = [0] * len(texts), 0, 0
+    while k + 1 < len(texts):
+        last = texts[k][-1]
+        at = new.find(last, begin) if unicodedata.category(last)[0] == 'P' or JS_SPACE.match(last) else -1
+        if at < 0:
+            break
+        out[k], begin, k = at + 1 - begin, at + 1, k + 1
+    out[max(range(k, len(texts)), key=lambda index: len(texts[index]))] += len(new) - begin
+    return out
+
+
+def formats_of(old, item, cursor, place, outside):
+    """The formats of the new text [length, format] where it must not simply go on in the format before it, and the struck
+    text whose format must be written out [start, length, {name: value}]. None = nothing to do."""
+    start, end = item['start'], item['start'] + item['delLen']
+    read = lambda begin, count, what: what(place(dict(start=begin, delLen=count)))
+    leading = outside if not start else None
+    before = read(start - 1, 1, char_format) if start else leading and leading[1]
+    if not item['delLen']:  # at the start of a line, or behind punctuation or a space: the text that follows leads
+        char = old[start - 1] if start else leading and leading[0]
+        if (not before or end == len(old) or old[end] == '\n'
+                or not (unicodedata.category(char)[0] == 'P' or JS_SPACE.match(char))):
+            return None
+        behind = read(end, 1, char_format)
+        return None if same_format(behind, before) else ([(len(item['insText']), behind)], [])
+    parts = format_parts(cursor)
+    if ''.join(text for text, _ in parts) != old[start:end]:
+        return None
+    if len(parts) < 2 and (not before or same_format(before, parts[0][1])):
+        return None
+    pins, at = [], start
+    for text, form in parts:
+        own = {name: value for name, (value, inherited) in form.items() if before and inherited and value != before[name][0]}
+        if own:
+            pins.append((at, len(text), own))
+        at += len(text)
+    lengths = split_by_format([text for text, _ in parts], item['insText'])
+    return [(length, form) for length, (_, form) in zip(lengths, parts) if length], pins
+
+
+def edit_plan(range, new):
+    """Every change of an edit in words, right to left: [item, cursor, formats of the new text or None], and the struck text
+    whose format has to be written out [cursor, {name: value}]. None: only the whole range can be replaced."""
+    old = range.getString()
+    if not old or any(char == '\r' or 0xD800 <= ord(char) <= 0xDFFF or ord(char) > 0xFFFF for char in old + new):
+        return None
+    if '\n' in old and not in_one_paragraph(range):
+        return None
+    text = range.getText()
+    start = text.createTextCursorByRange(range.getStart())
+
+    def place(item):
+        cursor = text.createTextCursorByRange(start.getStart())
+        extend(cursor, item['start'])
+        cursor.gotoRange(cursor.getEnd(), False)
+        if item['delLen']:
+            probe = text.createTextCursorByRange(cursor)
+            while probe.goRight(1, True) and not probe.getString():  # a comment anchor before the text stays out
+                probe.gotoRange(probe.getEnd(), False)
+                cursor.gotoRange(probe, False)
+            extend(cursor, item['delLen'])
+            if cursor.getString() != old[item['start']:item['start'] + item['delLen']]:
+                raise RuntimeError('Native edit range is not the text to replace')
+        return cursor
+
+    outside = character_before(range)
+    changes, pins = [], []
+    for item in replacement_plan(old, new, place):
+        cursor = place(item)
+        try:
+            formats, struck = formats_of(old, item, cursor, place, outside) or (None, [])
+        except Exception:  # a format that cannot be read is left as Writer writes it, the text is not held up
+            formats, struck = None, []
+        changes.append((item, cursor, formats))
+        pins.extend((place(dict(start=begin, delLen=count)), own) for begin, count, own in struck)
+    return changes, pins
+
+
+def pin_char_format(model, range, new):
+    """Every AI command hides the struck text and shows it again (final_view); shown again behind a bold title, text that is
+    plain only because nothing says otherwise turns bold, and rejecting the change leaves it so. Its own format is written
+    out before it is struck. It looks the same, so that is not a change to track. Returns what was written, for unpin."""
+    plan = edit_plan(range, new) if model.getPropertyValue('RecordChanges') is True and range.getString() != new else None
+    written = []
+    if not plan or not plan[1]:
+        return written
+    with untracked(model):
+        for cursor, own in plan[1]:
+            for name, value in own.items():
+                try:
+                    cursor.setPropertyValue(name, value)
+                    written.append((cursor, name))
+                except Exception:  # behind a character style or a link: "no character style" has no name to write
+                    pass
+    return written
+
+
+def unpin_char_format(model, written):
+    """The text was not written after all: what pin_char_format wrote was inherited before, and is again."""
+    if written:
+        with untracked(model):
+            for cursor, name in written:
+                cursor.setPropertyToDefault(name)
+
+
+@contextmanager
+def untracked(model):
+    model.setPropertyValue('RecordChanges', False)
+    try:
+        yield
+    finally:
+        model.setPropertyValue('RecordChanges', True)
+        if model.getPropertyValue('RecordChanges') is not True:
+            raise RuntimeError('Tracking was not turned on again')
+
+
 def apply_replacement(range, new, tracked):
     old = range.getString()
     if old == new:
         return
-    simple = not any(char in '\r\n' or 0xD800 <= ord(char) <= 0xDFFF or ord(char) > 0xFFFF
-                     for char in old + new)
-    if tracked and old and simple:
-        text = range.getText()
-        start = text.createTextCursorByRange(range.getStart())
-
-        def place(item):
-            cursor = text.createTextCursorByRange(start.getStart())
-            extend(cursor, item['start'])
-            cursor.collapseToEnd()
+    # All places are found and all formats read before the first write; right to left, so the text left of a later piece
+    # never moves
+    plan = edit_plan(range, new) if tracked else None
+    if plan:
+        soft = '\n' in old  # a line added to a paragraph of several lines is one more of them
+        for item, cursor, formats in plan[0]:
+            if not formats and '\n' not in item['insText']:
+                if item['delLen']:
+                    cursor.setString(item['insText'])
+                else:
+                    cursor.getText().insertString(cursor, item['insText'], False)
+                continue
+            text = cursor.getText()
+            at = text.createTextCursorByRange(cursor.getEnd())
             if item['delLen']:
-                probe = text.createTextCursorByRange(cursor)
-                while probe.goRight(1, True) and not probe.getString():  # a comment anchor before the text stays out
-                    probe.collapseToEnd()
-                    cursor.gotoRange(probe, False)
-                extend(cursor, item['delLen'])
-                if cursor.getString() != old[item['start']:item['start'] + item['delLen']]:
-                    raise RuntimeError('Native edit range is not the text to replace')
-            return cursor
-
-        # All places are found before the first write; right to left, so the text left of a later piece never moves
-        for item, cursor in [(item, place(item)) for item in replacement_plan(old, new, place)]:
-            if item['delLen']:
-                cursor.setString(item['insText'])
-            elif item['insText']:
-                text.insertString(cursor, item['insText'], False)
+                cursor.setString('')
+            begin = text.createTextCursorByRange(at)
+            inside = begin.goLeft(1, False)  # a cursor in front of the new text, which its insertion does not move
+            insert_text(at, item['insText'], soft)
+            if not formats:
+                continue
+            if inside:
+                begin.goRight(1, False)
+            else:
+                begin.gotoStart(False)
+            for length, form in formats:
+                begin.gotoRange(begin.getEnd(), False)
+                extend(begin, length)
+                set_char_format(begin, form)
         return
     # Native range APIs handle surrogate pairs. Newlines must use paragraph
     # control characters; insertString alone would produce a single paragraph.
@@ -537,6 +847,23 @@ def apply_replacement(range, new, tracked):
         range.setString('')
     range.collapseToEnd()
     insert_text(range, new)
+
+
+def table_cell(model, range):
+    # Where an emptied paragraph sits in a table, as office_thread.js tableCellOf reports it (dev-board#3097).
+    try:
+        cell, table = range.getPropertyValue('Cell'), range.getPropertyValue('TextTable')
+        if not cell or not table:
+            return None
+        name = cell.getPropertyValue('CellName')
+        result = dict(tableIndex=list(model.getTextTables().getElementNames()).index(table.getName()), cell=name)
+        plain = re.match(r'^[A-Za-z]+(\d+)$', name)
+        if plain:
+            result['row'] = int(plain.group(1))
+        return result
+    except Exception:
+        # The edit is done and verified: a missing location must not turn it into a failure.
+        return None
 
 
 class NativeDocumentEdits:
@@ -621,7 +948,7 @@ class NativeDocumentEdits:
                 raise RuntimeError('TRACKING_STATE_UNAVAILABLE')
             if old == new and not (force_tracking and not recording):
                 self.finish_selection(model, action, target)
-                return self.result(action, params, target, new, False)
+                return self.result(model, action, params, target, new, False)
             # Human commands retain their actual current-view editing semantics.
             # Only verification uses final text: an all-markup string still
             # contains deleted runs after a successful tracked replacement.
@@ -643,14 +970,20 @@ class NativeDocumentEdits:
                 if (story.compareRegionStarts(view, target) != 0
                         or story.compareRegionEnds(view, target) != 0):
                     raise RuntimeError('Native selection was not verified')
-                apply_replacement(target, new, force_tracking or recording)
+                pinned = pin_char_format(model, target, new)
+                try:
+                    apply_replacement(target, new, force_tracking or recording)
+                except Exception:
+                    if story.getString() == prefix + old + suffix:
+                        unpin_char_format(model, pinned)
+                    raise
                 with final_view(model, uno_mod, True):
                     if story.getString() != expected:
                         raise RuntimeError('Edited story does not match the expected text')
                 # Keep the user cursor at the edited range; never report only
                 # the intended string as evidence that the native edit worked.
                 self.finish_selection(model, action, target)
-                return self.result(action, params, target, new, old != new, force_tracking and not recording)
+                return self.result(model, action, params, target, new, old != new, force_tracking and not recording)
 
     @staticmethod
     def review_edit(params, model, uno_mod, context, revision, agent):
@@ -684,6 +1017,7 @@ class NativeDocumentEdits:
                     # paragraph and the exact live quote have been checked again.
                     if paragraph.getString() != params['expectedParagraph'] or target.getString() != params['quote']:
                         raise RuntimeError('Review range changed before publication')
+                    pin_char_format(model, target, replacement)
                     apply_replacement(target, replacement, True)
                     if paragraph.getString() != expected:
                         raise RuntimeError('Review edit verification failed')
@@ -723,7 +1057,7 @@ class NativeDocumentEdits:
             raise RuntimeError('Post-edit selection was not verified')
 
     @staticmethod
-    def result(action, params, target, new, text_changed, tracking_changed=False):
+    def result(model, action, params, target, new, text_changed, tracking_changed=False):
         paragraph = document.paragraph_text(target)
         # These are internal, verified facts for the host undo guard. A state-only
         # tracking enablement may leave both stacks unchanged; it is not a text
@@ -739,4 +1073,7 @@ class NativeDocumentEdits:
         else:
             result.update(paragraphAfterEdit=paragraph, selectedText=target.getString())
             result['inserted' if action == 'insert_at_cursor' else 'text'] = new
+        cell = table_cell(model, target) if not paragraph else None
+        if cell:
+            result['tableCell'] = cell
         return result

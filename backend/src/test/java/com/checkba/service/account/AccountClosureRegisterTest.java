@@ -76,6 +76,7 @@ public class AccountClosureRegisterTest {
     @Autowired AccountDeletionService deletion;
     @Autowired com.checkba.controller.AuthController auth;
     @Autowired com.checkba.service.DeviceTokenService tokens;
+    @Autowired org.springframework.web.context.WebApplicationContext web;
     @Autowired AccountClosureRegister register;
     @Autowired SignInChangeService changes;
     @Autowired ProjectOwnershipGuard guard;
@@ -280,6 +281,35 @@ public class AccountClosureRegisterTest {
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder close(Person p) {
         return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/auth/account/delete")
                 .header("X-Session-Id", tokens.issue(p.id, "phone").plaintext());
+    }
+
+    /** As the server runs it: every request keeps one persistence context from beginning to end (OpenEntityManagerInViewConfig). */
+    @Test
+    void aRealRequestClosesTheAccountInOneGo() throws Exception {
+        Person p = person();
+        Long project = project(p.id, "CASE");
+        server().perform(close(p).contentType("application/json").content("{\"confirmedProjectIds\":[" + project + "]}"))
+                .andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.status").value("PROCESSING"));
+        assertEquals("REGISTERED", only(p).getStatus());
+        assertFalse(users.existsById(p.id));
+        assertEquals(Map.of(project, "DELETE"), outcomes(p));
+    }
+
+    @Test
+    void aRealRequestStillSucceedsWhenTheWebsitesNoticeDeletedTheAccountFirst() throws Exception {
+        Person p = person();
+        when(website.deleteAccount(p.account)).thenAnswer(i -> {
+            notice(p, Instant.now());
+            java.util.concurrent.CompletableFuture.runAsync(changes::poll).get(30, java.util.concurrent.TimeUnit.SECONDS);
+            assertFalse(users.existsById(p.id), "the notice finished the closure");
+            return new DeleteAccountResult(true, null, null);
+        });
+        server().perform(close(p)).andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.status").value("PROCESSING"));
+        assertEquals("REGISTERED", only(p).getStatus());
+    }
+
+    private org.springframework.test.web.servlet.MockMvc server() {
+        return org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(web).build();
     }
 
     @Test

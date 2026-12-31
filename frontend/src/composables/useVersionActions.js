@@ -19,6 +19,7 @@
  */
 import { revertToVersion, markVersionMilestone, createDraft } from '@/services/api.js'
 import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
+import { aiBlockedFeatureOn } from '@/utils/aiAccess.js'
 
 export function createVersionActions(host) {
   const t = (k, p) => host.t(k, p)
@@ -40,7 +41,7 @@ export function createVersionActions(host) {
             const aiBlockedCount = Number((res && res.data && res.data.aiBlockedCount) || 0)
             if (affectedFileIds.length) announceAiChangesWithdrawn(host.projectId())
             host.emit('reload-files', affectedFileIds)
-            if (aiBlockedCount > 0) toast(t('version.revertKeptFromAi', { count: aiBlockedCount }))
+            if (aiBlockedCount > 0 && aiBlockedFeatureOn()) toast(t('version.revertKeptFromAi', { count: aiBlockedCount }))
           } catch (e) {
             toast((e && e.message) || t('version.revertFailed'))
           } finally {

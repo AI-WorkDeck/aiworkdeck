@@ -338,6 +338,18 @@ public final class AssignmentTexts {
                         + " (Amounts: " + String.join("; ", shown) + (more ? "; and others.)" : ".)"));
     }
 
+    /** 同上，但文件没有查完或查的时候出了错（inMatter），或对话不在项目里：那时不能说「能读到的文件里没有找到」。 */
+    public static String uncheckedLateChargeNotice(String text, java.util.List<String> named, boolean inMatter) {
+        boolean more = named.size() > 3;
+        java.util.List<String> shown = more ? named.subList(0, 3) : named;
+        String zh = "（指：" + String.join("、", shown) + (more ? "等）" : "）");
+        return inTextLanguage(text, "文中有的违约金或利息金额，没有在这次读到的内容里找到，可能是 AI 自己算的" + (inMatter ? "；项目里还有文件没有查完，请核对后再用。" : "，请核对后再用。") + zh,
+                "文中有的違約金或利息金額，沒有在這次讀到的內容裡找到，可能是 AI 自己算的" + (inMatter ? "；專案裡還有文件沒有查完，請核對後再用。" : "，請核對後再用。") + zh,
+                "Some penalty or interest amounts were not found in what was read this time and may have been calculated by AI."
+                        + (inMatter ? " Some files in the project have not been checked yet. Please check the amounts before use." : " Please check them before use.")
+                        + " (Amounts: " + String.join("; ", shown) + (more ? "; and others.)" : ".)"));
+    }
+
     /**
      * 结果里有找不到出处的法条、利率时给律师的那一句（dev-board#2969），点出最多五处、总长有限（回报那一列只有 1000 字）。
      * inFiles：只出现在这一轮写入的文件里的。用哪种语言看 text；只进回报与对话，**绝不写进草稿文件或修订建议的改动**。
@@ -355,6 +367,39 @@ public final class AssignmentTexts {
                 "未核實：下列法條或利率在能讀到的文件和法律資料庫結果裡沒有找到出處，引用前請核對。" + zh,
                 "Not verified: no source was found in the files that could be read or in legal database results for these provisions or rates. Please check them before use. ("
                         + String.join("; ", some) + (more ? "; and others)" : ")"));
+    }
+
+    /**
+     * 本轮查到的条文原文与 AI 回答里的直接引用原话或数字/期限不一致时，给律师的提示（dev-board#3072）。
+     * 用律师看得懂的话点明哪一条、哪里不一样；只进对话/回报，不改模型原文、不进草稿，也不写成「已核对」。
+     */
+    public static String lawContentMismatchNotice(String text, java.util.List<String> details) {
+        if (details == null || details.isEmpty()) return "";
+        String language = text == null || text.isBlank() ? String.join("", details) : text;
+        int shown = 0, length = 0;
+        while (shown < details.size() && shown < 5 && (shown == 0 || length + details.get(shown).length() <= 320)) {
+            length += details.get(shown++).length();
+        }
+        boolean more = shown < details.size();
+        java.util.List<String> some = details.subList(0, shown);
+        String zh = "（" + String.join("；", some) + (more ? "等）" : "）");
+        return inTextLanguage(language,
+                "请核对条文内容：回答中以下内容与本轮查到的条文原文对不上，请以原文为准。" + zh,
+                "請核對條文內容：回答中以下內容與本輪查到的條文原文對不上，請以原文為準。" + zh,
+                "Please check the statute text: the following details in the answer do not match the provisions retrieved in this run; please rely on the official text. ("
+                        + String.join("; ", some) + (more ? "; and others)" : ")"));
+    }
+
+    /** 判断文本语言（供条文内容比对构造单条差异说明使用）。 */
+    public static boolean isEnglishText(String text) {
+        if (text == null || text.isBlank()) return LangText.isEnglish();
+        return "en".equals(inTextLanguage(text, "zh", "tw", "en"));
+    }
+
+    /** 判断中文文本是否偏繁体（供条文内容比对构造单条差异说明使用）。 */
+    public static boolean isTraditionalChineseText(String text) {
+        if (text == null || text.isBlank()) return false;
+        return "tw".equals(inTextLanguage(text, "zh", "tw", "en"));
     }
 
     /** 「未能读取：丁，本稿未包含其内容。」 */

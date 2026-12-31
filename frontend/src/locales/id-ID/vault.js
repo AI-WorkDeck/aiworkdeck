@@ -249,6 +249,7 @@ export default {
   errLocalAiMemory: "“Aturan Tim” berisi aturan yang dipakai bersama seluruh tim. Folder ini tidak dapat diatur ke “Hanya AI lokal”, dan folder dengan pengaturan itu tidak dapat dipindahkan ke dalamnya.",
   errLocalAiList: 'Daftar “Hanya AI lokal” tidak dapat dibaca. Buat ulang dahulu.',
   localAiOriginal: 'Hanya AI di komputer ini yang boleh membaca salinan ini. AI cloud masih dapat membaca dokumen asli di proyek; untuk mencegahnya, pilih “{hide}” pada dokumen asli.',
+  localAiOriginalOff: 'Hanya AI di komputer ini yang boleh membaca salinan ini. AI cloud masih dapat membaca dokumen asli di proyek.',
   metaSaved: 'Disimpan oleh {name} · {time}',
   metaChecked: 'Ditinjau oleh {name} · {time}',
   namesReplacedTag: 'Nama klien diganti',

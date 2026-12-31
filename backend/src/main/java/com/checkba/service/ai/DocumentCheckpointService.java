@@ -159,8 +159,8 @@ public class DocumentCheckpointService {
      */
     private final Map<String, Map<Long, String>> aiWrittenDigests = new ConcurrentHashMap<>();
 
-    static final String CHANGED_AFTER_AI_ZH = "这个文件在 AI 修改之后又被改过，为免丢掉这些修改，没有恢复。需要时请在「版本」中找回 AI 修改之前的内容。";
-    static final String CHANGED_AFTER_AI_EN = "This file was changed after the AI edit, so it was not restored, to keep those changes. Use Versions to get back the content from before the AI edit if you need it.";
+    static final String CHANGED_AFTER_AI_ZH = "这个文件在 AI 修改之后又被改过，为免丢掉这些修改，没有恢复。需要时可以在「版本」里退回到 AI 修改之前，但整个项目的文件会一起退回，不只是这一份。";
+    static final String CHANGED_AFTER_AI_EN = "This file was changed after the AI edit, so it was not restored, to keep those changes. If you need the content from before the AI edit, you can go back to it in Versions, but that takes every file in the project back, not just this one.";
 
     /** AI 刚把文本文件写成功：记下此刻的内容摘要（没有快照的文件不记，撤销也不会碰它）。 */
     public void noteAiWrite(String conversationId, Long fileId) {
@@ -180,8 +180,11 @@ public class DocumentCheckpointService {
         return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
-    /** 一个文件没能恢复的原因。missing=true 表示文件已被删除（没有可写回的位置）。 */
-    public record RestoreFailure(Long fileId, String name, String error, boolean missing) {}
+    /**
+     * 一个文件没能恢复的原因。missing=true 表示文件已被删除（没有可写回的位置）；
+     * unchanged=true 表示失败在写回之前，文件确定还是撤销前的样子。
+     */
+    public record RestoreFailure(Long fileId, String name, String error, boolean missing, boolean unchanged) {}
 
     /** 一次恢复的结果：恢复成功的文件名（按快照登记序）与失败清单。 */
     /** {@code restoredFileIds} lines up with {@code restored} (dev-board#2604: the next turn names only what was restored). */
@@ -238,9 +241,28 @@ public class DocumentCheckpointService {
     /** 用户发起撤销时的三种拒绝/结果。 */
     public enum UserRestoreStatus { NO_CHECKPOINT, IN_PROGRESS, EDITOR_DISCONNECTED, DONE }
 
-    /** 编辑器在恢复阶段超时：给用户看的说明（模型那份「不要重发」的说明不适用于用户，dev-board#1963）。 */
-    static final String EDITOR_TIMEOUT_ZH = "编辑器没有响应，撤销没有完成。请查看文档，或在「版本」中恢复本次修改之前的版本。";
-    static final String EDITOR_TIMEOUT_EN = "The editor didn't respond, so the undo didn't finish. Check the document, or restore the version from before this run in Versions.";
+    // 没退回的原因，给用户看（模型那份「不要重发」的说明不适用于用户，dev-board#1963）。
+    // 提到「版本」必须写明整个项目一起退回：那里没有只退一份文件的入口。
+    static final String EDITOR_TIMEOUT_ZH = "编辑器没有响应。请关掉这份文件再打开，然后重试。如果还是不行，可以在「版本」里退回到修改之前，但整个项目的文件会一起退回，不只是这一份。";
+    static final String EDITOR_TIMEOUT_EN = "The editor didn't respond. Close this file, open it again and retry. If that doesn't help, you can go back to before the changes in Versions, but that takes every file in the project back, not just this one.";
+    static final String NOT_TAKEN_ZH = "编辑器没有接到撤销，请再试一次";
+    static final String NOT_TAKEN_EN = "The editor didn't receive the undo. Try again";
+    static final String NOT_RELOADED_ZH = "文件已经退回到修改之前，但编辑器没有重新载入。请关掉这份文件再打开核对";
+    static final String NOT_RELOADED_EN = "The file is back to how it was before the changes, but the editor didn't reload it. Close the file and open it again to check";
+    static final String UNREADABLE_ZH = "没能读出修改之前的内容，请再试一次";
+    static final String UNREADABLE_EN = "The content from before the changes couldn't be read. Try again";
+    static final String WRITE_FAILED_ZH = "写回文件时出错，请打开这份文件核对内容";
+    static final String WRITE_FAILED_EN = "Something went wrong while writing the file. Open it and check its content";
+
+    /** 编辑器那一步没做成，message 是给用户看的原因。 */
+    private static class EditorStepFailed extends IllegalStateException {
+        EditorStepFailed(String message) { super(message); }
+    }
+
+    /** 编辑器根本没接过这一步。 */
+    private static final class EditorStepNotTaken extends EditorStepFailed {
+        EditorStepNotTaken() { super(com.checkba.service.LangText.of(NOT_TAKEN_ZH, NOT_TAKEN_EN)); }
+    }
 
     public record UserRestoreResult(UserRestoreStatus status, RestoreOutcome outcome) {}
 
@@ -299,12 +321,13 @@ public class DocumentCheckpointService {
         for (Checkpoint cp : perFile.values()) {
             String restoreId = java.util.UUID.randomUUID().toString();
             boolean needsAbort = false;
+            boolean writeStarted = false;
             String name = null;
             try {
                 ProjectFile file = fileOrNull(cp.fileId());
                 if (file != null && !mayEditProjectOf(file, userId)) continue;
                 if (file == null || Boolean.TRUE.equals(file.getIsDeleted()) || file.getFilePath() == null) {
-                    failures.add(new RestoreFailure(cp.fileId(), null, null, true));
+                    failures.add(new RestoreFailure(cp.fileId(), null, null, true, false));
                     continue;
                 }
                 name = file.getName();
@@ -313,7 +336,7 @@ public class DocumentCheckpointService {
                     byte[] now = projectFileService.getFileBytes(cp.fileId());
                     if (now == null || !aiDigest.equals(digest(now))) {
                         failures.add(new RestoreFailure(cp.fileId(), name,
-                                com.checkba.service.LangText.of(CHANGED_AFTER_AI_ZH, CHANGED_AFTER_AI_EN), false));
+                                com.checkba.service.LangText.of(CHANGED_AFTER_AI_ZH, CHANGED_AFTER_AI_EN), false, true));
                         log.info("Checkpoint not restored, file changed after the AI write: conv={}, fileId={}",
                                 conversationId, cp.fileId());
                         continue;
@@ -329,6 +352,7 @@ public class DocumentCheckpointService {
                         // 编辑器应答可能等很久：紧挨着写回再问一次，路径也取此刻的
                         file = fileOrNull(cp.fileId());
                         if (!mayEdit(file, userId)) throw new NoLongerEditable();
+                        writeStarted = true;
                         storage.save(file.getFilePath(), in);
                     }
                 } finally {
@@ -346,9 +370,14 @@ public class DocumentCheckpointService {
                 log.info("Checkpoint not restored, no longer editable: conv={}, fileId={}", conversationId, cp.fileId());
             } catch (Exception e) {
                 log.error("Failed to restore document checkpoint for conv={}, fileId={}", conversationId, cp.fileId(), e);
+                // 编辑器没接过暂停那一步，就没有要收尾的，别让用户再等一次
+                if (e instanceof EditorStepNotTaken && !writeStarted) needsAbort = false;
+                String reason = e instanceof EditorStepFailed ? e.getMessage()
+                        : writeStarted ? com.checkba.service.LangText.of(WRITE_FAILED_ZH, WRITE_FAILED_EN)
+                        : com.checkba.service.LangText.of(UNREADABLE_ZH, UNREADABLE_EN);
                 ProjectFile now = fileOrNull(cp.fileId());
                 if (now != null && mayEditProjectOf(now, userId)) {
-                    failures.add(new RestoreFailure(cp.fileId(), name, e.getMessage(), false));
+                    failures.add(new RestoreFailure(cp.fileId(), name, reason, false, !writeStarted));
                 }
             } finally {
                 if (needsAbort) {
@@ -370,15 +399,14 @@ public class DocumentCheckpointService {
         if (lawyerConfirmed) params.put("lawyerConfirmed", true);
         String result = editorBridgeService.executeEditorCommand("doc_checkpoint_restore", params);
         var response = result == null ? null : objectMapper.readTree(result);
-        if (response != null && "EDITOR_RESULT_TIMEOUT".equals(response.path("code").asText())) {
-            throw new IllegalStateException(com.checkba.service.LangText.of(EDITOR_TIMEOUT_ZH, EDITOR_TIMEOUT_EN));
-        }
-        if (response == null || !response.path("success").asBoolean(false)) {
-            throw new IllegalStateException(response == null
-                    ? com.checkba.service.LangText.of("编辑器没有确认恢复阶段 ", "The editor did not confirm restore phase ") + phase
-                    : response.path("error").asText(com.checkba.service.LangText.of("编辑器没有完成恢复阶段 ",
-                            "The editor did not complete restore phase ") + phase));
-        }
+        if (response != null && response.path("success").asBoolean(false)) return;
+        String code = response == null ? "" : response.path("code").asText();
+        boolean notTaken = EditorBridgeService.EDITOR_NOT_EXECUTED_CODE.equals(code);
+        if (notTaken && !"reload".equals(phase)) throw new EditorStepNotTaken();
+        boolean silent = response == null || notTaken || "EDITOR_RESULT_TIMEOUT".equals(code) || !response.hasNonNull("error");
+        throw new EditorStepFailed(!silent ? response.path("error").asText()
+                : "reload".equals(phase) ? com.checkba.service.LangText.of(NOT_RELOADED_ZH, NOT_RELOADED_EN)
+                : com.checkba.service.LangText.of(EDITOR_TIMEOUT_ZH, EDITOR_TIMEOUT_EN));
     }
 
     /**

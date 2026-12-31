@@ -16,8 +16,11 @@
           :can-edit="canEdit"
           :is-client="isClient"
           :access-ready="accessReady"
+          :project-name="projectName"
+          :ownership="ownership"
           @access-refused="recheck"
           @retry="recheck"
+          @ownership-changed="recheck"
           @open-conversation="onOpenConversation"
           @view-versions="goWorkbench"
         />
@@ -72,7 +75,7 @@ import ProjectHomePane from '@/components/project-home/ProjectHomePane.vue'
 import ProjectNextPane from '@/components/project-home/ProjectNextPane.vue'
 import TaskDialog from '@/components/calendar/TaskDialog.vue'
 import TabsPlusMenu from '@/components/TabsPlusMenu.vue'
-import { getMyProjects, getCurrentUser as fetchCurrentUser, createFile } from '@/services/api.js'
+import { getMyProjects, getProject, getCurrentUser as fetchCurrentUser, createFile } from '@/services/api.js'
 import { getCurrentUser, getSessionId, onSessionChanged } from '@/utils/auth.js'
 import { isDesktopHost } from '@/services/host.js'
 import { t } from '@/i18n'
@@ -97,6 +100,8 @@ export default {
       accessReady: false,
       /** 我是谁没读到（按客户处理着）：主列给「重试」 */
       accessFailed: false,
+      /** 项目详情里的归属：负责人注销后左栏据此给「接手」 */
+      ownership: null,
       importing: false,
       dialog: { visible: false, task: null },
     }
@@ -189,9 +194,20 @@ export default {
         }
         if (request !== this._accessRequest) return
       }
+      let ownership = null
+      if (!isClient) {
+        try {
+          ownership = await getProject(this.projectId)
+        } catch (e) {
+          // 归属只决定要不要给「接手」，读不到不影响这个人是谁
+          console.warn('[ProjectHome] 读取项目归属失败', e)
+        }
+        if (request !== this._accessRequest) return
+      }
+      const ownerless = !!ownership && ownership.ownerState === 'OWNERLESS'
       clearTimeout(this._accessTimer)
       // 一起赋值：等得太久时上面的定时器已经按客户放行，迟到的结论要整体盖过去
-      Object.assign(this, { isClient, canEdit: canEditProfile(role) && !isClient, userId: userId == null ? '' : userId, accessReady: true, accessFailed: failed }) // userId '' = 读过了也不知道我是谁
+      Object.assign(this, { isClient, canEdit: canEditProfile(role) && !isClient && !ownerless, ownership, userId: userId == null ? '' : userId, accessReady: true, accessFailed: failed }) // userId '' = 读过了也不知道我是谁
     },
     /** 页面重新可见、或换了身份：先弄清我现在是谁，再取新的 */
     async recheck() {
