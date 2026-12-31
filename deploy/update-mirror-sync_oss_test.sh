@@ -38,6 +38,8 @@ def ops(line): open(B + '/ops', 'a').write(line + '\n')
 def flag(n):
     if os.path.exists(B + '/' + n): os.remove(B + '/' + n); return True
 ops('argv ' + ' '.join(argv))
+for k, v in os.environ.items():
+    if v in ('test-id', 'test-secret', 'test-token'): ops('leak ' + k)
 meta = json.load(open(B + '/meta')) if os.path.exists(B + '/meta') else {}
 def save(): json.dump(meta, open(B + '/meta', 'w'))
 def tick():  # 桶的时钟：每写一次往后走一分钟
@@ -51,6 +53,9 @@ def put(path, name):
         n = (len(data) + part - 1) // part
         etag = hashlib.md5(b''.join(hashlib.md5(data[i*part:(i+1)*part]).digest() for i in range(n))).hexdigest().upper() + '-%d' % n
     if name in meta: ops('oldversion %s %d' % (name, meta[name][1]))
+    if flag('kill-parent'): os.kill(os.getppid(), 9); sys.exit(1)
+    if flag('term-parent'): os.kill(os.getppid(), 15); time.sleep(1); sys.exit(1)
+    os.makedirs(os.path.dirname(B + '/obj/' + name), exist_ok=True)
     shutil.copyfile(path, B + '/obj/' + name); meta[name] = [tick(), len(data), etag]; save(); ops('put ' + name)
     if flag('change-after-put'): open(B + '/obj/' + name, 'ab').write(b'x'); meta[name] = [tick(), len(data) + 1, 'F' * 32]; save()
     if flag('die-after-put'): open(B + '/fail-ls', 'w')
@@ -87,6 +92,11 @@ elif cmd == 'cp':
     n = rest[0][len(base):]
     if flag('fail-get'): print('Error: timeout'); sys.exit(1)
     shutil.copyfile(B + '/obj/' + n, rest[1]); ops('get ' + n)
+    if flag('touch-after-get'): meta[n][0] = tick(); save()
+elif cmd == 'rm':
+    n = rest[0][len(base):]
+    if os.path.exists(B + '/deny-rm') or opt != {'-f'}: print('Error: AccessDenied'); sys.exit(1)
+    rm(n)
 elif cmd == 'sync':
     assert rest[1] == base
     extra = [n for n in meta if not hit(n) and not (os.path.isfile(rest[0] + n) and not hit(n))]
@@ -95,7 +105,17 @@ elif cmd == 'sync':
     ops('sync-end')
 else: sys.exit('fake ossutil: ' + cmd)
 EOF
-chmod +x "$ROOT/shim/ossutil"
+# 假 curl：记下命令行和环境；官网回调与「按 id 重取资产」不出网，其余（file://）交给真 curl
+cat > "$ROOT/shim/curl" <<EOF
+#!/bin/sh
+echo "\$*" >> "\$FAKE_BUCKET/curl-seen"; env >> "\$FAKE_BUCKET/curl-seen"
+case "\$*" in
+  *site.invalid*) cat > "\$FAKE_BUCKET/curl-stdin"; exit 0 ;;
+  *api.github.com*) cp "\$FAKE_BUCKET/assets.json" "\$4"; exit ;;
+esac
+exec "$(command -v curl)" "\$@"
+EOF
+chmod +x "$ROOT/shim/ossutil" "$ROOT/shim/curl"
 # 改掉桶里的文件（不是本脚本传的）
 overwrite() { FAKE_BUCKET="$W/bucket" "$ROOT/shim/ossutil" cp -f "$2" "oss://test-bucket/update/desktop/installers/$1" >/dev/null; }
 
@@ -121,13 +141,13 @@ def sign(path, k, ext):
     subprocess.run(['openssl', 'pkeyutl', '-sign', '-inkey', '%s/%s.pem' % (keys, k), '-rawin', '-in', path, '-out', path + '.raw'], check=True)
     open(path + ext, 'w').write(base64.b64encode(open(path + '.raw', 'rb').read()).decode() + '\n'); os.remove(path + '.raw')
 for n in ('manifest.json', 'manifest-cn.json'):
-    json.dump({'schema': 1, 'latestMajor': max(channels), 'channels': channels}, open(d + '/' + n, 'w'), indent=2)
+    json.dump(dict({'schema': 1, 'latestMajor': max(channels), 'channels': channels}, **json.loads(os.environ.get('MANIFEST_EXTRA', '{}'))), open(d + '/' + n, 'w'), indent=2)
     sign(d + '/' + n, key, '.sig'); add(n); add(n + '.sig')
     if key2: sign(d + '/' + n, key2, '.sig2'); add(n + '.sig2')
 rf = w + '/srv/releases.json'
-rels = [r for r in (json.load(open(rf)) if os.path.exists(rf) else []) if r['tag_name'] != 'v' + v]
-rels.insert(0, {'id': 1, 'tag_name': 'v' + v, 'draft': False, 'prerelease': False, 'published_at': '2026-12-30T06:00:15Z', 'assets': assets})
-json.dump(rels, open(rf, 'w'))
+rels = [r for r in (json.load(open(rf, encoding='utf-8')) if os.path.exists(rf) else []) if r['tag_name'] != 'v' + v]
+rels.insert(0, {'id': 1, 'tag_name': 'v' + v, 'draft': False, 'prerelease': False, 'published_at': '2026-12-30T06:00:15Z', 'body': '中文发版说明', 'assets': assets})
+json.dump(rels, open(rf, 'w', encoding='utf-8'), ensure_ascii=False)
 EOF
 release() { python3 "$ROOT/mk.py" "$W" "$ROOT/keys" "$1" "${2:-main}" "${3:-}"; }
 
@@ -138,7 +158,9 @@ world() { # 每个用例一套全新的目录
 import json, os
 CONF = '$W/probe.json'
 def send(kind, line):
-    if os.path.exists('$W/inbox/down'): return False
+    if os.path.exists('$W/inbox/raise-' + kind): raise RuntimeError
+    if os.path.exists('$W/inbox/odd-' + kind): return 'queued'
+    if os.path.exists('$W/inbox/down') or os.path.exists('$W/inbox/down-' + kind): return False
     open('$W/inbox/' + kind, 'a').write(line + '\n----\n'); return True
 def send_mail(conf, subject, text): return send('mail', subject + '\n' + text)
 def send_sms(conf, name, when):
@@ -162,6 +184,29 @@ push_latest() { # push_latest <latest.json> [变量=值…]：只跑传桶这一
   envs "$@" MIRROR_SYNC_SOURCE_ONLY=1 bash -c '. "$1"; TMP="$3"; cp "$4" "$TMP/releases.json"; push_installers_to_oss "$2"' \
     _ "$SCRIPT" "$f" "$(mktemp -d "$W/tmp.XXXX")" "$W/srv/releases.json" > "$W/out.log" 2>&1
 }
+prune_only() { # prune_only [变量=值…]：只跑清理这一步
+  : > "$W/bucket/ops"
+  envs "$@" MIRROR_SYNC_SOURCE_ONLY=1 bash -c '. "$1"; prune_oss_installers' _ "$SCRIPT" > "$W/out.log" 2>&1
+}
+hide() { python3 - "$W/srv/releases.json" "$1" <<'EOF'
+import json, sys
+r = json.load(open(sys.argv[1], encoding='utf-8')); json.dump([x for x in r if x['tag_name'] != sys.argv[2]], open(sys.argv[1], 'w'))
+EOF
+}
+gone() { python3 - "$W/bucket" "$1" <<'EOF'
+import json, os, sys
+m = json.load(open(sys.argv[1] + '/meta')); del m[sys.argv[2]]; json.dump(m, open(sys.argv[1] + '/meta', 'w')); os.remove(sys.argv[1] + '/obj/' + sys.argv[2])
+EOF
+}
+state() { python3 - "$W/state/state.json" "$1" <<'EOF'
+import json, sys
+s = json.load(open(sys.argv[1], encoding='utf-8')); o = s['objects'].get('latest.json')
+exec(sys.argv[2]); json.dump(s, open(sys.argv[1], 'w'))
+EOF
+}
+spoil()  { python3 -c 'import sys; f=open(sys.argv[1],"r+b"); f.write(b"BAD")' "$1"; } # 内容坏了、大小没变
+texts()  { [ "$(cat "$W/inbox/sms" 2>/dev/null | grep -c '^----')" = "$1" ]; }
+said()   { grep -q "$1" "$W/out.log"; }
 puts()   { [ "$(grep -c '^put ' "$W/bucket/ops")" = "$1" ]; }
 did()    { grep -qxF "$1" "$W/bucket/ops"; }
 not()    { ! "$@"; }
@@ -233,10 +278,7 @@ for f in $DMG latest.json; do
 done
 ready; overwrite $EXE "$W/web/installers/$EXE"; run
 check "内容相同但被重新传过（只有修改时间变）：也认得出" eval 'did "put $EXE" && mailed 与上次传完时的记录不一致'
-ready; python3 - "$W/bucket" $EXE <<'EOF'
-import json, os, sys
-m = json.load(open(sys.argv[1] + '/meta')); del m[sys.argv[2]]; json.dump(m, open(sys.argv[1] + '/meta', 'w')); os.remove(sys.argv[1] + '/obj/' + sys.argv[2])
-EOF
+ready; gone $EXE
 run; check "桶里的文件不见了：补传并告警" eval 'inbucket $EXE && mailed 不见了'
 ready; overwrite $DMG "$W/srv/channels.json"; run MIN_FREE_BYTES=9000000000000000; rc=$?
 check "存不下来：照样重传" eval '[ $rc = 0 ] && same "$W/web/installers/$DMG" "$W/bucket/obj/$DMG" && saved 0'
@@ -249,6 +291,25 @@ run; check "  没换回来之前不重复另存" saved 1
 rm "$W/bucket/deny-$DMG"; run; check "  能传以后换回来" same "$W/web/installers/$DMG" "$W/bucket/obj/$DMG"
 ready; release 0.99.2; touch "$W/bucket/change-after-put"; run; rc=$?
 check "传完再比一次：取回的内容不对就算没传成，latest.json 不换" eval '[ $rc = 1 ] && not did "put latest.json"'
+check "  当轮就告警" mailed '刚传完就和服务器上的不一致'
+run; rc=$?; check "  下一轮不悄悄补记录：另存、重传、再告警" eval '[ $rc = 0 ] && saved 1 && mailed 又变了 && did "put latest.json"'
+ready; release 0.99.2; touch "$W/bucket/touch-after-get"; run; rc=$?
+check "取回时内容对、随后又被传过一次：也算没传成，当轮告警" eval '[ $rc = 1 ] && not did "put latest.json" && mailed 刚传完就和服务器上的不一致'
+ready; mkdir "$W/state/replaced"; python3 - "$W/state/replaced" "$DMG" <<'EOF2'
+import sys, time
+for i in range(120): open(time.strftime(sys.argv[1] + '/%Y%m%dT%H%M%SZ-', time.gmtime(time.time() + i)) + sys.argv[2], 'w').write('old')
+EOF2
+overwrite $DMG "$W/srv/channels.json"; run
+check "同一秒已经存过一份：不盖掉，另存成新的" eval 'saved 121 && [ "$(grep -lx old "$W/state/replaced/"* | wc -l | tr -d " ")" = 120 ]'
+for how in other same; do
+  ready; good="$W/web/installers/$DMG"; printf 'other' > "$W/other"; overwrite $DMG "$W/other"; touch "$W/bucket/deny-$DMG"; run
+  rm "$W/bucket/deny-$DMG"; printf 'again' > "$W/again"; [ $how = other ] || cp "$good" "$W/again"; overwrite $DMG "$W/again"; run; rc=$?
+  check "上次重传没成，这轮文件又变了（${how}）：再存一份、重传、告警" eval '[ $rc = 0 ] && saved 2 && did "put $DMG" && same "$good" "$W/bucket/obj/$DMG" && mailed 又变了'
+done
+ready; gone $DMG; touch "$W/bucket/deny-$DMG"; run; rm "$W/bucket/deny-$DMG"; overwrite $DMG "$W/web/installers/$DMG"; run
+check "不见了、补传没成，之后又有了：不悄悄补记录" eval 'saved 1 && did "put $DMG" && mailed 又变了'
+ready; overwrite $DMG "$W/srv/channels.json"; touch "$W/bucket/deny-$DMG"; run MIN_FREE_BYTES=9000000000000000; check "上一轮没存成的" saved 0
+run; check "  这一轮再存" saved 1
 ready; release 0.99.2; touch "$W/bucket/die-after-put"; run; run; rc=$?
 check "上一轮传到一半被打断：下一轮认得是自己传的，不告警" eval '[ $rc = 0 ] && mails 0 && saved 0'
 ready; SALT=rebuilt release 0.99.0; rm "$W/web/installers/$DMG" "$W/web/installers/$EXE"; touch "$W/bucket/die-after-put"; run; run; rc=$?
@@ -259,12 +320,24 @@ part_verify() {
 echo "== 上传前核对（要求 4，第 10 步）"
 ready; release 0.99.2 other; run; rc=$?
 check "清单签名不对：什么都不传，退出 1，告警" eval '[ $rc = 1 ] && puts 0 && mailed 签名没通过'
+check "  官网那份清单保留原来的" eval 'same "$W/web/manifest.json" "$W/srv/v0.99.0/manifest-cn.json" && same "$W/web/manifest.json.sig" "$W/srv/v0.99.0/manifest-cn.json.sig"'
+check "  同一件事一轮里只告警一次" eval 'mails 1 && [ "$(grep -c 签名没通过 "$W/inbox/mail")" = 1 ]'
+for extra in '{"schema": 2}' '{"profile": "clean"}' '{"brand": "other"}'; do
+  ready; MANIFEST_EXTRA="$extra" release 0.99.2; run; rc=$?
+  check "签名对，但不是这个产品的清单 ${extra}：不换、不传" eval '[ $rc = 1 ] && puts 0 && same "$W/web/manifest.json" "$W/srv/v0.99.0/manifest-cn.json"'
+done
+ready; MANIFEST_EXTRA='{"profile": "standard", "brand": "aiworkdeck"}' release 0.99.2; run; check "写明是标准版的清单照常用" puts 3
 ready; release 0.99.2 main next; run; check "清单另带 .sig2：照常传" eval 'puts 3 && mails 0'
-ready; release 0.99.2 other next; rm -f "$W/x"; cp "$W/srv/v0.99.2/manifest-cn.json.sig2" "$W/web/manifest.json.sig2"
-PUBKEYS="$(cat "$ROOT/keys/main.pub" "$ROOT/keys/next.pub")"; printf '{}' > "$W/x"
-run; check "公钥表里有两把、.sig 用第二把签的 .sig2 能认" eval 'puts 3 && mails 0'; unset PUBKEYS
+check "  .sig2 跟着清单一起换上" same "$W/web/manifest.json.sig2" "$W/srv/v0.99.2/manifest-cn.json.sig2"
+release 0.99.3; run; check "  下一版没有 .sig2：旧的那份清掉" eval 'puts 3 && [ ! -e "$W/web/manifest.json.sig2" ]'
+PUBKEYS="$(cat "$ROOT/keys/main.pub" "$ROOT/keys/next.pub")"
+ready; release 0.99.2 other next; run; rc=$?
+check "只有 .sig2 能用公钥表里第二把验过：照常换清单、照常传" eval '[ $rc = 0 ] && puts 3 && same "$W/web/manifest.json" "$W/srv/v0.99.2/manifest-cn.json"'
+check "  并且告警，只告一次" eval 'mails 1 && mailed "第二个签名" && run && mails 1'
+release 0.99.3 next; run; check ".sig 用第二把签：不告警" eval 'puts 3 && mails 1'
+unset PUBKEYS
 for f in $DMG AI.WorkDeck-0.98.1-arm64.dmg; do
-  ready; python3 -c 'import sys; f=open(sys.argv[1],"r+b"); f.write(b"BAD")' "$W/web/installers/$f"; run; rc=$?
+  ready; spoil "$W/web/installers/$f"; run; rc=$?
   check "服务器上的 $f 坏了（大小没变）：不传，桶里还是好的" eval '[ $rc = 1 ] && puts 0 && same "$W/bucket/obj/$f" "$W/srv/v${f:12:6}/$f"'
   check "  告警" mailed "服务器上的 $f 与清单里的大小或 SHA-256 不一致"
 done
@@ -291,25 +364,67 @@ reject "下载地址换成别的域名" 'a["url"] = "https://dl.example.com/upda
 reject "多个下载地址里有一个是别的域名" 'a["urls"] = [D + a["name"], "https://dl.aiworkdeck.com.example.com/update/desktop/installers/" + a["name"]]' 下载地址不是
 reject "下载地址指向另一个文件" 'a["url"] = D + d["assets"][1]["name"]' 下载地址不是
 reject "多出不认识的字段" 'a["download"] = "https://dl.example.com/x"' 不认识的字段
+reject "最外层多出不认识的字段" 'd["note"] = "x"' 不认识的字段
+reject "发布时间里有别的东西" 'd["publishedAt"] = "2026-12-30<b>"' 发布时间格式不对
+reject "发布时间末尾多一个换行" 'd["publishedAt"] += "\n"' 发布时间格式不对
+reject "版本号不带 v" 'd["tag"] = "0.99.0"' 格式不对
+reject "版本号末尾多一个换行" 'd["tag"] += "\n"' 格式不对
 reject "版本号改高" 'd["tag"] = "v9.0.0"' 不是清单里最高的
 reject "版本号改低（文件也换成那一版的）" "$LOW" '比上一轮的 0.99.0 低'
 check "  同时不是清单里最高的" mailed '不是清单里最高的 0.99.0'
 ready; edit 'a["sha256"] = hashlib.sha256(open(sys.argv[1].replace("latest.json", a["name"]), "rb").read()).hexdigest(); a["url"] = D + a["name"]'
 push_latest "$W/edited.json"; rc=$?; check "校验值和下载地址都对：照常传" eval '[ $rc = 0 ] && did "put latest.json" && mails 0'
 ready; edit "$LOW"; push_latest "$W/edited.json" ALLOW_DOWNGRADE_TO=0.98.0; rc=$?
-check "放行的不是这个版本：仍不传" eval '[ $rc = 1 ] && puts 0'
+check "放行的不是这个版本：仍不传，说明没有用到" eval '[ $rc = 1 ] && puts 0 && said 没有用到人工放行'
+touch "$W/bucket/deny-latest.json"; push_latest "$W/edited.json" ALLOW_DOWNGRADE_TO=0.98.1; rc=$?; rm "$W/bucket/deny-latest.json"
+check "放行了但没传成：返回 1，不写退版本的记录" eval '[ $rc = 1 ] && [ ! -e "$W/state/downgrades.log" ]'
+push_latest "$W/edited.json"; rc=$?; check "  也不留下放行" eval '[ $rc = 1 ] && puts 0'
 push_latest "$W/edited.json" ALLOW_DOWNGRADE_TO=0.98.1; rc=$?
 check "人工放行：退到 0.98.1" eval '[ $rc = 0 ] && same "$W/edited.json" "$W/bucket/obj/latest.json"'
 check "  留了记录（时间、从哪版到哪版、谁）" grep -qE '^20.*Z 0\.99\.0 -> 0\.98\.1 by .+' "$W/state/downgrades.log"
-push_latest "$W/edited.json"; check "  之后每小时那轮不用再放行" eval '[ $? = 0 ] && puts 0'
-edit 'a["size"] += 1'; push_latest "$W/edited.json" ALLOW_DOWNGRADE_TO=0.99.0; check "  放行只管版本号，文件对不上照样不传" puts 0
+push_latest "$W/edited.json"; rc=$?; check "  之后每小时那轮不用再放行" eval '[ $rc = 0 ] && puts 0'
+cp "$W/web/manifest.json" "$W/keep"; cp "$W/web/manifest.json.sig" "$W/keep.sig"
+release 0.99.2; cp "$W/srv/v0.99.2/manifest.json" "$W/srv/v0.99.2/manifest.json.sig" "$W/web/"; push_latest "$W/edited.json"; rc=$?
+check "  清单最高版本变了：放行失效" eval '[ $rc = 1 ] && mailed "不是清单里最高的 0.99.2"'
+cp "$W/keep" "$W/web/manifest.json"; cp "$W/keep.sig" "$W/web/manifest.json.sig"
+edit "$LOW; a['size'] += 1"; push_latest "$W/edited.json" ALLOW_DOWNGRADE_TO=0.98.1; rc=$?
+check "  放行只管版本号，文件对不上照样不传" eval '[ $rc = 1 ] && puts 0 && said "人工放行退到 0.98.1" && said 大小与清单不一致'
 # 整条脚本：撤回最新的 Release，列表里最新的变成上一版
-ready; release 0.99.2; run; python3 - "$W/srv/releases.json" <<'EOF'
-import json, sys
-r = json.load(open(sys.argv[1])); json.dump(r[1:], open(sys.argv[1], 'w'))
-EOF
+ready; release 0.99.2; run; hide v0.99.2
 run; rc=$?; check "撤回最新版：没放行就停在原来的 latest.json" eval '[ $rc = 1 ] && grep -q v0.99.2 "$W/bucket/obj/latest.json" && mailed 比上一轮的'
-run ALLOW_DOWNGRADE_TO=0.99.0 FORCE=1; rc=$?; check "  放行后退回，下一轮照常" eval '[ $rc = 0 ] && grep -q v0.99.0 "$W/bucket/obj/latest.json" && run'
+run ALLOW_DOWNGRADE_TO=0.99.0 FORCE=1; rc=$?; check "  放行后退回；清单最高版本就是这一版，不留放行；下一轮照常" eval '[ $rc = 0 ] && grep -q v0.99.0 "$W/bucket/obj/latest.json" && grep -q "\"allowed\": \[\]" "$W/state/state.json" && run'
+ready; release 0.99.2; run; hide v0.99.2; rm -rf "$W/state"; run ALLOW_DOWNGRADE_TO=0.99.0 FORCE=1; rc=$?
+check "记录丢了又要撤回：被撤回的安装包还在盘上时停下，返回 1" eval '[ $rc = 1 ] && puts 0 && mailed "0.99.2.*不在清单里"'
+mkdir "$W/away"; mv "$W/web/installers/"*0.99.2* "$W/away/"; run ALLOW_DOWNGRADE_TO=0.99.0 FORCE=1; rc=$?
+check "  移走后再跑：退回去了，桶里被撤回的也删掉" eval '[ $rc = 0 ] && grep -q v0.99.0 "$W/bucket/obj/latest.json" && not inbucket AI.WorkDeck.Setup.0.99.2.exe && grep -q -- "0.99.2 -> 0.99.0" "$W/state/downgrades.log"'
+run; rc=$?; check "  下一轮照常" eval '[ $rc = 0 ] && puts 0'
+ready; run ALLOW_DOWNGRADE_TO=0.99.0 FORCE=1; check "本来就是这一版：不写退版本的记录" eval '[ ! -e "$W/state/downgrades.log" ] && said 没有用到人工放行'
+ready; release 0.99.2; run; release 0.100.0; run; rc=$?
+check "0.99.2 之后发 0.100.0：认得是更高的版本" eval '[ $rc = 0 ] && puts 3 && mails 0 && inbucket AI.WorkDeck-0.99.2-arm64.dmg && not inbucket $DMG'
+}
+
+part_busy() {
+echo "== 撞上别的在跑"
+ready; mkdir "$W/busy"; printf '#!/bin/sh\nexit 1\n' > "$W/busy/flock"; chmod +x "$W/busy/flock"; BUSY="PATH=$W/busy:$ROOT/shim:$PATH"
+run "$BUSY"; rc=$?; check "每小时那次：返回 0" [ $rc = 0 ]
+run "$BUSY" FORCE=1; rc=$?; check "FORCE=1：说明没有执行，返回非 0" eval '[ $rc != 0 ] && said 没有执行'
+run "$BUSY" ALLOW_DOWNGRADE_TO=0.98.1; rc=$?; check "退版本：说明没有执行，返回非 0" eval '[ $rc != 0 ] && said 没有执行'
+touch "$W/marker"; run PUSH_MARKER="$W/marker"; rc=$?; check "让路标记在，每小时那次：返回 0" [ $rc = 0 ]
+run PUSH_MARKER="$W/marker" ALLOW_DOWNGRADE_TO=0.98.1; rc=$?; check "让路标记在，退版本：说明没有执行，返回非 0" eval '[ $rc != 0 ] && said 没有执行'
+run PUSH_MARKER="$W/marker" FORCE=1; rc=$?; check "让路标记在，FORCE=1：照常跑" eval '[ $rc = 0 ] && said done'
+python3 -c 'import fcntl, os, sys, time
+f = open(sys.argv[1] + "/state/.lock", "w"); fcntl.flock(f, fcntl.LOCK_EX); open(sys.argv[1] + "/held", "w")
+while os.path.exists(sys.argv[1] + "/held"): time.sleep(.1)' "$W" & holder=$!
+while [ ! -e "$W/held" ]; do sleep .1; done
+mkdir "$W/state/tmp"; touch "$W/state/tmp/theirs"; overwrite $DMG "$W/srv/channels.json"; push_latest "$W/web/installers/latest.json"; rc=$?
+check "记录正被另一个进程用着：不动它的临时目录，不传，返回 1" eval '[ $rc = 1 ] && [ -e "$W/state/tmp/theirs" ] && puts 0 && said 没有执行'
+rm "$W/held"; wait $holder; push_latest "$W/web/installers/latest.json"; rc=$?; check "  放开以后照常" eval '[ $rc = 0 ] && puts 1'
+ready; release 0.99.2; touch "$W/bucket/kill-parent"; run; rc=$?
+check "传到一半被强行结束：钥匙文件只在 0700 的临时目录里" eval '[ $rc = 1 ] && mode 700 "$W/state/tmp" && mode 600 "$W/state/tmp/ossutil.conf"'
+run; rc=$?; check "  下一轮清掉" eval '[ $rc = 0 ] && [ ! -e "$W/state/tmp" ] && not grep -rq test-secret "$W/state"'
+ready; gone $DMG; mkdir -m 755 "$W/state/tmp"; touch "$W/state/tmp/stale" "$W/bucket/kill-parent"; push_latest "$W/web/installers/latest.json"
+check "  一开头就清空重建，不用上一轮留下的目录" eval 'mode 700 "$W/state/tmp" && [ -e "$W/state/tmp/ossutil.conf" ] && [ ! -e "$W/state/tmp/stale" ]'
+ready; release 0.99.2; touch "$W/bucket/term-parent"; run; rc=$?; check "被正常结束：当场就清掉" eval '[ $rc = 1 ] && [ ! -e "$W/state/tmp" ]'
 }
 
 part_first() {
@@ -330,7 +445,30 @@ ready; release 0.99.2; run; rm -rf "$W/state"; cp "$W/srv/v0.98.1/manifest.json.
 check "  那一版的清单验不过签：不放行，告警" eval '[ $rc = 1 ] && puts 0 && mailed 不在清单里'
 ready; printf '{oops' > "$W/state/state.json"; run; rc=$?
 check "记录坏了：旧记录留存，按首次处理" eval '[ $rc = 0 ] && puts 0 && mails 0 && ls "$W/state/"state.json.bad-* >/dev/null'
+ready; release 0.99.2; run; hide v0.99.0; run; rc=$?
+check "上一版已不在 Release 列表里：按记录核，不误报" eval '[ $rc = 0 ] && puts 0 && mails 0'
+ready; rm -rf "$W/state"; edit "$LOW"; cp "$W/edited.json" "$W/web/installers/latest.json"; push_latest "$W/edited.json" ALLOW_DOWNGRADE_TO=0.98.1
+check "首次时桶里的 latest.json 版本更高：另存、告警" eval 'saved 1 && mailed "latest.json.*首次核对"'
+ready; release 0.99.2; run PYTHONUTF8=0 PYTHONCOERCECLOCALE=0; rc=$?
+check "没有 UTF-8 环境、发版说明是中文：照常跑完" eval '[ $rc = 0 ] && puts 3'
+ready; release 0.99.2; python3 - "$W" <<'EOF'
+import json, sys
+f = sys.argv[1] + '/srv/releases.json'; r = json.load(open(f, encoding='utf-8'))
+json.dump(r[0]['assets'], open(sys.argv[1] + '/bucket/assets.json', 'w')); r[0]['assets'] = []
+json.dump(r, open(f, 'w', encoding='utf-8'), ensure_ascii=False)
+EOF
+run PYTHONUTF8=0 PYTHONCOERCECLOCALE=0; rc=$?; check "  列表里资产为空、按 id 重取时也一样" eval '[ $rc = 0 ] && puts 3 && said "assets = 6"'
 ready; rm -rf "$W/state"; edit "$LOW"; push_latest "$W/edited.json"; check "没有记录时版本号仍不能比服务器上那份低" mailed 比上一轮的
+}
+
+part_broken() {
+echo "== 记录坏了"
+for how in 'del s["last"]' 's["last"] = "abc"' 's["x"] = 1' 'del s["sent"]' 's["sent"] = {"a": "b"}' 's["unsent"] = [{"key": "a"}]' 's["unsent"] = {}' \
+  's["allowed"] = "0.99.0"' 's["allowed"] = [1, 2]' 's["objects"] = []' 'del o["remote"]' 'o["remote"] = "x"' 'o["remote"][1] = "5"' 'o["sha256"] = None' \
+  'o["version"] = 1' 'o["pending"] = 1' 'o["aside"] = {}' 'o["aside"] = {"remote": None, "why": "", "note": "", "saved": 1}'; do
+  ready; L="$W/web/installers/latest.json"; state "$how"; push_latest "$L"; rc=$?
+  check "记录缺字段或类型不对（${how}）：改名留存后重建" eval '[ $rc = 0 ] && puts 0 && mails 0 && ls "$W/state/"state.json.bad-* >/dev/null && push_latest "$L" && puts 0'
+done
 }
 
 part_alert() {
@@ -339,6 +477,24 @@ ready; overwrite $DMG "$W/srv/channels.json"; touch "$W/inbox/down"; run; check 
 rm "$W/inbox/down"; run; check "  下一轮补发" eval 'mails 1 && mailed "$DMG"'
 run; check "  补发后不重复" mails 1
 ready; printf BAD > "$W/web/installers/AI.WorkDeck-0.98.1-arm64.dmg"; run; run; run; check "同一个问题每小时重复出现，只发一次" mails 1
+touch "$W/bucket/fail-ls"; run; rc=$?; run; check "  中间有一轮因为别的失败没查到它：不当成恢复，不再发" eval '[ $rc = 1 ] && [ ! -e "$W/bucket/fail-ls" ] && mails 1'
+cp "$W/srv/v0.98.1/AI.WorkDeck-0.98.1-arm64.dmg" "$W/web/installers/"; run; check "  恢复正常：不发" mails 1
+printf BAD > "$W/web/installers/AI.WorkDeck-0.98.1-arm64.dmg"; run; check "  又出现同一个问题：再发" mails 2
+spoil "$W/web/installers/$EXE"; run; check "  另一个问题：只发新的那条" eval 'mails 3 && [ "$(grep -c "服务器上的 AI.WorkDeck-0.98.1" "$W/inbox/mail")" = 2 ]'
+state 's["sent"] = {k: t - 86401 for k, t in s["sent"].items()}'; run; check "  过了 24 小时还没好：再发一次" mails 4
+ready; overwrite $DMG "$W/srv/channels.json"; touch "$W/inbox/down"; run
+spoil "$W/web/installers/$EXE"; run; run
+state 's["unsent"] += [{"key": "push:%d" % i, "text": "x", "texted": False} for i in range(30)]'; run; rm "$W/inbox/down"; run
+check "发不出去的攒了很多：最早那条还在，每件事只有一条" eval 'mails 1 && [ "$(grep -c "桶里的 $DMG" "$W/inbox/mail")" = 1 ] && [ "$(grep -c "服务器上的 $EXE" "$W/inbox/mail")" = 1 ]'
+for how in down raise odd; do
+  ready; overwrite $DMG "$W/srv/channels.json"; touch "$W/inbox/$how-mail"; run; run
+  check "邮件没发成（${how}）：短信照发，只发一次" eval 'mails 0 && texts 1'
+  rm "$W/inbox/$how-mail"; run; run; check "  邮件好了以后补发详情，短信不重复" eval 'mails 1 && mailed "$DMG" && texts 1'
+  ready; overwrite $DMG "$W/srv/channels.json"; touch "$W/inbox/$how-sms"; run; run
+  check "短信没发成（${how}）：邮件照发，只发一次" eval 'mails 1 && texts 0'
+done
+ready; overwrite $DMG "$W/srv/channels.json"; touch "$W/inbox/down-mail"; run; overwrite $EXE "$W/srv/channels.json"; run
+check "邮件一直没发成、又出了新问题：再发一条短信" texts 2
 ready; overwrite $DMG "$W/srv/channels.json"; rm "$W/site-probe.py"; run; rc=$?
 check "拨测脚本不在：不影响重传，留着下轮再发" eval '[ $rc = 0 ] && same "$W/web/installers/$DMG" "$W/bucket/obj/$DMG" && grep -q "$DMG" "$W/state/state.json" && grep -q 告警没发出去 "$W/out.log"'
 }
@@ -348,15 +504,37 @@ echo "== 清理旧包（要求 7）与其他"
 ready; release 0.99.2; run
 check "桶里只剩最新两版和 latest.json" [ "$(ls "$W/bucket/obj" | tr '\n' ' ')" = "$DMG AI.WorkDeck-0.99.2-arm64.dmg $EXE AI.WorkDeck.Setup.0.99.2.exe latest.json " ]
 check "删掉的旧包不再留在记录里" not grep -q 0.98.1 "$W/state/state.json"
-check "清理带 -u" grep -q '^argv sync .* -u ' "$W/bucket/ops"
+check "清理只逐个删，不用 sync" eval '[ "$(grep -c "^argv rm -f oss://" "$W/bucket/ops")" = 2 ] && not grep -q "^argv sync" "$W/bucket/ops"'
+kept() { check "$1：桶里一个都不删，告警" eval '[ "$(ls "$W/bucket/obj" | wc -l | tr -d " ")" = 6 ] && puts 0 && mailed 一个都没有删 && said OSS.旧包清理失败'; }
+I=web/installers
+more() { ready; overwrite junk.dmg "$W/srv/channels.json"; }
+more; rm "$W/$I/"*; prune_only; kept "服务器的 installers 目录是空的"
+more; rm "$W/$I/"*.dmg "$W/$I/"*.exe; prune_only; kept "只剩 latest.json"
+more; rm "$W/$I/latest.json"; prune_only; kept "没有 latest.json"
+more; rm -r "$W/$I"; prune_only; kept "目录不在"
+more; rm "$W/$I/$EXE"; prune_only; kept "缺一个安装包"
+more; printf x >> "$W/$I/$DMG"; prune_only; kept "有一个大小不对"
+more; rm "$W/$I/$DMG"; mkdir "$W/$I/$DMG"; prune_only; kept "同名的是目录"
+for x in dmg exe; do more; edit "d['assets'] = [x for x in d['assets'] if not x['name'].endswith('$x')]"; cp "$W/edited.json" "$W/$I/latest.json"; prune_only; kept "latest.json 里没有 .${x}"; done
+prune_only; check "  同一件事不重复告警" mails 1
+more; mkdir "$W/$I/sub"; printf x > "$W/$I/sub/a.txt"; printf x > "$W/$I/.new.exe.part"; printf x > "$W/$I/-lead.dmg"; printf x > "$W/$I/a[1].dmg"; printf x > "$W/$I/old.exe.part"; mkdir "$W/$I/dir.dmg"
+for n in dir.dmg old.exe.part sub/a.txt note.txt 'a b.dmg' 'a*.dmg' 'a[1].dmg' a1.dmg -lead.dmg; do overwrite "$n" "$W/srv/channels.json"; done
+prune_only; rc=$?; check "多出来的逐个删掉（.part、子目录、特殊文件名、服务器上同名的是目录都算），不传任何文件" eval '[ $rc = 0 ] && puts 0 && [ "$(grep "^del " "$W/bucket/ops" | sort | tr "\n" "|")" = "del a b.dmg|del a*.dmg|del a1.dmg|del dir.dmg|del junk.dmg|del note.txt|del old.exe.part|del sub/a.txt|" ]'
+check "  服务器上有的安装包留着" eval 'inbucket "a[1].dmg" && inbucket -lead.dmg && inbucket $DMG'
+more; touch "$W/bucket/deny-rm"; run; rc=$?; check "删不掉：照旧只写日志，下一轮再试" eval '[ $rc = 0 ] && said OSS.旧包清理失败 && inbucket junk.dmg'
+rm "$W/bucket/deny-rm"; run; check "  下一轮删掉" not inbucket junk.dmg
 ready; overwrite junk.dmg "$W/srv/channels.json"; touch -t 203001010000 "$W/web/installers/"*; printf z > "$W/web/installers/note.txt"; run
 check "只删多出来的：服务器上文件的时间变新、多出别的文件，也不传" eval 'did "del junk.dmg" && puts 0'
+ready; run AWD_REVALIDATE_URLS=http://site.invalid/r AWD_REVALIDATE_TOKEN=test-token
+check "回调官网：口令从标准输入给 curl" [ "$(cat "$W/bucket/curl-stdin")" = "authorization: Bearer test-token" ]
+check "  curl 的命令行和环境里都没有口令和钥匙" not grep -q 'test-token\|test-secret\|test-id' "$W/bucket/curl-seen"
+check "  ossutil 的环境里也没有" not grep -q '^leak' "$W/bucket/ops"
 check "钥匙不出现在命令行、日志、记录和告警里" eval '! grep -rq test-secret "$W/bucket" "$W/state" "$W/inbox" "$W/out.log"'
-check "脚本里的公钥就是仓里的更新公钥" eval 'for k in "$HERE"/../brand/aiworkdeck/keys/update*.pub.pem; do grep -qF "$(sed "/-----/d" "$k")" "$SCRIPT" || exit 1; done'
+check "脚本里的公钥就是仓里的更新公钥" eval '( for k in "$HERE"/../brand/aiworkdeck/keys/update*.pub.pem; do grep -qF "$(sed "/-----/d" "$k")" "$SCRIPT" || exit 1; done )'
 }
 
 # 各段互不相干，同时跑（各用各的目录），再按次序打印
-PARTS="${PARTS:-record replaced verify latest first alert prune}"
+PARTS="${PARTS:-record replaced verify latest busy first broken alert prune}"
 for p in $PARTS; do (PART=$p; "part_$p"; exit "$FAIL") > "$ROOT/$p.log" 2>&1 & echo $! > "$ROOT/$p.pid"; done
 for p in $PARTS; do wait "$(cat "$ROOT/$p.pid")" || FAIL=1; cat "$ROOT/$p.log"; done
 
