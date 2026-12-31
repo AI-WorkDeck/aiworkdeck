@@ -146,7 +146,7 @@ public class TelemetryUploadService {
     private static final int BACKFILL_DAYS = 30;
 
     /** 聚合昨日（及漏算日）并上报未传的 rollup；Tier 2 开时批量上报事件。全程静默失败。 */
-    public void sync() {
+    public synchronized void sync() {
         try {
             // 站点与地址在一轮开始时一起定下：中途切站，这一轮就停下，不会把一个站点的数据配上另一个站点的地址
             String site = currentSite();
@@ -187,22 +187,34 @@ public class TelemetryUploadService {
         }
     }
 
+    /**
+     * The site replaces a day with whatever arrives last. So one round at a time ({@link #sync()} is synchronized),
+     * and after a request without a definite answer nothing is sent until it can no longer arrive (dev-board#3198).
+     * The time is stored before sending, so quitting in the middle counts as unanswered too.
+     */
     private void uploadPendingRollups(String site, String url) {
+        if (settings.rollupMayStillArrive(site)) return;
         List<TelemetryDailyRollup> pending =
                 rollupRepository.findBySiteAndUploadedFalseAndDateAfter(site, LocalDate.now().minusDays(BACKFILL_DAYS));
+        if (pending.isEmpty()) return;
+        boolean unanswered = false;
+        settings.setRollupSentAt(site, Instant.now());
         for (TelemetryDailyRollup row : pending) {
             try {
-                if (!site.equals(currentSite())) return;
+                if (!site.equals(currentSite())) break;
                 int status = transport.post(url + "/rollup", row.getPayload());
+                if (status == 502 || status == 504) unanswered = true;
                 if (status >= 200 && status < 300) {
                     row.setUploaded(true);
                     row.setUploadedAt(Instant.now());
                     rollupRepository.save(row);
                 }
             } catch (Exception e) {
+                if (!com.checkba.service.BackgroundRetry.neverSent(e)) unanswered = true;
                 log.debug("rollup 上报失败（下轮补传）: date={}, {}", row.getDate(), e.toString());
             }
         }
+        settings.setRollupSentAt(site, unanswered ? Instant.now() : null);
     }
 
     /** Tier 2：上报最近一天的脱敏事件流（本地已过白名单；不重传历史，粗粒度即可） */

@@ -22,6 +22,9 @@ public class TelemetrySettings {
     /** Tier 2 事件上报游标，每站点一个（键后加 .站点）：该站点已成功上报到的最后一条事件时间（ISO-8601）。 */
     public static final String KEY_EVENTS_CURSOR = "telemetry.events.cursor";
 
+    /** When daily totals were last sent without a definite answer, one per site; empty once answered (dev-board#3198). */
+    static final String KEY_ROLLUP_SENT_AT = "telemetry.rollup.sentAt";
+
     private final SystemSettingService settings;
 
     public TelemetrySettings(SystemSettingService settings) {
@@ -47,6 +50,15 @@ public class TelemetrySettings {
 
     public void setEventsCursor(String site, Instant ts) {
         settings.set(KEY_EVENTS_CURSOR + "." + site, ts.toString());
+    }
+
+    /** The site keeps the last copy to arrive: while an older one may still arrive, a newer one must wait. */
+    public boolean rollupMayStillArrive(String site) {
+        return com.checkba.service.BackgroundRetry.mayStillArrive(settings.get(KEY_ROLLUP_SENT_AT + "." + site, ""));
+    }
+
+    public void setRollupSentAt(String site, Instant ts) {
+        settings.set(KEY_ROLLUP_SENT_AT + "." + site, ts == null ? "" : ts.toString());
     }
 
     public void setRollupEnabled(boolean v) {

@@ -369,6 +369,30 @@ class VaultSyncEngineTest {
         assertFalse(a.engine.state().data().idempotency.containsKey("put:Note.md:0:" + VaultSyncEngine.sha256("v1\n".getBytes(StandardCharsets.UTF_8))));
     }
 
+    /** dev-board#3198: the website answers 409 to the same attachment sent again, so the next round has to look first. */
+    @Test
+    void anAttachmentWhoseAnswerWasLostIsNotSentAgainAndLeavesNoConflictCopy() throws Exception {
+        Member a = new Member("a", false);
+        Path scan = a.root.resolve("scan.png");
+        for (byte[] content : List.of(new byte[]{1, 2, 3}, new byte[]{1, 2, 3, 4})) { // new, then changed
+            Files.write(scan, content);
+            Files.setLastModifiedTime(scan, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() + content.length * 10_000L));
+            a.api.loseNextReply = true;
+            assertTrue(a.sync().offline());
+            int revisions = server.revisionCount();
+            boolean[] sentAgain = {false};
+            a.api.duringNextPut = () -> sentAgain[0] = true;
+            VaultSyncEngine.Report next = a.sync();
+            assertFalse(next.offline());
+            assertFalse(sentAgain[0], "the pull recognises the stored copy");
+            a.api.duringNextPut = null;
+            assertEquals(List.of(), next.conflictCopies());
+            assertEquals(List.of("scan.png"), a.files());
+            assertEquals(revisions, server.revisionCount());
+            assertArrayEquals(content, Files.readAllBytes(scan));
+        }
+    }
+
     @Test
     void invalidNamesAndOversizedFilesAreReportedNotPushed() throws Exception {
         Member a = new Member("a", false);

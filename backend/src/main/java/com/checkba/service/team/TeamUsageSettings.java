@@ -32,6 +32,9 @@ public class TeamUsageSettings {
     /** 已确认上报的日期清单（逗号分隔的 ISO 日期），用于补传时跳过已传的日子。 */
     public static final String KEY_UPLOADED_DATES = "team.usage.uploadedDates";
 
+    /** When a day was last sent without a definite answer; empty once answered (dev-board#3198). */
+    static final String KEY_SENT_AT = "team.usage.sentAt";
+
     /** 台账保留窗口：与补传窗口同为 30 天，超窗的日期会被裁掉，避免这一行无限增长。 */
     static final int RETENTION_DAYS = 30;
 
@@ -66,6 +69,16 @@ public class TeamUsageSettings {
 
     public boolean alreadyUploaded(LocalDate date) {
         return uploadedDates().contains(date);
+    }
+
+    /** The site keeps the last copy to arrive: while an older one may still arrive, a newer one must wait. */
+    public boolean mayStillArrive() {
+        return com.checkba.service.BackgroundRetry.mayStillArrive(settings.get(KEY_SENT_AT, ""));
+    }
+
+    /** Not cleared by {@link #resetLedger()}: reconnecting the same account does not stop a request on its way. */
+    public void setSentAt(Instant ts) {
+        settings.set(KEY_SENT_AT, ts == null ? "" : ts.toString());
     }
 
     /** 断开/换账户时调用：台账是「已经传给<b>那个</b>账户」的记录，换了人必须从头传。 */

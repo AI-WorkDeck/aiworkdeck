@@ -216,4 +216,89 @@ class TelemetryUploadServiceTest {
         assertEquals(2, sent.size());
         assertEquals(sent.get(0), sent.get(1));
     }
+
+    /** dev-board#3198: the site keeps the last copy to arrive, so an old one arriving late must not win over a new one. */
+    @Test
+    @DisplayName("日汇总：旧的晚到，不盖掉新的")
+    void anOlderDailyTotalArrivingLateDoesNotReplaceTheNewOne() {
+        var stored = new java.util.concurrent.ConcurrentHashMap<String, String>();
+        settings = new TelemetrySettings(settingsIn(stored));
+        var day = new TelemetryDailyRollup();
+        day.setDate(LocalDate.now().minusDays(1));
+        day.setPayload("10");
+        when(rollupRepository.findBySiteAndUploadedFalseAndDateAfter(any(), any())).thenAnswer(call ->
+                day.isUploaded() ? java.util.List.of() : java.util.List.of(day));
+        var onItsWay = new java.util.ArrayList<String>();
+        var atTheSite = new java.util.ArrayList<String>(); // the last one is what the site shows
+        TelemetryUploadService.HttpTransport site = (url, body) -> {
+            if (onItsWay.isEmpty()) {
+                onItsWay.add(body);
+                throw new java.net.http.HttpTimeoutException("no answer");
+            }
+            atTheSite.add(body);
+            return 200;
+        };
+        sentThrough(site).sync();
+        day.setPayload("25");
+        sentThrough(site).sync(); // also after a restart: nothing but the stored settings is shared
+        assertEquals(java.util.List.of(), atTheSite, "the older copy may still arrive");
+
+        atTheSite.addAll(onItsWay); // now it does
+        stored.put(TelemetrySettings.KEY_ROLLUP_SENT_AT + ".cn", java.time.Instant.now().minusSeconds(601).toString());
+        sentThrough(site).sync();
+        assertEquals(java.util.List.of("10", "25"), atTheSite);
+        assertEquals("", stored.get(TelemetrySettings.KEY_ROLLUP_SENT_AT + ".cn"));
+    }
+
+    @Test
+    void aSiteThatWasNeverReachedOrSaidNoIsAskedAgainAtOnce() {
+        for (int first : new int[]{0, 503, 500}) {
+            settings = new TelemetrySettings(settingsIn(new java.util.concurrent.ConcurrentHashMap<>()));
+            var day = new TelemetryDailyRollup();
+            day.setPayload("{}");
+            when(rollupRepository.findBySiteAndUploadedFalseAndDateAfter(any(), any())).thenReturn(java.util.List.of(day));
+            var asked = new java.util.concurrent.atomic.AtomicInteger();
+            var upload = sentThrough((url, body) -> {
+                if (asked.incrementAndGet() > 1) return 200;
+                if (first == 0) throw new java.net.ConnectException("refused");
+                return first;
+            });
+            upload.sync();
+            upload.sync();
+            assertEquals(2, asked.get());
+        }
+    }
+
+    @Test
+    void twoRoundsAtTheSameTimeNeverHaveTwoDailyTotalsOnTheirWay() throws Exception {
+        settings = new TelemetrySettings(settingsIn(new java.util.concurrent.ConcurrentHashMap<>()));
+        var day = new TelemetryDailyRollup();
+        day.setPayload("{}");
+        when(rollupRepository.findBySiteAndUploadedFalseAndDateAfter(any(), any())).thenReturn(java.util.List.of(day));
+        var now = new java.util.concurrent.atomic.AtomicInteger();
+        var most = new java.util.concurrent.atomic.AtomicInteger();
+        var upload = sentThrough((url, body) -> {
+            most.accumulateAndGet(now.incrementAndGet(), Math::max);
+            Thread.sleep(100);
+            now.decrementAndGet();
+            return 200;
+        });
+        Thread other = new Thread(upload::sync);
+        other.start();
+        upload.sync();
+        other.join();
+        assertEquals(1, most.get());
+    }
+
+    private TelemetryUploadService sentThrough(TelemetryUploadService.HttpTransport site) {
+        return new TelemetryUploadService(rollupRepository, eventRepository, rollupService, settings, identity,
+                "https://example.invalid/telemetry", site);
+    }
+
+    private static com.checkba.service.SystemSettingService settingsIn(java.util.Map<String, String> stored) {
+        var store = mock(com.checkba.service.SystemSettingService.class);
+        when(store.get(any(), any())).thenAnswer(i -> stored.getOrDefault(i.<String>getArgument(0), i.getArgument(1)));
+        org.mockito.Mockito.doAnswer(i -> stored.put(i.getArgument(0), i.getArgument(1))).when(store).set(any(), any());
+        return store;
+    }
 }

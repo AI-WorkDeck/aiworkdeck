@@ -1303,10 +1303,17 @@ public class AccountService {
         String key = connection.key();
         AccountTransport.Reply reply = transport.send(
                 "POST", connection.baseUrl() + "/api/account/team/usage", key, payloadJson);
-        if (reply.networkFailure()) {
-            throw reply.networkError();
+        try {
+            if (reply.networkFailure()) {
+                throw reply.networkError();
+            }
+            return handleCurrent(reply, "/api/account/team/usage", key, requestVersion);
+        } catch (AccountException e) {
+            // The site may still store this copy later, so the caller has to wait before it sends the day again
+            boolean unanswered = reply.maybeProcessed() || reply.status() == 504;
+            throw unanswered && e.getReason() == null
+                    ? new AccountException(e.getKind(), e.getMessage(), AccountException.REASON_MAYBE_PROCESSED) : e;
         }
-        return handleCurrent(reply, "/api/account/team/usage", key, requestVersion);
     }
 
     /**

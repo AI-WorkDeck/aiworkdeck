@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service;
 
+import java.net.ConnectException;
+import java.net.http.HttpConnectTimeoutException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.concurrent.ThreadLocalRandom;
+import javax.net.ssl.SSLHandshakeException;
 
 /**
  * When a scheduled background send may be tried again after a failed round (dev-board#3198). Each failed round in a
@@ -10,6 +15,12 @@ import java.util.concurrent.ThreadLocalRandom;
  * that computers do not all send at once when a server is back. What a user asks for does not go through here.
  */
 public final class BackgroundRetry {
+
+    /**
+     * How long a request without a definite answer may still be on its way. Longer than our 5-second timeout and the
+     * usual 60 seconds of a proxy; the receiver cannot confirm that it is over, so this is a margin and not a proof.
+     */
+    static final Duration STILL_ARRIVING = Duration.ofMinutes(10);
 
     private final long firstMs;
     private final long maxMs;
@@ -33,6 +44,21 @@ public final class BackgroundRetry {
     /** Milliseconds after this many failed rounds in a row, before spreading. */
     long wait(int failed) {
         return Math.min(maxMs, firstMs << Math.min(Math.max(failed - 1, 0), 20));
+    }
+
+    /** For receivers that keep whatever arrives last: true while an older copy sent at that time could still arrive. */
+    public static boolean mayStillArrive(String sentAt) {
+        try {
+            Duration age = Duration.between(Instant.parse(sentAt), Instant.now());
+            return !age.isNegative() && age.compareTo(STILL_ARRIVING) < 0;
+        } catch (Exception e) {
+            return false; // never sent, or answered
+        }
+    }
+
+    /** The connection was never made, so the receiver cannot have the request. Any other failure leaves that open. */
+    public static boolean neverSent(Exception e) {
+        return e instanceof ConnectException || e instanceof HttpConnectTimeoutException || e instanceof SSLHandshakeException;
     }
 
     public static long spread(long ms) {

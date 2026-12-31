@@ -40,4 +40,26 @@ class LostAnswerTest {
             server.stop(0);
         }
     }
+
+    /** Sent and never answered is not the same as never sent: only the first may still be stored later. */
+    @Test
+    void aRequestThatWasSentAndNeverAnsweredIsToldApartFromOneThatWasNeverSent() throws Exception {
+        var transport = new HttpAccountTransport();
+        String url;
+        try (var silent = new java.net.ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            url = "http://127.0.0.1:" + silent.getLocalPort() + "/api/account/team/usage";
+            Thread hangUp = new Thread(() -> {
+                try (var s = silent.accept()) {
+                    s.getInputStream().read(new byte[4096]);
+                } catch (java.io.IOException ignored) { }
+            });
+            hangUp.start();
+            var sent = transport.send("POST", url, "k", "{}");
+            assertTrue(sent.networkFailure());
+            assertTrue(sent.maybeProcessed());
+        }
+        var neverSent = transport.send("POST", url, "k", "{}");
+        assertTrue(neverSent.networkFailure());
+        assertFalse(neverSent.maybeProcessed());
+    }
 }

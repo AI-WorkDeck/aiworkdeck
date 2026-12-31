@@ -199,4 +199,30 @@ class FeedbackIngestAtomicityTest {
         assertEquals(2, posts.get());
         assertEquals(1, feedbackRepository.count());
     }
+
+    /** The second copy arrives while the first is still being stored: one feedback, one screenshot, the same answer. */
+    @Test
+    void theSameFeedbackArrivingTwiceAtTheSameMomentStaysOne() throws Exception {
+        var together = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 5; round++) {
+                String ref = "both-" + round;
+                var start = new java.util.concurrent.CountDownLatch(1);
+                java.util.concurrent.Callable<ResponseEntity<?>> send = () -> {
+                    start.await();
+                    return controller.ingest(payload("install-both", ref), List.of(shot("a.png", false)), from("198.51.100.93"));
+                };
+                var first = together.submit(send);
+                var second = together.submit(send);
+                start.countDown();
+                assertEquals(200, first.get().getStatusCode().value());
+                assertEquals(200, second.get().getStatusCode().value());
+                assertEquals(first.get().getBody(), second.get().getBody());
+                assertEquals(round + 1, feedbackRepository.count());
+                assertEquals(round + 1, attachmentRepository.count());
+            }
+        } finally {
+            together.shutdownNow();
+        }
+    }
 }

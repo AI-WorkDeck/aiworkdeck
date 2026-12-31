@@ -80,7 +80,10 @@ public class HttpAccountTransport implements AccountTransport {
             // 上层只会给用户一句「无法连接服务器」，具体死因必须留在日志里，否则无从排查。
             // URL 可以打，Key 只在 header 里，不会随异常信息泄露
             log.debug("账户请求失败 {} {}: {}", method, url, e.toString());
-            return new Reply(Reply.networkStatus(CompanyNetworkBlock.of(e)), null);
+            CompanyNetworkBlock block = CompanyNetworkBlock.of(e);
+            boolean maybeProcessed = block == null && !"GET".equals(method) && e instanceof java.io.IOException
+                    && !com.checkba.service.BackgroundRetry.neverSent(e);
+            return new Reply(Reply.networkStatus(block), null, maybeProcessed);
         }
     }
 
