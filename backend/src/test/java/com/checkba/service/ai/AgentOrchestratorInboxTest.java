@@ -1758,6 +1758,31 @@ class AgentOrchestratorInboxTest {
         assertEquals(2, saved.getValue().split("没有存进记忆", -1).length, saved.getValue());
     }
 
+    /** Office/WPS panes rebuild a reconnected answer from state_recovery.content alone: after a restart it still holds what was shown before the tool call. */
+    @Test
+    void recoveryContentAfterARestartKeepsTextShownBeforeTheToolCall() {
+        durableRunStates();
+        String lead = "我先修改第二条的表述：";
+        var item = inbox.submit(request("只改第二条", "restart-lead", "steer"), 7L);
+        when(tools.execute(eq("write_clause"), anyString(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-1");
+            return new ToolRegistry.ToolResult("clause 2 written", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(lead, List.of(tool("write_clause", "tool-1")))));
+        orchestrator.acceptInboxSubmission(item.getId());
+        assertNotNull(inbox.restartCheckpoint(item));
+
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        sseEvents.clear();
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("<final>第二条已改好。</final>")));
+        assertTrue(orchestrator.resumeRestart(CONV, 42L, null, 7L));
+        String recovery = sseEvents.stream().filter(e -> e.startsWith("state_recovery:")).findFirst()
+                .map(e -> e.substring("state_recovery:".length())).orElseThrow();
+        String content = cn.hutool.json.JSONUtil.parseObj(recovery).getStr("content", "");
+        assertTrue(content.contains(lead), "state_recovery.content must keep the text shown before the tool call: " + recovery);
+    }
+
     /** 走查：助理写的文件开在前面，案件对话答「当前没有打开的文档」。开跑与插话两处都要说实情，助理对话与有当前文档时不说。 */
     @Test
     void aMatterChatIsToldThatTheOpenFileIsAnAssistants() throws Exception {
@@ -2781,6 +2806,185 @@ class AgentOrchestratorInboxTest {
                 .filter(i -> state == null || Objects.equals(state, i.getState()))
                 .sorted(Comparator.comparing(AgentInboxItem::getPosition)).toList();
     }
+    /**
+     * #3050 第七轮 B5：口头说建好了（被纠正一轮），纠正轮正文为空只调了工具（中间存了一次），最后一轮又空。
+     * 第一轮那段已经流给律师看过，每一次存下的正文都要留着它。
+     */
+    @Test
+    void textShownBeforeAClaimNudgeIsKeptThroughEmptyLaterRounds() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        String shownFirst = "已新建文件《催款函》。违约金合计30,660元。";
+        AiMessage empty = AiMessage.from(List.of(tool("final", "f")));
+        lateChargeTurn("keep-nudge", "新建一份催款函文件，再算一下违约金", matterWith(true),
+                AiMessage.from(shownFirst), AiMessage.from(List.of(tool("calculate", "c"))), empty);
+        assertShownTextKept(shownFirst);
+        // 变体：纠正之后连着两轮都只调工具
+        lateChargeTurn("keep-nudge-2", "新建一份催款函文件，再算一下违约金", matterWith(true),
+                AiMessage.from(shownFirst), AiMessage.from(List.of(tool("calculate", "c1"))), AiMessage.from(List.of(tool("calculate", "c2"))), empty);
+        assertShownTextKept(shownFirst);
+    }
+
+    private void assertShownTextKept(String shownFirst) {
+        StringBuilder streamed = new StringBuilder();
+        for (String e : sseEvents) if (e.startsWith("text_delta:")) streamed.append(cn.hutool.json.JSONUtil.parseObj(e.substring("text_delta:".length())).getStr("content", ""));
+        assertTrue(streamed.toString().contains(shownFirst), "the first round was shown: " + streamed);
+        var saved = mockingDetails(messageService).getInvocations().stream().filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class)).toList();
+        assertFalse(saved.isEmpty());
+        for (String s : saved) assertTrue(s.contains(shownFirst), "every save keeps what was shown: " + saved);
+    }
+
+    /**
+     * #3050 第八轮 B5：纠正一轮（列事项 / 口头说建好 / 记住）之后最后一轮为空，又没有金额、法条说明时，
+     * 第一轮已经流给律师看的正文照样要存下。
+     */
+    @Test
+    void textShownBeforeACorrectionIsSavedWhenTheLastRoundIsEmptyAndNothingElseIsNoted() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.hasTool(AgentOrchestrator.TASK_LIST_TOOL)).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        AiMessage empty = AiMessage.from(List.of(tool("final", "f")));
+        String listed = "1. 提交证据目录；2. 准备庭审。";
+        plainTurn("b5-relist", "现在所有事项按日期列一下", scripted(AiMessage.from(listed), empty));
+        assertShownTextKept(listed);
+        String claimed = "已新建文件《催款函》。";
+        plainTurn("b5-claim", "新建一份催款函文件", scripted(AiMessage.from(claimed), empty));
+        assertShownTextKept(claimed);
+        String remembered = "好的，已记住。";
+        plainTurn("b5-remember", "记住对方财务姓周", scripted(AiMessage.from(remembered), empty));
+        assertShownTextKept(remembered);
+    }
+
+    /**
+     * #3050 第八轮 B5：第一轮流式途中按节流存过一次（只有前半段），纠正之后最后一轮为空。
+     * 最后存下的必须是完整的第一轮，不能退回那次前半段的保存。
+     */
+    @Test
+    void aHalfwayStreamingSaveNeverReplacesTheFullTextAfterACorrection() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        orchestrator.partialSaveIntervalMs = 50;   // 等过间隔再来第一块：存一次；第二块紧跟着来，不再存
+        String head = "已新建文件《催款函》。";
+        String tail = "违约金合计30,660元。";
+        AtomicInteger call = new AtomicInteger();
+        StreamingChatLanguageModel twoChunks = new StreamingChatLanguageModel() {
+            @Override public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
+                answer(handler);
+            }
+            @Override public void generate(List<ChatMessage> messages, List<ToolSpecification> specifications,
+                                           StreamingResponseHandler<AiMessage> handler) {
+                answer(handler);
+            }
+            private void answer(StreamingResponseHandler<AiMessage> handler) {
+                if (call.getAndIncrement() == 0) {
+                    try { Thread.sleep(200); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                    handler.onNext(head);
+                    handler.onNext(tail);
+                    handler.onComplete(Response.from(AiMessage.from(head + tail)));
+                } else {
+                    handler.onComplete(Response.from(AiMessage.from(List.of(tool("final", "f")))));
+                }
+            }
+        };
+        plainTurn("b5-partial", "新建一份催款函文件，再算一下违约金", twoChunks);
+        var saved = mockingDetails(messageService).getInvocations().stream().filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class)).toList();
+        assertTrue(saved.stream().anyMatch(s -> s.contains(head) && !s.contains(tail)), "a halfway save happened: " + saved);
+        assertTrue(saved.get(saved.size() - 1).contains(head + tail), "the last save holds the whole first round: " + saved);
+    }
+
+    /**
+     * #3050 B5 复核：工具轮之后其余纠正轮（这里是算式复核）也要把流出的正文并进执行日志、作废先前的保存，
+     * 否则最后一轮为空时落库退回工具轮那次中间保存，纠正前那段正文丢失。
+     */
+    @Test
+    void textShownBeforeAFiguresReminderAfterAToolRoundIsSavedWhenTheLastRoundIsEmpty() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        String shown = "经初步核查，张三未持有甲公司股权（持股比例 0%）。";
+        plainTurn("b5-figures", "查询甲公司的股权穿透情况，张三是否持有甲公司股权？", scripted(
+                AiMessage.from(List.of(tool("read_file", "r1"))),
+                AiMessage.from(shown),
+                AiMessage.from(List.of(tool("final", "f")))));
+        assertEquals(3, modelRequests.size(), "the 0% answer drew one corrective round");
+        String last = savedTexts().get(savedTexts().size() - 1);
+        assertTrue(last.contains(shown), "the text shown before the correction is saved: " + last);
+        assertTrue(last.indexOf("<process") < last.indexOf(shown), "kept in the order it was shown: " + last);
+    }
+
+    /**
+     * #3050 B5 复核：纠正轮先说一句再调工具（原生调用），增量保存与最后保存都按实时顺序：
+     * 第一轮 → 纠正轮的话 → 过程卡，各出现一次。
+     */
+    @Test
+    void textBeforeANativeToolCallInACorrectiveRoundIsSavedInTheOrderItWasShown() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        String first = "已新建文件《催款函》。";
+        String second = "抱歉，刚才尚未落盘，现在为您实际创建文件。";
+        plainTurn("b5-order-native", "新建一份催款函文件", scripted(
+                AiMessage.from(first),
+                AiMessage.from(second, List.of(tool("create_file", "c1"))),
+                AiMessage.from(List.of(tool("final", "f")))));
+        assertSavedInShownOrder(first, second, "create_file(");
+    }
+
+    /** 同上，XML 文字调用的那一路：模型写在正文里的调用只留过程卡那一份。 */
+    @Test
+    void textBeforeAnXmlToolCallInACorrectiveRoundIsSavedInTheOrderItWasShown() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        when(xml.containsToolCall(anyString())).thenAnswer(inv -> inv.getArgument(0, String.class).contains("<tool_code>"));
+        when(xml.extractProcessName(anyString())).thenReturn(Optional.empty());
+        when(xml.parse(anyString())).thenReturn(List.of(new XmlToolCallParser.ParsedCall("create_file", "{}", "create_file()")));
+        String first = "已新建文件《催款函》。";
+        String second = "抱歉，刚才尚未落盘，现在为您实际创建文件。";
+        plainTurn("b5-order-xml", "新建一份催款函文件", scripted(
+                AiMessage.from(first),
+                AiMessage.from(second + "<tool_code>create_file()</tool_code>"),
+                AiMessage.from(List.of(tool("final", "f")))));
+        assertSavedInShownOrder(first, second, "create_file(");
+    }
+
+    private void assertSavedInShownOrder(String first, String second, String call) {
+        StringBuilder streamed = new StringBuilder();
+        for (String e : sseEvents) if (e.startsWith("text_delta:")) streamed.append(cn.hutool.json.JSONUtil.parseObj(e.substring("text_delta:".length())).getStr("content", ""));
+        String live = streamed.toString();
+        assertTrue(live.indexOf(first) >= 0 && live.indexOf(first) < live.indexOf(second)
+                && live.indexOf(second) < live.indexOf(call), "shown live in this order: " + live);
+        List<String> saved = savedTexts();
+        assertFalse(saved.isEmpty());
+        boolean sawTool = false;
+        for (String s : saved) {
+            assertEquals(1, s.split(java.util.regex.Pattern.quote(first), -1).length - 1, "the first round once: " + saved);
+            if (!s.contains(call)) continue;
+            sawTool = true;
+            assertEquals(1, s.split(java.util.regex.Pattern.quote(second), -1).length - 1, "the corrective text once: " + saved);
+            assertEquals(1, s.split(java.util.regex.Pattern.quote(call), -1).length - 1, "the call once: " + saved);
+            assertTrue(s.indexOf(first) < s.indexOf(second) && s.indexOf(second) < s.indexOf(call),
+                    "saved in the order it was shown: " + s);
+        }
+        assertTrue(sawTool, "a save after the tool ran: " + saved);
+        String last = saved.get(saved.size() - 1);
+        assertTrue(last.contains(second) && last.contains(call), "the last save holds the corrective round: " + last);
+    }
+
+    private List<String> savedTexts() {
+        return mockingDetails(messageService).getInvocations().stream().filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class)).toList();
+    }
+
+    /** 一轮普通对话（不看收尾提醒），模型由调用方给。 */
+    private void plainTurn(String key, String said, StreamingChatLanguageModel model) {
+        if (FileReadLedger.given(CONV) != null) FileReadLedger.given(CONV).clear();
+        orchestrator.matterAmounts = matterWith(true);
+        sseEvents.clear();
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(model);
+        clearInvocations(messageService);
+        orchestrator.acceptInboxSubmission(inbox.submit(request(said, key, "steer"), 7L).getId());
+    }
+
     private static ToolExecutionRequest tool(String name, String id) {
         return ToolExecutionRequest.builder().id(id).name(name).arguments("{}").build();
     }
