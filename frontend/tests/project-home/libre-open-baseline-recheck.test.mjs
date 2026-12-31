@@ -225,3 +225,84 @@ test('dropped while still waiting for an engine: the lender is told to stop', as
   await tick(); await tick()
   assert.equal(cancelled, true)
 })
+
+// dev-board#3186 review (must-fix 1): the user's engine crashes while a save waits for the second check
+function crashable(vm) {
+  vm.currentRevisionView = () => null
+  vm.remountEditor = async () => { // the reopened engine: a new executor
+    vm.remounted = (vm.remounted || 0) + 1
+    let receive
+    vm.executor = createRelayExecutor({ subscribe: fn => { receive = fn; return () => {} }, send: async msg => {
+      const result = msg.action === 'export_document' ? { success: true, bytes: await pack(GOOD) } : { success: true, kind: 'writer', settled: true }
+      queueMicrotask(() => receive({ __lo: 'lo-relay', type: 'result', reqId: msg.reqId, result }))
+    } })
+  }
+  vm.scheduleAutoSave = () => { vm.autoSaveScheduled = (vm.autoSaveScheduled || 0) + 1 }
+}
+
+test('the engine crashes while a save waits for the second check: the engine is given back and the save lets go at once', async () => {
+  for (const storm of [false, true]) {
+    const { vm } = makeVm()
+    crashable(vm)
+    const hold = deferred()
+    const pool = lend(vm, { hold })
+    vm.postBaseline = async () => ({ verdict: 'clean', kinds: [] })
+    if (storm) vm._guestGoneAt = Date.now() - 1000 // a second crash within 10 s: no restart
+    vm.startBaselineVerdict(recheck('k-crash-' + storm), { fileId: 7, diskShaP: SHA })
+    await tick()
+    vm._dirtySince = Date.now() - 20000
+    const saving = vm.autoSave()
+    await tick()
+    assert.deepEqual([vm.saving, vm.waitingVerdict, pool.returned], [true, true, 0], 'storm=' + storm)
+    const gone = vm.onGuestProcessGone('crashed')
+    assert.equal(pool.returned, 1, 'storm=' + storm + ': the second engine is given back before the restart')
+    await gone
+    await tick()
+    assert.equal(vm.waitingVerdict, false, 'storm=' + storm + ': the bar no longer says the file is being checked')
+    assert.equal(vm.saving, false, 'storm=' + storm + ': the old save let go without the check answering')
+    await saving
+    if (!storm) {
+      vm.dirty = true
+      vm._dirtySince = Date.now()
+      const before = vm._baselineVerdict
+      assert.equal(before, null, 'the dropped check is gone')
+      assert.equal(await vm.saveDocument(), true, 'Cmd+S after the restart is not held by the old wait')
+    }
+    hold.resolve()
+    await tick()
+    assert.equal(pool.returned, 1, 'storm=' + storm + ': given back once')
+  }
+})
+
+test('an old wait that ends after the restart does not mark what was typed since as saved', async () => {
+  const { vm, uploads } = makeVm()
+  crashable(vm)
+  const hold = deferred()
+  lend(vm, { hold })
+  vm.postBaseline = async () => ({ verdict: 'clean', kinds: [] })
+  vm.startBaselineVerdict(recheck('k-stale'), { fileId: 7, diskShaP: SHA })
+  await tick()
+  vm.savedThisSession = true
+  vm._dirtySince = Date.now() - 20000
+  const saving = vm.autoSave()
+  await tick()
+  assert.equal(vm.waitingVerdict, true)
+  const gone = vm.onGuestProcessGone('crashed')
+  // typed into the reopened document before the old wait has ended
+  const typedAt = Date.now()
+  vm.dirty = true
+  vm._dirtySince = typedAt
+  await gone
+  hold.resolve()
+  await saving
+  await tick()
+  assert.equal(vm.dirty, true, 'what was typed after the restart is still unsaved')
+  assert.equal(vm._dirtySince, typedAt)
+  assert.equal(vm.waitingVerdict, false)
+  assert.equal(vm.saving, false)
+  assert.notEqual(bar(vm), 'editor.status.saved', 'the bar does not say saved')
+  vm._dirtySince = Date.now() - 20000
+  await vm.autoSave()
+  assert.equal(uploads.length, 1, 'autosave still writes what was typed')
+  assert.equal(vm.dirty, false)
+})
