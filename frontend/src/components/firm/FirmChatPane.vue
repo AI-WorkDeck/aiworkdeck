@@ -5,6 +5,7 @@
   <section class="firm-pane" :aria-label="title || $t('workbench.chatMode.newChat')">
     <AwdLoadingBlock v-if="restoring" class="firm-pane-loading" />
     <div v-else-if="failed" class="firm-pane-failed" role="alert">
+      <div class="firm-pane-failed-title">{{ title }}</div>
       <text>{{ $t('workbench.loadConversationFailed') }}</text>
       <component :is="'button'" type="button" class="awd-btn awd-btn-secondary" @click="load(conversationId)">{{ $t('common.retry') }}</component>
       <component :is="'button'" type="button" class="awd-btn awd-btn-secondary" @click="$emit('close')">{{ $t('common.close') }}</component>
@@ -75,5 +76,6 @@ export default {
 .firm-pane { position: relative; display: flex; flex-direction: column; min-width: 0; height: 100%; overflow: hidden; }
 .firm-pane-loading { flex: 1; }
 .firm-pane-failed { flex: 1; display: flex; flex-wrap: wrap; align-content: center; align-items: center; justify-content: center; gap: 12px; padding: 16px; color: var(--awd-text-secondary); font-size: 13px; }
+.firm-pane-failed-title { position: absolute; inset-inline: 0; top: 0; padding: 10px 12px; overflow: hidden; color: var(--awd-text); font-size: var(--awd-font-size-body); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .firm-pane-failed text { flex: 0 0 100%; text-align: center; }
 </style>

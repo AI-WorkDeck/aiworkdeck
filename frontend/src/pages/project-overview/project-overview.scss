@@ -5550,6 +5550,11 @@ $color-accent: var(--awd-mint); // Mint Green
   background: transparent;
   border-bottom-color: transparent;
 }
+/* 输入框两边和正文对齐：正文每边留 12px，右边还有 12px 的定位条。单独一条时左边也让出 12px，整列居中 */
+.page-project-overview.firm-mode .side-panel-ai :deep(.input-area-wrapper),
+.firm-pane-col :deep(.input-area-wrapper) { border-top-color: transparent; padding-inline: 12px 24px; }
+.page-project-overview.firm-mode:not(.firm-split):not(.chat-canvas-open) .side-panel-ai :deep(.message-area) { padding-inline-start: 12px; }
+.page-project-overview.firm-mode:not(.firm-split):not(.chat-canvas-open) .side-panel-ai :deep(.input-area-wrapper) { width: calc(100% - 48px); padding-inline: 0; }
 .page-project-overview.firm-mode .right-dock-tabs { background: transparent; }
 .page-project-overview.firm-mode .right-dock-tab-text { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 
