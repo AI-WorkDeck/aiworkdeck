@@ -4,6 +4,7 @@ import JSZip from 'jszip'
 import { SaxesParser } from 'saxes'
 import { findStuckLink } from './docxStuckLink.js'
 import { rewriteEntry, showRevisionsInWord } from './docxAppProps.js'
+import { connectData, connectDataIn, dataNames, isDataName } from './docxCustomData.js'
 import { fieldCodeCheck, releaseFields, repairFieldStart, withoutFieldMarks } from './docxFieldText.js'
 import { isHeaderPart, headerWraps, withoutWrapMarks } from './docxHeaderWraps.js'
 import { numberingNames } from './docxFieldNames.js'
@@ -190,8 +191,8 @@ function checkPart(entry, deadline, onTag, onText, onClose) {
 // was already broken, the field codes that already had words in them, and the codes
 // of its index entries, numberings and page numbers. null means the
 // baseline could not be checked: a later save must not guess that damage is new.
-// Page number formats are read all the same, however long that takes, for without them a save would
-// change the numbers without a word: such a set is marked `unread`, and counts as null for the rest.
+// Page number formats and the data of bound controls are read all the same, however long that takes, for without them
+// a save would change what is shown without a word: such a set is marked `unread`, and counts as null for the rest.
 export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.warn } = {}) {
   const inherited = new Set(), deadline = Date.now() + budgetMs
   let zip = null
@@ -212,11 +213,11 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
       if (pages.paged()) paged.push(entry.name)
       if (entry.name === 'word/document.xml') sections = pages.sections
     }
-    for (const place of await pageNames(zip, sections, paged)) inherited.add(place)
+    for (const place of [...await pageNames(zip, sections, paged), ...await dataNames(zip)]) inherited.add(place)
     return inherited
   } catch (error) {
     log('[docx-save-check] Opened-file baseline unavailable: ' + String(error?.message || error))
-    const pages = zip && await pagesOnly(zip).catch(() => [])
+    const pages = zip && [...await pagesOnly(zip).catch(() => []), ...await dataNames(zip).catch(() => [])]
     return pages?.length ? Object.assign(new Set(pages), { unread: true }) : null
   }
 }
@@ -233,10 +234,10 @@ async function pagesOnly(zip) {
   return pageNames(zip, sections, paged)
 }
 
-/** One baseline for a comparison or merge of several files. Page number formats belong to one file: they count only if all had the same. */
+/** One baseline for a comparison or merge of several files. Page number formats and bound data belong to one file: they count only if all had them the same. */
 export function mergeBaselines(baselines) {
   if (baselines.includes(null)) return null
-  const all = new Set(baselines.flatMap(names => [...names].filter(name => !isPageName(name) || baselines.every(other => other.has(name)))))
+  const all = new Set(baselines.flatMap(names => [...names].filter(name => !(isPageName(name) || isDataName(name)) || baselines.every(other => other.has(name)))))
   return baselines.some(names => names.unread) ? Object.assign(all, { unread: true }) : all
 }
 
@@ -265,6 +266,7 @@ export async function refusedWithCopy({ bytes, revisionsHiddenInSettings }, { li
       const valid = await checkPart(zip.file(entry.name), Infinity, fields.onTag, fields.onText)
       if (!checked && (valid ? fields.found().some(place => !baseline?.has(place)) : !baseline?.has(entry.name))) return refused(link)
     }
+    await connectData(zip, baseline).catch(() => {})
     copy = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
     if (revisionsHiddenInSettings) copy = await showRevisionsInWord(copy)
   } catch (error) { console.warn('[docx-save-check] No copy:', error) }
@@ -358,6 +360,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     if (!zip.file('word/document.xml')) return result
     knownInvalid = true
     bytes = await releaseFields(zip, bytes, baseline, rewritten)
+    bytes = await connectDataIn(zip, bytes, opened, rewritten)
     knownInvalid = false
     // Ours first, whatever becomes of the rest: none of them goes out unchecked.
     unchecked = rewritten.size > 0 || [...opened || []].some(isPageName)
