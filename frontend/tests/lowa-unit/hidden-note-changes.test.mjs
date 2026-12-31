@@ -28,7 +28,7 @@ function file(notes, { fails = () => false } = {}) {
     getPropertyValue: name => ({ TextPortionType: type, RedlineDateTime: change && change.date })[name],
   })
   const handle = note => own({
-    getString: () => note.words, supportsService: name => name.endsWith(note.kind),
+    getString: () => note.words, supportsService: name => /note$/.test(name) && (name.endsWith('Footnote') || name.endsWith(note.kind)) /* the engine calls an endnote a footnote as well */,
     getPropertyValue: name => { assert.equal(name, 'ReferenceId'); return note.number },
     createEnumeration: () => enumeration([() => ({ createEnumeration: () => {
       const portions = []

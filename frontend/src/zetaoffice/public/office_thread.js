@@ -7958,7 +7958,8 @@ function changesInNotes() {
     try {
       if (seen.has(String(redline.getPropertyValue('RedlineIdentifier')))) continue;
       start = redline.getPropertyValue('RedlineStart'); text = start.getText();
-      const kind = ['Footnote', 'Endnote'].find(function (it) { return text.supportsService('com.sun.star.text.' + it); });
+      // The engine calls an endnote a footnote as well, so ask for the endnote first.
+      const kind = ['Endnote', 'Footnote'].find(function (it) { return text.supportsService('com.sun.star.text.' + it); });
       if (!kind) break;
       const changes = changesInNote(text);
       changes.forEach(function (change) { seen.add(change.id); });
