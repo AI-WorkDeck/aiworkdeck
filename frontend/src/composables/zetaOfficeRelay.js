@@ -278,6 +278,12 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
       const turn = Promise.all([prepared, preparing]).then(([held]) => { if (preparing === turn) preparing = null; post(held) })
       preparing = turn
     }).then(async result => {
+      // Before the checks below, so a copy kept by a refused save has the right link too.
+      for (const key of ['bytes', 'baselineBytes']) {
+        if (!result?.success || !isZip(result[key])) continue
+        const bytes = await (await import('../utils/docxAppProps.js')).repairCoreLink(result[key])
+        if (bytes !== result[key]) result = { ...result, [key]: bytes, ...(key === 'bytes' && { size: bytes.length }) }
+      }
       if (openedBaseline && result?.success === false && !result.outcomeUnknown && docxBaseline === openedBaseline) docxBaseline = previousBaseline
       // Both LOWA and native Writer, including autosave, Save As and exports,
       // cross this relay before callers can publish bytes or accept a save.

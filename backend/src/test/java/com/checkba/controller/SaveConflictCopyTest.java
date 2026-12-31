@@ -384,6 +384,34 @@ class SaveConflictCopyTest {
         assertTrue(copies.isEmpty());
     }
 
+    @ParameterizedTest @ValueSource(strings = {"clean", "unchecked", "none"})
+    void aSaveWhoseTitleWordCannotFindGoesToACopy(String baseline) throws Exception {
+        Files.write(document, doc(CONTRACT));
+        String standard = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties";
+        docs.put("docx:" + EDITED, withCoreLink(doc(CONTRACT), standard));
+        assertNull(save(EDITED, sha(CONTRACT), "editor-a", "1", baseline, sha(CONTRACT)).getBody().get("textLoss"), "the standard link is written");
+        Files.write(document, doc(CONTRACT));
+        docs.put("docx:" + EDITED, withCoreLink(doc(CONTRACT), standard.replace("package/2006", "officedocument/2006")));
+        var response = save(EDITED, sha(CONTRACT), "editor-b", "1", baseline, sha(CONTRACT));
+        assertNotNull(response.getBody().get("textLoss"), String.valueOf(response.getBody()));
+        assertArrayEquals(doc(CONTRACT), Files.readAllBytes(document), "the file keeps its title");
+        assertEquals(1, copies.size());
+    }
+
+    private static byte[] withCoreLink(byte[] docx, String type) throws Exception {
+        var out = new java.io.ByteArrayOutputStream();
+        try (var in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(docx)); var zip = new java.util.zip.ZipOutputStream(out)) {
+            for (java.util.zip.ZipEntry entry; (entry = in.getNextEntry()) != null; ) {
+                byte[] part = in.readAllBytes();
+                if (entry.getName().equals("_rels/.rels")) part = new String(part, StandardCharsets.UTF_8)
+                        .replaceAll("http://[^\"]*/metadata/core-properties", type).getBytes(StandardCharsets.UTF_8);
+                zip.putNextEntry(new java.util.zip.ZipEntry(entry.getName()));
+                zip.write(part);
+            }
+        }
+        return out.toByteArray();
+    }
+
     @Test void cleanStaysCleanOverTheEditorsOwnSaves() throws Exception {
         // baselineSha stays the bytes the editor opened; the base moves on with each of its saves.
         Files.write(document, doc(CONTRACT));
