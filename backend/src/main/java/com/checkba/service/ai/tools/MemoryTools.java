@@ -72,6 +72,17 @@ public class MemoryTools implements AgentToolComponent {
         this.matterNames = matterNames;
     }
 
+    /** 这个用户已有的同一标题的个人记忆；查不到或查失败就是 null（dev-board#2669）。 */
+    private MemoryEntry existingPersonal(Long userId, String key) {
+        try {
+            java.util.Optional<MemoryEntry> found = memoryManager.findPersonalEntry(userId, key);
+            return found == null ? null : found.orElse(null);
+        } catch (RuntimeException e) {
+            log.warn("Personal memory lookup failed: {}", LogSafe.why(e));
+            return null;
+        }
+    }
+
     /** 要写进个人记忆的话里属于本案的词（dev-board#2816）；没有就是空。 */
     private java.util.Optional<String> onlyThisMatter(String text, String before) {
         return matterNames == null ? java.util.Optional.empty()
@@ -87,6 +98,18 @@ public class MemoryTools implements AgentToolComponent {
                         + "it applies only to this matter, other matters will not use it, and the other members of the project, except clients, can see it. "
                         + "When you reply, tell the user it was saved in this project and that the other project members, except clients, can see it; "
                         + "do not say it now applies to all matters. If part of it holds for every matter, save that part again without the matter's names and numbers.");
+    }
+
+    /** 改已有的个人记忆、加进了本案的名称：留在个人记忆，不替用户移到本项目；要移先问。 */
+    private static String keptPersonalAsk(String word) {
+        return "\n" + com.checkba.service.LangText.of(
+                "新内容里有本案的「" + word + "」。这条仍留在个人记忆，没有移到本项目：移到项目笔记后，项目成员都能看到，"
+                        + "只有用户明确同意才可以移。要移就先用 ask_user 问用户并说明这一点；用户不同意或没有回答，就留在个人记忆。"
+                        + "回复用户时不要说已经存进本项目。",
+                "The new text mentions \"" + word + "\" from this matter. It stays in personal memory and was not moved to this project: "
+                        + "in the project notes, project members can see it, so move it only if the user clearly agrees. "
+                        + "To move it, first ask the user with ask_user and say this; if the user says no or does not answer, leave it in personal memory. "
+                        + "Do not tell the user it was saved in this project.");
     }
 
     /** 带本案名称的个人记忆要改存本项目，而当前用户在本项目只能读（dev-board#2673）。 */
@@ -137,7 +160,12 @@ public class MemoryTools implements AgentToolComponent {
         // 用户级/通用知识不强依赖项目上下文，其余作用域必须有项目ID
         boolean projectFree = MemoryEntry.MemoryScope.USER.equals(normalizedScope)
                 || MemoryEntry.MemoryScope.GLOBAL.equals(normalizedScope);
-        String matterWord = projectFree ? onlyThisMatter(key + "\n" + value, null).orElse(null) : null;
+        // 再存一次已有的个人记忆：照旧原位改个人记忆，不另存一份到本项目；新加进来的本案名称只提醒要先问（dev-board#2669）。
+        MemoryEntry personal = MemoryEntry.MemoryScope.USER.equals(normalizedScope) && userId != null
+                ? existingPersonal(userId, key) : null;
+        String keptWord = personal == null ? null
+                : onlyThisMatter(key + "\n" + value, personal.getMemoryKey() + "\n" + personal.getMemoryValue()).orElse(null);
+        String matterWord = projectFree && personal == null ? onlyThisMatter(key + "\n" + value, null).orElse(null) : null;
         if (matterWord != null) {
             normalizedScope = MemoryEntry.MemoryScope.PROJECT;
             projectFree = false;
@@ -181,7 +209,8 @@ public class MemoryTools implements AgentToolComponent {
 
             return String.format("✓ 记忆已保存\n- 层级: %s (%s)\n- 类型: %s\n- 作用域: %s\n- 关键词: %s\n- 受保护: %s",
                     tier.code(), tier.labelZh(), type, normalizedScope, key, isProtected ? "是" : "否")
-                    + (matterWord == null ? "" : keptInMatter(matterWord));
+                    + (matterWord == null ? "" : keptInMatter(matterWord))
+                    + (keptWord == null ? "" : keptPersonalAsk(keptWord));
         } catch (Exception e) {
             log.error("Failed to save memory: {}", LogSafe.why(e), LogSafe.trace(e));
             return "错误：保存记忆时出错: " + e.getMessage();
