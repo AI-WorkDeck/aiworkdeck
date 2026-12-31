@@ -167,7 +167,10 @@ test('the copy the engine makes of the range of a comment goes', () => {
 
 test('revisions still hide when the bookmarks cannot be read', () => {
   const v = view()
+  // The product logs the unreadable bookmarks on purpose; the shared stub throws on any log.
+  v.run("globalThis.__logged = []; log = function (line) { __logged.push(String(line)) }")
   v.run("xModel.getBookmarks = function () { throw new Error('no bookmarks') }")
   assert.equal(v.run('applyShowChanges(false)'), null)
   assert.equal(v.state.showChanges, false)
+  assert.ok(v.run('__logged.length') >= 1, 'the unreadable bookmarks are logged')
 })
