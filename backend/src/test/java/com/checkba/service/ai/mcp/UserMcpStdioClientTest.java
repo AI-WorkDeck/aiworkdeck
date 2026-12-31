@@ -67,7 +67,7 @@ class UserMcpStdioClientTest {
         assertEquals(temp.toRealPath(), Path.of(payload.path("cwd").asText()).toRealPath());
         assertEquals("explicit-value", payload.path("env").path("SYNTHETIC_MCP_TOKEN").asText());
         Set<String> inherited = Set.of("PATH", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
-                "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "SYNTHETIC_MCP_TOKEN",
+                "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "PYTHONDONTWRITEBYTECODE", "SYNTHETIC_MCP_TOKEN",
                 "__CF_USER_TEXT_ENCODING"); // macOS adds this during the child JVM's native startup.
         payload.path("env").fieldNames().forEachRemaining(key -> assertTrue(inherited.contains(key.toUpperCase(Locale.ROOT)), key));
         assertEquals(List.of("initialize", "notifications/initialized", "tools/list", "tools/call"), Files.readAllLines(trace()));
@@ -168,6 +168,10 @@ class UserMcpStdioClientTest {
         var env = UserMcpStdioClient.environment(Map.of("PATH", "/usr/bin", "HOME", "/synthetic", "OPENROUTER_API_KEY", "never-inherit", "AWS_SECRET_ACCESS_KEY", "never-inherit", "JAVA_TOOL_OPTIONS", "never-inherit"),
                 Map.of("EXPLICIT_TOKEN", "synthetic", "HOME", "/override"));
         assertEquals(Map.of("PATH", "/usr/bin", "HOME", "/override", "EXPLICIT_TOKEN", "synthetic"), env);
+    }
+    /** A server run on the app's own Python must not write .pyc files into the signed app. */
+    @Test void environmentKeepsTheNoBytecodeSwitch() {
+        assertEquals("1", UserMcpStdioClient.environment(Map.of("PYTHONDONTWRITEBYTECODE", "1"), Map.of()).get("PYTHONDONTWRITEBYTECODE"));
     }
     @Test void pathResolutionAndArgumentBoundariesAvoidShellParsing() throws Exception {
         var c = config("normal"); var arguments = new ArrayList<>(c.args());
