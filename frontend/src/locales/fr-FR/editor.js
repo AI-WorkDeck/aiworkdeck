@@ -3,6 +3,7 @@
 
 export default {
   invalidDocxSave: "Cet enregistrement a échoué. Le fichier précédent est inchangé. Gardez le document ouvert. Annulez les dernières modifications une par une et réessayez d’enregistrer après chaque étape, jusqu’à ce que cela fonctionne.",
+  invalidDocxNoCopy: "{reason} Le texte que vous venez de saisir n’est pas encore dans le fichier. Copiez-le d’abord et conservez-le ailleurs.",
   invalidDocxLink: "Cet enregistrement a échoué : le fichier précédent est inchangé et vos modifications ne sont pas encore enregistrées. La cause est le lien « {link} » dans le paragraphe « {paragraph} ». Il commence par un numéro de page (ou un autre texte automatique) suivi directement d’un appel de note, d’une image ou d’une formule. Saisissez une espace après le numéro de page dans le lien, puis enregistrez à nouveau. Si cela ne suffit pas, désactivez « Suivi des modifications » avant de saisir l’espace.",
   officeToolNames: {
     "deadline_compute": "Calculer le délai",

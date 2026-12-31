@@ -3,6 +3,7 @@
 
 export default {
   invalidDocxSave: "No se pudo guardar. El archivo anterior no ha cambiado. Mantenga el documento abierto. Deshaga las últimas ediciones una a una e intente guardar después de cada paso, hasta que funcione.",
+  invalidDocxNoCopy: "{reason} El texto que acaba de escribir aún no está en el archivo. Cópielo primero y guárdelo en otro lugar.",
   invalidDocxLink: "No se pudo guardar: el archivo anterior no ha cambiado y sus ediciones aún no se han guardado. La causa es el enlace «{link}» del párrafo «{paragraph}». Empieza con un número de página (u otro texto automático) seguido directamente de una llamada de nota, una imagen o una fórmula. Escriba un espacio después del número de página dentro del enlace y guarde de nuevo. Si no basta, desactive «Registrar cambios» antes de escribir el espacio.",
   officeToolNames: {
     "deadline_compute": "Calcular plazo",
