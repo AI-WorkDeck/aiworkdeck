@@ -126,6 +126,14 @@ class OfficePackageLossTest {
         assertEquals(List.of("revisions"), result.stream().map(OfficePackageLoss.Finding::kind).toList());
     }
 
+    @Test void customXmlInsAndDelMarksDroppedOnSaveAreNamedAsRevisions() throws Exception {
+        String marks = "<w:customXmlInsRangeStart w:id=\"21\" w:author=\"Synthetic Reviewer\" w:date=\"2026-01-01T00:00:00Z\"/><w:p/><w:customXmlInsRangeEnd w:id=\"21\"/>"
+                + "<w:customXmlDelRangeStart w:id=\"22\" w:author=\"Synthetic Reviewer\" w:date=\"2026-01-01T00:00:00Z\"/><w:p/><w:customXmlDelRangeEnd w:id=\"22\"/>";
+        var result = OfficePackageLoss.compare(withBodyXml(marks), withBodyXml("<w:p/><w:p/>"));
+        assertEquals(List.of("revisions"), result.stream().map(OfficePackageLoss.Finding::kind).toList());
+        assertTrue(OfficePackageLoss.compare(withBodyXml(marks), withBodyXml(marks)).isEmpty());
+    }
+
     @Test void customXmlMoveMarksKeptOnSaveDoNotAlarm() throws Exception {
         assertTrue(OfficePackageLoss.compare(withBodyXml(MOVE_MARKS), withBodyXml(MOVE_MARKS)).isEmpty());
         assertTrue(OfficePackageLoss.compare(document("word/document.xml", "Contract"), withBodyXml(MOVE_MARKS)).isEmpty(),

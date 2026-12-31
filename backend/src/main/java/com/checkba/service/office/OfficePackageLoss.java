@@ -21,7 +21,8 @@ public final class OfficePackageLoss {
     private static final long MAX_TOTAL = 256L * 1024 * 1024;
     private static final Pattern INFRASTRUCTURE = Pattern.compile("/(?:officeDocument|styles|stylesWithEffects|tableStyles|printerSettings|viewProps|settings|webSettings|fontTable|numbering|theme|themeOverride|sharedStrings|calcChain|worksheet|slide|slideLayout|slideMaster|notesMaster|notesSlide|header|footer|footnotes|endnotes|extended-properties|custom-properties|core-properties|thumbnail|hyperlink)$");
     private static final Set<String> MOVE_MARKS = Set.of("customXmlMoveFromRangeStart", "customXmlMoveFromRangeEnd",
-            "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd");
+            "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd",
+            "customXmlInsRangeStart", "customXmlInsRangeEnd", "customXmlDelRangeStart", "customXmlDelRangeEnd");
     private static final String STRICT_RELATION = "http://purl.oclc.org/ooxml/officeDocument/relationships/";
     private static final String TRANSITIONAL_RELATION = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
     private static final Set<String> SHOWN_BY_REFERENCE = Set.of("images", "charts", "media");
@@ -141,7 +142,7 @@ public final class OfficePackageLoss {
                         signature = local + ":" + attrs.getValue(uri, "author");
                         if (!signature.equals(previous.get(previous.size() - 1))) kind = "revisions";
                     }
-                    // dev-board#3201: move-range marks around whole paragraphs (tdf150166) are pending moves too.
+                    // dev-board#3201: range marks around whole paragraphs (moves, tdf150166; inserts/deletes) are pending revisions too.
                     else if (MOVE_MARKS.contains(local)) kind = "revisions";
                 }
                 if (local.equals("comment") && uri.equals("http://schemas.openxmlformats.org/spreadsheetml/2006/main")) kind = "comments";
