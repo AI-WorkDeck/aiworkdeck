@@ -106,6 +106,7 @@ function makeWorker({ kind, modified = false, modifiedThrows = false, missingIsM
     let impressTypedModel = xModel, impressTypedAll = false, editGen = 0;
     let formatReadOnlyModel = null, formatReadOnlyReason = '';
     const inputHeldRefuses = () => false;
+    const inputHeldModel = null, setInputHeld = () => { throw Error('nothing is held here') };
     ${calcStateSrc}
     ${calcTrackSrc}
     ${calcReportSrc}
@@ -189,6 +190,7 @@ test('load_document still succeeds even if posting doc-loaded throws', () => {
     let ctrl = {}, docSeq = 0, inputSinceExport = true, humanAuthor = '', standInScriptFonts = {}, statedDocx = null, slideShowViewState = null;
     let formatReadOnlyModel = null, formatReadOnlyReason = '';
     const inputHeldRefuses = () => false;
+    const inputHeldModel = null, setInputHeld = () => { throw Error('nothing is held here') };
     const EXEC = { ${loadSrc} };
     return { EXEC, get model() { return xModel }, get inputSinceExport() { return inputSinceExport } };
   })()`, env)

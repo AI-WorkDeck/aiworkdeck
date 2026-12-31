@@ -12378,9 +12378,10 @@ const EXEC = {
     const retarget = (loaded) => {
       const previous = xModel;
       xModel = loaded;
-      if (inputHeldModel) setInputHeld(true); // reloaded before the click: the caret is at the start again, still ask for it
       formatReadOnlyReason = blank ? '' : readOnlyReason;
       formatReadOnlyModel = formatReadOnlyReason ? loaded : null;
+      // Blank or read-only: there is no text the typing could land in front of, or no typing at all.
+      if (typeof inputHeldModel !== 'undefined' && inputHeldModel) setInputHeld(!blank && !formatReadOnlyReason); // reloaded before the click: the caret is at the start again, still ask for it
       ctrl = loaded.getCurrentController();
       installReviewCommentInterceptor(ctrl);
       installContextMenuInterceptor(ctrl);

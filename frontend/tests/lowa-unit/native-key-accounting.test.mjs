@@ -106,6 +106,7 @@ function worker(kind, opts = {}) {
     let impressTypedModel = xModel, impressTypedAll = false, editGen = 0;
     let formatReadOnlyModel = null, formatReadOnlyReason = '';
     const inputHeldRefuses = () => false;
+    const inputHeldModel = null, setInputHeld = () => { throw Error('nothing is held here') };
     const NATIVE_TEXT_NEUTRAL_KEYS = new Set(['LEFT', 'RIGHT', 'UP', 'DOWN', 'HOME', 'END', 'PAGEUP', 'PAGEDOWN', 'ESCAPE']);
     ${calcStateSrc}
     ${calcTrackSrc}

@@ -19,7 +19,7 @@ function harness(kind = 'writer', appTheme) {
   const state = {
     noteTheme: (mode) => calls.push('theme:' + mode),
     self: appTheme ? { __awdAppTheme: appTheme } : {},
-    paintWaiting: null, mustRecordInline: () => false, SLICED_EDITS: new Set(), runsBetweenSlices: () => true, formatReadOnlyModel: null, inputHeldRefuses: () => false, formatReadOnlyReason: '', officeFileExtension, embeddedOfficeReadOnlyReason: () => '', xModel: null, ctrl: null, context: null, desktop: null, docSeq: 0, slideShowViewState: null, humanAuthor: '', standInScriptFonts: {}, statedDocx: null,
+    paintWaiting: null, mustRecordInline: () => false, SLICED_EDITS: new Set(), runsBetweenSlices: () => true, formatReadOnlyModel: null, inputHeldRefuses: () => false, inputHeldModel: null, setInputHeld: () => { throw Error('nothing is held here') }, formatReadOnlyReason: '', officeFileExtension, embeddedOfficeReadOnlyReason: () => '', xModel: null, ctrl: null, context: null, desktop: null, docSeq: 0, slideShowViewState: null, humanAuthor: '', standInScriptFonts: {}, statedDocx: null,
     zetajs: { getUnoComponentContext: () => ({}) },
     css: { frame: { Desktop: { create: () => desktop } },
       ucb: { SimpleFileAccess: { create: () => ({ exists: () => false, writeFile() {} }) } },

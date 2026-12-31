@@ -238,6 +238,7 @@ try {
     const at = await locate('foxtrot'); await click(at); await page.keyboard.type('hw', { delay: 60 }); await settle()
     const now = await body()
     assert.ok(now.startsWith(TITLE)); assert.match(now, /foxtro?hwo?t/)
+    await undoTo(body, text)
   })
 
   await check('crash, caret not known, then the file is reloaded in place before the click: still nothing until a click', async () => {
@@ -250,6 +251,7 @@ try {
     await click(await locate('foxtrot')); await page.keyboard.type('hw', { delay: 60 }); await settle()
     const now = await body()
     assert.ok(now.startsWith(TITLE)); assert.match(now, /foxtro?hwo?t/)
+    await undoTo(body, text)
   })
 
   const E = fileURLToPath(new URL('../../../scripts/eval/fixtures/', import.meta.url))
