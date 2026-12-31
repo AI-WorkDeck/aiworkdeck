@@ -3,7 +3,9 @@
 
 package com.checkba.service.tabular;
 
+import com.checkba.service.FailedAttemptLimiter;
 import com.checkba.service.LangText;
+import com.checkba.service.ReservedAttempt;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -29,7 +31,7 @@ public class TabularShareRateLimiter {
     private static final int PURGE_THRESHOLD = 10_000;
 
     private final LongSupplier nowMillis;
-    private final Map<String, FailureBucket> passcodeFailures = new ConcurrentHashMap<>();
+    private final FailedAttemptLimiter passcodeAttempts;
     private final Map<String, WindowBucket> ipRequests = new ConcurrentHashMap<>();
 
     @Autowired
@@ -39,6 +41,8 @@ public class TabularShareRateLimiter {
 
     public TabularShareRateLimiter(LongSupplier nowMillis) {
         this.nowMillis = nowMillis;
+        this.passcodeAttempts = new FailedAttemptLimiter(MAX_PASSCODE_FAILURES, PASSCODE_FAILURE_WINDOW,
+                PASSCODE_LOCKOUT, nowMillis);
     }
 
     /** General IP request throttling to deter token probing and scraping. */
@@ -54,45 +58,31 @@ public class TabularShareRateLimiter {
             }
             bucket.count++;
             if (bucket.count > MAX_IP_REQUESTS_PER_MINUTE) {
-                throw TabularShareException.tooManyRequests("RATE_LIMITED",
-                        LangText.of("访问过于频繁，请稍后再试", "Too many requests. Please try again shortly."));
+                throw tooFrequent();
             }
         }
     }
 
-    /** Rejects requests before passcode verification if the (IP, tokenHash) pair is currently locked out. */
+    /** Rejects requests before the share is looked up if the (IP, tokenHash) pair is currently locked out. */
     public void checkPasscodeLock(String ip, String tokenHash) {
-        FailureBucket state = passcodeFailures.get(passcodeKey(ip, tokenHash));
-        if (state == null) return;
-        long now = nowMillis.getAsLong();
-        synchronized (state) {
-            if (state.lockedUntil > now) {
-                throw TabularShareException.tooManyRequests("RATE_LIMITED",
-                        LangText.of("密码尝试次数过多，请 10 分钟后再试",
-                                "Too many incorrect passcode attempts. Please try again in 10 minutes."));
-            }
-        }
+        if (passcodeAttempts.isLocked(passcodeKey(ip, tokenHash))) throw lockedOut();
     }
 
-    public void recordPasscodeFailure(String ip, String tokenHash) {
-        purgeIfNeeded();
-        long now = nowMillis.getAsLong();
-        FailureBucket state = passcodeFailures.computeIfAbsent(passcodeKey(ip, tokenHash), k -> new FailureBucket());
-        synchronized (state) {
-            if (now - state.lastFailureAt > PASSCODE_FAILURE_WINDOW.toMillis()) {
-                state.count = 0;
-            }
-            state.count++;
-            state.lastFailureAt = now;
-            if (state.count >= MAX_PASSCODE_FAILURES) {
-                state.lockedUntil = now + PASSCODE_LOCKOUT.toMillis();
-                state.count = 0;
-            }
-        }
+    /** Takes one attempt before the passcode is compared; the caller settles it with the result. */
+    public ReservedAttempt reservePasscodeAttempt(String ip, String tokenHash) {
+        return passcodeAttempts.reserve(passcodeKey(ip, tokenHash), null,
+                TabularShareRateLimiter::lockedOut, TabularShareRateLimiter::tooFrequent);
     }
 
-    public void clearPasscodeFailures(String ip, String tokenHash) {
-        passcodeFailures.remove(passcodeKey(ip, tokenHash));
+    private static TabularShareException lockedOut() {
+        return TabularShareException.tooManyRequests("RATE_LIMITED",
+                LangText.of("密码尝试次数过多，请 10 分钟后再试",
+                        "Too many incorrect passcode attempts. Please try again in 10 minutes."));
+    }
+
+    private static TabularShareException tooFrequent() {
+        return TabularShareException.tooManyRequests("RATE_LIMITED",
+                LangText.of("访问过于频繁，请稍后再试", "Too many requests. Please try again shortly."));
     }
 
     private static String passcodeKey(String ip, String tokenHash) {
@@ -105,14 +95,6 @@ public class TabularShareRateLimiter {
 
     private void purgeIfNeeded() {
         long now = nowMillis.getAsLong();
-        if (passcodeFailures.size() > PURGE_THRESHOLD) {
-            passcodeFailures.entrySet().removeIf(e -> {
-                FailureBucket b = e.getValue();
-                synchronized (b) {
-                    return b.lockedUntil <= now && (now - b.lastFailureAt) > PASSCODE_FAILURE_WINDOW.toMillis();
-                }
-            });
-        }
         if (ipRequests.size() > PURGE_THRESHOLD) {
             ipRequests.entrySet().removeIf(e -> {
                 WindowBucket b = e.getValue();
@@ -121,12 +103,6 @@ public class TabularShareRateLimiter {
                 }
             });
         }
-    }
-
-    private static final class FailureBucket {
-        int count;
-        long lastFailureAt;
-        long lockedUntil;
     }
 
     private static final class WindowBucket {

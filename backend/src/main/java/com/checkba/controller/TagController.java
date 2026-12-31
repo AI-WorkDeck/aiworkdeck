@@ -66,6 +66,7 @@ public class TagController {
             @RequestBody UpdateTagRequest request,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireMember(sessionId, projectId);
+        projectMemberService.requireActiveOwner(projectId);
         return tagService.updateTag(projectId, tagId, request.getName(), request.getColor(), request.getDescription(), request.getType());
     }
 
@@ -78,6 +79,7 @@ public class TagController {
             @PathVariable Long tagId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireMember(sessionId, projectId);
+        projectMemberService.requireActiveOwner(projectId);
         tagService.deleteTag(projectId, tagId);
     }
 

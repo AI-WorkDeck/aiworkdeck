@@ -259,6 +259,7 @@ export default {
   errLocalAiMemory: "“Peraturan Pasukan” mengandungi peraturan yang dikongsi seluruh pasukan. Folder ini tidak boleh ditetapkan kepada “AI setempat sahaja”, dan folder sedemikian tidak boleh dialihkan ke dalamnya.",
   errLocalAiList: 'Senarai “AI setempat sahaja” tidak dapat dibaca. Cipta semula dahulu.',
   localAiOriginal: 'Hanya AI pada komputer ini boleh membaca salinan ini. AI awan masih boleh membaca dokumen asal dalam projek; untuk mengelakkannya, pilih “{hide}” pada dokumen asal.',
+  localAiOriginalOff: 'Hanya AI pada komputer ini boleh membaca salinan ini. AI awan masih boleh membaca dokumen asal dalam projek.',
   metaSaved: 'Disimpan oleh {name} · {time}',
   metaChecked: 'Disemak oleh {name} · {time}',
   namesReplacedTag: 'Nama klien diganti',

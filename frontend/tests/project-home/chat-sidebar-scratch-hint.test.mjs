@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// dev-board#1912：临时工作区「转为项目」后，对话视图左栏仍写「存放在临时工作区，转为正式项目后一起带走」。
+// dev-board#1912：临时工作区「转为项目」后，对话视图左栏仍写「存放在临时工作区，整体转为新项目时一起带走」。
 // 病灶：ChatModeSidebar 声明了 isScratch 却没用，这句提示无条件渲染——不只是转换后没刷新，正式项目进对话视图同样显示。
 // 工作台转换成功后已用接口返回的项目替换 this.project（isScratchWorkspace 随之变 false），提示只该跟 isScratch 走。
 // 真渲染：模板用 vue 自带 compiler-sfc 编译成 SSR 渲染函数，口径同 tests/calendar/task-row.test.mjs。

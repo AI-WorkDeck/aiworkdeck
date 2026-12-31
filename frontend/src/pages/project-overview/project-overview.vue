@@ -84,7 +84,7 @@
               </view>
             </view>
             <view v-if="isScratchWorkspace" class="scratch-promote-btn" :title="$t('workbench.chatMode.promoteAction')" @click="handlePromoteScratchWorkspace">{{ $t('workbench.chatMode.promoteAction') }}</view>
-            <view v-if="isScratchWorkspace" class="scratch-promote-btn scratch-copy-btn" :title="$t('workbench.scratchCopyTitle')" @click="openScratchTransfer">{{ $t('workbench.scratchCopyTitle') }}</view>
+            <view v-if="isScratchWorkspace" class="scratch-promote-btn scratch-copy-btn" :title="$t('workbench.scratchCopyAction')" @click="openScratchTransfer">{{ $t('workbench.scratchCopyAction') }}</view>
             <!-- 协作状态 chip：只在这份案卷真的放进过团队案件库时才渲染。
                  没连案件库的律师（绝大多数）在界面上看不到任何协作元素——
                  「以自己工作为主」的产品定位要求协作 UI 零打扰。 -->
@@ -885,6 +885,9 @@
             ref="projectHome"
             :project-id="Number(projectId)"
             :shared-member-count="overviewSharedMemberCount"
+            :project-name="(project && project.name) || ''"
+            :ownership="overviewOwnership"
+            :cloud="collabLinked"
             compact
             :can-edit="overviewCanEdit"
             :is-client="overviewIsClient"
@@ -892,6 +895,7 @@
             :identity-failed="overviewIdentityFailed && !showProjectNext"
             @access-refused="onOverviewAccessRefused"
             @retry="onOverviewRetry"
+            @ownership-changed="onOwnershipChanged"
             @open-conversation="openConversationInPanel"
             @view-versions="toggleLeftPane('version')"
           />
@@ -2115,7 +2119,7 @@
                 @message-action="handleChatInterfaceAction"
                 @client-action="handleClientAction"
                 @refresh-history="fetchChatHistory"
-                @menu-state="pushMenuState(); noteFirstTaskProgress()"
+                @menu-state="pushMenuState(); noteFirstTaskProgress(); noteAiFilesDone()"
                 @artifact-open-tab="handleArtifactOpenTab"
                 @open-file="handleOpenFileFromChat"
                 @files-imported="onChatFilesImported"
@@ -2672,6 +2676,43 @@
     <!-- 底部状态条（IDE 化：常驻工具入口 + 真实状态信号，等宽字体） -->
     <view class="status-bar" v-if="!isClientView">
       <view
+        class="status-more-btn"
+        :class="{ active: statusMoreOpen }"
+        role="button"
+        tabindex="0"
+        aria-haspopup="menu"
+        :aria-expanded="statusMoreOpen ? 'true' : 'false'"
+        :aria-label="statusMoreAriaLabel"
+        :title="statusMoreAriaLabel"
+        @tap.stop="statusMoreOpen = !statusMoreOpen"
+        @keydown="onStatusMoreKey"
+      >
+        <view v-if="isRecording" class="status-dot recording"></view>
+        <view v-else-if="hasNamedProject && versionWorkStatus.enabled && (versionWorkStatus.working || versionWorkStatus.onDraft)" class="status-dot amber"></view>
+        <text class="status-more-dots" aria-hidden="true">⋯</text>
+        <text class="status-more-label">{{ $t('workbench.moreTools') }}</text>
+      </view>
+      <view v-if="statusMoreOpen" class="theme-menu status-more-menu" role="menu" :aria-label="statusMoreAriaLabel" @tap.stop @keydown="onStatusMoreKey">
+        <view
+          v-for="item in statusMoreItems"
+          :key="'sbm-' + item.key"
+          class="theme-menu-item"
+          :class="{ on: item.on }"
+          :data-item="item.key"
+          role="menuitem"
+          tabindex="-1"
+          @tap="runStatusMoreItem(item)"
+        >
+          <view v-if="item.dot" class="status-dot" :class="item.dot"></view>
+          <text class="theme-menu-text">{{ item.label }}</text>
+        </view>
+        <view v-if="dailyDigest" class="theme-menu-item status-more-readonly" role="status">
+          <view class="status-dot amber"></view>
+          <text class="theme-menu-text">{{ dailyDigest }}</text>
+        </view>
+      </view>
+      <view v-if="statusMoreOpen" class="theme-menu-mask" @tap="statusMoreOpen = false"></view>
+      <view
         v-for="t in bottomToolsList"
         :key="'sb-' + t.key"
         class="status-tool"
@@ -2895,11 +2936,12 @@ import { confirmPaidTranscription } from '@/utils/paidTranscribeGate.js'
 import { getCurrentUser, getSessionId } from '@/utils/auth.js'
 import { mergeMembers } from '@/utils/mergeMembers.js'
 import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabWording.js'
+import { ownerlessText, withoutOwner } from '@/utils/projectHandover.js'
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet, showDialog } from '@/utils/dialog.js'
 import { deleteProjectAndTell } from '@/utils/caseLibraryDelete.js'
-import { changeAiAccess } from '@/utils/aiAccess.js'
+import { aiBlockedFeatureOn, changeAiAccess } from '@/utils/aiAccess.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
 import { markdownToPlainText } from '@/utils/markdownPlain.js'
@@ -2977,6 +3019,7 @@ import { panelSwitchingMethods } from './panelSwitching.js'
 import explorerRecordingMixin from './explorerRecording.js'
 import explorerOcrMixin from './explorerOcr.js'
 import firstTaskRunnerMixin from './firstTaskRunner.js'
+import aiMadeFilesMixin from './aiMadeFiles.js'
 import { menuCommandsMethods } from './menuCommands.js'
 import { agentClientActionMethods } from './agentClientActions.js'
 import { librePoolMethods } from './librePool.js'
@@ -3039,6 +3082,7 @@ import { documentLinkPreviewMethods } from './documentLinkPreview.js'
 import DocumentLinkPreview from '@/components/DocumentLinkPreview.vue'
 import { useLitigationGeneration } from '@/composables/useLitigationGeneration.js'
 import { companyLabelKey } from '@/config/projectTypes.js'
+import { visibleLabelFor } from '@/utils/visibleLabel.js'
 
 // 网页标签保活上限（只在 Web/H5 生效，桌面端保活是 BrowserView 的活，见 leftWebTabs）。
 // 为什么要有上限、而桌面端可以不要：从窗口摘下的 BrowserView 会被 Chromium 冻住渲染进程，
@@ -3050,7 +3094,7 @@ const WEB_KEEPALIVE_MAX = 5
 let consentCheckedThisRun = false
 
 export default {
-  mixins: [explorerRecordingMixin, explorerOcrMixin, firstTaskRunnerMixin],
+  mixins: [explorerRecordingMixin, explorerOcrMixin, firstTaskRunnerMixin, aiMadeFilesMixin],
   setup() {
     return { requestLitigationGeneration: useLitigationGeneration() }
   },
@@ -3927,6 +3971,9 @@ export default {
           || this.projectId == null || this.projectId === '' || !this.project || this.project.id == null
           || !['USER', 'ADMIN'].includes(role)
           || String(this.project.id) !== String(this.projectId)) return false
+      // 负责人注销后，有人接手之前服务器不收任何改动（dev-board#2715）。只看这个项目自己：
+      // 案件库那边没有负责人时本机副本照常能改，只是暂时交不上去
+      if (this.project.ownerState === 'OWNERLESS') return false
       // C8：案件库说我是只读成员（或已被移出）时只**收紧**不放宽：本机副本照样能读，但不让改——
       // 改了也交不上去，律师会以为改动到了团队。云端角色从不用来授予写权限。
       if (this.collabMemberBlocked) return false
@@ -4100,6 +4147,9 @@ export default {
       // of switching to 「暂时连不上案件库」 once the offline check comes back (the lawyer thought it was lost)
       // C8 gate：只读成员的待上传记录永远交不上去——身份排在「有改动还没交稿」之前，与协作弹窗同序
       if (c.myRole === 'READ_ONLY' && !c.remoteAhead) return this.$t('version.readOnlyMemberState')
+      if (withoutOwner(c) && !c.remoteAhead) {
+        return ownerlessText((k) => this.$t(k), c, c.pendingUpload || this.versionUnsaved)
+      }
       if (this.collabRetryQueued && c.pendingUpload) return this.$t('workbench.collabQueuedOffline')
       // 「同事交了新稿」四处同源（utils/collabWording.js）：后端给得出作者时说清楚是
       // 本人的另一台电脑还是哪位同事、几版；给不出（老服务端）才落回这句老文案。
@@ -4125,6 +4175,7 @@ export default {
       if (this.documentMergeState.running) return 'blue'
       if (this.adoptConflictPending) return 'amber'
       const c = this.collabCloud || {}
+      if (withoutOwner(c) && !c.offline && !c.remoteAhead) return 'amber'
       if (!c.removed && this.collabRetryQueued && (c.offline || c.pendingUpload)) return 'blue' // C50: queued, not a warning
       if (c.removed || c.offline) return 'amber'
       if (c.remoteAhead || c.pendingUpload || this.versionUnsaved) return 'blue'
@@ -5039,9 +5090,10 @@ export default {
     this.pollDdClientInbox()
     registerQuitSave(this, async () => {
       if (this._projectVersionBusy) return { failed: 1 }
-      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true })
+      const unsaved = new Set()
+      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true, unsaved })
       this.flushTabSnapshot()
-      return result
+      return { ...result, unsaved: [...unsaved] }
     })
     // 多实例守卫：本页经 navigateTo 反复进入时页面栈里会有多个存活实例，每个都在
     // mounted 绑定了全局（ipcRenderer/window 级）监听；全局事件只让最近展示的实例
@@ -6039,8 +6091,10 @@ export default {
         const result = await flushDirtyEditors(
           this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
-            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),
+          const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
+          if (refused) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'),
+              content: refused.invalidDocxLink ? this.$t('editor.invalidDocxLink', refused.invalidDocxLink) : this.$t('editor.invalidDocxSave'),
               showCancel: false, confirmText: this.$t('editor.keepEditing') })
           } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -6621,6 +6675,7 @@ export default {
     },
     /** 脱敏副本刚生成（dev-board#2801）：问一次原件还给不给 AI 看，默认不给。 */
     async askAiAccessAfterRedaction(fileId, copy, exposedNames = []) {
+        if (!aiBlockedFeatureOn()) return
         const projectId = this.projectId
         const isCurrent = () => String(this.projectId) === String(projectId)
         try {
@@ -8087,8 +8142,10 @@ export default {
         const result = await flushDirtyEditors(
           this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
-            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),
+          const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
+          if (refused) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'),
+              content: refused.invalidDocxLink ? this.$t('editor.invalidDocxLink', refused.invalidDocxLink) : this.$t('editor.invalidDocxSave'),
               showCancel: false, confirmText: this.$t('editor.keepEditing') })
           } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -8421,6 +8478,7 @@ export default {
             changed = true
           }
           if (!!f.aiBlocked !== !!src.aiBlocked) f.aiBlocked = src.aiBlocked === true
+          if (!!f.aiBlockRestored !== !!src.aiBlockRestored) f.aiBlockRestored = src.aiBlockRestored === true
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'fileSize')) f.fileSize = src.fileSize
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'wpsFileId') && src.wpsFileId !== f.wpsFileId) {
             this.evictPdfKeepAlive(pane, f.id, { includeActive: false })
@@ -8726,13 +8784,13 @@ export default {
         this.aiContextLoading = false
       }
     },
-    handleChatInterfaceAction({ type, msg }) {
+    handleChatInterfaceAction({ type, msg, conversationId }) {
       if (type === 'insert') {
         this.insertAiMessageToDoc(msg)
       } else if (type === 'replace') {
         this.applyAiMessageToSelection(msg)
       } else if (type === 'export') {
-        this.openExportDialog(msg)
+        this.openExportDialog(msg, conversationId)
       } else if (type === 'save-vault') {
         const md = stripLeadingBlankLines((msg && msg.content) || '')
         this.openVaultSave({ markdown: md }, vaultNoteNameFromMarkdown(md))
@@ -8812,6 +8870,7 @@ export default {
       return {
         fileId: Number(fileId),
         aiBlocked: this.editorHoldsAiBlockedFile(),
+        aiBlockRestored: this.aiBlockedEditorTab()?.aiBlockRestored === true,
         executor: (action, params) => ex.executeCommand(action, params || {})
       }
     },
@@ -9690,7 +9749,7 @@ export default {
     },
 
     // --- AI 导出为 Word ---
-    async openExportDialog(message) {
+    async openExportDialog(message, conversationId) {
       if (!this.projectId) {
         uni.showToast({ title: this.$t('workbench.projectNotReady'), icon: 'none' })
         return
@@ -9699,7 +9758,7 @@ export default {
         uni.showToast({ title: this.$t('workbench.noExportContent'), icon: 'none' })
         return
       }
-      this.exportSourceMessage = message
+      this.exportSourceMessage = { content: message.content, conversationId }
       // 默认文件名：项目名 + 时间
       const baseName = this.project.name || this.$t('workbench.aiReplyBaseName')
       const ts = new Date()
@@ -9823,11 +9882,14 @@ export default {
 
       this.exportLoading = true
       try {
+        // 第一次先问要不要带「AI生成内容」（dev-board#3062）；加不加由后端按记下的回答决定
+        await visibleLabelFor(this.exportSourceMessage.conversationId)
         const createdFile = await exportAiDocx({
           projectId,
           parentId,
           fileName: name,
-          markdown: this.exportSourceMessage.content
+          markdown: this.exportSourceMessage.content,
+          conversationId: this.exportSourceMessage.conversationId
         })
 
         this.showExportDialog = false

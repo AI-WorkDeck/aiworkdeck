@@ -259,6 +259,7 @@ export default {
   errLocalAiMemory: "“Ekip kuralları” tüm ekiple paylaşılan kuralları içerir. “Yalnızca yerel yapay zekâ” olarak ayarlanamaz ve bu ayardaki klasörler içine taşınamaz.",
   errLocalAiList: '“Yalnızca yerel yapay zekâ” listesi okunamıyor. Önce yeniden oluşturun.',
   localAiOriginal: 'Bu kopyayı yalnızca bu bilgisayardaki yapay zekâ okuyabilir. Projedeki aslını bulut yapay zekâsı hâlâ okuyabilir; bunu önlemek için asıl dosyada “{hide}” seçeneğini kullanın.',
+  localAiOriginalOff: 'Bu kopyayı yalnızca bu bilgisayardaki yapay zekâ okuyabilir. Projedeki aslını bulut yapay zekâsı hâlâ okuyabilir.',
   metaSaved: '{name} kaydetti · {time}',
   metaChecked: '{name} kontrol etti · {time}',
   namesReplacedTag: 'Müvekkil adları değiştirildi',

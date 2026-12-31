@@ -120,6 +120,7 @@ class PptxGenerateNamingTest {
         doAnswer(call -> taskFailures.add(call.getArgument(1))).when(tasks).failTask(any(), any());
         PptxTools tools = new PptxTools(client, target, files, mock(EditorBridgeService.class), storages, models, tasks,
                 factory, mock(PlatformAiChannel.class), resolver, mock(com.checkba.service.pack.NativePackService.class));
+        tools.setAigcLabelsForTest(labels);
         return tools.performPptGenerationWithProgress("汇报", PROJECT, parentId, fileName, null, language, null, "conv", 7L, true);
     }
 
@@ -410,5 +411,53 @@ class PptxGenerateNamingTest {
                 (java.util.function.Predicate<java.nio.file.Path>) path -> false);
         assertTrue(scanned.stream().anyMatch(d -> d.text().equals("text")));
         assertTrue(scanned.stream().noneMatch(d -> d.text().equals("half written")));
+    }
+
+    private com.checkba.service.aigc.AigcFileLabels labels;
+
+    @Test
+    @DisplayName("dev-board#3049：生成的 PPT 带 AIGC 标识；补页沿用原编号，旧文件没有的按新生成的盖")
+    void generatedDecksCarryTheAigcRecord(@TempDir Path home) throws Exception {
+        labels = com.checkba.service.aigc.AigcTestLabels.mainland(home, true);
+        generate(service, null, "汇报.pptx", com.checkba.service.aigc.AigcTestLabels.sample("pptx"));
+        assertEquals(List.of(), taskFailures);
+        var entry = com.checkba.service.aigc.AigcTestLabels.entryOf(Files.readAllBytes(root.resolve("汇报.pptx")), "pptx", home, "pptx-generate");
+        assertEquals("conv", entry.conversationId());
+        assertEquals(7L, entry.userId());
+
+        ProjectFile made = files.findAll().stream().filter(f -> "汇报.pptx".equals(f.getName())).findFirst().orElseThrow();
+        PptxTools tools = bareTools();
+        tools.setAigcLabelsForTest(labels);
+        Path temp = dir.resolve("again.pptx");
+        Files.write(temp, com.checkba.service.aigc.AigcTestLabels.sample("pptx"));
+        tools.labelRegeneratedDeck(made, temp, 7L, "conv-2");
+        assertEquals(entry.id(), com.checkba.service.aigc.AigcTestLabels.numberIn(Files.readAllBytes(temp), "pptx"));
+
+        Files.write(root.resolve("汇报.pptx"), com.checkba.service.aigc.AigcTestLabels.sample("pptx"));
+        Files.write(temp, com.checkba.service.aigc.AigcTestLabels.sample("pptx"));
+        tools.labelRegeneratedDeck(made, temp, 7L, "conv-2");
+        assertEquals("conv-2", com.checkba.service.aigc.AigcTestLabels.entryOf(Files.readAllBytes(temp), "pptx", home, "pptx-complete").conversationId());
+    }
+
+    @Test
+    @DisplayName("dev-board#3049：导出的可编辑 PPT 带 AIGC 标识")
+    void theEditableExportCarriesTheAigcRecord(@TempDir Path home) throws Exception {
+        PptxServiceClient client = mock(PptxServiceClient.class);
+        doAnswer(call -> { Files.write(Path.of((String) call.getArgument(1)), com.checkba.service.aigc.AigcTestLabels.sample("pptx")); return null; })
+                .when(client).downloadPptx(anyString(), anyString());
+        PptxTools tools = new PptxTools(client, service, files, mock(EditorBridgeService.class), storages,
+                mock(AiModelProperties.class), mock(BackgroundTaskService.class), mock(ChatModelFactory.class),
+                mock(PlatformAiChannel.class), resolver, mock(com.checkba.service.pack.NativePackService.class));
+        tools.setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(home, true));
+        var ctx = mock(com.checkba.service.ai.tools.ToolContext.class);
+        when(ctx.projectId()).thenReturn(PROJECT);
+        when(ctx.conversationId()).thenReturn("conv-3");
+        com.checkba.service.ai.tools.ToolContextHolder.set(ctx);
+        try {
+            assertEquals("可编辑.pptx", tools.saveEditableExportToProject("/files/x.pptx", "可编辑.pptx", null));
+        } finally {
+            com.checkba.service.ai.tools.ToolContextHolder.clear();
+        }
+        assertEquals("conv-3", com.checkba.service.aigc.AigcTestLabels.entryOf(Files.readAllBytes(root.resolve("可编辑.pptx")), "pptx", home, "pptx-export").conversationId());
     }
 }

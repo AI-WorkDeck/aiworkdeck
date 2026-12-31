@@ -205,6 +205,7 @@ export default {
     "conflictMark": "Não salvo: alterado em outro lugar",
     "saveAgain": "Salvar novamente",
     "leaveTitle": "Há informações do caso não salvas",
+    "docsTitle": "Há documentos não salvos",
     "leaveBody": "Não salvo: {fields}. Se você sair sem salvar, essas alterações serão perdidas.",
     "stay": "Ficar aqui",
     "discardLeave": "Não salvar e sair",

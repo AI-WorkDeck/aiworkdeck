@@ -259,6 +259,7 @@ export default {
   errLocalAiMemory: "“Team rules” holds rules shared with the whole team. It cannot be set to local AI only, and such folders cannot be moved into it.",
   errLocalAiList: 'The list of folders for local AI only cannot be read. Recreate it first.',
   localAiOriginal: 'This copy may only be read by AI on this computer. The original in the matter can still be read by cloud AI; to prevent that, choose “{hide}” for it.',
+  localAiOriginalOff: 'This copy may only be read by AI on this computer. The original in the matter can still be read by cloud AI.',
   metaSaved: 'Saved by {name} · {time}',
   metaChecked: 'Reviewed by {name} · {time}',
   namesReplacedTag: 'Client names replaced',

@@ -16,6 +16,22 @@
   },
   "components": [
     {
+      "type": "library",
+      "name": "h2-mvstore-patched",
+      "version": "2.3.232",
+      "licenses": [
+        {
+          "expression": "MPL-2.0 OR EPL-1.0"
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:note",
+          "value": "H2 MVStore and MVMap with local changes (backend/src/main/java/org/h2/mvstore), written into lib/h2-2.3.232.jar; see UPSTREAM.md section 9"
+        }
+      ]
+    },
+    {
       "type": "application",
       "name": "pptx-service",
       "version": "a9a5c36",

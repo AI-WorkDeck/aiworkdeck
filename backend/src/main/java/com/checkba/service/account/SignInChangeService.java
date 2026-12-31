@@ -54,6 +54,9 @@ public class SignInChangeService {
      * 清单里早于关联的那些变更当时找不到人、被跳过了，要为这些账户从头补一遍；每条关联只补一次。
      */
     static final String LINKED = "account.sign-in-changes.linked-id";
+    /** 官网已注销账户清单读到的时间；每次从它往前一天读起。 */
+    static final String CLOSED_UP_TO = "account.closed-accounts.up-to";
+    static final Duration CLOSED_OVERLAP = Duration.ofDays(1);
     /** 有值 = 跨境同意留痕上线之前就在官网注销的账户，已经从清单里补过收尾。 */
     static final String CONSENTS_CLOSED = "account.sign-in-changes.consents-closed";
     /**
@@ -80,9 +83,19 @@ public class SignInChangeService {
     private com.checkba.repository.DroppedAccountBindingRepository droppedBindings;
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
+    /** 注销登记（dev-board#2715）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AccountClosureRegister closures;
+    /** 数据库之外的注销名单（dev-board#2715）：注销提交后马上写。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AccountClosureLedger ledger;
+    /** 默认关：第一次会把官网历史上注销过的账户全过一遍，先用 {@link #countClosedAccounts} 数清楚再开。留空（null）也是关。 */
+    @org.springframework.beans.factory.annotation.Value("${account.closed-list-enabled:}")
+    private Boolean closedListOn;
     private final AccountDeletionService accounts;
     private final TransactionTemplate transaction;
     private boolean failing;
+    private boolean closedFailing;
 
     public SignInChangeService(MobileBillingClient website, SystemSettingService settings, AwdkLoginService login,
                                AccountBindingRepository bindings, DeviceTokenService deviceTokens,
@@ -116,6 +129,92 @@ public class SignInChangeService {
         }
     }
 
+    /**
+     * 核对官网已注销账户的清单（dev-board#2970）：变更清单漏掉的注销，在这里走同一条删除流程。
+     * 已经删过的账户再过一遍什么都不做。一页全部处理完才推进 {@link #CLOSED_UP_TO}。
+     */
+    @Scheduled(fixedDelay = 3_600_000, initialDelay = 60_000)
+    public void pollClosedAccounts() {
+        if (!Boolean.TRUE.equals(closedListOn)) return;
+        try {
+            String read = settings.get(CLOSED_UP_TO, null);
+            readClosedList(read == null ? null : Instant.parse(read).minus(CLOSED_OVERLAP), page -> {
+                try {
+                    for (var closed : page) {
+                        var change = new SignInChange(0, closed.accountId(), true, closed.closedAt(), List.of(), true);
+                        login.exclusively(() -> transaction.executeWithoutResult(status -> closeAccount(change)));
+                    }
+                } finally {
+                    if (ledger != null) ledger.write();
+                }
+                settings.set(CLOSED_UP_TO, page.get(page.size() - 1).closedAt().toString());
+            });
+            if (closedFailing) log.info("官网已注销账户核对已恢复");
+            closedFailing = false;
+        } catch (RuntimeException e) {
+            if (!closedFailing) log.warn("官网已注销账户核对失败，将持续重试: {}", e.getClass().getSimpleName());
+            closedFailing = true;
+        }
+    }
+
+    private void readClosedList(Instant since, java.util.function.Consumer<List<MobileBillingClient.ClosedAccount>> page) {
+        String after = null;
+        MobileBillingClient.ClosedAccounts read;
+        do {
+            read = website.closedAccounts(since, after);
+            if (read.accounts().isEmpty()) return;
+            var last = read.accounts().get(read.accounts().size() - 1);
+            // 没有往后走就会读个没完
+            if (after != null && (last.closedAt().isBefore(since) || last.closedAt().equals(since) && last.accountId().compareTo(after) <= 0))
+                throw new MobileBillingClient.MobileBillingException(com.checkba.service.mobile.MobileBillingKind.UNAVAILABLE, "closed-accounts list did not move forward");
+            page.accept(read.accounts());
+            since = last.closedAt();
+            after = last.accountId();
+        } while (read.more());
+    }
+
+    /**
+     * @param listed 官网清单上的账户数
+     * @param accounts 本机会被注销的账号数
+     * @param linksOnly 只解除旧关联、账号留下的人数（他还在用别的官网账户）
+     * @param projects 会被注销的账号名下的项目数，含下面两项
+     * @param firmProjects 其中属于律所的
+     * @param hiddenWorkspaces 其中系统自建的个人工作区（临时文件、草稿、助理）
+     */
+    public record ClosedListCount(int listed, int accounts, int linksOnly, long projects, long firmProjects, long hiddenWorkspaces) {}
+
+    /**
+     * 只数不动（dev-board#2970）：从头读一遍官网清单，按 {@link #closeAccount} 的判断数会影响多少，不写任何东西，也不动进度。
+     * 与开关无关。中途读不到就抛出，不给半份数字。
+     */
+    public ClosedListCount countClosedAccounts() {
+        Set<String> listed = new java.util.HashSet<>();
+        readClosedList(null, page -> page.forEach(closed -> listed.add(closed.accountId())));
+        return transaction.execute(status -> {
+            Set<Long> deleted = new java.util.HashSet<>(), kept = new java.util.HashSet<>();
+            for (String account : listed) {
+                Long userId = ownerNow(account, false);
+                if (userId == null) continue;
+                List<AccountBinding> own = bindings.findByUserIdIn(List.of(userId));
+                // 账号已不在、只剩留底：没有可删的人
+                if (own.isEmpty() && entityManager.find(com.checkba.model.entity.User.class, userId) == null) continue;
+                // 名下几条关联全在清单上才会删到人，还有一条不在就只解除关联
+                (own.stream().allMatch(b -> listed.contains(b.getExternalAccountId())) ? deleted : kept).add(userId);
+            }
+            long projects = 0, firm = 0, hidden = 0;
+            for (Long userId : deleted) {
+                for (var project : entityManager.createQuery("select p from Project p where p.userId = :user", com.checkba.model.entity.Project.class)
+                        .setParameter("user", userId).getResultList()) {
+                    projects++;
+                    if (project.isHiddenWorkspace()) hidden++;
+                    else if (project.getFirmId() != null) firm++;
+                }
+                entityManager.clear();
+            }
+            return new ClosedListCount(listed.size(), deleted.size(), kept.size(), projects, firm, hidden);
+        });
+    }
+
     void catchUp() {
         closeConsentsOfEarlierDeletions();
         replayForNewLinks();
@@ -136,6 +235,7 @@ public class SignInChangeService {
                     apply(change);
                     settings.set(CURSOR, String.valueOf(change.id()));
                 }));
+                if (change.deleted() && ledger != null) ledger.write();
                 cursor = change.id();
             }
         } while (cursor < page.last());
@@ -181,6 +281,7 @@ public class SignInChangeService {
                 if (change.id() > upTo) break;
                 if (accounts.contains(change.accountId())) {
                     login.exclusively(() -> transaction.executeWithoutResult(status -> apply(change)));
+                    if (change.deleted() && ledger != null) ledger.write();
                 }
                 at = change.id();
             }
@@ -260,14 +361,21 @@ public class SignInChangeService {
     private void closeAccount(SignInChange change) {
         String account = change.accountId();
         Long userId = ownerNow(account, false);
-        if (userId == null) return;
+        if (userId == null) {
+            // 应用内注销已经删完：官网这条通知与那一行登记是同一件事
+            if (closures != null) closures.claim(change);
+            return;
+        }
         boolean alive = entityManager == null || AccountBindingOwnership.lock(entityManager, userId);
         // 先账号行、后绑定行、再留底行：与登录、自愈、改绑同一顺序
         Long bound = ownerNow(account, true);
         Long copied = entityManager == null ? copyOf(account).map(DroppedAccountBinding::getUserId).orElse(null)
                 : AccountBindingOwnership.copyOwner(entityManager, account).orElse(null);
         Long owner = bound != null ? bound : copied;
-        if (owner == null) return;
+        if (owner == null) {
+            if (closures != null) closures.claim(change);
+            return;
+        }
         if (!owner.equals(userId)) {
             throw new IllegalStateException("account owner changed while waiting for the lock; retry next round");
         }
@@ -276,6 +384,7 @@ public class SignInChangeService {
         Optional<DroppedAccountBinding> copy = copyOf(account);
         if (!alive && binding.isEmpty()) {
             copy.ifPresent(c -> droppedBindings.delete(c));
+            if (closures != null) closures.claim(change);
             log.info("官网注销的账户在本机的账号已不在，只清掉遗留的留底 userId={}", userId);
             return;
         }
@@ -297,6 +406,10 @@ public class SignInChangeService {
                 return;
             }
             if (consentRecords != null) consentRecords.close(userId, change.at());
+        }
+        if (closures != null) {
+            if (alive) closures.register(userId, account, change);
+            else closures.claim(change);
         }
         int ended = deleteClosedAccount(userId);
         if (!alive) {

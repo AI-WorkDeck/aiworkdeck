@@ -259,6 +259,7 @@ export default {
   errLocalAiMemory: "「團隊規矩」存放全團隊共用的規則，不能設為只用本機 AI，也不能把這類資料夾移進去。",
   errLocalAiList: '「只用本機 AI」的名單無法讀取，請先重新產生。',
   localAiOriginal: '這份副本只允許本機 AI 讀取。專案裡的原件仍可交給雲端 AI；如需避免，請對原件選「{hide}」。',
+  localAiOriginalOff: '這份副本只允許本機 AI 讀取。專案裡的原件仍可交給雲端 AI。',
   metaSaved: '{name} 存入 · {time}',
   metaChecked: '{name} 核 · {time}',
   namesReplacedTag: '客戶名稱已替換',

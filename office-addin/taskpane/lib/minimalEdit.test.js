@@ -15,7 +15,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { minimalEdits, substringEdits } from './minimalEdit.js'
+import { lineEdits, minimalEdits, substringEdits } from './minimalEdit.js'
 
 /** 按差分段逐段替换，还原出新文（模拟「接受全部修订」） */
 function applyEdits(oldStr, edits) {
@@ -296,5 +296,53 @@ test('substringEdits 随机脚本：从右到左逐段落笔后恒等于目标�
       text = text.slice(0, e.start) + e.newText + text.slice(e.end)
     }
     assert.equal(text, after, `第 ${round} 轮不恒等：${before} -> ${after}`)
+  }
+})
+
+/* ==================== lineEdits：没改的句子不动、改动不跨换行（dev-board#3097） ==================== */
+
+/** 修订读法：[-删-][+增+]，软换行写成 ⏎、段落符写成 ¶ */
+function shown(oldStr, edits) {
+  let out = ''
+  let cursor = 0
+  for (const e of edits) {
+    out += oldStr.slice(cursor, e.start) + (e.oldText ? `[-${e.oldText}-]` : '') + (e.newText ? `[+${e.newText}+]` : '')
+    cursor = e.end
+  }
+  return (out + oldStr.slice(cursor)).replace(/\v/g, '⏎').replace(/[\r\n]/g, '¶')
+}
+
+test('lineEdits：没改的句子和换行一个字都不碰，改动不跨换行', () => {
+  for (const [name, oldStr, newStr, want] of [
+    ['软换行读出来是 \\v，新文写的是 \\n', '第二条 费用\v总额为300,000元。甲方应在三十日内付款。', '第二条 费用\n总额为300,000元。甲方应在六十日内付款。',
+      '第二条 费用⏎总额为300,000元。甲方应在[-三十-][+六十+]日内付款。'],
+    ['标题和正文各改一处', '第二条 费用\v乙方提供服务，总额三万元。', '第二条 价款\n乙方提供服务，总额五万元。',
+      '第二条 [-费用-][+价款+]⏎乙方提供服务，总额[-三万-][+五万+]元。'],
+    ['删掉后一句，前一句完整', '甲方应在三日内付款。验收后甲方应付清尾款。', '甲方应在三日内付款。', '甲方应在三日内付款。[-验收后甲方应付清尾款。-]'],
+    ['短句夹在两处改动之间', '甲方付款。无息。乙方交货。', '丙方付款。无息。丁方交货。', '[-甲-][+丙+]方付款。无息。[-乙-][+丁+]方交货。'],
+    ['中间加一行', '标题\v第一句。\v第三句。', '标题\n第一句。\n新加的一句。\n第三句。', '标题⏎第一句。⏎[+新加的一句。¶+]第三句。'],
+    ['加一行的同时改了后一行', '标题\v乙方应当每月交付报告', '标题\n双方另有约定的除外\n乙方应当每周交付报告', '标题⏎[+双方另有约定的除外¶+]乙方应当每[-月-][+周+]交付报告'],
+    ['末尾加一行', '标题\v第一句。', '标题\n第一句。\n第二句。', '标题⏎第一句。[+¶第二句。+]'],
+    ['英文', 'Payment\vThe Buyer shall pay within 30 days. No interest accrues.', 'Payment\nThe Buyer shall pay within 60 days. No interest accrues.',
+      'Payment⏎The Buyer shall pay within [-30-][+60+] days. No interest accrues.'],
+    ['只有换行写法不同', '标题\v正文', '标题\n正文', '标题⏎正文']
+  ]) {
+    const edits = lineEdits(oldStr, newStr)
+    assertShape(oldStr, edits)
+    assert.equal(shown(oldStr, edits), want, name)
+  }
+})
+
+test('lineEdits：随机多行文本，接受后等于新文，没改的行不进修订', () => {
+  let seed = 11
+  const pick = (n) => (seed = (seed * 48271) % 2147483647) % n
+  const line = () => Array.from({ length: pick(7) }, () => ['甲', '乙', '方', ' ', 'pay', '3', '。', '，'][pick(8)]).join('')
+  for (let round = 0; round < 5000; round++) {
+    const a = Array.from({ length: 1 + pick(4) }, line)
+    const b = pick(2) ? Array.from({ length: 1 + pick(4) }, line) : a.map((x) => (pick(3) ? x : line()))
+    const oldStr = a.join('\v')
+    const edits = lineEdits(oldStr, b.join('\n'))
+    assertShape(oldStr, edits)
+    assert.equal(applyEdits(oldStr, edits).replace(/\v/g, '\n'), b.join('\n'), JSON.stringify([a, b]))
   }
 })

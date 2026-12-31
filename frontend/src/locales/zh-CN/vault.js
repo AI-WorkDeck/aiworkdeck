@@ -260,6 +260,7 @@ export default {
   errLocalAiMemory: "“团队规矩”存放全团队共用的规则，不能设为只用本机 AI，也不能把这类文件夹移进去。",
   errLocalAiList: '“只用本机 AI”的名单无法读取，请先重新生成。',
   localAiOriginal: '这份副本只允许本机 AI 读取。项目里的原件仍可交给云端 AI；如需避免，请对原件选“{hide}”。',
+  localAiOriginalOff: '这份副本只允许本机 AI 读取。项目里的原件仍可交给云端 AI。',
   metaSaved: '{name} 存入 · {time}',
   metaChecked: '{name} 核 · {time}',
   namesReplacedTag: '客户名称已替换',

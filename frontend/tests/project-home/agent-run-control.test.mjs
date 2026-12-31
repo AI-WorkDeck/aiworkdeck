@@ -10,8 +10,10 @@ import { readFileSync } from 'node:fs'
 import {
   cancelledEditedDocument,
   formatUndoFiles,
+  beginUndoHold,
   shouldOfferRunUndo,
   stopNoticeForCancelled,
+  takeUnfinishedUndo,
   undoResultView,
 } from '../../src/utils/agentRunControl.js'
 
@@ -83,7 +85,7 @@ test('POST /undo 的结果：成功换成已撤销；部分失败点名并保留
 
   assert.equal(undoResultView(404, { code: 'NO_CHECKPOINT' }, t).state, 'gone')
   assert.equal(undoResultView(409, { code: 'RUN_ACTIVE' }, t).message, 'chat.undoRunBusy')
-  assert.equal(undoResultView(409, { code: 'UNDO_IN_PROGRESS' }, t).state, 'running')
+  assert.equal(undoResultView(409, { code: 'UNDO_IN_PROGRESS' }, t).state, 'idle', '不能停在「正在恢复…」')
   assert.equal(undoResultView(403, { message: 'denied' }, t).state, 'idle')
 })
 
@@ -98,7 +100,7 @@ test('ChatInterface：撤销行挂在 RootBubble 之后，确认后才 POST，�
   assert.match(CI, /\$t\('chat\.undoRun'\)/)
   const handler = bodyOf(CI, 'const handleUndoRun = () => {')
   assert.ok(handler, '找不到 handleUndoRun')
-  assert.ok(handler.indexOf('uni.showModal') < handler.indexOf("agentRunApi('undo', 'POST')"),
+  assert.ok(handler.indexOf('uni.showModal') < handler.indexOf("agentRunApi('undo', 'POST', conversationId)"),
     '恢复会丢弃本轮全部修改（含此后的手改），必须先确认')
   assert.match(handler, /undoRunConfirmContent/)
   assert.match(CI, /agentRunApi\('undo'\)/, '快照只在后端内存里（24 小时 TTL），出不出入口要问后端')
@@ -110,14 +112,89 @@ test('ChatInterface：撤销前先重连本会话 SSE，编辑器指令才有通
   const handler = bodyOf(CI, 'const handleUndoRun = () => {')
   const reattach = handler.indexOf('await reattachSSE(')
   assert.ok(reattach > 0, '撤销前要 reattachSSE')
-  assert.ok(reattach < handler.indexOf("agentRunApi('undo', 'POST')"), '必须在 POST 之前')
+  assert.ok(reattach < handler.indexOf("agentRunApi('undo', 'POST', conversationId)"), '必须在 POST 之前')
 })
 
 test('POST /undo 回 EDITOR_DISCONNECTED：保留入口可重试，提示用后端给的说明', () => {
   const v = undoResultView(409, { code: 'EDITOR_DISCONNECTED', message: 'Reopen and retry' }, t)
   assert.equal(v.state, 'idle')
-  assert.match(v.message, /chat\.undoRunFailed/)
+  assert.match(v.message, /chat\.undoRunNotUndone/)
   assert.match(v.message, /Reopen and retry/)
+})
+
+test('撤销没成功：文件确定没变才说「还是 AI 改过的样子」；分不清就请用户核对，不露出状态码与英文报错', () => {
+  const failed = unchanged => undoResultView(200, { status: 'failed', restored: [],
+    failures: [{ fileId: 1, name: 'A.docx', error: 'why', unchanged }] }, t)
+  assert.match(failed(true).message, /chat\.undoRunNotUndone.*A\.docx.*why/)
+  assert.match(failed(false).message, /chat\.undoRunFailed/)
+  for (const v of [undoResultView(500, null, t, 'A.docx'), undoResultView(0, null, t, 'A.docx')]) {
+    assert.equal(v.state, 'idle')
+    assert.equal(v.message, 'chat.undoRunUnconfirmed{"files":"A.docx"}')
+  }
+})
+
+// 撤销期间打字、切换都挡住；出了结果（哪怕已不在原来那段对话）一定告诉用户；按钮恢复可点。
+function runUndoClick(respond) {
+  const log = []
+  const undo = { value: { key: 'conv-1:b1', available: true, files: [{ name: 'A.docx' }], state: 'idle' } }
+  const conversation = { value: 'conv-1' }
+  const deps = {
+    runUndo: undo, isStreaming: { value: false }, currentConversationId: conversation, t, formatUndoFiles, undoResultView,
+    reattachSSE: async id => { log.push('sse ' + id) },
+    agentRunApi: async (path, method, id) => { log.push(`${method} ${id}`); return respond({ undo, conversation }) },
+    beginUndoHold: () => { log.push('hold'); return () => log.push('release') },
+    announceAiChangesWithdrawn: () => log.push('withdrawn'),
+    uni: { showModal: o => { if (o.success) return o.success({ confirm: true }); log.push('modal ' + o.content) }, showToast: o => log.push('toast ' + o.title) },
+  }
+  new Function(...Object.keys(deps), `${bodyOf(CI, 'const handleUndoRun = () => {')}; handleUndoRun()`)(...Object.values(deps))
+  return { log, undo, conversation }
+}
+const answers = (status, body) => async () => ({ status, json: async () => body })
+const settled = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)) }
+
+test('撤销没成功：先挡住输入再发请求，出结果后放开、弹窗说清、按钮可再点', async () => {
+  const w = runUndoClick(answers(200, { status: 'failed', restored: [], failures: [{ name: 'A.docx', error: 'why', unchanged: true }] }))
+  await settled()
+  assert.deepEqual(w.log.slice(0, 4), ['hold', 'sse conv-1', 'POST conv-1', 'release'])
+  assert.match(w.log[4], /^modal chat\.undoRunNotUndone/)
+  assert.equal(w.undo.value.state, 'idle')
+  assert.equal(w.undo.value.available, true)
+})
+
+test('等结果时最后一条气泡换了、或人已在别的对话：结果照样告诉用户，不套到别的对话头上', async () => {
+  const elsewhere = runUndoClick(async ({ undo, conversation }) => {
+    conversation.value = 'conv-2'
+    undo.value = { key: 'conv-2:b9', available: true, files: [], state: 'idle' }
+    return { status: 500, json: async () => { throw new Error('no body') } }
+  })
+  await settled()
+  assert.ok(elsewhere.log.some(line => line.startsWith('modal chat.undoRunUnconfirmed')), elsewhere.log.join())
+  assert.equal(elsewhere.undo.value.state, 'idle')
+
+  const rebuilt = runUndoClick(async ({ undo }) => {
+    undo.value = { key: 'conv-1:b2', available: true, files: [], state: 'idle' }
+    return { status: 200, json: async () => ({ status: 'ok', restored: ['A.docx'], failures: [] }) }
+  })
+  await settled()
+  assert.equal(rebuilt.undo.value.state, 'done')
+})
+
+test('撤销途中应用被关：下次打开提醒核对一次；正常出结果的不提醒', () => {
+  const store = new Map(), listeners = new Set(), calls = []
+  const storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) }
+  const win = { localStorage: storage, focus() {}, addEventListener: (n, f, c) => listeners.add(f), removeEventListener: (n, f, c) => listeners.delete(f) }
+  const ui = { showLoading: o => calls.push('show ' + o.mask), hideLoading: () => calls.push('hide') }
+  const release = beginUndoHold({ files: 'A.docx', title: 'x', win, ui, overlay: on => calls.push('overlay ' + on) })
+  let stopped = 0
+  ;[...listeners][0]({ preventDefault: () => stopped++, stopImmediatePropagation: () => stopped++ })
+  assert.equal(stopped, 2, '撤销期间按键不进文档')
+  assert.equal(takeUnfinishedUndo(storage), 'A.docx', '还没 release 就没了 = 应用中途被关')
+  assert.equal(takeUnfinishedUndo(storage), '', '只提醒一次')
+  release()
+  assert.equal(listeners.size, 0)
+  assert.deepEqual(calls, ['overlay true', 'show true', 'hide', 'overlay false'])
+  beginUndoHold({ files: 'B.docx', title: 'x', win, ui, overlay() {} })()
+  assert.equal(takeUnfinishedUndo(storage), '')
 })
 
 // ---- 5. 暂停 / 继续 ----
@@ -180,7 +257,7 @@ test('新增文案在中英文词条里都有', async () => {
   const zh = (await import('../../src/locales/zh-CN/chat.js')).default
   const en = (await import('../../src/locales/en-US/chat.js')).default
   for (const key of ['pauseRun', 'pausePending', 'pauseFailed', 'continueHintUserPaused', 'continueHintPausedGeneric',
-    'undoRun', 'undoRunConfirmContent', 'undoRunDone', 'undoRunPartial', 'undoRunUnavailable']) {
+    'undoRun', 'undoRunNotUndone', 'undoRunUnconfirmed', 'undoRunConfirmContent', 'undoRunDone', 'undoRunPartial', 'undoRunUnavailable']) {
     assert.ok(zh[key] && en[key], key)
   }
   const zhStream = (await import('../../src/locales/zh-CN/agentStream.js')).default

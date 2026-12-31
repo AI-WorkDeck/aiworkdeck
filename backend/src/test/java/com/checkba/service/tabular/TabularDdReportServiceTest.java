@@ -399,4 +399,34 @@ class TabularDdReportServiceTest {
         }
         return out;
     }
+
+    @Test
+    void theReportIsMarkedOnlyWhenTheAiWroteItsSummary(@org.junit.jupiter.api.io.TempDir Path home) { // dev-board#3049
+        var reader = org.mockito.Mockito.mock(TabularTableReaderService.class);
+        var files = org.mockito.Mockito.mock(com.checkba.service.ProjectFileService.class);
+        var factory = org.mockito.Mockito.mock(com.checkba.service.ai.ChatModelFactory.class);
+        var model = org.mockito.Mockito.mock(dev.langchain4j.model.chat.ChatLanguageModel.class);
+        org.mockito.Mockito.when(reader.loadSnapshot("tabular-review", 1L, "tbl1")).thenReturn(richSnapshot());
+        org.mockito.Mockito.when(factory.getAuxChatModel()).thenReturn(model);
+        org.mockito.Mockito.when(model.generate(org.mockito.ArgumentMatchers.<List<dev.langchain4j.data.message.ChatMessage>>any()))
+                .thenReturn(dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("本次核查发现一项高风险条款。")));
+        var folder = new com.checkba.model.entity.ProjectFile();
+        folder.setId(5L); folder.setName("尽调报告"); folder.setIsFolder(true);
+        org.mockito.Mockito.when(files.createFolder(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(folder);
+        var saved = new java.util.concurrent.atomic.AtomicReference<byte[]>();
+        org.mockito.Mockito.when(files.createFileWithContent(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("docx"), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
+            saved.set(call.getArgument(6));
+            var f = new com.checkba.model.entity.ProjectFile(); f.setId(6L); f.setName("r.docx"); return f;
+        });
+        var service = new TabularDdReportService(reader, files, org.mockito.Mockito.mock(com.checkba.repository.ProjectFileRepository.class), factory, null);
+        service.setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(home, true));
+
+        service.generateAndSave("tabular-review", 1L, 7L, "tbl1", new TabularDdReportService.ReportOptions("all", "zh-CN", List.of(), "尽调报告", "", true));
+        assertEquals(7L, com.checkba.service.aigc.AigcTestLabels.entryOf(saved.get(), "docx", home, "review-table-report").userId());
+        service.generateAndSave("tabular-review", 1L, 7L, "tbl1", new TabularDdReportService.ReportOptions("all", "zh-CN", List.of(), "尽调报告", "", false));
+        assertNull(com.checkba.service.aigc.AigcTestLabels.record(saved.get(), "docx"));
+    }
 }

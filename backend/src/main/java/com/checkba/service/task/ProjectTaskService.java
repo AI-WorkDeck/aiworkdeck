@@ -52,6 +52,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class ProjectTaskService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     private static final String STATUS_OPEN = "OPEN";
     private static final String STATUS_DONE = "DONE";
@@ -680,6 +682,10 @@ public class ProjectTaskService {
         Map<Long, String> result = new HashMap<>();
         for (User u : userRepository.findAllById(userIds)) {
             result.put(u.getId(), LocalIdentityService.displayNameOf(u.getDisplayName()));
+        }
+        for (Long id : userIds) {
+            String missing = result.containsKey(id) ? null : com.checkba.service.account.AccountNames.shown(accountNames, id, null);
+            if (missing != null) result.put(id, missing);
         }
         return result;
     }

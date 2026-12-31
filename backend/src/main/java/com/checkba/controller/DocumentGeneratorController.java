@@ -27,12 +27,19 @@ public class DocumentGeneratorController {
     private final DocumentGeneratorSettings settings;
     private final MachineAccountGuard machineAccountGuard;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcFileLabels aigcLabels;
+
+    public void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
+
     @GetMapping("/settings")
     public Map<String, Object> getSettings() {
         Map<String, Object> r = new HashMap<>();
         r.put("code", 0);
         r.put("enabled", settings.enabled());
         r.put("application", ProductIdentity.applicationName());
+        // AI 生成的文件会带 AIGC 标识时，设置页给出说明（dev-board#3049）
+        r.put("aigcLabel", aigcLabels != null && aigcLabels.enabled());
         return r;
     }
 

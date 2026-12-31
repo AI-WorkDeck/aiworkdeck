@@ -51,7 +51,7 @@ public class DependencyProbe {
             check(error.failure == LibreOfficePdfConverter.Failure.NOT_INSTALLED, "Incorrect missing LO category");
             Files.writeString(root.resolve("missing-lo.txt"), error.getMessage());
         }
-        run(root, "bundled-python.log", List.of(resources.resolve("python/python.exe").toString(), "-I", "-c",
+        run(root, "bundled-python.log", List.of(resources.resolve("python/python.exe").toString(), "-I", "-B", "-c", // -I ignores PYTHONDONTWRITEBYTECODE
                 "import sys,ssl,sqlite3,json; print(json.dumps({'executable':sys.executable,'version':sys.version,'sqlite':sqlite3.sqlite_version}))"), 30);
         // Same production instances remain alive while the runner administrator installs real MSIs.
         write(root, "before.json", before);

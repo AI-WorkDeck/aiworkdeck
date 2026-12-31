@@ -135,6 +135,15 @@ test('七类事件各自挑对键', () => {
   }
 })
 
+test('换负责人：自己接手与管理员指定别人是两句话（dev-board#2715）', () => {
+  const actor = { userId: 9, displayName: '张三' }
+  const took = eventRowText(t, ev(1, 'OWNER_CHANGED', { actor, target: { userId: 9, displayName: '张三' } }), ctx)
+  assert.ok(took.startsWith('version.eventOwnerTaken('), took)
+  const named = eventRowText(t, ev(2, 'OWNER_CHANGED', { actor, target: { userId: 11, displayName: '李四' } }), ctx)
+  assert.ok(named.startsWith('version.eventOwnerAssigned('), named)
+  assert.ok(named.includes('李四'))
+})
+
 test('交稿带版数与不带版数是两句话（没有「· 0 版」这种说法）', () => {
   const base = { actor: { userId: 9, displayName: '张三' }, device: { tokenId: 'x' } }
   assert.ok(eventRowText(t, ev(1, 'PUSH', { ...base, commitCount: 3 }), ctx).startsWith('version.eventPushedWithCount('))

@@ -161,7 +161,430 @@ function prepareEmbeddedOfficeImports() {
 }
 function loadOfficeComponent(url, target, flags, args) {
   prepareEmbeddedOfficeImports();
-  return desktop.loadComponentFromURL(url, target, flags, args);
+  const loaded = holdingFieldTexts(function () { return desktop.loadComponentFromURL(url, target, flags, args); });
+  if (loaded) watchFieldUpdates(loaded);
+  return loaded;
+}
+
+// ---- 引用与题注编号显示的文字（dev-board#3118） ---------------------------
+// 交叉引用、页码引用、题注编号在文件里存着显示的文字。Writer 会重算：目标书签已不在的「6.2」变成「错误: 引用源
+// 未找到」，指向手打编号的变成空白。规矩与 Word 一致：没人点「更新域」就一字不动。装载刚完成、第一次排版之前
+// 记下原文字并关掉这份文档的自动更新；整篇第一次排完时 Writer 仍会重算一遍，所以排版结束和导出前各写回一次。
+// 其余会自己变的域由宿主在装载前换成 Writer 不重算的写法（utils/docxFieldText.js），不经过这里。
+// 每份装载过的文档（RuntimeUID）→ [[域, 显示的文字], …]。只留最近两份：换文档时旧的一份要到新的一份就位才关。
+const heldTexts = new Map();
+function fieldTexts() { try { return (heldTexts.size && heldTexts.get(xModel.getPropertyValue('RuntimeUID'))) || []; } catch (e) { return []; } }
+function heldFields(model) {
+  const found = [], en = model.getTextFields().createEnumeration();
+  while (en.hasMoreElements()) {
+    const field = en.nextElement();
+    try {
+      const sequence = field.supportsService('com.sun.star.text.textfield.SetExpression') && field.getTextFieldMaster().getPropertyValue('SubType') === 1;
+      if (sequence || field.supportsService('com.sun.star.text.textfield.GetReference')) found.push([field, String(field.getPropertyValue('CurrentPresentation'))]);
+    } catch (e) { log('field text not read: ' + errStr(e)); }
+  }
+  return found;
+}
+function holdingFieldTexts(load) {
+  let broadcaster = null, listener = null;
+  try {
+    broadcaster = context.getServiceManager().createInstanceWithContext('com.sun.star.frame.GlobalEventBroadcaster', context);
+    listener = zetajs.unoObject([css.document.XDocumentEventListener], {
+      disposing() {},
+      documentEventOccured(event) {
+        if (event.EventName !== 'OnLoadFinished') return;
+        try {
+          const model = event.Source;
+          if (!model.supportsService('com.sun.star.text.TextDocument')) return;
+          const texts = heldFields(model);
+          if (!texts.length) return;
+          heldTexts.set(model.getPropertyValue('RuntimeUID'), texts);
+          if (heldTexts.size > 2) heldTexts.delete(heldTexts.keys().next().value);
+          model.createInstance('com.sun.star.document.Settings').setPropertyValue('FieldAutoUpdate', false);
+          model.addDocumentEventListener(zetajs.unoObject([css.document.XDocumentEventListener], {
+            disposing() {},
+            documentEventOccured(e) { if (e.EventName === 'OnLayoutFinished' && fieldTexts() === texts) restoreFieldTexts(); },
+          }));
+        } catch (e) { log('field texts not recorded: ' + errStr(e)); }
+      },
+    });
+    broadcaster.addDocumentEventListener(listener);
+  } catch (e) { log('field texts not held: ' + errStr(e)); }
+  try { return load(); }
+  finally { try { if (listener) broadcaster.removeDocumentEventListener(listener); } catch (e) {} }
+}
+// 导出会先把没排完的版面排完，那一刻 Writer 重算一遍；所以先排完，再写回，再导出。
+function settleFieldTexts() {
+  if (!fieldTexts().length) return;
+  try { ctrl.getPropertyValue('PageCount'); } catch (e) { log('layout not finished: ' + errStr(e)); }
+  restoreFieldTexts();
+}
+function restoreFieldTexts() { writeFieldTexts(fieldTexts()); }
+function writeFieldTexts(texts) {
+  eachFieldQuietly(texts, function (field, text) {
+    if (field.getPropertyValue('CurrentPresentation') !== text) field.setPropertyValue('CurrentPresentation', text);
+  });
+}
+// Not an edit: unlocked, the engine records an undo step for every text written and drops what waits for redo.
+function eachFieldQuietly(texts, fn) {
+  if (!texts.length) return;
+  withViewOnlyChange(function () {
+    let um = null;
+    try { um = xModel.getUndoManager(); um.lock(); } catch (e) { um = null; log('undo not locked: ' + errStr(e)); }
+    try {
+      for (const [field, text] of texts) try { fn(field, text); } catch (e) {} // 域已被删掉
+    } finally { if (um) um.unlock(); }
+  });
+}
+// The held references to a bookmark with words in it that wait for a decision. Writer computes a reference
+// without the deleted words, so its text is the same before and after accepting and says nothing about them.
+function referencesToRevisedWords() {
+  const marks = xModel.getBookmarks(), revised = new Map();
+  return fieldTexts().filter(function ([field]) {
+    let name = '';
+    try {
+      if (!field.supportsService('com.sun.star.text.textfield.GetReference')) return false;
+      name = String(field.getPropertyValue('SourceName') || '');
+      if (!name || !marks.hasByName(name)) return false;
+      if (!revised.has(name)) revised.set(name, holdsRevisedWords(marks.getByName(name).getAnchor(), name));
+    } catch (e) { log('reference target not read: ' + errStr(e)); revised.set(name, false); }
+    return revised.get(name);
+  });
+}
+function holdsRevisedWords(anchor, name) {
+  const c = anchor.getText().createTextCursorByRange(anchor.getStart());
+  c.gotoStartOfParagraph(false);
+  c.gotoRange(anchor.getEnd(), true);
+  c.gotoEndOfParagraph(true);
+  // `before`: words of the mark ahead of the first sign of a revision; an end without a start says they are in one.
+  let inside = false, open = false, signs = false, before = false;
+  for (const paragraphs = c.createEnumeration(); paragraphs.hasMoreElements();) {
+    const paragraph = paragraphs.nextElement();
+    if (!paragraph.supportsService('com.sun.star.text.Paragraph')) continue;
+    for (const portions = paragraph.createEnumeration(); portions.hasMoreElements();) {
+      const portion = portions.nextElement(), type = String(portion.getPropertyValue('TextPortionType'));
+      if (type === 'Bookmark') {
+        if (portion.getPropertyValue('Bookmark').getName() === name) inside = !!portion.getPropertyValue('IsStart');
+      } else if (type === 'Redline') {
+        open = !!portion.getPropertyValue('IsStart');
+        if (!open && !signs && before) return true;
+        signs = true;
+      } else if (inside && portion.getString()) {
+        if (open) return true;
+        if (!signs) before = true;
+      }
+    }
+  }
+  return false;
+}
+
+// ---- F9 on the fields the host holds (utils/docxFieldText.js) -------------
+// Writer leaves those alone, so their new text is worked out here: table formulas, today's date and time, document
+// properties. Whatever cannot be worked out for certain keeps the text it has.
+// A number as people write it in a table cell: null for no digits at all, NaN for digits that are not one plain number.
+function writtenNumber(text) {
+  const m = /^(\()?((?:RMB|CNY|USD|[¥￥$])?)\s*(-?)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(元?)(\))?$/.exec(String(text).trim());
+  if (!m || !m[1] !== !m[7]) return /\d/.test(text) ? NaN : null;
+  return { value: Number(m[4].replace(/,/g, '') + (m[5] || '')) * (m[1] || m[3] ? -1 : 1), before: m[2], after: m[6], grouped: m[4].indexOf(',') > 0, decimals: m[5] ? m[5].length - 1 : 0 };
+}
+function shapeNumber(value, before, after, grouped, decimals, integers) {
+  const exact = Number(Math.abs(value).toFixed(10));
+  if (!(exact < 1e15) || (value < 0 && before)) return null;
+  const [whole, part] = (Math.round(exact * Math.pow(10, decimals) + 1e-6) / Math.pow(10, decimals)).toFixed(decimals).split('.');
+  const digits = whole.padStart(integers || 1, '0');
+  return (value < 0 ? '-' : '') + before + (grouped ? digits.replace(/\B(?=(\d{3})+$)/g, ',') : digits) + (part ? '.' + part : '') + after;
+}
+function letterIndex(name) { return name.toUpperCase().split('').reduce(function (n, c) { return n * 26 + c.charCodeAt(0) - 64; }, 0) - 1; }
+// rows: the texts of the table, row by row; row/column: the cell of the formula.
+function formulaText(code, old, rows, row, column) {
+  const m = /^\s*=([^\\]*)(?:\\#\s*("[^"]*"|\S+)\s*)?(?:\\\*\s*MERGEFORMAT\s*)?$/i.exec(code);
+  if (!m) return null;
+  const unsure = function () { throw new Error('unsure'); };
+  const seen = []; // how the numbers it adds up are written
+  const number = function (text) {
+    const n = writtenNumber(text);
+    if (Number.isNaN(n)) unsure();
+    if (n) seen.push(n);
+    return n && n.value;
+  };
+  const at = function (r, c) { const text = rows[r] && rows[r][c]; if (text == null) unsure(); return text; };
+  // The run of numbers next to the formula. A number behind a gap is left to the user: Word stops there.
+  const side = function (name) {
+    const line = [];
+    if (name === 'LEFT') for (let c = column - 1; c >= 0; c--) line.push(at(row, c));
+    else if (name === 'RIGHT') for (let c = column + 1; c < rows[row].length; c++) line.push(at(row, c));
+    else for (let r = row + (name === 'ABOVE' ? -1 : 1); r >= 0 && r < rows.length; r += name === 'ABOVE' ? -1 : 1) {
+      if (rows[r].length === rows[row].length) line.push(at(r, column));
+      else if (column === rows[row].length - 1) line.push(at(r, rows[r].length - 1)); // merged cells before it
+      else if (rows[r].some(function (text) { return /\d/.test(text); })) unsure();
+      else line.push('');
+    }
+    const values = line.map(number), gap = values.indexOf(null);
+    if (gap >= 0 && values.slice(gap).some(function (v) { return v !== null; })) unsure();
+    return values.filter(function (v) { return v !== null; });
+  };
+  const area = function (from, to) {
+    const a = /^([A-Z]+)(\d+)$/i.exec(from), b = /^([A-Z]+)(\d+)$/i.exec(to), out = [];
+    for (let r = Math.min(a[2], b[2]); r <= Math.max(a[2], b[2]); r++) {
+      for (let c = Math.min(letterIndex(a[1]), letterIndex(b[1])); c <= Math.max(letterIndex(a[1]), letterIndex(b[1])); c++) {
+        if (r - 1 === row && c === column) unsure(); // itself
+        const v = number(at(r - 1, c));
+        if (v !== null) out.push(v);
+      }
+    }
+    return out;
+  };
+  const sum = function (list) { return list.reduce(function (a, b) { return a + b; }, 0); };
+  const functions = {
+    SUM: sum, COUNT: function (l) { return l.length; }, PRODUCT: function (l) { return l.reduce(function (a, b) { return a * b; }, 1); },
+    AVERAGE: function (l) { return sum(l) / l.length; }, MAX: function (l) { return Math.max.apply(null, l); }, MIN: function (l) { return Math.min.apply(null, l); },
+  };
+  const tokens = m[1].match(/\d+(?:\.\d+)?|[A-Za-z]+\d+|[A-Za-z]+|\S/g) || [];
+  let i = 0;
+  const factor = function () {
+    const t = tokens[i++];
+    if (t === '-') return -factor();
+    if (t === '(') { const v = total(); if (tokens[i++] !== ')') unsure(); return v; }
+    if (/^\d/.test(t || '')) return Number(t);
+    if (/^[A-Za-z]+\d+$/.test(t || '')) { const v = area(t, t); if (!v.length) unsure(); return v[0]; }
+    const apply = Object.prototype.hasOwnProperty.call(functions, String(t).toUpperCase()) && functions[String(t).toUpperCase()];
+    if (!apply || tokens[i++] !== '(') unsure();
+    let list = [], next;
+    do {
+      const a = tokens[i];
+      if (/^(ABOVE|BELOW|LEFT|RIGHT)$/i.test(a || '')) { i++; list = list.concat(side(a.toUpperCase())); }
+      else if (tokens[i + 1] === ':' && /^[A-Za-z]+\d+$/.test(a) && /^[A-Za-z]+\d+$/.test(tokens[i + 2] || '')) { i += 3; list = list.concat(area(a, tokens[i - 1])); }
+      else list.push(total());
+      next = tokens[i++];
+    } while (next === ',' || next === ';');
+    if (next !== ')' || !list.length) unsure();
+    return apply(list);
+  };
+  const product = function () { let v = factor(); while (tokens[i] === '*' || tokens[i] === '/') v = tokens[i++] === '*' ? v * factor() : v / factor(); return v; };
+  const total = function () { let v = product(); while (tokens[i] === '+' || tokens[i] === '-') v = tokens[i++] === '+' ? v + product() : v - product(); return v; };
+  let value;
+  try { value = total(); } catch (e) { return null; }
+  if (i !== tokens.length || !Number.isFinite(value)) return null;
+  const was = writtenNumber(old) || { value: NaN, before: '', after: '', grouped: false, decimals: 0 };
+  if (Math.abs(was.value - value) < 1e-9) return old;
+  if (m[2]) {
+    const f = /^([^#0.,;'x\\+-]*)([#0,]*[#0])(?:\.([#0]+))?([^#0.,;'x\\+-]*)$/.exec(m[2].replace(/^"|"$/g, ''));
+    if (!f || (f[3] || '').indexOf('#') >= 0) return null;
+    return shapeNumber(value, f[1], f[4], f[2].indexOf(',') >= 0, (f[3] || '').length, f[2].replace(/[^0]/g, '').length);
+  }
+  const needed = (String(Number(Math.abs(value).toFixed(10))).split('.')[1] || '').length;
+  const decimals = Math.max.apply(null, [was.decimals || 0, Math.min(2, needed)].concat(seen.map(function (n) { return n.decimals; })));
+  return shapeNumber(value, was.before || '', was.after || '', was.grouped || seen.some(function (n) { return n.grouped; }), decimals);
+}
+// DATE \@ "yyyy年M月d日" and TIME \@ "HH:mm" with figures only; names of months and days depend on the language.
+function clockText(code, now) {
+  const m = /^\s*(?:DATE|TIME)\s+\\@\s*(?:"([^"]*)"|(\S+))\s*(?:\\\*\s*MERGEFORMAT\s*)?$/i.exec(code);
+  if (!m) return null;
+  const pad = function (n, width) { return String(n).padStart(width, '0'); };
+  const parts = { yyyy: now.getFullYear(), yy: pad(now.getFullYear() % 100, 2), M: now.getMonth() + 1, d: now.getDate(), H: now.getHours(), h: now.getHours() % 12 || 12, m: now.getMinutes(), s: now.getSeconds() };
+  let known = true;
+  const text = (m[1] || m[2]).replace(/'([^']*)'|([A-Za-z])\2*/g, function (all, literal) {
+    if (literal !== undefined) return literal;
+    const one = all.replace(/^[YDS]+$/, function (x) { return x.toLowerCase(); });
+    if (Object.prototype.hasOwnProperty.call(parts, one)) return parts[one];
+    if (one.length === 2 && 'MdHhms'.indexOf(one[0]) >= 0) return pad(parts[one[0]], 2);
+    known = false;
+    return all;
+  });
+  return known ? text : null;
+}
+function propertyText(code) {
+  const m = /^\s*(TITLE|SUBJECT|AUTHOR|KEYWORDS|COMMENTS)\s*(?:\\\*\s*MERGEFORMAT\s*)?$/i.exec(code);
+  if (!m) return null;
+  const value = xModel.getDocumentProperties()[{ TITLE: 'Title', SUBJECT: 'Subject', AUTHOR: 'Author', KEYWORDS: 'Keywords', COMMENTS: 'Description' }[m[1].toUpperCase()]];
+  return (Array.isArray(value) ? value.join(', ') : String(value || '')) || null;
+}
+// The table's texts as they read with every pending revision accepted: a cell must not count a deleted amount.
+function tableTexts(table) {
+  const rows = [];
+  for (const name of table.getCellNames()) {
+    const at = /^([A-Z]+)(\d+)$/.exec(name);
+    if (!at) return null; // split cells
+    const parts = [], en = table.getCellByName(name).createEnumeration();
+    let open = null;
+    while (en.hasMoreElements()) {
+      const para = en.nextElement();
+      if (!para.supportsService('com.sun.star.text.Paragraph')) return null;
+      const rec = paragraphRevisionRecord(para, open);
+      if (rec.unsupported) return null;
+      open = rec.openAtEnd;
+      parts.push(acceptedText(rec));
+    }
+    (rows[at[2] - 1] = rows[at[2] - 1] || [])[letterIndex(at[1])] = parts.join('\n').trim();
+  }
+  return rows;
+}
+// As in Word, F9 is for the field at the caret, or for those in the selection: what it changes, the user sees.
+// Gives a test for the anchor of a field.
+function selectionTest() {
+  const cells = tableCellSelection(), sel = cells ? ctrl.getSelection() : selectionRange();
+  if (!sel) return function () { return false; };
+  const name = cells && ctrl.getViewCursor().getPropertyValue('TextTable').getName();
+  const corners = cells && String(sel.getRangeName()).split(':').map(parseCellRef);
+  const within = function (v, a, b) { return v >= Math.min(a, b) && v <= Math.max(a, b); };
+  // Touching is enough for a caret: it stands behind the field after a click at the end of a cell.
+  const start = cells ? null : sel.getStart(), end = cells ? null : sel.getEnd();
+  let text = null, least = 1;
+  // Select all in a document that starts with a table starts in a cell and ends in the body: one text has both.
+  if (!cells) for (const one of [sel, end, xModel]) {
+    try { least = one.getText().compareRegionStarts(start, end) === 0 ? 0 : 1; text = one.getText(); break; } catch (e) {}
+  }
+  return function (place) {
+    while (place) {
+      if (text) {
+        try { return text.compareRegionStarts(start, place.getEnd()) >= least && text.compareRegionStarts(place.getStart(), end) >= least; }
+        catch (e) {} // in another text: a table or a frame in the selection may hold it
+      }
+      const cell = place.getPropertyValue('Cell'), holder = cell ? place.getPropertyValue('TextTable') : place.getPropertyValue('TextFrame');
+      if (!holder) return false;
+      if (cells && cell && holder.getName() === name) {
+        const at = parseCellRef(cell.getPropertyValue('CellName')), a = corners[0], b = corners[corners.length - 1];
+        return !!(at && a && b) && within(at.row, a.row, b.row) && within(at.col, a.col, b.col);
+      }
+      place = holder.getAnchor();
+    }
+    return false;
+  };
+}
+// References and numbers: the engine updates all of them at once, so those outside the selection get their text back.
+// `changed` takes the place and the old paragraph of every field that gets a new text (see reportFieldUpdates).
+function updateReferences(native, command, selected, changed) {
+  restoreFieldTexts();
+  const texts = heldFields(xModel);
+  const before = texts.filter(function (f) { try { return selected(f[0].getAnchor()); } catch (e) { return false; } });
+  if (!before.length) return;
+  const old = before.map(function (f) { return [f[0].getAnchor(), paragraphTextOf(f[0].getAnchor())]; });
+  // The engine writes a number again only when its value changes, and it has counted them all along: forget the value.
+  const numbers = before.filter(function (f) { return f[0].supportsService('com.sun.star.text.textfield.SetExpression'); });
+  eachFieldQuietly(numbers, function (field) { field.setPropertyValue('Value', -1); });
+  native.dispatch(command, [mkProp('SynchronMode', true)]);
+  const now = before.map(function (f) {
+    // Still forgotten: a number the engine cannot count (it reads a SEQ code without a switch as one without a name).
+    return numbers.includes(f) && f[0].getPropertyValue('Value') === -1 ? f : [f[0], String(f[0].getPropertyValue('CurrentPresentation'))];
+  });
+  writeFieldTexts(texts);
+  const put = function (changed) {
+    restoreFieldTexts();
+    writeFieldTexts(changed);
+    if (fieldTexts().length) fieldTexts().splice(0, Infinity, ...heldFields(xModel));
+  };
+  put(now);
+  const news = old.filter(function (v, i) { return now[i][1] !== before[i][1]; });
+  if (!news.length) return;
+  changed.push(...news);
+  // The engine keeps no undo of this. Without one, undo would take back the user's edit before it.
+  xModel.getUndoManager().addUndoAction(zetajs.unoObject([css.document.XUndoAction], {
+    getTitle() { return '更新域'; },
+    undo() { put(before); },
+    redo() { put(now); },
+  }));
+  xModel.setModified(true);
+}
+function updateHeldFields(selected, changed) {
+  const en = xModel.getTextFields().createEnumeration(), now = new Date(), tables = new Map();
+  while (en.hasMoreElements()) {
+    const field = en.nextElement();
+    try {
+      if (!field.supportsService('com.sun.star.text.Fieldmark')) continue;
+      const parameters = field.getParameters(), key = 'vnd.oasis.opendocument.field.code';
+      const given = parameters.hasByName(key) ? parameters.getByName(key) : '';
+      const code = /^\s*ADDIN awd ([\s\S]*)$/.exec(String(given && given.val !== undefined ? given.val : given));
+      if (!code) continue;
+      const result = field.getAnchor();
+      if (!selected(result)) continue;
+      const old = result.getString();
+      let text = clockText(code[1], now) || propertyText(code[1]);
+      if (/^\s*=/.test(code[1])) {
+        const cell = result.getPropertyValue('Cell'), table = cell && result.getPropertyValue('TextTable');
+        const at = cell && /^([A-Z]+)(\d+)$/.exec(cell.getPropertyValue('CellName'));
+        if (!at) continue;
+        const name = table.getName(), row = at[2] - 1;
+        if (!tables.has(name)) tables.set(name, tableTexts(table));
+        const rows = tables.get(name), column = letterIndex(at[1]);
+        text = rows ? formulaText(code[1], old, rows, row, column) : null;
+        if (rows && text !== null) rows[row][column] = rows[row][column].replace(old, function () { return text; }); // later formulas add it up
+      }
+      if (text === null || text === old) continue;
+      changed.push([result, paragraphTextOf(result)]);
+      // Inside the field: replacing its whole range would leave plain text behind.
+      withRecordChangesOff(function () {
+        const c = result.getText().createTextCursorByRange(result.getEnd());
+        c.goLeft(1, false);
+        result.getText().insertString(c, text, false);
+        c.gotoRange(result.getEnd(), false);
+        c.goLeft(1 + text.length, false);
+        c.goLeft(old.length, true);
+        if (c.getString() === old) c.setString('');
+      });
+    } catch (e) { log('field not updated: ' + errStr(e)); }
+  }
+}
+
+// The check of a save against the file (dev-board#2775) stops text that changed where the user did nothing: tell it
+// what F9 changed, after the undo step is closed, so that undoing it takes the exemption back too.
+function reportFieldUpdates(changed) {
+  if (typeof noteSessionText !== 'function') return; // that check is a change of its own
+  for (const [place, old] of changed) {
+    noteSessionText('removed', old);
+    noteSessionText('touched', paragraphTextOf(place));
+  }
+}
+
+// The user asks for new field results: these are the texts to keep from here on (see holdingFieldTexts).
+function fieldUpdateDispatch(native, url) {
+  return zetajs.unoObject([css.frame.XDispatch], {
+    dispatch(command, args) {
+      if (url.Complete === '.uno:UpdateFields') {
+        if (!isReviewWritable()) return;
+        const selected = selectionTest();
+        const changed = [];
+        inUndoStep('更新域', function () { updateReferences(native, command, selected, changed); updateHeldFields(selected, changed); });
+        reportFieldUpdates(changed);
+        return;
+      }
+      native.dispatch(command, [mkProp('SynchronMode', true)]);
+      if (url.Complete === '.uno:UpdateAll') {
+        fieldTexts().splice(0, Infinity, ...heldFields(xModel));
+        inUndoStep('更新域', function () { updateHeldFields(function () { return true; }, []); });
+      }
+      restoreFieldTexts();
+    },
+    addStatusListener(listener, command) { native.addStatusListener(listener, command); },
+    removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
+  });
+}
+
+// On the frame of every loaded document. A provider of its own: the one for comments keeps its fixed list of commands.
+const FIELD_UPDATES = ['.uno:UpdateFields', '.uno:UpdateAll', '.uno:UpdateAllIndexes', '.uno:UpdateCurIndex'];
+let fieldUpdateWatch = null;
+function watchFieldUpdates(model) {
+  try {
+    if (!model.supportsService('com.sun.star.text.TextDocument')) return;
+    const frame = model.getCurrentController().getFrame();
+    let slave = null, master = null;
+    const query = function (url, target, flags) {
+      const native = slave ? slave.queryDispatch(url, target, flags) : null;
+      return native && FIELD_UPDATES.indexOf(url.Complete) >= 0 ? fieldUpdateDispatch(native, url) : native;
+    };
+    const interceptor = zetajs.unoObject([css.frame.XDispatchProviderInterceptor, css.frame.XInterceptorInfo], {
+      getInterceptedURLs() { return FIELD_UPDATES; },
+      queryDispatch: query,
+      queryDispatches(requests) { return requests.map(function (r) { return query(r.FeatureURL, r.FrameName, r.SearchFlags); }); },
+      getSlaveDispatchProvider() { return slave; },
+      setSlaveDispatchProvider(provider) { slave = provider; },
+      getMasterDispatchProvider() { return master; },
+      setMasterDispatchProvider(provider) { master = provider; },
+    });
+    const previous = fieldUpdateWatch;
+    frame.registerDispatchProviderInterceptor(interceptor);
+    fieldUpdateWatch = { frame: frame, interceptor: interceptor };
+    if (previous) { try { previous.frame.releaseDispatchProviderInterceptor(previous.interceptor); } catch (e) {} } // its frame is gone
+  } catch (e) { log('field updates not watched: ' + errStr(e)); }
 }
 
 // LibreOffice import filter names by extension — used only for the stream-load
@@ -323,6 +746,7 @@ function dropAiAnchors() {
 // 区间靠摘前建的文字光标记住（光标不依附书签）；不进撤销栈、不记修订，modified 由导出方复原。
 function withoutAiAnchors(fn) {
   if (!isWriterDoc()) return fn();
+  settleFieldTexts();
   const bms = xModel.getBookmarks();
   const names = ((bms.getElementNames && bms.getElementNames()) || []).filter(n => String(n).indexOf(ANCHOR_PREFIX) === 0);
   if (!names.length) return fn();
@@ -1089,11 +1513,12 @@ function rangeCrossesHiddenDeletion(range) {
     return !!hiddenMarkAfter(body, s, e, true, SELECTION_SCAN_PARAS);
   } catch (err) { return false; } finally { releaseUno(e, s, c, body); }
 }
-function writeRangeTracked(range, newText, title) {
+// asParagraphs: a line break is written as a new paragraph, as in applyMinimalRedline.
+function writeRangeTracked(range, newText, title, asParagraphs) {
   // one undo step, however many pieces the minimal redline writes (dev-board#2237, review of #2320)
   const name = title || (newText ? '替换' : '删除');
   return inUndoStep(name, function () {
-    return takingEmptiedComments(range, name, function () { return writeRangeTrackedStep(range, newText, title); });
+    return takingEmptiedComments(range, name, function () { return writeRangeTrackedStep(range, newText, title, asParagraphs); });
   });
 }
 // dev-board#2182, as in Word: an edit with changes NOT recorded that removes all the text of a comment removes the
@@ -1160,16 +1585,23 @@ function inUndoStep(title, fn) {
   try { um = xModel.getUndoManager(); um.enterUndoContext(title); } catch (e) { um = null; }
   try { return fn(); } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
 }
-function writeRangeTrackedStep(range, newText, title) {
+function writeRangeTrackedStep(range, newText, title, asParagraphs) {
   const txt = String(newText == null ? '' : newText);
-  const plain = function () { if (!applyMinimalRedline(range, txt)) range.setString(txt); return { success: true }; };
+  const write = function (r) {
+    if (applyMinimalRedline(r, txt, asParagraphs)) return;
+    if (!asParagraphs || !txt.includes('\n')) { r.setString(txt); return; }
+    r.setString('');
+    r.collapseToEnd();
+    insertTextAtCursor(r, txt);
+  };
+  const plain = function () { write(range); return { success: true }; };
   if (!rangeCrossesHiddenDeletion(range)) return plain();
   // a plain write here would drop the hidden deletion: refuse rather than write the lossy way
   if (!selectVisibly(range)) return { success: false, message: 'could not select the range; nothing was written (it crosses another reviewer\'s hidden deletion)' };
   const vc = ctrl.getViewCursor();
   return acrossHiddenMark(function (detoured) {
     if (!detoured) return plain();
-    if (!vc.isCollapsed()) { if (!applyMinimalRedline(vc, txt)) vc.setString(txt); }
+    if (!vc.isCollapsed()) write(vc);
     else if (txt) insertTextAtCursor(vc, txt);
     return { success: true };
   }, title || (txt ? '替换' : '删除'), true);
@@ -2321,6 +2753,124 @@ function wordEdits(oldStr, newStr) {
   }
   return wordPhraseEdits(oldStr, numericTokenEdits(oldStr, newStr, edits));
 }
+// When a stretch counts as rewritten and is replaced whole (dev-board#3097): the shorter text has at least 12 characters
+// and less than 20% of it is left in unchanged runs of 3 characters or more. Measured on sentences of contracts: of two
+// that have nothing to do with each other, 95 in 100 share no more than 20% that way by chance; of those with half their
+// text changed, 95 in 100 keep 30% or more. Runs of 1 or 2 characters (的, 应, 双方) say nothing. Under 12 characters
+// (a title, an amount) even shards are read at a glance, and one common word is already a third of the text.
+const REWRITTEN_FROM = 12, REWRITTEN_KEPT = 0.2;
+// a sentence up to its closing mark, or the rest of a line (a title, a number)
+const SENTENCE = /\S(?:[^\n]*?(?:[。！？；!?;]|\.(?=\s|$))|[^\n]*)/g;
+// The edits of a text that may hold soft line breaks (dev-board#3097: a bold clause title and its body are one paragraph
+// parted by such a break). Sentences and titles that are the same in both, in their order, are never part of an edit;
+// what stands between two of them is compared on its own. Same form as wordEdits: positions in oldStr, right to left.
+function lineEdits(oldStr, newStr) {
+  const x = Array.from(oldStr.matchAll(SENTENCE)), y = Array.from(newStr.matchAll(SENTENCE)), sum = [new Array(y.length + 1).fill(0)];
+  for (let i = 1; i <= x.length; i++) {   // the most characters in sentences the first i and the first j have in common
+    sum[i] = [0];
+    for (let j = 1; j <= y.length; j++) {
+      sum[i][j] = Math.max(sum[i - 1][j], sum[i][j - 1], x[i - 1][0] === y[j - 1][0] ? sum[i - 1][j - 1] + x[i - 1][0].length : 0);
+    }
+  }
+  const out = [];
+  let i = x.length, j = y.length, endO = oldStr.length, endN = newStr.length;
+  const between = function (fromO, fromN) {
+    for (const e of changedLineEdits(oldStr.slice(fromO, endO), newStr.slice(fromN, endN))) out.push({ start: fromO + e.start, delLen: e.delLen, insText: e.insText });
+  };
+  while (i && j) {
+    if (x[i - 1][0] === y[j - 1][0]) {
+      const same = x[--i], also = y[--j];
+      between(same.index + same[0].length, also.index + same[0].length);
+      endO = same.index; endN = also.index;
+    } else if (sum[i][j] === sum[i - 1][j]) i--;
+    else j--;
+  }
+  between(0, 0);
+  return out;
+}
+// The same for a stretch without a sentence in common. Lines are paired first and each pair is compared on its own, so no
+// edit reaches over a break: a title is never tied to words of the body. What keeps next to nothing is replaced whole.
+function changedLineEdits(oldStr, newStr) {
+  const o = oldStr.split('\n'), n = newStr.split('\n');
+  // unchanged characters, counting only stretches of at least min
+  const kept = function (line, edits, min) {
+    let sum = 0, end = line.length;
+    for (const e of edits.concat([{ start: 0, delLen: 0 }])) {
+      const gap = end - e.start - e.delLen;
+      if (gap >= min) sum += gap;
+      end = e.start;
+    }
+    return sum;
+  };
+  const compare = function (a, b) {
+    const edits = wordEdits(a, b), size = Math.min(a.length, b.length);
+    return size >= REWRITTEN_FROM && kept(a, edits, 3) < size * REWRITTEN_KEPT ? [{ start: 0, delLen: a.length, insText: b }] : edits;
+  };
+  if (o.length === 1 && n.length === 1) return compare(oldStr, newStr);
+  let head = 0, tail = 0;
+  const most = Math.min(o.length, n.length);
+  while (head < most && o[head] === n[head]) head++;
+  while (tail < most - head && o[o.length - 1 - tail] === n[n.length - 1 - tail]) tail++;
+  const rows = o.length - tail - head, cols = n.length - tail - head;
+  const alike = function (a, b) {
+    if (a === b) return 1;
+    if (!a || !b || rows * cols > 900) return 0;
+    const share = kept(a, minimalEdits(a, b), 1) / Math.max(a.length, b.length);
+    return share > 0.3 ? share : 0;
+  };
+  // best[i][j]: the most alike pairing of the changed lines from i and j on
+  const like = [], best = [];
+  for (let i = rows; i >= 0; i--) {
+    best[i] = new Array(cols + 1).fill(0);
+    like[i] = [];
+    for (let j = cols - 1; j >= 0 && i < rows; j--) {
+      like[i][j] = alike(o[head + i], n[head + j]);
+      best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], like[i][j] ? like[i][j] + best[i + 1][j + 1] : 0);
+    }
+  }
+  const pairs = [];
+  for (let k = 0; k < head; k++) pairs.push([k, k]);
+  let i = 0, j = 0, fromO = 0, fromN = 0;
+  // Lines between two pairs belong together in their order; with fewer new lines the first old ones are the dropped ones
+  const between = function () {
+    const count = Math.min(i - fromO, j - fromN);
+    for (let k = 0; k < count; k++) pairs.push([head + i - count + k, head + fromN + k]);
+  };
+  while (i < rows && j < cols) {
+    if (like[i][j] && best[i][j] === like[i][j] + best[i + 1][j + 1]) {
+      between();
+      pairs.push([head + i, head + j]);
+      fromO = ++i; fromN = ++j;
+    } else if (best[i][j] === best[i + 1][j]) i++;
+    else j++;
+  }
+  i = rows; j = cols;
+  between();
+  for (let k = tail; k > 0; k--) pairs.push([o.length - k, n.length - k]);
+  // A line that is still there, only joined to another or taken out of one: compared as one text
+  const oldLeft = o.filter(function (line, k) { return line && !pairs.some(function (p) { return p[0] === k; }); });
+  const newLeft = n.filter(function (line, k) { return line && !pairs.some(function (p) { return p[1] === k; }); });
+  if (oldLeft.some(function (line) { return newStr.includes(line); }) || newLeft.some(function (line) { return oldStr.includes(line); })) return wordEdits(oldStr, newStr);
+  const at = [0];
+  for (const line of o) at.push(at[at.length - 1] + line.length + 1);
+  const out = [];
+  const add = function (e) {   // left to right; edits that touch are one
+    const last = out[out.length - 1];
+    if (last && last.start + last.delLen === e.start) { last.delLen += e.delLen; last.insText += e.insText; } else out.push(e);
+  };
+  let doneO = 0, doneN = 0;
+  for (const pair of pairs) {
+    // lines dropped or added in front of a line that stays go with the break behind them
+    if (pair[0] > doneO) add({ start: at[doneO], delLen: at[pair[0]] - at[doneO], insText: '' });
+    if (pair[1] > doneN) add({ start: at[pair[0]], delLen: 0, insText: n.slice(doneN, pair[1]).join('\n') + '\n' });
+    for (const e of compare(o[pair[0]], n[pair[1]]).reverse()) add({ start: at[pair[0]] + e.start, delLen: e.delLen, insText: e.insText });
+    doneO = pair[0] + 1; doneN = pair[1] + 1;
+  }
+  // those behind the last line that stays go with the break before them
+  if (doneO < o.length) add({ start: at[doneO] - 1, delLen: oldStr.length - at[doneO] + 1, insText: '' });
+  if (doneN < n.length) add({ start: oldStr.length, delLen: 0, insText: '\n' + n.slice(doneN).join('\n') });
+  return out.reverse();
+}
 // A phrase that was rewritten reads as one replacement, not as word by word with an unchanged "the" or "of" in
 // between: two changes become one when fewer than 3 unchanged words or marks part them AND both changes are longer
 // than what parts them. Two single words changed in a sentence (Buyer shall pay Seller) stay two changes.
@@ -2502,6 +3052,8 @@ function isPlainPiece(piece) {
         // compareRegionStarts(a, b): 1 = a begins before b, 0 = same place, -1 = after
         const left = t.compareRegionStarts(stop, from), right = t.compareRegionStarts(to, start);
         if (left > 0 || right > 0) continue; // ends before the piece, or begins behind it
+        // the marker the AI's search left at the words it found is nothing of the lawyer's (dev-board#3097)
+        if (type === 'Bookmark' && (left === 0 || right === 0) && String(keep(p.getPropertyValue('Bookmark')).getName()).startsWith(ANCHOR_PREFIX)) continue;
         if (type !== 'Text') return false;
         const link = String(p.getPropertyValue('HyperLinkURL') || '');
         if (left === 0 || right === 0) { if (link) return false; continue; } // a neighbour
@@ -2513,6 +3065,98 @@ function isPlainPiece(piece) {
     return home === 1;
   } catch (e) { return false; } finally { releaseUno.apply(null, own); }
 }
+// The character format a lawyer sees, read from one place and given to new text (dev-board#3097). Written text takes the
+// format of the character before it, which is the title's where a bold title ends and the plain body begins.
+const CHAR_FORMAT = ['CharBackColor', 'CharCaseMap', 'CharColor', 'CharEscapement', 'CharEscapementHeight', 'CharFontName',
+  'CharFontNameAsian', 'CharHeight', 'CharHeightAsian', 'CharHighlight', 'CharPosture', 'CharPostureAsian', 'CharStrikeout',
+  'CharStyleName', 'CharUnderline', 'CharWeight', 'CharWeightAsian'];
+function plainValue(v) { return v && typeof v === 'object' && v.value !== undefined ? v.value : v; }
+// Read and written in one call each: a long clause has many places, and every call crosses into the engine.
+function charFormat(range) {
+  try {
+    const values = range.getPropertyValues(CHAR_FORMAT), states = range.getPropertyStates(CHAR_FORMAT);
+    if (values.length === CHAR_FORMAT.length && states.length === CHAR_FORMAT.length) {
+      return CHAR_FORMAT.map(function (name, k) {
+        return { name: name, value: values[k], inherited: plainValue(states[k]) === 1, key: String(plainValue(values[k])) };
+      });
+    }
+  } catch (e) { /* one by one below */ }
+  return CHAR_FORMAT.map(function (name) {
+    let value = null, inherited = false;
+    try { value = range.getPropertyValue(name); inherited = plainValue(range.getPropertyState(name)) === 1; } catch (e) {} // 1: com.sun.star.beans.PropertyState.DEFAULT_VALUE
+    return { name: name, value: value, inherited: inherited, key: String(plainValue(value)) };
+  });
+}
+function sameCharFormat(a, b) { return a.every(function (p, k) { return p.key === b[k].key; }); }
+function mixedCharFormat(range) {
+  try { return Array.from(range.getPropertyStates(CHAR_FORMAT)).some(function (s) { return plainValue(s) === 2; }); } catch (e) { /* one by one */ }
+  return CHAR_FORMAT.some(function (name) { try { return plainValue(range.getPropertyState(name)) === 2; } catch (e) { return false; } }); // 2: AMBIGUOUS_VALUE
+}
+function setCharFormat(range, format) {
+  const now = charFormat(range), differs = format.filter(function (p, k) { return p.key !== now[k].key; });
+  differs.forEach(function (p) {
+    if (p.inherited) try { range.setPropertyToDefault(p.name); } catch (e) { log('setCharFormat ' + p.name + ': ' + errStr(e)); }
+  });
+  writeCharFormat(range, differs.filter(function (p) { return !p.inherited; }));
+}
+function writeCharFormat(range, props) {
+  if (!props.length || setPropsBatch(range, props.map(function (p) { return p.name; }), props.map(function (p) { return p.value; }))) return;
+  props.forEach(function (p) {
+    try { range.setPropertyValue(p.name, p.value); } catch (e) { log('writeCharFormat ' + p.name + ': ' + errStr(e)); }
+  });
+}
+// Every AI command takes the struck text out of the document and puts it back (dev-board#2237); put back behind a bold
+// title, text that is plain only because nothing says otherwise turns bold, and rejecting the change leaves it so. Its
+// own format is therefore written out before it is struck. It looks the same, so that is not a change to track.
+// back: the text was not written after all, the pinned properties (all inherited before) go back to that.
+function pinCharFormat(pins, back) {
+  if (!pins.length || !recordChangesState(xModel)) return;
+  xModel.setPropertyValue('RecordChanges', false);
+  try {
+    for (const pin of pins) {
+      const props = pin.props.filter(function (p) { return p.name !== 'CharStyleName'; }); // no name for "no character style"
+      if (!back) writeCharFormat(pin.range, props);
+      else for (const p of props) try { pin.range.setPropertyToDefault(p.name); } catch (e) { log('pinCharFormat ' + p.name + ': ' + errStr(e)); }
+    }
+  } finally { xModel.setPropertyValue('RecordChanges', true); }
+  if (!recordChangesState(xModel)) throw new Error('tracked changes could not be turned on again; no text was changed');
+}
+// New text that replaces text in several formats: how much of it belongs to each of them. A format ends where the
+// punctuation it ended with stands in the new text (第二条 费用：); without such a mark the longest old part has it all.
+// parts: the old text by format. Returns the length of new text for each part.
+function splitByFormat(parts, insText) {
+  const out = parts.map(function () { return 0; });
+  let from = 0, k = 0;
+  for (; k + 1 < parts.length; k++) {
+    const last = parts[k].slice(-1), at = /[\p{P}\s]/u.test(last) ? insText.indexOf(last, from) : -1;
+    if (at < 0) break;
+    out[k] = at + 1 - from;
+    from = at + 1;
+  }
+  let longest = k;
+  for (let i = k; i < parts.length; i++) if (parts[i].length > parts[longest].length) longest = i;
+  out[longest] += insText.length - from;
+  return out;
+}
+// Is every line break in the range a soft one?
+function inOneParagraph(range) {
+  let c = null, paras = null;
+  try {
+    c = range.getText().createTextCursorByRange(range);
+    paras = c.createEnumeration();
+    releaseUno(paras.nextElement());
+    return !paras.hasMoreElements();
+  } catch (e) { return false; } finally { releaseUno(paras, c); }
+}
+// The character in front of the range in its own paragraph, which new text at the start of the range would look like
+function characterBefore(range) {
+  let c = null;
+  try {
+    c = range.getText().createTextCursorByRange(range.getStart());
+    if (!c.goLeft(1, true) || !inOneParagraph(c)) return null;
+    return { text: String(c.getString()), format: charFormat(c) };
+  } catch (e) { return null; } finally { releaseUno(c); }
+}
 // Apply newText onto range as char-granular tracked edits. Returns true when
 // handled (caller must NOT also setString), false when the caller should fall
 // back to its existing whole-range path. Callers ensure RecordChanges is on.
@@ -2521,7 +3165,10 @@ function isPlainPiece(piece) {
 // that the first N characters spell the text shown is not enough: 10[0]0 starts with 100, and 108 pasted over it gave
 // 1080. Every piece is placed before anything is written: a piece that cannot be placed (inside a field) leaves the text
 // untouched for the caller's whole-range path, and a write that fails half way throws instead of reporting success.
-function applyMinimalRedline(range, newText) {
+// Soft line breaks (dev-board#3097) are plain characters inside ONE paragraph: goRight counts each as one and
+// insertString writes "\n" as one, as the callers' own setString does. A caller that writes a line break as a new
+// paragraph (paste, writing suggestions) says asParagraphs and gets false when a break would have to be added.
+function applyMinimalRedline(range, newText, asParagraphs) {
   const txt = String(newText == null ? '' : newText);
   let oldText, shown = null;
   // (an AI command or a search runs with the deletions out of the model: its text is the text shown, straight)
@@ -2531,16 +3178,18 @@ function applyMinimalRedline(range, newText) {
     oldText = shown.text;
   } else { try { oldText = String(range.getString()); } catch (e) { return false; } }
   const plans = [];
-  let t = null, startCur = null;
+  let t = null, startCur = null, pins = [];
   try {
     // Fallbacks: paragraph breaks (getString/goRight 对段界的计数口径不一) and
     // surrogate pairs (goRight steps by engine chars, not JS code units).
-    if (/[\r\n\uD800-\uDFFF]/.test(oldText) || /[\r\n\uD800-\uDFFF]/.test(txt)) return false;
+    if (/[\r\uD800-\uDFFF]/.test(oldText) || /[\r\uD800-\uDFFF]/.test(txt)) return false;
+    if (oldText.includes('\n') && !inOneParagraph(range)) return false;
     if (oldText === txt) return true; // 无差异：不留任何修订痕迹
     if (!oldText.length) return false; // pure insert — caller's path is fine
     const whole = function (list) { return list.length === 1 && list[0].delLen === oldText.length && list[0].start === 0; };
-    const words = wordEdits(oldText, txt);
-    if (whole(words) && whole(minimalEdits(oldText, txt))) return false; // 全量替换，没有更细的
+    const words = lineEdits(oldText, txt);
+    if (asParagraphs && words.some(function (e) { return e.insText.includes('\n'); })) return false;
+    const rewritten = whole(words) && whole(minimalEdits(oldText, txt)); // 全量替换，没有更细的
     const edits = [];
     t = range.getText();
     startCur = t.createTextCursorByRange(range.getStart());
@@ -2590,21 +3239,77 @@ function applyMinimalRedline(range, newText) {
         for (const part of small) add({ start: e.start + part.start, delLen: part.delLen, insText: part.insText });
       }
     } catch (e) { log('applyMinimalRedline: ' + errStr(e) + ' (nothing written)'); return false; }
+    // Read before anything is written, null = nothing to do: insert = the formats of the new text [{ len, format }] where
+    // it must not simply go on in the format before it; pin = the struck text whose format must be written out.
+    const outside = characterBefore(range);
+    const formatsOf = function (e, cur) {
+      const at = function (from, len, read) { const c = place({ start: from, delLen: len }); try { return read(c); } finally { releaseUno(c); } };
+      const end = e.start + e.delLen, from = Math.max(0, e.start - 1), to = e.delLen ? end : Math.min(end + 1, oldText.length);
+      const lead = e.start ? null : outside;
+      if (!lead && (to - from < 2 || !at(from, to - from, mixedCharFormat))) return null;
+      const before = e.start ? at(from, 1, charFormat) : lead && lead.format;
+      if (!e.delLen) {   // at the start of a line, or behind punctuation or a space: the text that follows leads
+        if (!before || to === end || oldText.charAt(end) === '\n' || !/[\p{P}\s]/u.test(lead ? lead.text : oldText.charAt(from))) return null;
+        const next = at(end, 1, charFormat);
+        return sameCharFormat(next, before) ? null : { insert: [{ len: e.insText.length, format: next }], pin: [] };
+      }
+      const old = shownText(cur), parts = [];
+      if (!old) return null;
+      try {
+        for (const r of old.runs) {
+          const format = charFormat(r.range), last = parts[parts.length - 1], text = old.text.substr(r.shown, r.len);
+          if (last && sameCharFormat(last.format, format)) last.text += text; else parts.push({ text: text, format: format });
+        }
+      } finally { releaseUno(...old.runs.map(function (r) { return r.range; })); }
+      if (parts.map(function (p) { return p.text; }).join('') !== oldText.substr(e.start, e.delLen)) return null;
+      if (parts.length < 2 && (!before || sameCharFormat(before, parts[0].format))) return null;
+      const lens = splitByFormat(parts.map(function (p) { return p.text; }), e.insText), pin = [];
+      let done = e.start;
+      for (const p of parts) {
+        const props = before ? p.format.filter(function (x, k) { return x.inherited && x.key !== before[k].key; }) : [];
+        if (props.length) pin.push({ range: place({ start: done, delLen: p.text.length }), props: props });
+        done += p.text.length;
+      }
+      return { insert: parts.map(function (p, k) { return { len: lens[k], format: p.format }; }).filter(function (p) { return p.len; }), pin: pin };
+    };
+    const formats = edits.map(function (e, k) {
+      try { return formatsOf(e, plans[k]); } catch (err) { log('applyMinimalRedline: format not read: ' + errStr(err)); return null; }
+    });
+    if (rewritten && !formats[0]) return false; // the caller's own write does it
+    pins = [].concat(...formats.map(function (f) { return f ? f.pin : []; }));
+    pinCharFormat(pins);
+    const writeFormatted = function (e, cur, parts) {
+      const at = t.createTextCursorByRange(cur.getEnd());
+      let c = null;
+      try {
+        if (e.delLen) cur.setString('');
+        if (!e.insText) return;
+        t.insertString(at, e.insText, true);
+        if (String(at.getString()) !== e.insText) { log('applyMinimalRedline: new text not found, format left as it is'); return; }
+        c = t.createTextCursorByRange(at.getStart());
+        for (const part of parts) {
+          c.collapseToEnd();
+          c.goRight(part.len, true);
+          setCharFormat(c, part.format);
+        }
+      } finally { releaseUno(c, at); }
+    };
     let applied = 0;
     try {
       for (let k = 0; k < edits.length; k++) {
         const e = edits[k];
-        if (e.delLen > 0) plans[k].setString(e.insText); // 删差异段 + 插新段，一条替换型修订
+        if (formats[k]) writeFormatted(e, plans[k], formats[k].insert);
+        else if (e.delLen > 0) plans[k].setString(e.insText); // 删差异段 + 插新段，一条替换型修订
         else if (e.insText) t.insertString(plans[k], e.insText, false);
         applied++;
       }
     } catch (e) {
-      if (!applied) return false;
+      if (!applied) { pinCharFormat(pins, true); return false; }
       throw new Error('the edit was written only in part (' + applied + ' of ' + edits.length + ' pieces): ' + errStr(e));
     }
     return true;
   } finally {
-    releaseUno.apply(null, plans.concat([startCur]));
+    releaseUno.apply(null, plans.concat([startCur], pins.map(function (p) { return p.range; })));
     if (shown) releaseUno(...shown.runs.map(function (r) { return r.range; }));
   }
 }
@@ -3032,15 +3737,38 @@ const UI_COMMANDS = {
   // ---- [P1 自建工具栏] 插入 / 视图 ----
   page_break: '.uno:InsertPagebreak',
   formatting_marks: '.uno:ControlCodes',                  // 显示/隐藏格式标记
+  update_fields: '.uno:UpdateFields',                     // F9，见 fieldUpdateDispatch；只对可编辑的 Writer 文档
 };
 
+// Where a range sits in a table: { tableIndex (0-based), row (1-based), cell: 'B6' } as doc_table_* take them, or null in
+// the body text. An AI that empties one cell must not report the row as deleted (dev-board#3097).
+// `names`: the document's table names in order, filled on first use, for callers that ask about many ranges.
+function tableCellOf(range, names) {
+  let cell = null, table = null, tables = null;
+  try {
+    cell = range.getPropertyValue('Cell'); table = range.getPropertyValue('TextTable');
+    if (!cell || !table) return null;
+    names = names || [];
+    if (!names.length) {
+      tables = xModel.getTextTables();
+      for (let i = 0; i < tables.getCount(); i++) { const t = tables.getByIndex(i); names.push(String(t.getName())); releaseUno(t); }
+    }
+    const at = { tableIndex: names.indexOf(String(table.getName())), cell: String(cell.getPropertyValue('CellName')) };
+    const ref = parseCellRef(at.cell); // null for a split cell ("A1.1.2"): no plain row number
+    if (ref) at.row = ref.row + 1;
+    return at;
+  } catch (e) { return null; } finally { releaseUno(cell, table, tables); }
+}
 // Shared verification snapshot returned by mutating commands: where the cursor
 // is now + the paragraph as it reads AFTER the edit ("改完看一眼").
 function verifySnapshot() {
   invalidateParaIndex(); // 写原语刚改过文档，段落索引不可信（modified 监听器之外再补一刀）
   try {
     const vc = ctrl.getViewCursor();
-    return { paragraphAfterEdit: finalParagraphTextOf(vc), selectedText: layoutHidesChanges() ? shownString(vc) : vc.getString() };
+    const out = { paragraphAfterEdit: finalParagraphTextOf(vc), selectedText: layoutHidesChanges() ? shownString(vc) : vc.getString() };
+    const cell = out.paragraphAfterEdit === '' ? tableCellOf(vc) : null;
+    if (cell) out.tableCell = cell;
+    return out;
   } catch (e) { return {}; }
 }
 
@@ -6760,13 +7488,23 @@ function streamReset(discard) {
   STREAM.allowTitle = false; STREAM.wroteTitle = false; STREAM.listRules = null; STREAM.listPreset = null;
   if (!discard) { /* 占位：正常收尾无额外动作 */ }
 }
+const AI_LABEL = 'AI生成内容';
 function streamEnsureActive() {
   if (STREAM.active) return;
   streamReset(true);
   STREAM.active = true;
   // 文档近乎空白才允许把第一个 # 当主标题；往已有文档续写时所有标题一律小标题样式
   let len = 0;
-  try { len = (xModel.getText().getString() || '').trim().length; } catch (e) {}
+  try {
+    const text = xModel.getText();
+    const body = (text.getString() || '').trim();
+    // 国内版 AI 新建的 Word 文首已有一行可见标识（后端 AigcVisibleMark，dev-board#3062）：不算正文，
+    // 正文写在它下面那一段。用户把光标放进这一行时也一样，否则标识会和标题连成一段。
+    if (body === AI_LABEL) {
+      const vc = ctrl.getViewCursor();
+      vc.gotoRange(text.getEnd(), false);
+    } else len = body.length;
+  } catch (e) {}
   STREAM.allowTitle = len < 5;
 }
 function streamTableFlush() {
@@ -7259,6 +7997,68 @@ function repairMoveRangeBookmarks() {
   }
 }
 
+// The docx export finds a paragraph's first tracked change by a binary search and, where the paragraph also has a tracked
+// formatting change, may land on that one: a deletion or insertion that covers the paragraph's start is then written as
+// plain text, so the deleted words come back (dev-board#3141; SwWW8AttrIter, wrtw8nds.cxx). Which paragraphs are hit
+// depends on how many changes the document holds, so every change next to a formatting change gets a hidden bookmark
+// over its words while the file is written; the host (docxEngineShape.js) puts back what is missing there and drops the
+// bookmarks. Asking where each change stands would cost several times as much: every range the engine hands out takes
+// 2-4 ms, and a contract can hold hundreds of changes.
+const REVISION_MARK = '_awdrev_';
+function markRevisions() {
+  const marks = [], added = [], beside = [];
+  // The list comes in document order. A change covering the start of a formatted paragraph either starts there (right
+  // after its formatting change) or began earlier (right before it).
+  for (let en = xModel.getRedlines().createEnumeration(), last = '', change = null; en.hasMoreElements();) {
+    const redline = en.nextElement(), type = String(redline.getPropertyValue('RedlineType'));
+    if (type === 'ParagraphFormat') {
+      if (change) beside.push(change);
+      change = null;
+    } else if (type === 'Insert' || type === 'Delete') {
+      if (last === 'ParagraphFormat') beside.push({ redline: redline, type: type });
+      change = last === 'ParagraphFormat' ? null : { redline: redline, type: type };
+    } else continue;
+    last = type;
+  }
+  // As quiet as the export itself: no layout and no word to the host in between (130 ms a bookmark otherwise), no undo
+  // step, nothing recorded.
+  const quietly = function (fn) {
+    const recording = xModel.getPropertyValue('RecordChanges'), undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked(), listening = !!modifyListener && !modifySuspended;
+    if (ownsUndoLock) undo.lock();
+    if (listening) xModel.removeModifyListener(modifyListener);
+    xModel.lockControllers();
+    try {
+      if (recording) xModel.setPropertyValue('RecordChanges', false);
+      fn();
+    } catch (e) { log('markRevisions: ' + errStr(e)); } finally {
+      if (recording) xModel.setPropertyValue('RecordChanges', true);
+      xModel.unlockControllers();
+      if (listening) xModel.addModifyListener(modifyListener);
+      if (ownsUndoLock) undo.unlock();
+    }
+  };
+  if (beside.length) quietly(function () {
+    // Some changes have no range of words (a table row, for one). Some two hundred throws in one command crash the engine.
+    for (let i = 0, failed = 0; i < beside.length && failed < 50; i++) {
+      try {
+        const redline = beside[i].redline, start = redline.getPropertyValue('RedlineStart'), text = start.getText(), cursor = text.createTextCursorByRange(start);
+        cursor.gotoRange(redline.getPropertyValue('RedlineEnd'), true);
+        if (cursor.isCollapsed()) continue;
+        const bookmark = xModel.createInstance('com.sun.star.text.Bookmark'), info = redlinePortionInfo(redline, true), top = { type: beside[i].type, author: info.author, date: info.date };
+        bookmark.setName(REVISION_MARK + i);
+        text.insertTextContent(cursor, bookmark, true);
+        added.push({ text: text, bookmark: bookmark });
+        marks.push({ name: String(bookmark.getName()), changes: info.under ? [info.under, top] : [top] });
+      } catch (e) { failed++; }
+    }
+  });
+  return { marks: marks, remove: function () {
+    if (added.length) quietly(function () {
+      for (const item of added) { try { item.text.removeTextContent(item.bookmark); } catch (e) { log('markRevisions: ' + errStr(e)); } }
+    });
+  } };
+}
+
 // 导出期间**强制切成「全部修订」内联视图**（dev-board#367 的 withMarginOff + #368 三态）。
 // 两种非默认显示态都会把 docx 导坏，而自动保存 / 版本记录 / 版本对比全走这条导出：
 //   页边（margin）——ShowChangesInMargin 开着时删除文本被并出版面，导出器却按并合后的
@@ -7455,10 +8255,27 @@ function revisionIndexAtCursor() {
     const start = vc.getStart(), end = vc.getEnd(), range = !!cells || !vc.isCollapsed();
     const en = xModel.getRedlines().createEnumeration();
     let index = 0;
+    // A deletion of the one character docxEngineShape.js puts at a paragraph's end stands for the change right before it.
+    const inPlaceOf = function (r) {
+      const ends = function (x) {
+        const a = x.getPropertyValue('RedlineStart'), b = x.getPropertyValue('RedlineEnd');
+        return a.getText().compareRegionStarts(a, b) < 0 ? [b, a] : [a, b];
+      };
+      try {
+        const own = ends(r), hidden = r.getPropertyValue('RedlineText'), at = own[0].getText().createTextCursorByRange(own[0]);
+        at.gotoRange(own[1], true);
+        if (String((hidden || at).getString() || '') !== '\u2063') return r;
+        const before = redlineAt(index - 1);
+        return before && own[0].getText().compareRegionStarts(ends(before)[1], own[0]) === 0 ? before : null;
+      } catch (e) { return r; }
+    };
     const entry = function (r) {
+      const shown = inPlaceOf(r);
+      if (!shown) return null;
+      if (shown !== r) { index--; try { return entry(shown); } finally { index++; } }
       const e = { index: index, identifier: '', type: '', author: '' };
       try { e.identifier = String(r.getPropertyValue('RedlineIdentifier') || ''); } catch (ignored) {}
-      try { e.type = String(r.getPropertyValue('RedlineType') || ''); e.author = String(r.getPropertyValue('RedlineAuthor') || ''); } catch (ignored) {}
+      try { e.type = String(r.getPropertyValue('RedlineType') || ''); e.author = String(r.getPropertyValue('RedlineAuthor') || '').replace(/[\u2062\u2064]+$/, ''); } catch (ignored) {}
       return e;
     };
     const hit = function (r) { const e = entry(r); if (!found.hit) found.hit = e; found.hits.push(e); };
@@ -7924,7 +8741,7 @@ const INFLIGHT = Object.create(null);    // reqId -> action（只对在飞命令
 const READ_ONLY_ACTIONS = new Set([
   'get_review_layout', 'get_comment_shading', 'get_review_context', 'list_revisions', 'list_comments', 'goto_comment', 'goto_revision',
   'get_cursor_rect', 'get_cursor_context', 'get_selection', 'get_view_position', 'get_outline', 'get_paragraph',
-  'get_document_text', 'get_doc_kind', 'get_engine_heap', 'get_ui_state',
+  'get_document_text', 'get_doc_kind', 'get_engine_heap', 'get_ui_state', 'get_opened_revisions',
 ]);
 function onlyReadsInFlight() {
   for (const id in INFLIGHT) if (!READ_ONLY_ACTIONS.has(INFLIGHT[id])) return false;
@@ -7934,6 +8751,7 @@ function yieldMacrotask() { return new Promise(function (r) { setTimeout(r, 0); 
 // dev-board#2169: sliced review reads (list_revisions sliced) yield this often; a superseded read says so by code.
 const REVIEW_READ_SLICE_MS = 40;
 const REVIEW_READ_SUPERSEDED = 'REVIEW_READ_SUPERSEDED';
+READ_ONLY_ACTIONS.add('get_office_features');
 function postProgress(p, done, total) { if (p && p.__reqId) post('progress', { reqId: p.__reqId, done: done, total: total }); }
 // 批量改稿期间锁住控制器与动作锁：否则每一条修订 / 每一个属性写入都让 Writer
 // 重排版+重绘一次，150 命中实测每处 130-200ms 大头在这里，不在 LCS。锁在一批之内，
@@ -8627,13 +9445,16 @@ function propOf(list, name) {
 // 一条修订开头处的描述：类型、作者、日期，以及「删除叠在别人的待处理插入上」时底下那条插入
 // （LO 把它表示成一条 Delete，RedlineSuccessorData 里是被删掉的 Insert——律师删 AI 的建议
 // 就是这样，产品里 AI 改稿默认带修订，所以这是常态）。
-function redlinePortionInfo(t) {
+/** An author as the file names them: docxEngineShape.js adds these two while the file is open, to keep two changes by one author apart. */
+function shownAuthor(name) { return String(name || '').replace(/[\u2062\u2064]+$/, ''); }
+function redlinePortionInfo(t, asHeld) {
+  const author = asHeld ? function (name) { return String(name || ''); } : shownAuthor;
   const g = function (n) { try { return t.getPropertyValue(n); } catch (e) { return undefined; } };
   const info = { id: String(g('RedlineIdentifier') || ''), type: String(g('RedlineType') || ''),
-    author: String(g('RedlineAuthor') || ''), date: redlineDateIso(g('RedlineDateTime')), isStart: !!g('IsStart'), under: null };
+    author: author(g('RedlineAuthor')), date: redlineDateIso(g('RedlineDateTime')), isStart: !!g('IsStart'), under: null };
   try {
     const sd = g('RedlineSuccessorData');
-    if (sd && sd.length) info.under = { type: String(propOf(sd, 'RedlineType') || ''), author: String(propOf(sd, 'RedlineAuthor') || ''), date: redlineDateIso(propOf(sd, 'RedlineDateTime')) };
+    if (sd && sd.length) info.under = { type: String(propOf(sd, 'RedlineType') || ''), author: author(propOf(sd, 'RedlineAuthor')), date: redlineDateIso(propOf(sd, 'RedlineDateTime')) };
   } catch (e) {}
   return info;
 }
@@ -9037,13 +9858,13 @@ const EXEC = {
       const vc = checked.cursor;
       let replaced = false;
       if (snap.selectedText && rangeCrossesHiddenDeletion(vc)) {   // db#2244
-        const w = writeRangeTracked(vc, text);
+        const w = writeRangeTracked(vc, text, undefined, true);
         if (w && w.success === false) throw new Error(w.message);
         replaced = true;
       }
       else if (snap.selectedText) {
         let tracked = false; try { tracked = !!xModel.getPropertyValue('RecordChanges'); } catch (e) {}
-        if (tracked) replaced = applyMinimalRedline(vc, text);
+        if (tracked) replaced = applyMinimalRedline(vc, text, true);
         if (!replaced) vc.setString('');
       }
       if (!replaced) {
@@ -9108,7 +9929,7 @@ const EXEC = {
           if (w && w.success === false) throw new Error(w.message);
           replaced = true;
         }
-        else if (tracked) replaced = applyMinimalRedline(vc, text);
+        else if (tracked) replaced = applyMinimalRedline(vc, text, true);
         if (!replaced) { vc.setString(''); vc.collapseToEnd(); insertTextAtCursor(vc, text); }
         try { vc.collapseToEnd(); } catch (e) { /* see accept_writing_suggestion */ }
         return { inserted: text, replaced: checked.snapshot.selectedText, operation: 'replace-selection' };
@@ -9272,7 +10093,7 @@ const EXEC = {
       const cell = cellTextSelection(vc);
       try {
         const sel = cell || vc;
-        if (rcOn && (sel.getString() || '').length > 0 && applyMinimalRedline(sel, p.text || '')) {
+        if (rcOn && (sel.getString() || '').length > 0 && applyMinimalRedline(sel, p.text || '', true)) {
           vc.collapseToEnd();
           return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
         }
@@ -9440,6 +10261,7 @@ const EXEC = {
     // Each match carries DISAMBIGUATION CONTEXT (chars before/after + enclosing
     // paragraph), so the AI can tell identical hits apart BEFORE editing — the
     // WPS-era "replaced the wrong one" class of bug dies here.
+    const tableNames = [];
     const matches = ranges.map(function (r, i) {
       let anchorId = null;
       try { anchorId = anchorBookmark(r); } catch (e) {}
@@ -9457,6 +10279,8 @@ const EXEC = {
         item.numbering = meta.numbering;
         item.matchedViaNumberingLabel = true;
       }
+      const cell = tableCellOf(r, tableNames);
+      if (cell) item.tableCell = cell;
       return item;
     });
     // XSearchable hits stay live marks the engine updates on every later edit until released (dev-board#2166).
@@ -9685,16 +10509,20 @@ const EXEC = {
     }
     if (!selectVisibly(range)) return { success: false, message: 'could not select anchor: ' + p.anchor };
     const newText = String(p.newText || '');
-    const done = writeRangeTracked(range, newText);
+    let done = null;
+    lockModel(); // as in modify_paragraph: without it every piece lays out the whole paragraph again
+    try { done = writeRangeTracked(range, newText); } finally { unlockModel(); }
     if (done && done.success === false) return done;
     // Keep the excerpt budget, but expose whether verification needs a full paragraph read.
     // (After a detour around a hidden deletion the anchor range can be dead: read the caret's paragraph.)
     let paragraph = '';
     try { paragraph = finalParagraphTextOf(range) || ''; } catch (e) { paragraph = ''; }
     if (!paragraph) { try { paragraph = finalParagraphTextOf(ctrl.getViewCursor()) || ''; } catch (e) { paragraph = ''; } }
+    let cell = tableCellOf(range);
+    if (!cell && !paragraph) { try { cell = tableCellOf(ctrl.getViewCursor()); } catch (e) { /* the edit is done: only its place is missing */ } }
     return Object.assign({ success: true, anchor: p.anchor, newText: String(p.newText || '') },
       { paragraphAfterEdit: paragraph.slice(0, 200), paragraphAfterEditLength: paragraph.length,
-        paragraphAfterEditTruncated: paragraph.length > 200 });
+        paragraphAfterEditTruncated: paragraph.length > 200 }, cell ? { tableCell: cell } : {});
   },
   // [verified-extend] insert a paragraph break at the view cursor (Enter key in
   // the IME overlay routes here — the overlay's single-line <input> can't make a
@@ -9800,6 +10628,7 @@ const EXEC = {
     if (name === 'escape') return deselect();
     const url = UI_COMMANDS[name];
     if (!url) return { success: false, message: 'ui_command not allowed: ' + (p.name || '') };
+    if (name === 'update_fields' && !(isWriterDoc() && isReviewWritable())) return { success: true, name: name, skipped: true };
     const alignMap = { align_left: 'left', align_center: 'center', align_right: 'right', align_justify: 'justify' };
     // 被拒绝（工作表受保护等）要原样回给工具栏，不能当成功（dev-board#2344）
     const done = (r) => (r && r.success === false ? r : { success: true, name: name });
@@ -10112,6 +10941,7 @@ const EXEC = {
         misc.commitChanges();
       } catch (e) { /* 配置项缺失时只是滚动条不跟着变 */ }
       appThemeMode = mode;
+      self.__awdAppTheme = mode; // zetaOfficeCanvasResize.js fills a freshly widened pane with this theme's colour
       paintViewFrame();
       // 滚动条、标尺是子窗口，配色改完不会自己重画；整窗连同子窗口失效一次。
       try { ctrl.getFrame().getContainerWindow().invalidate(1 | 8); } catch (e) { /* CHILDREN | UPDATE */ }
@@ -11136,12 +11966,15 @@ const EXEC = {
     // dev-board#2237: in the user's Final view the docx body is the All Markup one, but word/settings.xml says
     // <w:revisionView w:insDel="0"/> (Word would open with every revision hidden). The executor client takes that element
     // out of the bytes; showing the changes for the export instead would pull the page to the caret on every autosave.
-    const officeFeatures = officeModelFeatures();
+    const officeFeatures = exportFeatures(p, edit);
     const revisionsHiddenInSettings = ext === 'docx' && isWriterDoc() && layoutHidesChanges() && !(p && p.showChanges);
+    let revisionMarks = null;
     try {
+      if (ext === 'docx' && p && p.revisionMarks && isWriterDoc()) revisionMarks = markRevisions();
       const store = function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); };
       withInlineMarkupForExport(store, revisionsHiddenInSettings);
     } finally {
+      if (revisionMarks) revisionMarks.remove();
       // 宿主的保存（带 saveSnapshotId）落下快照后，引擎这边就是「自上次保存以来没改过」：标志清成 false。
       // Impress 的 modify 广播只在 false→true 那一下发，复原成 true 的话之后单条格式类命令（如 AI 把标题
       // 改红）再也报不上来，宿主不标脏、不自动保存、关标签也不拦——改动丢失（O7 实测）。
@@ -11168,9 +12001,10 @@ const EXEC = {
     let u8 = new Uint8Array(total);
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
-    const done = function (bytes) {
+    const done = function (bytes) { return Object.assign(written(bytes), revisionMarks ? { revisionMarks: revisionMarks.marks } : {}); };
+    const written = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen, officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, officeFeatures === undefined ? {} : { officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
@@ -11182,6 +12016,35 @@ const EXEC = {
     if (typeof CompressionStream !== 'function') return stored();
     return deflateChanges(changes).then(function (c) { return done(zipRewrite(u8, c) || u8); },
       function (e) { log('deflateChanges: ' + errStr(e)); return stored(); });
+  },
+  // dev-board#3142: what the model holds (revisions, comments), read in slices so a key waits for one slice at most.
+  // With editSession/editGen the answer is about exactly that state: any edit since ends it (superseded). Without, it
+  // starts over after an edit until the document stays still long enough, or waitMs is up.
+  get_office_features(p) {
+    const at = p && p.editSession ? p : null, deadline = Date.now() + (Number(p && p.waitMs) || 0);
+    const superseded = { success: false, code: REVIEW_READ_SUPERSEDED };
+    return (async function () {
+      const session = editReceipt().editSession;
+      for (;;) {
+        const edit = editReceipt(), epoch = paraIndexEpoch;
+        if (edit.editSession !== session || (at && (at.editSession !== session || at.editGen !== edit.editGen))) return superseded;
+        const steps = isWriterDoc() ? writerFeatureSteps() : null;
+        if (!steps) return Object.assign({ success: true, officeFeatures: officeModelFeatures() }, edit);
+        let step = null, sliceStart = Date.now();
+        try {
+          while (!(step = steps.next()).done) {
+            if (Date.now() - sliceStart < REVIEW_READ_SLICE_MS) continue;
+            await yieldMacrotask();
+            // An export or a view switch moves positions without an edit: only the count starts over.
+            if (editReceipt().editSession !== session || editGen !== edit.editGen || epoch !== paraIndexEpoch) break;
+            sliceStart = Date.now();
+          }
+        } finally { steps.return(); }
+        if (step.done) return Object.assign({ success: true, officeFeatures: step.value }, edit);
+        if (!at && Date.now() >= deadline) return superseded;
+        await new Promise(function (r) { setTimeout(r, 200); });
+      }
+    })();
   },
   // 导出当前文档为 PDF 字节（dev-board#886，宿主发起：原生「导出为 PDF」入口经
   // export-pdf-request 转到这里）。同 export_document 的 private:stream 写法——不落
@@ -11931,8 +12794,11 @@ const EXEC = {
     try { oldText = String(cell.getString()); } catch (e) {}
     const rcState = recordChangesState(xModel), rcOn = rcState === true;
     let via = 'setString';
+    lockModel();
     try {
-      if (rcOn && oldText.length) {
+      // one undo step, however many pieces the minimal redline writes (dev-board#3097)
+      const refused = inUndoStep('写入单元格', function () {
+        if (!rcOn || !oldText.length) { cell.setString(text); return; }
         const cur = cell.createTextCursor();
         cur.gotoStart(false);
         cur.gotoEnd(true);
@@ -11944,10 +12810,9 @@ const EXEC = {
           via = 'trackedAcrossHidden';
         } else if (applyMinimalRedline(cur, text)) via = 'minimalRedline';
         else cell.setString(text);
-      } else {
-        cell.setString(text);
-      }
-    } catch (e) { return tableFail('写入单元格失败: ' + errStr(e)); }
+      });
+      if (refused) return refused;
+    } catch (e) { return tableFail('写入单元格失败: ' + errStr(e)); } finally { unlockModel(); }
     // 拟人：把视图光标停在刚改的格里，用户看得见改在哪，后续原语也能省掉 tableIndex。
     try { ctrl.getViewCursor().gotoRange(cell.getStart(), false); } catch (e) {}
     return {
@@ -12366,6 +13231,7 @@ const EXEC = {
       if (STREAM.active) return tableFail('文档正在流式写入，请等待写入完成后再插入回答');
       if (!String(p.text || '').trim()) return { success: true, idle: true };
       try {
+        streamEnsureActive(); // 先离开文首的可见标识，否则下面会在它前面拆出一个空段
         // 完整回复是一个独立段落块。先隔开已有文字，不能把其所在段落一起套回复格式。
         const vc = ctrl.getViewCursor();
         vc.collapseToEnd();
@@ -13048,6 +13914,7 @@ const EXEC = {
         }
         if (last < pattern.length) xt.insertString(cur, pattern.slice(last), false);
         try { xModel.getTextFields().refresh(); } catch (e) {}
+        restoreFieldTexts();
       }
       if (p && (p.fontName != null || p.fontSize != null || p.fontNameAsian != null)) {
         const all = xt.createTextCursor();
@@ -13196,6 +14063,7 @@ const EXEC = {
       index.setPropertyValue('Title', title);
       xText.insertTextContent(vc, index, false);
       index.update();
+      restoreFieldTexts();
     } catch (e) { return tableFail('insert_toc failed: ' + errStr(e)); }
     let tocText = '';
     try { tocText = index.getAnchor().getString() || ''; } catch (e) {}
@@ -13259,6 +14127,73 @@ const EXEC = {
   // 页边显示解决了「删除文本压正文」，但同一表格行多格删除仍会在页边同高互叠，
   // 且页边小字读不到作者/时间。审阅面板（宿主右栏）用下面这组原语驱动：列出、
   // 点击定位、逐条接受/拒绝——修订的权威视图从页边挪进面板。
+  // dev-board#3136: what this document marks as inserted / deleted, for the host to compare with the file it opened
+  // (docxRevisionCheck.js). Words only, no paragraph lookup and no author or date: list_revisions costs several times
+  // more per redline and stops at 500. Always sliced. `rows` also counts table rows tracked as a whole; the engine keeps
+  // that on the row, not in the redline list. A redline that cannot be read is counted in `unreadable`, never guessed.
+  get_opened_revisions(p) {
+    if (!isWriterDoc()) return tableFail('Not a text document');
+    const model = xModel, seq = docSeq, revision = currentReviewRevision();
+    const out = { success: true, documentSeq: seq, count: 0, unreadable: 0, ins: '', del: '', insMarks: 0, delMarks: 0, rows: 0 };
+    const add = function (kind, text) { out[kind] += text; out[kind + 'Marks'] += text.split('\n').length - 1; };
+    let sliceStart = Date.now();
+    const superseded = async function () {
+      if (Date.now() - sliceStart < REVIEW_READ_SLICE_MS) return false;
+      await yieldMacrotask();
+      sliceStart = Date.now();
+      return model !== xModel || seq !== docSeq || revision !== currentReviewRevision();
+    };
+    const stop = function () { return { success: false, code: REVIEW_READ_SUPERSEDED, count: out.count }; };
+    const readRedline = function (r) {
+      let start = null, end = null, text = null, cursor = null, hidden = null;
+      try {
+        const type = String(r.getPropertyValue('RedlineType') || '');
+        if (type !== 'Insert' && type !== 'Delete') return;
+        hidden = r.getPropertyValue('RedlineText');   // only set while the view hides the words (final / margin view)
+        let words;
+        if (hidden) words = String(hidden.getString() || '');
+        else {
+          start = r.getPropertyValue('RedlineStart'); end = r.getPropertyValue('RedlineEnd');
+          text = start.getText(); cursor = text.createTextCursorByRange(start); cursor.gotoRange(end, true);
+          words = String(cursor.getString() || '');
+        }
+        add(type === 'Insert' ? 'ins' : 'del', words);
+        // Deleting someone else's pending insertion is one Delete with the Insert underneath; the file marks both.
+        if (type === 'Delete' && String(propOf(r.getPropertyValue('RedlineSuccessorData'), 'RedlineType') || '') === 'Insert') add('ins', words);
+      } catch (e) { out.unreadable++; }
+      finally { releaseUno(cursor, text, start, end, hidden); }
+    };
+    return (async function () {
+      let redlines = null, tables = null;
+      try {
+        redlines = xModel.getRedlines();
+        out.count = redlines.getCount();
+        for (let i = 0; i < out.count; i++) {
+          if (await superseded()) return stop();
+          if (out.unreadable) return out;   // nothing can be concluded any more; each throw also costs the engine memory
+          const r = redlines.getByIndex(i);
+          try { readRedline(r); } finally { releaseUno(r); }
+        }
+        if (p && p.rows) {
+          tables = xModel.getTextTables();
+          for (let i = 0, n = tables.getCount(); i < n; i++) {
+            const table = tables.getByIndex(i);
+            let rows = null;
+            try {
+              rows = table.getRows();
+              for (let k = 0, m = rows.getCount(); k < m; k++) {
+                if (await superseded()) return stop();
+                const row = rows.getByIndex(k);
+                try { if (row.getPropertyValue('HasTextChangesOnly') === false) out.rows++; } finally { releaseUno(row); }
+              }
+            } finally { releaseUno(rows, table); }
+          }
+        }
+        return out;
+      } catch (e) { return tableFail(errStr(e)); }
+      finally { releaseUno(tables, redlines); }
+    })();
+  },
   list_revisions(p) {
     // Hover reads only the hit revision, fenced to the geometry it used. Reading
     // every redline's metadata here can block first paint for several seconds.
@@ -13286,6 +14221,8 @@ const EXEC = {
         try { it.type = String(r.getPropertyValue('RedlineType')); } catch (e) {}
         try { const id = Number(r.getPropertyValue('RedlineMovedID')); it.movedId = id > 1 ? id : 0; } catch (e) { it.movedId = 0; }
         try { it.author = r.getPropertyValue('RedlineAuthor'); } catch (e) {}
+        // Added by docxEngineShape.js while the file is open, to keep two changes by one author apart.
+        if (typeof it.author === 'string') it.author = it.author.replace(/[\u2062\u2064]+$/, '');
         // 三方合并自己产生的修订（署名带 U+2060，台账 B13）：面板只把这些算作「某一侧的改动」
         // （就地判断，不引别的函数：审阅清单的沙箱测试单独抽出这一段来跑）
         if (typeof it.author === 'string' && it.author.charAt(it.author.length - 1) === '\u2060') it.mergeMechanics = true;
@@ -13379,6 +14316,10 @@ const EXEC = {
         if (sliced) releaseUno(prevEnd);
         prevEnd = curEnd;
         it.text = String(it.text || '');
+        // docxEngineShape.js puts this character, deleted, at the end of some paragraphs while the file is open; a row of
+        // nothing else is left out below.
+        if (it.text !== '\u2063') it.text = it.text.replace(/\u2063/g, '');
+        if (it.paragraph) it.paragraph = it.paragraph.replace(/\u2063/g, '');
         return it;
     };
     const finishList = function () {
@@ -13422,7 +14363,7 @@ const EXEC = {
               sliceStart = Date.now();
             }
             const r = redlines.getByIndex(i);
-            try { out.push(readOne(r, i)); } finally {
+            try { const row = readOne(r, i); if (row.text !== '\u2063') out.push(row); } finally {
               if (locatorCache.currentStart === lastStart) locatorCache.currentStart = null;
               releaseUno(lastStart, r); lastStart = null;
             }
@@ -13438,7 +14379,8 @@ const EXEC = {
       let position = 0;
       while (index != null ? !out.length && index < redlines.getCount() : en.hasMoreElements() && out.length < limit) {
         const r = index != null ? redlines.getByIndex(index) : en.nextElement();
-        out.push(readOne(r, index != null ? index : position++));
+        const row = readOne(r, index != null ? index : position++);
+        if (index != null || row.text !== '\u2063') out.push(row);
       }
     } catch (e) { return tableFail(errStr(e)); }
     finally { releaseLocatorCache(locatorCache); }
@@ -13478,6 +14420,7 @@ const EXEC = {
     const action = String((p && p.action) || 'accept').toLowerCase();
     if (action !== 'accept' && action !== 'reject') return tableFail("action must be accept|reject");
     const at = revisionIndexAtCursor();
+    ['hits', 'touches'].forEach(function (k) { if (at[k]) at[k] = at[k].filter(function (e, i, all) { return e && !(i && all[i - 1] && all[i - 1].index === e.index); }); });
     const confirmedToken = p && typeof p.__atCursorConfirmed === 'string' ? p.__atCursorConfirmed : null;
     const want = p && typeof p.expectedIdentifier === 'string' && p.expectedIdentifier ? p.expectedIdentifier : null;
     const confirmed = confirmedToken && (!want || want === confirmedToken)
@@ -13583,12 +14526,20 @@ const EXEC = {
     if (action !== 'accept' && action !== 'reject') return tableFail("action must be accept|reject");
     const before = countRedlines();
     suspendModifyListener(); // 引擎内部逐条处理修订，每条都会回调监听器（见 suspendModifyListener）
+    const shown = function () { return fieldTexts().map(function (f) { try { return f[0].getPropertyValue('CurrentPresentation'); } catch (e) { return null; } }); };
     try {
+      if (before > 0 && fieldTexts().length) xModel.getTextFields().refresh();
+      const earlier = shown(), revised = before > 0 ? referencesToRevisedWords() : [];
       css.frame.DispatchHelper.create(context).executeDispatch(
         ctrl.getFrame(), action === 'accept' ? '.uno:AcceptAllTrackedChanges' : '.uno:RejectAllTrackedChanges', '', 0, []);
       // A REF cache can still contain the former mixed revision text after its
       // target resolves. Refresh only after all changes have been resolved.
-      if (before > 0 && countRedlines() === 0) xModel.getTextFields().refresh();
+      // Only those whose target the revisions changed: the others keep the text of the file (see holdingFieldTexts).
+      if (before > 0 && countRedlines() === 0) {
+        xModel.getTextFields().refresh();
+        shown().forEach(function (text, i) { const held = fieldTexts()[i]; if (text !== null && (text !== earlier[i] || revised.indexOf(held) >= 0)) held[1] = text; });
+      }
+      restoreFieldTexts();
     } finally { resumeModifyListener(); }
     const after = countRedlines(); // 前后各数一次（原先结束时数了两遍 O(N)）
     return { success: true, action: action, resolved: before - after, remaining: after };
@@ -17534,6 +18485,13 @@ function formatReadOnlyAllows(action, params) {
     || ['sheet_select_range', 'sheet_search', 'set_host_context_menu', 'set_style_profile', 'cancel'].includes(action);
 }
 
+// dev-board#3142: a Word save counts only when the host asks: the server found revisions or comments missing, and the
+// document moved on after the sliced count the host already has (officeCountedAt). Excel and PPT are counted as before.
+function exportFeatures(p, edit) {
+  const at = p && p.officeCountedAt;
+  if (isWriterDoc() && (!at || (at.editSession === edit.editSession && at.editGen === edit.editGen))) return undefined;
+  return officeModelFeatures();
+}
 // Model evidence, read independently of the exported package. Unknown/large lists grant no allowance.
 function officeModelFeatures() {
   if (isCalcDoc() || isImpressDoc()) {
@@ -17561,19 +18519,71 @@ function officeModelFeatures() {
     } catch (_) { return null; }
     finally { releaseUno(pages); }
   }
-  if (!isWriterDoc()) return null;
+  return isWriterDoc() ? runSteps(writerFeatureSteps()) : null;
+}
+function runSteps(steps) {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+// dev-board#3142: Word evidence, one revision or text field per step, so get_office_features can let typing in between.
+// Reading a revision costs several ms here, so only what the grouping needs is read: type and author, and the position
+// only where the previous revision has the same type and author. Neighbours that touch count as one, as in list_revisions.
+function* writerFeatureSteps() {
+  let redlines = null, redline = null, previous = null, fields = null, enumeration = null, field = null;
+  const release = function (item) { if (item) releaseUno(item.start, item.end); };
+  // RedlineStart/RedlineEnd are the mark and the point, not the left and right edge (see list_revisions).
+  const locate = function (item) {
+    if (item.located) return item;
+    item.located = true;
+    try {
+      item.start = item.redline.getPropertyValue('RedlineStart'); item.end = item.redline.getPropertyValue('RedlineEnd');
+      let text = null;
+      try {
+        if (item.start && item.end) {
+          text = item.start.getText();
+          if (text.compareRegionStarts(item.start, item.end) < 0) { const t = item.start; item.start = item.end; item.end = t; }
+        }
+      } catch (e) { /* ranges from different stories stay as listed */ } finally { releaseUno(text); }
+    } catch (e) {}
+    return item;
+  };
   try {
-    if (countRedlines() > 500 || countComments() > 500) return null;
-    const result = EXEC.list_revisions({ limit: 500, locate: false });
-    if (!result || !result.success || !Array.isArray(result.revisions)) return null;
-    let revisions = 0, previous = null;
-    for (const item of result.revisions) {
-      if (item.type !== 'Insert' && item.type !== 'Delete') { previous = null; continue; }
-      if (!previous || !item.contiguous || item.type !== previous.type || item.author !== previous.author) revisions++;
-      previous = item;
+    redlines = xModel.getRedlines();
+    const count = redlines.getCount();
+    if (count > 500) return null;
+    let revisions = 0;
+    for (let i = 0; i < count; i++) {
+      redline = redlines.getByIndex(i);
+      const item = { redline: redline, start: null, end: null, located: false, type: '', author: '' };
+      try { item.type = String(redline.getPropertyValue('RedlineType')); } catch (e) {}
+      const counted = item.type === 'Insert' || item.type === 'Delete';
+      if (counted) {
+        try { item.author = redline.getPropertyValue('RedlineAuthor'); } catch (e) {}
+        const joins = previous && previous.type === item.type && previous.author === item.author
+          && rangeStartsEqual(locate(previous).end, locate(item).start);
+        if (!joins) revisions++;
+      }
+      if (previous) { release(previous); releaseUno(previous.redline); }
+      previous = counted ? item : null;
+      if (!counted) releaseUno(redline);
+      redline = null;
+      yield;
     }
-    return { revisions: revisions, comments: countComments() };
+    let comments = 0;
+    fields = xModel.getTextFields(); enumeration = fields.createEnumeration();
+    while (enumeration.hasMoreElements()) {
+      field = enumeration.nextElement();
+      if (field.supportsService && field.supportsService('com.sun.star.text.textfield.Annotation') && ++comments > 500) return null;
+      releaseUno(field); field = null;
+      yield;
+    }
+    return { revisions: revisions, comments: comments };
   } catch (_) { return null; }
+  finally {
+    if (previous) { release(previous); releaseUno(previous.redline); }
+    releaseUno(redline, redlines, field, enumeration, fields);
+  }
 }
 
 function execCommand(reqId, action, params) {
@@ -17583,7 +18593,9 @@ function execCommand(reqId, action, params) {
   const finish = function (result) {
     delete CANCELLED[reqId];
     delete INFLIGHT[reqId];
-    if (action === 'load_document' && result && result.success && params && params.bytes) result.officeFeatures = officeModelFeatures();
+    // Word is counted later, in slices (get_office_features): counting here held a long revised file back for seconds.
+    if (action === 'load_document' && result && result.success && params && params.bytes)
+      Object.assign(result, editReceipt(), isWriterDoc() ? {} : { officeFeatures: officeModelFeatures() });
     if (action === 'get_review_context' && result && result.success) result.cursorRectRaw = EXEC.get_cursor_rect();
     // dev-board#2262: an AI write advances the generation when it has finished (async ones included), and every AI
     // command result reports the document's session and generation; the host passes it to the backend unchanged.

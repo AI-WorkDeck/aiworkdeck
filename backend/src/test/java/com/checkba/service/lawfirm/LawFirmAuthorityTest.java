@@ -46,4 +46,20 @@ class LawFirmAuthorityTest {
         when(directory.configured()).thenReturn(true);when(bindings.findByUserId(1L)).thenReturn(Optional.empty());
         assertThrows(LawFirmAuthority.AccessDenied.class,()->authority.current(1L));
     }
+
+    /** Account closure needs these four apart (dev-board#2715): only a clear answer may open a project to colleagues. */
+    @Test void firmLookupTellsFourOutcomesApart() {
+        when(directory.lookupByAccountId("synthetic-account","synthetic-account"))
+                .thenReturn(reply(new OrgMembership("synthetic-team","synthetic-firm",false)),reply(new OrgMembership("synthetic-team",null,false)),
+                        reply(null),new DirectoryReply(false,null,null,null))
+                .thenThrow(new DirectoryUnavailableException("down")).thenThrow(new IllegalStateException("broken reply"));
+        assertEquals(new LawFirmAuthority.FirmLookup(LawFirmAuthority.FirmStanding.IN_FIRM,"synthetic-firm"),authority.firmOf(1L));
+        assertEquals(LawFirmAuthority.FirmStanding.CONFIRMED_NO_FIRM,authority.firmOf(1L).standing());
+        for(String why:new String[]{"no membership in the reply","account not found","directory down","unreadable reply"})
+            assertEquals(LawFirmAuthority.FirmStanding.UNAVAILABLE_OR_UNKNOWN,authority.firmOf(1L).standing(),why);
+        when(directory.configured()).thenReturn(false);
+        assertEquals(LawFirmAuthority.FirmStanding.UNAVAILABLE_OR_UNKNOWN,authority.firmOf(1L).standing(),"directory not set up");
+        assertEquals(LawFirmAuthority.FirmStanding.NO_BINDING,authority.firmOf(2L).standing());
+        assertEquals(LawFirmAuthority.FirmStanding.UNAVAILABLE_OR_UNKNOWN,authority.firmOf(null).standing());
+    }
 }

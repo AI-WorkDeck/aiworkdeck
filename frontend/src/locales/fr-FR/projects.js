@@ -205,6 +205,7 @@ export default {
     "conflictMark": "Non enregistré : modifié ailleurs",
     "saveAgain": "Enregistrer à nouveau",
     "leaveTitle": "Des informations du dossier ne sont pas enregistrées",
+    "docsTitle": "Des documents ne sont pas enregistrés",
     "leaveBody": "Non enregistré : {fields}. Si vous quittez sans enregistrer, ces modifications seront perdues.",
     "stay": "Rester ici",
     "discardLeave": "Ne pas enregistrer et quitter",

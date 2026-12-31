@@ -145,12 +145,12 @@ public class ProjectController {
         }
         LocalProjectService.OpenLocalResult r;
         try {
-            r = localProjectService.openLocalFolder(
+            r = FileWork.run(() -> localProjectService.openLocalFolder(
                     (String) body.get("localRoot"),
                     Boolean.TRUE.equals(body.get("createFolder")),
                     (String) body.get("name"),
                     (String) body.get("openFileName"),
-                    userId, Boolean.TRUE.equals(body.get("allowNested")));
+                    userId, Boolean.TRUE.equals(body.get("allowNested"))));
         } catch (LocalProjectService.NestedFolderConfirmationRequired e) {
             return Map.of("code", 0, "data", Map.of(
                     "requiresNestedConfirmation", true, "overlappingProjectNames", e.projectNames()));
@@ -208,8 +208,18 @@ public class ProjectController {
         return result;
     }
 
+    /** Hand-built instances in older tests have none. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.ProjectHandoverService handover;
+
+    /** The project's own fields with, beside them, who may give it a new owner and what its owner asks of this person (dev-board#2715). */
+    public record Details(@com.fasterxml.jackson.annotation.JsonUnwrapped Project project,
+                          @com.fasterxml.jackson.annotation.JsonUnwrapped com.checkba.service.account.ProjectHandoverService.Standing owner,
+                          @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                          com.checkba.service.account.ProjectHandoverService.Asked handoverInvitation) {}
+
     @GetMapping("/{id}")
-    public Project getProject(
+    public Details getProject(
             @PathVariable Long id,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         // 越权校验：此前无鉴权，可枚举任意项目元数据
@@ -221,12 +231,13 @@ public class ProjectController {
             throw new IllegalArgumentException(com.checkba.service.LangText.of("无权访问此项目", "You do not have access to this project"));
         }
         Project project = projectService.getProject(id);
-        if (!projectMemberService.isClient(id, userId)) return project;
+        var owner = handover == null ? null : handover.standing(id, userId);
+        if (!projectMemberService.isClient(id, userId)) return new Details(project, owner, handover == null ? null : handover.askedOf(id, userId));
         // 客户不看律师电脑上的文件夹位置；返回副本，不改受管实体
         Project shown = new Project();
         org.springframework.beans.BeanUtils.copyProperties(project, shown);
         shown.setLocalRoot(null);
-        return shown;
+        return new Details(shown, owner, null);
     }
 
     /**

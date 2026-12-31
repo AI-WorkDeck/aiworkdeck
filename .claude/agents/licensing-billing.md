@@ -18,7 +18,8 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 
 - `unlock-gate.md`：解锁门、`awdt1` 试用码验签、解锁状态与宽限、「必须账户登录」。红线：绝不回写 `license.json`；试用码签名与插件 registry 签名是两套独立密钥对；连接失败不回滚解锁但必须可见。
 - `account-connection.md`：账户连接与 `awdk_` Key、失效恢复（#1623）、设置页账户状态、换账户提示与断开、团队权限的 403。红线：旧回包不得覆盖新登录；供应商 key 的 `UNAUTHORIZED` 先复核账户，不直接判 Key 已撤销；Key 绝不回给前端，只给 `keyMasked`；凭据类 JSON 一律用 `stateMapper()`；换账号机器级缓存必须作废；`beforeUnmount` 后迟到的回包不得写状态。
-- `account-deletion-registry.md`：注销逐实体登记与只读计数计划；PR A执行默认关闭且无执行器，不改现有注销锁序，新增实体必须显式登记。
+- `account-deletion-registry.md`：注销时每张表怎么处理的登记清单与只读计数计划。红线：新增实体必须显式登记，没登记测试即红。
+- `account-closure.md`：注销流程与执行器、无主项目禁写、接手 / 律所指定 / 注销前邀请、「已注销用户」署名、登记文件与恢复后重放。红线：认不出归属的只登记不删；没写进登记文件不删；不拿 `project.getUserId()` 直接当负责人；显示存下来的姓名一律经 `AccountNames`；上线后不退回旧 JAR。
 - `login-in-place.md`：退出登录 `signOut.js`、就地登录与 4011 `account_required`、`accountLoginOpen` 让路、登录后的跳转。红线：需要账户的功能就地登录并回到原动作，绝不踢回启动页；不新增自拼 disconnect/deactivate 的退出入口。
 - `login-verification.md`：server 模式的统一密码登录、二次验证（TOTP）、国内与境外短信、邮箱验证码、手机号强制绑定。红线：密码不得 trim；新增密码入口必须接二次验证；`disable` 必须带当前码；免密邮箱登录默认关、验码失败计入登录锁定；拒登落在 `issue()` 之前；拒登码是 4006，绝不用 4010；绑定期限与官网同值，改一边必须改另一边；`User.email` 不加唯一约束；大陆手机号一律存 11 位裸号；审核账号限次那行日志原文不改，线上健康检查按它匹配。
 - `captcha-and-login-card.md`：登录卡、阿里云验证码、Turnstile 托管页与 webview、受限网络的兼容验证。红线：国际站验证必须走官网托管页；「装不出来」绝不盲发码，兼容验证也不能借此放行；切站前先 `teardownCaptcha()`；联系方式错误不得显示为验证码错误；不许把主窗口 `webSecurity` 当修法；IP 不信客户端字段。

@@ -1501,7 +1501,8 @@ export function exportAiDocx(payload) {
       projectId: String(payload.projectId),
       parentId: payload.parentId,
       fileName: payload.fileName,
-      markdown: payload.markdown || payload.content
+      markdown: payload.markdown || payload.content,
+      conversationId: payload.conversationId
     },
     header: {
       'Content-Type': 'application/json',
@@ -1688,6 +1689,31 @@ export function acceptCrossBorderConsent() {
 
 export function withdrawCrossBorderConsent() {
   return changeCrossBorderConsent('DELETE')
+}
+
+/** 复制、导出回答时的可见标识「AI生成内容」（dev-board#3062）：这个对话要不要加、要不要先问。不带对话号 = 设置页。 */
+export function getVisibleLabel(conversationId) {
+  const query = conversationId ? `?conversationId=${encodeURIComponent(conversationId)}` : ''
+  return request({ url: `/api/ai/visible-label${query}`, method: 'GET', timeout: 5000, accountPrompt: false })
+}
+
+/** off = 申请不加；termsVersion 是用户看到的那一版条款 */
+export function setVisibleLabelOff(off, termsVersion) {
+  return request({ url: '/api/ai/visible-label', method: 'PUT', data: { off, termsVersion } })
+}
+
+/** 只记在这台电脑上：什么时候复制过、带没带标识，不含文字 */
+export function recordAnswerCopied(conversationId, labelled) {
+  return request({ url: '/api/ai/visible-label/copied', method: 'POST', data: { conversationId, labelled }, accountPrompt: false })
+}
+
+/** AI 直接生成的文件（dev-board#3062）：要不要问，以及刚才那批里还带标识的文件 */
+export function getLabelledFiles(projectId) {
+  return request({ url: `/api/ai/visible-label/made?projectId=${encodeURIComponent(projectId)}`, method: 'GET', accountPrompt: false })
+}
+
+export function removeVisibleLabel(projectId, fileIds) {
+  return request({ url: '/api/ai/visible-label/made/remove', method: 'POST', data: { projectId, fileIds } })
 }
 
 export function getSiteStatus() {
@@ -2594,6 +2620,11 @@ export function extractArchive(projectId, fileId) {
   });
 }
 
+/** {running}: whether the local backend is still writing or registering files in bulk, in any project. */
+export function getFileWork() {
+  return request({ url: '/api/desktop/file-work', method: 'GET', timeout: 5000, logBody: false, accountPrompt: false });
+}
+
 // 创建文件
 // wpsFileId 由服务端生成（dev-board#1035），这里不再传
 export function createFile(projectId, parentId, name, fileType, fileSize, filePath) {
@@ -2767,6 +2798,21 @@ export async function fetchPrintablePdf(projectId, fileId) {
     throw new Error(message || `HTTP ${res.status}`)
   }
   return res.blob()
+}
+
+// 编辑器导出的 PDF 补上源文件的 AIGC 标识（dev-board#3049）。不用补或没补成都返回原字节，不耽误导出
+export async function labelExportedPdf(projectId, fileId, bytes) {
+  try {
+    const res = await fetch(`${getApiBaseUrl()}/api/projects/${projectId}/files/${fileId}/pdf-label`, {
+      method: 'POST',
+      headers: { ...(getAuthHeaders() || {}), 'Content-Type': 'application/octet-stream' },
+      body: bytes,
+      signal: AbortSignal.timeout(20000),
+    })
+    return res.status === 200 ? new Uint8Array(await res.arrayBuffer()) : bytes
+  } catch (e) {
+    return bytes
+  }
 }
 
 // 右键「压缩为 ZIP」：选中的文件/文件夹打成一个 zip，存在首项所在目录
@@ -3468,6 +3514,22 @@ export function getProjectMembers(projectId) {
     url: `/api/projects/${projectId}/members`,
     method: 'GET'
   })
+}
+
+// 负责人注销后，有资格的成员接手项目（dev-board#2715）。expectedOwnerRevision 是确认时看到的那一版，
+// 期间负责人变了会被拒（data.errorKind='owner_changed'），不会覆盖别人的接手。
+export function claimProjectOwnership(projectId, expectedOwnerRevision) {
+  return request({
+    url: `/api/projects/${projectId}/claim-ownership`,
+    method: 'POST',
+    data: { expectedOwnerRevision, confirmed: true }
+  })
+}
+
+// 负责人注销前邀请同事接手，被邀请的人在这里答复。同意时带上邀请那一版。
+export function answerProjectHandover(projectId, invitationId, accept, expectedOwnerRevision) {
+  return request({ url: `/api/projects/${projectId}/handover-invitations/${invitationId}/${accept ? 'accept' : 'decline'}`, method: 'POST',
+    data: accept ? { expectedOwnerRevision, confirmed: true } : {} })
 }
 
 // 本机轨的「先查人」。与云端轨的 lookupCloudMember 同一张卡片契约：
@@ -4185,6 +4247,35 @@ export function getCheckpointRestoreWriteState(conversationId, fileId, restoreId
   })
 }
 
+/** requestId -> 认领到它时用的凭证。之后回报这条指令的结果都要带上，后端只认持有凭证的一方说「没有写入」。 */
+const wonClaims = new Map()
+
+/**
+ * 执行一条编辑器指令前向后端认领。返回 false = 不许执行：后端已经不等它了，或同一条已经认领过。
+ * 两次尝试用同一张凭证，前一次其实认领到了、只是回答丢在路上，也分得清。
+ * 两次都没连上时不执行，并带着凭证告诉后端「没有写入」，免得它等到超时；后端明确说不许执行时
+ * 可能是别人正在执行，什么也不说。
+ */
+export async function claimEditorCommand(conversationId, requestId) {
+  const claimToken = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await request({
+        url: '/api/ai/agent/editor-claim',
+        method: 'POST',
+        data: { conversationId, requestId, claimToken },
+        header: { 'Content-Type': 'application/json' }
+      })
+      if (res?.mayRun !== true) return false
+      wonClaims.set(requestId, claimToken)
+      return true
+    } catch (e) { /* 没连上，再试一次 */ }
+  }
+  const error = t('agentStream.docStreamReasonBlocked')
+  sendEditorResult(conversationId, requestId, false, { error, code: 'EDITOR_NOT_EXECUTED', retryable: true }, error, claimToken).catch(() => {})
+  return false
+}
+
 /**
  * 发送编辑器操作结果到后端（双轨迁移：新路由 /editor-result；后端同版本起
  * 保留旧路由 /wps-result 别名供旧前端使用，见 docs/AI_ARCHITECTURE.md Phase 3）
@@ -4193,9 +4284,10 @@ export function getCheckpointRestoreWriteState(conversationId, fileId, restoreId
  * @param {boolean} success - 是否成功
  * @param {Object} data - 结果数据
  * @param {string} error - 错误信息
+ * @param {string} claimToken - 认领凭证；默认用认领时记下的那张
  */
-export function sendEditorResult(conversationId, requestId, success, data, error = null) {
-  return request({
+export function sendEditorResult(conversationId, requestId, success, data, error = null, claimToken = wonClaims.get(requestId)) {
+  const sent = request({
     url: '/api/ai/agent/editor-result',
     method: 'POST',
     data: {
@@ -4203,10 +4295,14 @@ export function sendEditorResult(conversationId, requestId, success, data, error
       requestId,
       success,
       data,
-      error
+      error,
+      ...(claimToken ? { claimToken } : {})
     },
     header: { 'Content-Type': 'application/json' }
   })
+  // 后端收下以后凭证就没用了；没送到的留着，重发还要带
+  sent.then(() => wonClaims.delete(requestId), () => {})
+  return sent
 }
 
 // ==================== 标签管理 (Tag Management) =============}
@@ -5076,6 +5172,18 @@ export function getCloudEvents(projectId, opts = {}) {
   const qs = [`limit=${opts.limit || 100}`]
   if (opts.before) qs.push(`before=${encodeURIComponent(opts.before)}`)
   return request({ url: `/api/cloud/projects/${projectId}/events?${qs.join('&')}`, method: 'GET' })
+}
+
+// 案件库上的项目由本机后端转过去接手；没成时原因在 error.kind（网页直连在 error.data.errorKind）。
+export function claimCloudOwnership(projectId, expectedOwnerRevision) {
+  return request({ url: `/api/cloud/projects/${projectId}/claim-ownership`, method: 'POST',
+    data: { expectedOwnerRevision, confirmed: true } })
+}
+
+// 答复案件库上的接手邀请，同样由本机后端转过去。
+export function answerCloudHandover(projectId, invitationId, accept, expectedOwnerRevision) {
+  return request({ url: `/api/cloud/projects/${projectId}/handover-invitations/${invitationId}/${accept ? 'accept' : 'decline'}`, method: 'POST',
+    data: accept ? { expectedOwnerRevision, confirmed: true } : {} })
 }
 
 // 先查人：回 {found, displayName, avatarUrl, maskedContact, alreadyMember, currentRole, message}。

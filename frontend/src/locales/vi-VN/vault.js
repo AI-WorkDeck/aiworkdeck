@@ -259,6 +259,7 @@ export default {
   errLocalAiMemory: "“Quy tắc của nhóm” chứa các quy tắc dùng chung cho cả nhóm. Không thể đặt thư mục này thành “Chỉ dùng AI trên máy”, cũng không thể chuyển các thư mục như vậy vào đó.",
   errLocalAiList: 'Không đọc được danh sách “Chỉ dùng AI trên máy”. Hãy tạo lại danh sách trước.',
   localAiOriginal: 'Chỉ AI trên máy tính này được đọc bản sao này. AI trên đám mây vẫn đọc được bản gốc trong dự án; để tránh điều đó, hãy chọn “{hide}” cho bản gốc.',
+  localAiOriginalOff: 'Chỉ AI trên máy tính này được đọc bản sao này. AI trên đám mây vẫn đọc được bản gốc trong dự án.',
   metaSaved: '{name} lưu · {time}',
   metaChecked: '{name} duyệt · {time}',
   namesReplacedTag: 'Đã thay tên khách hàng',

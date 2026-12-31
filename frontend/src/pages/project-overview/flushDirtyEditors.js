@@ -27,6 +27,7 @@
  *                                       也可以是这类表的数组（加上 _drawioRefs）
  * @returns {Promise<{flushed: number, failed: number}>}
  */
+// unsaved: a Set that receives the editors that could not be saved, for a caller that names them.
 // final: the editors are about to go (leaving the workbench, logging out, quitting); a PPT text still being edited is
 // ended so its text is saved (LibreOfficeEditor.settleEngineInput).
 // A clean editor waiting to reload the file from disk (version restore, checkpoint) has nothing of its own to save;
@@ -35,10 +36,9 @@ export function reloadPendingClean(inst) {
   return !!(inst && inst._pendingReload && !inst.dirty && !inst.saving)
 }
 
-export async function flushDirtyEditors(libreRefs, plainTextRefs, { timeoutMs = 10000, final = false } = {}) {
+export async function flushDirtyEditors(libreRefs, plainTextRefs, { timeoutMs = 10000, final = false, unsaved: failed = new Set() } = {}) {
   const textLike = () => [].concat(plainTextRefs || []).flatMap(refs => Object.values(refs || {}))
   let flushed = 0
-  const failed = new Set()
 
   const attempt = async (inst) => {
     try {

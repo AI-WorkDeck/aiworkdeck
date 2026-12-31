@@ -113,10 +113,26 @@ test('读取失败：保持原语义，不附身份', async () => {
   assert.equal(sent[0].error, 'match index out of range')
 })
 
+test('list_revisions 成功：附 sourceFileId，后端才能拿它和原文件核对修订', async () => {
+  const sent = []
+  const vm = makeVm(sent, 42, { success: true, count: 0, revisions: [] })
+  await vm.handleEditorCommand({ action: 'list_revisions', params: { limit: 500 }, requestId: 'r9', conversationId: 'c' })
+  assert.deepEqual(sent[0].data, { success: true, count: 0, revisions: [], sourceFileId: '42' })
+})
+
+for (const action of ['find_text_locations', 'get_clauses', 'get_outline', 'get_cursor_context', 'table_read']) {
+  test(`${action} 成功：同样附 sourceFileId`, async () => {
+    const sent = []
+    const vm = makeVm(sent, 42, { success: true, count: 3 })
+    await vm.handleEditorCommand({ action, params: {}, requestId: 'r10', conversationId: 'c' })
+    assert.deepEqual(sent[0].data, { success: true, count: 3, sourceFileId: '42' })
+  })
+}
+
 test('无关命令：结果不带 sourceFileId', async () => {
   const sent = []
   const vm = makeVm(sent, 42, { success: true, count: 3 })
-  await vm.handleEditorCommand({ action: 'get_outline', params: {}, requestId: 'r6', conversationId: 'c' })
+  await vm.handleEditorCommand({ action: 'goto_revision', params: {}, requestId: 'r6', conversationId: 'c' })
   assert.deepEqual(sent[0].data, { success: true, count: 3 })
 })
 
