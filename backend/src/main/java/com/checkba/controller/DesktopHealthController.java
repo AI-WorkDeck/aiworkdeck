@@ -26,6 +26,8 @@ public class DesktopHealthController {
     private com.checkba.localcore.LocalCoreBootstrap localCore;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.localcore.LocalCoreApplication localApplication;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.LocalRootWatchService localRootWatchService;
 
     public DesktopHealthController(DataSource dataSource, ApplicationAvailability availability) {
         this.dataSource = dataSource;
@@ -44,9 +46,11 @@ public class DesktopHealthController {
     }
 
     /** Restarting for an update stops this process, so the desktop asks first. No database: it must answer while one is busy. */
-    @GetMapping("/api/desktop/archive-extraction")
-    public Map<String, Boolean> archiveExtraction() {
-        return Map.of("running", ProjectFileController.RUNNING_EXTRACTIONS.get() > 0);
+    @GetMapping("/api/desktop/file-work")
+    public Map<String, Boolean> fileWork() {
+        // In this order: a request asks for its registration before it stops counting.
+        return Map.of("running", FileWork.isRunning()
+                || (localRootWatchService != null && localRootWatchService.isRegistering()));
     }
 
     @GetMapping("/api/desktop/health")

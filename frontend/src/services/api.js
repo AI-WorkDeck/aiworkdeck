@@ -2494,9 +2494,9 @@ export function extractArchive(projectId, fileId) {
   });
 }
 
-/** {running}: whether the local backend is extracting any archive, in any project. */
-export function getArchiveExtraction() {
-  return request({ url: '/api/desktop/archive-extraction', method: 'GET', timeout: 5000, logBody: false, accountPrompt: false });
+/** {running}: whether the local backend is still writing or registering files in bulk, in any project. */
+export function getFileWork() {
+  return request({ url: '/api/desktop/file-work', method: 'GET', timeout: 5000, logBody: false, accountPrompt: false });
 }
 
 // 创建文件

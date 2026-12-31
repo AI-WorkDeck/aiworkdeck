@@ -176,7 +176,7 @@ async function runAppCommand(verb, arg) {
           success: async (res) => {
             if (res && res.confirm && host.update && host.update.restart) {
               const result = await restartForUpdate()
-              if (result && result.held) toast(t('shell.updateWaitExtract'))
+              if (result && result.held) toast(t('shell.updateWaitFiles'))
             }
           },
         })

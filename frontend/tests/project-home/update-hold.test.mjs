@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// An archive that is still being extracted dies with the local backend, so none of the three
-// "restart to update" controls may restart until the backend says the extraction is over.
+// Bulk file work dies with the local backend, so none of the three "restart to update" controls may
+// restart until the backend says that the work, including the registration of the files, is over.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const read = (path) => readFileSync(new URL('../../src/' + path, import.meta.url), 'utf8')
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
-const NOTICE = 'shell.updateWaitExtract'
+const NOTICE = 'shell.updateWaitFiles'
 
 // Evaluates a module with its imports replaced; anything not supplied is a no-op.
 function evaluate(source, result, deps) {
@@ -33,7 +33,7 @@ function setup(answer) {
   s.hold = evaluate(read('utils/updateHold.js'), 'return { updateHold, checkUpdateHold, restartForUpdate }', {
     reactive: (o) => o,
     host: s.host,
-    getArchiveExtraction: async () => { calls.asked++; return s.answer() },
+    getFileWork: async () => { calls.asked++; return s.answer() },
     setTimeout: (fn) => { calls.timers.set(++id, fn); return id },
     clearTimeout: (n) => calls.timers.delete(n),
   })
@@ -68,7 +68,7 @@ const controls = {
     const deps = { uni: s.uni, host: s.host, ...s.hold }
     vm.run = new Function(...Object.keys(deps), `return ({ ${method} }).handleUpdateRestart`)(...Object.values(deps))
     return { click: () => vm.run(), confirm: async () => { s.calls.modals.pop()?.success({ confirm: true }); await settle() },
-      notice: () => vm.updateHold.extracting && NOTICE }
+      notice: () => vm.updateHold.busy && NOTICE }
   },
   menu(s) {
     const run = evaluate(read('utils/appMenuBridge.js'), 'return runAppCommand', { host: s.host, uni: s.uni, t: (k) => k, ...s.hold })
@@ -78,7 +78,7 @@ const controls = {
 }
 
 for (const [name, open] of Object.entries(controls)) {
-  test(`${name}: no restart while an archive is being extracted, then it works again`, async () => {
+  test(`${name}: no restart while files are being processed, then it works again`, async () => {
     const s = setup(RUNNING)
     const control = open(s)
     await control.click(); await control.confirm()
@@ -86,7 +86,7 @@ for (const [name, open] of Object.entries(controls)) {
     assert.equal(control.notice(), NOTICE)
     s.answer = IDLE
     await s.tick()
-    assert.equal(s.hold.updateHold.extracting, false, 'released without another click')
+    assert.equal(s.hold.updateHold.busy, false, 'released without another click')
     await control.click(); await control.confirm()
     assert.equal(s.calls.restarts, 1)
   })
@@ -97,13 +97,13 @@ for (const [name, open] of Object.entries(controls)) {
       const control = open(s)
       await control.click(); await control.confirm()
       assert.equal(s.calls.restarts, 1)
-      assert.equal(s.hold.updateHold.extracting, false)
+      assert.equal(s.hold.updateHold.busy, false)
     })
   }
 }
 
 for (const name of ['settings', 'menu']) {
-  test(`${name}: an extraction that starts while the confirmation is open still holds the restart`, async () => {
+  test(`${name}: file work that starts while the confirmation is open still holds the restart`, async () => {
     const s = setup(IDLE)
     const control = controls[name](s)
     await control.click()
@@ -115,16 +115,16 @@ for (const name of ['settings', 'menu']) {
   })
 }
 
-test('a held update keeps asking until the extraction ends or the backend stops answering', async () => {
+test('a held update keeps asking until the work ends or the backend stops answering', async () => {
   const s = setup(RUNNING)
   await s.hold.checkUpdateHold()
   await s.hold.checkUpdateHold()
   assert.equal(s.calls.timers.size, 1, 'repeated clicks share one re-check')
   await s.tick()
-  assert.equal(s.hold.updateHold.extracting, true)
+  assert.equal(s.hold.updateHold.busy, true)
   s.answer = NO_ANSWER['the backend is down']
   await s.tick()
-  assert.equal(s.hold.updateHold.extracting, false)
+  assert.equal(s.hold.updateHold.busy, false)
   assert.equal(s.calls.timers.size, 0, 'no polling once released')
 })
 
@@ -141,6 +141,6 @@ test('indicator: the held button is disabled and its notice closes on release', 
 
 test('settings: the held button is disabled and says why', () => {
   const source = read('components/admin/AdminPane.vue')
-  assert.match(source, /:disabled="updateHold\.extracting"\s+@tap="handleUpdateRestart"/)
-  assert.match(source, /updateHold\.extracting \? \$t\('shell\.updateWaitExtract'\)/)
+  assert.match(source, /:disabled="updateHold\.busy"\s+@tap="handleUpdateRestart"/)
+  assert.match(source, /updateHold\.busy \? \$t\('shell\.updateWaitFiles'\)/)
 })

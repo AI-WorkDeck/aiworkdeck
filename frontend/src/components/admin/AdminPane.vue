@@ -659,7 +659,7 @@
                   </text>
                   <text v-else-if="update.phase === 'preparing'" class="comp-sub">{{ $t(updatePreparingKey) }}</text>
                   <text v-else-if="update.phase === 'ready'" class="comp-sub">
-                    {{ updateHold.extracting ? $t('shell.updateWaitExtract') : $t('admin.updateReady', { version: update.available && update.available.version }) }}
+                    {{ updateHold.busy ? $t('shell.updateWaitFiles') : $t('admin.updateReady', { version: update.available && update.available.version }) }}
                   </text>
                   <text v-else-if="update.phase === 'error'" class="comp-error">{{ $t('admin.updateCheckFailedMsg', { error: update.error }) }}</text>
                   <text v-else-if="update.verifyBlocked" class="comp-sub">{{ $t('admin.updateVerifyBlocked') }}</text>
@@ -675,7 +675,7 @@
                   <button
                     v-if="update.phase === 'ready'"
                     class="comp-btn primary"
-                    :disabled="updateHold.extracting"
+                    :disabled="updateHold.busy"
                     @tap="handleUpdateRestart"
                   >
                     {{ $t('admin.restartNowButton') }}

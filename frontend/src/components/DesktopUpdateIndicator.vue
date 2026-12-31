@@ -46,7 +46,7 @@ export default {
     overlayOpen() { return this.visible && this.expanded },
     ready() { return this.update.phase === 'ready' && !!this.update.available },
     // Asked on click; clears by itself once the extraction is over.
-    held() { return this.ready && this.updateHold.extracting },
+    held() { return this.ready && this.updateHold.busy },
     failed() { return this.update.phase === 'error' || !!this.actionError },
     busy() { return ['checking', 'downloading', 'preparing'].includes(this.update.phase) },
     visible() { return this.desktop && !this.update.disabled && (this.busy || this.ready || this.failed || !!this.update.majorAvailable) },
@@ -57,7 +57,7 @@ export default {
     },
     statusLabel() {
       if (this.restarting) return this.$t('shell.updateRestarting')
-      if (this.held) return this.$t('shell.updateWaitExtract')
+      if (this.held) return this.$t('shell.updateWaitFiles')
       if (this.failed) return this.$t('shell.updateFailed')
       if (this.ready) return this.$t('shell.updateRestart')
       if (this.update.phase === 'preparing') return this.$t(PREPARE_STAGE_KEYS[this.update.progress?.stage] || 'shell.updatePreparing')
