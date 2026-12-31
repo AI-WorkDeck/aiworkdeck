@@ -8662,6 +8662,7 @@ function yieldMacrotask() { return new Promise(function (r) { setTimeout(r, 0); 
 // dev-board#2169: sliced review reads (list_revisions sliced) yield this often; a superseded read says so by code.
 const REVIEW_READ_SLICE_MS = 40;
 const REVIEW_READ_SUPERSEDED = 'REVIEW_READ_SUPERSEDED';
+READ_ONLY_ACTIONS.add('get_office_features');
 function postProgress(p, done, total) { if (p && p.__reqId) post('progress', { reqId: p.__reqId, done: done, total: total }); }
 // 批量改稿期间锁住控制器与动作锁：否则每一条修订 / 每一个属性写入都让 Writer
 // 重排版+重绘一次，150 命中实测每处 130-200ms 大头在这里，不在 LCS。锁在一批之内，
@@ -11873,7 +11874,7 @@ const EXEC = {
     // dev-board#2237: in the user's Final view the docx body is the All Markup one, but word/settings.xml says
     // <w:revisionView w:insDel="0"/> (Word would open with every revision hidden). The executor client takes that element
     // out of the bytes; showing the changes for the export instead would pull the page to the caret on every autosave.
-    const officeFeatures = officeModelFeatures();
+    const officeFeatures = exportFeatures(p, edit);
     const revisionsHiddenInSettings = ext === 'docx' && isWriterDoc() && layoutHidesChanges() && !(p && p.showChanges);
     try {
       const store = function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); };
@@ -11907,7 +11908,7 @@ const EXEC = {
     for (const c of chunks) { u8.set(c, off); off += c.length; }
     const done = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen, officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, officeFeatures === undefined ? {} : { officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
@@ -11919,6 +11920,35 @@ const EXEC = {
     if (typeof CompressionStream !== 'function') return stored();
     return deflateChanges(changes).then(function (c) { return done(zipRewrite(u8, c) || u8); },
       function (e) { log('deflateChanges: ' + errStr(e)); return stored(); });
+  },
+  // dev-board#3142: what the model holds (revisions, comments), read in slices so a key waits for one slice at most.
+  // With editSession/editGen the answer is about exactly that state: any edit since ends it (superseded). Without, it
+  // starts over after an edit until the document stays still long enough, or waitMs is up.
+  get_office_features(p) {
+    const at = p && p.editSession ? p : null, deadline = Date.now() + (Number(p && p.waitMs) || 0);
+    const superseded = { success: false, code: REVIEW_READ_SUPERSEDED };
+    return (async function () {
+      const session = editReceipt().editSession;
+      for (;;) {
+        const edit = editReceipt(), epoch = paraIndexEpoch;
+        if (edit.editSession !== session || (at && (at.editSession !== session || at.editGen !== edit.editGen))) return superseded;
+        const steps = isWriterDoc() ? writerFeatureSteps() : null;
+        if (!steps) return Object.assign({ success: true, officeFeatures: officeModelFeatures() }, edit);
+        let step = null, sliceStart = Date.now();
+        try {
+          while (!(step = steps.next()).done) {
+            if (Date.now() - sliceStart < REVIEW_READ_SLICE_MS) continue;
+            await yieldMacrotask();
+            // An export or a view switch moves positions without an edit: only the count starts over.
+            if (editReceipt().editSession !== session || editGen !== edit.editGen || epoch !== paraIndexEpoch) break;
+            sliceStart = Date.now();
+          }
+        } finally { steps.return(); }
+        if (step.done) return Object.assign({ success: true, officeFeatures: step.value }, edit);
+        if (!at && Date.now() >= deadline) return superseded;
+        await new Promise(function (r) { setTimeout(r, 200); });
+      }
+    })();
   },
   // 导出当前文档为 PDF 字节（dev-board#886，宿主发起：原生「导出为 PDF」入口经
   // export-pdf-request 转到这里）。同 export_document 的 private:stream 写法——不落
@@ -18350,6 +18380,13 @@ function formatReadOnlyAllows(action, params) {
     || ['sheet_select_range', 'sheet_search', 'set_host_context_menu', 'set_style_profile', 'cancel'].includes(action);
 }
 
+// dev-board#3142: a Word save counts only when the host asks: the server found revisions or comments missing, and the
+// document moved on after the sliced count the host already has (officeCountedAt). Excel and PPT are counted as before.
+function exportFeatures(p, edit) {
+  const at = p && p.officeCountedAt;
+  if (isWriterDoc() && (!at || (at.editSession === edit.editSession && at.editGen === edit.editGen))) return undefined;
+  return officeModelFeatures();
+}
 // Model evidence, read independently of the exported package. Unknown/large lists grant no allowance.
 function officeModelFeatures() {
   if (isCalcDoc() || isImpressDoc()) {
@@ -18377,19 +18414,71 @@ function officeModelFeatures() {
     } catch (_) { return null; }
     finally { releaseUno(pages); }
   }
-  if (!isWriterDoc()) return null;
+  return isWriterDoc() ? runSteps(writerFeatureSteps()) : null;
+}
+function runSteps(steps) {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+// dev-board#3142: Word evidence, one revision or text field per step, so get_office_features can let typing in between.
+// Reading a revision costs several ms here, so only what the grouping needs is read: type and author, and the position
+// only where the previous revision has the same type and author. Neighbours that touch count as one, as in list_revisions.
+function* writerFeatureSteps() {
+  let redlines = null, redline = null, previous = null, fields = null, enumeration = null, field = null;
+  const release = function (item) { if (item) releaseUno(item.start, item.end); };
+  // RedlineStart/RedlineEnd are the mark and the point, not the left and right edge (see list_revisions).
+  const locate = function (item) {
+    if (item.located) return item;
+    item.located = true;
+    try {
+      item.start = item.redline.getPropertyValue('RedlineStart'); item.end = item.redline.getPropertyValue('RedlineEnd');
+      let text = null;
+      try {
+        if (item.start && item.end) {
+          text = item.start.getText();
+          if (text.compareRegionStarts(item.start, item.end) < 0) { const t = item.start; item.start = item.end; item.end = t; }
+        }
+      } catch (e) { /* ranges from different stories stay as listed */ } finally { releaseUno(text); }
+    } catch (e) {}
+    return item;
+  };
   try {
-    if (countRedlines() > 500 || countComments() > 500) return null;
-    const result = EXEC.list_revisions({ limit: 500, locate: false });
-    if (!result || !result.success || !Array.isArray(result.revisions)) return null;
-    let revisions = 0, previous = null;
-    for (const item of result.revisions) {
-      if (item.type !== 'Insert' && item.type !== 'Delete') { previous = null; continue; }
-      if (!previous || !item.contiguous || item.type !== previous.type || item.author !== previous.author) revisions++;
-      previous = item;
+    redlines = xModel.getRedlines();
+    const count = redlines.getCount();
+    if (count > 500) return null;
+    let revisions = 0;
+    for (let i = 0; i < count; i++) {
+      redline = redlines.getByIndex(i);
+      const item = { redline: redline, start: null, end: null, located: false, type: '', author: '' };
+      try { item.type = String(redline.getPropertyValue('RedlineType')); } catch (e) {}
+      const counted = item.type === 'Insert' || item.type === 'Delete';
+      if (counted) {
+        try { item.author = redline.getPropertyValue('RedlineAuthor'); } catch (e) {}
+        const joins = previous && previous.type === item.type && previous.author === item.author
+          && rangeStartsEqual(locate(previous).end, locate(item).start);
+        if (!joins) revisions++;
+      }
+      if (previous) { release(previous); releaseUno(previous.redline); }
+      previous = counted ? item : null;
+      if (!counted) releaseUno(redline);
+      redline = null;
+      yield;
     }
-    return { revisions: revisions, comments: countComments() };
+    let comments = 0;
+    fields = xModel.getTextFields(); enumeration = fields.createEnumeration();
+    while (enumeration.hasMoreElements()) {
+      field = enumeration.nextElement();
+      if (field.supportsService && field.supportsService('com.sun.star.text.textfield.Annotation') && ++comments > 500) return null;
+      releaseUno(field); field = null;
+      yield;
+    }
+    return { revisions: revisions, comments: comments };
   } catch (_) { return null; }
+  finally {
+    if (previous) { release(previous); releaseUno(previous.redline); }
+    releaseUno(redline, redlines, field, enumeration, fields);
+  }
 }
 
 function execCommand(reqId, action, params) {
@@ -18399,7 +18488,9 @@ function execCommand(reqId, action, params) {
   const finish = function (result) {
     delete CANCELLED[reqId];
     delete INFLIGHT[reqId];
-    if (action === 'load_document' && result && result.success && params && params.bytes) result.officeFeatures = officeModelFeatures();
+    // Word is counted later, in slices (get_office_features): counting here held a long revised file back for seconds.
+    if (action === 'load_document' && result && result.success && params && params.bytes)
+      Object.assign(result, editReceipt(), isWriterDoc() ? {} : { officeFeatures: officeModelFeatures() });
     if (action === 'get_review_context' && result && result.success) result.cursorRectRaw = EXEC.get_cursor_rect();
     // dev-board#2262: an AI write advances the generation when it has finished (async ones included), and every AI
     // command result reports the document's session and generation; the host passes it to the backend unchanged.
