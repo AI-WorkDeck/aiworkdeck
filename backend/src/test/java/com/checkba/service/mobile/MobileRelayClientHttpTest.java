@@ -547,6 +547,28 @@ class MobileRelayClientHttpTest {
         assertEquals(3, dirBodies.size(), "Confirmed and unchanged: not sent again");
     }
 
+    /** Refused as older than what the cloud has: sent again at once with a later time, and not taken for stored until it is. */
+    @Test
+    void aDirectoryRefusedAsOlderIsSentAgainAndNotTakenForStored() {
+        long newest = java.time.Instant.now().plusSeconds(240).toEpochMilli();
+        var refuse = new java.util.concurrent.atomic.AtomicInteger(3);
+        server.removeContext("/api/mobile/projects");
+        server.createContext("/api/mobile/projects", ex -> {
+            dirBodies.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            respond(ex, 200, refuse.getAndDecrement() > 0
+                    ? "{\"code\":1,\"reason\":\"OLDER_SOURCE\",\"newestSourceAt\":" + newest + ",\"message\":\"older\"}"
+                    : "{\"code\":0,\"count\":1,\"totalCount\":1,\"truncated\":false}");
+        });
+        MobileRelayClientService svc = service();
+        svc.pushDirectory();
+        assertEquals(2, dirBodies.size(), "Once more in the same round, not endlessly");
+        assertTrue(dirBodies.get(1).contains("\"sourceUpdatedAt\":\"" + java.time.Instant.ofEpochMilli(newest + 1) + "\""));
+        svc.pushDirectory();
+        assertEquals(4, dirBodies.size(), "Refused twice: still not stored, so the next round sends it");
+        svc.pushDirectory();
+        assertEquals(4, dirBodies.size(), "Stored and unchanged");
+    }
+
     @Test
     @DisplayName("助理自有工作区不进手机目录：与正式项目并存时只推正式项目，只有它时一条都不发")
     void pushDirectoryLeavesOutAssistantWorkspaces() {

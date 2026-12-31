@@ -25,4 +25,8 @@ final class MobileSourceTime {
     }
 
     static boolean isOlder(Long source, Long stored) { return source != null && stored != null && source < stored; }
+
+    static void requireNotOlder(Long source, Long stored) {
+        if (isOlder(source, stored)) throw new OlderSourceException(stored);
+    }
 }

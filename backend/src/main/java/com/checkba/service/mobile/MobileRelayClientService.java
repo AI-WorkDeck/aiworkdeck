@@ -147,6 +147,45 @@ public class MobileRelayClientService {
         return CloudQuotaFullException.REASON.equals(response.path("reason").asText());
     }
 
+    /** The latest time given to anything sent, and later than the newest thing the cloud is known to have. */
+    private final AtomicLong latestSource = new AtomicLong();
+
+    /**
+     * dev-board#3198: when something about to be sent was read. The clock may have been a few minutes fast and then
+     * corrected; what is read after that must still count as newer. A clock set back further is simply followed: the
+     * cloud does not compare such times.
+     */
+    private Instant sourceNow() {
+        long now = System.currentTimeMillis();
+        return Instant.ofEpochMilli(latestSource.updateAndGet(last -> last - now > 300_000 ? now : Math.max(now, last)));
+    }
+
+    /**
+     * The cloud refused this as older than what it has. The answer reached us, so this is not a request that arrived late:
+     * what was just read here is the newest there is, and is sent again with a later time.
+     *
+     * @return that time, or null if the answer is anything else
+     */
+    private Instant timeToSendAgain(HttpResponse<String> response) {
+        if (response == null || response.statusCode() != 200 || response.body() == null
+                || !response.body().contains(OlderSourceException.REASON)) return null;
+        try {
+            JsonNode answer = mapper.readTree(response.body());
+            long newest = answer.path("newestSourceAt").asLong(0);
+            if (newest <= 0 || !OlderSourceException.REASON.equals(answer.path("reason").asText())) return null;
+            latestSource.accumulateAndGet(newest + 1, Math::max);
+            return Instant.ofEpochMilli(newest + 1);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private HttpResponse<String> sendInOrder(Instant readAt, java.util.function.Function<Instant, HttpResponse<String>> send) {
+        HttpResponse<String> response = send.apply(readAt);
+        Instant later = timeToSendAgain(response);
+        return later == null ? response : send.apply(later);
+    }
+
     private String quotaFingerprint(JsonNode consent) {
         int purges;
         try { purges=versionObjectStore==null ? 0 : versionObjectStore.pendingCloudPurges().size(); }
@@ -450,8 +489,15 @@ public class MobileRelayClientService {
 
     private JsonNode backupJson(CatalogSession session, String method, String path, JsonNode body) {
         try {
-            HttpResponse<String> response = catalogExchange(session, method, path,
-                    body == null ? null : mapper.writeValueAsString(body));
+            return backupJson(session, catalogExchange(session, method, path,
+                    body == null ? null : mapper.writeValueAsString(body)));
+        } catch (IOException e) {
+            throw new IllegalStateException(LangText.of("云备份暂不可用，请重试", "Cloud backup is unavailable; please retry"), e);
+        }
+    }
+
+    private JsonNode backupJson(CatalogSession session, HttpResponse<String> response) {
+        try {
             if (response.statusCode() != 200) throw new IOException("Backup request failed");
             JsonNode data = mapper.readTree(response.body());
             if (!data.isObject() || data.path("code").asInt(0) != 0)
@@ -743,12 +789,11 @@ public class MobileRelayClientService {
                 if (project.isLooseFileWorkspace() || project.isAssistantWorkspace()) continue;
                 requireCatalogAccountScope(session.scope());
                 String projectKey = project.getId().toString();
-                String listedAt = Instant.now().toString(); // before reading: a late request must not pass for a newer one
+                Instant listedAt = sourceNow(); // before reading: a late request must not pass for a newer one
                 List<ProjectFile> tree = projectFileService.getFileTree(project.getId());
                 Map<Long, ProjectFile> byId = new HashMap<>();
                 for (ProjectFile file : tree) if (file.getId() != null) byId.put(file.getId(), file);
-                ObjectNode manifest = mapper.createObjectNode().put("deviceId", device).put("projectKey", projectKey)
-                        .put("sourceUpdatedAt", listedAt);
+                ObjectNode manifest = mapper.createObjectNode().put("deviceId", device).put("projectKey", projectKey);
                 ArrayNode entries = manifest.putArray("files");
                 for (ProjectFile file : tree) {
                     boolean folder = Boolean.TRUE.equals(file.getIsFolder());
@@ -764,7 +809,8 @@ public class MobileRelayClientService {
                     if (!com.checkba.service.ProjectFileAccessService.canAiRead(file)) entry.put("aiBlocked", true);
                 }
                 manifest.put("totalCount", entries.size());
-                backupJson(session, "PUT", "/api/mobile/backup/manifest", manifest);
+                backupJson(session, sendInOrder(listedAt, at -> catalogExchange(session, "PUT", "/api/mobile/backup/manifest",
+                        manifest.put("sourceUpdatedAt", at.toString()).toString())));
                 for (ProjectFile file : tree) {
                     if (Boolean.TRUE.equals(file.getIsFolder()) || !MobilePreviewPolicy.supports(file.getName())) continue;
                     if (file.getFilePath() == null) continue;
@@ -781,7 +827,7 @@ public class MobileRelayClientService {
                     long size = resource.contentLength();
                     if (size > MobileTransferService.MAX_TRANSFER_BYTES) continue;
                     JsonNode old = previous.get(identity);
-                    String fileReadAt = Instant.now().toString();
+                    Instant fileReadAt = sourceNow();
                     MessageDigest digest = MessageDigest.getInstance("SHA-256");
                     try (InputStream input = resource.getInputStream()) {
                         byte[] buffer = new byte[65536]; int count;
@@ -795,24 +841,16 @@ public class MobileRelayClientService {
                     if (ProjectCatalogService.validUid(uid) == null) continue;
                     String query = "?deviceId=" + queryValue(device) + "&projectKey=" + queryValue(projectKey)
                             + "&fileId=" + file.getId() + "&uid=" + queryValue(uid)
-                            + "&name=" + queryValue(file.getName()) + "&path=" + queryValue(path) + "&sha256=" + hash
-                            + "&sourceUpdatedAt=" + queryValue(fileReadAt);
+                            + "&name=" + queryValue(file.getName()) + "&path=" + queryValue(path) + "&sha256=" + hash;
                     if (file.getParentId() != null) query += "&parentId=" + file.getParentId();
-                    requireCatalogAccountScope(session.scope());
-                    String boundary = MultipartBody.newBoundary();
-                    try (InputStream input = resource.getInputStream()) {
-                        HttpRequest req = session.fence(request(session.token(), "/api/mobile/backup/files" + query, Duration.ofMinutes(10)))
-                                .header("X-Session-Id", session.token())
-                                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                                .PUT(MultipartBody.filePublisher(boundary, "file", file.getName(), input)).build();
-                        HttpResponse<String> response = http.send(req, HttpResponse.BodyHandlers.ofString());
-                        requireCatalogAccountScope(session.scope());
-                        if (response.statusCode() != 200) throw new IOException("Backup upload rejected");
-                        JsonNode result = mapper.readTree(response.body());
-                        if (isQuotaFull(result)) throw quotaFull(result);
-                        if (result.path("code").asInt(0) != 0 || !hash.equals(result.path("sha256").asText()))
-                            throw new IOException("Backup upload rejected");
-                    }
+                    HttpResponse<String> response = uploadBackup(session, query, file.getName(), resource, fileReadAt);
+                    Instant later = timeToSendAgain(response);
+                    if (later != null) response = uploadBackup(session, query, file.getName(), resource, later);
+                    if (response.statusCode() != 200) throw new IOException("Backup upload rejected");
+                    JsonNode result = mapper.readTree(response.body());
+                    if (isQuotaFull(result)) throw quotaFull(result);
+                    if (result.path("code").asInt(0) != 0 || !hash.equals(result.path("sha256").asText()))
+                        throw new IOException("Backup upload rejected");
                 }
             }
         } catch (Exception e) {
@@ -823,11 +861,27 @@ public class MobileRelayClientService {
         } finally { backupRetry.done(ok); backupRunning.set(false); }
     }
 
+    private HttpResponse<String> uploadBackup(CatalogSession session, String query, String name,
+            org.springframework.core.io.Resource resource, Instant readAt) throws IOException, InterruptedException {
+        requireCatalogAccountScope(session.scope());
+        String boundary = MultipartBody.newBoundary();
+        try (InputStream input = resource.getInputStream()) {
+            HttpRequest req = session.fence(request(session.token(), "/api/mobile/backup/files" + query
+                            + "&sourceUpdatedAt=" + queryValue(readAt.toString()), Duration.ofMinutes(10)))
+                    .header("X-Session-Id", session.token())
+                    .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                    .PUT(MultipartBody.filePublisher(boundary, "file", name, input)).build();
+            HttpResponse<String> response = http.send(req, HttpResponse.BodyHandlers.ofString());
+            requireCatalogAccountScope(session.scope());
+            return response;
+        }
+    }
+
     private void deleteFileBackup(CatalogSession session, String device, JsonNode backup) {
-        backupJson(session, "DELETE", "/api/mobile/backup/files?deviceId=" + queryValue(device)
+        String path = "/api/mobile/backup/files?deviceId=" + queryValue(device)
                 + "&projectKey=" + queryValue(backup.path("projectKey").asText())
-                + "&fileId=" + queryValue(backup.path("id").asText())
-                + "&sourceUpdatedAt=" + queryValue(Instant.now().toString()), null);
+                + "&fileId=" + queryValue(backup.path("id").asText()) + "&sourceUpdatedAt=";
+        backupJson(session, sendInOrder(sourceNow(), at -> catalogExchange(session, "DELETE", path + queryValue(at.toString()), null)));
     }
 
     /** Backups nobody deleted in the app whose file is not on this computer. The user decides about them. */
@@ -1535,7 +1589,7 @@ public class MobileRelayClientService {
         synchronized (directoryTurn) {
             purgeDeletedDirectoryEntries((method, path) -> catalogExchange(session, method, path, null));
             requireCatalogAccountScope(session.scope());
-            Instant readAt = Instant.now();
+            Instant readAt = sourceNow();
             List<Project> projects = mobileWorkspaceProjects();
             return projects.isEmpty() ? projects : sendWorkspaceDirectory(session, projects, readAt);
         }
@@ -1543,7 +1597,6 @@ public class MobileRelayClientService {
 
     private List<Project> sendWorkspaceDirectory(CatalogSession session, List<Project> projects, Instant readAt) throws IOException {
         ObjectNode body = mapper.createObjectNode().put("deviceId", deviceId()).put("deviceName", deviceName());
-        body.put("sourceUpdatedAt", readAt.toString());
         ArrayNode entries = body.putArray("projects");
         for (Project p : projects) {
             ObjectNode entry = entries.addObject().put("key", p.getId().toString()).put("name", p.getName());
@@ -1555,7 +1608,8 @@ public class MobileRelayClientService {
             if (cloudId != null) entry.put("cloudProjectId", cloudId);
         }
         // Never rebind the credential mid-operation, including the directory prerequisite.
-        HttpResponse<String> response = catalogExchange(session, "PUT", "/api/mobile/projects", mapper.writeValueAsString(body));
+        HttpResponse<String> response = sendInOrder(readAt, at -> catalogExchange(session, "PUT", "/api/mobile/projects",
+                body.put("sourceUpdatedAt", at.toString()).toString()));
         if (!okEnvelope(response)) throw new IOException("Project directory sync unavailable");
         JsonNode result = mapper.readTree(response.body());
         if (result.path("truncated").asBoolean(false)) {
@@ -1633,7 +1687,7 @@ public class MobileRelayClientService {
         try {
             purgeDeletedDirectoryEntries((method, path) -> authed(method, path, null));
             Long userId = localIdentityService.localUserId();
-            String readAt = Instant.now().toString();
+            Instant readAt = sourceNow();
             List<Project> projects = projectRepository.findByUserIdOrderByCreatedAtDesc(userId);
             ObjectNode body = mapper.createObjectNode();
             body.put("deviceId", deviceId());
@@ -1660,11 +1714,11 @@ public class MobileRelayClientService {
             }
             String hash = sha256(mapper.writeValueAsString(body));
             if (hash.equals(lastPushedHash)) return;
-            String payload = mapper.writeValueAsString(body.put("sourceUpdatedAt", readAt));
             // The cloud may store this and lose the answer; until it answers, what it holds is unknown.
             lastPushedHash = null;
 
-            HttpResponse<String> resp = authed("PUT", "/api/mobile/projects", payload);
+            HttpResponse<String> resp = sendInOrder(readAt, at -> authed("PUT", "/api/mobile/projects",
+                    body.put("sourceUpdatedAt", at.toString()).toString()));
             if (okEnvelope(resp)) {
                 lastPushedHash = hash;
                 // 尽调 P3#5：服务端超过 MAX_DIR_ENTRIES 时不再整批拒绝，改成截断 + 明确

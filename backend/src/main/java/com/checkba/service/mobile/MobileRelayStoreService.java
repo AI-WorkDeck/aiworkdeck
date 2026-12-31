@@ -236,11 +236,8 @@ public class MobileRelayStoreService {
         Long sourceAt = MobileSourceTime.comparable(sourceUpdatedAt);
         if (sourceAt != null) {
             MobileDeviceState device = deviceStateRepository.findByUserIdAndDeviceId(userId, deviceId).orElse(null);
-            if (device != null && MobileSourceTime.isOlder(sourceAt, device.getDirectorySourceAt())) {
-                int kept = dirRepository.findByUserIdAndDeviceId(userId, deviceId).size();
-                return new DirectoryReplaceResult(kept, kept, false);
-            }
             if (device != null) {
+                MobileSourceTime.requireNotOlder(sourceAt, device.getDirectorySourceAt());
                 device.setDirectorySourceAt(sourceAt);
                 deviceStateRepository.save(device);
             }

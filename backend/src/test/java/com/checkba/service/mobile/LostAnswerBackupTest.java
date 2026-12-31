@@ -2,13 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.mobile;
 
+import com.checkba.model.entity.HandDeletedFile;
 import com.checkba.model.entity.MobileFileBackup;
 import com.checkba.model.entity.ProjectFile;
+import com.checkba.repository.*;
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.ContentCachingResponseWrapper;
 
@@ -21,9 +25,12 @@ import java.util.*;
 import java.util.concurrent.atomic.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 /** dev-board#3198: the cloud stored the copy, only its answer was lost (502). The next run must not make a second one. */
 class LostAnswerBackupTest extends DesktopBackupFixture {
+    @Autowired MobileProjectManifestRepository manifests;
+    @Autowired MobileProjectDirRepository directories;
     static final AtomicBoolean LOSE_NEXT = new AtomicBoolean();
     static final AtomicInteger PUTS = new AtomicInteger();
 
@@ -102,12 +109,12 @@ class LostAnswerBackupTest extends DesktopBackupFixture {
         assertEquals((long) content.length, quota.usedBytes(desktop.userId));
     }
 
-    /** A copy as the desktop read it at {@code readAt}, reaching the cloud only now. */
+    /** A copy as the desktop read it at {@code readAt}, reaching the cloud only now: refused, and never told it is stored. */
     private void arrivesLate(Desktop desktop, String fileId, String uid, String name, String content, Instant readAt) throws Exception {
         byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
         String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-        service.put(desktop.userId, desktop.device, "42", fileId, uid, name, name, null, sha,
-                new ByteArrayInputStream(bytes), bytes.length, readAt);
+        assertThrows(OlderSourceException.class, () -> service.put(desktop.userId, desktop.device, "42", fileId, uid, name, name,
+                null, sha, new ByteArrayInputStream(bytes), bytes.length, readAt));
         service.cleanDeleted();
     }
 
@@ -127,7 +134,7 @@ class LostAnswerBackupTest extends DesktopBackupFixture {
         Map<String, String> phone = desktop.onPhone(), otherPhone = other.onPhone();
         assertEquals(Set.of("exhibit-1.pdf", "new.pdf"), phone.keySet());
 
-        service.manifest(desktop.userId, desktop.device, "42", oldList, 1, before);
+        assertThrows(OlderSourceException.class, () -> service.manifest(desktop.userId, desktop.device, "42", oldList, 1, before));
         service.cleanDeleted();
 
         assertEquals(phone, desktop.onPhone());
@@ -190,7 +197,7 @@ class LostAnswerBackupTest extends DesktopBackupFixture {
         Thread.sleep(5);
         desktop.worker.syncFileBackups(); // the file is on the disk again
         assertEquals(Map.of("exhibit-1.pdf", "synthetic 1"), desktop.onPhone());
-        assertThrows(IllegalArgumentException.class, () -> service.delete(desktop.userId, desktop.device, "42", id, deleted));
+        assertThrows(OlderSourceException.class, () -> service.delete(desktop.userId, desktop.device, "42", id, deleted));
         assertEquals(Map.of("exhibit-1.pdf", "synthetic 1"), desktop.onPhone());
     }
 
@@ -198,7 +205,68 @@ class LostAnswerBackupTest extends DesktopBackupFixture {
     @Test void aClockSetBackByHoursDoesNotStopTheBackup() throws Exception {
         Desktop desktop = new Desktop(1);
         ProjectFile file = desktop.tree.get(0);
-        arrivesLate(desktop, file.getId().toString(), file.getUid(), file.getName(), "changed", Instant.now().minusSeconds(8 * 3600));
+        byte[] bytes = "changed".getBytes(StandardCharsets.UTF_8);
+        service.put(desktop.userId, desktop.device, "42", file.getId().toString(), file.getUid(), file.getName(), file.getName(), null,
+                HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)),
+                new ByteArrayInputStream(bytes), bytes.length, Instant.now().minusSeconds(8 * 3600));
         assertEquals(Map.of("exhibit-1.pdf", "changed"), desktop.onPhone());
+    }
+
+    /** What the cloud has was sent while the computer's clock was four minutes fast; the clock is right again now. */
+    private long sentWithAFastClock(Desktop desktop) {
+        long fast = Instant.now().plusSeconds(240).toEpochMilli();
+        for (MobileFileBackup row : desktop.rows()) { row.setSourceAt(fast); backups.save(row); }
+        var list = manifests.findByUserIdAndDeviceIdAndProjectKey(desktop.userId, desktop.device, "42").orElseThrow();
+        list.setSourceAt(fast); manifests.save(list);
+        var state = deviceStates.findByUserIdAndDeviceId(desktop.userId, desktop.device).orElseThrow();
+        state.setDirectorySourceAt(fast); deviceStates.save(state);
+        return fast;
+    }
+
+    @Test void whatChangesAfterAFastClockIsCorrectedIsStoredInTheSameRun() throws Exception {
+        Desktop desktop = new Desktop(2);
+        ProjectFile first = desktop.tree.get(0);
+        long fast = sentWithAFastClock(desktop);
+        // The cloud does not pretend to have stored it: this is what the desktop goes by
+        byte[] bytes = "refused".getBytes(StandardCharsets.UTF_8);
+        String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        assertEquals(fast, assertThrows(OlderSourceException.class, () -> service.put(desktop.userId, desktop.device, "42",
+                first.getId().toString(), first.getUid(), first.getName(), first.getName(), null, sha,
+                new ByteArrayInputStream(bytes), bytes.length, Instant.now())).getNewestSourceAt());
+
+        change(desktop, first, "changed after the clock was corrected");
+        change(desktop, desktop.tree.get(1), "this one too");
+        first.setAiBlocked(true);
+        desktop.project.setName("Renamed after the clock was corrected");
+        PUTS.set(0);
+        desktop.worker.syncFileBackups();
+        service.cleanDeleted();
+
+        assertEquals(Map.of("exhibit-1.pdf", "changed after the clock was corrected", "exhibit-2.pdf", "this one too"), desktop.onPhone());
+        assertEquals(2, PUTS.get(), "once refused, the desktop knows the time to go on from");
+        assertEquals(Set.of(first.getUid()), service.aiBlockedUids(desktop.userId, desktop.device, "42"));
+        assertEquals("Renamed after the clock was corrected",
+                directories.findByUserIdAndDeviceId(desktop.userId, desktop.device).get(0).getName());
+        // and the next change, still within those four minutes
+        change(desktop, first, "changed once more");
+        desktop.worker.syncFileBackups();
+        assertEquals("changed once more", desktop.onPhone().get("exhibit-1.pdf"));
+    }
+
+    @Test void aFileDeletedAfterAFastClockIsCorrectedLeavesTheCloud() throws Exception {
+        Desktop desktop = new Desktop(2);
+        ProjectFile gone = desktop.tree.remove(0);
+        sentWithAFastClock(desktop);
+        HandDeletedFile record = new HandDeletedFile();
+        record.setProjectId(42L); record.setFileUid(gone.getUid());
+        var records = mock(HandDeletedFileRepository.class);
+        when(records.findAll()).thenReturn(List.of(record));
+        ReflectionTestUtils.setField(desktop.worker, "handDeletedFiles", records);
+
+        desktop.worker.syncFileBackups();
+
+        assertEquals(Set.of("exhibit-2.pdf"), desktop.onPhone().keySet());
+        assertTrue(desktop.rows().stream().anyMatch(row -> gone.getUid().equals(row.getUid()) && row.isHeld()));
+        verify(records).deleteAll(List.of(record));
     }
 }

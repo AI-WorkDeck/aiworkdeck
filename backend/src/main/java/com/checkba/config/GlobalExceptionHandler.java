@@ -236,6 +236,17 @@ public class GlobalExceptionHandler {
         return ResponseEntity.ok().body(result);
     }
 
+    /** dev-board#3198: nothing was changed because the cloud has something newer; the desktop sends again after that time. */
+    @ExceptionHandler(com.checkba.service.mobile.OlderSourceException.class)
+    public ResponseEntity<Map<String, Object>> handleOlderSource(com.checkba.service.mobile.OlderSourceException e) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        result.put("reason", com.checkba.service.mobile.OlderSourceException.REASON);
+        result.put("newestSourceAt", e.getNewestSourceAt());
+        result.put("message", e.getMessage());
+        return ResponseEntity.ok().body(result);
+    }
+
     /** The account has no cloud space at all: same wording as before plus reason NO_CLOUD_SPACE, so clients can say so. */
     @ExceptionHandler(com.checkba.service.mobile.CloudNoSpaceException.class)
     public ResponseEntity<Map<String, Object>> handleCloudNoSpace(com.checkba.service.mobile.CloudNoSpaceException e) {

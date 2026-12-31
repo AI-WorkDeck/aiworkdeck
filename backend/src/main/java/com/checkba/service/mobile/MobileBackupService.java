@@ -95,7 +95,7 @@ public class MobileBackupService {
     public void manifest(Long id,String device,String key,List<Map<String,Object>> entries,Integer totalCount) {
         manifest(id,device,key,entries,totalCount,null);
     }
-    /** @param sourceUpdatedAt when the desktop read the list; one arriving after a newer one is ignored (dev-board#3198) */
+    /** @param sourceUpdatedAt when the desktop read the list; one arriving after a newer one is refused (dev-board#3198) */
     @Transactional
     public void manifest(Long id,String device,String key,List<Map<String,Object>> entries,Integer totalCount,Instant sourceUpdatedAt) {
         users.lockStorageOwner(id).orElseThrow();requirePublication(id);
@@ -122,7 +122,7 @@ public class MobileBackupService {
         int total=Math.max(totalCount==null?clean.size():totalCount,entries==null?0:entries.size());
         var row=manifests.findByUserIdAndDeviceIdAndProjectKey(id,device,key).orElseGet(MobileProjectManifest::new);
         Long sourceAt=MobileSourceTime.comparable(sourceUpdatedAt);
-        if (MobileSourceTime.isOlder(sourceAt,row.getSourceAt())) return;
+        MobileSourceTime.requireNotOlder(sourceAt,row.getSourceAt());
         row.setSourceAt(sourceAt);
         row.setUserId(id);row.setDeviceId(device);row.setProjectKey(key);row.setUpdatedAt(LocalDateTime.now());
         try { row.setPayloadJson(mapper.writeValueAsString(Map.of("files",clean,"totalCount",total,"truncated",total>clean.size(),"aiBlocked",aiBlocked))); }
@@ -149,7 +149,7 @@ public class MobileBackupService {
     }
     /**
      * @param sourceUpdatedAt when the desktop read the file. A copy arriving after a newer one, or after the file was
-     *     deleted, is not stored: it would remove the newer bytes from the cloud (dev-board#3198). The newer one is returned.
+     *     deleted, is refused: it would remove the newer bytes from the cloud (dev-board#3198).
      */
     @Transactional
     public Map<String,Object> put(Long id,String device,String key,String fileId,String uid,String name,String path,
@@ -164,10 +164,11 @@ public class MobileBackupService {
             throw new IllegalArgumentException(com.checkba.service.LangText.of("备份文件信息无效", "Invalid backup metadata"));
         MobileFileBackup row=backups.findByUserIdAndDeviceIdAndProjectKeyAndFileId(id,device,key,fileId).orElseGet(MobileFileBackup::new);
         Long sourceAt=MobileSourceTime.comparable(sourceUpdatedAt);
-        if (MobileSourceTime.isOlder(sourceAt,row.getSourceAt())) return entry(row);
+        Long newest=row.getSourceAt();
         if (sourceAt!=null) for (MobileFileBackup other:backups.findByUserIdAndDeviceIdAndProjectKey(id,device,key))
-            if (!Objects.equals(other.getId(),row.getId()) && MobileSourceTime.isOlder(sourceAt,other.getSourceAt())
-                    && (replaces(uid,path,sha256,other) || inPlace(path,other))) return entry(other);
+            if (!Objects.equals(other.getId(),row.getId()) && (newest==null || MobileSourceTime.isOlder(newest,other.getSourceAt()))
+                    && (replaces(uid,path,sha256,other) || inPlace(path,other))) newest=other.getSourceAt();
+        MobileSourceTime.requireNotOlder(sourceAt,newest);
         quota.requireBackupCapacity(id,size);
         String old=row.getStoragePath();
         MessageDigest digest;
@@ -229,8 +230,7 @@ public class MobileBackupService {
     @Transactional
     public void delete(Long id,String device,String key,String fileId) { delete(id,device,key,fileId,null); }
     /**
-     * @param sourceUpdatedAt when the desktop decided it. One arriving after a newer copy is refused rather than ignored:
-     *     nobody waits for a late request, but a desktop whose clock was set back has to ask again (dev-board#3198).
+     * @param sourceUpdatedAt when the desktop decided it. One arriving after a newer copy is refused (dev-board#3198).
      */
     @Transactional
     public void delete(Long id,String device,String key,String fileId,Instant sourceUpdatedAt) {
@@ -240,8 +240,7 @@ public class MobileBackupService {
             LocalDateTime now=LocalDateTime.now();
             if (row.isPendingDeletion() || row.getKeepUntil()!=null && row.getKeepUntil().isAfter(now)) return;
             Long sourceAt=MobileSourceTime.comparable(sourceUpdatedAt);
-            if (MobileSourceTime.isOlder(sourceAt,row.getSourceAt()))
-                throw new IllegalArgumentException(com.checkba.service.LangText.of("云端已有更新的备份，未删除", "The cloud has a newer backup; nothing was deleted"));
+            MobileSourceTime.requireNotOlder(sourceAt,row.getSourceAt());
             row.setSourceAt(sourceAt);row.hold(now.plusDays(DELETED_FILE_DAYS));backups.save(row);
         });
     }
