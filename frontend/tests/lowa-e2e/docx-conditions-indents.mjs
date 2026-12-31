@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Conditions with fields in them, and indents switched off in characters, in the real engine through the host's own relay:
 // made-up files are saved untouched, typed in and opened again three times, and changed the way a user does.
-//   npm run build:zetaoffice && LOWA_ENGINE_DIR=... node tests/lowa-e2e/docx-conditions-indents.mjs [words of a name]
+//   npm run build:zetaoffice && LOWA_ENGINE_DIR=... node tests/lowa-e2e/docx-conditions-indents.mjs [pattern of the names]
 // Env: LOWA_DIST_DIR, LOWA_ENGINE_DIR, LOWA_E2E_PORT, PUPPETEER_EXECUTABLE_PATH (see _boot.mjs); LOWA_E2E_OUT keeps the files.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -12,7 +12,7 @@ import JSZip from 'jszip'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 
-const only = process.argv[2] || '', keep = process.env.LOWA_E2E_OUT, TYPED = 'ZQX'
+const only = new RegExp(process.argv[2] || ''), keep = process.env.LOWA_E2E_OUT, TYPED = 'ZQX'
 preflight()
 if (keep) fs.mkdirSync(keep, { recursive: true })
 
@@ -56,11 +56,21 @@ function fieldsOf(xml) {
   }
   return { fields: found, words }
 }
+/** The file as it reads with its tracked changes accepted. The engine leaves the inner marks of a deleted field outside the deletion. */
+const accepted = xml => {
+  let depth = 0
+  return xml.replace(/<w:del\s[^>]*[^/]>[\s\S]*?<\/w:del>/g, '').replace(/<w:fldChar [^>]*w:fldCharType="(begin|separate|end)"[^>]*>/g, (tag, kind) => {
+    if (kind === 'begin') depth++
+    else if (!depth) return ''
+    else if (kind === 'end') depth--
+    return tag
+  })
+}
 /** What a file says: fields and words of body, headers and footers, the indent of each paragraph with words, and of the styles. */
 async function read(bytes) {
   const zip = await JSZip.loadAsync(bytes), out = { body: null, header: [], footer: [], ind: {}, styles: {} }
   for (const name of Object.keys(zip.files).filter(n => /^word\/(document|header\d*|footer\d*)\.xml$/.test(n)).sort()) {
-    const xml = await zip.file(name).async('string'), kind = name.match(/word\/([a-z]+)/)[1]
+    const xml = accepted(await zip.file(name).async('string')), kind = name.match(/word\/([a-z]+)/)[1]
     assert.ok(!/_awd|ADDIN\s*awd|<awd:/.test(xml), 'a mark of ours in ' + name)
     if (kind === 'document') {
       out.body = fieldsOf(xml)
@@ -68,9 +78,9 @@ async function read(bytes) {
         const words = [...paragraph.matchAll(/<w:t(?: [^>]*)?>([^<]*)</g)].map(m => m[1]).join('')
         if (words) out.ind[words] = (paragraph.match(/<w:ind [^>]*>/)?.[0].slice(7, -2) || '').trim()
       }
-    } else out[kind].push(JSON.stringify(fieldsOf(xml)))
+    } else { const says = fieldsOf(xml); if (says.words) out[kind].push(JSON.stringify(says)) }
   }
-  for (const kind of ['header', 'footer']) out[kind] = [...new Set(out[kind])]   // the engine writes them twice, for the first page and for the rest
+  for (const kind of ['header', 'footer']) out[kind] = [...new Set(out[kind])]   // the engine writes them twice, and an empty one for even pages
   for (const [s] of (await zip.file('word/styles.xml').async('string')).matchAll(/<w:style [\s\S]*?<\/w:style>/g)) {
     const name = s.match(/<w:name w:val="([^"]*)"/)[1]
     if (/^A\d$/.test(name)) out.styles[name] = (s.match(/<w:ind [^>]*>/)?.[0].slice(7, -2) || '').trim()
@@ -118,7 +128,7 @@ try {
     if (to) await call('collapse_selection', { to })
   }
   const check = async (what, fn) => {
-    if (!what.includes(only)) return
+    if (!only.test(what)) return
     name = what; count++
     try { await fn(); console.log('PASS ' + what) } catch (e) { failures.push(what); console.log('FAIL ' + what + '\n      ' + e.message.slice(0, 1500)) }
   }
@@ -149,22 +159,24 @@ try {
       assert.equal(after.body.words, before.body.words, 'the words of round ' + round)
     }
   })
-  await check('a condition deleted by the user stays deleted', async () => {
+  for (const on of [true, false]) await check(`a condition deleted by the user stays deleted, changes ${on ? 'tracked' : 'not tracked'}`, async () => {
     await open(await docx(p(text('甲') + conditions['signature page at the end'] + text('乙')) + p(text('丙') + conditions['two conditions deep'] + text('丁')) + OTHER))
+    await call('set_track_changes', { on })
     await select('甲', 'start')
     await call('ui_command', { name: 'line_end_sel' })
     await call('delete_selection')
-    const after = await read(await save('deleted'))
+    const after = await read(await save('deleted-' + on))
     assert.equal(after.body.fields.length, 1)
     assert.match(after.body.fields[0], /^\{IF \{PAGE\|1\} = 1 "" \{IF /)
     assert.ok(!after.body.words.includes('甲') && after.body.words.includes('丙'))
   })
-  await check('a condition replaced by the user is the new one', async () => {
+  for (const on of [true, false]) await check(`a condition replaced by the user is the new one, changes ${on ? 'tracked' : 'not tracked'}`, async () => {
     await open(await docx(p(text('甲') + conditions['number of pages less one'] + text('乙')) + OTHER))
+    await call('set_track_changes', { on })
     await select('甲', 'start')
     await call('ui_command', { name: 'line_end_sel' })
     await call('replace_selection', { text: '共五页' })
-    const after = await read(await save('replaced'))
+    const after = await read(await save('replaced-' + on))
     assert.deepEqual(after.body.fields, [])
     assert.ok(after.body.words.startsWith('共五页'), after.body.words)
   })
@@ -199,6 +211,15 @@ try {
     const { ind } = await read(await save('typed'))
     assert.equal(ind['前乙段没有左缩进后'], LEFT, JSON.stringify(ind))
     assert.deepEqual([ind['丙段没有'], ind['首行缩进']], [FIRST, FIRST], JSON.stringify(ind))
+  })
+  await check('Enter at the end of a paragraph: the new one is written as the engine shows it', async () => {
+    await open(await indented())
+    await select('乙段没有左缩进', 'end')
+    await call('insert_paragraph')
+    await call('insert_at_cursor', { text: '新的一段' })
+    const { ind } = await read(await save('enter'))
+    assert.equal(ind['乙段没有左缩进'], LEFT)
+    assert.equal(ind['新的一段'], ind['甲段按样式'])
   })
   await check('an indent the user sets is the one saved', async () => {
     await open(await indented())

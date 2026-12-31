@@ -80,8 +80,30 @@ test('words before it, a new line inside it and a copy keep the indent; a delete
   const joined = inds(await read(await edited(empty, (xml, name) => name.endsWith('document.xml') ? xml.replace(/(<w:p><w:pPr>(?:(?!<\/w:pPr>).)*<\/w:pPr>)((?:<w:bookmark[^>]*>)+)<\/w:p>(<w:p>.*?<\/w:pPr>)/, '$3$2') : xml)))
   assert.deepEqual(joined.at(-1), ['二二', ZERO])
 })
+test('a paragraph broken in two by the engine, which then leaves out an indent equal to that of the style', async () => {
+  const same = '<w:ind w:firstLine="480" w:start="1680"/>', engine = xml => xml.replace(/(<w:pStyle w:val="A1"\/>)(?!<w:ind)/g, '$1' + same)
+  const { bytes, state } = await shapeForEngine(await docx(P('一') + P('二二', ZERO) + P('三')))
+  const export_ = change => engineSaves(bytes, (xml, name) => name.endsWith('document.xml') ? change(engine(xml)) : xml)
+  await restoreFromEngine(await export_(x => x), state, [], new Set(), true)
+  const saved = async change => inds(await read(await restoreFromEngine(await export_(change), state)))
+  const second = /<w:p>(?:(?!<\/w:p>).)*二二.*?<\/w:p>/, bare = p => p.replace(same, '').replace('二二', '二')
+  const broken = xml => xml.replace(second, p => bare(p).replace(/<w:bookmarkEnd[^>]*>/g, '') + bare(p).replaceAll('w:id="', 'w:id="7'))
+  assert.deepEqual((await saved(broken)).slice(1, 3), [['二', ZERO], ['二', ZERO]])
+  // The same in one paragraph alone: the user has cleared its format.
+  assert.deepEqual((await saved(xml => xml.replace(second, bare)))[1], ['二', ''])
+  // One half given another indent, or another style.
+  assert.deepEqual((await saved(xml => broken(xml).replace(/(?<=二<.*<w:pStyle w:val="A1"\/>)(?=.*二<)/, '<w:ind w:start="99"/>'))).slice(1, 3), [['二', ZERO], ['二', 'w:start="99"']])
+})
 test('a paragraph a field runs through gets no bookmark, so that the field can still travel whole', async () => {
   const mark = kind => `<w:r><w:fldChar w:fldCharType="${kind}"/></w:r>`
   const source = await docx(P('一', ZERO).replace('</w:p>', mark('begin') + '</w:p>') + P('二', ZERO).replace('</w:p>', mark('end') + '</w:p>'))
   assert.ok(!(await read((await shapeForEngine(source)).bytes)).includes('_awdind_'))
+})
+test('a file with line breaks between its elements, and a paragraph that holds a text box', async () => {
+  const box = `<w:r><w:pict><v:textbox xmlns:v="urn:schemas-microsoft-com:vml"><w:txbxContent>${P('框')}${P('里', FIRST)}</w:txbxContent></v:textbox></w:pict></w:r>`
+  const body = `<w:p><w:pPr><w:pStyle w:val="A1"/><w:ind w:right="1134"  w:hangingChars="100" w:leftChars="0" /></w:pPr>${box}</w:p>${P('后')}`.replace(/></g, '>\n  <')
+  const saved = await read(await edited(await docx(body)))
+  assert.match(saved, /<w:pStyle w:val="A1"\/>\s*<w:ind w:right="1134"  w:hangingChars="100" w:leftChars="0" \/>/)
+  assert.deepEqual([...saved.matchAll(/w:\w+Chars="0"/g)].map(m => m[0]), [ZERO, FIRST])
+  assert.ok(!/bookmark/.test(saved))
 })

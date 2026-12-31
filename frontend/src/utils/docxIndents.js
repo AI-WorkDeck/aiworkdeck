@@ -23,7 +23,10 @@ function paragraphsOf(xml) {
     if (m[1]) {
       const { fieldsBefore, ...paragraph } = open.pop() || {}
       if (paragraph.inside) found.push({ ...paragraph, end: m.index, depth: open.length, whole: !fieldsBefore && !fields })
-    } else if (!m[0].endsWith('/>')) open.push({ start: m.index, inside: m.index + m[0].length, fieldsBefore: fields })
+    } else if (!m[0].endsWith('/>')) {
+      const after = m.index + m[0].length
+      open.push({ start: m.index, inside: after + xml.slice(after, after + 200).search(/\S|$/), fieldsBefore: fields })
+    }
   }
   return found
 }
@@ -76,10 +79,12 @@ export function noteStyleIndents(xml, indents) {
 const keyOf = properties => ['pStyle', 'ilvl', 'numId'].map(name => properties.match(new RegExp('<w:' + name + '\\s+w:val="([^"]*)"'))?.[1])
   .map((value, i) => i === 2 ? value !== undefined && value !== '0' : value).join('|') + indOf(properties)
 /** Edits that put the kept indent into `properties`, which start at `at` of a part; `opening`: this is the engine's own export right after opening. */
-function putBack(kept, properties, at, opening) {
+function putBack(kept, properties, at, opening, broken) {
   const key = keyOf(properties), now = indOf(properties)
   if (opening) kept.was ??= key
-  if (kept.was !== undefined && kept.was !== key) return []
+  // Of a paragraph broken in two, the engine leaves out an indent equal to that of the style. In one paragraph alone the user has cleared it.
+  const left = broken && !now && !SIDES.some(names => has(kept.ind, names, '="')) && kept.was?.replace(/<.*/, '') === key
+  if (kept.was !== undefined && kept.was !== key && !left) return []
   let ind = kept.ind
   if (kept.was === undefined) {
     // Not known what the engine had written: only what was switched off, and is not set now.
@@ -103,8 +108,9 @@ export function restoreIndents(xml, indents, opening) {
     const end = close.exec(xml)
     edits.push([m.index, m.index + m[0].length, ''])
     if (end) edits.push([end.index, end.index + end[0].length, ''])
-    marks.push({ at: m.index, to: end ? end.index : m.index, kept: indents.kept.get(m[1]) })
+    marks.push({ at: m.index, to: end ? end.index : m.index, name: m[0].match(/w:name="([^"]*)"/)[1], kept: indents.kept.get(m[1]) })
   }
+  const halves = marks.filter(({ name }, i) => name === marks[i - 1]?.name || name === marks[i + 1]?.name)
   let first = 0
   for (const paragraph of paragraphs) {
     while (first < marks.length && marks[first].to < paragraph.start) first++
@@ -113,9 +119,9 @@ export function restoreIndents(xml, indents, opening) {
     if (!near.length) continue
     // Words written in front of the bookmark leave it inside the paragraph; those of a paragraph joined to it have their own.
     const run = xml.slice(paragraph.inside, paragraph.end).search(/<w:(?:r|sdt|hyperlink)[\s>]/), text = run < 0 ? paragraph.end : paragraph.inside + run
-    const { kept } = near.findLast(mark => mark.at <= text && mark.to >= text) || near.find(mark => mark.at > paragraph.start) || {}
+    const mark = near.findLast(mark => mark.at <= text && mark.to >= text) || near.find(mark => mark.at > paragraph.start), kept = mark?.kept
     if (!kept?.ind || (paragraph.depth && near.every(mark => mark.at < paragraph.start && mark.to > paragraph.end))) continue
-    edits.push(...putBack(kept, ownProperties(xml, paragraph.inside), paragraph.inside, opening))
+    edits.push(...putBack(kept, ownProperties(xml, paragraph.inside), paragraph.inside, opening, halves.includes(mark)))
   }
   return applied(xml, edits)
 }
