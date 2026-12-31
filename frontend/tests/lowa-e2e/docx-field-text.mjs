@@ -452,6 +452,72 @@ try {
     same(after.words, before.words.map(w => w.replace('别的', '改过的')), 'words')
     same((after.xml.match(/<wp:anchor/g) || []).length, 1, 'shapes')
   })
+  // ---- fields without a stored result, and locked ones ----
+  // Word 16 writes an enclosed character without a result at all, the other equations and SYMBOL with an empty one.
+  const bare = (...codes) => mark('begin') + codes.map(code).join('') + mark('end')
+  const empty = (...codes) => mark('begin') + codes.map(code).join('') + mark('separate') + mark('end')
+  const locked = (instruction, result) => field(instruction, result).replace('w:fldCharType="begin"', '$& w:fldLock="true"')
+  const circled = bare(' eq \\o\\ac(', '○', ',', '甲', ')')
+  const silent = [
+    p(text('带圈') + circled + text('之后')),
+    p(text('分数') + empty(' EQ \\f(1,2) ') + text('根号') + empty(' EQ \\r(3,x) ') + text('方框') + empty(' EQ \\x(', '方框', ') ') + text('之后')),
+    p(text('符号') + empty(' SYMBOL 94 \\f &quot;Symbol&quot; ') + text('之后')),
+    p(text('锁定') + locked(' DATE \\@ &quot;yyyy-M-d&quot; ', '2019-3-4') + text('之后')),
+    p(text('其他') + bare(' AUTONUM ') + bare(' IF 1 = 1 &quot;是&quot; &quot;否&quot; ') + bare(' MERGEREC ') + bare(' NEXT ') + text('之后')),
+  ].join('')
+  const kinds = file => [...file.xml.matchAll(/w:fldCharType="(\w+)"/g)].map(m => m[1]).join(' ')
+  const locks = file => (file.xml.match(/w:fldLock="(?:true|1)"/g) || []).length
+  const asOpened = (after, before, step) => {
+    same([...new Set(after.words)], before.words.map(w => w.replace('别的', '改过的')), 'words ' + step)
+    same([...new Set(after.codes)], [...new Set(before.codes)], 'codes ' + step)
+    same(locks(after), locks(before), 'locks ' + step)
+    must(!/ADDIN\s*awd/.test(after.xml), 'mark left ' + step)
+  }
+  await check('fields without a stored result and locked ones are shown and saved as they were', async () => {
+    const bytes = await docx(silent + other), before = await read(bytes)
+    await open(bytes)
+    const seen = JSON.stringify(await call('get_document_text', {}))
+    for (const words of ['带圈○甲之后', '分数1/2', '3√x', '方框方框', '2019-3-4']) must(seen.includes(words), words + ' in ' + seen)
+    await change('别的段落', '改过的段落')
+    const saved = await save()
+    asOpened(saved, before, 'after a save')
+    same(kinds(saved), kinds(before), 'no result added')
+    await open(saved.bytes)
+    asOpened(await save(), await read(saved.bytes), 'after a second save')
+  })
+  await check('fields without a stored result and locked ones in a header', async () => {
+    const bytes = await docx(other, { header: p(text('页眉') + circled + locked(' DATE \\@ &quot;yyyy&quot; ', '2019') + text('之后')) }), before = await read(bytes)
+    await open(bytes)
+    await change('别的段落', '改过的段落')
+    const saved = await save()
+    same([...new Set(saved.words)], before.words.map(w => w.replace('别的', '改过的')), 'words')
+    same([...new Set(saved.codes)], [...new Set(before.codes)], 'codes')
+    must(locks(saved) >= 1, 'lock lost')
+  })
+  await check('F9 on everything leaves equations and locked fields as they were', async () => {
+    const bytes = await docx(silent + p(text('手填') + field(' DATE \\@ &quot;yyyy&quot; ', '2018')) + other), before = await read(bytes)
+    await open(bytes)
+    await f9(all)
+    const saved = await save()
+    same(saved.words.slice(0, 5), before.words.slice(0, 5), 'words')
+    must(!saved.words.includes('手填2018'), 'the date without a lock is not updated')
+    same(kinds(saved), kinds(before), 'no result added')
+    same(locks(saved), locks(before), 'locks')
+  })
+  await check('an equation deleted with revisions on is saved as deleted, and comes back when that is rejected', async () => {
+    const bytes = await docx(silent + other), before = await read(bytes)
+    await open(bytes)
+    must((await call('set_track_changes', { on: true })).success, 'revisions not on')
+    await select('带圈○甲之后')()
+    must((await call('delete_selection')).success, 'not deleted')
+    const gone = await save()
+    must(/<w:delInstrText[^>]*> ?eq /.test(gone.xml), 'the deleted code is not in the file: ' + gone.xml.slice(0, 1500))
+    must(gone.deleted.includes('之后'), 'deleted ' + gone.deleted)
+    must((await call('resolve_all_revisions', { action: 'reject' })).success, 'not rejected')
+    const back = await save()
+    same(back.words, before.words, 'words')
+    same(back.codes, before.codes, 'codes')
+  })
   // ---- names and index entries, which the engine writes in its own way and in the language of its interface ----
   const entry = c => mark('begin') + code(` ${c} `) + mark('end')
   const captions = [
