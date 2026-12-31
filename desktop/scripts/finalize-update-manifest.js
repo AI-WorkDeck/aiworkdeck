@@ -1,28 +1,35 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Called only after both platform artifacts exist. Keep the existing signed
-// manifest and mirror installer paths as the sole distribution channel.
+// Called only after both platform artifacts exist. The only step that signs: the manifest from the build is unsigned,
+// is checked here against the previous manifest and the files about to be published, and is signed after that.
+// Usage: node scripts/finalize-update-manifest.js <artifacts dir> <version> <previous manifest, with its .sig next to it>
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { isDeepStrictEqual } = require('util')
 const { parseVersion } = require('../main/services/overlay')
-const { releaseUrls } = require('./build-patch-assets')
+const { loadPrevManifest, checkOrigins, buildManifest, releaseUrls } = require('./build-patch-assets')
 const { channelOf, assertChannels } = require('./release-channel')
 
 const INSTALLERS = { 'mac-arm64': ['darwin-arm64', '-arm64.dmg'], 'win-x64': ['win32', '.exe'] }
 
-// Our releases always have both platforms; make-update-feed.mjs can name one for another brand.
-async function finalize(dir, version, signingKey, platforms = Object.keys(INSTALLERS)) {
+// Our releases always have both platforms; make-update-feed.mjs can name one for another brand, and passes the
+// profile and the installed parts that it gave the build.
+async function finalize(dir, version, signingKey, { prev = null, platforms = Object.keys(INSTALLERS), profile, installed } = {}) {
   if (!parseVersion(version)) throw new Error('Invalid release version')
   const key = crypto.createPrivateKey(signingKey)
-  const manifestPath = path.join(dir, 'patch', 'manifest.json')
-  const bytes = fs.readFileSync(manifestPath)
-  const sig = Buffer.from(fs.readFileSync(manifestPath + '.sig', 'utf8').trim(), 'base64')
-  if (!crypto.verify(null, bytes, crypto.createPublicKey(key), sig)) throw new Error('Input manifest signature invalid')
-  const manifest = JSON.parse(bytes)
+  const patchDir = path.join(dir, 'patch')
+  const manifestPath = path.join(patchDir, 'manifest.json')
+  const manifest = JSON.parse(fs.readFileSync(manifestPath))
   const major = channelOf(version)
   const channel = manifest.channels && manifest.channels[major]
   if (!channel || channel.latest !== version) throw new Error('Manifest does not match release')
+  assertChannels(manifest)
+  checkOrigins(manifest, { version, major, dir: patchDir, prev })
+  const expected = buildManifest({ version, components: channel.components, prev, generatedAt: manifest.generatedAt, profile, installed })
+  if (!isDeepStrictEqual(manifest, JSON.parse(JSON.stringify(expected)))) throw new Error('Manifest differs from the one this version and the previous manifest give')
+  const extra = fs.readdirSync(patchDir).filter((name) => name !== 'manifest.json' && !/^patch-.*\.tar\.gz$/.test(name))
+  if (extra.length) throw new Error(`Unexpected files next to the manifest: ${extra.join(', ')}`)
   const installers = {}
   for (const [platform, suffix] of platforms.map((p) => INSTALLERS[p])) {
     const names = fs.readdirSync(dir).filter((n) => n.endsWith(version + suffix) && /[ -]$/.test(n.slice(0, -(version + suffix).length)))
@@ -36,7 +43,6 @@ async function finalize(dir, version, signingKey, platforms = Object.keys(INSTAL
     installers[platform] = { version, size: fs.statSync(file).size, sha256: hash.digest('hex'), urls: releaseUrls('installers', version, encodeURIComponent(assetName)) }
   }
   channel.installers = installers
-  assertChannels(manifest) // both signed views below come from this one object
   // Two signed views of the same release (0.91.1 finding): the cn mirror serves manifest-cn.json (mirror first)
   // as its manifest.json; the GitHub Release's manifest.json, which intl clients read, lists GitHub first, so
   // intl users no longer download patches from the cn host. Same components, sizes and hashes in both.
@@ -67,5 +73,9 @@ function githubFirst(value) {
   }
   return out
 }
-if (require.main === module) finalize(process.argv[2], process.argv[3], process.env.UPDATE_SIGNING_KEY).catch((e) => { console.error(e.message); process.exitCode = 1 })
+if (require.main === module) (async () => {
+  if (!process.argv[4]) throw new Error('The previous manifest is missing')
+  const prev = await loadPrevManifest(process.argv[4])
+  await finalize(process.argv[2], process.argv[3], process.env.UPDATE_SIGNING_KEY, { prev })
+})().catch((e) => { console.error(e.message); process.exitCode = 1 })
 module.exports = { finalize, githubFirst }
