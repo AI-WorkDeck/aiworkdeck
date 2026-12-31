@@ -215,6 +215,13 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
   `prerelease: true` 双保险。latest.json 落地后会回调官网 `/api/revalidate-release`
   （配置在服务器 `/etc/aiworkdeck/mirror-sync.env`，token 与官网 env 同值），
   让 /start 下载链立即刷新；没配置/回调失败靠页面 `revalidate: 300` 兜底。
+  **传下载桶只传有变化的文件**：每个文件传完后的修改时间、大小、ETag 与 SHA-256 记在服务器的
+  `/var/lib/awd-mirror-sync/state.json`，规则写在脚本「OSS 直传」那段注释里。上传前先验 `manifest.json` 的签名并按它核
+  安装包与 latest.json，对不上就不传，走拨测脚本 `/usr/local/sbin/site-probe.py` 的邮件和短信告警。
+  所以：给 latest.json 加字段要同时改 `check_latest`；更新公钥增减要同时改脚本里的 `UPDATE_PUBKEYS`；
+  版本往回退（含撤回最新 Release、给旧版本线发补丁）要在服务器上跑一次
+  `ALLOW_DOWNGRADE_TO=<版本> FORCE=1 bash update-mirror-sync.sh`；换回旧脚本再装回来之前，先把 state.json 改名移开。
+  服务器要有 OpenSSL 3 和 ossutil 1.7。改动后跑 `bash deploy/update-mirror-sync_oss_test.sh`（ossutil 是假的，不碰网络和真桶）。
 - 官网部署在独立仓库（website/，gitignore 掉）。服务器地址与登录方式见私有运维手册 `EXTERNAL_SERVICES.md`，不入库。
 
 ## 隔离实例：AWD_HOME（dev-board#1713，问题 20）

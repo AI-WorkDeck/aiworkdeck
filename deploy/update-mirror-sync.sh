@@ -57,8 +57,436 @@ notify_website() {
 # （DOWNLOADS_OSS_*，RAM 子用户 awd-downloads-sync 仅有该桶权限），走内网 endpoint 免流量费。
 # 顺序红线：**必须在 latest.json 落地之前把安装包推上 OSS**——官网按 latest.json 渲染
 # dl 直链，文件晚于清单就位就是用户点下载 404。推失败则本次不换 latest.json（不发半套）。
-oss_args() {
-  echo -e "-e\n$DOWNLOADS_OSS_ENDPOINT\n-i\n$DOWNLOADS_OSS_AK_ID\n-k\n$DOWNLOADS_OSS_AK_SECRET"
+#
+# 桶里只传有变化的文件（oss_mirror 的 push），规则：
+#   - 每传完一个文件，把它在桶里的修改时间、大小、ETag 和内容的 SHA-256 记进 $STATE_DIR/state.json；
+#     下一轮三样都没变、服务器上的文件也没变，就不传。
+#   - 服务器上的文件变了 = 发新版，照常传；桶里的变了 = 与记录不一致：先另存桶里那份到
+#     $STATE_DIR/replaced/，再重传、取回比对，并告警。存不下来也重传，告警里写明。
+#   - 上传前先验更新清单的签名（与桌面端同一把公钥、同一种签名：对 manifest.json 原始字节的 Ed25519），
+#     再拿清单核文件的大小与 SHA-256。对不上就不传，告警。
+#     清单每条版本线只列一个版本，同一条线发了新版，留着的上一版就不在里面了：
+#     上一版按它当时验过的记录核；没有记录就去取那一版 Release 自己的清单，同样先验签。
+#   - latest.json 不在清单里，另按 check_latest 核；不过就不传，桶里保留原来的。
+#   - 没有记录时（第一次运行、记录丢了）把桶里那份取回来比内容：和核过的本地文件一样就补记录、不传；
+#     不一样按「与记录不一致」处理，告警里注明是首次；桶里没有就正常传。
+# 版本往回退默认不放行。确实要退，由人在服务器上跑一次（只放行写明的那个版本，记进 downgrades.log）：
+#   ALLOW_DOWNGRADE_TO=0.99.0 FORCE=1 bash update-mirror-sync.sh
+# 告警走本机拨测脚本的邮件和短信（SITE_PROBE）；没发出去的留在记录里，下一轮再发。
+STATE_DIR="${STATE_DIR:-/var/lib/awd-mirror-sync}"  # 不能放 WEB_ROOT 下，那里公网可下载
+SITE_PROBE="${SITE_PROBE:-/usr/local/sbin/site-probe.py}"
+# brand/aiworkdeck/keys/ 下更新公钥的内容，一行一把；服务器上只有本文件，所以写在这里
+UPDATE_PUBKEYS="${UPDATE_PUBKEYS:-MCowBQYDK2VwAyEARzNmFaY6rOsiGPnduwi+O09OROxpYidwiQNLUXksFMs=}"
+
+oss_mirror() { # push <latest.json> <manifest 所在目录> <releases.json> | prune
+  mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR" || return 1
+  # 凭证走 0600 的配置文件，不进命令行；放 $TMP，脚本退出时一起删
+  local conf="$TMP/ossutil.conf" rc=0
+  (umask 077; printf '[Credentials]\nlanguage=EN\nendpoint=%s\naccessKeyID=%s\naccessKeySecret=%s\n' \
+    "$DOWNLOADS_OSS_ENDPOINT" "$DOWNLOADS_OSS_AK_ID" "$DOWNLOADS_OSS_AK_SECRET" > "$conf") || return 1
+  OSS_CONF="$conf" OSS_BUCKET="$DOWNLOADS_OSS_BUCKET" WEB_ROOT="$WEB_ROOT" STATE_DIR="$STATE_DIR" \
+  SITE_PROBE="$SITE_PROBE" UPDATE_PUBKEYS="$UPDATE_PUBKEYS" ALLOW_DOWNGRADE_TO="${ALLOW_DOWNGRADE_TO:-}" \
+    python3 -I - "$@" <<'EOF' || rc=$?
+import base64, calendar, getpass, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
+from urllib.parse import quote, unquote, urlparse
+
+os.umask(0o077)
+E = os.environ
+STATE, LOCAL = E['STATE_DIR'], os.path.join(E['WEB_ROOT'], 'installers')
+WORK = os.path.join(STATE, 'tmp')  # 上一轮被打断会留下东西，开头清掉
+PREFIX = 'update/desktop/installers/'
+BASE = 'oss://%s/%s' % (E['OSS_BUCKET'], PREFIX)
+DL_BASE = 'https://dl.aiworkdeck.com/' + PREFIX
+MIN_FREE = int(E.get('MIN_FREE_BYTES') or 10 << 30)  # 另存之后磁盘至少还要剩这么多
+VER = re.compile(r'\d+\.\d+\.\d+')
+problems, failed = [], False
+
+
+def log(msg):
+    sys.stdout.buffer.write(('[mirror-sync] %s\n' % msg).encode('utf-8', 'replace'))  # cron 里没有 UTF-8 环境
+    sys.stdout.flush()
+
+
+def problem(msg):
+    log('核对：' + msg)
+    problems.append(msg)
+
+
+def ver(v):
+    return tuple(int(x) for x in v.split('.'))
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def ossutil(*args):
+    r = subprocess.run(['ossutil'] + list(args) + ['-c', E['OSS_CONF']],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    out = r.stdout.decode('utf-8', 'replace')
+    if r.returncode:
+        raise RuntimeError('ossutil %s 失败（%d）：%s' % (args[0], r.returncode, out.strip()[-300:]))
+    return out
+
+
+LS_LINE = re.compile(r'^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) ([+-])(\d\d)(\d\d) \S+\s+(\d+)\s+\S+\s+(\S+)\s+' + re.escape(BASE) + r'(.*)$')
+
+
+def listing():
+    """{文件名: [修改时间, 大小, ETag]}。行数与 ossutil 报的总数对不上就算失败，不能当成桶里没有。"""
+    out, objs = ossutil('ls', BASE), {}
+    for line in out.splitlines():
+        m = LS_LINE.match(line.strip())
+        if m:
+            t, sign, hh, mm, size, etag, name = m.groups()
+            off = (int(hh) * 3600 + int(mm) * 60) * (1 if sign == '+' else -1)
+            objs[name] = [calendar.timegm(time.strptime(t, '%Y-%m-%d %H:%M:%S')) - off, int(size), etag]
+    total = re.search(r'Object Number is: (\d+)', out)
+    if not total or int(total.group(1)) != len(objs):
+        raise RuntimeError('ossutil ls 的输出认不出来')
+    return objs
+
+
+def load_state():
+    path = os.path.join(STATE, 'state.json')
+    try:
+        with open(path, encoding='utf-8') as f:
+            st = json.load(f)
+        st['objects'], st['unsent']
+        return st
+    except FileNotFoundError:
+        pass
+    except Exception:
+        log('记录读不出来，改名留存，按没有记录处理')
+        os.replace(path, path + '.bad-%d' % time.time())
+    return {'objects': {}, 'unsent': [], 'last': '', 'allowed': '', 'sent': {}}
+
+
+def save_state():
+    path = os.path.join(STATE, 'state.json')
+    with open(path + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump(state, f, ensure_ascii=False, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(path + '.tmp', path)
+
+
+def read_manifest(d):
+    """验过签的清单里的安装包 {文件名: {version, size, sha256}} 和各通道最新版中最高的版本；验不过返回 None。"""
+    try:
+        with open(os.path.join(d, 'manifest.json'), 'rb') as f:
+            raw = f.read()
+    except OSError:
+        return None
+    if not any(signed(raw, os.path.join(d, 'manifest.json' + ext), key)
+               for key in E['UPDATE_PUBKEYS'].split() for ext in ('.sig', '.sig2')):
+        return None
+    m, found = json.loads(raw.decode('utf-8')), {}
+    for ch in m['channels'].values():
+        for i in (ch.get('installers') or {}).values():
+            for u in i['urls']:
+                found[unquote(urlparse(u).path.rsplit('/', 1)[1])] = {k: i[k] for k in ('version', 'size', 'sha256')}
+    return found, max((ch['latest'] for ch in m['channels'].values()), key=ver)
+
+
+def signed(raw, sig_file, key):
+    try:
+        with open(sig_file, 'rb') as f:
+            sig = base64.b64decode(f.read())
+    except (OSError, ValueError):
+        return False
+    with tempfile.TemporaryDirectory(dir=WORK) as d:
+        names = [os.path.join(d, n) for n in ('pub', 'raw', 'sig')]
+        pem = '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' % key
+        for n, data in zip(names, (pem.encode(), raw, sig)):
+            with open(n, 'wb') as f:
+                f.write(data)
+        # -rawin 要 OpenSSL 3；更老的会报错，等于验不过
+        return subprocess.run(['openssl', 'pkeyutl', '-verify', '-pubin', '-inkey', names[0], '-rawin',
+                               '-in', names[1], '-sigfile', names[2]],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+def release_manifest(version, releases):
+    """某个旧版 Release 自己的清单（清单 + 签名），同样要验签。"""
+    try:
+        with open(releases, encoding='utf-8') as f:
+            rel = next(r for r in json.load(f) if r.get('tag_name') == 'v' + version)
+        with tempfile.TemporaryDirectory(dir=WORK) as d:
+            for a in rel.get('assets', []):
+                if a['name'] in ('manifest.json', 'manifest.json.sig', 'manifest.json.sig2'):
+                    subprocess.run(['curl', '-sfL', '--retry', '3', '-m', '120', '-o', os.path.join(d, a['name']),
+                                    a['browser_download_url']], check=True)
+            return (read_manifest(d) or [{}])[0]
+    except Exception as e:
+        log('取不到 v%s 的清单：%s' % (version, type(e).__name__))
+        return {}
+
+
+def check_latest(raw, known):
+    """latest.json 的内容（不含版本高低）：返回 (版本号, 对不上的地方)。不认识的字段一律算对不上。"""
+    errs = []
+    try:
+        d = json.loads(raw.decode('utf-8'))
+        v = re.match(r'^v(\d+\.\d+\.\d+)$', d['tag']).group(1)
+        if set(d) - {'tag', 'publishedAt', 'assets'}:
+            errs.append('有不认识的字段')
+        if not re.match(r'^[0-9T:.Z+-]*$', d.get('publishedAt', '')):
+            errs.append('发布时间格式不对')
+        names = [a['name'] for a in d['assets']]
+        if not names or sorted(names) != sorted(n for n, k in known.items() if k['version'] == v):
+            errs.append('文件名与清单不一致')
+        for a in d['assets']:
+            k = known.get(a['name'], {})
+            if set(a) - {'name', 'size', 'sha256', 'url', 'urls'}:
+                errs.append('有不认识的字段')
+            if a['size'] != k.get('size'):
+                errs.append('大小与清单不一致')
+            if 'sha256' in a and a['sha256'] != k.get('sha256'):
+                errs.append('校验值与清单不一致')
+            urls = ([a['url']] if 'url' in a else []) + (a['urls'] if 'urls' in a else [])
+            if any(u != DL_BASE + quote(a['name']) for u in urls):
+                errs.append('下载地址不是本站的这个文件')
+        return v, sorted(set(errs))
+    except Exception:
+        return '', ['格式不对']
+
+
+def fetch(name, dest):
+    ossutil('cp', '-f', BASE + name, dest)
+    return sha256(dest)
+
+
+def set_aside(name, remote):
+    """桶里那份取到 replaced/ 下。返回 (文件, SHA-256)；取不下来返回 (None, 原因)。"""
+    d = os.path.join(STATE, 'replaced')
+    dest = os.path.join(d, time.strftime('%Y%m%dT%H%M%SZ-', time.gmtime()) + name)
+    try:
+        os.makedirs(d, exist_ok=True)
+        if shutil.disk_usage(d).free < remote[1] + MIN_FREE:
+            raise RuntimeError('磁盘空间不够')
+        return dest, fetch(name, dest)
+    except Exception as e:
+        if os.path.exists(dest):
+            os.remove(dest)
+        return None, str(e)
+
+
+def upload(name, path, digest, version):
+    """传一个文件，取回来核对内容，再记录。"""
+    entry = state['objects'].setdefault(name, {'remote': None, 'sha256': '', 'version': version})
+    entry['pending'] = digest  # 传到一半被打断，下一轮靠它认出是自己传的
+    save_state()
+    ossutil('cp', '-f', path, BASE + name)
+    remote = listing().get(name)
+    if remote is None:
+        raise RuntimeError('传完后桶里没有')
+    with tempfile.TemporaryDirectory(dir=WORK) as d:
+        if fetch(name, os.path.join(d, 'f')) != digest or listing().get(name) != remote:
+            raise RuntimeError('传完后取回的内容与服务器上的不一致')
+    state['objects'][name] = {'remote': remote, 'sha256': digest, 'version': version}
+    save_state()
+
+
+def sync_one(name, path, digest, version, now, allowed, good, old_ok=lambda p: False):
+    """让桶里的 name 与服务器上的 path 一致。now 是它在桶里的样子，good 是核过的 SHA-256（没有就空着）。
+    allowed=False（没通过核对）时只查不传。"""
+    global failed
+    entry = state['objects'].get(name) or {'remote': None, 'sha256': '', 'version': version}
+    pending, note = entry.get('pending'), ''
+    if now and now == entry['remote']:
+        if digest == entry['sha256']:
+            return
+    elif now and now == (entry.get('aside') or {}).get('remote'):
+        note = entry['aside']['note']  # 上一轮存过、还没换回来的那份，不再存一遍
+    elif now and (entry['remote'] or pending or good):
+        saved, got = set_aside(name, now)
+        why = ''
+        if entry['remote'] and not pending:
+            why = '与上次传完时的记录不一致'
+        elif saved and got in (pending, good):  # 内容是对的，补上记录
+            entry = state['objects'][name] = {'remote': now, 'sha256': got, 'version': version}
+            log('内容核对一致，补记录：' + name)
+        elif saved and not pending and old_ok(saved):
+            pass
+        else:
+            why = '与核过的文件不一致' if saved else '取不回来，没法核对'
+            why += '（上一轮上传没有完成）' if pending else '（之前没有它的记录，首次核对）'
+        if why:
+            note = '桶里的 %s %s。' % (name, why)
+            note += '桶里那份已存到 %s，SHA-256 %s。' % (saved, got) if saved else '桶里那份没有存成：%s。' % got
+            with open(os.path.join(STATE, 'replaced.log'), 'a', encoding='utf-8') as f:
+                f.write(json.dumps({'at': time.strftime('%FT%TZ', time.gmtime()), 'name': name, 'remote': now,
+                                    'saved': saved, 'sha256': got if saved else None}, ensure_ascii=False) + '\n')
+            if saved:
+                entry['aside'] = {'remote': now, 'note': note}
+                state['objects'][name] = entry
+        elif saved:
+            os.remove(saved)
+        save_state()
+        if not why and digest == entry['sha256']:
+            return
+    elif not now and entry['remote']:
+        note = '桶里的 %s 不见了。' % name
+    if not allowed:
+        failed = True
+        if note:
+            problem(note + '服务器上的没通过核对，没有重传。')
+        return
+    try:
+        upload(name, path, digest, version)
+        log('已上传：' + name)
+        if note:
+            problem(note + '已重传，取回核对一致。')
+    except Exception as e:
+        failed = True
+        log('上传没成：%s：%s' % (name, e))
+        if note:
+            problem(note + '重传没成，下一轮再试。')
+
+
+def push(latest, manifest_dir, releases):
+    global failed
+    remote = listing()
+    verified = read_manifest(manifest_dir)
+    if verified is None:
+        problem('更新清单的签名没通过，这一轮什么都不传。')
+    known, top = verified or ({}, '')
+    names = sorted(n for n in os.listdir(LOCAL) if re.search(r'^[^.].*\.(dmg|exe)$', n))
+    older = {}
+    for n in names if verified else []:
+        if n in known:
+            continue
+        entry, v = state['objects'].get(n), VER.search(n)
+        if entry and entry['remote']:
+            older[n] = {'version': entry['version'], 'size': entry['remote'][1], 'sha256': entry['sha256']}
+        elif v:
+            more = release_manifest(v.group(0), releases)
+            if n in more:
+                older[n] = more[n]
+    known = dict(known, **older)
+    for n in names:
+        path, k = os.path.join(LOCAL, n), known.get(n)
+        size, digest = os.path.getsize(path), sha256(path)
+        ok = bool(k) and size == k['size'] and digest == k['sha256']
+        if verified and not ok:
+            failed = True
+            problem('服务器上的 %s %s，没有传。' % (n, '与清单里的大小或 SHA-256 不一致' if k else '不在清单里'))
+        sync_one(n, path, digest, k['version'] if k else '', remote.get(n), ok, k['sha256'] if k else '')
+
+    # 安装包有一个没到位，latest.json 就不换
+    if failed or not verified:
+        failed = True
+        return
+    with open(latest, 'rb') as f:
+        raw = f.read()
+    v, errs = check_latest(raw, known)
+    last = state['last']
+    if not last:
+        try:
+            with open(os.path.join(LOCAL, 'latest.json'), encoding='utf-8') as f:
+                last = VER.search(json.load(f)['tag']).group(0)
+        except Exception:
+            last = ''
+    allowed = state['allowed']
+    if v and v == E['ALLOW_DOWNGRADE_TO']:
+        with open(os.path.join(STATE, 'downgrades.log'), 'a', encoding='utf-8') as f:
+            f.write('%s %s -> %s by %s\n' % (time.strftime('%FT%TZ', time.gmtime()), last or '-', v, getpass.getuser()))
+        log('人工放行退到 ' + v)
+        allowed = v
+    if v and v != allowed:
+        if v != top:
+            errs.append('版本号 %s 不是清单里最高的 %s' % (v, top))
+        if last and ver(v) < ver(last):
+            errs.append('版本号 %s 比上一轮的 %s 低' % (v, last))
+    if errs:
+        failed = True
+        problem('latest.json 没有传，桶里保留原来的：%s。' % '；'.join(errs))
+    with tempfile.TemporaryDirectory(dir=WORK) as d:  # 传的就是刚核过的这些字节
+        path = os.path.join(d, 'latest.json')
+        with open(path, 'wb') as f:
+            f.write(raw)
+
+        def old_ok(p):  # 第一次运行正赶上发新版：桶里是内容没问题的旧版，照常换
+            with open(p, 'rb') as f:
+                old, bad = check_latest(f.read(), known)
+            return not bad and bool(v) and ver(old) <= ver(v)
+        digest = hashlib.sha256(raw).hexdigest()
+        sync_one('latest.json', path, digest, v, listing().get('latest.json'), not errs, '' if errs else digest, old_ok)
+    if not failed:
+        state['last'], state['allowed'] = v, allowed if v == allowed else ''
+
+
+def prune():
+    """只删桶里多出来的。服务器上有的一律排除在外，这一步不会传文件。"""
+    keep = set(n for n in os.listdir(LOCAL) if not n.endswith('.part')) | {'latest.json'}
+    args = ['sync', LOCAL + '/', BASE, '-u', '--delete', '--force', '--exclude', '*.part']
+    for n in sorted(keep):
+        args += ['--exclude', re.sub(r'([\\*?\[\]])', r'\\\1', n)]
+    ossutil(*args)
+    state['objects'] = {n: e for n, e in state['objects'].items() if n in keep}
+
+
+def alert():
+    """同样的问题 24 小时内只发一次；没发出去的下一轮再发。"""
+    text = '\n'.join(problems)
+    key = hashlib.sha256(text.encode()).hexdigest()
+    now = time.time()
+    if not problems:
+        if not failed:
+            state['sent'] = {}
+    elif now - state['sent'].get(key, 0) > 86400:
+        state['unsent'].append({'key': key, 'text': time.strftime('%F %T ') + '国内下载站同步：\n' + text})
+        state['unsent'] = state['unsent'][-20:]
+    save_state()
+    if not state['unsent']:
+        return
+    body = '\n\n'.join(u['text'] for u in state['unsent'])
+    try:
+        d = {'__name__': 'site_probe'}
+        with open(E['SITE_PROBE'], encoding='utf-8') as f:
+            exec(f.read(), d)
+        with open(d['CONF'], encoding='utf-8') as f:
+            conf = json.load(f)
+        mailed = d['send_mail'](conf, '[下载站同步告警] 文件核对没通过', body)
+        texted = d['send_sms'](conf, '下载站同步核对', '')
+        ok = mailed or texted
+    except Exception as e:
+        log('告警出错：' + type(e).__name__)
+        ok = False
+    if ok:
+        for u in state['unsent']:
+            state['sent'][u['key']] = now
+        state['unsent'] = []
+        save_state()
+        log('告警已发')
+    else:
+        log('告警没发出去，下一轮再发')
+
+
+shutil.rmtree(WORK, ignore_errors=True)
+os.mkdir(WORK)
+state = load_state()
+try:
+    if sys.argv[1] == 'push':
+        push(*sys.argv[2:])
+    else:
+        prune()
+except Exception as e:
+    failed = True
+    log('出错：%s' % e)
+if sys.argv[1] == 'push':
+    alert()
+save_state()
+shutil.rmtree(WORK, ignore_errors=True)
+sys.exit(1 if failed else 0)
+EOF
+  rm -f "$conf"
+  return $rc
 }
 push_installers_to_oss() {
   if [ -z "${DOWNLOADS_OSS_BUCKET:-}" ]; then
@@ -66,23 +494,17 @@ push_installers_to_oss() {
     return 1
   fi
   command -v ossutil >/dev/null || { echo "[mirror-sync] 未装 ossutil" >&2; return 1; }
-  local args; mapfile -t args < <(oss_args)
-  # --exclude "*.part"：断点续传半成品是 GB 级垃圾，不上桶
-  ossutil cp -r -u --exclude "*.part" "$WEB_ROOT/installers/" \
-    "oss://$DOWNLOADS_OSS_BUCKET/update/desktop/installers/" "${args[@]}" >/dev/null \
-    && ossutil cp -f "$1" "oss://$DOWNLOADS_OSS_BUCKET/update/desktop/installers/latest.json" \
-         "${args[@]}" >/dev/null
+  # 本轮取到的清单还没换上去（补丁没下全）就用它，否则用已换上的那份
+  local mdir="$WEB_ROOT"
+  if [ -f "$TMP/manifest.json" ] && [ -f "$TMP/manifest.json.sig" ]; then mdir="$TMP"; fi
+  oss_mirror push "$1" "$mdir" "$TMP/releases.json"
 }
-# 本地 prune 之后把 OSS 镜像成同样状态（删掉更老版本省存储）。失败只告警：
+# 本地 prune 之后删掉桶里更老的版本。失败只告警：
 # OSS 上多留几份旧包无害，下一轮会再试。
 prune_oss_installers() {
   [ -n "${DOWNLOADS_OSS_BUCKET:-}" ] || return 0
   command -v ossutil >/dev/null || return 0
-  local args; mapfile -t args < <(oss_args)
-  ossutil sync "$WEB_ROOT/installers/" \
-    "oss://$DOWNLOADS_OSS_BUCKET/update/desktop/installers/" \
-    --delete --force --exclude "*.part" "${args[@]}" >/dev/null \
-    || echo "[mirror-sync] OSS 旧包清理失败（无害，下轮重试）" >&2
+  oss_mirror prune || echo "[mirror-sync] OSS 旧包清理失败（无害，下轮重试）" >&2
 }
 
 # 清理旧安装包：只删「比上一版更老的」，当前版与上一版都留着。
