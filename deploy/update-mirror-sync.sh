@@ -73,6 +73,7 @@ notify_website() {
 #   - 没有记录时（第一次运行、记录丢了）把桶里那份取回来比内容：和核过的本地文件一样就补记录、不传；
 #     不一样按「与记录不一致」处理，告警里注明是首次；桶里没有就正常传。
 #   - 服务器上有新清单时，先验签再换 $WEB_ROOT/manifest.json；没通过就保留原来那份，告警。
+#     取到了清单却没有 .sig（只有 .sig2 也算没有），同样保留原来那份、告警，这一轮什么都不传。
 #     只靠第二个签名（.sig2）通过的照常用，但要告警。
 # 清理旧包（prune）：先核对服务器上有 latest.json 列出的全部安装包，并且至少一个 .dmg、一个 .exe，
 # 不满足就一个都不删，告警；满足了再逐个删桶里多出来的。
@@ -86,7 +87,8 @@ notify_website() {
 STATE_DIR="${STATE_DIR:-/var/lib/awd-mirror-sync}"  # 不能放 WEB_ROOT 下，那里公网可下载
 SITE_PROBE="${SITE_PROBE:-/usr/local/sbin/site-probe.py}"
 # brand/aiworkdeck/keys/ 下更新公钥的内容，一行一把；服务器上只有本文件，所以写在这里
-UPDATE_PUBKEYS="${UPDATE_PUBKEYS:-MCowBQYDK2VwAyEARzNmFaY6rOsiGPnduwi+O09OROxpYidwiQNLUXksFMs=}"
+UPDATE_PUBKEYS="${UPDATE_PUBKEYS:-MCowBQYDK2VwAyEARzNmFaY6rOsiGPnduwi+O09OROxpYidwiQNLUXksFMs=
+MCowBQYDK2VwAyEA1C7+iYjKUMHniYrzyA772reR84PLq3DAPiMwTbj4NYA=}"
 
 oss_mirror() { # check <manifest 所在目录> | push <latest.json> <manifest 所在目录> <releases.json> | prune
   mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR" || return 1
@@ -232,6 +234,7 @@ def read_manifest(d):
     try:
         with open(os.path.join(d, 'manifest.json'), 'rb') as f:
             raw = f.read()
+        os.stat(os.path.join(d, 'manifest.json.sig'))  # 只有 .sig2 也不收
     except OSError:
         return None
     by = next((ext for ext in ('.sig', '.sig2') for key in E['UPDATE_PUBKEYS'].split()
@@ -252,7 +255,9 @@ def read_manifest(d):
 def current_manifest(d):
     """这一轮要用的清单，有问题就告警。"""
     got = read_manifest(d)
-    if got is None:
+    if os.path.exists(os.path.join(d, 'manifest.json')) and not os.path.exists(os.path.join(d, 'manifest.json.sig')):
+        problem('更新清单缺签名文件 manifest.json.sig（Release 里没有，或者没下载到），这一轮什么都不传。')
+    elif got is None:
         problem('更新清单的签名没通过，或者不是这个产品的清单，这一轮什么都不传。')
     elif got[2] != '.sig':
         problem('更新清单的第一个签名（.sig）没通过，是靠第二个签名（.sig2）通过的。')
@@ -604,9 +609,9 @@ push_installers_to_oss() {
     return 1
   fi
   command -v ossutil >/dev/null || { echo "[mirror-sync] 未装 ossutil" >&2; return 1; }
-  # 本轮取到的清单还没换上去（补丁没下全）就用它，否则用已换上的那份
+  # 本轮取到的清单还没换上去（补丁没下全、缺签名）就用它，否则用已换上的那份
   local mdir="$WEB_ROOT"
-  if [ -f "$TMP/manifest.json" ] && [ -f "$TMP/manifest.json.sig" ]; then mdir="$TMP"; fi
+  if [ -f "$TMP/manifest.json" ]; then mdir="$TMP"; fi
   oss_mirror push "$1" "$mdir" "$TMP/releases.json"
 }
 # 本地 prune 之后删掉桶里更老的版本。失败只告警：
@@ -840,7 +845,7 @@ if [ -f "$TMP/manifest-cn.json" ] && [ -f "$TMP/manifest-cn.json.sig" ]; then
 fi
 # 先验签再换：没通过就保留原来那份。没配下载桶的环境没有告警和记录目录，不验。
 if [ "$FAILED" = "0" ] && [ -n "${DOWNLOADS_OSS_BUCKET:-}" ] \
-   && [ -f "$TMP/manifest.json" ] && [ -f "$TMP/manifest.json.sig" ] && ! oss_mirror check "$TMP"; then
+   && [ -f "$TMP/manifest.json" ] && ! oss_mirror check "$TMP"; then
   echo "[mirror-sync] 新清单没通过验签，本次不更新 manifest，保留原来那份" >&2
   FAILED=1
 fi

@@ -330,7 +330,23 @@ ready; MANIFEST_EXTRA='{"profile": "standard", "brand": "aiworkdeck"}' release 0
 ready; release 0.99.2 main next; run; check "清单另带 .sig2：照常传" eval 'puts 3 && mails 0'
 check "  .sig2 跟着清单一起换上" same "$W/web/manifest.json.sig2" "$W/srv/v0.99.2/manifest-cn.json.sig2"
 release 0.99.3; run; check "  下一版没有 .sig2：旧的那份清掉" eval 'puts 3 && [ ! -e "$W/web/manifest.json.sig2" ]'
+unsigned() { # unsigned <删掉哪些签名文件>：Release 列表里去掉它们
+  python3 - "$W/srv/releases.json" "$1" <<'EOF'
+import json, re, sys
+r = json.load(open(sys.argv[1], encoding='utf-8')); r[0]['assets'] = [a for a in r[0]['assets'] if not re.search(sys.argv[2], a['name'])]
+json.dump(r, open(sys.argv[1], 'w'))
+EOF
+}
+halted() { check "$1：什么都不传，退出 1，只告警一次" eval '[ $rc = 1 ] && puts 0 && mails 1 && mailed 缺签名文件 && [ "$(grep -c 桶里 "$W/inbox/mail")" = 0 ]'
+  check "  官网那份清单和 latest.json 保留原来的" eval 'same "$W/web/manifest.json" "$W/srv/v0.99.0/manifest-cn.json" && same "$W/web/manifest.json.sig" "$W/srv/v0.99.0/manifest-cn.json.sig" && grep -q v0.99.0 "$W/web/installers/latest.json"'; }
+ready; unsigned '\.sig$'; run; rc=$?; halted "同一版的清单没有 .sig"
+ready; unsigned '\.sig$'; gone AI.WorkDeck-0.99.0-arm64.dmg; run; rc=$?; check "同一版、桶里还缺一个安装包：也不拿官网旧清单来核、不补传" eval '[ $rc = 1 ] && puts 0 && mailed 缺签名文件'
+ready; release 0.99.2; unsigned '\.sig$'; run; rc=$?; halted "新版的清单没有 .sig"
+release 0.99.2; run; rc=$?; check "  签名补上以后照常" eval '[ $rc = 0 ] && puts 3 && mails 1'
+ready; rm "$W/srv/v0.99.0/manifest.json.sig" "$W/srv/v0.99.0/manifest-cn.json.sig"; cp "$W/web/manifest.json.sig" "$W/srv/v0.99.0/keep"; run; rc=$?
+check "签名文件没下载到：什么都不传，退出 1，告警" eval '[ $rc = 1 ] && puts 0 && mailed 缺签名文件 && same "$W/web/manifest.json.sig" "$W/srv/v0.99.0/keep"'
 PUBKEYS="$(cat "$ROOT/keys/main.pub" "$ROOT/keys/next.pub")"
+ready; release 0.99.2 main next; unsigned '\.sig$'; run; rc=$?; halted "只有 .sig2、没有 .sig"
 ready; release 0.99.2 other next; run; rc=$?
 check "只有 .sig2 能用公钥表里第二把验过：照常换清单、照常传" eval '[ $rc = 0 ] && puts 3 && same "$W/web/manifest.json" "$W/srv/v0.99.2/manifest-cn.json"'
 check "  并且告警，只告一次" eval 'mails 1 && mailed "第二个签名" && run && mails 1'

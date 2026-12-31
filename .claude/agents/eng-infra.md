@@ -220,7 +220,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
   `/var/lib/awd-mirror-sync/state.json`，规则写在脚本「OSS 直传」那段注释里。上传前先验 `manifest.json` 的签名并按它核
   安装包与 latest.json，对不上就不传，走拨测脚本 `/usr/local/sbin/site-probe.py` 的邮件和短信告警。
   清理旧包是逐个删：服务器上缺了 latest.json 列出的安装包，就一个都不删并告警。
-  新清单先验签再换，没通过就保留官网原来那份；只靠 `.sig2` 通过的照常用，但会告警。
+  新清单先验签再换，没通过就保留官网原来那份；取到清单却没有 `.sig`，同样保留原来那份、告警，这一轮什么都不传；只靠 `.sig2` 通过的照常用，但会告警。
   人手动跑（`FORCE=1` 或退版本）撞上另一次在跑，会说明没有执行并返回非 0。
   所以：给 latest.json 加字段要同时改 `check_latest`；更新公钥增减要同时改脚本里的 `UPDATE_PUBKEYS`；
   版本往回退（含撤回最新 Release、给旧版本线发补丁）要在服务器上跑一次
