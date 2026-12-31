@@ -1912,6 +1912,18 @@ export default {
       handoff.activate({ fileId: this.file?.id, epoch: this._activeEpoch, armed: handoff.getState().armed })
       this.syncFrameInert()
     },
+    // The engine is replaced before the document was ever shown (the open-time check broke it, or it stopped while
+    // loading): still an ordinary open, so the keys typed meanwhile stay and are written once the document is there.
+    // Only the old page's answer to "take the keys" no longer counts.
+    keepHandoffForFirstOpen() {
+      clearTimeout(this._activeAckTimer)
+      this._activeAckTimer = null
+      this._awaitingActiveAck = false
+      this.stopHandoffWait()
+      this.stopFocusRetry()
+      this._guestActiveAckedEpoch = 0
+      this._guestActiveSentCount = 0
+    },
     // In-place reload over (or refused). Keys typed meanwhile were aimed at the old text and caret: report them too.
     resumeHandoffAfterReload() {
       if (!this._activeEpoch || this._reloading || this._pendingReload) return
@@ -2537,7 +2549,8 @@ export default {
     // 引擎重启：拆掉 boot 失败的那个 webview/iframe，重新走一遍 mounted 里的
     // 建元素流程。文档字节的预取结果仍然有效（失败的是引擎不是下载），留着。
     async remountEditor() {
-      this.abandonHandoffForReload?.()
+      if (this._documentOpened) this.abandonHandoffForReload?.()
+      else this.keepHandoffForFirstOpen?.()
       const native = this._nativeSurface
       this._nativeSurface = null
       const nativeClosed = native?.dispose()
@@ -3344,7 +3357,7 @@ export default {
       let r = null
       try {
         r = await this.executor.executeCommand('restore_view_position', { ...renewal.position,
-          crashed: renewal.kind === 'crashed', hold: !!this.canWrite && !this.formatReadOnly }, opts)
+          crashed: renewal.kind === 'crashed', hold: !!this.canWrite && !this.formatReadOnly && !renewal.firstOpen }, opts)
       } catch (e) { /* 位置恢复失败不影响编辑 */ }
       this.appendLog('  view position restored: ' + !!(r && r.restored))
       renewal.placed = r && r.restored ? 'restored' : 'lost'
@@ -3408,16 +3421,17 @@ export default {
       // 说不准最后打的字是否都在文件里，就按可能少了说；上一次停掉时少的字，还没让用户看过的也要接着说（dev-board#3196）。
       const last = this._lastViewPosition
       const prev = this._engineRenewal?.kind === 'crashed' ? this._engineRenewal : this.engineNotice ? this._noticeLoss : null
+      const firstOpen = !this._documentOpened // nothing was on screen yet: no caret to put back, and typing is kept as in any open
       const unsaved = (!!this.dirty && !this.savedCopyName) || !!prev?.unsaved
       const copyName = this._textLossShownName || prev?.copyName || '' // edits kept in a copy are not lost: the notice names it (dev-board#2775)
       const unsure = !unsaved && !!(this.saving || this._typing?.unsure() || this.latestUnsaved || this.saveUnconfirmed || this._imeComposing ||
-        this.calcCellEditing || this._calcCellEditLive || this._inputHandoff?.pendingCount?.() > 0 || this._inputHandoff?.isReplaying?.() || prev?.unsure)
-      this._engineRenewal = { kind: 'crashed', unsaved, unsure, copyName, lastSavedAt: this._savedContentAt || this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
+        this.calcCellEditing || this._calcCellEditLive || (!firstOpen && this._inputHandoff?.pendingCount?.() > 0) || this._inputHandoff?.isReplaying?.() || prev?.unsure)
+      this._engineRenewal = { kind: 'crashed', firstOpen, unsaved, unsure, copyName, lastSavedAt: this._savedContentAt || this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
         position: last && this.file && last.fileId === this.file.id ? last.position : null }
       this.engineLoss = { unsaved, unsure, copyName, at: this._engineRenewal.lastSavedAt, since: Date.now(), slow: false }
       if (unsaved || unsure) this.savedThisSession = false // nothing says "saved" over words that may be missing
       this._typing = null
-      this._engineLostKeys = true // what is typed from here on is not written into the reloaded document
+      if (!firstOpen) this._engineLostKeys = true // what is typed from here on is not written into the reloaded document
       this.clickToType = false
       // 崩溃风暴防抖：起不来的引擎会连着 gone 好几次，别陷进重启循环。停在可重试的面板上，不留一块不会动的画面。
       if (this._guestGoneAt && Date.now() - this._guestGoneAt < 10000) {
@@ -3610,6 +3624,7 @@ export default {
       this.bootPct = 100
       clearInterval(this._bootTimer)
       this.ready = true
+      if (this.file && !this.docLoadFailed) this._documentOpened = true // from here on a lost engine takes a document and a caret with it
       if (!this.statusKey.endsWith('Failed')) this.statusKey = 'ready'
       if (this._perfOpenAt && this._perfLoad) {
         this.appendLog('[perf] open kind=' + (this.docKind || '?') + ' bytes=' + this._perfLoad.bytes +

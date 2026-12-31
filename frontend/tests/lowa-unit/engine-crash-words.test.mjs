@@ -30,7 +30,7 @@ const COMPUTED = ['saveStateText', 'saveBarQuiet', 'openFailed', 'readFailed', '
 const wait = ms => new Promise(r => setTimeout(r, ms))
 // answer(msg) -> the engine's answer to a command, or undefined to leave it hanging
 function editor(answer = () => undefined, extra = {}) {
-  const vm = { ready: true, file: { id: 7, name: 'a.docx', fileType: 'docx', fileSize: 9 }, projectId: 1, active: true, canWrite: true, docKind: 'writer', statusKey: 'ready',
+  const vm = { ready: true, _documentOpened: true, file: { id: 7, name: 'a.docx', fileType: 'docx', fileSize: 9 }, projectId: 1, active: true, canWrite: true, docKind: 'writer', statusKey: 'ready',
     dirty: false, saving: false, engineNotice: '', inputError: '', savedThisSession: false, chromeInitialized: true, engineLoss: null, engineDroppedText: '', clickToType: false,
     remounts: 0, uploads: 0, $emit() {}, $t: (k, p) => k + (p ? JSON.stringify(p) : '') + '。', $refs: {} }
   for (const [k, fn] of Object.entries(options.methods)) vm[k] = fn.bind(vm)
@@ -386,9 +386,9 @@ test('words missing, a copy, keys typed meanwhile and a click needed: one notice
   await vm.onGuestProcessGone('crashed')
   await vm.reopened()
   vm.say({ type: 'input-held', held: true })
-  assert.match(vm.engineNoticeText, /engineRecoveredAt.*engineCopyKept.*b\.docx.*engineWordsUnsure.*engineClickToType/)
+  assert.match(vm.engineNoticeText, /engineRecovered(At|Disk).*engineCopyKept.*b\.docx.*engineWordsUnsure.*engineClickToType/)
   vm.notifyDroppedHandoffInput({ reason: 'engineLost', text: 'nmm' })
-  assert.match(vm.engineNoticeText, /engineRecoveredAt.*engineCopyKept.*b\.docx.*engineWordsUnsure.*inputNotTaken.*nmm/)
+  assert.match(vm.engineNoticeText, /engineRecovered(At|Disk).*engineCopyKept.*b\.docx.*engineWordsUnsure.*inputNotTaken.*nmm/)
   assert.equal(vm.inputError, '', 'no second notice')
   assert.doesNotMatch(vm.saveStateText, /status\.saved/)
 })

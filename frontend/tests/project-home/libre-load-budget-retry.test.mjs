@@ -405,6 +405,7 @@ function checkVm(id, text, answer) {
   for (const name of ['startBaselineVerdict', 'dropBaselineVerdict', 'recheckBaseline', 'awaitBaselineVerdict', 'onGuestProcessGone', 'currentRevisionView', 'forgetTextLossCopy', 'dropSaveStateOfLostEngine']) vm[name] = METHODS[name].bind(vm)
   vm.checkBaseline = async () => ({ verdict: 'clean', kinds: [], sha: 'x' })
   vm.afterEngineRenewed = () => {}
+  vm.putCaretBack = async () => {}
   vm.$refs = {}
   fileWith(vm, id, text)
   return vm
