@@ -41,10 +41,13 @@ import fcntl
 import pwd
 
 TOOL = "aiworkdeck-with-test-home"
-MARKER = ".aiworkdeck-test-home.json"
+MARKER = ".awd-test-home.json"
 GRACE_SECONDS = 10
 # The account's own home, even when the caller already replaced HOME.
-REAL_HOME = pwd.getpwuid(os.getuid()).pw_dir
+try:
+    REAL_HOME = pwd.getpwuid(os.getuid()).pw_dir
+except KeyError:  # a container user without a passwd entry
+    REAL_HOME = os.path.expanduser("~")
 POM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "backend", "pom.xml")
 
 
@@ -64,6 +67,64 @@ def setting(variable, filename):
     if value and not os.path.isabs(value):
         sys.exit("with-test-home: %s must be an absolute path: %s" % (variable, value))
     return value
+
+
+# ---------- running and stopping ----------
+
+received = []  # (signal number, time) for each stop request
+active = None  # the command or download now running, in its own process group
+
+
+class Stopped(Exception):
+    pass
+
+
+def signal_group(pgid, number):
+    try:
+        os.killpg(pgid, number)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def on_signal(number, _):
+    received.append((number, time.time()))
+    if active is not None:
+        signal_group(active.pid, number)
+
+
+def group_alive(pgid):
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def run_group(command, on_start=None, **options):
+    """Run a command in its own process group and leave nothing of that group behind."""
+    global active
+    child = active = subprocess.Popen(command, start_new_session=True, **options)
+    try:
+        if on_start:
+            on_start(child.pid)
+        if received:  # arrived while the command was starting
+            signal_group(child.pid, received[0][0])
+        overdue = False
+        while child.poll() is None and not overdue:
+            time.sleep(0.1)
+            overdue = bool(received) and time.time() - received[0][1] > GRACE_SECONDS
+        if not overdue:
+            signal_group(child.pid, signal.SIGTERM)
+            deadline = time.time() + GRACE_SECONDS
+            while group_alive(child.pid) and time.time() < deadline:
+                time.sleep(0.1)
+    finally:
+        signal_group(child.pid, signal.SIGKILL)
+        code = child.wait()
+        active = None
+    return code
 
 
 # ---------- shared browsers ----------
@@ -92,11 +153,18 @@ def shared_browsers(root):
 
     os.makedirs(root, exist_ok=True)
     with open(os.path.join(root, "." + name + ".lock"), "a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            log("another run is downloading Playwright %s browsers; waiting" % version)
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        waiting = False
+        while True:
+            if received:
+                raise Stopped()
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if not waiting:
+                    log("another run is downloading Playwright %s browsers; waiting" % version)
+                waiting = True
+                time.sleep(0.2)
         if browsers_ready(final):
             return final
         if os.path.lexists(final):
@@ -119,9 +187,9 @@ def shared_browsers(root):
         # The azureedge.net hosts built into this Playwright version no longer answer reliably.
         env.setdefault("PLAYWRIGHT_DOWNLOAD_HOST", "https://cdn.playwright.dev")
         log("downloading Playwright %s Chromium to %s" % (version, final))
-        # The child inherits the lock: if we are killed, nobody else starts until it has finished.
+        # The child inherits the lock: if we are killed with SIGKILL, nobody else starts until it has finished.
         try:
-            code = subprocess.call(
+            code = run_group(
                 [java, "-Djava.io.tmpdir=" + os.path.join(partial, "tmp"), "-cp", os.pathsep.join(jars),
                  "com.microsoft.playwright.CLI", "install", "chromium"],
                 env=env, stdout=sys.stderr, pass_fds=(lock.fileno(),))
@@ -133,39 +201,32 @@ def shared_browsers(root):
             shutil.rmtree(partial)
             return final
         shutil.rmtree(partial, ignore_errors=True)
+        if received:
+            raise Stopped()
         log("browser download failed; browsers are not shared this time")
         return None
 
 
 # ---------- throwaway homes ----------
 
-def group_alive(pgid):
-    try:
-        os.killpg(pgid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
+def make_writable(folder):
+    if os.path.islink(folder) or not os.path.isdir(folder):
+        return
+    os.chmod(folder, stat.S_IRWXU)
+    for parent, names, _ in os.walk(folder):
+        for name in names:
+            path = os.path.join(parent, name)
+            if not os.path.islink(path):
+                os.chmod(path, stat.S_IRWXU)
 
 
 def remove_home(folder):
     """Delete the contents first and the marker last, so an interrupted removal can be resumed."""
-    def make_writable(function, path, _):
-        parent = os.path.dirname(path)
-        for p in (parent, path):
-            if not os.path.islink(p) and os.path.isdir(p):
-                os.chmod(p, stat.S_IRWXU)
-        if function in (os.unlink, os.rmdir):
-            function(path)
-        else:
-            shutil.rmtree(path)
-
     home = os.path.join(folder, "home")
     for attempt in range(5):
         try:
             if os.path.lexists(home):
-                shutil.rmtree(home, onerror=make_writable)
+                shutil.rmtree(home)
             if os.path.lexists(os.path.join(folder, MARKER)):
                 os.unlink(os.path.join(folder, MARKER))
             os.rmdir(folder)
@@ -173,6 +234,10 @@ def remove_home(folder):
         except OSError as e:
             problem = e
             time.sleep(0.5)
+            try:
+                make_writable(home)
+            except OSError:
+                pass
     log("could not remove %s: %s" % (folder, problem))
     return False
 
@@ -193,7 +258,10 @@ def sweep(root):
                 data = json.load(marker)
                 if data["tool"] != TOOL or data["path"] != folder:
                     continue
-                if data["pgid"] is not None and group_alive(int(data["pgid"])):
+                pgid = data["pgid"]
+                if pgid is not None and (type(pgid) is not int or pgid <= 0):
+                    continue  # we only ever write null or a positive number
+                if pgid is not None and group_alive(pgid):
                     continue
             except (OSError, ValueError, KeyError, TypeError):
                 continue  # still in use, or not a marker we wrote
@@ -209,9 +277,10 @@ def write_marker(marker, folder, pgid):
 
 
 def child_env(home, browsers):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
+    env = {k: v for k, v in os.environ.items() if k not in (
+        "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME")}
     tmp = os.path.join(home, "tmp")
-    env.update(HOME=home, CFFIXED_USER_HOME=home, AWD_HOME=os.path.join(home, ".aiworkdeck"), TMPDIR=tmp)
+    env.update(HOME=home, CFFIXED_USER_HOME=home, AWD_HOME=os.path.join(home, ".awd-home"), TMPDIR=tmp)
     # Java on macOS ignores both HOME and TMPDIR.
     env["JAVA_TOOL_OPTIONS"] = " ".join(filter(None, [
         env.get("JAVA_TOOL_OPTIONS"), "-Duser.home=" + home, "-Djava.io.tmpdir=" + tmp]))
@@ -222,20 +291,25 @@ def child_env(home, browsers):
     return env
 
 
-def stop_group(child):
-    """Stop whatever the command left running in its own process group."""
-    pgid = child.pid
-    for sig, seconds in ((signal.SIGTERM, GRACE_SECONDS), (signal.SIGKILL, 2)):
+def run_in_home(root, command, browsers):
+    folder = tempfile.mkdtemp(prefix="h-", dir=root)
+    with open(os.path.join(folder, MARKER), "w") as marker:
+        fcntl.flock(marker, fcntl.LOCK_EX)
+        write_marker(marker, folder, None)
         try:
-            os.killpg(pgid, sig)
-        except (ProcessLookupError, PermissionError):
-            return
-        deadline = time.time() + seconds
-        while time.time() < deadline:
-            child.poll()  # reap it, or it would still count as alive
-            if not group_alive(pgid):
-                return
-            time.sleep(0.1)
+            home = os.path.join(folder, "home")
+            os.makedirs(os.path.join(home, "tmp"))
+            if received:
+                raise Stopped()
+            log("home %s, browsers %s" % (home, browsers or "not shared"))
+            try:
+                return run_group(command, on_start=lambda pgid: write_marker(marker, folder, pgid),
+                                 env=child_env(home, browsers), pass_fds=(marker.fileno(),))
+            except OSError as e:
+                log("cannot run %s: %s" % (command[0], e))
+                return 127 if e.errno == errno.ENOENT else 126
+        finally:
+            remove_home(folder)
 
 
 def main():
@@ -248,58 +322,23 @@ def main():
 
     root = setting("AWD_TEST_HOME_ROOT", "home-root") or os.path.join(
         tempfile.gettempdir(), "awd-test-homes-%d" % os.getuid())
-    os.makedirs(root, mode=0o700, exist_ok=True)
-    root = os.path.realpath(root)
-    if re.search(r"[\s'\"]", root + REAL_HOME):
-        sys.exit("with-test-home: paths with spaces or quotes cannot be passed to Maven: %s" % root)
-    sweep(root)
-    browsers_root = setting("AWD_TEST_BROWSERS_DIR", "browsers-dir")
-    browsers = shared_browsers(os.path.realpath(browsers_root)) if browsers_root else None
-
-    received = []
-    child = None
-
-    def on_signal(number, _):
-        received.append((number, time.time()))
-        if child is not None:
-            try:
-                os.killpg(child.pid, number)
-            except (ProcessLookupError, PermissionError):
-                pass
-
+    for path in (root, os.path.realpath(root), REAL_HOME):
+        if re.search(r"[\s'\"]", path):
+            sys.exit("with-test-home: paths with spaces or quotes cannot be passed to Maven: %s" % path)
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, on_signal)
-
-    folder = tempfile.mkdtemp(prefix="h-", dir=root)
-    with open(os.path.join(folder, MARKER), "w") as marker:
-        fcntl.flock(marker, fcntl.LOCK_EX)
-        write_marker(marker, folder, None)
-        try:
-            home = os.path.join(folder, "home")
-            os.makedirs(os.path.join(home, "tmp"))
-            if received:
-                return 128 + received[0][0]
-            log("home %s, browsers %s" % (home, browsers or "not shared"))
-            try:
-                child = subprocess.Popen(command, env=child_env(home, browsers), start_new_session=True,
-                                         pass_fds=(marker.fileno(),))
-            except OSError as e:
-                log("cannot run %s: %s" % (command[0], e))
-                return 127 if e.errno == errno.ENOENT else 126
-            write_marker(marker, folder, child.pid)
-            if received:  # arrived while the command was starting
-                os.killpg(child.pid, received[0][0])
-            while child.poll() is None:
-                time.sleep(0.1)
-                if received and time.time() - received[0][1] > GRACE_SECONDS:
-                    break
-            stop_group(child)
-            code = child.wait()
-            if received:
-                return 128 + received[0][0]
-            return code if code >= 0 else 128 - code
-        finally:
-            remove_home(folder)
+    os.makedirs(root, mode=0o700, exist_ok=True)
+    root = os.path.realpath(root)
+    sweep(root)
+    browsers_root = setting("AWD_TEST_BROWSERS_DIR", "browsers-dir")
+    try:
+        browsers = shared_browsers(os.path.realpath(browsers_root)) if browsers_root else None
+        code = run_in_home(root, command, browsers)
+    except Stopped:
+        code = None
+    if received:
+        return 128 + received[0][0]
+    return code if code >= 0 else 128 - code
 
 
 if __name__ == "__main__":

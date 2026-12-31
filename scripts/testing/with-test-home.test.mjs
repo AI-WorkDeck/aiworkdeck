@@ -81,7 +81,7 @@ test('the second run reuses the browsers and each run gets its own home, removed
   const [a, b] = [first, second].map(r => r.out.trim().split('|'))
   assert.notEqual(a[0], b[0])
   assert.ok(a[0].startsWith(s.homes))
-  assert.equal(a[1], path.join(a[0], '.aiworkdeck'))
+  assert.equal(a[1], path.join(a[0], '.awd-home'))
   assert.equal(a[2], path.join(a[0], 'tmp'))
   assert.equal(a[3], b[3])
   assert.ok(path.basename(a[3]).startsWith(`java-${version}-`))
@@ -128,6 +128,29 @@ test('a download killed halfway is completed by the next run', { skip }, async t
   assert.ok(!fs.readdirSync(s.browsers).some(n => n.endsWith('.partial')))
 })
 
+for (const [signal, code] of [['SIGTERM', 143], ['SIGHUP', 129], ['SIGINT', 130]]) {
+  test(`${signal} during the first download stops it and leaves the lock free`, { skip }, async t => {
+    const s = setup(t)
+    const pidFile = path.join(s.dir, 'java.pid')
+    const child = start({ ...s.env, FAKE_HANG: pidFile }, 'sh', '-c', PRINT)
+    await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8').trim())
+    const waiting = start(s.env, 'sh', '-c', PRINT)
+    await until(() => waiting.err.includes('waiting'))
+    waiting.kill(signal)
+    assert.equal((await waiting.done).code, code, 'a run waiting for the lock stops too')
+    child.kill(signal)
+    const stopped = await child.done
+    assert.equal(stopped.code, code, stopped.err)
+    assert.equal(stopped.out, '', 'the command is not started')
+    assert.ok(!alive(Number(fs.readFileSync(pidFile, 'utf8'))))
+    assert.ok(!fs.readdirSync(s.browsers).some(n => n.endsWith('.partial')))
+    const next = await run(s.env, 'sh', '-c', PRINT)
+    assert.equal(next.code, 0, next.err)
+    assert.doesNotMatch(next.err, /waiting/)
+    assert.equal(s.installs(), 2)
+  })
+}
+
 test('without a shared folder no browser variable is set', { skip }, async t => {
   const s = setup(t)
   const r = await run({ ...s.env, AWD_TEST_BROWSERS_DIR: '' }, 'sh', '-c', PRINT)
@@ -137,7 +160,8 @@ test('without a shared folder no browser variable is set', { skip }, async t => 
 
 test('failure keeps the exit code and still removes the home, even with read-only folders', { skip }, async t => {
   const s = setup(t)
-  const r = await run(s.env, 'sh', '-c', 'mkdir "$HOME/ro"; touch "$HOME/ro/f"; chmod 500 "$HOME/ro"; exit 7')
+  const r = await run(s.env, 'sh', '-c',
+    'cd "$HOME"; mkdir -p 1/2/3/4/5/6/7; touch 1/2/f; for d in 1/2/3/4/5/6/7 1/2/3/4/5/6 1/2/3/4/5 1/2/3/4 1/2/3 1/2 1; do chmod 0 $d; done; exit 7')
   assert.equal(r.code, 7, r.err)
   assert.deepEqual(fs.readdirSync(s.homes), [])
   assert.equal((await run(s.env, 'no-such-command-here')).code, 127)
@@ -172,7 +196,7 @@ test('a home left by kill -9 goes on the next start, but only once its processes
 
 test('cleanup ignores everything without a valid marker of ours and never follows links', { skip }, async t => {
   const s = setup(t)
-  const marker = '.aiworkdeck-test-home.json'
+  const marker = '.awd-test-home.json'
   const write = (name, body) => {
     fs.mkdirSync(path.join(s.homes, name, 'home'), { recursive: true })
     if (body !== undefined) fs.writeFileSync(path.join(s.homes, name, marker), body)
@@ -191,4 +215,28 @@ test('cleanup ignores everything without a valid marker of ours and never follow
   await run(s.env, 'true')
   assert.deepEqual(fs.readdirSync(s.homes).sort(), ['h-copied', 'h-garbled', 'h-link', 'h-unmarked'])
   assert.ok(fs.existsSync(path.join(outside, 'home')))
+})
+
+test('cleanup keeps a home whose recorded process group is alive or not a positive number', { skip }, async t => {
+  const s = setup(t)
+  const other = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' })
+  t.after(() => other.kill('SIGKILL'))
+  const gone = spawn('true', [], { detached: true, stdio: 'ignore' })
+  await new Promise(resolve => gone.on('close', resolve))
+  const plant = (name, pgid) => {
+    const folder = path.join(s.homes, name)
+    fs.mkdirSync(path.join(folder, 'home'), { recursive: true })
+    fs.writeFileSync(path.join(folder, '.awd-test-home.json'),
+      JSON.stringify({ tool: 'aiworkdeck-with-test-home', path: folder, pid: 1, pgid }))
+  }
+  // No lock is held on any of these.
+  plant('alive', other.pid)
+  plant('negative', -gone.pid)
+  plant('text', String(gone.pid))
+  plant('zero', 0)
+  plant('bool', true)
+  plant('gone', gone.pid)
+  await run(s.env, 'true')
+  assert.deepEqual(fs.readdirSync(s.homes).sort(), ['alive', 'bool', 'negative', 'text', 'zero'])
+  assert.ok(alive(other.pid))
 })
