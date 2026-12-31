@@ -46,7 +46,8 @@ class CloudBackupCopyTest extends DesktopBackupFixture {
     static final class FakeCopies implements BackupCopyStore {
         final Map<String, Copy> there = new ConcurrentHashMap<>();
         final Map<String, byte[]> bytes = new ConcurrentHashMap<>();
-        final Set<String> stuck = ConcurrentHashMap.newKeySet();
+        final Set<String> stuck = ConcurrentHashMap.newKeySet(), ignored = ConcurrentHashMap.newKeySet();
+        Runnable afterListing = () -> {};
         Consumer<String> whileCopying = path -> {};
         @Override public void copy(Long user, String path, long size) {
             whileCopying.accept(path);
@@ -55,8 +56,8 @@ class CloudBackupCopyTest extends DesktopBackupFixture {
             there.put(path, new Copy(user, path, bytes.get(path).length, Instant.now()));
         }
         @Override public List<Copy> of(Long user) { return there.values().stream().filter(c -> user.equals(c.userId())).toList(); }
-        @Override public List<Copy> all() { return List.copyOf(there.values()); }
-        @Override public void delete(Copy copy) { if (stuck.contains(copy.path())) throw new IllegalStateException("bucket unavailable"); there.remove(copy.path()); }
+        @Override public List<Copy> all() { var found = List.copyOf(there.values()); afterListing.run(); return found; }
+        @Override public void delete(Copy copy) { if (stuck.contains(copy.path())) throw new IllegalStateException("bucket unavailable"); if (!ignored.contains(copy.path())) there.remove(copy.path()); }
         @Override public InputStream open(Copy copy) { return new ByteArrayInputStream(bytes.get(copy.path())); }
     }
 
@@ -295,6 +296,67 @@ class CloudBackupCopyTest extends DesktopBackupFixture {
         }
     }
 
+    /** Marked and past its time, so that nothing but the second fact protects the copy. */
+    private String marked(Desktop desktop, int index) {
+        var row = desktop.rows().stream().sorted(Comparator.comparing(MobileFileBackup::getFileId)).toList().get(index);
+        row.setPendingDeletion(true); row.setPurgeAfter(LocalDateTime.now().minusDays(1)); backups.save(row);
+        return row.getStoragePath();
+    }
+    private void noProject(Desktop desktop) {
+        directories.deleteAll(directories.findAll().stream().filter(r -> r.getUserId().equals(desktop.userId)).toList());
+        manifests.deleteAll(manifests.findAll().stream().filter(r -> r.getUserId().equals(desktop.userId)).toList());
+    }
+    private MobileProjectManifest manifest(Desktop desktop) {
+        var row = new MobileProjectManifest();
+        row.setUserId(desktop.userId); row.setDeviceId(desktop.device); row.setProjectKey("42"); row.setPayloadJson("{}"); row.setUpdatedAt(LocalDateTime.now());
+        return manifests.save(row);
+    }
+
+    @Test void aProjectIsDeletedOnlyWhenBothItsEntryAndItsFileListAreGone() throws Exception {
+        Desktop desktop = new Desktop(1);
+        Set<String> all = copyAll(desktop);
+        var r = record(PROJECT_DELETED, desktop.userId, marked(desktop, 0), null);
+        r.setDeviceId(desktop.device); records.save(r);
+        noProject(desktop);
+        var list = manifest(desktop);
+        assertEquals(0, copier.removeDue(), "its file list is there");
+        manifests.delete(list);
+        var entry = new MobileProjectDir();
+        entry.setUserId(desktop.userId); entry.setDeviceId(desktop.device); entry.setProjectKey("42"); entry.setName("Synthetic"); entry.setUpdatedAt(LocalDateTime.now());
+        entry = directories.save(entry);
+        assertEquals(0, copier.removeDue(), "its entry is there");
+        assertEquals(all, copied());
+        directories.delete(entry);
+        assertEquals(1, copier.removeDue());
+    }
+
+    @Test void theOldContentStaysWhileTheNewContentHasNoBytes() throws Exception {
+        Desktop desktop = new Desktop(2);
+        Set<String> all = copyAll(desktop);
+        String before = marked(desktop, 0), after = paths(desktop).get(1);
+        record(REPLACED, desktop.userId, before, after);
+        byte[] bytes = Files.readAllBytes(Path.of(after));
+        originals.deleteQuietly(after);
+        assertEquals(0, copier.removeDue());
+        assertEquals(all, copied());
+        Files.write(Path.of(after), bytes);
+        assertEquals(1, copier.removeDue());
+        assertEquals(Set.of(after), copied());
+    }
+
+    @Test void aWholeAccountsReasonLeavesADeletedFileItsThirtyDays() throws Exception {
+        Desktop desktop = new Desktop(2);
+        Set<String> all = copyAll(desktop);
+        desktop.lose(1); desktop.minutes(1);
+        assertTrue(desktop.rows().stream().anyMatch(MobileFileBackup::isHeld));
+        copies.there.put("nobody-names-it", new BackupCopyStore.Copy(desktop.userId, "nobody-names-it", 1, Instant.now()));
+        var user = users.findById(desktop.userId).orElseThrow();
+        user.setFileCloudBackupEnabled(false); users.save(user);
+        record(BACKUP_OFF, desktop.userId, null, null);
+        assertEquals(1, copier.removeDue());
+        assertEquals(all, copied());
+    }
+
     // ---------- copying ----------
 
     @Test void onlyFilesInUseAreCopiedAndOnlyOnce() throws Exception {
@@ -377,6 +439,53 @@ class CloudBackupCopyTest extends DesktopBackupFixture {
         copies.stuck.clear();
         copier.removeDue();
         assertTrue(copied().isEmpty());
+    }
+
+    @Test void aDeletionTheBucketDidNotCarryOutStaysOpen() throws Exception {
+        Desktop desktop = new Desktop(1);
+        copyAll(desktop);
+        copies.ignored.addAll(copied());
+        desktop.consent(false);
+        copier.removeDue();
+        assertFalse(copier.clearedOf(desktop.userId));
+        assertTrue(records.findAll().stream().allMatch(r -> r.getCopyDeletedAt() == null));
+        copies.ignored.clear();
+        copier.removeDue();
+        assertTrue(copier.clearedOf(desktop.userId));
+        assertTrue(records.findAll().stream().allMatch(r -> r.getCopyDeletedAt() != null));
+    }
+
+    /** A closed record is never looked at again, so one closed too early would leave its copy forever. */
+    @Test void comparingClosesARecordOnlyWhenNoCopyIsThereNow() throws Exception {
+        Desktop desktop = new Desktop(1);
+        String path = marked(desktop, 0);
+        Long id = record(PROJECT_DELETED, desktop.userId, path, null).getId();
+        copies.afterListing = () -> copies.there.put(path, new BackupCopyStore.Copy(desktop.userId, path, 1, Instant.now()));
+        copier.reconcile();
+        assertNull(records.findById(id).orElseThrow().getCopyDeletedAt(), "the copy came after the list was read");
+        copies.afterListing = () -> {}; copies.there.clear();
+        copier.reconcile();
+        assertNotNull(records.findById(id).orElseThrow().getCopyDeletedAt());
+    }
+
+    @Test void comparingWaitsForARestoreInProgressAndLeavesItsRecordCancelled() throws Exception {
+        Desktop desktop = new Desktop(1);
+        String path = paths(desktop).get(0);
+        desktop.lose(1); desktop.minutes(1);
+        days(29);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> comparing = new TransactionTemplate(manager).execute(status -> {
+                service.restoreDeleted(desktop.userId, null, null);
+                Future<?> started = pool.submit(copier::reconcile);
+                assertThrows(TimeoutException.class, () -> started.get(500, TimeUnit.MILLISECONDS), "must wait for the owner's row");
+                return started;
+            });
+            comparing.get(10, TimeUnit.SECONDS);
+            var record = records.findAll().stream().filter(r -> path.equals(r.getStoragePath())).findFirst().orElseThrow();
+            assertNotNull(record.getCancelledAt());
+            assertNull(record.getCopyDeletedAt());
+        } finally { pool.shutdownNow(); }
     }
 
     @Test void whatAgreesIsReportedClean() throws Exception {

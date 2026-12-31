@@ -130,11 +130,34 @@ class CloudBillingLifecyclePersistenceTest {
   assertTrue(Files.exists(Path.of(locator)));assertEquals(1,backups.findByUserId(user).size());
   assertNotNull(reasons().get(0).getCancelledAt(),"kept file, so its copy must stay too");
  }
+ CloudBackupCopyService copier(CloudBackupCopyTest.FakeCopies copies){
+  var copier=new CloudBackupCopyService(users,backups,versions,deletions,directories,manifests,jobs,mock(com.checkba.service.account.AccountClosureRegister.class),blobs,new ObjectMapper(),manager,true,true);
+  ReflectionTestUtils.setField(copier,"copies",copies);return copier;
+ }
+ /** Permitted and then interrupted: the file is still there and still in use. */
+ void interruptedCleanup(){
+  var stuck=spy(blobs);doNothing().when(stuck).deleteQuietly(locator);ReflectionTestUtils.setField(service,"blobs",stuck);
+  assertThrows(IllegalStateException.class,()->service.process(user));ReflectionTestUtils.setField(service,"blobs",blobs);
+ }
+ /** Even with the row marked, so that only the job itself can say it was not carried out. */
+ @Test void aCleanupThatWasOnlyPermittedDoesNotTakeTheCopyOfAMarkedFile() {
+  var copies=new CloudBackupCopyTest.FakeCopies();var copier=copier(copies);
+  copier.copyNew();interruptedCleanup();
+  var row=backups.findByUserId(user).get(0);row.setPendingDeletion(true);row.setPurgeAfter(LocalDateTime.now().minusDays(1));backups.saveAndFlush(row);
+  copier.removeDue();assertTrue(copies.there.containsKey(locator));
+ }
+ /** Compared between the permit and the deletion, before the file had a copy: the copy made after that must go too. */
+ @Test void aCopyMadeAfterAnInterruptedCleanupGoesWithTheFile() {
+  var copies=new CloudBackupCopyTest.FakeCopies();var copier=copier(copies);
+  interruptedCleanup();copier.reconcile();
+  copier.copyNew();assertTrue(copies.there.containsKey(locator));
+  service.process(user);assertTrue(backups.findByUserId(user).isEmpty());
+  copier.removeDue();assertFalse(copies.there.containsKey(locator));
+ }
  /** The second copy follows a cleanup that happened, and stays when the bill was paid before it did. */
  @Test void theSecondCopyGoesOnlyWhenTheCleanupWasCarriedOut() {
   var copies=new CloudBackupCopyTest.FakeCopies();
-  var copier=new CloudBackupCopyService(users,backups,versions,deletions,directories,manifests,jobs,mock(com.checkba.service.account.AccountClosureRegister.class),blobs,new ObjectMapper(),manager,true,true);
-  ReflectionTestUtils.setField(copier,"copies",copies);
+  var copier=copier(copies);
   copier.copyNew();assertTrue(copies.there.containsKey(locator));
   var stuck=spy(blobs);doNothing().when(stuck).deleteQuietly(locator);ReflectionTestUtils.setField(service,"blobs",stuck);
   assertThrows(IllegalStateException.class,()->service.process(user));

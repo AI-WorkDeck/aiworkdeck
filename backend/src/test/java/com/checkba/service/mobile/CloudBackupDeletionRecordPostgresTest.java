@@ -68,8 +68,38 @@ class CloudBackupDeletionRecordPostgresTest extends CloudBackupDeletionRecordTes
     @Test void whatAnOlderServerMarkedIsNotedAtTheNextStartOnce() throws Exception {
         Desktop desktop = new Desktop(1);
         String path = desktop.rows().get(0).getStoragePath();
-        jdbc.update("update mobile_file_backup set pending_deletion = true where storage_path = ?", path);
-        guard.install(); guard.install();
+        olderServerMarked(path);
         assertEquals(List.of(LEGACY), of(path).stream().map(CloudBackupDeletion::getReason).toList());
+    }
+
+    /** The database as an older server left it, then the first start and one more. */
+    private void olderServerMarked(String path) {
+        for (String table : List.of("mobile_file_backup", "mobile_version_object")) jdbc.execute("drop trigger " + table + "_unexplained on " + table);
+        jdbc.update("update mobile_file_backup set pending_deletion = true, purge_after = localtimestamp + interval '20 days' where storage_path = ?", path);
+        guard.install(); guard.install();
+    }
+
+    /** Otherwise the old record would explain whatever happens to the file later. */
+    @Test void aFileRestoredFromAnOlderServersMarkIsGuardedAgain() throws Exception {
+        Desktop desktop = new Desktop(1);
+        String path = desktop.rows().get(0).getStoragePath();
+        olderServerMarked(path);
+        service.restoreDeleted(desktop.userId, null, null);
+        assertFalse(desktop.rows().get(0).isPendingDeletion());
+        jdbc.update("delete from mobile_file_backup where storage_path = ?", path);
+        assertEquals(List.of(UNEXPLAINED), of(path).stream().filter(r -> r.getCancelledAt() == null).map(CloudBackupDeletion::getReason).toList());
+        records.deleteAll(of(path));
+    }
+
+    /** Only the first start knows that an older server made the mark; later it is code that forgot the reason. */
+    @Test void aMarkWithoutAReasonIsNotExplainedByARestart() throws Exception {
+        Desktop desktop = new Desktop(1);
+        String path = desktop.rows().get(0).getStoragePath();
+        jdbc.update("update mobile_file_backup set pending_deletion = true where storage_path = ?", path);
+        guard.install();
+        assertTrue(of(path).isEmpty());
+        jdbc.update("delete from mobile_file_backup where storage_path = ?", path);
+        assertEquals(List.of(UNEXPLAINED), of(path).stream().map(CloudBackupDeletion::getReason).toList());
+        records.deleteAll(of(path));
     }
 }

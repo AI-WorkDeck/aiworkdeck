@@ -29,6 +29,7 @@ class CloudBackupDeletionRecordTest extends DesktopBackupFixture {
     @Autowired CloudBackupDeletionRepository records;
     @Autowired MobileRelayBlobStore blobs;
     @Autowired PlatformTransactionManager manager;
+    @Autowired CloudBackupDeletions deletions;
 
     /** Nothing that is marked or gone may be without a record. */
     @AfterEach void everyDeletionHasAReason() {
@@ -148,6 +149,13 @@ class CloudBackupDeletionRecordTest extends DesktopBackupFixture {
         });
         assertFalse(desktop.rows().get(0).isPendingDeletion());
         assertTrue(reasons(paths(desktop).get(0)).isEmpty());
+    }
+
+    /** In a transaction of its own it would stay when the deletion is rolled back. */
+    @Test void aReasonCannotBeWrittenOutsideTheDeletionsTransaction() throws Exception {
+        var row = new Desktop(1).rows().get(0);
+        assertThrows(org.springframework.transaction.IllegalTransactionStateException.class, () -> deletions.file(BACKUP_OFF, row, null));
+        assertTrue(reasons(row.getStoragePath()).isEmpty());
     }
 
     @Test void aMarkFromAnOlderServerIsHeldOnceAndRecorded() throws Exception {
