@@ -510,14 +510,15 @@ test('a baseline that putting back would break is dropped, and the file opens', 
   assert.deepEqual([bad.success, bad.baselineBytes, bad.baselineError], [true, undefined, 'DOCX_INVALID_XML'])
 })
 
-// What the engine writes of text given another font with changes recorded (24.2.8): both fonts in the run, the old one last.
-test('of a tracked change of font, the old one goes where it belongs; a run with one font stays', async () => {
+// What the engine writes of text given another font or color with changes recorded (24.2.8): both in the run, the old one last.
+test('of a tracked change of font or color, the old one goes where it belongs; a run with one stays', async () => {
   const font = name => `<w:rFonts w:ascii="${name}" w:hAnsi="${name}"/>`, run = (own, had) => `<w:r><w:rPr>${own}<w:rPrChange ${by()}>${had}</w:rPrChange></w:rPr><w:t>字</w:t></w:r>`
   const file = await docx(p(t('一')))
   for (const [own, had, wanted] of [
     [font('宋体') + '<w:b/>' + font('黑体'), '<w:rPr></w:rPr>', [font('宋体') + '<w:b/>', `<w:rPr>${font('黑体')}</w:rPr>`]],
     [font('宋体') + font('黑体'), '<w:rPr><w:rStyle w:val="a"/><w:i/></w:rPr>', [font('宋体'), `<w:rPr><w:rStyle w:val="a"/>${font('黑体')}<w:i/></w:rPr>`]],
     [font('宋体') + font('黑体') + '<w:b/><w:sz w:val="40"/>', '<w:rPr><w:b/></w:rPr>', [font('宋体') + '<w:b/><w:sz w:val="40"/>', `<w:rPr>${font('黑体')}<w:b/></w:rPr>`]],
+    [font('宋体') + '<w:color w:val="0000FF"/><w:color w:val="FF0000"/><w:sz w:val="40"/>', '<w:rPr><w:b/></w:rPr>', [font('宋体') + '<w:color w:val="0000FF"/><w:sz w:val="40"/>', '<w:rPr><w:color w:val="FF0000"/><w:b/></w:rPr>']],
     [font('宋体') + font('黑体'), '', [font('宋体'), `<w:rPr>${font('黑体')}</w:rPr>`]],
     [font('宋体') + font('黑体'), '<w:rPr/>', [font('宋体'), `<w:rPr>${font('黑体')}</w:rPr>`]],
   ]) {
