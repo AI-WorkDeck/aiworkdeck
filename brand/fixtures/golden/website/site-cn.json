@@ -503,12 +503,31 @@
    "source": "/:lang([a-z]{2}|zh-hant)/downloads"
   }
  ],
- "rewrites": [
-  {
-   "destination": "/web/index.html",
-   "source": "/web"
-  }
- ],
+ "rewrites": {
+  "afterFiles": [
+   {
+    "destination": "/web/index.html",
+    "source": "/web"
+   },
+   {
+    "destination": "/api/security-txt",
+    "source": "/.well-known/security.txt"
+   }
+  ],
+  "beforeFiles": [
+   {
+    "destination": "/:lang/not-offered",
+    "has": [
+     {
+      "key": "x-awd-not-offered",
+      "type": "header"
+     }
+    ],
+    "source": "/:lang([a-z]{2}|zh-hant)/:path*"
+   }
+  ],
+  "fallback": []
+ },
  "siteConfig": {
   "addinOrigin": "https://addin.aiworkdeck.com",
   "allowPaidSubmissions": true,
