@@ -10,8 +10,10 @@
 //              bookmark keeps the real start and travels with the text through every edit. So is a continuous section on
 //              other paper, or with a first page of its own. The same bookmark keeps what the engine does not write back
 //              for a section it does not give a page style (page number start and format, no first page of its own), a
-//              page number format it does not have, a start in the next column with the columns, and, in a file with columns, the
-//              start of a last section that runs on. A first-page header taken over from
+//              page number format it does not have, a start in the next column. The rest of
+//              the page setup (columns, borders, margins, grid...) goes by the export made right after opening: what is
+//              still as it was there was not touched and gets its own value back, anything else is the user's
+//              (layoutOf, asLaidOut). A first-page header taken over from
 //              a section that does not use it comes back as the ordinary one: opened with the reference written out.
 //   notes      Text after a note number in the same run becomes the note's label. Opened as two runs.
 //              A note whose own number stands in a tracked change loses all its changes, so a note added with changes
