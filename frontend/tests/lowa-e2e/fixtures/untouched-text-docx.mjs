@@ -194,7 +194,7 @@ export const cases = async () => [
   ['sections next column', await varied([['', '<w:cols w:num="2" w:space="425"/>'], ['nextColumn', '<w:cols w:num="2" w:space="425"/>'], ['', '']]), true],
   ['sections with a page setup of their own', await setUp(), true],
   ['sections with a page setup of their own, running on', await varied([['', margins(720) + BORDERS, {}, 2], ['continuous', margins(1800, 1440, 283) + TWO], ['continuous', margins(720) + BORDERS]]), true],
-  ['sections page break where a section ends, then one running on', await docx(p(r('第一段')) + p(PAGE_BREAK, sect()) + p(r('第二段')) + p(PAGE_BREAK, sect({ type: 'continuous' })) + p(r('第三段')) + sect({ type: 'continuous' })), true],
+  ['sections page break where a section ends, then one running on', await docx(p(r('第一段') + PAGE_BREAK, sect()) + p(r('第二段') + PAGE_BREAK, sect({ type: 'continuous' })) + p(r('第三段')) + sect({ type: 'continuous' })), true],
   ['sections one with borders and a gutter', await varied([['', margins(1440, -1700, 567) + BORDERS]], { mirrored: true }), true],
   ['sections with borders, a picture in a tracked change and a header', await varied([['', margins(1440, -1700, 567) + BORDERS, { 'header default': '甲' }, 2, tracked('ins', PICTURE)], ['', margins(1800, -1440)]]), true],
   ...await userMade(),
