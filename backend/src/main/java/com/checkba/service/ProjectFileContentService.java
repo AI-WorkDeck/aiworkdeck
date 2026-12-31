@@ -128,9 +128,11 @@ public class ProjectFileContentService {
             SaveConflictGuard.Expected expected = SaveConflictGuard.take(fileId, offset);
             String base = expected == null ? null : expected.base();
             String stagedSha = base == null ? null : SaveConflictGuard.sha256(staged);
-            // The words of what is being saved, read before taking the lock. Only a whole file in one request.
-            String textGuard = expected == null || StringUtils.hasText(totalSize) ? null : expected.textGuard();
-            DocxTextGuard.Snapshot savedText = textGuard == null ? null : DocxTextGuard.read(staged);
+            // The text baseline applies to a whole file in one request only. The words of what is being saved are
+            // read before taking the lock when the baseline asks for a compare (NONE).
+            SaveConflictGuard.Expected textExpected = expected == null || StringUtils.hasText(totalSize) ? null : expected;
+            DocxTextGuard.Snapshot savedText = textExpected != null && textExpected.baseline() == SaveConflictGuard.TextBaseline.NONE
+                    ? DocxTextGuard.read(staged) : null;
             Object outcome = withContentLock(projectId, () -> {
                 if (base != null) {
                     // Before the Office loss check and any version work: a refused save changes nothing here.
@@ -140,8 +142,9 @@ public class ProjectFileContentService {
                     });
                     var changed = conflicts.check(onDisk, base, stagedSha, saveOrder == null ? null : saveOrder.session(), storageResolver::resolve);
                     if (changed != null) return changed;
-                    // Text nobody edited would be lost or changed: the file stays as it is (before the revision-count check).
-                    var lost = conflicts.checkText(onDisk, savedText, textGuard, storageResolver::resolve);
+                    // The text baseline says the save would lose text: the file stays as it is (before the revision-count check).
+                    var lost = conflicts.checkText(onDisk, textExpected, stagedSha, saveOrder == null ? null : saveOrder.session(),
+                            () -> savedText != null ? savedText : DocxTextGuard.read(staged), storageResolver::resolve);
                     if (lost != null) { recordAppliedSave(fileId, saveOrder); return lost; }
                 }
                 requireFreshSave(fileId, saveOrder);

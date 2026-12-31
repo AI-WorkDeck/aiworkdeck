@@ -101,10 +101,11 @@ export async function downloadLocalContent({ url, headers, onProgress, send = re
 /**
  * Freeze the stamped bytes once. A retry cannot export again or mint a new operation identifier.
  * edit: { editSession, editGen } read at export (dev-board#2262), sent as headers; null when unknown.
+ * baseline: { mode, sha } the open-time text check (dev-board#2775), sent as headers; null when none was taken.
  */
-export async function createLocalContentSave(metadata, bytes, edit = null) {
+export async function createLocalContentSave(metadata, bytes, edit = null, baseline = null) {
   const owned = Uint8Array.from(bytes)
-  return { metadata: { ...metadata }, bytes: owned, edit, operationId: crypto.randomUUID(),
+  return { metadata: { ...metadata }, bytes: owned, edit, baseline, operationId: crypto.randomUUID(),
     sha256: await contentSha256(owned), attempted: false }
 }
 
@@ -125,7 +126,8 @@ function saveHeaders(pending, headers) {
   return { ...headers, [PROTOCOL]: '1', 'X-AWD-Operation-Id': pending.operationId,
     'X-AWD-File-Uid': pending.metadata.uid, 'X-AWD-Actor-Id': pending.metadata.actorId,
     'X-AWD-Expected-SHA256': pending.metadata.sha256, 'X-AWD-Content-Length': String(pending.bytes.length),
-    ...(edit ? { 'X-AWD-Edit-Session': edit.editSession, 'X-AWD-Edit-Gen': String(edit.editGen) } : {}) }
+    ...(edit ? { 'X-AWD-Edit-Session': edit.editSession, 'X-AWD-Edit-Gen': String(edit.editGen) } : {}),
+    ...(pending.baseline?.mode ? { 'X-AWD-Text-Baseline': pending.baseline.mode, ...(pending.baseline.sha ? { 'X-AWD-Baseline-Sha': pending.baseline.sha } : {}) } : {}) }
 }
 function cancelled(pending) {
   return Object.assign(error(409, 'OPERATION_CANCELLED'), { operationFinished: true, requiresReload: true, operationId: pending.operationId })

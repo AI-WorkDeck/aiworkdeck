@@ -38,7 +38,7 @@ function world(redlines, { geometry = true, engine = 'id' } = {}) {
   } })
   function Any(type, val) { this.type = type; this.val = val }
   const realm = vm.createContext({
-    context: {}, markResolution() {}, zetajs: { Any, type: { unsigned_long: 'unsigned long', short: 'short' }, fromAny: v => v instanceof Any ? v.val : v },
+    context: {}, zetajs: { Any, type: { unsigned_long: 'unsigned long', short: 'short' }, fromAny: v => v instanceof Any ? v.val : v },
     xModel: { getRedlines: () => ({ createEnumeration() { const items = table.map(wrap); let i = 0
       return { hasMoreElements: () => i < items.length, nextElement: () => items[i++] } } }) },
     ctrl: {

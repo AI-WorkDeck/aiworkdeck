@@ -974,198 +974,6 @@ function editReceipt() {
   }
   return { editSession: editSession, editGen: editGen };
 }
-// dev-board#2775: what this session edited, sent with every save. Before writing over the file the backend compares
-// the words of the save with the file and keeps the save in a copy when text changed that nobody edited (an engine
-// round trip that drops or rewrites content). touched: the text of paragraphs edited here, as it is now (earlier
-// versions too: a longer list only lets more through, never less); removed: text a selection edit or a deleted
-// comment took out, extended to whole paragraphs; revisionsResolved / fieldsUpdated: tracked changes were accepted or
-// rejected, fields refreshed. Kept per model for the whole session: the file may still hold the original (an earlier
-// save went to a copy). Over the size cap the lists stop growing and later edits go to a copy, the safe side.
-const SESSION_EDIT_CHARS = 300000;
-let sessionEdits = null;
-function sessionEditsNow() {
-  if (!sessionEdits || sessionEdits.model !== xModel) {
-    if (sessionEdits) { clearTimeout(sessionEdits.timer); releaseUno(sessionEdits.anchor); }
-    // Each entry and flag keeps the undo depth it was made at: an undo takes back the entries above the new depth
-    // (kept in `undone` for a redo), so an edit or resolution the user undid exempts nothing.
-    sessionEdits = { model: xModel, writer: isWriterDoc(), touched: [], touchedAt: [], removed: [], removedAt: [], chars: 0,
-      flags: { revisionsResolved: -1, fieldsUpdated: -1, headerFieldsUpdated: -1, notesAdded: -1 }, undone: [],
-      anchor: null, timer: 0 };
-  }
-  return sessionEdits;
-}
-// Writer keeps at most this many undo steps; at the cap the depth stops telling steps apart, so undo takes nothing back
-// there (the lenient side: an undone edit keeps its exemption).
-const SESSION_UNDO_CAP = 100;
-function sessionUndoDepth() {
-  try { const titles = xModel.getUndoManager().getAllUndoActionTitles(); return titles ? titles.length : 0; } catch (e) { return 0; }
-}
-function noteSessionFlag(name) {
-  const s = sessionEditsNow();
-  if (!s.writer) return;
-  if (s.flags[name] < 0) s.flags[name] = sessionUndoDepth();
-  s.undone = [];
-}
-// After one undo or redo step: depth before and after.
-function noteSessionUndo(kind, before, after) {
-  const s = sessionEdits;
-  if (!s || s.model !== xModel || !s.writer) return;
-  if (kind === 'undo' && after < before && before < SESSION_UNDO_CAP) {
-    for (const list of ['touched', 'removed']) {
-      const at = s[list + 'At'];
-      for (let i = s[list].length - 1; i >= 0; i--) {
-        if (at[i] <= after) continue;
-        s.undone.push({ list: list, text: s[list][i], depth: at[i] });
-        s.chars -= s[list][i].length;
-        s[list].splice(i, 1); at.splice(i, 1);
-      }
-    }
-    for (const name of Object.keys(s.flags)) {
-      if (s.flags[name] > after) { s.undone.push({ flag: name, depth: s.flags[name] }); s.flags[name] = -1; }
-    }
-  } else if (kind === 'redo' && after > before) {
-    s.undone = s.undone.filter(function (u) {
-      if (u.depth > after) return true;
-      if (u.flag) { if (s.flags[u.flag] < 0) s.flags[u.flag] = u.depth; }
-      else { s[u.list].push(u.text); s[u.list + 'At'].push(u.depth); s.chars += u.text.length; }
-      return false;
-    });
-  }
-}
-// Same paragraph at another moment of typing: one holds the other's characters in order, or only one place differs.
-function sameParagraphLater(a, b) {
-  const shorter = a.length <= b.length ? a : b, longer = shorter === a ? b : a;
-  if (!shorter || shorter.length * 2 < longer.length) return false;
-  let at = 0;
-  for (let i = 0; i < longer.length && at < shorter.length; i++) if (longer[i] === shorter[at]) at++;
-  if (at === shorter.length) return true;
-  let start = 0, end = 0;
-  while (start < shorter.length && shorter[start] === longer[start]) start++;
-  while (end < shorter.length - start && shorter[shorter.length - 1 - end] === longer[longer.length - 1 - end]) end++;
-  return (start + end) * 2 >= longer.length;
-}
-function noteSessionText(kind, text) {
-  const s = sessionEditsNow();
-  text = String(text == null ? '' : text);
-  if (!s.writer || !text.trim()) return;
-  const list = s[kind];
-  const last = list.length ? list[list.length - 1] : null;
-  if (last === text) return;
-  const depth = sessionUndoDepth();
-  if (kind === 'touched' && last && sameParagraphLater(last, text) && s.touchedAt[list.length - 1] === depth) {
-    s.chars -= last.length; list.pop(); s.touchedAt.pop();
-  }
-  s.undone = [];   // a new edit ends the redo stack
-  if (s.chars + text.length > SESSION_EDIT_CHARS) return;
-  list.push(text); s[kind + 'At'].push(depth); s.chars += text.length;
-}
-// From the modify listener: remember where the edit is and read its paragraph a moment later (one read per burst
-// of typing, not one per key).
-function noteEditAtCursor() {
-  const s = sessionEditsNow();
-  if (!s.writer || s.anchor || !ctrl) return;
-  try { s.anchor = ctrl.getViewCursor().getStart(); } catch (e) { s.anchor = null; return; }
-  s.timer = setTimeout(flushSessionEdit, 300);
-}
-function flushSessionEdit() {
-  const s = sessionEdits;
-  if (!s || !s.anchor) return;
-  clearTimeout(s.timer); s.timer = 0;
-  const a = s.anchor; s.anchor = null;
-  try { if (s.model === xModel) noteSessionText('touched', paragraphTextOf(a)); } finally { releaseUno(a); }
-}
-// Before a selection edit: the selected text with the rest of its first and last paragraph.
-function noteSelectionRemoved() {
-  const s = sessionEditsNow();
-  if (!s.writer || !ctrl) return;
-  let vc = null, t = null, a = null, b = null, c = null;
-  try {
-    vc = ctrl.getViewCursor();
-    if (vc.isCollapsed()) return;
-    t = vc.getText(); a = vc.getStart(); b = vc.getEnd();
-    if (t.compareRegionStarts(a, b) < 0) { const x = a; a = b; b = x; }
-    c = t.createTextCursorByRange(a);
-    c.gotoStartOfParagraph(false); c.gotoRange(b, true); c.gotoEndOfParagraph(true);
-    noteSessionText('removed', c.getString());
-  } catch (e) { /* cells and other stories: the touched paragraph read covers the common case */ }
-  finally { releaseUno(c, b, a, t); }
-}
-function sessionEditsPayload() {
-  const s = sessionEditsNow();
-  if (!s.writer) return null;
-  flushSessionEdit();
-  return { touched: s.touched.slice(), removed: s.removed.slice(), revisionsResolved: s.flags.revisionsResolved >= 0,
-    fieldsUpdated: s.flags.fieldsUpdated >= 0, fieldsUpdatedIn: s.flags.headerFieldsUpdated >= 0 ? ['header', 'footer'] : [],
-    notesAdded: s.flags.notesAdded >= 0 };
-}
-// Accepting or rejecting one change exempts only the paragraphs it covered: selectRedlineRange marks each change a
-// resolution dispatches on (resolutionMarks, open while a resolve command runs), read again once it has run.
-let resolutionMarks = null;
-function markResolution(rs, re) {
-  if (!resolutionMarks || resolutionMarks.length >= 50) return;
-  let t = null;
-  try {
-    t = rs.getText();
-    const c = t.createTextCursorByRange(rs);
-    try { c.gotoRange(re, true); } catch (e) { /* end in another story: the start paragraph only */ }
-    resolutionMarks.push(c);
-  } catch (e) { /* a change the marks cannot follow: its paragraph stays checked */ }
-  finally { releaseUno(t); }
-}
-function noteResolvedParagraphs(marks) {
-  for (const c of marks) {
-    let t = null, p = null, end = null;
-    try {
-      t = c.getText(); end = c.getEnd();
-      p = t.createTextCursorByRange(c.getStart());
-      for (let n = 0; n < 50; n++) {
-        p.gotoStartOfParagraph(false); p.gotoEndOfParagraph(true);
-        noteSessionText('touched', p.getString());
-        p.collapseToEnd();
-        if (!p.gotoNextParagraph(false) || t.compareRegionStarts(p, end) < 0) break;
-      }
-    } catch (e) { /* bookkeeping only */ }
-    finally { releaseUno(p, end, t, c); }
-  }
-}
-// A resolve command: the paragraphs each dispatched change covered, read once the command (and its undo group) is done.
-function resolveRevisionsNoted(fn, p, action) {
-  if (!isWriterDoc()) return runRevisionResolution(fn, p, action);
-  const outer = resolutionMarks, marks = resolutionMarks = [];
-  try { return runRevisionResolution(fn, p, action); }
-  finally { resolutionMarks = outer; try { noteResolvedParagraphs(marks); } catch (e) { /* bookkeeping only */ } }
-}
-// One undo or redo step (undoStep) with the session's exemptions following it.
-function undoStepNoted(um, kind, run) {
-  let depth = -1;
-  try { if (sessionEdits && sessionEdits.model === xModel) { flushSessionEdit(); depth = sessionUndoDepth(); } } catch (e) { depth = -1; }
-  try { undoStep(um, kind, run); }
-  finally { try { if (depth >= 0) noteSessionUndo(kind, depth, sessionUndoDepth()); } catch (e) { /* bookkeeping only */ } }
-}
-// Commands whose text the session wrote (AI and host): the strings they carry and the paragraph they report.
-const SESSION_TEXT_PARAM = /^(text|newText|replaceText|replace|content|markdown|value|title|body|after|paragraphAfterEdit|deletedText)$/;
-// Typing and keys: the modify listener reads their paragraph; their few characters say nothing here.
-// Undo and redo: noteSessionUndo; their read-back is the text as it was, not an edit.
-const SESSION_KEY_ACTIONS = new Set(['insert_at_cursor', 'insert_paragraph', 'delete_backward', 'delete_forward', 'tab_key', 'ui_command',
-  'undo', 'redo']);
-function noteCommandEdits(action, params, result) {
-  const s = sessionEditsNow();
-  if (!s.writer || !result || result.success === false || SESSION_KEY_ACTIONS.has(action)) return;
-  // One change at a time: its paragraphs (noteResolvedParagraphs). All of them, or a merge: every changed paragraph.
-  if (/^resolve_(all_revisions|merge_mechanics)$|^merge_take_other$/.test(action)) noteSessionFlag('revisionsResolved');
-  if (action === 'resolve_all_revisions') noteSessionFlag('fieldsUpdated');
-  if (action === 'edit_header_footer') noteSessionFlag('headerFieldsUpdated');
-  if (action === 'insert_footnote' || action === 'insert_endnote') noteSessionFlag('notesAdded');
-  const seen = function (obj, kind) {
-    if (!obj || typeof obj !== 'object') return;
-    for (const k of Object.keys(obj)) {
-      const v = obj[k];
-      if (typeof v === 'string' && v.length >= 6 && SESSION_TEXT_PARAM.test(k)) noteSessionText(k === 'deletedText' ? 'removed' : kind, v);
-    }
-  };
-  seen(params, 'touched');
-  seen(result, 'touched');
-}
 // AI commands that may change the document: everything except known reads and exports.
 function agentMayWrite(action) {
   return !FINAL_TEXT_READ_ACTIONS.has(action) && !/^(get_|list_|find_text|export_)/.test(action);
@@ -1499,7 +1307,6 @@ function editSelectedCells(text, title) {
     if (!first) first = table.getCellByName(ends[0]);   // a split cell ('A1.1.2')
   } catch (e) { first = null; } finally { releaseUno(sel, table); }
   if (!first) return { success: false, message: 'could not read the selected table cells; nothing was changed' };
-  try { noteSessionText('removed', had); } catch (e) { /* dev-board#2775: bookkeeping only */ }
   try {
     return acrossHiddenMark(function () {
       let um = null;
@@ -1641,7 +1448,6 @@ function hiddenMarkAfter(body, start, end, selection, cap) {
 // view, so fn must work on the view cursor, not on a range taken before.
 function acrossHiddenMark(fn, title, deleteOnly, anyStory) {
   const target = selectionBeforeHiddenMark(false, anyStory);
-  try { noteSelectionRemoved(); } catch (e) { /* dev-board#2775: bookkeeping never stops the edit */ }
   if (!target) return fn();
   if (target.refuse) return { success: false, code: 'EDIT_SPANS_CELLS', message: CELLS_REFUSED };   // host: editor.inputErrors
   const detoured = function () { return fn(true); };
@@ -2377,7 +2183,6 @@ function selectRedlineRange(r, forDispatch) {
     const vc = ctrl.getViewCursor();
     vc.gotoRange(rs, false);
     if (!collapse) vc.gotoRange(re, true);
-    if (forDispatch) markResolution(rs, re);   // dev-board#2775
     return true;
   } catch (e) { return false; }
 }
@@ -7791,7 +7596,7 @@ function installReviewCommentInterceptor(controller) {
             const um = xModel.getUndoManager();
             let undone = url.Complete === '.uno:Undo';
             try { undone = undone && um.isUndoPossible(); } catch (e) {} // nothing to undo: nothing was taken back
-            undoStepNoted(um, url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); });
+            undoStep(um, url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); });
             if (undone) post('undone');
           },
           addStatusListener(listener, command) { native.addStatusListener(listener, command); },
@@ -8115,7 +7920,7 @@ function installModifyListener(model) {
       try { modifiedNow = !!model.isModified(); } catch (e) { modifiedNow = true; }
       try { keep = onlyReadsInFlight() && (!modifiedNow || indexStillMatchesBody()); } catch (e) { keep = false; }
       if (!keep) invalidateParaIndex();
-      if (modifiedNow) { editGen++; post('modified'); try { noteEditAtCursor(); } catch (e) { /* dev-board#2775: bookkeeping only */ } }
+      if (modifiedNow) { editGen++; post('modified'); }
     },
     disposing() {},
   });
@@ -11286,6 +11091,36 @@ const EXEC = {
       try{if(isImpressDoc() && xModel.getPresentation().isRunning())xModel.getPresentation().end();}catch(_){}
       try{restoreSlideShowView();}catch(_){}
     }
+    // Open-time baseline (dev-board#2775): the host asks for it on a writable docx. The export runs inside this command,
+    // after the load-time normalisation and before the modify listener and ui_ready, so it holds no user edit: keys
+    // queued by the IME overlay run after this command. The host compares it with the file on disk.
+    let baseline = null;
+    let baselineOnThisLoad = false; // file path only: a stream fallback gives the host no verdict ('none')
+    const takeBaseline = () => {
+      const t0 = performance.now();
+      const shape = (r) => {
+        const ms = Math.round(performance.now() - t0);
+        if (!r || !r.success || !r.bytes) return { baselineError: (r && (r.message || r.code)) || 'baseline export failed', baselineMs: ms };
+        return Object.assign({ baselineBytes: r.bytes, baselineMs: ms }, r.revisionMarks ? { baselineRevisionMarks: r.revisionMarks } : {},
+          r.revisionsHiddenInSettings ? { baselineRevisionsHiddenInSettings: true } : {});
+      };
+      try {
+        let r;
+        // Keys still queued belong after this load: the export must not drain them into the baseline.
+        const keysPending = nativeKeysPending;
+        nativeKeysPending = false;
+        try { r = EXEC.export_document({ name: name, fileType: 'docx', revisionMarks: true }); }
+        finally { nativeKeysPending = nativeKeysPending || keysPending; }
+        if (r && typeof r.then === 'function') return r.then(shape, (e) => ({ baselineError: errStr(e), baselineMs: Math.round(performance.now() - t0) }));
+        return shape(r);
+      } catch (e) { return { baselineError: errStr(e), baselineMs: Math.round(performance.now() - t0) }; }
+    };
+    // The bytes are taken synchronously in takeBaseline; only the recompression of rewritten parts may be async.
+    const withBaseline = (res) => {
+      if (!baseline) return res;
+      if (typeof baseline.then === 'function') return baseline.then((b) => Object.assign(res, b));
+      return Object.assign(res, baseline);
+    };
     // Retarget the worker's model/controller onto a freshly-loaded component.
     const retarget = (loaded) => {
       const previous = xModel;
@@ -11336,6 +11171,7 @@ const EXEC = {
       // Input typed into the previous model is not this model's: a settle must not report it as a change of the new
       // document (a reload after discarding changes would otherwise save the file just opened, #2738 F2).
       inputSinceExport = false;
+      if (p && p.baseline === true && baselineOnThisLoad && !blank && ext === 'docx' && !formatReadOnlyReason && isWriterDoc()) baseline = takeBaseline();
       // 监听器放到规范化与清标志之后再装（台账 B10）：装早了，上面这些装载期改动（修订开关、
       // 显示模式、锚点清场；旧版 Word 2/6、Excel 5/95 导入时尤其多）会先向宿主报一声 modified，
       // 宿主若恰好已就绪就标脏、自动保存，把只是打开的原件按新格式写回磁盘。
@@ -11394,9 +11230,10 @@ const EXEC = {
       if (loaded) {
         try { if (ext === 'docx') applyWordDefaults(loaded, wordDefaults); } catch (e) { log('applyWordDefaults: ' + errStr(e)); }
         try { if (ext === 'docx') recordStatedDocx(loaded, url); } catch (e) { statedDocx = null; log('recordStatedDocx: ' + errStr(e)); }
+        baselineOnThisLoad = true;
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via file)');
-        return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq };
+        return withBaseline({ success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq });
       }
       errs.push('file: loadComponentFromURL returned null');
     } catch (e) { errs.push('file: ' + errStr(e)); }
@@ -11420,7 +11257,7 @@ const EXEC = {
         } else if (ext === 'docx') log('load_document: 原文件没能写进 MEMFS，不补 Word 缺省 / original not in MEMFS, Word defaults not applied');
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via stream)');
-        return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq };
+        return withBaseline({ success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq });
       }
       errs.push('stream: loadComponentFromURL returned null');
     } catch (e) { errs.push('stream: ' + errStr(e)); }
@@ -11496,9 +11333,6 @@ const EXEC = {
     const wasModified = (() => { try { return !!xModel.isModified(); } catch (e) { return false; } })();
     // dev-board#2262: what these bytes contain — every edit up to this generation (export is synchronous).
     const edit = editReceipt();
-    // dev-board#2775: what this session edited, up to this export (a docx save sends it for the text check).
-    let textGuard = null;
-    try { if (ext === 'docx') textGuard = sessionEditsPayload(); } catch (e) { textGuard = null; }   // no list: the save goes unchecked, as before
     // The office queue has now applied earlier IME/AI writes. Export is
     // synchronous: later input can only modify the model after this snapshot.
     if (drained && Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0)
@@ -11544,7 +11378,7 @@ const EXEC = {
     const done = function (bytes) { return Object.assign(written(bytes), revisionMarks ? { revisionMarks: revisionMarks.marks } : {}); };
     const written = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, textGuard ? { textGuard: textGuard } : {}, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
@@ -12823,7 +12657,7 @@ const EXEC = {
     const want = Math.max(1, Math.min(Number(p && p.steps) || 1, 20));
     let done = 0;
     for (; done < want; done++) {
-      try { undoStepNoted(um, 'undo', function () { um.undo(); }); } catch (e) { break; } // empty stack ends the loop
+      try { undoStep(um, 'undo', function () { um.undo(); }); } catch (e) { break; } // empty stack ends the loop
     }
     invalidateParaIndex();
     return Object.assign({ success: done > 0, undone: done }, done > 0 ? verifySnapshot() : { message: 'nothing to undo' });
@@ -12833,7 +12667,7 @@ const EXEC = {
     const want = Math.max(1, Math.min(Number(p && p.steps) || 1, 20));
     let done = 0;
     for (; done < want; done++) {
-      try { undoStepNoted(um, 'redo', function () { um.redo(); }); } catch (e) { break; }
+      try { undoStep(um, 'redo', function () { um.redo(); }); } catch (e) { break; }
     }
     invalidateParaIndex();
     return Object.assign({ success: done > 0, redone: done }, done > 0 ? verifySnapshot() : { message: 'nothing to redo' });
@@ -14126,7 +13960,6 @@ const EXEC = {
     const f = commentAt(ref);
     if (!f) return tableFail('no comment at ' + ref);
     const before = countComments();
-    try { noteSessionText('removed', f.getPropertyValue('Content')); } catch (e) { /* dev-board#2775 */ }
     try {
       withRecordChangesOff(function () { f.getAnchor().getText().removeTextContent(f); });
     } catch (e) { return tableFail(errStr(e)); }
@@ -17737,6 +17570,7 @@ function matchRevisionSnapshot(p, action) {
   return true;
 }
 function runRevisionResolution(fn, p, action) {
+  if (!isWriterDoc()) return fn();
   if (!isReviewWritable()) return tableFail('文档为只读状态');
   if (p && p.expectedRevisions != null) {
     if (!matchRevisionSnapshot(p, action)) return tableFail('修订已变化，请刷新后重试');
@@ -17804,11 +17638,6 @@ function execCommand(reqId, action, params) {
     if (action === 'get_review_context' && result && result.success) result.cursorRectRaw = EXEC.get_cursor_rect();
     // dev-board#2262: an AI write advances the generation when it has finished (async ones included), and every AI
     // command result reports the document's session and generation; the host passes it to the backend unchanged.
-    // dev-board#2775: text written by commands (batches run with the modify listener off) and resolutions.
-    try {
-      if (result && typeof result === 'object' && typeof result.then !== 'function' && action !== 'load_document' && agentMayWrite(action))
-        noteCommandEdits(action, params, result);
-    } catch (e) { /* bookkeeping only */ }
     if (params && params.__agent) {
       if (agentMayWrite(action)) editGen++;
       if (xModel && result && typeof result === 'object' && typeof result.then !== 'function') Object.assign(result, editReceipt());
@@ -17863,7 +17692,7 @@ function execCommand(reqId, action, params) {
     const finalPlan = fn ? bulkFinalTextPlan(action, p) : null;
     if (finalPlan) p.__finalCuts = finalPlan.cuts;
     result = fn
-      ? (RESOLVE_REVISION_ACTIONS.has(action) ? resolveRevisionsNoted(run, p, action) : finalPlan ? run() : wantsFinalText(action, p) ? runAgentCommandInMarginView(action, run) : run())
+      ? (RESOLVE_REVISION_ACTIONS.has(action) ? runRevisionResolution(run, p, action) : finalPlan ? run() : wantsFinalText(action, p) ? runAgentCommandInMarginView(action, run) : run())
       : { success: false, message: 'not implemented in LibreOffice worker yet: ' + action };
   } catch (e) {
     result = { success: false, message: errStr(e) };

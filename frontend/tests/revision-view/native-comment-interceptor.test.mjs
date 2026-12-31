@@ -32,7 +32,7 @@ function environment({ width = 280, fails = false, canUndo = null } = {}) {
     css: { frame: { XDispatch: 'dispatch', XDispatchProviderInterceptor: 'interceptor', XInterceptorInfo: 'info' } },
     post: (cmd, payload) => events.push({ cmd, ...payload }), log() {}, errStr: e => e.message,
     xModel: { getUndoManager: () => (canUndo == null ? {} : { isUndoPossible: () => canUndo }) },
-    undoStepNoted: (_um, kind, run) => { inline.push('step ' + kind); run() },
+    undoStep: (_um, kind, run) => { inline.push('step ' + kind); run() },
   })
   assert.ok(begin >= 0 && end > begin, 'worker contains the native comment interception seam')
   vm.runInContext(source.slice(begin, end), realm)

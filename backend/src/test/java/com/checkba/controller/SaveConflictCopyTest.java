@@ -319,15 +319,17 @@ class SaveConflictCopyTest {
         assertEquals(200, save("reloaded + typed", sha("from add-in"), "editor-a", "1").getStatusCode().value());
     }
 
-    // ---- Text check: a save that would lose text nobody edited goes to a copy (dev-board#2775) ----
+    // ---- Text baseline: what POST /text-baseline answered when the editor opened the file (dev-board#2775) ----
+    // clean: saves are written without a text check; lossy: every save goes to one copy; none (missing, unknown,
+    // or the check failed): the save is compared with the file and any difference goes to a copy; unchecked: as before.
 
     private static final String CONTRACT = "1. The buyer pays 100.\n2. Delivery within ten days.\n3. Governing law is Singapore.";
+    private static final String EDITED = "1. The buyer pays 200.\n2. Delivery within ten days.";
 
-    @Test void saveThatLosesUntouchedTextGoesToACopy() throws Exception {
+    @Test void noneSendsASaveThatLosesTextToACopy() throws Exception {
         Files.write(document, doc(CONTRACT));
-        // The user changed clause 1; the engine also dropped clause 3, which nobody touched.
-        var response = save("1. The buyer pays 200.\n2. Delivery within ten days.", sha(CONTRACT), "editor-a", "1",
-                "{\"touched\":[\"1. The buyer pays 200.\"]}");
+        // The user changed clause 1; the engine also dropped clause 3.
+        var response = save(EDITED, sha(CONTRACT), "editor-a", "1", "none", sha(CONTRACT));
         assertEquals(200, response.getStatusCode().value(), String.valueOf(response.getBody()));
         assertEquals(CONTRACT, read(), "the original is not overwritten");
         assertNull(response.getBody().get("sha256"), "the file did not change, so the editor keeps its base");
@@ -337,66 +339,151 @@ class SaveConflictCopyTest {
         @SuppressWarnings("unchecked") Map<String, Object> copy = (Map<String, Object>) textLoss.get("copy");
         assertEquals(5L, copy.get("parentId"));
         assertEquals(1, copies.size());
-        assertArrayEquals(doc("1. The buyer pays 200.\n2. Delivery within ten days."), Files.readAllBytes(copies.get(0)));
+        assertArrayEquals(doc(EDITED), Files.readAllBytes(copies.get(0)));
         @SuppressWarnings("unchecked") List<Map<String, Object>> differences = (List<Map<String, Object>>) textLoss.get("differences");
         assertEquals("body", differences.get(0).get("story"));
-        assertTrue(((String) differences.get(0).get("before")).contains("Governing law"), differences.toString());
+        assertEquals("text", differences.get(0).get("kind"));
     }
 
-    @Test void laterSavesOfTheSameSessionGoToTheSameCopy() throws Exception {
+    @Test void noneSendsTheUsersOwnEditsToACopyToo() throws Exception {
+        // Without a baseline nothing tells the user's edits from the engine's: any difference is kept aside.
         Files.write(document, doc(CONTRACT));
-        String base = sha(CONTRACT);
-        String edits = "{\"touched\":[\"1. The buyer pays 200.\"]}";
-        assertNotNull(save("1. The buyer pays 200.", base, "editor-a", "1", edits).getBody().get("textLoss"));
-        var again = save("1. The buyer pays 200.\nNew clause.", base, "editor-a", "2",
-                "{\"touched\":[\"1. The buyer pays 200.\",\"New clause.\"]}");
-        @SuppressWarnings("unchecked") Map<String, Object> textLoss = (Map<String, Object>) again.getBody().get("textLoss");
-        assertEquals(Boolean.FALSE, textLoss.get("first"), "the notice is shown once");
-        assertEquals(1, copies.size(), "one copy per opening, not one per autosave");
-        assertArrayEquals(doc("1. The buyer pays 200.\nNew clause."), Files.readAllBytes(copies.get(0)), "the copy holds the latest save");
+        var response = save(CONTRACT + "\n4. Notices in writing.", sha(CONTRACT), "editor-a", "1", "none", null);
+        assertNotNull(response.getBody().get("textLoss"), String.valueOf(response.getBody()));
         assertEquals(CONTRACT, read());
     }
 
-    @Test void editsTheSessionReportsAreSavedOverTheFile() throws Exception {
+    @Test void noneWritesASaveThatChangesNothing() throws Exception {
         Files.write(document, doc(CONTRACT));
-        String edited = "1. The buyer pays 200.\n3. Governing law is Singapore.";
-        var response = save(edited, sha(CONTRACT), "editor-a", "1",
-                "{\"touched\":[\"1. The buyer pays 200.\"],\"removed\":[\"2. Delivery within ten days.\"]}");
-        assertEquals(200, response.getStatusCode().value());
+        var response = save(CONTRACT, sha(CONTRACT), "editor-a", "1", "none", null);
         assertNull(response.getBody().get("textLoss"));
-        assertEquals(sha(edited), response.getBody().get("sha256"));
-        assertEquals(edited, read());
+        assertEquals(sha(CONTRACT), response.getBody().get("sha256"));
         assertTrue(copies.isEmpty());
     }
 
-    @Test void addingTextIsSavedOverTheFile() throws Exception {
+    @ParameterizedTest @ValueSource(strings = {"", "missing", "bogus"})
+    void aMissingOrUnknownBaselineIsNone(String mode) throws Exception {
         Files.write(document, doc(CONTRACT));
-        var response = save(CONTRACT + "\n4. Notices in writing.", sha(CONTRACT), "editor-a", "1", "{\"touched\":[\"4. Notices in writing.\"]}");
-        assertNull(response.getBody().get("textLoss"));
-        assertEquals(CONTRACT + "\n4. Notices in writing.", read());
+        var response = save(EDITED, sha(CONTRACT), "editor-a", "1", "missing".equals(mode) ? null : mode, sha(CONTRACT));
+        assertNotNull(response.getBody().get("textLoss"), String.valueOf(response.getBody()));
+        assertEquals(CONTRACT, read());
+        assertEquals(1, copies.size());
     }
 
-    @Test void savesWithoutTheSessionsEditsAreNotTextChecked() throws Exception {
-        // Other callers (no textGuard form field) keep today's behaviour.
+    @Test void cleanWritesWithoutATextCheck() throws Exception {
         Files.write(document, doc(CONTRACT));
-        assertEquals(200, save("1. The buyer pays 200.", sha(CONTRACT), "editor-a", "1").getStatusCode().value());
-        assertEquals("1. The buyer pays 200.", read());
+        var response = save(EDITED, sha(CONTRACT), "editor-a", "1", "clean", sha(CONTRACT));
+        assertEquals(200, response.getStatusCode().value());
+        assertNull(response.getBody().get("textLoss"), String.valueOf(response.getBody()));
+        assertEquals(sha(EDITED), response.getBody().get("sha256"));
+        assertEquals(EDITED, read());
+        assertTrue(copies.isEmpty());
+    }
+
+    @Test void cleanStaysCleanOverTheEditorsOwnSaves() throws Exception {
+        // baselineSha stays the bytes the editor opened; the base moves on with each of its saves.
+        Files.write(document, doc(CONTRACT));
+        String baseline = sha(CONTRACT);
+        assertEquals(sha("one"), save("one", baseline, "editor-a", "1", "clean", baseline).getBody().get("sha256"));
+        assertEquals(sha("two"), save("two", sha("one"), "editor-a", "2", "clean", baseline).getBody().get("sha256"));
+        // The answer to save 2 was lost: the editor still sends base "one"; the disk is its own last save.
+        assertEquals(sha("three"), save("three", sha("one"), "editor-a", "3", "clean", baseline).getBody().get("sha256"));
+        assertEquals("three", read());
+        assertTrue(copies.isEmpty());
+    }
+
+    @Test void cleanStillHoldsAfterTheBackendRestarts() throws Exception {
+        // The verdict lives in the editor, not in the backend: a restart forgets the session's saves, not the baseline.
+        Files.write(document, doc(CONTRACT));
+        String baseline = sha(CONTRACT);
+        assertEquals(sha("one"), save("one", baseline, "editor-a", "1", "clean", baseline).getBody().get("sha256"));
+        ReflectionTestUtils.setField(content, "conflicts", newGuard());
+        var response = save("two", sha("one"), "editor-a", "2", "clean", baseline);
+        assertNull(response.getBody().get("textLoss"), String.valueOf(response.getBody()));
+        assertEquals("two", read());
+        assertTrue(copies.isEmpty());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"missing", "not-a-sha"})
+    void cleanWithoutAValidBaselineShaIsNone(String baselineSha) throws Exception {
+        Files.write(document, doc(CONTRACT));
+        var response = save(EDITED, sha(CONTRACT), "editor-a", "1", "clean", "missing".equals(baselineSha) ? null : baselineSha);
+        assertNotNull(response.getBody().get("textLoss"), String.valueOf(response.getBody()));
+        assertEquals(CONTRACT, read());
+    }
+
+    @Test void cleanOverAFileChangedOnDiskIsAConflictNotAWrite() throws Exception {
+        Files.write(document, doc(CONTRACT));
+        Files.write(document, doc("from add-in"));
+        var response = save(EDITED, sha(CONTRACT), "editor-a", "1", "clean", sha(CONTRACT));
+        assertEquals(409, response.getStatusCode().value());
+        assertEquals("CONTENT_CHANGED_ON_DISK", response.getBody().get("reason"));
+        assertEquals("from add-in", read());
+    }
+
+    @Test void lossySendsEverySaveOfTheSessionToOneCopy() throws Exception {
+        Files.write(document, doc(CONTRACT));
+        String base = sha(CONTRACT);
+        var first = save(CONTRACT + "\nNew clause.", base, "editor-a", "1", "lossy", base);
+        @SuppressWarnings("unchecked") Map<String, Object> textLoss = (Map<String, Object>) first.getBody().get("textLoss");
+        assertNotNull(textLoss, String.valueOf(first.getBody()));
+        assertEquals(Boolean.TRUE, textLoss.get("first"));
+        assertEquals(List.of(), textLoss.get("differences"), "the editor already showed what the baseline found");
+        var again = save(CONTRACT + "\nNew clause.\nAnother.", base, "editor-a", "2", "lossy", base);
+        @SuppressWarnings("unchecked") Map<String, Object> second = (Map<String, Object>) again.getBody().get("textLoss");
+        assertEquals(Boolean.FALSE, second.get("first"), "the notice is shown once");
+        assertEquals(1, copies.size(), "one copy per opening, not one per autosave");
+        assertArrayEquals(doc(CONTRACT + "\nNew clause.\nAnother."), Files.readAllBytes(copies.get(0)), "the copy holds the latest save");
+        assertEquals(CONTRACT, read(), "the original is untouched");
+    }
+
+    @Test void uncheckedKeepsTodaysBehaviour() throws Exception {
+        // The baseline could not read the file (encrypted, not a package it understands): saved as before.
+        Files.write(document, doc(CONTRACT));
+        var response = save(EDITED, sha(CONTRACT), "editor-a", "1", "unchecked", null);
+        assertNull(response.getBody().get("textLoss"));
+        assertEquals(EDITED, read());
+    }
+
+    @Test void theBaselineAlsoComesInHeaders() throws Exception {
+        Files.write(document, doc(CONTRACT));
+        MockHttpServletRequest request = request(CONTRACT + "\nNew clause.", sha(CONTRACT), "editor-a", "1");
+        request.addHeader("X-AWD-Text-Baseline", "lossy");
+        request.addHeader("X-AWD-Baseline-Sha", sha(CONTRACT));
+        assertNotNull(upload(request).getBody().get("textLoss"));
+        assertEquals(CONTRACT, read());
+
+        MockHttpServletRequest clean = request(EDITED, sha(CONTRACT), "editor-b", "1");
+        clean.addHeader("X-AWD-Text-Baseline", "clean");
+        clean.addHeader("X-AWD-Baseline-Sha", sha(CONTRACT));
+        assertEquals(sha(EDITED), upload(clean).getBody().get("sha256"));
+        assertEquals(EDITED, read());
+    }
+
+    @Test void uploadsWithoutABaseAreNotTextChecked() throws Exception {
+        // Other callers (no baseSha256) keep today's behaviour, whatever they send.
+        Files.write(document, doc(CONTRACT));
+        assertEquals(200, save(EDITED, null, "editor-a", "1", "lossy", null).getStatusCode().value());
+        assertEquals(EDITED, read());
+        assertTrue(copies.isEmpty());
     }
 
     @ParameterizedTest @ValueSource(strings = {"xlsx", "pptx"})
     void excelAndPowerPointAreNotTextChecked(String type) throws Exception {
         prepare(type);
-        var response = save("other", sha("opened"), "editor-a", "1", "{}");
-        assertEquals(200, response.getStatusCode().value());
-        assertNull(response.getBody().get("textLoss"));
-        assertEquals("other", read());
+        for (String mode : new String[]{"none", "lossy"}) {
+            var response = save("other " + mode, sha(read()), "editor-" + mode, "1", mode, null);
+            assertEquals(200, response.getStatusCode().value());
+            assertNull(response.getBody().get("textLoss"));
+            assertEquals("other " + mode, read());
+        }
     }
 
     @Test void textLossCopyThatCannotBeWrittenSavesNothing() throws Exception {
         when(projectFiles.createFileWithContent(anyLong(), any(), anyString(), anyString(), anyLong(), any(), any(byte[].class), any()))
                 .thenThrow(new IllegalStateException("disk full"));
         Files.write(document, doc(CONTRACT));
-        var response = save("1. The buyer pays 100.", sha(CONTRACT), "editor-a", "1", "{}");
+        var response = save("1. The buyer pays 100.", sha(CONTRACT), "editor-a", "1", "none", null);
         assertEquals(409, response.getStatusCode().value());
         assertEquals("TEXT_LOSS_NOT_KEPT", response.getBody().get("reason"));
         assertEquals("not_started", response.getBody().get("writeState"));
@@ -408,7 +495,7 @@ class SaveConflictCopyTest {
         // Whether a save can be opened is the editor's XML check (#2732); this guard only compares text it can read.
         Files.write(document, doc(CONTRACT));
         // (Later builds refuse it earlier in OfficeSaveGuard, 422; v0.99.0 has no such step and writes it, 200.)
-        var response = save("PK broken export", sha(CONTRACT), "editor-a", "1", "{}");
+        var response = save("PK broken export", sha(CONTRACT), "editor-a", "1", "none", null);
         assertNotEquals("TEXT_LOSS_NOT_KEPT", response.getBody().get("reason"));
         assertNull(response.getBody().get("textLoss"));
         assertTrue(copies.isEmpty());
@@ -417,13 +504,14 @@ class SaveConflictCopyTest {
     @Test void diskConflictIsDecidedBeforeTheTextCheck() throws Exception {
         Files.write(document, doc(CONTRACT));
         Files.write(document, doc("from add-in"));
-        var response = save("1. The buyer pays 100.", sha(CONTRACT), "editor-a", "1", "{}");
+        var response = save("1. The buyer pays 100.", sha(CONTRACT), "editor-a", "1", "none", null);
         assertEquals("CONTENT_CHANGED_ON_DISK", response.getBody().get("reason"));
         assertEquals("from add-in", read());
     }
 
     // ---- Full save of the 0.99.1 cases (random 41 / 45 / 110, sample A): upload -> guard -> copy kept ----
     // Self-made packages with the same structure as the engine's output; the public samples stay out of the repo.
+    // Saved without a baseline answer ("none"): each goes to a copy. The baseline endpoint test checks the same damage alone.
 
     private static final String WNS = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
 
@@ -475,7 +563,7 @@ class SaveConflictCopyTest {
         String saved = raw("r41-saved", "<w:p>" + wrun("The buyer pays 200") + noteRef(2) + wrun(" within ten days.") + noteRef(3) + "</w:p>",
                 notes("Invoice terms.", "Invoice terms."));
         Files.write(document, doc(opened));
-        var response = save(saved, sha(opened), "editor-a", "1", "{\"touched\":[\"The buyer pays 200 within ten days.\"]}");
+        var response = save(saved, sha(opened), "editor-a", "1", "none", null);
         assertKeptInCopy(opened, saved, response);
     }
 
@@ -486,7 +574,7 @@ class SaveConflictCopyTest {
         String saved = raw("r45-saved", body + "<w:p>" + wrun("New paragraph.") + "</w:p>",
                 notes("Source A.", "Source B.", "Source A.", "Source A.", "Source A.", "Source B."));
         Files.write(document, doc(opened));
-        var response = save(saved, sha(opened), "editor-a", "1", "{\"touched\":[\"New paragraph.\"]}");
+        var response = save(saved, sha(opened), "editor-a", "1", "none", null);
         assertKeptInCopy(opened, saved, response);
     }
 
@@ -498,16 +586,16 @@ class SaveConflictCopyTest {
         String saved = raw("a-saved", "<w:p>" + wrun("付款安排见 ") + field.formatted("<w:r><w:instrText>页条款目录</w:instrText></w:r>")
                 + wrun("，以本合同为准。") + "</w:p>", "");
         Files.write(document, doc(opened));
-        var response = save(saved, sha(opened), "editor-a", "1", "{\"touched\":[\"付款安排见 1 页条款目录，以本合同为准。\"]}");
+        var response = save(saved, sha(opened), "editor-a", "1", "none", null);
         assertKeptInCopy(opened, saved, response);
     }
 
     @Test void theSameEditsWithoutTheEngineDamageAreSavedOverTheFile() throws Exception {
-        // Control for the three cases above: the user's own edits alone are saved normally.
+        // Control for the three cases above: with a clean baseline the user's own edits are saved normally.
         String opened = raw("ok-opened", "<w:p>" + wrun("The buyer pays 100") + noteRef(2) + wrun(" within ten days.") + "</w:p>", notes("Invoice terms."));
         String saved = raw("ok-saved", "<w:p>" + wrun("The buyer pays 200") + noteRef(2) + wrun(" within ten days.") + "</w:p>", notes("Invoice terms."));
         Files.write(document, doc(opened));
-        var response = save(saved, sha(opened), "editor-a", "1", "{\"touched\":[\"The buyer pays 200 within ten days.\"]}");
+        var response = save(saved, sha(opened), "editor-a", "1", "clean", sha(opened));
         assertEquals(200, response.getStatusCode().value());
         assertNull(response.getBody().get("textLoss"), String.valueOf(response.getBody()));
         assertEquals(sha(saved), response.getBody().get("sha256"));
@@ -519,21 +607,41 @@ class SaveConflictCopyTest {
         return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(doc(text)));
     }
 
+    /** A save from an editor whose baseline came out clean on the bytes it opened (here: its base). */
     private ResponseEntity<Map<String, Object>> save(String body, String base, String session, String seq) throws Exception {
-        return save(body, base, session, seq, null);
+        return save(body, base, session, seq, "clean", base);
     }
 
-    private ResponseEntity<Map<String, Object>> save(String body, String base, String session, String seq, String textGuard) throws Exception {
+    /** textBaseline / baselineSha null = not sent. */
+    private ResponseEntity<Map<String, Object>> save(String body, String base, String session, String seq,
+                                                     String textBaseline, String baselineSha) throws Exception {
+        MockHttpServletRequest request = request(body, base, session, seq);
+        if (textBaseline != null) request.setParameter("textBaseline", textBaseline);
+        if (baselineSha != null) request.setParameter("baselineSha", baselineSha);
+        return upload(request);
+    }
+
+    private MockHttpServletRequest request(String body, String base, String session, String seq) throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        if (textGuard != null) request.setParameter("textGuard", textGuard);
         request.setContentType("application/octet-stream"); request.setContent(doc(body));
         request.setParameter("mustExist", "1");
         if (session != null) request.setParameter("saveSession", session);
         if (seq != null) request.setParameter("saveSeq", seq);
         if (base != null) request.setParameter("baseSha256", base);
+        return request;
+    }
+
+    private ResponseEntity<Map<String, Object>> upload(MockHttpServletRequest request) {
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("session")).thenReturn(3L);
             return controller.uploadFile("11", null, null, "session", null, request);
         }
+    }
+
+    /** A fresh guard, as after a backend restart (the guard keeps the session's last saves in memory only). */
+    private static Object newGuard() throws Exception {
+        var constructor = Class.forName("com.checkba.service.SaveConflictGuard").getDeclaredConstructor();
+        constructor.setAccessible(true);
+        return constructor.newInstance();
     }
 }

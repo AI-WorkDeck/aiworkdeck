@@ -50,7 +50,7 @@ function makeVm({ exportXml, upload }) {
   let receive
   const executor = createRelayExecutor({ subscribe: fn => { receive = fn; return () => {} }, send: async msg => {
     const result = msg.action === 'get_doc_kind' ? { success: true, kind: 'writer', settled: true }
-      : msg.action === 'export_document' ? { success: true, bytes: await docx(exportXml()), textGuard: { touched: [] } } : { success: true }
+      : msg.action === 'export_document' ? { success: true, bytes: await docx(exportXml()) } : { success: true }
     queueMicrotask(() => receive({ __lo: 'lo-relay', type: 'result', reqId: msg.reqId, result }))
   } })
   const uploads = []
@@ -97,7 +97,7 @@ test('only the file check fires: the upload never happens, one prompt, the edits
 test('only the text check fires and keeps a copy: one prompt that names the copy, the file itself is not saved', async () => {
   const { vm, uploads } = makeVm({ exportXml: () => GOOD, upload: copied })
   assert.equal(await vm.saveDocument(), false)
-  assert.equal(uploads.length, 1); assert.equal(typeof uploads[0], 'string', 'the session edits go with the upload')
+  assert.equal(uploads.length, 1); assert.equal(uploads[0], undefined, 'no session edit list goes with the upload (plan B)')
   assert.deepEqual(prompts(vm), ['editor.textLoss.copySaved'])
   assert.equal(vm.textLossCopyName, '合同 (副本).docx')
 })
@@ -213,7 +213,7 @@ test('a copy renamed between saves: the message shows its current name', async (
   assert.deepEqual(prompts(vm), ['editor.textLoss.copySaved'])
 })
 
-test('uploadBytes sends textGuard before the file and reads only TEXT_LOSS_NOT_KEPT as a text-check refusal', async () => {
+test('uploadBytes sends no textGuard field and reads only TEXT_LOSS_NOT_KEPT as a text-check refusal', async () => {
   const answers = [
     { status: 409, body: { code: -1, reason: 'TEXT_LOSS_NOT_KEPT', writeState: 'not_started' } },
     { status: 409, body: { code: -1, reason: 'FILE_MOVED' } },
@@ -228,15 +228,13 @@ test('uploadBytes sends textGuard before the file and reads only TEXT_LOSS_NOT_K
   try {
     const { vm } = makeVm({ exportXml: () => GOOD, upload: fine })
     vm.officeLossConsent = () => []
-    const withIntent = /officeIntent/.test(String(options.methods.uploadBytes))   // master's signature; v0.99.0 has none
-    const guardArgs = withIntent ? [{}, '{"touched":[]}'] : ['{"touched":[]}']
-    const first = await options.methods.uploadBytes.call(vm, '/u', new Uint8Array([1]), 'a.docx', ...guardArgs).catch(e => e)
+    const first = await options.methods.uploadBytes.call(vm, '/u', new Uint8Array([1]), 'a.docx').catch(e => e)
     assert.equal(first.textLossRefused, true)
-    assert.ok(fields.indexOf('textGuard') >= 0 && fields.indexOf('textGuard') < fields.indexOf('file'), fields.join(','))
+    assert.deepEqual(fields, ['file'], 'the file is the only field: no session edit list (plan B)')
     fields.length = 0
     const second = await options.methods.uploadBytes.call(vm, '/u', new Uint8Array([1]), 'a.docx').catch(e => e)
     assert.equal(second.textLossRefused, false)
-    assert.equal(fields.includes('textGuard'), false, 'no guard data, no field: an old editor saves as before')
+    assert.deepEqual(fields, ['file'])
   } finally { [globalThis.XMLHttpRequest, globalThis.FormData] = saved }
 })
 
