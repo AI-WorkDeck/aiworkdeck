@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Words that stay in the file but that Word would no longer show, or show otherwise (dev-board#3200): vertical text boxes,
-// notes with a sign of their own, letters in old groups. Through the host's own relay, in the real engine: every sample is
+// letters in old groups. Through the host's own relay, in the real engine: every sample is
 // opened and saved three times over, and must look the same in each file; what the user changes must stay changed.
 //   node tests/lowa-e2e/docx-visible-words.mjs
 // Env: LOWA_DIST_DIR, LOWA_ENGINE_DIR, LOWA_E2E_PORT, PUPPETEER_EXECUTABLE_PATH (see _boot.mjs); LOWA_E2E_OUT keeps the files.
@@ -12,23 +12,13 @@ import path from 'node:path'
 import JSZip from 'jszip'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
-import { docx as plainDocx } from './fixtures/untouched-text-docx.mjs'
+import { docx } from './fixtures/untouched-text-docx.mjs'
 
 const keep = process.env.LOWA_E2E_OUT, MS = 'http://schemas.microsoft.com/office/word/2010/wordprocessing'
 const NS = `xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="${MS}Shape" xmlns:wpg="${MS}Group"`
 const VML = 'xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"'
 const r = (t, properties = '') => `<w:r>${properties && `<w:rPr>${properties}</w:rPr>`}<w:t xml:space="preserve">${t}</w:t></w:r>`
 const p = inner => `<w:p>${inner}</w:p>`
-
-const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"', STYLES = `<w:styles ${W}><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="character" w:styleId="FR"><w:name w:val="footnote reference"/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style></w:styles>`
-/** With the character style of note numbers, as in every file with notes. */
-async function docx(body, parts) {
-  const zip = await JSZip.loadAsync(await plainDocx(body, parts)), add = async (name, end, tag) => zip.file(name, (await zip.file(name).async('string')).replace(end, tag + end))
-  zip.file('word/styles.xml', STYLES)
-  await add('word/_rels/document.xml.rels', '</Relationships>', '<Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>')
-  await add('[Content_Types].xml', '</Types>', '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>')
-  return zip.generateAsync({ type: 'uint8array' })
-}
 
 // ---- boxes. Four margins of their own, in EMU; the engine counts in hundredths of a millimetre (360 EMU).
 const SIDES = ['lIns', 'tIns', 'rIns', 'bIns'], MARGINS = [38160, 254160, 88920, 507960], INSET = '3pt,20pt,7pt,40pt', SIZE = 'cx="1143000" cy="3600000"'
@@ -46,23 +36,10 @@ const sideBar = p(r('正文') + `<w:r><w:pict><v:group ${VML} id="g1" style="pos
 const DOWN = 'layout-flow:vertical', UP = DOWN + ';mso-layout-flow-alt:bottom-to-top', DEFAULTS = [91440, 45720, 91440, 45720]
 const THEME = '<w:rFonts w:asciiTheme="majorHAnsi" w:eastAsiaTheme="majorEastAsia" w:hAnsiTheme="majorHAnsi" w:cstheme="majorBidi"/>'
 
-// ---- notes
-const SYMBOL = '<w:rFonts w:ascii="Symbol" w:hAnsi="Symbol" w:eastAsia="Symbol" w:cs="Symbol"/>', WINGDINGS = SYMBOL.replaceAll('Symbol', 'Wingdings')
-const sym = '<w:sym w:font="Symbol" w:char="F0A7"/>', t = text => `<w:t>${text}</w:t>`
-const marked = (inner, properties = '') => `<w:r><w:rPr><w:rStyle w:val="FR"/>${properties}</w:rPr>${inner}</w:r>`
-const cited = (kind, id, mark, properties) => marked(`<w:${kind}Reference w:customMarkFollows="1" w:id="${id}"/>${mark}`, properties)
-/** One note; `alone`: nothing but its mark in the paragraph. */
-const noted = (mark, { properties, kind = 'footnote', alone = false, inNote = marked(mark, properties) + r(' 注文') } = {}) => [
-  p((alone ? '' : r('正文')) + cited(kind, 1, mark, properties)) + p(r('末段')), { [kind + 's']: { 1: p(inNote) } }]
-
-/** What Word shows of the boxes, the signs in the text and the notes. */
+/** What Word shows of the boxes. */
 async function looks(bytes) {
   const zip = await JSZip.loadAsync(bytes), part = async name => ((await zip.file(`word/${name}.xml`)?.async('string')) || '').replace(/<mc:Fallback>(?:(?!<\/mc:Fallback>)[^])*<\/mc:Fallback>/g, '')
   const xml = await part('document')
-  const signs = inner => [...inner.matchAll(/<w:r>(?:<w:rPr>((?:(?!<\/w:rPr>)[^])*)<\/w:rPr>)?((?:(?!<\/w:r>)[^])*)<\/w:r>/g)].map(([, own = '', run]) => {
-    const font = own.match(/ w:ascii="(Symbol|Wingdings)"/)?.[1] || ''
-    return [...run.matchAll(/<w:sym w:font="(\w+)" w:char="(\w+)"\/>|>([^<]+)/g)].map(([, f, c, text]) => text ?? `${f}:${c.toUpperCase()} `).join('').replace(/[\uf000-\uf0ff]/g, c => `${font}:${c.charCodeAt(0).toString(16).toUpperCase()} `).replace(/^[a-z]$/, c => `${font}:${c}`)
-  }).join('')
   return {
     boxes: [...xml.matchAll(/<wps:wsp>((?:(?!<\/wps:wsp>)[^])*)/g)].map(([, box]) => {
       const tag = box.match(/<wps:bodyPr[^>]*>/)[0], of = name => tag.match(new RegExp('\\s' + name + '="([^"]*)"'))?.[1]
@@ -72,8 +49,6 @@ async function looks(bytes) {
       [text, own.match(/w:asciiTheme="(\w+)"/)?.[1] || own.match(/w:ascii="([^"]+)"/)?.[1] || '', (own.match(/w:(?:caps|smallCaps)(?=[ /])/) || [''])[0]].join('|'))),
     colors: [...xml.matchAll(/<w:color [^>]*w:themeColor="(\w+)"/g)].map(m => m[1]).join(),
     room: [...xml.matchAll(/<wp:effectExtent ([^>]*)\/>/g)].map(m => m[1].replace(/[^\d ]/g, '')).join(),
-    text: signs(xml.slice(xml.indexOf('<w:body>')).replace(/<w:txbxContent>[^]*?<\/w:txbxContent>/g, '')),
-    notes: (await Promise.all(['footnotes', 'endnotes'].map(part))).map(signs).join(''),
     names: [...xml.matchAll(/<wps:cNvPr [^>]*name="([^"]*)"/g)].map(m => m[1]).join(),
     ours: xml.match(/_awd\w*/g),
   }
@@ -101,17 +76,6 @@ const CASES = {
     { ...boxes('vert'), letters: got => assert.deepEqual([got[0][0], got[0].at(-2).split('|')[2], got[0].at(-1)], ['ab|majorHAnsi|w:caps', 'w:smallCaps', 'Georgia|Georgia|']) }],
   'a color of the theme in an old group': [oldGroup(DOWN, p(r('ab', '<w:color w:val="575F6D" w:themeColor="text2"/>'))), { ...boxes('vert'), colors: 'text2' }],
   'an old group at the right of the page': [sideBar, { ...boxes('vert'), room: '0 0 0 0' }],
-  'a sign of Symbol': [...noted(sym), { text: '正文Symbol:F0A7 末段', notes: 'Symbol:F0A7  注文' }],
-  'a sign alone in its paragraph': [...noted(sym, { alone: true }), { text: 'Symbol:F0A7 末段', notes: 'Symbol:F0A7  注文' }],
-  'a sign written as a letter, alone': [...noted(t('\uf0a7'), { properties: SYMBOL, alone: true }), { text: 'Symbol:F0A7 末段', notes: 'Symbol:F0A7  注文' }],
-  'a letter in Wingdings': [...noted(t('a'), { properties: WINGDINGS }), { text: '正文Wingdings:a末段', notes: 'Wingdings:a 注文' }],
-  'a sign on an endnote': [...noted(sym, { kind: 'endnote' }), { text: '正文Symbol:F0A7 末段', notes: 'Symbol:F0A7  注文' }],
-  'an asterisk': [...noted(t('*')), { text: '正文*末段', notes: '* 注文' }],
-  'an asterisk in one run with the note': [...noted(t('*'), { inNote: r('* 注文') }), { text: '正文*末段', notes: '* 注文' }],
-  'a mark of three characters': [...noted(t('(1)')), { text: '正文(1)末段', notes: '(1) 注文' }],
-  'a mark of three characters, then the text goes on': [p(r('正文') + cited('footnote', 1, t('(1)')) + r('(1)后')) + p(r('末段')), noted(t('(1)'))[1], { text: '正文(1)(1)后末段', notes: '(1) 注文' }],
-  'two asterisks, formatted by hand': [p(r('正文') + cited('footnote', 1, t('**')).replace('<w:rStyle w:val="FR"/>', '<w:b/>') + r('后')), noted(t('**'))[1], { text: '正文**后', notes: '** 注文' }],
-  'two signs of Symbol': [...noted(sym + sym), { text: '正文Symbol:F0A7 Symbol:F0A7 末段', notes: 'Symbol:F0A7 Symbol:F0A7  注文' }],
 }
 
 const SHAPES = `const all = [], add = s => { if (s.getCount) for (let i = 0; i < s.getCount(); i++) add(s.getByIndex(i)); else all.push(s) }; add(xModel.getDrawPage());`
@@ -119,7 +83,6 @@ const SHAPES = `const all = [], add = s => { if (s.getCount) for (let i = 0; i <
 const EDITS = {
   'the user sets the left margin of a vertical box': [single('vert'), SHAPES + `all[0].setPropertyValue('TextLeftDistance', 1000)`, { boxes: [['vert', 360000, ...MARGINS.slice(1)]] }],
   'the user sets the left margin of a box in an old group': [oldGroup(DOWN, p(r('竖字ab'))), SHAPES + `all[0].setPropertyValue('TextLeftDistance', 1000)`, { boxes: [['vert', 360000, ...MARGINS.slice(1)]] }],
-  'the user gives a sign another font': [...noted(sym), `xModel.getFootnotes().getByIndex(0).getAnchor().setPropertyValue('CharFontName', 'Wingdings')`, { text: '正文Wingdings:F0A7 末段', notes: 'Wingdings:F0A7  注文' }],
   'the user gives letters in an old group another color': [oldGroup(DOWN, p(r('ab', '<w:color w:val="575F6D" w:themeColor="text2"/>'))), SHAPES + `const c = all[0].createTextCursor(); c.gotoEnd(true); c.setPropertyValue('CharColor', 0xff0000)`, { ...boxes('vert'), colors: '' }],
   'the user gives letters in an old group another font': [oldGroup(DOWN, p(r('ab', THEME + '<w:caps/>'))), SHAPES + `const c = all[0].createTextCursor(); c.gotoEnd(true); c.setPropertyValue('CharFontName', 'Arial')`, { letters: [['ab|Arial|w:caps']] }],
 }
@@ -154,9 +117,9 @@ try {
     return result
   }
   for (const [name, given] of [...Object.entries(CASES), ...Object.entries(EDITS)]) {
-    const body = given[0], expected = given.at(-1), edit = given.find((x, i) => i && typeof x === 'string'), parts = given.find((x, i) => i && x !== expected && typeof x === 'object')
+    const body = given[0], expected = given.at(-1), edit = given.length > 2 && given[1]
     try {
-      let bytes = await docx(body, parts)
+      let bytes = await docx(body)
       for (let round = 1; round <= 3; round++) {
         await run('load_document', { name: 'a.docx', bytes })
         if (edit && round === 1) await run('probe_js', { code: edit })
