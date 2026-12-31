@@ -288,6 +288,10 @@ jobs:
       - name: Text and tracked changes nobody touched survive opening and saving (every PR, dev-board#3141)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-untouched-text.mjs
+      - name: Reading leaves pictures and deleted notes alone (every PR, dev-board#3162)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-read-keeps-content.mjs
+
       - name: Our own marks taken out on saving, or a refusal with a copy
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-restore-check.mjs

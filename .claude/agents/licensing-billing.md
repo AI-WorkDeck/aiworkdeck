@@ -80,6 +80,7 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 - `security.platform-key-secret`（`AWD_PLATFORM_KEY_SECRET`，默认空）——per-user 平台密钥的落库加密密钥。
   **`awdk-login-enabled=true` 时必配，缺失直接拒绝启动**（见地雷 17）。
 - `sms.enabled`（`SMS_AUTH_ENABLED`，默认 false）——大陆短信通道开关，仅 server 模式生效；官方托管的插件云后端应配 true + 注入 AK/SK 环境变量。
+  可选备用账号 `sms.backup.*`（`SMS_BACKUP_*` 四项齐才启用）：首选没受理或没送达时用同一个码补发，见 login-verification。
 - `sms.intl.enabled`（`SMS_INTL_ENABLED`，默认 false）+ `TWILIO_ACCOUNT_SID/AUTH_TOKEN/MESSAGING_SERVICE_SID`——境外短信通道。
   **认证器（TOTP）不需要任何配置**，server 模式恒可用，是国际用户的推荐路径。
 

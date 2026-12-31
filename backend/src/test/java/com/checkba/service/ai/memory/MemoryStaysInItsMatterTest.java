@@ -455,12 +455,47 @@ class MemoryStaysInItsMatterTest {
     void personalPagesWrittenEarlierAreLeftAlone() {
         MemoryFileView page = pages.write(user, space("user").id(), "topics/old.md", "# 旧规则\n\n蓝橙的函写编号。用贵司", 0);
         assertTrue(tools.memory_edit("user", "topics/old.md", "用贵司", "用贵公司", page.revision()).startsWith("✓"));
-        String refused = tools.memory_edit("user", "topics/old.md", "用贵公司", "给远帆用贵公司", page.revision() + 1);
-        assertTrue(refused.startsWith("错误") && refused.contains("scope=project"), refused);
-        assertEquals("# 旧规则\n\n蓝橙的函写编号。用贵公司", pages.read(user, space("user").id(), "topics/old.md").content());
         String whole = tools.memory_write("user", "topics/old.md", "# 旧规则\n\n蓝橙的函写编号。先说结论", page.revision() + 1);
         assertTrue(whole.startsWith("✓") && !whole.contains("本案"), whole);
         assertTrue(pages.read(user, space("user").id(), "topics/old.md").content().endsWith("先说结论"));
+    }
+
+    /**
+     * AI 替律师改个人记忆、加进了本案的名称：不移到本项目（项目成员都能看到），留在个人记忆；
+     * 回复里要先问律师，律师同意了才移。
+     */
+    @Test
+    void anAiEditAddingAMatterNameStaysPersonalUntilTheUserAgrees() {
+        Long colleague = USERS.incrementAndGet();
+        MemoryFileView page = pages.write(user, space("user").id(), "topics/old.md", "# 旧规则\n\n函里写编号。用贵司", 0);
+        String edited = tools.memory_edit("user", "topics/old.md", "用贵司", "给远帆用贵公司", page.revision());
+        assertTrue(edited.startsWith("✓"), edited);
+        assertTrue(edited.contains("远帆") && edited.contains("ask_user") && edited.contains("项目成员都能看到"), edited);
+        assertEquals("# 旧规则\n\n函里写编号。给远帆用贵公司", pages.read(user, space("user").id(), "topics/old.md").content());
+        String whole = tools.memory_write("user", "topics/old.md", "# 旧规则\n\n蓝橙文化的函写编号。给远帆用贵公司", page.revision() + 1);
+        assertTrue(whole.startsWith("✓") && whole.contains("ask_user") && whole.contains("项目成员都能看到"), whole);
+        assertTrue(whole.contains("topics/old.md"), whole);
+        assertTrue(pages.read(user, space("user").id(), "topics/old.md").content().contains("蓝橙文化的函写编号"));
+        assertTrue(pages.listFiles(user, space("project").id()).stream().noneMatch(f -> f.path().startsWith("topics/")),
+                "nothing went into the project without the user's agreement");
+        in(matter, colleague);
+        assertTrue(pages.listFiles(colleague, space("project").id()).stream().noneMatch(f -> f.path().startsWith("topics/")));
+        assertFalse(pages.contextIndexes(colleague, matter.getId(), 16_000).contains("远帆用贵公司"), "the colleague's AI does not see it");
+    }
+
+    /** 改已有的个人记忆却传 revision 0：按改原文件处理，撞版本就报错，不另存一份到本项目。 */
+    @Test
+    void rewritingAnExistingPersonalFileWithRevisionZeroDoesNotCopyItIntoTheProject() {
+        Long colleague = USERS.incrementAndGet();
+        pages.write(user, space("user").id(), "topics/style.md", "# 函件\n\n给客户的函用贵公司", 0);
+        String answer = tools.memory_write("user", "topics/style.md", "# 函件\n\n给远帆的函用贵公司", 0);
+        assertFalse(answer.startsWith("✓"), answer);
+        assertFalse(answer.contains("本项目") || answer.contains("本案有效"), answer);
+        assertEquals("# 函件\n\n给客户的函用贵公司", pages.read(user, space("user").id(), "topics/style.md").content());
+        assertTrue(pages.listFiles(user, space("project").id()).stream().noneMatch(f -> f.path().startsWith("topics/")),
+                "nothing went into the project");
+        in(matter, colleague);
+        assertFalse(pages.contextIndexes(colleague, matter.getId(), 16_000).contains("远帆的函"), "the colleague's AI does not see it");
     }
 
     @Test
@@ -610,7 +645,11 @@ class MemoryStaysInItsMatterTest {
     }
 
     private void in(Project p) {
-        ProjectContextHolder.setUserId(user);
+        in(p, user);
+    }
+
+    private void in(Project p, Long who) {
+        ProjectContextHolder.setUserId(who);
         ProjectContextHolder.setProjectId(String.valueOf(p.getId()));
     }
 
