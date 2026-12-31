@@ -208,7 +208,7 @@ public final class LocalCoreApplication implements LocalCoreBootstrap.Callbacks,
         var license = new LicenseService(true, site, stateDir,
                 environment.getProperty("security.license.trial-code.enabled", Boolean.class, true),
                 environment.getProperty("security.license.trial-code.legacy-grace-until", ""));
-        var transport = new HttpAccountTransport();
+        var transport = new HttpAccountTransport(site);
         var account = new AccountService(site, stateDir, transport, license);
         shared.put("siteProperties", properties); shared.put("siteProfileService", site);
         shared.put("licenseService", license); shared.put("httpAccountTransport", transport); shared.put("accountService", account);
