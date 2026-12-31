@@ -113,6 +113,14 @@ class DocxSectionGuardTest {
         assertEquals(List.of(), changes(body(words + line + words + column), body(words + words + column)), "line breaks are for the words check");
     }
 
+    @Test void aPageBreakAtTheEndOfASectionGone() throws Exception {
+        String words = say("One"), page = "<w:r><w:br w:type=\"page\"/></w:r>", next = "<w:p>" + words + "</w:p><w:sectPr>" + type("continuous") + A4 + "</w:sectPr>";
+        String ends = "<w:p><w:pPr><w:sectPr>" + A4 + "</w:sectPr></w:pPr>";
+        assertEquals(List.of("section 1 page break at its end: on -> null"), changes(text(ends + page + "</w:p>" + next), text(ends + "</w:p>" + next)));
+        assertEquals(List.of("section 1 page break at its end: on -> null"), changes(text(ends + words + page + "</w:p>" + next), text(ends + words + "</w:p>" + next)));
+        assertEquals(List.of(), changes(text(ends + page + words + "</w:p>" + next), text(ends + words + "</w:p>" + next)), "one with words behind it is not a section's end");
+    }
+
     // ---- what must not be
 
     @Test void theSameColumnsWrittenAnotherWay() throws Exception {

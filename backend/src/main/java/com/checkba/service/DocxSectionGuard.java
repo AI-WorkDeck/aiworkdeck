@@ -81,6 +81,7 @@ final class DocxSectionGuard {
                         boolean own = edge.endsWith("first") ? one.firstPage : !edge.endsWith("even") || evenAndOdd;
                         shown.put(edge, current.getOrDefault(own ? edge : edge.substring(0, 7) + "default", ""));
                     }
+                    if (one.pageBreak) one.setup.put("page break at its end", "on");
                     if (mirrored) one.setup.put("mirrored margins", "on");
                     list.add(new Section(one.type, one.width, one.height, one.columns(), one.margins, one.setup, one.start, one.format, one.chapter, shown));
                 }
@@ -161,11 +162,13 @@ final class DocxSectionGuard {
 
     // ---- reading ----
 
+    private static final java.util.Set<String> ENDINGS = java.util.Set.of("t", "tab", "br", "sym", "drawing", "pict", "object");
+
     private static final class Raw {
         String type = "nextPage", start, format = "decimal", chapter = "";
         int width = 12240, height = 15840;
         int number = 1, listed;   // of columns
-        boolean firstPage, unequal;
+        boolean firstPage, unequal, pageBreak;
         final Map<String, String> refs = new TreeMap<>(), setup = new TreeMap<>();
         final Map<String, Integer> margins = new TreeMap<>();
 
@@ -196,6 +199,10 @@ final class DocxSectionGuard {
                 if (name.equals("sectPrChange") || name.equals("Fallback")) { skip(r); continue; }
                 if (name.equals("sectPr") && word(r)) { found.add(open = new Raw()); continue; }
                 if (name.equals("br") && "column".equals(attr(r, "type"))) columnBreaks[0]++;
+                // A page break at the very end of a section, behind its properties: a section that runs on starts on a new page by it.
+                if (open == null && !unsaid && paragraphs == 1 && ENDINGS.contains(name) && word(r)) {
+                    found.get(found.size() - 1).pageBreak = name.equals("br") && "page".equals(attr(r, "type"));
+                }
                 if (open == null) continue;
                 if (borders && !name.equals("sectPr")) {
                     String line = or(attr(r, "val"), "nil");

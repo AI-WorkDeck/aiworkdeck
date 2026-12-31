@@ -231,6 +231,9 @@ function readSection(source) {
   }
 }
 
+// A page break as the last thing in the paragraph that ends a section, not a tracked change.
+const PAGE_BREAK = /<w:br\s[^>]*w:type="page"[^>]*>/, ENDS_IN_BREAK = new RegExp('^(?![^]*<w:(?:ins|del|moveFrom|moveTo) )[^]*' + PAGE_BREAK.source + '(?![^]*<w:(?:t|tab|br|sym|drawing|pict|object)[\\s/>])')
+
 /** `token` tells this opening's marks from ones pasted in from another document; `kept` gets what the marks stand for. */
 function shapeSections(xml, headerText, token, kept) {
   const sections = sectionsOf(xml), read = sections.map(({ start, end }) => readSection(xml.slice(start, end))), headers = headersOf(read, headerText), edits = []
@@ -261,6 +264,8 @@ function shapeSections(xml, headerText, token, kept) {
     } else paged = false
     // Sizes with units, as the strict form has them, are left to the engine.
     if (!xml.includes('/purl.oclc.org/')) was.layout = layoutOf(sect)
+    // Of such a break before a section that runs on the engine makes a section on a new page.
+    was.broken = was.type === 'continuous' && i > 0 && ENDS_IN_BREAK.test(xml.slice(sections[i - 1].end, froms[i]))
     if (was.marked || was.layout) kept.push(own)
     if (paged || missing || early) {
       const now = missing || early ? withReferences(xml.slice(start, end), missing) : xml.slice(start, end)
@@ -399,6 +404,9 @@ function restoreSections(xml, kept, opening) {
     if (opening) for (const was of own) if (was.layout && !was.seen) was.seen = layoutOf(sect)
     const laidOut = asLaidOut(sect, sources.filter(was => was.seen), own.length && i > 0), next = i ? openable(laidOut) : laidOut
     if (next !== before) { edits.push([start, end, next]); changed = true }
+    if (own[0]?.broken && typeOf(before) === 'nextPage' && typeOf(next) === 'continuous' && xml.endsWith('</w:p>', from) && !PAGE_BREAK.test(xml.slice(sections[i - 1].end, from))) {
+      edits.push([from - 6, from - 6, '<w:r><w:br w:type="page"/></w:r>'])
+    }
     unplaced = unplaced.filter(({ at }) => at >= to)
     from = to
   })

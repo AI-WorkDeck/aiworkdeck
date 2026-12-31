@@ -114,6 +114,7 @@ const sameRun = (after, kind = 'footnote') => one(p(r('前文') + `<w:r><w:${kin
 
 const UNDERLINED = inner => `<w:r><w:rPr><w:u w:val="single"/></w:rPr>${inner}</w:r>`
 const table = rows => `<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>${rows.map(cells => `<w:tr>${cells.map(cell).join('')}</w:tr>`).join('')}</w:tbl>`
+const PAGE_BREAK = '<w:r><w:br w:type="page"/></w:r>'
 const signature = mode => one(table([[p(r('甲方：') + UNDERLINED('<w:t xml:space="preserve">        </w:t>')), p(r('签字：') + UNDERLINED('<w:tab/><w:tab/>'))]]) + p(r('表后一段')), { mode })
 const FRAME = '<w:framePr w:hSpace="180" w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:y="1"/>'
 const DROPPED = '<w:framePr w:dropCap="drop" w:lines="2" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/>'
@@ -193,6 +194,7 @@ export const cases = async () => [
   ['sections next column', await varied([['', '<w:cols w:num="2" w:space="425"/>'], ['nextColumn', '<w:cols w:num="2" w:space="425"/>'], ['', '']]), true],
   ['sections with a page setup of their own', await setUp(), true],
   ['sections with a page setup of their own, running on', await varied([['', margins(720) + BORDERS, {}, 2], ['continuous', margins(1800, 1440, 283) + TWO], ['continuous', margins(720) + BORDERS]]), true],
+  ['sections page break where a section ends, then one running on', await docx(p(r('第一段')) + p(PAGE_BREAK, sect()) + p(r('第二段')) + p(PAGE_BREAK, sect({ type: 'continuous' })) + p(r('第三段')) + sect({ type: 'continuous' })), true],
   ['sections one with borders and a gutter', await varied([['', margins(1440, -1700, 567) + BORDERS]], { mirrored: true }), true],
   ['sections with borders, a picture in a tracked change and a header', await varied([['', margins(1440, -1700, 567) + BORDERS, { 'header default': '甲' }, 2, tracked('ins', PICTURE)], ['', margins(1800, -1440)]]), true],
   ...await userMade(),

@@ -376,6 +376,19 @@ test('a section that starts with a table after a continuous one keeps its start'
   assert.match(await saved('nextPage', ''), /w:val="continuous"/, 'made continuous since')
 })
 
+test('a page break at the end of a section stays when the next one runs on', async () => {
+  const PAGE = '<w:r><w:br w:type="page"/></w:r>', body = (end, type = 'continuous') => p(t('一')) + p(end, section(A4)) + p(t('二')) + section(LAND, type)
+  // The engine makes one start on a new page of the two.
+  const engine = xml => asEngine(xml).replace(/<w:r><w:br w:type="page"\/><\/w:r>/, '')
+  const back = await through(body(PAGE), engine)
+  assert.match(back, /<\/w:sectPr><\/w:pPr>(?:(?!<w:p>)[^])*<w:r><w:br w:type="page"\/><\/w:r><\/w:p><w:p>/)
+  assert.match(sectionsIn(back)[1], /"continuous"/)
+  assert.equal((await through(body(PAGE), asEngine)).split(PAGE).length, 2, 'not twice when it is still there')
+  assert.doesNotMatch(await through(body(PAGE + t('后')), engine), /w:type="page"/, 'words follow it')
+  assert.doesNotMatch(await through(body(`<w:ins ${by()}>${PAGE}</w:ins>`), engine), /w:type="page"/, 'a tracked one is not put back as settled')
+  assert.doesNotMatch(await through(body(''), asEngine), /w:type="page"/)
+})
+
 test('page number formats and a next-column start the engine does not write come back, unless set differently since', async () => {
   const body = p(t('一'), section(A4 + '<w:pgNumType w:fmt="numberInDash"/>')) + p(t('二'), section(A4, 'nextColumn')) + p(t('三')) + section(A4 + '<w:pgNumType w:start="1" w:chapStyle="1" w:chapSep="hyphen"/>')
   const engine = xml => asEngine(xml).replace('w:fmt="numberInDash"', 'w:fmt="decimal"').replace('"nextColumn"', '"nextPage"').replace(' w:chapStyle="1" w:chapSep="hyphen"', ' w:fmt="decimal"')
