@@ -205,6 +205,7 @@ export default {
     "conflictMark": "Kaydedilmedi: başka yerde değiştirildi",
     "saveAgain": "Tekrar kaydet",
     "leaveTitle": "Kaydedilmemiş dosya bilgileri var",
+    "docsTitle": "Kaydedilmemiş belgeler var",
     "leaveBody": "Kaydedilmedi: {fields}. Kaydetmeden çıkarsanız bu değişiklikler kaybolur.",
     "stay": "Burada kal",
     "discardLeave": "Kaydetme, çık",
