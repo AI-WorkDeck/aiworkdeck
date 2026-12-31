@@ -35,6 +35,8 @@ function view() {
       getUndoManager: () => ({ isLocked: () => false, lock() {}, unlock() {} }),
       isSetModifiedEnabled: () => true, disableSetModified() {}, enableSetModified() {},
       refresh() { state.refreshes++ },
+      // No pictures and no notes: hiding the changes puts nothing at risk (dev-board#3162, covered by lowa-e2e).
+      getDrawPage: () => ({ getCount: () => 0 }), getFootnotes: () => ({ getCount: () => 0 }), getEndnotes: () => ({ getCount: () => 0 }),
     },
     ctrl: {
       getViewSettings: () => ({
@@ -50,6 +52,7 @@ function view() {
     // These fixtures are all about documents that DO carry tracked changes; the
     // redline-free shortcut (dev-board#725) is covered by lowa-e2e.
     hasAnyRedline: () => true, hasParagraphSpanningDeletion: () => false,
+    currentReviewRevision: () => 1, releaseUno() {}, log(line) { throw new Error('unexpected log: ' + line) },
     agentViewPending: null, inUndoStep: (title, fn) => fn(), inlineUndoTitle: String,
     tableFail: message => ({ success: false, message }),
     // dev-board#2305: anchor/selection writes take the intact-model route; these fixtures only read
@@ -164,7 +167,10 @@ test('the copy the engine makes of the range of a comment goes', () => {
 
 test('revisions still hide when the bookmarks cannot be read', () => {
   const v = view()
+  // The product logs the unreadable bookmarks on purpose; the shared stub throws on any log.
+  v.run("globalThis.__logged = []; log = function (line) { __logged.push(String(line)) }")
   v.run("xModel.getBookmarks = function () { throw new Error('no bookmarks') }")
   assert.equal(v.run('applyShowChanges(false)'), null)
   assert.equal(v.state.showChanges, false)
+  assert.ok(v.run('__logged.length') >= 1, 'the unreadable bookmarks are logged')
 })
