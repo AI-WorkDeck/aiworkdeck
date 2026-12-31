@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 [Unit]
 Description=AI WorkDeck incremental backup to OSS
-OnFailure=awd-offsite-backup-alert.service
+OnFailure=awd-inc-backup-alert.service
 
 [Service]
 Type=oneshot
