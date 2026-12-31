@@ -5,6 +5,7 @@
 ## DOCX 保存前的 XML 检查（dev-board#2889）
 
 - 存盘前后「看得见的内容少没少」由后端 `DocxTextGuard` 比对，少了就只存副本、原文件不动。损失类别（`Loss.kind`）有 text / revision / comment / link / picture / toc，新增类别要同时补 `LibreOfficeEditor.vue` 的 `OPEN_LOSS_KINDS`、`textLossLines()` 和 20 语种的 `openLoss.kind.*`。`toc` 只管一件事：目录指令里的 `\s`（页码带章号）存出来没有了；目录里的字会重算，不逐字比，只有 `\d` 没有 `\s` 不拦，整张目录被删也不拦。页眉页脚的 `w:type` 是规范外的值（如 `odd`）时按会显示处理，因为引擎存盘会丢掉它。
+- `DocxTextGuard` 的 `Places` 补三处只比字看不出的内容：旧式艺术字（`v:textpath` 的 `string`，水印也是）没了算 text；字没少但从表格格子里挪到了表外算 text，只在本次没有编辑时判；旧公式对象（ProgID 以 `Equation` 开头）变成新式公式算 picture，因为对象里的内容读不了，不能说没丢。这些不能报成「没核过」：没核过照旧直接存进原文件。
 - `zetaOfficeRelay.createRelayExecutor` 是宿主接收 LOWA、原生 Writer 导出结果的共同边界。`export_document` 的字节先经 `utils/docxSaveGuard.js`，按 ZIP 内是否有 `word/document.xml` 判断 DOCX，再交自动保存、手动保存、另存副本及比对稿调用方；不能按名称后缀跳过检查，也不能移到上传之后。其他格式保持原字节。
 - SAX 流式检查包内 XML；只拒绝引擎写出的核心部件的新损坏（document、footnotes/endnotes、comments、header/footer、styles、numbering、settings、fontTable、内容类型及这些流的关系）。customXml、VML、webSettings 等其他部件异常只记日志。打开文件时记录已坏的核心部件名，不保留源字节；它们不阻止后来保存。基线检查失败/超时则不推测损坏是否新增。正常文件保持字节相同；检查异常、超时或不支持的 DTD/编码只记录日志并沿用原导出。已经证实核心 XML 新增损坏时，修复不成功则返回 `DOCX_INVALID_XML`，不返回可发布字节。
 - 修复只处理两类已验证结构：链接开头 PAGE 域被删除时漏掉的删除结束标记（还必须把错放在域代码前的后续文字放回域后）；以及开元素栈证明次序颠倒、且中间没有内容的相邻 hyperlink/del 结束标记。后者不移动任何内容。其他结构不推测；修复后须重新通过 XML 检查。修复与检查共用 1500 ms 预算，不再设 1 MiB 修复限制；字段匹配限于不重叠的链接片段，闭标签扫描及拼接均向前处理。**存盘前被我们自己还原过域代码的部件例外**：排在最前、不受 1500 ms 限制查完，修复另给一份时间；其余部件照旧受限。
