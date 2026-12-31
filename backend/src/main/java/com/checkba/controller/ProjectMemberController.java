@@ -23,6 +23,10 @@ import java.util.stream.Collectors;
 @RequestMapping("/api/projects")
 @RequiredArgsConstructor
 public class ProjectMemberController {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.ProjectHandoverService handover;
 
     private final ProjectMemberService projectMemberService;
     private final ClientInvitationService clientInvitationService;
@@ -35,7 +39,8 @@ public class ProjectMemberController {
         
         // 越权校验：此前无成员校验，可枚举任意项目的成员名单/用户名
         Long callerId = AuthController.getUserIdFromSession(sessionId);
-        if (callerId == null || !projectMemberService.hasReadPermission(projectId, callerId)) {
+        if (callerId == null || !projectMemberService.hasReadPermission(projectId, callerId)
+                && !projectMemberService.managesMembers(projectId, callerId)) {
             throw new IllegalArgumentException(com.checkba.service.LangText.of("无权访问该项目成员", "You do not have access to this project's members"));
         }
         // 客户（访问码进来的 CLIENT）不读名单：门户与客户工作区都不用这张表，而它带着律师的
@@ -71,6 +76,8 @@ public class ProjectMemberController {
                 // 官网账户 id：本机名单与案件库名单的唯一去重键（spec 2026-09-14 §2.6）。
                 // 不知道就是 null，前端退回按用户名比。
                 map.put("accountId", projectMemberService.accountIdFor(user, callerId));
+            } else if (accountNames != null && accountNames.gone(member.getUserId())) {
+                map.putAll(deletedUser());
             }
             // C16：客户行带上「能看到加入之前的消息吗」，律师在参与人名单里就能核对每位客户的范围
             if (member.getRole() != null && member.getRole().startsWith("CLIENT")) {
@@ -96,12 +103,40 @@ public class ProjectMemberController {
                 ownerMap.put("accountId", projectMemberService.accountIdFor(owner, callerId));
                 resultList.add(0, ownerMap); // Add to top
             }
+        } else if (accountNames != null) {
+            // The owner closed their account: their place stays, without a name (dev-board#2715)
+            Long gone = projectMemberService.ownerId(projectId);
+            if (accountNames.gone(gone)) {
+                resultList.removeIf(m -> gone.equals(m.get("userId")));
+                Map<String, Object> place = deletedUser();
+                place.put("id", 0L);
+                place.put("userId", gone);
+                place.put("role", "ADMIN");
+                place.put("owner", true);
+                place.put("joinedAt", null);
+                resultList.add(0, place);
+            }
         }
 
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("data", resultList);
+        // The desktop app reads this list anyway; without an invitation the field is left out (dev-board#2715)
+        var asked = handover == null ? null : handover.askedOf(projectId, callerId);
+        if (asked != null) result.put("handoverInvitation", asked);
+        // Said only when there is no owner to turn to; their account may still be in the list for a while
+        String ownerState = handover == null ? null : handover.ownerState(projectId);
+        if (ownerState != null && !com.checkba.model.entity.Project.OWNER_ACTIVE.equals(ownerState)) result.put("ownerState", ownerState);
         return result;
+    }
+
+    private static Map<String, Object> deletedUser() {
+        Map<String, Object> m = new HashMap<>();
+        m.put("deleted", true);
+        m.put("username", "");
+        m.put("displayName", com.checkba.service.account.AccountNames.deleted());
+        m.put("accountId", null);
+        return m;
     }
 
     /**

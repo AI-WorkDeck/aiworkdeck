@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check the shell script
         run: shellcheck deploy/backup/awd-inc-backup-db.sh
       # The runner's own server, so that server and client tools are the same version, as on our machines.
@@ -36,12 +36,14 @@ jobs:
           AWD_BACKUP_TEST_LARGE: '1'
           AWD_BACKUP_TEST_PG: '1'
           PGHOST: 127.0.0.1
-        run: python3 -I deploy/backup/awd-inc-backup_test.py -v
+        run: |
+          python3 -I deploy/backup/check-rule-overlap_test.py -v
+          python3 -I deploy/backup/awd-inc-backup_test.py -v
 
   oldest-python:
     name: Python 3.6, as root
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - run: docker run --rm -v "$PWD:/src:ro" -w /src python:3.6 python3 -I deploy/backup/awd-inc-backup_test.py -v
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker run --rm -v "$PWD:/src:ro" -w /src python:3.6 sh -ec 'python3 -I deploy/backup/check-rule-overlap_test.py -v; python3 -I deploy/backup/awd-inc-backup_test.py -v'

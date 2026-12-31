@@ -36,6 +36,53 @@ public class SensitiveController {
         this.projectRepository = projectRepository;
     }
 
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTransactionManager(org.springframework.transaction.PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
+    /**
+     * 占住路径、定名落盘、登记（含「不给 AI 看」）放在同一个事务里（dev-board#3044）：文件夹对账在提交之前不会把刚写好的
+     * 文件另外登记成没有标记的行；登记不成，写好的文件一并删掉。
+     */
+    private <T> T together(java.util.concurrent.Callable<T> body) throws Exception {
+        if (transactionManager == null) return body.call();
+        var status = transactionManager.getTransaction(null);
+        T result;
+        try {
+            result = body.call();
+        } catch (Exception | Error e) {
+            transactionManager.rollback(status);
+            throw e;
+        }
+        transactionManager.commit(status);
+        return result;
+    }
+
+    /** 回滚连登记一起撤；没有事务时登记已经落库，要自己删。 */
+    private void unregister(Exception failure, ProjectFile saved, Long userId) {
+        if (transactionManager == null) cleanup(failure, () -> projectFileService.permDelete(saved.getId(), userId));
+    }
+
+    /** 事务回滚后删掉写好的文件；排在释放路径占用之前，不会误删之后别人写到同一位置的文件。 */
+    private void onRollback(Cleanup cleanup) {
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) return;
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override public int getOrder() { return LOWEST_PRECEDENCE - 1; }
+                    @Override public void afterCompletion(int status) {
+                        if (status == STATUS_COMMITTED) return;
+                        try {
+                            cleanup.run();
+                        } catch (Exception e) {
+                            log.error("Sensitive output could not be removed after rollback: {}", e.getClass().getSimpleName());
+                        }
+                    }
+                });
+    }
+
     public record Request(Long fileId, List<String> strategies, String mode, @com.fasterxml.jackson.annotation.JsonAlias("customWords") List<String> customTerms,
                           List<String> excludedTerms, String password, String recoveryKit) {
         SensitiveService.Options options() {
@@ -220,8 +267,13 @@ public class SensitiveController {
         String content = mapping.encrypt(password);
         if (existing != null) return projectFileService.overwriteTextContent(existing.getProjectId(), existing.getId(), content, userId);
         Path folder = storageServiceFactory.getStorageService().load(anchor.getFilePath()).getFile().toPath().toAbsolutePath().getParent();
-        Path temp = Files.createTempFile(folder, "[mapping]-", ".awd-recovery");
+        // 点号开头：处理到一半时文件夹对账不登记它
+        Path temp = Files.createTempFile(folder, ".[mapping]-", ".awd-recovery");
         Files.writeString(temp, content, java.nio.charset.StandardCharsets.UTF_8);
+        return together(() -> registerMapping(anchor, temp, userId));
+    }
+
+    private ProjectFile registerMapping(ProjectFile anchor, Path temp, Long userId) throws Exception {
         Path named;
         try {
             named = rename(anchor, temp, LangText.of("脱敏映射表（勿删）", "De-identification mapping (do not delete)") + ".awd-recovery");
@@ -239,7 +291,7 @@ public class SensitiveController {
         try {
             projectFileService.markSensitiveMapping(saved, true);
         } catch (Exception e) {
-            cleanup(e, () -> projectFileService.permDelete(saved.getId(), userId));
+            unregister(e, saved, userId);
             throw e;
         }
         return saved;
@@ -326,35 +378,7 @@ public class SensitiveController {
             } else {
                 result = sensitiveService.processFile(file.getAbsolutePath(), request.options(), source.getName(), readOnly, containerNames);
             }
-            ProjectFile saved = null;
-            Path neutral = Path.of(result.path()), renamed;
-            try {
-                renamed = rename(source, neutral, result.name());
-            } catch (Exception e) {
-                cleanup(e, () -> Files.deleteIfExists(neutral));
-                throw e;
-            }
-            Path output = renamed;
-            Path kitPath = output.resolveSibling(output.getFileName() + ".awd-recovery");
-            ProjectFile recoveryFile = null;
-            boolean kitCreated = false;
-            try {
-                if (!result.recoveryKit().isEmpty()) {
-                    Files.writeString(kitPath, result.recoveryKit(), java.nio.charset.StandardCharsets.UTF_8,
-                            StandardOpenOption.CREATE_NEW);
-                    kitCreated = true;
-                    recoveryFile = register(source, kitPath, userId, false);
-                }
-                saved = register(source, output, userId, action.equals("restore"));
-                if (recoveryFile != null) projectFileService.linkSensitiveRecovery(saved, recoveryFile);
-            } catch (Exception e) {
-                cleanup(e, () -> Files.deleteIfExists(output));
-                ProjectFile documentToRemove = saved, recoveryToRemove = recoveryFile;
-                if (documentToRemove != null) cleanup(e, () -> projectFileService.permDelete(documentToRemove.getId(), userId));
-                if (recoveryToRemove != null) cleanup(e, () -> projectFileService.permDelete(recoveryToRemove.getId(), userId));
-                if (kitCreated) cleanup(e, () -> Files.deleteIfExists(kitPath));
-                throw e;
-            }
+            ProjectFile saved = together(() -> registerOutput(source, result, userId, action.equals("restore")));
             // Preserve the original endpoint contract for clients which do not yet send a mode.
             if (action.equals("desensitize") && request.mode() == null) return response(200, saved);
             List<String> warnings = new ArrayList<>(extraWarnings);
@@ -376,6 +400,41 @@ public class SensitiveController {
         }
     }
 
+    /** 结果（和恢复材料）定名、落盘、登记。 */
+    private ProjectFile registerOutput(ProjectFile source, SensitiveService.Result result, Long userId, boolean aiBlocked) throws Exception {
+        ProjectFile saved = null;
+        Path neutral = Path.of(result.path()), renamed;
+        try {
+            renamed = rename(source, neutral, result.name());
+        } catch (Exception e) {
+            cleanup(e, () -> Files.deleteIfExists(neutral));
+            throw e;
+        }
+        Path output = renamed;
+        Path kitPath = output.resolveSibling(output.getFileName() + ".awd-recovery");
+        ProjectFile recoveryFile = null;
+        boolean kitCreated = false;
+        try {
+            if (!result.recoveryKit().isEmpty()) {
+                Files.writeString(kitPath, result.recoveryKit(), java.nio.charset.StandardCharsets.UTF_8,
+                        StandardOpenOption.CREATE_NEW);
+                kitCreated = true;
+                onRollback(() -> Files.deleteIfExists(kitPath));
+                recoveryFile = register(source, kitPath, userId, false);
+            }
+            saved = register(source, output, userId, aiBlocked);
+            if (recoveryFile != null) projectFileService.linkSensitiveRecovery(saved, recoveryFile);
+        } catch (Exception e) {
+            cleanup(e, () -> Files.deleteIfExists(output));
+            ProjectFile documentToRemove = saved, recoveryToRemove = recoveryFile;
+            if (documentToRemove != null) unregister(e, documentToRemove, userId);
+            if (recoveryToRemove != null) unregister(e, recoveryToRemove, userId);
+            if (kitCreated) cleanup(e, () -> Files.deleteIfExists(kitPath));
+            throw e;
+        }
+        return saved;
+    }
+
     /**
      * 中性临时文件改成建议名（dev-board#1713 #98）。同一文件夹已有同名项（含回收站、磁盘残留）
      * 或其恢复材料名被占用时加「 (n)」序号，与项目文件的重名规则一致。
@@ -393,8 +452,13 @@ public class SensitiveController {
                     || storage.exists(relativePath(source, candidate)) || storage.exists(relativePath(source, kit))
                     || projectFileService.isNameTaken(source.getProjectId(), source.getParentId(), candidate)
                     || projectFileService.isNameTaken(source.getProjectId(), source.getParentId(), kit)) continue;
+            projectFileService.reserveNewPath(relativePath(source, candidate));
+            projectFileService.reserveNewPath(relativePath(source, kit));
+            if (Files.exists(target) || Files.exists(output.resolveSibling(kit))) continue; // taken while waiting for the path
             try {
-                return Files.move(output, target);
+                Files.move(output, target);
+                onRollback(() -> Files.deleteIfExists(target));
+                return target;
             } catch (FileAlreadyExistsException ignored) {
                 // Another request took this name between the check and the move.
             }
@@ -444,6 +508,7 @@ public class SensitiveController {
         ProjectFile saved = aiBlocked
                 ? projectFileService.createAiBlockedFile(source.getProjectId(), source.getParentId(), name, type, Files.size(output), relative, wpsFileId, userId)
                 : projectFileService.createFile(source.getProjectId(), source.getParentId(), name, type, Files.size(output), relative, wpsFileId, userId);
+        if (!alreadyStored) onRollback(() -> storage.delete(saved.getFilePath()));
         try {
             if (!alreadyStored) {
                 try (var input = Files.newInputStream(output)) { storage.save(saved.getFilePath(), input); }
@@ -451,7 +516,7 @@ public class SensitiveController {
             }
             return saved;
         } catch (Exception e) {
-            cleanup(e, () -> projectFileService.permDelete(saved.getId(), userId));
+            unregister(e, saved, userId);
             throw e;
         }
     }

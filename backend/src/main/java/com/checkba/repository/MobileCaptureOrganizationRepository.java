@@ -8,5 +8,6 @@ import java.util.Optional;
 
 public interface MobileCaptureOrganizationRepository extends JpaRepository<MobileCaptureOrganization,Long> {
     Optional<MobileCaptureOrganization> findByUserIdAndClientMediaId(Long userId,String clientMediaId);
+    long deleteByUserIdAndDeviceIdAndProjectKey(Long userId,String deviceId,String projectKey);
     long deleteByUserId(Long userId);
 }

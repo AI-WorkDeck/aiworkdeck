@@ -370,4 +370,15 @@ public class LocalFileStorageService implements StorageService {
         }
         return 0;
     }
+
+    @Override
+    public java.util.List<String> list(String folder) {
+        Path dir = storageResolver.resolve(folder);
+        if (!Files.isDirectory(dir)) return java.util.List.of();
+        try (var files = Files.list(dir)) {
+            return files.filter(Files::isRegularFile).map(f -> f.getFileName().toString()).toList();
+        } catch (IOException e) {
+            throw new StorageException("Could not list a folder", e);
+        }
+    }
 }

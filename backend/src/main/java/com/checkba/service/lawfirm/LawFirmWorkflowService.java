@@ -21,6 +21,9 @@ import java.util.*;
 /** Cloud authority for explicitly submitted conflicts. No legacy table, local project or financial data access. */
 @Service @RequiredArgsConstructor
 public class LawFirmWorkflowService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
+
     private final LawFirmAuthority authority;
     private final LawFirmCommitteeAppointmentRepository appointments;
     private final LawFirmWorkflowRepository workflows;
@@ -412,7 +415,7 @@ public class LawFirmWorkflowService {
     /** Colleague name from the (request-cached) directory; null when it cannot be resolved, never an account id. */
     private String displayName(LawFirmAuthority.Member me,Long userId) {
         if(Objects.equals(me.userId(),userId)) return me.name();
-        try { return authority.requireMember(me.userId(),userId).name(); } catch(RuntimeException unresolved) { return null; }
+        try { return authority.requireMember(me.userId(),userId).name(); } catch(RuntimeException unresolved) { return com.checkba.service.account.AccountNames.shown(accountNames,userId,null); }
     }
     private Map<String,Object> appointmentView(LawFirmCommitteeAppointment a,LawFirmAuthority.Member member) {
         return Map.of("id",a.getId(),"member",member,"state",a.getState(),"version",a.getVersion());

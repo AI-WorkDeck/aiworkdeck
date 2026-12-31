@@ -131,6 +131,7 @@ public class ImAgentService {
                 authorize(c,userId);
                 return c;
             }
+            if (verifiedProject!=null) projectPermissions.requireActiveOwner(verifiedProject);
             ImConversation c=new ImConversation(); c.setId(UUID.randomUUID().toString()); c.setTitle(title);
             c.setType(privateChat ? "AGENT_DIRECT" : "GROUP"); c.setOwnerId(userId);
             c.setCreatedAt(Instant.now()); c.setLastMessageAt(c.getCreatedAt());
@@ -345,7 +346,8 @@ public class ImAgentService {
     private boolean keptFromAi(String sourceFileUid,String name) {
         if (com.checkba.service.sensitive.SensitiveRecoveryKit.isRecoveryFile(name)) return true;
         if (sourceFileUid==null || sourceFileUid.isBlank()) return false;
-        return projectFiles==null || purgedMarks==null || projectFiles.isAiBlockedUid(sourceFileUid) || purgedMarks.existsByFileUid(sourceFileUid);
+        return projectFiles==null || purgedMarks==null || projectFiles.isAiBlockedUid(sourceFileUid) || purgedMarks.existsByFileUid(sourceFileUid)
+                || projectFiles.findMadeFromTranscriptsByUid(sourceFileUid).stream().anyMatch(com.checkba.service.ProjectFileAccessService::isKeptFromAi);
     }
 
     private String attachmentContext(Snapshot snapshot) {
@@ -372,7 +374,7 @@ public class ImAgentService {
                 || (Boolean.TRUE.equals(c.getAgentPrivate()) && !userId.equals(c.getOwnerId()))) throw bad(com.checkba.service.LangText.of("会话权限已变化", "Conversation permissions have changed"));
     }
 
-    private static Long projectAssociation(ImConversation c) {
+    static Long projectAssociation(ImConversation c) {
         return c.getProjectId()!=null ? c.getProjectId() : c.getAgentProjectId();
     }
 
@@ -386,6 +388,7 @@ public class ImAgentService {
         if (projectId!=null && (projectPermissions.isClient(projectId,userId)
                 || users.findById(userId).map(User::getRole).filter("CLIENT"::equals).isPresent()))
             throw bad(com.checkba.service.LangText.of("客户可以查看项目助手回复，请由项目内部成员发起回复", "Clients can view Project Assistant replies; please ask an internal project member to initiate a reply"));
+        if (projectId!=null) projectPermissions.requireActiveOwner(projectId);
     }
 
     private MemorySpaceView requireSpace(Long userId,String scope,String key) {

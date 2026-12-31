@@ -41,6 +41,8 @@ import java.util.regex.Pattern;
  */
 @Service
 public class PluginDocService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     public static final int MAX_DOCS_PER_PROJECT = 50;
     public static final int MAX_ENTRIES_PER_DOC = 120_000;
@@ -127,6 +129,10 @@ public class PluginDocService {
             out.add(view(d));
         }
         return out;
+    }
+
+    public boolean exists(String docId) {
+        return docs.existsById(docId);
     }
 
     /** 文档存在且属于 (插件, 项目)；否则 not_found（不区分「别人的」与「不存在」）。 */
@@ -439,7 +445,7 @@ public class PluginDocService {
         if (userId == null) return null;
         try {
             return users.findById(userId).map(u -> u.getDisplayName() != null && !u.getDisplayName().isBlank()
-                    ? u.getDisplayName() : u.getUsername()).orElse(null);
+                    ? u.getDisplayName() : u.getUsername()).orElseGet(() -> com.checkba.service.account.AccountNames.shown(accountNames, userId, null));
         } catch (Exception e) {
             return null;
         }

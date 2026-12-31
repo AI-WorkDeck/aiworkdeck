@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who}が {name} を案件ファイルに追加しました",
   "eventMemberRemoved": "{who}が {name} を案件ファイルから削除しました",
   "eventMemberRoleChanged": "{who}が {name} の役割を{role}に変更しました",
+  "eventOwnerTaken": "{who}がプロジェクトを引き継ぎました",
+  "eventOwnerAssigned": "{who}が {name} を責任者に指定しました",
   "mergeTabName": "マージ比較原稿：{name}",
   "mergeHeadline": "マージ比較原稿 · {name} · {main}が {mainCount} 箇所を変更 · {other}が {otherCount} 箇所を変更 · 同じ段落を双方が変更：{conflicts} 箇所",
   "mergeHeadlineReadonly": "マージ済み原稿（読み取り専用）· {name}",

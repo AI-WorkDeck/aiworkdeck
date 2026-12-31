@@ -404,7 +404,8 @@ public class SensitiveService {
 
     private Path outputPath(Path source, String ext, String prefix) throws IOException {
         // The temporary file stays neutral; the display name comes from outputName (redacted source name).
-        return Files.createTempFile(source.toAbsolutePath().getParent(), "[" + prefix + "]-", "." + ext);
+        // The leading dot keeps the folder check from registering it before it has its final name (dev-board#3044).
+        return Files.createTempFile(source.toAbsolutePath().getParent(), ".[" + prefix + "]-", "." + ext);
     }
 
     /** 上次处理加的后缀（含登记时的重名序号），复敏时去掉再加「（已复敏）」。 */

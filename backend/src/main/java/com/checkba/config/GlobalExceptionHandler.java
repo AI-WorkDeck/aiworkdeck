@@ -4,6 +4,7 @@
 package com.checkba.config;
 
 import com.checkba.exception.FeatureNotConfiguredException;
+import com.checkba.exception.LocalServiceBusyException;
 import com.checkba.exception.UnauthorizedException;
 import com.checkba.service.LangText;
 import com.checkba.util.LogSafe;
@@ -34,6 +35,9 @@ public class GlobalExceptionHandler {
      * 且后端文案英文化后整条失效。
      */
     public static final int CODE_UNAUTHENTICATED = 4010;
+
+    /** 本地可选组件正在运行但响应超时（如首次加载模型），区别于 4001（组件未安装）。 */
+    public static final int CODE_LOCAL_SERVICE_BUSY = 4091;
 
     @ExceptionHandler(UnauthorizedException.class)
     public ResponseEntity<Map<String, Object>> handleUnauthorizedException(UnauthorizedException e) {
@@ -69,6 +73,19 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .header("Retry-After", String.valueOf(retryAfterSeconds))
                 .body(result);
+    }
+
+    /**
+     * 本地组件繁忙/冷启动超时：返回 code=4091 + feature，前端原样展示提示而不引导去重装组件。
+     */
+    @ExceptionHandler(LocalServiceBusyException.class)
+    public ResponseEntity<Map<String, Object>> handleLocalServiceBusy(LocalServiceBusyException e) {
+        log.warn("Local service busy [{}]: {}", e.getFeature(), e.getMessage());
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", CODE_LOCAL_SERVICE_BUSY);
+        result.put("feature", e.getFeature());
+        result.put("message", e.getMessage());
+        return ResponseEntity.ok().body(result);
     }
 
     /**
@@ -259,6 +276,24 @@ public class GlobalExceptionHandler {
         return response;
     }
 
+    /** dev-board#2715：案卷的负责人已注销，还没有人接手。 */
+    @ExceptionHandler(com.checkba.service.ProjectOwnershipGuard.OwnerlessProjectException.class)
+    public ResponseEntity<Map<String, Object>> handleOwnerlessProject(com.checkba.service.ProjectOwnershipGuard.OwnerlessProjectException e) {
+        ResponseEntity<Map<String, Object>> response = handleIllegalArgumentException(e);
+        response.getBody().put("reason", com.checkba.service.ProjectOwnershipGuard.OwnerlessProjectException.REASON);
+        return response;
+    }
+
+    /** dev-board#2715: a project did not get a new owner; errorKind tells the client why. */
+    @ExceptionHandler(com.checkba.service.account.ProjectHandoverService.HandoverException.class)
+    public ResponseEntity<Map<String, Object>> handleHandover(com.checkba.service.account.ProjectHandoverService.HandoverException e) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        result.put("message", e.getMessage());
+        result.put("errorKind", e.kind());
+        return ResponseEntity.status(e.status()).body(result);
+    }
+
     /** dev-board#2588: assistants answer with a real HTTP status (404 not yours, 409 default one) in the usual shape. */
     @ExceptionHandler(com.checkba.service.assistant.AssistantException.class)
     public ResponseEntity<Map<String, Object>> handleAssistant(com.checkba.service.assistant.AssistantException e) {
@@ -398,6 +433,8 @@ public class GlobalExceptionHandler {
             result.put("message", gone.getMessage());
             return ResponseEntity.ok().body(result);
         }
+        var ownerless = com.checkba.service.ProjectOwnershipGuard.OwnerlessProjectException.in(e);
+        if (ownerless != null) return handleOwnerlessProject(ownerless);
         if (phoneRequest()) log.error("Phone request failed: {}", e.getClass().getName());
         else log.error("GlobalExceptionHandler caught Exception: {} {}", route(), LogSafe.why(e), LogSafe.trace(e));
         Map<String, Object> result = new HashMap<>();

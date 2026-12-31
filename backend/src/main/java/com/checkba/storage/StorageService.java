@@ -98,6 +98,11 @@ public interface StorageService {
      */
     boolean exists(String fileId);
 
+    /** 一个文件夹里直接放着的文件名；文件夹不存在回空。 */
+    default java.util.List<String> list(String folder) throws StorageException {
+        throw new StorageException("Storage does not support listing a folder");
+    }
+
     /**
      * 追加内容到文件末尾 (用于断点续传)
      *

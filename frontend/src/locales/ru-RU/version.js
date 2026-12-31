@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who} добавил(а) {name} в дело",
   "eventMemberRemoved": "{who} удалил(а) {name} из дела",
   "eventMemberRoleChanged": "{who} изменил(а) роль {name} на «{role}»",
+  "eventOwnerTaken": "{who} теперь отвечает за проект",
+  "eventOwnerAssigned": "{who} назначил(а) ответственным: {name}",
   "mergeTabName": "Сверка объединения: {name}",
   "mergeHeadline": "Сверка объединения · {name} · {main}: изменений {mainCount} · {other}: изменений {otherCount} · абзацев, изменённых с обеих сторон: {conflicts}",
   "mergeHeadlineReadonly": "Объединённый вариант (только для чтения) · {name}",

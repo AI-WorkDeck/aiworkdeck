@@ -123,6 +123,10 @@ export default {
     "retry": "Tekrar dene",
     "bootingLocal": "Yerel hizmet başlatılıyor",
     "bootingEmulated": "Sanallaştırılmış/emüle edilmiş ortam algılandı. İlk başlatma birkaç dakika sürebilir, lütfen bekleyin.",
-    "detailLabel": "Ayrıntılar: "
+    "detailLabel": "Ayrıntılar: ",
+    "databaseUnreadable": "Bu bilgisayardaki veritabanı açılamıyor. Uygulama özgün dosyayı boşaltmadı veya başka bir dosyayla değiştirmedi.",
+    "databaseFile": "Veritabanının konumu:",
+    "databaseBackups": "Yedeklerin konumu:",
+    "databaseNoBackup": "Henüz yedek yok."
   }
 }

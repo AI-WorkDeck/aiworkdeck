@@ -66,6 +66,7 @@ export default {
     PROJECT_MEMBER_ADDED: '项目添加成员',
     PROJECT_MEMBER_REMOVED: '项目移出成员',
     PROJECT_MEMBER_ROLE_CHANGED: '项目成员角色变更',
+    PROJECT_OWNER_CHANGED: '项目负责人变更',
     CLIENT_INVITE_ISSUED: '签发客户访问码',
     CLIENT_PORTAL_LOGIN: '客户门户登录',
     CLIENT_PORTAL_CHAT_JOINED: '客户进入门户项目沟通',

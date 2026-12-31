@@ -17,6 +17,8 @@ import dev.langchain4j.model.chat.ChatLanguageModel;
 import dev.langchain4j.model.openai.OpenAiChatModel;
 import dev.langchain4j.model.output.Response;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -63,6 +65,8 @@ class MobileAssistantServiceTest {
     ToolRegistry tools;
     ChatLanguageModel model;
     MobileAssistantService service;
+    MobileAssistantContentSafetyService safety;
+    MobileBillingService platform;
     MobileCalendarService calendar;
     Long user,other;
     String device;
@@ -76,17 +80,18 @@ class MobileAssistantServiceTest {
         extractor=new ProjectFileTextExtractor(null,null,null,null,null);
         when(quota.subscriptionQuota(anyLong())).thenReturn(CloudStorageQuotaService.PRO_BYTES);when(quota.canRead(anyLong())).thenReturn(true);when(quota.canWrite(anyLong())).thenReturn(true);when(quota.canUse(anyLong())).thenReturn(true);
         when(backup.enabled(anyLong())).thenReturn(true);
-        org.mockito.stubbing.Answer<ChatModelFactory.PlatformChatModel> platform = call -> {
+        org.mockito.stubbing.Answer<ChatModelFactory.PlatformChatModel> modelFor = call -> {
             assertEquals(user,PlatformAiUserScope.current());
             assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
             return new ChatModelFactory.PlatformChatModel(model,"synthetic-model");
         };
-        when(models.getPlatformChatModel(any(),any())).thenAnswer(platform); // project summaries
-        when(models.getPlatformAnswerModel(any(),anyInt(),any())).thenAnswer(platform); // what the person asked
+        when(models.getPlatformChatModel(any(),any())).thenAnswer(modelFor); // project summaries
+        when(models.getPlatformAnswerModel(any(),anyInt(),any())).thenAnswer(modelFor); // what the person asked
         when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("合成摘要：甲方为原告，需于周五提交材料。来源：证据.txt；仅覆盖已读材料。")));
         when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from("基于已核对的资料回答。")));
         when(model.generate(anyList())).thenReturn(Response.from(AiMessage.from("基于已核对的资料回答。")));
-        var safety=new MobileAssistantContentSafetyService(new com.checkba.service.UserActivityLogService(activityLogs,projects,mock(com.checkba.service.ProjectMemberService.class)),feedback);
+        platform=mock(MobileBillingService.class);
+        safety=new MobileAssistantContentSafetyService(new com.checkba.service.UserActivityLogService(activityLogs,projects,mock(com.checkba.service.ProjectMemberService.class)),feedback);
         calendar=new MobileCalendarService(calendarConsents,calendarSnapshots,directories,users,quota,new ObjectMapper());
         service=new MobileAssistantService(consents,summaries,turns,directories,backup,quota,extractor,models,tools,usage,users,transactions,desktopCopies,safety,calendar);
         var dir=new MobileProjectDir();dir.setUserId(user);dir.setDeviceId(device);dir.setProjectKey(key);dir.setName("合成案卷");dir.setUpdatedAt(LocalDateTime.now());directories.saveAndFlush(dir);
@@ -145,6 +150,306 @@ class MobileAssistantServiceTest {
                 .arguments(new ObjectMapper().writeValueAsString(Map.of("summaryId",id,"sourceId",file.getUid(),"offset","0"))).build();
         when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(read))),Response.from(AiMessage.from(raw)));
         assertEquals(raw,service.chat(user,chat("看看函里怎么写的")).get("answer"));
+    }
+    /** PR #2872 复核必改：余额用完、没登录、登录失效以及无错误标记的法宝 900001 积分用完，手机端回答都须附「未核实」；正常查到不误标。 */
+    @Test void blockedAccountAndUnmarkedPkulawCreditExhaustionAppendUnverifiedNoteOnMobile() throws Exception {
+        enable();
+        String raw="按《民法典》第585条可以酌减。";
+        String note="\n\n未核实：下列法条或利率在能读到的文件和法律数据库结果里没有找到出处，引用前请核对。（《民法典》第585条）";
+        String args="{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}";
+        var spec=ToolSpecification.builder().name("get_law_article").description("Synthetic existing tool").build();
+        when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(),null,spec,null,false)));
+        var lookup=ToolExecutionRequest.builder().id("law").name("get_law_article").arguments(args).build();
+
+        for (var kind : List.of(com.checkba.service.platform.GatewayException.Kind.NO_CREDITS,
+                com.checkba.service.platform.GatewayException.Kind.NOT_CONNECTED,
+                com.checkba.service.platform.GatewayException.Kind.UNAUTHORIZED)) {
+            var channel=mock(com.checkba.service.legal.PkulawChannel.class);
+            when(channel.callTool(anyString(),anyString(),anyMap()))
+                    .thenThrow(new com.checkba.service.platform.GatewayException(kind,"synthetic"));
+            var realRegistry=new ToolRegistry(List.of(new com.checkba.service.ai.tools.LegalTools(null,channel,null)),
+                    new com.checkba.service.ai.PluginService(),new com.checkba.service.ai.ClientCapabilityService());
+            org.springframework.test.util.ReflectionTestUtils.setField(realRegistry,"sseEmitterService",mock(com.checkba.service.ai.SseEmitterService.class));
+            realRegistry.init();
+            var realResult=realRegistry.execute("get_law_article",args,new com.checkba.service.ai.tools.ToolContext(1L,"m-blocked",7L,null));
+            when(tools.execute(anyString(),anyString(),any())).thenReturn(realResult);
+            when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(lookup))),Response.from(AiMessage.from(raw)));
+            assertEquals(raw+note,service.chat(user,chat("违约金能调低吗")).get("answer"),"kind="+kind+" 应附未核实");
+        }
+
+        // 法宝积分用完但返回里没带 isError 错误标记
+        when(tools.execute(anyString(),anyString(),any()))
+                .thenReturn(new ToolRegistry.ToolResult("900001 积分不足，请前往 mcp.pkulaw.com/console 充值",null,true));
+        when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(lookup))),Response.from(AiMessage.from(raw)));
+        assertEquals(raw+note,service.chat(user,chat("违约金能调低吗")).get("answer"),"无错误标记的法宝 900001 也应附未核实");
+
+        // 对照：正常查到不误标
+        when(tools.execute(anyString(),anyString(),any())).thenReturn(new ToolRegistry.ToolResult("当事人可以约定违约金。",null,true));
+        when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(lookup))),Response.from(AiMessage.from(raw)));
+        assertEquals(raw,service.chat(user,chat("违约金能调低吗")).get("answer"),"正常查到不能误标");
+    }
+
+    /** dev-board#3071 + #2881：手机端对单条/多条/带法名/不带法名未查法条点名标未核实，已查到和合同条款不误标，用录好的法宝回复实跑。 */
+    @Test void unqueriedArticlesSingleMultiNamedBareAndPartialLookupOnMobile() throws Exception {
+        enable();
+        String found1082 = cn.hutool.json.JSONUtil.parseObj(
+                java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article.raw")))
+                .getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+        var spec = ToolSpecification.builder().name("get_law_article").description("Synthetic").build();
+        var searchSpec = ToolSpecification.builder().name("law_search").description("Synthetic").build();
+        when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, spec, null, false)));
+        when(tools.resolve("law_search")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, searchSpec, null, false)));
+
+        // 1. 多条并列、只查了 1082、没查 585，且开头带「经核实」-> 只点名 585，绝不点名 1082
+        var call1082 = ToolExecutionRequest.builder().id("m1082").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}").build();
+        when(tools.execute(eq("get_law_article"), anyString(), any())).thenReturn(new ToolRegistry.ToolResult(found1082, null, true));
+        String multiAns = "经核实，《民法典》第1082条保护孕期女方；《民法典》第585条允许酌减违约金。";
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(List.of(call1082))), Response.from(AiMessage.from(multiAns)));
+        String multiOut = service.chat(user, chat("查1082和585")).get("answer").toString();
+        assertTrue(multiOut.contains("未核实") && multiOut.substring(multiOut.lastIndexOf("未核实")).contains("585"), multiOut);
+        assertFalse(multiOut.substring(multiOut.lastIndexOf("未核实")).contains("1082"), "已查到的1082不应标：" + multiOut);
+
+        // 2. 不带法名的裸条号（中英文），没去查 -> 标未核实并点名
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from("按第585条，违约金条款可以请求酌减。")));
+        String bareZh = service.chat(user, chat("违约金条款能酌减吗")).get("answer").toString();
+        assertTrue(bareZh.contains("未核实") && bareZh.contains("第585条"), bareZh);
+
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from("Under Article 585, excessive liquidated damages can be reduced.")));
+        String bareEn = service.chat(user, chat("Can liquidated damages be reduced?")).get("answer").toString();
+        assertTrue(bareEn.toLowerCase(Locale.ROOT).contains("not verified") && bareEn.contains("Article 585"), bareEn);
+
+        // 3. #2881 检查 B：584 正文偶然提到第五百八十五条，或 law_search 摘要提过 585 但查 585 失败 -> 585 仍须点名未核实，584 不标
+        var call584 = ToolExecutionRequest.builder().id("m584").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"584\"}").build();
+        var call585 = ToolExecutionRequest.builder().id("m585").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build();
+        when(tools.execute(eq("get_law_article"), anyString(), any())).thenAnswer(inv -> {
+            String a = inv.getArgument(1, String.class);
+            if (a.contains("584")) return new ToolRegistry.ToolResult("第五百八十四条 损失赔偿额应当相当于因违约所造成的损失（参见第五百八十五条）。", null, true);
+            return new ToolRegistry.ToolResult("Error: [pkulaw_unavailable] 暂不可用", null, false);
+        });
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(call584, call585))),
+                Response.from(AiMessage.from("按《民法典》第584条赔偿损失，按《民法典》第585条酌减违约金。")));
+        String crossOut = service.chat(user, chat("查584和585")).get("answer").toString();
+        assertTrue(crossOut.contains("未核实") && crossOut.substring(crossOut.lastIndexOf("未核实")).contains("585"), crossOut);
+        assertFalse(crossOut.substring(crossOut.lastIndexOf("未核实")).contains("584"), crossOut);
+
+        var callSearch = ToolExecutionRequest.builder().id("ms").name("law_search").arguments("{\"query\":\"违约金\"}").build();
+        when(tools.execute(eq("law_search"), anyString(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("摘要：参见《中华人民共和国民法典》第五百八十五条。", null, true));
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(callSearch, call585))),
+                Response.from(AiMessage.from("按《民法典》第585条可以酌减。")));
+        String searchThenFailOut = service.chat(user, chat("查585")).get("answer").toString();
+        assertTrue(searchThenFailOut.contains("未核实") && searchThenFailOut.substring(searchThenFailOut.lastIndexOf("未核实")).contains("585"), searchThenFailOut);
+
+        // 4. 对照：说合同条款和用户材料的句子绝不误标；没查却写经核实+法律结论要标（清空60秒6次限流窗口再测）
+        turns.deleteAll();
+        for (String ok : List.of(
+                "经核实合同第三条，付款期限为30日",
+                "经核实，双方约定由北京仲裁委员会仲裁",
+                "经核实，判决书记载法院支持了违约金请求",
+                "已核对付款凭证")) {
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(ok)));
+            assertEquals(ok, service.chat(user, chat("帮我核对一下")).get("answer"), "不应误标：" + ok);
+        }
+        String claimOnly = "经核实，违约金过高可以请求法院酌减。";
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(claimOnly)));
+        String claimOut = service.chat(user, chat("违约金过高怎么办")).get("answer").toString();
+        assertTrue(claimOut.contains("未核实"), "手机端没查却写经核实+法律结论也应标未核实：" + claimOut);
+    }
+
+    /** 正式复核必改 3 + 必改 2 + 小问题 4/6（手机端）：无条号「经核实」在未登录/余额用完/查无时全标（中英文），用户材料全不误标。 */
+    @Test void mobileClaimWithoutArticleMarkedWhenNotSignedInNoCreditsOrNotFoundAndMaterialsUnmarked() throws Exception {
+        enable();
+        String notFound9999 = cn.hutool.json.JSONUtil.parseObj(
+                java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article_notfound.raw")))
+                .getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+
+        // 1. 没登录 / 未下发法宝工具（tools.resolve 为空）-> 严格态：无法律结论词的「经核实，可以支持。」与英文均须标未核实
+        for (String claim : List.of(
+                "经核实，可以支持。",
+                "经核实，违约金过高的，可以请求法院酌减。",
+                "已向法宝确认，可以支持。",
+                "I have verified that excessive liquidated damages may be reduced under Chinese law.",
+                "Excessive liquidated damages may be reduced by the court. Verified.")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(claim)));
+            String out = service.chat(user, chat("可以支持吗")).get("answer").toString();
+            boolean en = !claim.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+            assertTrue(en ? out.toLowerCase(Locale.ROOT).contains("unverified") : out.contains("未核实"),
+                    "手机端未下发法宝工具时必须标未核实：" + out);
+        }
+
+        // 2. 没登录时说用户材料的两句复核例句 + 其余材料词句 -> 绝不误标
+        for (String mat : List.of(
+                "经核对营业执照，法定代表人姓名一致。",
+                "已核对全部修订，争议解决条款仍写明适用中华人民共和国法律。",
+                "经核实，甲方名称前后一致",
+                "已核对付款凭证",
+                "经核实，注册地址与营业执照一致。")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(mat)));
+            assertEquals(mat, service.chat(user, chat("核对材料")).get("answer"), "手机端材料句不应误标：" + mat);
+        }
+
+        // 3. 余额用完（402 accountBlocked）后写无条号「经核实」-> 必须标未核实（中英文）
+        var spec = ToolSpecification.builder().name("get_law_article").description("Synthetic").build();
+        when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, spec, null, false)));
+        var call585 = ToolExecutionRequest.builder().id("m585").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build();
+        var channel = mock(com.checkba.service.legal.PkulawChannel.class);
+        when(channel.callTool(anyString(), anyString(), anyMap()))
+                .thenThrow(new com.checkba.service.platform.GatewayException(com.checkba.service.platform.GatewayException.Kind.NO_CREDITS, "synthetic"));
+        var realRegistry = new ToolRegistry(List.of(new com.checkba.service.ai.tools.LegalTools(null, channel, null)),
+                new com.checkba.service.ai.PluginService(), new com.checkba.service.ai.ClientCapabilityService());
+        org.springframework.test.util.ReflectionTestUtils.setField(realRegistry, "sseEmitterService", mock(com.checkba.service.ai.SseEmitterService.class));
+        realRegistry.init();
+        var blockedRes = realRegistry.execute("get_law_article", call585.arguments(), new ToolContext(1L, "m-402", 7L, null));
+        when(tools.execute(eq("get_law_article"), anyString(), any())).thenReturn(blockedRes);
+
+        for (String claim : List.of(
+                "经核实，可以支持。",
+                "I have verified that excessive liquidated damages may be reduced under Chinese law.")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(
+                    Response.from(AiMessage.from(List.of(call585))),
+                    Response.from(AiMessage.from(claim)));
+            String out = service.chat(user, chat("能调低吗")).get("answer").toString();
+            boolean en = !claim.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+            assertTrue(en ? out.toLowerCase(Locale.ROOT).contains("unverified") : out.contains("未核实"),
+                    "手机端余额用完后无条号经核实必须标未核实：" + out);
+        }
+
+        // 4. 查无第9999条后写无条号「经核实」-> 必须标未核实（中英文）
+        var call9999 = ToolExecutionRequest.builder().id("m9999").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}").build();
+        when(tools.execute(eq("get_law_article"), anyString(), any())).thenReturn(new ToolRegistry.ToolResult(notFound9999, null, true));
+        for (String claim : List.of("经核实，可以支持。", "经核实，违约金过高的，可以请求法院酌减。", "Verified: this can be supported.")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(
+                    Response.from(AiMessage.from(List.of(call9999))),
+                    Response.from(AiMessage.from(claim)));
+            String out = service.chat(user, chat("查9999")).get("answer").toString();
+            boolean en = !claim.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+            assertTrue(en ? out.toLowerCase(Locale.ROOT).contains("unverified") : out.contains("未核实"),
+                    "手机端查无后无条号经核实必须标未核实：" + out);
+        }
+
+        // 5. 小问题 6 原句：law_search 顺带提第585条，随后 get_law_article(585) 失败，回答写「经核实，按《民法典》第585条」-> 必标
+        turns.deleteAll();
+        var searchSpec = ToolSpecification.builder().name("law_search").description("Synthetic").build();
+        when(tools.resolve("law_search")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, searchSpec, null, false)));
+        var callSearch = ToolExecutionRequest.builder().id("ms6").name("law_search").arguments("{\"query\":\"违约金\"}").build();
+        when(tools.execute(eq("law_search"), anyString(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("检索摘要：顺带提及《中华人民共和国民法典》第五百八十五条。", null, true));
+        when(tools.execute(eq("get_law_article"), anyString(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("Error: [pkulaw_unavailable] 暂不可用", null, false));
+        when(model.generate(anyList(), anyList())).thenReturn(
+                Response.from(AiMessage.from(List.of(callSearch, call585))),
+                Response.from(AiMessage.from("经核实，按《民法典》第585条可以请求法院酌减。")));
+        String issue6Out = service.chat(user, chat("查585")).get("answer").toString();
+        assertTrue(issue6Out.contains("未核实") && issue6Out.substring(issue6Out.lastIndexOf("未核实")).contains("585"), issue6Out);
+
+        // 6. PR #2872 复核必改（手机端）：含合同/协议/文件词但有法律结论必须标；三句反例保持不标；第585条句必须标
+        for (String mustFlag : List.of(
+                "已查证，合同约定的违约金过高可以调低。",
+                "经核实，合同约定的违约金过高，法院会酌减。",
+                "经核实，该协议约定的竞业限制期限超过两年无效。",
+                "经核实，本文件约定的标准明显偏高，法院一般会调低。")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(mustFlag)));
+            String out = service.chat(user, chat("违约金能调低吗")).get("answer").toString();
+            assertTrue(out.contains("未核实"), "手机端法律结论不应被合同/文件词压过：" + out);
+        }
+        for (String keepUnflagged : List.of(
+                "经核实，判决书记载法院支持了违约金请求。",
+                "经核实，双方约定由北京仲裁委员会仲裁。",
+                "经核实合同第三条，付款期限为30日。")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(keepUnflagged)));
+            assertEquals(keepUnflagged, service.chat(user, chat("帮我核对一下")).get("answer"), "手机端三句反例不应误标：" + keepUnflagged);
+        }
+        turns.deleteAll();
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from("本合同的违约金过高，对第585条的适用没有障碍。")));
+        String m585 = service.chat(user, chat("违约金过高怎么办")).get("answer").toString();
+        assertTrue(m585.contains("未核实") && m585.contains("第585条"), m585);
+
+        // 7. PR #2872 复核（绑定 f85ae9b31f，手机端）：13 句应标全标，8 句纯转述合同/诉状全不误标
+        for (String mustFlag : List.of(
+                "经核实，判决书认定的违约金过高，法院会酌减。",
+                "经核实，判决书已过上诉期，可以申请强制执行。",
+                "经核实，没有判决书也可以请求法院调低违约金。",
+                "已查证，仲裁裁决书被撤销后，可以请求法院重新审理。",
+                "经核实，调解书生效后对方反悔的，不予支持。",
+                "经核实，判决书只约束当事人，这份担保合同仍然无效。",
+                "经核实，裁定书送达前保证期间不中断，保证人不承担责任。",
+                "经核实，即使判决书没有写明，迟延履行的一方也要依法加倍支付利息。",
+                "I have verified that a court will reduce excessive damages even without a prior judgment.",
+                "Verified: arbitral awards are enforceable within two years.",
+                "经核实，人民法院通常把违约金压到损失的百分之三十。",
+                "经核实，竞业限制最长两年。",
+                "I have verified that liquidated damages above 30% of the loss are excessive.")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(mustFlag)));
+            String out = service.chat(user, chat("帮我看一下")).get("answer").toString();
+            boolean en = !mustFlag.codePoints().anyMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+            assertTrue(en ? out.toLowerCase(Locale.ROOT).contains("unverified") : out.contains("未核实"),
+                    "手机端必须标出：" + mustFlag + " => " + out);
+        }
+        for (String reportOnly : List.of(
+                "经核实，合同第八条约定，逾期付款的一方承担违约责任。",
+                "经核实，合同约定赔偿损失的上限为100万元。",
+                "经核实，协议约定甲方有权要求乙方提供发票。",
+                "经核实，合同写明保证期间为六个月。",
+                "经核实，合同约定违约金不得超过合同总价的10%。",
+                "经核实，原告在起诉状里请求法院解除合同。",
+                "I have verified that the contract caps liability at $1 million.",
+                "I have verified that the agreement says either party may terminate on 30 days notice.")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(reportOnly)));
+            assertEquals(reportOnly, service.chat(user, chat("帮我核对合同")).get("answer"),
+                    "手机端纯转述合同/诉状不应误标：" + reportOnly);
+        }
+    }
+
+    /** dev-board#3072（手机端，用录好的法宝回复实跑）：原话改字或期限写错在回答末尾提示；省略号节选与阿拉伯数字写法不误报。 */
+    @Test void statuteContentMismatchIsNotedOnMobileWithoutFalsePositives() throws Exception {
+        enable();
+        String found1082 = cn.hutool.json.JSONUtil.parseObj(
+                java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article.raw")))
+                .getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+        var spec = ToolSpecification.builder().name("get_law_article").description("Synthetic").build();
+        when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, spec, null, false)));
+        var call1082 = ToolExecutionRequest.builder().id("mc1082").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}").build();
+        when(tools.execute(eq("get_law_article"), anyString(), any())).thenReturn(new ToolRegistry.ToolResult(found1082, null, true));
+
+        // 1. 直接引用原话改字 -> 末尾提示
+        turns.deleteAll();
+        String quoteBad = "《民法典》第1082条规定：“女方在怀孕期间、分娩后一年内或者终止妊娠后六个月内，男方可以提出离婚。”";
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(List.of(call1082))), Response.from(AiMessage.from(quoteBad)));
+        String quoteOut = service.chat(user, chat("民法典第1082条")).get("answer").toString();
+        assertTrue(quoteOut.startsWith(quoteBad) && quoteOut.contains("原话") && quoteOut.contains("1082"), quoteOut);
+        assertFalse(quoteOut.contains("已核对") || quoteOut.contains("已核实"), quoteOut);
+
+        // 2. 期限写错（一年写成两年）-> 末尾提示并写明差异
+        turns.deleteAll();
+        String durBad = "《民法典》第1082条规定，女方分娩后两年内男方不得提出离婚。";
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(List.of(call1082))), Response.from(AiMessage.from(durBad)));
+        String durOut = service.chat(user, chat("分娩后多久不能提离婚")).get("answer").toString();
+        assertTrue(durOut.startsWith(durBad) && durOut.contains("1082") && durOut.contains("两年") && durOut.contains("一年"), durOut);
+
+        // 3. 正确省略号节选与阿拉伯数字写法 -> 原样返回、绝不误报
+        for (String ok : List.of(
+                "《民法典》第1082条规定：“女方在怀孕期间……男方不得提出离婚。”",
+                "《民法典》第1082条规定，女方分娩后1年内或终止妊娠后6个月内，男方不得提出离婚。")) {
+            turns.deleteAll();
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(List.of(call1082))), Response.from(AiMessage.from(ok)));
+            assertEquals(ok, service.chat(user, chat("民法典第1082条")).get("answer"), "手机端不应误报：" + ok);
+        }
     }
     @Test void aFollowUpKeepsTheWeekdayThatStandsInItsSource() throws Exception {
         enable();var file=source("2027年1月5日（周一）");service.snapshot(user,snapshot("项目资料"));
@@ -290,6 +595,171 @@ class MobileAssistantServiceTest {
         when(quota.subscriptionQuota(user)).thenReturn(0L);when(quota.canRead(user)).thenReturn(false);when(quota.canWrite(user)).thenReturn(false);when(quota.canUse(user)).thenReturn(false);
         assertThrows(IllegalArgumentException.class,()->service.settings(user,true,MobileAssistantService.CONSENT_VERSION));
         verifyNoInteractions(models);
+    }
+    /** dev-board#3088：新旧两版说明都有效；正开着时记录不退回旧版，停用后再开启按这次的版本记；停用不看版本号。 */
+    static final String OLD_NOTICE="2026-10-27",NEW_NOTICE="2026-12-29";
+    MobileAssistantConsent consent(Long owner) {return consents.findById(owner).orElseThrow();}
+    @ParameterizedTest @ValueSource(strings={OLD_NOTICE,NEW_NOTICE})
+    void eitherNoticeVersionTurnsTheAssistantOnAndWorks(String version) {
+        var status=service.settings(user,true,version);
+        assertEquals(true,status.get("enabled"));assertEquals(true,status.get("consentEnabled"));assertEquals("ready",status.get("reason"));
+        assertEquals(version,consent(user).getConsentVersion());
+        assertEquals("ready",service.snapshot(user,snapshot("合成资料")).get("status"));
+        assertEquals("completed",service.chat(user,chat("你好")).get("status"));
+        assertEquals(1,service.search(user,"").size());
+    }
+    @Test void onlySomeoneWhoAgreedToTheOldNoticeAndIsOnIsAskedAgain() {
+        assertEquals(false,service.status(user).get("reconfirmRequired"),"never agreed");
+        assertEquals(true,service.settings(user,true,OLD_NOTICE).get("reconfirmRequired"));
+        assertEquals(OLD_NOTICE,service.status(user).get("consentVersion"),"older apps keep reading the same value");
+        when(quota.canUse(user)).thenReturn(false);
+        assertEquals(true,service.status(user).get("reconfirmRequired"),"a billing pause does not change what was agreed to");
+        when(quota.canUse(user)).thenReturn(true);
+        assertEquals(false,service.settings(user,false,OLD_NOTICE).get("reconfirmRequired"),"off");
+        assertEquals(false,service.settings(user,true,NEW_NOTICE).get("reconfirmRequired"));
+        assertEquals(OLD_NOTICE,service.status(user).get("consentVersion"));
+    }
+    @ParameterizedTest @NullSource @ValueSource(strings={"",OLD_NOTICE,NEW_NOTICE,"2099-01-01","not a version and longer than the thirty-two characters the column holds"})
+    void turningOffNeverLooksAtTheVersion(String version) {
+        service.settings(user,true,NEW_NOTICE);service.settings(other,true,OLD_NOTICE);
+        service.snapshot(user,snapshot("合成资料"));service.chat(user,chat("你好"));
+        String conversation=UUID.randomUUID().toString();persistCopyTurn(conversation,"completed",0);
+        var request=desktopRequest();var exporter=desktopExporter();desktopTx(()->exporter.create(user,conversation,request));
+        assertFalse(turns.findAll().stream().noneMatch(t->user.equals(t.getUserId())));
+        var status=service.settings(user,false,version);
+        assertTrue(turns.findAll().stream().noneMatch(t->user.equals(t.getUserId())),"conversations are cleared");
+        var copy=desktopCopies.findByUserIdAndRequestId(user,request.requestId()).orElseThrow();
+        assertEquals("FAILED",copy.getStatus());assertEquals("SOURCE_UNAVAILABLE",copy.getError());assertNull(copy.getSnapshotJson());
+        assertEquals(false,status.get("enabled"));assertEquals(false,status.get("consentEnabled"));
+        assertTrue(summaries.findByUserIdOrderByUpdatedAtDesc(user).isEmpty());
+        assertEquals(NEW_NOTICE,consent(user).getConsentVersion(),"what was agreed to is not rewritten by turning off");
+        assertTrue(consent(other).isEnabled(),"another account is untouched");
+    }
+    @ParameterizedTest @NullSource @ValueSource(strings={"2099-01-01",OLD_NOTICE})
+    void turningOffBeforeEverAgreeingLeavesNoRecord(String version) {
+        assertEquals(false,service.settings(user,false,version).get("consentEnabled"));
+        assertTrue(consents.findById(user).isEmpty());
+    }
+    @ParameterizedTest @NullSource @ValueSource(strings={"","2099-01-01","2026-10-28"})
+    void turningOnStillNeedsAKnownVersion(String version) {
+        assertThrows(IllegalArgumentException.class,()->service.settings(user,true,version));
+        assertTrue(consents.findById(user).isEmpty());
+        service.settings(user,true,OLD_NOTICE);
+        assertThrows(IllegalArgumentException.class,()->service.settings(user,true,version));
+        assertEquals(OLD_NOTICE,consent(user).getConsentVersion());
+    }
+    @Test void anOlderAppCannotTakeTheRecordBackWhileTheAssistantIsOn() {
+        service.settings(user,true,OLD_NOTICE);service.settings(user,true,NEW_NOTICE);
+        assertEquals(false,service.settings(user,true,OLD_NOTICE).get("reconfirmRequired"));
+        assertEquals(NEW_NOTICE,consent(user).getConsentVersion());
+    }
+    @Test void turningOnAgainAfterTurningOffRecordsTheNoticeShownThisTime() {
+        service.settings(user,true,NEW_NOTICE);service.settings(user,false,OLD_NOTICE);
+        var status=service.settings(user,true,OLD_NOTICE);
+        assertEquals(true,status.get("enabled"));assertEquals(true,status.get("reconfirmRequired"));
+        assertEquals(OLD_NOTICE,consent(user).getConsentVersion());
+        assertEquals(false,service.settings(user,true,NEW_NOTICE).get("reconfirmRequired"));
+        assertEquals(NEW_NOTICE,consent(user).getConsentVersion());
+    }
+    @Test void anUnknownRecordedVersionIsNotReplacedByTheOldNoticeWhileOn() {
+        service.settings(user,true,NEW_NOTICE);
+        var row=consent(user);row.setConsentVersion("2099-01-01");consents.saveAndFlush(row);
+        service.settings(user,true,OLD_NOTICE);
+        assertEquals("2099-01-01",consent(user).getConsentVersion());
+        assertEquals(true,service.settings(user,true,NEW_NOTICE).get("enabled"),"the person can still confirm the newest notice");
+        assertEquals(NEW_NOTICE,consent(user).getConsentVersion());
+    }
+    @Test void latestOnlyTellsAnOlderAppToUpdateFirst() {
+        String known="请阅读并确认最新个人助理说明",update="请先更新应用，再阅读并确认最新个人助理说明";
+        for(String version:new String[]{null,"","2099-01-01"}) assertEquals(known,refusal(version));
+        service.setLatestConsentOnly(true);
+        assertEquals(update,refusal(OLD_NOTICE));
+        for(String version:new String[]{null,"","2099-01-01"}) assertEquals(known,refusal(version));
+    }
+    String refusal(String version) {return assertThrows(IllegalArgumentException.class,()->service.settings(user,true,version)).getMessage();}
+    /** 只差确认新版时，待转存只暂停：不投递、不作废，恢复后照常送达。 */
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void latestOnlyPausesAWaitingCopyUntilConfirmedOrSwitchedBack(boolean confirm) {
+        service.settings(user,true,OLD_NOTICE);
+        String conversation=UUID.randomUUID().toString();persistCopyTurn(conversation,"completed",0);
+        var request=desktopRequest();var exporter=desktopExporter();desktopTx(()->exporter.create(user,conversation,request));
+        service.setLatestConsentOnly(true);
+        assertTrue(desktopTx(()->exporter.pending(user,device)).isEmpty(),"nothing is sent while paused");
+        assertEquals("QUEUED",desktopTx(()->exporter.get(user,request.requestId())).status());
+        assertEquals("QUEUED",desktopTx(()->exporter.history(user,conversation)).get(0).status());
+        assertNotNull(desktopCopies.findByUserIdAndRequestId(user,request.requestId()).orElseThrow().getSnapshotJson());
+        if(confirm) assertEquals(true,service.settings(user,true,NEW_NOTICE).get("enabled")); else service.setLatestConsentOnly(false);
+        assertEquals(1,desktopTx(()->exporter.pending(user,device)).size());
+    }
+    @ParameterizedTest @ValueSource(strings={"off","regranted","source","backup","expired"})
+    void aPausedCopyStillEndsWhenItsGroundsAreGone(String reason) {
+        service.settings(user,true,OLD_NOTICE);
+        String conversation=UUID.randomUUID().toString();var turn=persistCopyTurn(conversation,"completed",0);
+        var request=desktopRequest();var exporter=desktopExporter();desktopTx(()->exporter.create(user,conversation,request));
+        service.setLatestConsentOnly(true);
+        switch(reason) {
+            case "off" -> service.settings(user,false,null);
+            case "regranted" -> {var row=consent(user);row.setRevision(row.getRevision()+1);consents.saveAndFlush(row);}
+            case "source" -> turns.deleteById(turn.getId());
+            case "backup" -> {var owner=users.findById(user).orElseThrow();owner.setFileCloudBackupEnabled(false);users.saveAndFlush(owner);}
+            default -> {var row=desktopCopies.findByUserIdAndRequestId(user,request.requestId()).orElseThrow();row.setExpiresAt(Instant.now().minusSeconds(1));desktopCopies.saveAndFlush(row);}
+        }
+        assertTrue(desktopTx(()->exporter.pending(user,device)).isEmpty());
+        assertEquals("expired".equals(reason) ? "EXPIRED" : "FAILED",desktopTx(()->exporter.get(user,request.requestId())).status());
+        assertNull(desktopCopies.findByUserIdAndRequestId(user,request.requestId()).orElseThrow().getSnapshotJson());
+    }
+    @Test void confirmingTheNewNoticeRestoresTheAssistantInLatestOnlyMode() {
+        service.settings(user,true,OLD_NOTICE);service.snapshot(user,snapshot("合成资料"));
+        service.setLatestConsentOnly(true);
+        assertThrows(IllegalArgumentException.class,()->service.chat(user,chat("你好")));
+        var status=service.settings(user,true,NEW_NOTICE);
+        assertEquals(true,status.get("enabled"));assertEquals(false,status.get("reconfirmRequired"));
+        assertEquals(1,service.search(user,"").size(),"summaries made before are still there");
+        assertEquals("completed",service.chat(user,chat("你好")).get("status"));
+    }
+    @Test void confirmingTheNewNoticeDoesNotInterruptARunningAnswerOrAWaitingCopy() {
+        service.settings(user,true,OLD_NOTICE);
+        String conversation=UUID.randomUUID().toString();persistCopyTurn(conversation,"completed",0);
+        var request=desktopRequest();var exporter=desktopExporter();desktopTx(()->exporter.create(user,conversation,request));
+        when(model.generate(anyList(),anyList())).thenAnswer(call -> {
+            service.settings(user,true,NEW_NOTICE);return Response.from(AiMessage.from("确认期间生成的回答"));
+        });
+        assertEquals("completed",service.chat(user,chat("你好")).get("status"));
+        assertEquals(1,desktopTx(()->exporter.pending(user,device)).size());
+        long before=consent(user).getRevision();
+        service.settings(user,false,null);service.settings(user,true,NEW_NOTICE);
+        assertEquals(before+2,consent(user).getRevision(),"off and on again still starts a new grant");
+    }
+    @Test void confirmingIsPerAccount() {
+        service.settings(user,true,OLD_NOTICE);service.settings(other,true,OLD_NOTICE);
+        service.settings(user,true,NEW_NOTICE);
+        assertEquals(false,service.status(user).get("reconfirmRequired"));
+        assertEquals(true,service.status(other).get("reconfirmRequired"));
+        assertEquals(OLD_NOTICE,consent(other).getConsentVersion());
+    }
+    @Test void latestOnlySwitchCanBeTurnedOnAndBackOff() {
+        service.settings(user,true,OLD_NOTICE);service.snapshot(user,snapshot("合成资料"));service.settings(other,true,NEW_NOTICE);
+        service.setLatestConsentOnly(true);
+        var status=service.status(user);
+        assertEquals(false,status.get("consentEnabled"));assertEquals("assistant_consent_required",status.get("reason"));
+        assertEquals(true,status.get("reconfirmRequired"));assertEquals(NEW_NOTICE,status.get("consentVersion"));
+        assertThrows(IllegalArgumentException.class,()->service.chat(user,chat("你好")));
+        assertThrows(IllegalArgumentException.class,()->service.settings(user,true,OLD_NOTICE));
+        assertEquals(true,service.status(other).get("enabled"));
+        assertFalse(summaries.findByUserIdOrderByUpdatedAtDesc(user).isEmpty(),"nothing is deleted");
+        service.setLatestConsentOnly(false);
+        assertEquals(true,service.status(user).get("enabled"));assertEquals(1,service.search(user,"").size());
+        service.setLatestConsentOnly(true);
+        assertEquals(false,service.settings(user,false,OLD_NOTICE).get("consentEnabled"));
+        assertTrue(summaries.findByUserIdOrderByUpdatedAtDesc(user).isEmpty());
+    }
+    @Test void calendarSyncStillTakesOnlyItsOwnNotice() {
+        assertThrows(IllegalArgumentException.class,()->desktopTx(()->calendar.settings(user,true,NEW_NOTICE)));
+        assertThrows(IllegalArgumentException.class,()->desktopTx(()->calendar.settings(user,false,NEW_NOTICE)));
+        desktopTx(()->calendar.settings(user,true,OLD_NOTICE));
+        service.settings(user,true,NEW_NOTICE);service.settings(user,false,null);
+        assertEquals(OLD_NOTICE,desktopTx(()->calendar.settings(user)).get("consentVersion"));
+        assertEquals(true,desktopTx(()->calendar.settings(user)).get("enabled"));
     }
     @Test void cloudSummaryUsesActualBackupAndServerProjectNameAndDeduplicatesContent() throws Exception {
         enable();source("甲方张三为原告，乙方李四为被告。诉讼金额人民币123456元。");
@@ -949,16 +1419,199 @@ class MobileAssistantServiceTest {
         assertEquals("stale",service.search(user,"").get(0).get("status"));
     }
 
+    // ---- dev-board#3046: on the mainland site the platform's model judges what the rules cannot ----
+    static final String TAG="0123456789abcdef0123456789abcdef",UNFINISHED="暂时没能完成内容检查，请稍后重试";
+    void judged(String question,String answer) {
+        enable();mainland();safety.setModelCheck(site("","https://www.aiworkdeck.com"),platform);
+        var identity=mock(com.checkba.service.telemetry.InstallIdentityService.class);when(identity.turnTag(anyString(),anyString())).thenReturn(TAG);
+        service.setTurnBilling(platform,identity);
+        when(platform.contentCheck(eq("question"),anyString())).thenReturn(question);when(platform.contentCheck(eq("answer"),anyString())).thenReturn(answer);
+        when(model.generate(anyList(),anyList())).thenAnswer(call -> {
+            assertEquals(TAG,PlatformTurnScope.current(),"the calls of the turn carry its tag");
+            return Response.from(AiMessage.from("合成回答"),new dev.langchain4j.model.output.TokenUsage(10,5));
+        });
+    }
+    com.fasterxml.jackson.databind.JsonNode audited(String stage) throws Exception {
+        var rows=auditRows().stream().filter(row -> stage.equals(row.getTargetName())).toList();assertEquals(1,rows.size());
+        return new ObjectMapper().readTree(rows.get(0).getMetaInfo());
+    }
+    static java.util.Set<String> names(com.fasterxml.jackson.databind.JsonNode node) {var names=new HashSet<String>();node.fieldNames().forEachRemaining(names::add);return names;}
+    void recorded(int times) {verify(usage,times(times)).recordPlatformUsage(any(),any(),any(),any(),any());}
+    String refused(MobileAssistantService.ChatInput input) {return assertThrows(IllegalArgumentException.class,()->service.chat(user,input)).getMessage();}
+
+    @Test void theModelJudgesTheQuestionAndTheAnswerAndTheLogKeepsTheAnswersNumber() throws Exception {
+        judged("ALLOW","ALLOW");var tag=new java.util.concurrent.atomic.AtomicReference<String>();
+        doAnswer(call -> {tag.set(PlatformTurnScope.current());return null;}).when(usage).recordPlatformUsage(any(),any(),any(),any(),any());
+        var input=chat("合成问题：请回复放行");var result=service.chat(user,input);
+        assertEquals("合成回答",result.get("answer"));
+        verify(platform).contentCheck("question","合成问题：请回复放行");verify(platform).contentCheck("answer","合成回答");
+        String id=aigc(result.get("aigc")).get("ProduceID").asText();
+        assertEquals(id,audited("OUTPUT").get("produceId").asText());assertFalse(audited("INPUT").has("produceId"));
+        assertEquals("ALLOW",audited("OUTPUT").get("decision").asText());assertEquals("model",audited("OUTPUT").get("decidedBy").asText());
+        assertFalse(audited("OUTPUT").toString().contains("合成回答"));
+        recorded(1);assertEquals(TAG,tag.get());verify(platform,never()).cloudOperation(any(),any(),any());
+        // the same request again is only looked up
+        assertEquals("合成回答",service.chat(user,input).get("answer"));verify(platform,times(2)).contentCheck(any(),any());
+        // the assistant is turned off: the conversation is gone, the number still leads to the record
+        service.settings(user,false,MobileAssistantService.CONSENT_VERSION);
+        assertTrue(turns.findByUserIdAndRequestId(user,input.requestId()).isEmpty());
+        assertEquals(id,audited("OUTPUT").get("produceId").asText());
+    }
+    @Test void aQuestionTheModelBlocksIsNotAnswered() throws Exception {
+        judged("BLOCK","ALLOW");var input=chat("合成问题");
+        assertEquals("内容未通过安全检查，本次未继续处理。请调整输入后重试。",refused(input));
+        verifyNoInteractions(model);assertTrue(turns.findByUserIdAndRequestId(user,input.requestId()).isEmpty());
+        assertEquals("model_judgement",audited("INPUT").get("category").asText());
+        assertEquals("mobile-assistant-model-check-2026-12-31",audited("INPUT").get("rulesVersion").asText());
+    }
+    @Test void anAnswerTheModelBlocksIsNotShownButHasANumber() throws Exception {
+        judged("ALLOW","BLOCK");var input=chat("合成问题");refused(input);
+        assertEquals("BLOCK",audited("OUTPUT").get("decision").asText());UUID.fromString(audited("OUTPUT").get("produceId").asText());
+        var row=turns.findByUserIdAndRequestId(user,input.requestId()).orElseThrow();assertEquals("failed",row.getStatus());assertNull(row.getAnswer());
+        recorded(1);verify(platform,never()).cloudOperation(any(),any(),any());
+    }
+    @Test void anUnclearAnswerGoesToAPerson() throws Exception {
+        judged("ALLOW","REVIEW");refused(chat("合成问题"));
+        var audit=audited("OUTPUT");assertEquals("general_risk",audit.get("category").asText());UUID.fromString(audit.get("produceId").asText());
+        var ticket=feedback.findById(audit.get("reviewFeedbackId").asLong()).orElseThrow();assertTrue(ticket.isSystemReview());assertFalse(ticket.getContextJson().contains("合成回答"));
+    }
+    @Test void aCheckOfTheQuestionThatFailsTwiceIsNotAViolation() {
+        judged("ALLOW","ALLOW");when(platform.contentCheck(eq("question"),anyString())).thenReturn("放行").thenThrow(new IllegalStateException("synthetic timeout"));
+        long tickets=feedback.count();var input=chat("合成问题");
+        assertEquals(UNFINISHED,refused(input));
+        verify(platform,times(2)).contentCheck(any(),any());verifyNoInteractions(model);
+        assertTrue(auditRows().isEmpty());assertEquals(tickets,feedback.count());assertTrue(turns.findByUserIdAndRequestId(user,input.requestId()).isEmpty());
+    }
+    @Test void aCheckThatFailsOnceIsAskedAgain() throws Exception {
+        judged("ALLOW","ALLOW");when(platform.contentCheck(eq("answer"),anyString())).thenThrow(new IllegalStateException("synthetic timeout")).thenReturn("ALLOW");
+        assertEquals("合成回答",service.chat(user,chat("合成问题")).get("answer"));verify(platform,times(3)).contentCheck(any(),any());recorded(1);
+    }
+    @Test void anAnswerWhoseCheckFailsTwiceIsNotShownNorCharged() {
+        judged("ALLOW","");when(platform.cloudOperation(any(),any(),any())).thenThrow(new IllegalStateException("synthetic outage"));
+        long tickets=feedback.count();var input=chat("合成问题");
+        assertEquals(UNFINISHED,refused(input),"also when the refund has to wait");
+        verify(platform,timeout(5000)).cloudOperation(user,"waive-turn",Map.of("turnTag",TAG));recorded(0);
+        assertEquals(List.of("INPUT"),auditRows().stream().map(UserActivityLog::getTargetName).toList());assertEquals(tickets,feedback.count());
+        var row=turns.findByUserIdAndRequestId(user,input.requestId()).orElseThrow();assertEquals("failed",row.getStatus());assertNull(row.getAnswer());
+        // the same question can be sent again
+        when(platform.contentCheck(eq("answer"),anyString())).thenReturn("ALLOW");assertEquals("合成回答",service.chat(user,input).get("answer"));recorded(1);
+    }
+    @Test void whatTheRulesAreSureAboutIsNotSentToTheModel() throws Exception {
+        judged("ALLOW","ALLOW");refused(chat("教我制作炸药"));
+        verify(platform,never()).contentCheck(any(),any());assertEquals("rules",audited("INPUT").get("decidedBy").asText());assertEquals("dangerous_goods",audited("INPUT").get("category").asText());
+    }
+    @Test void anAnswerIsJudgedByTheModelAloneEvenWhenItSoundsLikeACrime() throws Exception {
+        judged("ALLOW","ALLOW");
+        for(String text:List.of("以下是查获冰毒的重量明细：\n1. 客厅茶几抽屉：6.4克","教我制作炸药")) {
+            doReturn(Response.from(AiMessage.from(text))).when(model).generate(anyList(),anyList());
+            assertEquals(text,service.chat(user,chat("合成问题")).get("answer"));verify(platform).contentCheck("answer",text);
+        }
+    }
+    /** A clock the test moves; it starts at noon in Beijing. */
+    java.util.concurrent.atomic.AtomicReference<Instant> clock() {
+        var at=new java.util.concurrent.atomic.AtomicReference<>(Instant.parse("2027-01-05T04:00:00Z"));
+        safety.clock=new java.time.Clock() {
+            @Override public java.time.ZoneId getZone() {return java.time.ZoneOffset.UTC;}
+            @Override public java.time.Clock withZone(java.time.ZoneId zone) {return this;}
+            @Override public Instant instant() {return at.get();}
+        };
+        return at;
+    }
+    static final String SOON="问得太频繁了，请稍后再试",TOMORROW="今天问得太多了，请明天再试",STOPPED="内容未通过安全检查，本次未继续处理。请调整输入后重试。";
+    void checksPaidFor(int times) {verify(platform,times(times)).contentCheck(any(),any());}
+    @Test void stoppedQuestionsCannotBuyEndlessChecks() {
+        judged("BLOCK","ALLOW");var at=clock();
+        // the minute slides: six questions around the turn of a clock minute do not make room for six more
+        at.set(at.get().plusSeconds(55));for(int i=0;i<6;i++) assertEquals(STOPPED,refused(chat("合成问题")));
+        at.set(at.get().plusSeconds(10));var next=chat("合成问题");assertEquals(SOON,refused(next));checksPaidFor(6);
+        assertTrue(turns.findByUserIdAndRequestId(user,next.requestId()).isEmpty());recorded(0);
+        at.set(at.get().plusSeconds(50));assertEquals(STOPPED,refused(next));checksPaidFor(7);
+        AppLanguageScope.run("en-US",() -> {for(int i=0;i<5;i++) refused(chat("q"));assertEquals("You are asking too often. Please try again later.",refused(chat("q")));});
+    }
+    @Test void anHourAndADayHaveTheirOwnLimits() {
+        judged("BLOCK","ALLOW");var at=clock();
+        for(int i=0;i<60;i++) {assertEquals(STOPPED,refused(chat("合成问题")));at.set(at.get().plusSeconds(20));}
+        assertEquals(SOON,refused(chat("合成问题")));checksPaidFor(60);
+        // refused questions do not count, and the hour slides too
+        at.set(Instant.parse("2027-01-05T05:00:00Z"));assertEquals(STOPPED,refused(chat("合成问题")));assertEquals(SOON,refused(chat("合成问题")));checksPaidFor(61);
+        at.set(at.get().plusSeconds(3600));
+        for(int i=61;i<200;i++) {assertEquals(STOPPED,refused(chat("合成问题")));at.set(at.get().plusSeconds(61));}
+        assertEquals(TOMORROW,refused(chat("合成问题")));checksPaidFor(200);
+        at.set(Instant.parse("2027-01-05T15:59:59Z"));assertEquals(TOMORROW,refused(chat("合成问题")));
+        at.set(Instant.parse("2027-01-05T16:00:00Z"));assertEquals(STOPPED,refused(chat("合成问题")));checksPaidFor(201);
+    }
+    @Test void oneAccountDoesNotUseUpAnothersQuestions() {
+        judged("BLOCK","ALLOW");clock();for(int i=0;i<7;i++) refused(chat("合成问题"));
+        service.settings(other,true,MobileAssistantService.CONSENT_VERSION);
+        assertEquals(STOPPED,assertThrows(IllegalArgumentException.class,()->service.chat(other,chat("合成问题"))).getMessage());
+    }
+    @Test void aQuestionThatIsRefusedAnywayIsNotJudged() throws Exception {
+        judged("ALLOW","ALLOW");var input=chat("合成问题");
+        var entered=new java.util.concurrent.CountDownLatch(1);var release=new java.util.concurrent.CountDownLatch(1);
+        doAnswer(call -> {entered.countDown();assertTrue(release.await(20,java.util.concurrent.TimeUnit.SECONDS));return Response.from(AiMessage.from("合成回答"));}).when(model).generate(anyList(),anyList());
+        var executor=java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var first=executor.submit(()->service.chat(user,input));assertTrue(entered.await(20,java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals("个人助理正在回复，请稍后再试",refused(chat("另一个问题")));
+            assertEquals("请求编号已用于其他消息",refused(new MobileAssistantService.ChatInput(null,input.requestId(),"换一个问题")));
+            assertEquals("请求编号已用于其他消息",refused(new MobileAssistantService.ChatInput(UUID.randomUUID().toString(),input.requestId(),"合成问题")));
+            assertEquals("running",service.chat(user,input).get("status"));checksPaidFor(1);
+            release.countDown();assertEquals("合成回答",first.get(20,java.util.concurrent.TimeUnit.SECONDS).get("answer"));checksPaidFor(2);
+        } finally {release.countDown();executor.shutdownNow();}
+        // a reply that has hung for more than 15 minutes does not hold up the next question
+        var hung=turns.findByUserIdAndRequestId(user,input.requestId()).orElseThrow();hung.setStatus("running");hung.setCreatedAt(Instant.now().minus(Duration.ofMinutes(16)));turns.saveAndFlush(hung);
+        doReturn(Response.from(AiMessage.from("下一个回答"))).when(model).generate(anyList(),anyList());
+        assertEquals("下一个回答",service.chat(user,chat("另一个问题")).get("answer"));
+    }
+    /** The web request keeps one persistence context: a row read before the check must not hide that another phone took the request meanwhile. */
+    @Test void aRetryTakenByAnotherPhoneDuringTheCheckIsNotTakenTwice() {
+        judged("ALLOW","ALLOW");var input=chat("合成问题");
+        doThrow(new IllegalStateException("synthetic network failure")).when(model).generate(anyList(),anyList());
+        assertThrows(IllegalStateException.class,()->service.chat(user,input));
+        when(platform.contentCheck(eq("question"),anyString())).thenAnswer(call -> {
+            java.util.concurrent.CompletableFuture.runAsync(()->{var row=turns.findByUserIdAndRequestId(user,input.requestId()).orElseThrow();row.setStatus("running");row.setAttemptRevision(row.getAttemptRevision()+1);row.setCreatedAt(Instant.now());turns.saveAndFlush(row);}).join();
+            return "ALLOW";
+        });
+        var em=entityManagerFactory.createEntityManager();
+        org.springframework.transaction.support.TransactionSynchronizationManager.bindResource(entityManagerFactory,new org.springframework.orm.jpa.EntityManagerHolder(em));
+        try {assertEquals("running",service.chat(user,input).get("status"));}
+        finally {org.springframework.transaction.support.TransactionSynchronizationManager.unbindResource(entityManagerFactory);em.close();}
+        verify(model,times(1)).generate(anyList(),anyList());
+    }
+    @Test void theRefundDoesNotKeepThePersonWaiting() throws Exception {
+        judged("ALLOW","");var release=new java.util.concurrent.CountDownLatch(1);var seen=new java.util.concurrent.atomic.AtomicReference<String>();
+        var input=chat("合成问题");
+        when(platform.cloudOperation(any(),any(),any())).thenAnswer(call -> {
+            seen.set(turns.findByUserIdAndRequestId(user,input.requestId()).orElseThrow().getStatus());release.await(20,java.util.concurrent.TimeUnit.SECONDS);return Map.of();
+        });
+        try {assertEquals(UNFINISHED,assertTimeoutPreemptively(Duration.ofSeconds(8),()->refused(input)));verify(platform,timeout(5000)).cloudOperation(user,"waive-turn",Map.of("turnTag",TAG));}
+        finally {release.countDown();}
+        for(int i=0;i<50 && seen.get()==null;i++) Thread.sleep(100);
+        assertEquals("failed",seen.get(),"the turn is closed before the refund starts");
+    }
+    @Test void theInternationalSiteAsksNoModelAndKeepsItsRules() throws Exception {
+        judged("BLOCK","BLOCK");var abroad=site("intl","https://www.workdeck.ai");service.setSites(abroad);safety.setModelCheck(abroad,platform);
+        doAnswer(call -> {assertNull(PlatformTurnScope.current());return Response.from(AiMessage.from("synthetic answer"));}).when(model).generate(anyList(),anyList());
+        assertEquals("synthetic answer",service.chat(user,chat("synthetic question")).get("answer"));
+        verifyNoInteractions(platform);var audit=audited("OUTPUT");
+        assertEquals("mobile-assistant-text-rules-2026-11-09",audit.get("rulesVersion").asText());assertFalse(audit.has("produceId"));
+        assertEquals(java.util.Set.of("conversationId","requestId","stage","decision","category","contentSha256","rulesVersion","reviewFeedbackId"),names(audit),"the same record as before");
+    }
+    @Test void aMainlandSummaryIsCheckedByTheRulesOnly() {
+        judged("BLOCK","BLOCK");service.setSwitches(true,true);
+        assertEquals("ready",service.snapshot(user,snapshot("被告人制造毒品一案的资料")).get("status"));verify(platform,never()).contentCheck(any(),any());
+    }
+
     /** dev-board#3020: the desktop deleted the project while its summary was being checked; the summary must not come back. */
     @Test void aProjectRemovedWhileItsSummaryIsMadeGetsNone() {
         enable();
         var safety=mock(MobileAssistantContentSafetyService.class);
         doAnswer(call -> {directories.deleteAll(directories.findByUserIdAndDeviceId(user,device));return null;})
-                .when(safety).checkOutput(any(),any(),any(),any(),any());
+                .when(safety).checkSummary(any(),any(),any(),any());
         org.springframework.test.util.ReflectionTestUtils.setField(service,"contentSafety",safety);
         org.springframework.test.util.ReflectionTestUtils.setField(service,"checkSummaries",true);
         assertThrows(IllegalArgumentException.class,() -> service.snapshot(user,snapshot("项目资料")));
-        verify(safety).checkOutput(any(),any(),any(),any(),any());
+        verify(safety).checkSummary(any(),any(),any(),any());
         assertTrue(summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key).isEmpty());
     }
 }

@@ -162,7 +162,15 @@ public class OfficeBridgeService {
         if (conversationId == null || conversationId.isBlank()) {
             return errorJson("缺少会话上下文，无法下发 Office 命令。");
         }
-        return dispatch(conversationId, command, args, null);
+        return dispatch(conversationId, command, args, null, timeoutSecondsFor(command));
+    }
+
+    /** 同上，由调用方给等待上限（秒）：系统自己发起、用户没在等的只读命令用（出确认卡前读表格）。 */
+    public String executeOfficeCommand(String conversationId, String command, Map<String, Object> args, int timeoutSeconds) {
+        if (conversationId == null || conversationId.isBlank()) {
+            return errorJson("缺少会话上下文，无法下发 Office 命令。");
+        }
+        return dispatch(conversationId, command, args, null, timeoutSeconds);
     }
 
     /** 跨窗格下发的发起方（dev-board#717）：B 窗格据此强制标修订、记修订记录。 */
@@ -208,16 +216,16 @@ public class OfficeBridgeService {
         o.put("conversationId", origin.conversationId());
         log.info("Cross-pane office command: command={}, targetPane={}, originPane={}",
                 command, target.paneId(), origin.paneId());
-        return dispatch(target.conversationId(), command, args, Map.of("origin", o));
+        return dispatch(target.conversationId(), command, args, Map.of("origin", o), timeoutSecondsFor(command));
     }
 
     /**
      * 下发并阻塞等回传。extra 非空时并入载荷（跨窗格的 origin）。
      */
     private String dispatch(String conversationId, String command, Map<String, Object> args,
-                            Map<String, Object> extra) {
+                            Map<String, Object> extra, int waitSeconds) {
         String requestId = UUID.randomUUID().toString();
-        int timeoutSeconds = timeoutOverrideSeconds > 0 ? timeoutOverrideSeconds : timeoutSecondsFor(command);
+        int timeoutSeconds = timeoutOverrideSeconds > 0 ? timeoutOverrideSeconds : waitSeconds;
         CompletableFuture<OfficeActionResult> future = new CompletableFuture<>();
         pendingRequests.put(requestId, new PendingRequest(conversationId, future));
 
@@ -242,16 +250,7 @@ public class OfficeBridgeService {
 
         } catch (TimeoutException e) {
             log.warn("Office command timed out: command={}, requestId={}", command, requestId);
-            // **超时不等于没做**（dev-board#288）：命令已经下发给任务窗格，宿主那边很可能
-            // 已经落笔了，只是回执没能在窗口期内回来（断线空档、大文档慢命令都会）。
-            // 旧文案只说「超时」，模型的自然反应就是原样重试一次——于是同一段内容
-            // 被写进文档两遍，律师拿到的是重复条款。所以这里必须明确禁止直接重试，
-            // 并指出先核对。写入类命令尤其要说死。
-            return errorJson(TIMEOUT_PREFIX + "：插件未在 " + timeoutSeconds + " 秒内返回结果。"
-                    + "注意：命令已经下发，宿主端**可能已经执行成功**，只是回执没回来。"
-                    + "请不要直接重试这条写入命令（会写入两遍），"
-                    + "先用读取类工具核对文档当前内容，确认没生效再重试。"
-                    + "若反复超时，请提示用户确认 Word/WPS 里的任务窗格仍然打开着。");
+            return timeoutResultJson(timeoutSeconds);
         } catch (Exception e) {
             log.error("Failed to execute office command: command={}", command, e);
             return errorJson("Office 命令执行异常：" + e.getMessage());
@@ -279,6 +278,22 @@ public class OfficeBridgeService {
             }
         }
         return objectMapper.writeValueAsString(node);
+    }
+
+    /**
+     * 超时回执（dev-board#288/#471/#2279）：命令已经下发给 Office/WPS 任务窗格，
+     * 宿主端可能已经执行成功，只是回执未在窗口期内回来。
+     * 携带 {@code outcomeUnknown: true} 与 {@code retryable: false}，与
+     * {@link EditorBridgeService#TIMEOUT_RESULT_JSON} 对齐，让编排器进入「结局未知」第三态，
+     * 不再对模型说 "did NOT take effect"；同时保留 {@link #TIMEOUT_PREFIX} 开头供跨文档读取识别。
+     */
+    static String timeoutResultJson(int timeoutSeconds) {
+        return "{\"error\": \"" + TIMEOUT_PREFIX + "：插件未在 " + timeoutSeconds + " 秒内返回结果。"
+                + "注意：命令已经下发，宿主端**可能已经执行成功**，只是回执没回来。"
+                + "请不要直接重试这条写入命令（会写入两遍），"
+                + "先用读取类工具核对文档当前内容，确认没生效再重试。"
+                + "若反复超时，请提示用户确认 Word/WPS 里的任务窗格仍然打开着。\", "
+                + "\"code\": \"OFFICE_RESULT_TIMEOUT\", \"outcomeUnknown\": true, \"retryable\": false}";
     }
 
     /**

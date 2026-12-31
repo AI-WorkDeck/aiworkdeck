@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "Ο/Η {who} πρόσθεσε τον/την {name} στη δικογραφία",
   "eventMemberRemoved": "Ο/Η {who} αφαίρεσε τον/την {name} από τη δικογραφία",
   "eventMemberRoleChanged": "Ο/Η {who} άλλαξε τον ρόλο του/της {name} σε {role}",
+  "eventOwnerTaken": "Ο/Η {who} ανέλαβε το έργο",
+  "eventOwnerAssigned": "Ο/Η {who} όρισε υπεύθυνο τον/την {name}",
   "mergeTabName": "Έλεγχος συγχώνευσης: {name}",
   "mergeHeadline": "Συγκριτική αναθεώρηση συγχώνευσης · {name} · {main} άλλαξε {mainCount} σημείο(α) · {other} άλλαξε {otherCount} σημείο(α) · {conflicts} παράγραφος(οι) άλλαξε/αν από обе",
   "mergeHeadlineReadonly": "Συγχωνευμένο προσχέδιο (μόνο για ανάγνωση) · {name}",

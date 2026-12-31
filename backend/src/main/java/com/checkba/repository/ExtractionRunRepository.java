@@ -18,6 +18,16 @@ import java.util.List;
 
 @Repository
 public interface ExtractionRunRepository extends JpaRepository<ExtractionRun, String> {
+    /** 案卷或审阅表删掉时（dev-board#3020）：提问、范围和报错清空，没跑完的就此结束；编号、时间、数量和金额留着核对花费。 */
+    String CLOSE_WITHOUT_CONTENT = "update ExtractionRun r set r.tableInstructions = null, r.columnsJson = null, r.scopeJson = null, r.error = null, "
+            + "r.finishedAt = case when r.status in ('queued', 'reading', 'awaiting_confirmation', 'running') then :now else r.finishedAt end, "
+            + "r.status = case when r.status in ('queued', 'reading', 'awaiting_confirmation', 'running') then 'cancelled' else r.status end ";
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Transactional
+    @Query(CLOSE_WITHOUT_CONTENT + "where r.id in :ids")
+    int closeWithoutContent(@Param("ids") Collection<String> ids, @Param("now") LocalDateTime now);
+
     List<ExtractionRun> findByStatusIn(Collection<String> statuses);
 
     List<ExtractionRun> findByPluginIdAndProjectIdAndTableRefOrderByCreatedAtDesc(String pluginId, Long projectId, String tableRef);

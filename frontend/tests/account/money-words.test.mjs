@@ -68,6 +68,8 @@ const JAVA_OTHER = [
   /信用代码|credit code/i, /platform-credits\.json/,
   // 官网定稿的一句：送的额度只能试 AI（下面的用例锁住它与前端一致）
   /^PlatformGatewayClient\.java: (送你的额度只能试 AI。|Your free credit is only for trying the AI\.)/,
+  // 北大法宝上游 900001 积分耗尽返回文的识别正则，不是我们给用户看的文案
+  /^LegalTools\.java: (?:充值\|欠费\||请\(\?:前往|\^\(\?:.*900001)/,
 ]
 // lawfirm-management: credit code, credit notes, receivables; tabular-review: loan (credit) agreements
 const PLUGIN_OTHER = [/^aifirm-partner\.panel\.m\.budget\.low: /, /^lawfirm-management\./, /^tabular-review\.panel\.tpl\.loan\./]

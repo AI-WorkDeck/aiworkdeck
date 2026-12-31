@@ -7,6 +7,7 @@ import com.checkba.controller.AuthController;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.tools.WebTools;
 import com.checkba.service.mobile.CloudStorageQuotaService;
+import com.checkba.service.mobile.MobileBillingService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.model.chat.ChatLanguageModel;
@@ -16,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.*;
 import java.time.Instant;
@@ -40,6 +42,7 @@ class MobileWorkspaceApiContractTest {
     @MockBean WebTools webTools;
     @MockBean CloudStorageQuotaService quota;
     @MockBean ChatModelFactory models;
+    @SpyBean MobileBillingService billing;
     static OpenApiInteractionValidator validator;
     @BeforeAll static void spec() throws Exception {
         String spec=new String(MobileWorkspaceApiContractTest.class.getResourceAsStream("/openapi/mobile-v1.yaml").readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
@@ -48,6 +51,7 @@ class MobileWorkspaceApiContractTest {
                 .withLevel("validation.request.path.missing",ValidationReport.Level.ERROR).build()).build();
     }
     @BeforeEach void setup() {
+        doReturn("ALLOW").when(billing).contentCheck(any(),any());
         when(quota.subscriptionQuota(anyLong())).thenReturn(1000L);
         when(quota.canRead(anyLong())).thenReturn(true);
         when(quota.canReadBackups(anyLong())).thenReturn(true);
@@ -112,6 +116,39 @@ class MobileWorkspaceApiContractTest {
         mvc.perform(get("/api/mobile/assistant/conversations/"+conversation).header("X-Session-Id",sid)).andExpect(openApi().isValid(validator))
                 .andExpect(jsonPath("$.code").value(1));
         assertNotNull(AuthController.getUserIdFromSession(sid));
+    }
+    /** dev-board#3088：停用不看版本号；开启认新旧两版；日程只认自己那一版。 */
+    @Test void assistantTakesBothNoticeVersionsAndTurningOffNeedsNone() throws Exception {
+        String sid=register(),other=register();String path="/api/mobile/assistant/settings";
+        for(String each:List.of(sid,other)) put("/api/mobile/backup-consent",each,Map.of("enabled",true,"consentVersion","2026-10-11"));
+        put(path,sid,Map.of("enabled",true,"consentVersion","2026-10-27")).andExpect(jsonPath("$.data.consentEnabled").value(true))
+                .andExpect(jsonPath("$.data.reconfirmRequired").value(true)).andExpect(jsonPath("$.data.consentVersion").value("2026-10-27"));
+        put(path,other,Map.of("enabled",true,"consentVersion","2026-10-27"));
+        put(path,sid,Map.of("enabled",true,"consentVersion","2026-12-29")).andExpect(jsonPath("$.data.consentEnabled").value(true))
+                .andExpect(jsonPath("$.data.reconfirmRequired").value(false));
+        put(path,sid,Map.of("enabled",true,"consentVersion","2026-10-27")).andExpect(jsonPath("$.data.reconfirmRequired").value(false));
+        put(path,sid,Map.of("enabled",true,"consentVersion","2099-01-01")).andExpect(jsonPath("$.code").value(1));
+        put(path,sid,Map.of("enabled",true)).andExpect(jsonPath("$.code").value(1));
+        put(path,sid,Map.of("enabled",false)).andExpect(jsonPath("$.data.consentEnabled").value(false));
+        put(path,sid,Map.of("enabled",true,"consentVersion","2026-12-29"));
+        put(path,sid,Map.of("enabled",false,"consentVersion","2099-01-01")).andExpect(jsonPath("$.data.consentEnabled").value(false));
+        mvc.perform(get("/api/mobile/assistant/status").header("X-Session-Id",other)).andExpect(openApi().isValid(validator))
+                .andExpect(jsonPath("$.data.consentEnabled").value(true)).andExpect(jsonPath("$.data.reconfirmRequired").value(true));
+        put("/api/mobile/calendar/settings",sid,Map.of("enabled",true,"consentVersion","2026-12-29")).andExpect(jsonPath("$.code").value(1));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(path).contentType(APPLICATION_JSON)
+                .content("{\"enabled\":false}")).andExpect(jsonPath("$.code").value(4010)).andExpect(jsonPath("$.data").doesNotExist());
+        mvc.perform(get("/api/mobile/assistant/status").header("X-Session-Id",other)).andExpect(jsonPath("$.data.consentEnabled").value(true));
+    }
+    /** 请求格式按接口文件逐条核对：停用时版本号可以不传、为 null 或任意值。 */
+    @Test void assistantSettingsRequestsMatchTheApiFile() throws Exception {
+        String spec=new String(getClass().getResourceAsStream("/openapi/mobile-v1.yaml").readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+        var strict=OpenApiInteractionValidator.createForInlineApiSpecification(spec).build();
+        for(String body:List.of("{\"enabled\":false}","{\"enabled\":false,\"consentVersion\":null}","{\"enabled\":false,\"consentVersion\":\"2099-01-01\"}",
+                "{\"enabled\":true,\"consentVersion\":\"2026-10-27\"}","{\"enabled\":true,\"consentVersion\":\"2026-12-29\"}")) {
+            var report=strict.validateRequest(com.atlassian.oai.validator.model.SimpleRequest.Builder.put("/api/mobile/assistant/settings")
+                    .withHeader("X-Session-Id","synthetic").withContentType("application/json").withBody(body).build());
+            assertFalse(report.hasErrors(),body+" "+report.getMessages());
+        }
     }
     @Test void feedbackMineReturnsOnlyOwnPublishedReplyAndMatchesOpenApi() throws Exception {
         assertFalse(feedbackUpload.isConfigured(), "Synthetic feedback must never reach the production inbox");

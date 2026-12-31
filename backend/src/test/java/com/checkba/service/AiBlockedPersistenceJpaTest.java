@@ -19,6 +19,7 @@ import com.checkba.version.ProjectTreeManifestService;
 import com.checkba.version.TreeManifest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -59,7 +60,10 @@ class AiBlockedPersistenceJpaTest {
     private ProjectFileService service;
     private SensitiveController redaction;
 
+    private ProjectFileAccessService before;
+
     @BeforeEach void setup() {
+        before = ProjectFileAccessService.decideSources(null); // the one a kept test context left asks another database
         Project p = new Project();
         p.setName("Synthetic"); p.setProjectType("OTHER"); p.setListedCompanyName(""); p.setTargetCompanyName(""); p.setUserId(9L);
         project = projects.saveAndFlush(p).getId();
@@ -84,6 +88,8 @@ class AiBlockedPersistenceJpaTest {
         redaction = new SensitiveController(new SensitiveService(), factory, service, members, new ProjectFileAccessService(members, users, files));
     }
 
+    @AfterEach void restore() { ProjectFileAccessService.decideSources(before); }
+
     private ProjectFile stored(Long parent, String name, byte[] content) {
         ProjectFile f = new ProjectFile();
         f.setProjectId(project); f.setParentId(parent); f.setUserId(9L); f.setIsFolder(false); f.setSortOrder(0);
@@ -103,6 +109,20 @@ class AiBlockedPersistenceJpaTest {
     private ProjectFile reload(Long id) { em.flush(); em.clear(); return files.findById(id).orElseThrow(); }
 
     private static byte[] text(String s) { return s.getBytes(StandardCharsets.UTF_8); }
+
+    /** dev-board#484 */
+    @Test void transcriptSourcesSurviveSavesAndReachCopiesAndArchives() {
+        ProjectFile stale = stored(null, "transcript.txt", text("names"));
+        em.detach(stale);
+        files.updateTranscriptSources(stale.getId(), "a1", "7");
+        stale.setSortOrder(3); files.saveAndFlush(stale); // read before the sources were recorded
+        assertEquals("a1", reload(stale.getId()).getTranscriptSources());
+        assertEquals(1, files.findMadeFromTranscripts(project).size());
+        Long zip = service.compressToZip(project, List.of(stale.getId()), 9L).getId();
+        assertEquals("a1", reload(zip).getTranscriptSources()); assertNull(reload(zip).getAiBlocked());
+        service.rename(stale.getId(), "renamed.txt", 9L);
+        assertEquals("a1", reload(stale.getId()).getTranscriptSources());
+    }
 
     @Test void theMarkSurvivesReloadRenameMoveAndTheRecycleBin() {
         Long folder = service.createFolder(project, null, "folder", 9L).getId();

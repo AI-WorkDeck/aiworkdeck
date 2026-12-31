@@ -193,7 +193,7 @@ public class MeetingAutoInterviewService {
             StringBuilder body = new StringBuilder();
             for (int i = 0; i < chunks.size(); i++) {
                 if (!meetings.existsById(m.getId())) return; // 录音或案卷已删：不再发给模型
-                String refusal = com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, m.getAudioFileId());
+                String refusal = com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, m);
                 if (refusal != null) throw new IllegalStateException(refusal);
                 String text = drafter.draft(m.getProjectId(), m.getCreatedBy(), systemPrompt(),
                         LangText.of("转写稿第 " + (i + 1) + "/" + chunks.size() + " 段：\n", "Transcript part " + (i + 1) + "/" + chunks.size() + ":\n")

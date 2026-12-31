@@ -190,6 +190,8 @@ POST /api/plugins/{id}/dev-trust
 POST /api/plugins/{id}/disable
 POST /api/plugins/{id}/enable
 POST /api/plugins/{id}/im
+# Reviewed (dev-board#2715): ProjectHandoverTest covers outsiders, clients, read-only members, other firms and stale revisions.
+POST /api/lawfirm/projects/{id}/assign-owner
 POST /api/plugins/{id}/lawfirm
 POST /api/plugins/{id}/mcp/call
 POST /api/plugins/{id}/notifications
@@ -198,6 +200,12 @@ POST /api/plugins/{id}/projects
 POST /api/plugins/{id}/settings
 POST /api/plugins/{id}/tool-approval
 POST /api/plugins/{id}/tools/{tool}
+# Reviewed (dev-board#2715): ProjectHandoverTest covers outsiders, clients, read-only members, other firms and stale revisions.
+POST /api/projects/{id}/claim-ownership
+POST /api/projects/{id}/handover-invitations
+POST /api/projects/{id}/handover-invitations/{inviteId}/accept
+POST /api/projects/{id}/handover-invitations/{inviteId}/cancel
+POST /api/projects/{id}/handover-invitations/{inviteId}/decline
 POST /api/projects/{id}/promote
 POST /api/public/tabular-share/{token}/access
 POST /api/revisions/pending/{id}/accept

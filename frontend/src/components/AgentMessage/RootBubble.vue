@@ -178,6 +178,15 @@
             <!-- 一句话写 Skill：create_skill 成功后的结果卡（client_action skill_created） -->
             <SkillCreatedCard v-for="sk in (bubble.createdSkills || [])" :key="'skill-' + sk.id" :skill="sk" />
 
+            <!-- 文件中途关掉或切走：写进了哪几处按回执列出来，正文里 AI 的说法与它不符时以它为准 -->
+            <div v-if="writeNotice" class="write-notice" role="note">
+              <div>{{ writeNotice.text }}</div>
+              <ul v-if="writeNotice.places.length">
+                <li v-for="(place, i) in writeNotice.places" :key="i"><bdi>{{ place }}</bdi></li>
+              </ul>
+              <div v-if="writeNotice.unsure">{{ writeNotice.unsure }}</div>
+            </div>
+
             <div v-if="fileChanges.length" class="turn-files">
               <div v-for="file in fileChanges" :key="String(file.fileId || file.fileName)" class="turn-file-row">
               <button type="button" class="turn-file" @click="$emit('open-file', file)">
@@ -186,7 +195,7 @@
                   <polyline points="14 2 14 8 20 8"></polyline>
                 </svg>
                 <span class="turn-file-name">{{ file.fileName }}</span>
-                <span class="turn-file-kind" :class="{ added: file.changeType === 'ADDED' }">{{ $t(file.changeType === 'ADDED' ? 'chat.fileCreated' : 'chat.fileModified') }}</span>
+                <span class="turn-file-kind" :class="{ added: file.changeType === 'ADDED' }">{{ $t(file.changeType === 'ADDED' ? 'chat.fileCreated' : 'chat.fileModified') }}{{ fileEditNote(file) }}</span>
                 <svg class="turn-file-open" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <line x1="7" y1="17" x2="17" y2="7"></line>
                   <polyline points="7 7 17 7 17 17"></polyline>
@@ -255,8 +264,10 @@ import { visibleChatTimeline, isTimelineEntryActive } from './chatTimeline.mjs'
 import { APPROVAL_PLAN_TYPES } from './chatTurns.mjs'
 import { shouldShowUseInDocument, isAssignmentConfirmationReply } from '@/utils/useInDocumentVisibility.js'
 import { answerPlainText, copyToClipboard } from '@/utils/chatClipboard.js'
+import { recordAnswerCopied } from '@/services/api.js'
+import { visibleLabelFor, withVisibleLabel } from '@/utils/visibleLabel.js'
 import { toolDisplayName, humanizeToolNames } from '@/utils/toolDisplayNames.js'
-import { hasUnrecoveredError } from '@/utils/executionErrors.js'
+import { hasUnrecoveredError, unwrittenEdits, interruptedWrites, startFileOf } from '@/utils/executionErrors.js'
 import { resolveSavedPath } from '@/utils/planReview.js'
 import { vaultCitations } from '@/utils/markdownRenderer.js'
 import { visibleTop, menuPosition } from '@/utils/visibleTop.js'
@@ -264,6 +275,10 @@ import { visibleTop, menuPosition } from '@/utils/visibleTop.js'
 const props = defineProps({
   bubble: { type: Object, required: true },
   userMessage: { type: String, default: '' },
+  /** 提问时编辑器里开着的文件编号；历史对话里没有 */
+  startFileId: { type: [Number, String], default: null },
+  /** 复制时判断要不要带「AI生成内容」（dev-board#3062） */
+  conversationId: { type: String, default: '' },
   fileChanges: { type: Array, default: () => [] },
   // 助理对话：文件卡片旁给「存到案件…」「存入知识库」
   fileActions: { type: Boolean, default: false },
@@ -415,8 +430,10 @@ function signInForAi() {
 function reconnectForAi() {
   return requireAccount({ reason: 'ai', force: true })
 }
-function copyAnswer() {
-  copyToClipboard(copyableText.value)
+async function copyAnswer() {
+  const text = copyableText.value, conversationId = props.conversationId
+  const label = await visibleLabelFor(conversationId)
+  if (copyToClipboard(withVisibleLabel(text, label)) && label) recordAnswerCopied(conversationId, label.label).catch(() => {})
 }
 
 // ---- 运行状态条的秒表（dev-board#792）----
@@ -481,7 +498,39 @@ const toggleEntry = (entry, index) => {
   entryToggles.value = { ...entryToggles.value, [entry.key]: { active: opensByDefault(entry, index), expanded: !isExpanded(entry, index) } }
 }
 // 失败后同名工具又成功了不算（dev-board#2086）：展开里那条失败照旧可见
-const hasError = entry => entry.type === 'execution' && hasUnrecoveredError(entry.procs)
+// AI 要改却没写进去的那几处按整轮算：补写可能落在后面另一组操作里
+const turnProcs = computed(() => timeline.value.flatMap(entry => (entry.type === 'execution' ? entry.procs : [])))
+const startFile = computed(() => props.startFileId ?? startFileOf(turnProcs.value, props.fileChanges))
+const missedEdits = computed(() => unwrittenEdits(turnProcs.value, startFile.value))
+const missedIn = entry => missedEdits.value.filter(edit => entry.procs.some(proc => (proc.items || []).includes(edit.item)))
+const missedText = (edits, missingText, unknownText) => {
+  const missing = edits.filter(edit => edit.kind === 'missing').length
+  const unknown = edits.length - missing
+  return [missing && missingText(missing), unknown && unknownText(unknown)].filter(Boolean).join(' · ')
+}
+// 文件关掉或切走后停下来：写进几处、写了哪几处只按回执说，不看 AI 的话
+const stoppedWrites = computed(() => interruptedWrites(turnProcs.value, startFile.value))
+const wroteText = n => (n ? t('chat.wroteOnly', { n }, n) : t('chat.wroteNone'))
+const writeNotice = computed(() => {
+  const stopped = stoppedWrites.value
+  if (!stopped || props.bubble.isStreaming) return null
+  const unsure = missedEdits.value.filter(edit => edit.kind === 'unknown').length
+  return {
+    text: stopped.total ? t('chat.wroteOnlyNotice', { n: stopped.total }, stopped.total) : t('chat.wroteNoneNotice'),
+    places: stopped.written.map(w => (w.name || toolDisplayName(w.item.code) || t('chat.toolCallFallback')) + (w.n > 1 ? ` ×${w.n}` : '')),
+    unsure: unsure ? t('chat.editsMaybeWritten', { n: unsure }, unsure) : ''
+  }
+})
+const fileEditNote = file => {
+  // 认不出是哪份文件的，只在本轮只有一份、又没有在别处点过它的名时才标上去
+  const only = props.fileChanges.length === 1
+  const edits = missedEdits.value.filter(edit => (file.fileId && (edit.fileId || only) ? edit.mayBeIn(file.fileId) : only))
+  if (edits.length) return ' · ' + missedText(edits, n => t('chat.fileEditsNotWritten', { n }, n), n => t('chat.fileEditsToCheck', { n }, n))
+  const stopped = stoppedWrites.value
+  const written = !stopped ? 0 : file.fileId ? stopped.inFile(file.fileId) : only ? stopped.total : 0
+  return written ? ' · ' + wroteText(written) : ''
+}
+const hasError = entry => entry.type === 'execution' && (missedIn(entry).length > 0 || hasUnrecoveredError(entry.procs))
 const activityLabel = (entry, index) => {
   if (entry.type === 'plan') return t('chat.timelinePlan', { done: entry.data.filter(todo => todo.status === 'completed').length, total: entry.data.length })
   const count = entry.procs.reduce((n, proc) => n + (proc.items || []).filter(item => item.type === 'tool').length, 0) || entry.procs.length
@@ -496,6 +545,14 @@ const activityLabel = (entry, index) => {
       sec: running.startTime ? Math.max(0, Math.round((now.value - running.startTime) / 1000)) : 0
     })
   }
+  const missed = missedIn(entry)
+  if (missed.length) {
+    const done = count - missed.length
+    return [done > 0 && t('chat.timelineExecuted', { n: done }, done), missedText(missed, n => t('chat.editsNotWritten', { n }, n), n => t('chat.editsMaybeWritten', { n }, n))]
+      .filter(Boolean).join(' · ')
+  }
+  const stopped = stoppedWrites.value
+  if (stopped && entry.procs.some(proc => (proc.items || []).some(item => stopped.stops.includes(item)))) return wroteText(stopped.total)
   if (hasError(entry)) return t('chat.timelineExecutionError', { n: count }, count)
   // 计划停机等审批（dev-board#2110）：这一轮只做了准备，「已执行 N 项操作」会被读成计划已经跑了
   if (!isActive(entry, index) && timeline.value.some(e => e.type === 'artifact' && isApprovalPending(e.data))) {
@@ -517,6 +574,8 @@ function isApprovalPending(art) {
 </script>
 
 <style scoped>
+.write-notice { margin-top: var(--awd-space-3); padding: var(--awd-space-2) var(--awd-space-3); color: var(--awd-text); background: var(--awd-surface); border: 1px solid var(--awd-border-subtle); border-inline-start: 3px solid var(--awd-danger); border-radius: var(--awd-radius-sm); font-size: var(--awd-panel-fs); line-height: 1.6; text-align: start; overflow-wrap: anywhere; }
+.write-notice ul { margin: 0; padding-inline-start: 1.4em; list-style: disc; }
 .turn-files { display: grid; gap: var(--awd-space-1); margin-top: var(--awd-space-3); }
 .turn-file-row { display: flex; align-items: center; gap: var(--awd-space-3); min-width: 0; }
 .turn-file-action { flex: none; margin: 0; padding: 2px 0; border: 0; background: transparent; color: var(--awd-accent-text); font: inherit; font-size: var(--awd-panel-fs-meta); line-height: 1.6; cursor: pointer; }

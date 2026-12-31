@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.im;
 
-import com.checkba.service.AiAssistantFiles;
 import com.checkba.service.LangText;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
@@ -158,10 +157,10 @@ public class ImSharedProjectContext {
                 throw new IllegalArgumentException(LangText.of("项目材料权限已变化", "Project material access changed"));
         }
     }
-    /** The AI and every reader may read the file and, with {@code sharedFilesOnly}, it is shared with clients and not one of the assistant's own. */
+    /** The AI and every reader may read the file and, with {@code sharedFilesOnly}, it is shared and every client may see it. */
     private boolean usable(ProjectFile file, List<Long> audience, boolean sharedFilesOnly) {
-        return ProjectFileAccessService.canAiRead(file) && audience.stream().allMatch(user -> access.canRead(file, user))
-                && (!sharedFilesOnly || Boolean.TRUE.equals(file.getClientVisible()) && !AiAssistantFiles.contains(file, files));
+        return ProjectFileAccessService.canAiRead(file) && audience.stream().allMatch(user -> access.canReadText(file, user))
+                && (!sharedFilesOnly || Boolean.TRUE.equals(file.getClientVisible()) && access.openToEveryClient(file));
     }
     private static String clip(String value, int limit) { return value == null ? "" : value.substring(0, Math.min(value.length(), limit)); }
     private void requireAudience(Long projectId, List<Long> audience) {

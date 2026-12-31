@@ -110,7 +110,7 @@ README 正文和产品截图不在本轮范围内（截图自动化另有任务�
   | `WHY.md` / `WHY.zh-CN.md` | 保留在根目录。它们是 README 首屏链接的「理念」文档 | — |
   | `UPSTREAM.md`、`REUSE.toml`、`LICENSES/`、`legal/` | 保留。溯源与许可合规要求放在根目录，CLAUDE.md 也有约定 | — |
   | `asr/kokoro/mineru/pptx-service` 四个侧车目录 | 暂不合并到 `services/`。涉及 docker-compose、CI、打包脚本和 SPDX 规则，成本远大于收益 | — |
-  | `frontend/.github/dependabot.yml` | Dependabot 只读根目录的 `.github/`，这份配置不生效，根目录也没有 dependabot 配置。应移到 `.github/dependabot.yml`，并按需加上 desktop、office-addin 等目录 | 生效后会开始自动提依赖 PR，需要有人跟进处理 |
+  | `frontend/.github/dependabot.yml` | 已处理（dev-board#3100）：Dependabot 只读根目录的 `.github/`，这份从未生效，已删除；根目录新建 `.github/dependabot.yml`，只管 GitHub Actions，npm、Maven、pip 不开版本更新 | 每周一个合并的 PR，需要有人跟进 |
 
 ### 3.4 docs 组织（与 good first issue 衔接）
 

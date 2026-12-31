@@ -176,6 +176,7 @@ const ERROR_KEYS = {
   offline: 'vault.errOffline',
   sync_unavailable: 'vault.errSyncUnavailable',
   self_check: 'vault.errSelfCheck',
+  vault_changed: 'vault.errVaultChanged',
   names_not_replaced: 'vault.errNamesNotReplaced',
   system_folder: 'vault.errSystemFolder',
   local_ai_memory_folder: 'vault.errLocalAiMemory',

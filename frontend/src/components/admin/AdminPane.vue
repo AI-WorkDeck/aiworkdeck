@@ -15,7 +15,7 @@
     onUnload()    → beforeUnmount()
 -->
 <template>
-  <view class="page-admin" :class="{ 'is-embedded': embedded, 'mcp-settings': activeNav === 'mcp' }">
+  <view class="page-admin" :class="{ 'is-embedded': embedded, 'mcp-settings': activeNav === 'mcp', 'narrow-show-content': narrowShowContent }">
     <view class="admin-container">
       <!-- Sidebar -->
       <view class="admin-sidebar">
@@ -90,6 +90,10 @@
 
       <!-- 右侧内容 -->
       <view class="admin-main awd-set-container">
+        <view class="narrow-back-bar" role="button" tabindex="0" @tap="narrowShowContent = false" @keydown.enter.stop.prevent="narrowShowContent = false" @keydown.space.stop.prevent="narrowShowContent = false">
+          <text class="narrow-back-btn">‹ {{ $t('shell.back') }}</text>
+          <text class="narrow-back-title">{{ activeNavLabel }}</text>
+        </view>
         <!-- 配置管理 -->
         <!-- 「系统配置」这个分区已整体撤掉（2026-08-18）。它到最后只剩两样东西，
              各自都有更该待的地方：
@@ -336,15 +340,15 @@
                     </view>
                   </view>
                   <!-- Circle 联盟所徽章与包晴天晴天币月度额度（dev-board#1665） -->
-                  <view v-if="walletCircleFirm" style="margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: rgba(46, 90, 80, 0.08);">
-                    <text style="font-size: 13px; font-weight: 600; color: #256F46;">
+                  <view v-if="walletCircleFirm" class="wallet-circle-badge">
+                    <text class="wallet-circle-badge-text">
                       {{ $t('admin.walletCircleBadge', { firm: walletCircleFirm.name || walletCircleFirm.code, suffix: walletCircleFirm.suffix }) }}
                     </text>
                   </view>
-                  <view v-if="walletBqtQingtian" style="margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: rgba(184, 110, 20, 0.08); display: flex; flex-direction: column; gap: 4px;">
-                    <text style="font-size: 13px; font-weight: 600; color: #B86E14;">{{ $t('admin.walletQingtianTitle') }}</text>
-                    <text style="font-size: 13px;">{{ $t('admin.walletQingtianBalance', { remaining: walletBqtQingtian.remainingCoins, monthly: walletBqtQingtian.monthlyCoins }) }}</text>
-                    <text style="font-size: 12px; opacity: 0.75;">{{ $t('admin.walletQingtianRatio', { creditsPerCoin: walletBqtQingtian.creditsPerCoin }) }}</text>
+                  <view v-if="walletBqtQingtian" class="wallet-qingtian-card">
+                    <text class="wallet-qingtian-title">{{ $t('admin.walletQingtianTitle') }}</text>
+                    <text class="wallet-qingtian-balance">{{ $t('admin.walletQingtianBalance', { remaining: walletBqtQingtian.remainingCoins, monthly: walletBqtQingtian.monthlyCoins }) }}</text>
+                    <text class="wallet-qingtian-ratio">{{ $t('admin.walletQingtianRatio', { creditsPerCoin: walletBqtQingtian.creditsPerCoin }) }}</text>
                   </view>
                   <!-- 包晴天会员：等级、状态、到期、积分与折算 Credits（DeepSeek 用量优先扣积分）；取代上面的晴天币月度额度 -->
                   <view v-if="walletBqtMember" class="bqt-member-card">
@@ -363,8 +367,8 @@
                     <text v-else class="account-note">{{ $t('admin.bqtPriorityNote') }}</text>
                   </view>
                   <!-- 兑换码 / Circle 联盟所邀请码绑定入口（储值入口，包晴天积分通道不显示） -->
-                  <view v-if="codesOffered && !isBqtBilling" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(0,0,0,0.06);">
-                    <text style="font-size: 12px; opacity: 0.75; display: block; margin-bottom: 6px;">{{ $t('admin.walletRedeemTitle') }}</text>
+                  <view v-if="codesOffered && !isBqtBilling" class="wallet-redeem-box">
+                    <text class="wallet-redeem-label">{{ $t('admin.walletRedeemTitle') }}</text>
                     <view style="display: flex; gap: 8px; align-items: center;">
                       <input
                         class="form-input"
@@ -624,7 +628,7 @@
                   </text>
                   <text v-else-if="update.phase === 'preparing'" class="comp-sub">{{ $t(updatePreparingKey) }}</text>
                   <text v-else-if="update.phase === 'ready'" class="comp-sub">
-                    {{ $t('admin.updateReady', { version: update.available && update.available.version }) }}
+                    {{ updateHold.busy ? $t('shell.updateWaitFiles') : $t('admin.updateReady', { version: update.available && update.available.version }) }}
                   </text>
                   <text v-else-if="update.phase === 'error'" class="comp-error">{{ $t('admin.updateCheckFailedMsg', { error: update.error }) }}</text>
                   <text v-else-if="update.verifyBlocked" class="comp-sub">{{ $t('admin.updateVerifyBlocked') }}</text>
@@ -640,6 +644,7 @@
                   <button
                     v-if="update.phase === 'ready'"
                     class="comp-btn primary"
+                    :disabled="updateHold.busy"
                     @tap="handleUpdateRestart"
                   >
                     {{ $t('admin.restartNowButton') }}
@@ -1032,8 +1037,8 @@
                   </text>
                   <text class="telemetry-switch-desc">{{ perm.description }}</text>
                 </view>
-                <view class="awd-set-row-spread-actions" style="align-items: center; gap: 10px;">
-                  <text :style="{ fontSize: '12px', fontWeight: '600', color: perm.status === 'granted' ? '#256F46' : '#B86E14' }">
+                <view class="awd-set-row-spread-actions perm-status-actions">
+                  <text class="perm-status-text" :class="perm.status === 'granted' ? 'is-granted' : 'is-missing'">
                     {{ perm.status === 'granted' ? '✓ ' + $t('admin.permissionsStatusGranted') : $t('admin.permissionsStatusMissing') }}
                   </text>
                   <button class="comp-btn" @tap="onRequestPermissionRow(perm)">
@@ -1139,6 +1144,7 @@ import { effectiveModelSetting, modelFieldsToSave } from '@/utils/modelSettings.
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { accountPageUrl, siteBaseUrl, activeSite, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
 import { host } from '@/services/host.js'
+import { checkUpdateHold, restartForUpdate, updateHold } from '@/utils/updateHold.js'
 import { signOut } from '@/utils/signOut.js'
 import { requireAccount, requireSubscription, broadcastAccountChanged, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { recordAccountConsents } from '@/utils/accountConsent.js'
@@ -1287,6 +1293,8 @@ export default {
       remoteAccessAvailable: false,
       // 非管理员进来时默认落「个人资料与登录」——落在一个自己看不见的面板上等于空白页
       activeNav: cachedIsAdmin() ? 'ai' : 'personal_settings',
+      // 窄屏（<=768px）两步导航：先显示侧栏导航列表，点进去后占满宽显示内容并可返回
+      narrowShowContent: false,
       /** 服务端记录的同意时间戳；空 = 未同意或告知文本已改版需重新征求 */
       crossBorderConsentAt: '',
       crossBorderConsentShared: false,
@@ -1367,6 +1375,7 @@ export default {
       // 组件管理与首次登录面板共用同一张卡片，下载走应用级单例（dev-board#581）：
       // 别的入口转入后台的下载，进这一页就能看到同一份实时进度。
       optional: componentDownloads,
+      updateHold,
       // 软件更新状态（主进程 update-service 快照；事件推送增量刷新）
       update: {
         phase: 'idle',
@@ -1556,6 +1565,10 @@ export default {
       return groups
         .map((g) => ({ ...g, items: this.visibleNavItems.filter((n) => n.group === g.key) }))
         .filter((g) => g.items.length > 0)
+    },
+    activeNavLabel() {
+      const hit = this.visibleNavItems.find((n) => n.key === this.activeNav)
+      return (hit && hit.label) || this.$t('admin.navCardTitle')
     },
     /**
      * 「有 ¥N 正被转写占用」的提示。
@@ -1795,7 +1808,8 @@ export default {
     this.loadUserInfo()
     this.probeFirmAudit()
     this.probeRemoteAccess()
-    // 深链定位面板（顶栏「已连接账户」chip → ?nav=account）；只认当前可见的本页面板
+    // 深链定位面板（顶栏「已连接账户」chip → ?nav=account）；只认当前可见的本页面板。
+    // 明确带深链进来时窄屏也直接进目标项（与 initialNav 监听保持一致）；无深链时保持停在栏目列表。
     const nav = resolveAdminNavKey(this.initialNav)
     if (nav && this.visibleNavItems.some((n) => n.key === nav)) {
       this.onNavTap({ key: nav })
@@ -2086,14 +2100,15 @@ export default {
         uni.showToast({ title: this.$t('admin.updateCheckToastFailed'), icon: 'none' })
       }
     },
-    handleUpdateRestart() {
+    async handleUpdateRestart() {
+      if (await checkUpdateHold()) return
       uni.showModal({
         title: this.$t('admin.restartAppTitle'),
         content: this.$t('admin.restartAppContent', {
           version: this.update.available ? this.update.available.version : this.$t('admin.newVersionFallback'),
         }),
         success: (r) => {
-          if (r.confirm) host.update.restart()
+          if (r.confirm) restartForUpdate()
         },
       })
     },
@@ -2279,7 +2294,9 @@ export default {
       this.$nextTick(() => uni.$emit('awd:focus-display-name'))
     },
     onNavTap(nav) {
+      if (!nav || !nav.key) return
       this.activeNav = nav.key
+      this.narrowShowContent = true
       if (nav.key === 'account') {
         this.loadSite()
         this.loadAccount()
@@ -3469,6 +3486,7 @@ $brand-accent: $brand-mint;
     width: 100%;
     height: 100%;
     background: var(--awd-accent);
+    color: var(--awd-text-on-accent);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -4022,6 +4040,7 @@ $brand-accent: $brand-mint;
   height: 40px;
   border-radius: 50%;
   background: var(--awd-accent);
+  color: var(--awd-text-on-accent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4127,7 +4146,76 @@ $brand-accent: $brand-mint;
   font-size: var(--awd-font-size-balance);
   font-weight: 700;
   color: var(--awd-accent-text);
+  font-family: system-ui, var(--awd-font-sans);
   font-variant-numeric: tabular-nums;
+}
+
+.wallet-circle-badge {
+  margin-top: var(--awd-space-3);
+  padding: 10px 12px;
+  border-radius: var(--awd-radius-md);
+  background: var(--awd-accent-soft);
+}
+
+.wallet-circle-badge-text {
+  font-size: var(--awd-font-size-body);
+  font-weight: 600;
+  color: var(--awd-accent-text);
+}
+
+.wallet-qingtian-card {
+  margin-top: var(--awd-space-3);
+  padding: 10px 12px;
+  border-radius: var(--awd-radius-md);
+  background: var(--awd-warning-soft);
+  display: flex;
+  flex-direction: column;
+  gap: var(--awd-space-1);
+}
+
+.wallet-qingtian-title {
+  font-size: var(--awd-font-size-body);
+  font-weight: 600;
+  color: var(--awd-warning-text);
+}
+
+.wallet-qingtian-balance {
+  font-size: var(--awd-font-size-body);
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.wallet-qingtian-ratio {
+  font-size: var(--awd-panel-fs);
+  color: var(--awd-text-2);
+}
+
+.wallet-redeem-box {
+  margin-top: 14px;
+  padding-top: var(--awd-space-3);
+  border-top: 1px solid var(--awd-border-subtle);
+}
+
+.wallet-redeem-label {
+  font-size: var(--awd-panel-fs);
+  color: var(--awd-text-2);
+  display: block;
+  margin-bottom: 6px;
+}
+
+.perm-status-actions {
+  align-items: center;
+  gap: 10px;
+}
+
+.perm-status-text {
+  font-size: var(--awd-panel-fs);
+  font-weight: 600;
+  color: var(--awd-warning-text);
+
+  &.is-granted {
+    color: var(--awd-accent-text);
+  }
 }
 
 .bqt-member-card {
@@ -4260,6 +4348,12 @@ $brand-accent: $brand-mint;
   padding: 6px 10px;
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
+
+  &:not(:first-child) {
+    text-align: right;
+  }
 }
 
 .account-note {
@@ -4375,11 +4469,17 @@ $brand-accent: $brand-mint;
 .usage-tokens {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .usage-cost {
   font-size: var(--awd-font-size-body);
   font-weight: 600;
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 /* 平台服务（P5 配置面收敛） */
@@ -4425,6 +4525,8 @@ $brand-accent: $brand-mint;
   font-size: var(--awd-panel-fs-sec);
   color: var(--awd-text-2);
   white-space: nowrap;
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .platform-budget-actions {
@@ -4521,6 +4623,8 @@ $brand-accent: $brand-mint;
   font-size: var(--awd-font-size-kpi);
   font-weight: 700;
   color: var(--awd-accent-text);
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .telemetry-kpi-label {
@@ -4850,6 +4954,76 @@ $brand-accent: $brand-mint;
   height: 620px;
   display: flex;
   flex-direction: column;
+}
+
+.narrow-back-bar {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .page-admin {
+    padding: var(--awd-space-4) var(--awd-space-3);
+  }
+
+  .page-admin.is-embedded {
+    padding: var(--awd-space-3);
+  }
+
+  .admin-container {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .admin-sidebar {
+    width: 100%;
+  }
+
+  .admin-main {
+    display: none;
+    width: 100%;
+    min-width: 0;
+    flex-basis: auto;
+  }
+
+  .page-admin.narrow-show-content .admin-sidebar {
+    display: none;
+  }
+
+  .page-admin.narrow-show-content .admin-main {
+    display: block;
+  }
+
+  .narrow-back-bar {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--awd-bg);
+    align-items: center;
+    gap: var(--awd-space-2);
+    padding: var(--awd-space-2) 0 var(--awd-space-3);
+    margin-bottom: var(--awd-space-3);
+    border-bottom: 1px solid var(--awd-border);
+    cursor: pointer;
+  }
+
+  .narrow-back-btn {
+    font-size: var(--awd-font-size-body);
+    font-weight: 500;
+    color: var(--awd-accent-text);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .narrow-back-title {
+    font-size: var(--awd-font-size-body);
+    font-weight: 600;
+    color: var(--awd-text);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 </style>

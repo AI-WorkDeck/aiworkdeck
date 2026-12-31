@@ -171,7 +171,7 @@ function submit() {
 }
 
 .ask-chip {
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 17px;
   padding: 0 7px;
   border-radius: 999px;
@@ -190,12 +190,12 @@ function submit() {
 }
 
 .ask-badge {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--awd-text-secondary);
 }
 
 .ask-text {
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.55;
   color: var(--awd-text);
   word-break: break-word;
@@ -295,14 +295,14 @@ function submit() {
 }
 
 .ask-choice-label {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
 }
 
 .ask-choice.is-chosen .ask-choice-label { color: var(--awd-primary); }
 
 .ask-choice-desc {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--awd-text-secondary);
 }
 
@@ -314,7 +314,7 @@ function submit() {
   height: 30px;
   padding: 0 9px;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--awd-text);
   background: var(--awd-surface);
   border: 1px solid var(--awd-border);

@@ -340,9 +340,14 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
      * modelId：交办确认卡上写的模型（dev-board#2817）；别的工具、升级前出的卡为 null。
      * ownAccount: set only on an "ask before official AI makes an image" card, the own AI account it was shown for (dev-board#2863).
      * payer：价格卡是给哪个账户看的（dev-board#2827）；别的工具、升级前出的卡、没有价格的卡为 null。
-     * Three texts of the same type: there is no three- or four-argument form that could mix them up.
+     * tableSnapshot：删表格行、列的卡出卡时那几行（列）的指纹（dev-board#3111），执行前要对得上；没读到、别的工具、升级前出的卡为 null。
+     * Four texts of the same type: there is no three- or four-argument form that could mix them up.
      */
-    public record PendingCall(String tool, String argsJson, String modelId, String ownAccount, String payer) {
+    public record PendingCall(String tool, String argsJson, String modelId, String ownAccount, String payer, String tableSnapshot) {
+        public PendingCall(String tool, String argsJson, String modelId, String ownAccount, String payer) {
+            this(tool, argsJson, modelId, ownAccount, payer, null);
+        }
+
         public PendingCall(String tool, String argsJson) {
             this(tool, argsJson, null, null, null);
         }

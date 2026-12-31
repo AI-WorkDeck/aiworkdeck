@@ -3,6 +3,9 @@
 
 export default {
   invalidDocxSave: "Kaydedilemedi. Önceki dosya değişmedi. Belgeyi açık tutun. Son birkaç düzenlemeyi tek tek geri alın ve başarılı olana kadar her adımda yeniden kaydetmeyi deneyin.",
+  invalidDocxNoCopy: "{reason} Yeni yazdığınız metin henüz dosyaya kaydedilmedi. Önce metni kopyalayıp başka bir yerde saklayın.",
+  invalidDocxCopied: "{reason} “{action}” seçeneğiyle, yeni yazdığınız metni içeren ayrı bir dosya kaydedebilirsiniz.",
+  invalidDocxLink: "Kaydedilemedi: önceki dosya değişmedi ve düzenlemeleriniz henüz kaydedilmedi. Neden, “{paragraph}” paragrafındaki “{link}” bağlantısı. Bu bağlantı bir sayfa numarasıyla (veya başka bir otomatik metinle) başlıyor ve hemen ardından not işareti, resim veya formül geliyor. Bağlantının içinde sayfa numarasından sonra bir boşluk yazın ve yeniden kaydedin. Bu yeterli olmazsa boşluğu yazmadan önce “Değişiklikleri kaydet” seçeneğini kapatın.",
   officeToolNames: {
     "deadline_compute": "Süre hesapla",
     "listAttachedFiles": "Bu turun eklerini listele",
@@ -96,6 +99,7 @@ export default {
   "engineOptimizing": "Düzenlemenin akıcı kalması için bellek iyileştiriliyor. Önce çalışmanız kaydedilir; birkaç saniye sürer.",
   "engineOptimizingHint": "Buraya yazmaya devam edin; metin bittiğinde belgeye eklenecek.",
   "engineTypedNotInserted": "Bellek iyileştirilirken yazılan metin belgeye eklenemedi. Buradan kopyalayın: {text}",
+  "revisionsNotShown": "Bu dosyadaki bazı izlenen değişiklikler gösterilemedi. Ekrandaki metnin bir kısmı silinmiş içerik olabilir. Word veya WPS’te gördüğünüzü esas alın.",
   "linkPreviewTitle": "Bağlantı Önizlemesi",
   "linkPreviewUnavailable": "Bu referans önizlenemiyor. Okuma konumunuz değişmedi.",
   "linkPreviewTruncated": "Alıntı kısaltıldı",

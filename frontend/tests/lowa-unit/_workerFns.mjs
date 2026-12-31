@@ -24,11 +24,12 @@ function sliceFunction(src, name) {
   throw new Error('函数 ' + name + ' 花括号不配平')
 }
 
-export function loadWorkerFunctions(names) {
+// env：函数用到的外部名字（桩）
+export function loadWorkerFunctions(names, env = {}) {
   const src = fs.readFileSync(WORKER, 'utf8')
   const body = names.map((n) => sliceFunction(src, n)).join('\n')
   // 同族常量（MINIMAL_EDITS_* ）也一并抠出来
   const consts = [...src.matchAll(/^const (MINIMAL_EDITS_[A-Z_]+) = ([^;]+);/gm)].map((m) => m[0]).join('\n')
-  const fn = new Function(consts + '\n' + body + '\nreturn {' + names.join(',') + '};')
-  return fn()
+  const fn = new Function(...Object.keys(env), consts + '\n' + body + '\nreturn {' + names.join(',') + '};')
+  return fn(...Object.values(env))
 }

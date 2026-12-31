@@ -66,6 +66,7 @@ export default {
     "PROJECT_MEMBER_ADDED": "Участник добавлен в проект",
     "PROJECT_MEMBER_REMOVED": "Участник удалён из проекта",
     "PROJECT_MEMBER_ROLE_CHANGED": "Роль участника проекта изменена",
+    "PROJECT_OWNER_CHANGED": "Ответственный за проект изменён",
     "CLIENT_INVITE_ISSUED": "Выдан код доступа клиента",
     "CLIENT_PORTAL_LOGIN": "Вход в клиентский портал",
     "CLIENT_PORTAL_CHAT_JOINED": "Клиент вошёл в чат проекта на портале",

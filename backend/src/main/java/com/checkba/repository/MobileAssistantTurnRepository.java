@@ -10,6 +10,10 @@ public interface MobileAssistantTurnRepository extends JpaRepository<MobileAssis
     List<MobileAssistantTurn> findByUserIdAndConversationIdOrderByCreatedAtAscIdAsc(Long userId,String conversationId);
     List<MobileAssistantTurn> findTop20ByUserIdAndConversationIdOrderByCreatedAtDesc(Long userId,String conversationId);
     List<MobileAssistantTurn> findByUserIdAndStatus(Long userId,String status);
+    /** Plain values, so that nothing stays in the persistence context of the web request. */
+    interface Asked { String getRequestId(); String getConversationId(); String getQuestion(); String getStatus(); java.time.Instant getCreatedAt(); }
+    <T> Optional<T> findByUserIdAndRequestId(Long userId,String requestId,Class<T> type);
+    <T> List<T> findByUserIdAndStatus(Long userId,String status,Class<T> type);
     long countByUserIdAndCreatedAtAfter(Long userId,java.time.Instant since);
     void deleteByUserId(Long userId);
     interface AttemptState { String getStatus(); long getAttemptRevision(); }

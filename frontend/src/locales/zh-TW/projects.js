@@ -205,6 +205,7 @@ export default {
     "conflictMark": "未儲存：別處已改過",
     "saveAgain": "再存一次",
     "leaveTitle": "有案件資訊沒儲存",
+    "docsTitle": "有文件沒儲存",
     "leaveBody": "{fields}還沒存上。不儲存就離開，這些改動會遺失。",
     "stay": "留在這裡",
     "discardLeave": "不儲存，離開",

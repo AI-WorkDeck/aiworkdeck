@@ -26,8 +26,8 @@ jobs:
       run:
         working-directory: tools/mcp-stdio-bridge
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: server.json matches package.json and the published npm package
@@ -40,7 +40,7 @@ jobs:
           [ "$ver" = "$(node -p "require('./server.json').packages[0].version")" ] || { echo "server.json packages[0].version != version"; exit 1; }
           published=$(npm view "@aiworkdeck/mcp-stdio-bridge@$ver" mcpName 2>/dev/null || true)
           [ "$published" = "$name" ] || { echo "npm @aiworkdeck/mcp-stdio-bridge@$ver has mcpName '$published', expected '$name': publish that bridge version first (tag mcp-stdio-bridge-v$ver)"; exit 1; }
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Download and verify mcp-publisher
         run: |
           set -euo pipefail

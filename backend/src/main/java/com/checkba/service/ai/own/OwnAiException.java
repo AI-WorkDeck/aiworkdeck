@@ -91,6 +91,20 @@ public final class OwnAiException extends RuntimeException {
         return new OwnAiException(null, safeId, Reason.OTHER, msg);
     }
 
+    /**
+     * {@link #translate(OwnAiProvider, Throwable)} for a service whose address is known. Settings show every custom
+     * address on this computer as local Ollama, so when one cannot be reached the payload says {@code ollama} and
+     * both front ends tell the user that the address must end with /v1.
+     */
+    static Throwable translate(OwnAiProvider provider, String baseUrl, Throwable error) {
+        Throwable translated = translate(provider, error);
+        if (provider != OwnAiProvider.CUSTOM || !OwnAiProvider.isLocalAddress(baseUrl)
+                || !(translated instanceof OwnAiException own) || own.reason() != Reason.UNREACHABLE) return translated;
+        return new OwnAiException(provider, "ollama", Reason.UNREACHABLE, LangText.of(
+                "连不上本机 Ollama。请确认它已经打开，地址结尾要有 /v1，然后重试",
+                "Could not reach local Ollama; make sure it is running and its address ends with /v1, then retry"));
+    }
+
     private static String sanitizeProviderId(String raw) {
         if (raw == null) return "unknown";
         String trimmed = raw.trim().toLowerCase(Locale.ROOT);

@@ -83,8 +83,8 @@ const LOWA_BASE = engineBaseFor(withTrailingSlash(process.env.LOWA_BASE_URL || L
 const usingCustomBase = LOWA_BASE !== LOWA_CDN;
 // LOWA_FONT_BASE (optional): a copy of the pinned fonts, stored under their dist names (cjk-kai.ttf, …, the
 // Fangsong ttf already extracted). Tried first for every pinned font; a miss, stall or sha mismatch falls back to
-// the upstream URL. The demo build points it at Beijing OSS, because GitHub and jsDelivr stall from mainland China
-// (dev-board#1940). Unset = upstream only, byte-identical to before.
+// the upstream URL. For lines where GitHub and jsDelivr stall (dev-board#1940). Unset (the default everywhere,
+// dev-board#2971) = upstream only.
 const FONT_BASE = process.env.LOWA_FONT_BASE ? withTrailingSlash(process.env.LOWA_FONT_BASE) : null;
 
 // LOWA_ENGINE_COPY (optional, set by our automated checks): a copy of the engine files that is quicker to reach

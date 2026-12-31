@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
 const http = require('node:http')
+const os = require('node:os')
+const path = require('node:path')
 const { BackendSupervisor } = require('../main/services/backend-supervisor')
 const { probeBackendHealth, probeBackendStartupHealth } = require('../main/services/backend-service')
 const { ServiceManager, findFreePort } = require('../main/services/service-manager')
+const { withDatabaseNote, NOTE } = require('../main/services/database-note')
 
 function harness(overrides = {}, options = {}) {
   let now = 0, healthy = true, restarts = 0
@@ -562,7 +566,7 @@ test('external wizard 200 cannot hide health 503; only explicit 404 is legacy an
 })
 
 // 执行 main.js 出货的失败回调、配置函数和 IPC handler；只替换 Electron 副作用。
-function startupHarness(services, sourceOverride) {
+function startupHarness(services, sourceOverride, withDatabaseNote = (health) => health) {
   const fs = require('node:fs')
   const path = require('node:path')
   const vm = require('node:vm')
@@ -574,24 +578,25 @@ function startupHarness(services, sourceOverride) {
   const ipc = source.slice(source.indexOf("ipcMain.handle('checkba:backend-restart'"))
   const handlers = new Map()
   const supervisors = []
+  const sent = []
   let windows = 0
   class FakeSupervisor {
-    constructor(manager) { this.manager = manager; this.health = {}; supervisors.push(this) }
+    constructor(manager, onChange) { this.manager = manager; this.onChange = onChange; this.health = {}; supervisors.push(this) }
     bindPowerMonitor() {}
     publish(state, reason) { this.health = { state, reason, ok: state === 'healthy', owned: this.manager.isOwned('backend') } }
     getHealth() { return this.health }
     start() { this.started = true }
     recover() { this.publish('healthy', ''); return Promise.resolve({ ok: true }) }
   }
-  const context = vm.createContext({ services, BackendSupervisor: FakeSupervisor, powerMonitor: {},
-    BrowserWindow: { getAllWindows: () => [] }, ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
-    logDesktopEvent() {}, console: { error() {} }, Date,
+  const context = vm.createContext({ services, withDatabaseNote, BackendSupervisor: FakeSupervisor, powerMonitor: {},
+    BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: { send: (...args) => sent.push(JSON.parse(JSON.stringify(args))) } }] },
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, logDesktopEvent() {}, console: { error() {} }, Date,
     createMainWindow: () => { windows++ }, retireFirstLaunchSplash() {} })
   vm.runInContext(`let backendSupervisor = null; let backendStartupFailed = false; let mainWindowStartupReady = false; let mainWindow = null;
     ${helpers}
     function failStartup(err) { ${catchBody} }
     ${ipc}`, context)
-  return { fail: () => context.failStartup(new Error('startup failed')), handlers, supervisors, windowCount: () => windows }
+  return { fail: () => context.failStartup(new Error('startup failed')), handlers, supervisors, sent, windowCount: () => windows }
 }
 
 test('startup failure before ownership opens UI with failed snapshot, never permanent starting', async () => {
@@ -621,6 +626,18 @@ test('startup catch keeps an owned failed child recoverable through the shipping
   assert.equal(h.windowCount(), 1, 'backend recovery must not recreate or reload the editor window')
 })
 
+
+test('the health handler and the change event both carry the note about an unreadable database (dev-board#3130)', () => {
+  const noted = (health) => ({ ...health, database: { file: '/data/local.mv.db', backupDir: '' } })
+  for (const services of [null, { isOwned: () => true, ports: { backend: 12345 } }]) {
+    const h = startupHarness(services, undefined, noted)
+    h.fail()
+    assert.equal(h.handlers.get('checkba:backend-health')().database.file, '/data/local.mv.db')
+    if (!services) continue
+    h.supervisors[0].onChange({ state: 'failed', ok: false })
+    assert.deepEqual(h.sent, [['checkba:backend-health-changed', noted({ state: 'failed', ok: false })]])
+  }
+})
 
 test('startup harness executes the same failure and recovery behavior from CRLF source', async () => {
   const fs = require('node:fs')
@@ -668,4 +685,31 @@ test('adopted external backend that went away: start our own; one still listenin
   await held.supervisor.check()
   assert.equal(held.supervisor.getHealth().reason, 'external-backend')
   assert.equal(liveStarts, 0, 'a backend that still answers may hold the database: never start a second JVM')
+})
+
+// The note a backend leaves when it cannot read the local database (dev-board#3130).
+const down = { state: 'failed', ok: false, owned: true }
+function folder(t, note) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'database-note-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  if (note !== undefined) fs.writeFileSync(path.join(dir, NOTE), typeof note === 'string' ? note : JSON.stringify(note))
+  return dir
+}
+const note = (extra = {}) => ({ at: '2026-12-31T02:00:00Z', file: '/data/local.mv.db', backupDir: '/data/database-backups',
+  latestBackup: 'local-20261231-090000-daily.mv.db', ...extra })
+const since = Date.parse('2026-12-31T01:59:00Z')
+
+test('a backend that could not read the database: the health says where it and the copies are', (t) => {
+  assert.deepEqual(withDatabaseNote(down, { dir: folder(t, note()), since }),
+    { ...down, database: { file: '/data/local.mv.db', backupDir: '/data/database-backups' } })
+  assert.equal(withDatabaseNote(down, { dir: folder(t, note({ latestBackup: null })), since }).database.backupDir, '',
+    'no copy yet: no folder to point at')
+})
+
+test('a healthy backend, no note, an unreadable note and a note of an earlier run add nothing', (t) => {
+  const healthy = { state: 'healthy', ok: true }
+  assert.equal(withDatabaseNote(healthy, { dir: folder(t, note()), since }), healthy)
+  for (const content of [undefined, '{', 'null', note({ at: '2026-12-31T01:58:00Z' }), note({ at: undefined }), note({ file: undefined })]) {
+    assert.equal(withDatabaseNote(down, { dir: folder(t, content), since }), down)
+  }
 })

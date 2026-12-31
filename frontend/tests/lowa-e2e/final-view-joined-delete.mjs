@@ -10,16 +10,15 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import { isDeepStrictEqual } from 'node:util'
 import os from 'node:os'
 import path from 'node:path'
-import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
+import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor, keepDebugReadsInPlace } from './_boot.mjs'
 
 const FILL = 80   // paragraphs before the case, so the caret sits far down a scrolled page
 const P3 = '第三段：争议提交仲裁', P4 = '第四段：本合同自签署之日起生效。', P5 = '第五段：未尽事宜另行协商。'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-final-view-joined-delete-'))
 const basePath = path.join(dir, 'base.docx'), reviewerPath = path.join(dir, 'reviewer.docx'), mixedPath = path.join(dir, 'mixed.docx')
-const longPath = path.join(dir, 'long.docx'), LONG_FILL = 240   // past the Margin scan cap (MARGIN_SCAN_PARAS = 200)
+const longPath = path.join(dir, 'long.docx'), LONG_FILL = 240
 const hiddenPath = path.join(dir, 'hidden.docx')   // db#2244: another reviewer's deletion inside P4, no deleted mark
 for (const out of [basePath, reviewerPath, mixedPath, longPath, hiddenPath]) execFileSync('python3', ['-I', '-c', `
 import zipfile, sys
@@ -127,7 +126,7 @@ function patchServed(urlPath, content) {
     const s = content.toString('utf8')
     if (!s.includes('const EXEC = {')) throw new Error('office_thread.js: anchor missing')
     if (!/function deleteInline\(target, fn(, title)?\) \{/.test(s)) throw new Error('office_thread.js: deleteInline missing')
-    return Buffer.from(s.replace('const EXEC = {', SHOWN + 'const EXEC = {\n' + DEBUG)
+    return Buffer.from(keepDebugReadsInPlace(s, NAMES.filter(n => n !== 'debug_delete_mark_after')).replace('const EXEC = {', SHOWN + 'const EXEC = {\n' + DEBUG)
       .replace(/function deleteInline\(target, fn(, title)?\) \{/, (m) => m + '\n  self.__detours = (self.__detours || 0) + 1;'), 'utf8')
   }
   if (/^\/assets\/editor-.*\.js$/.test(urlPath)) {
@@ -292,7 +291,7 @@ try {
       const typed = /type|paste/.test(opName) ? 'X' : ''
       assert.equal((await read())[J], '第三段：争议提交' + typed + P4.slice(2), 'visible text after the edit')
       // Final edits natively, as All Markup does: the engine names the entry itself (dev-board#2237)
-      if (view !== 'final') assert.equal((await ok('debug_undo_title')).title, TITLES[opName], 'the undo entry is labelled for the operation')
+      if (view !== 'final') assert.equal((await ok('debug_undo_title')).title.replace(/\u2060$/, ''), TITLES[opName], 'the undo entry is labelled for the operation')
       const v1 = await ok('debug_view')
       assert.deepEqual([v1.sc, v1.m], [v0.sc, v0.m], 'the view the user was in comes back')
       const sv = await saved()
@@ -440,8 +439,8 @@ try {
   })
 
   // Multi-paragraph selections, undo/redo whole-file exact (lead, db#2234 round 2). Clean doc: live marks only, every
-  // view, no detour. Reviewer doc: 28 paragraphs ending inside P4, crossing 27 live marks and the reviewer's hidden one
-  // (under the scan cap: Margin/balloons delete the pieces in place, Final detours inline).
+  // view. Reviewer doc: 28 paragraphs ending inside P4, crossing 27 live marks and the reviewer's hidden one. Margin and
+  // balloons record every edit inline (dev-board#2212), so redo there comes back and gives the same file.
   const loadBase = async (view) => {
     assert.equal((await exec('load_document', { name: 'base.docx', bytes: Array.from(fs.readFileSync(basePath)) })).kind, 'writer')
     await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view }); await read()
@@ -456,79 +455,38 @@ try {
     await ok('redo', {})
     assert.deepEqual(await savedAll(), edited, 'redo gives back the whole edited file')
   }
-  // Known engine hang, the same on master (dev-board#2237): in Margin/balloons, redo of a type-over on a multi-paragraph
-  // selection never returns. Those rows run last, each in a fresh editor, as strict XFAILs: an unexpected pass fails
-  // the run, so the fix of #2237 shows up here.
-  const knownHang = (view, op) => (view === 'margin' || view === 'balloons') && op === 'type over'
-  const MULTI = []
   for (const view of ['all', 'final', 'margin', 'balloons']) for (const op of ['Backspace', 'type over']) {
-    MULTI.push([view, op, `${view} tracked, clean doc: 30-paragraph selection + ${op}, undo/redo whole file exact`, async () => {
+    await check(`${view} tracked, clean doc: 30-paragraph selection + ${op}, undo/redo whole file exact`, async () => {
       await loadBase(view)
       await ok('debug_select2', { a: 10, ao: 3, b: 39, bo: 3 })
       await roundTrip(op)
-    }])
+    })
   }
   for (const view of ['final', 'margin', 'balloons']) for (const op of ['Backspace', 'type over']) {
-    MULTI.push([view, op, `${view} tracked, reviewer's mark: 28-paragraph selection across it + ${op}, undo/redo whole file exact`, async () => {
+    await check(`${view} tracked, reviewer's mark: 28-paragraph selection across it + ${op}, undo/redo whole file exact`, async () => {
       await setupReviewer(view)
       await ok('debug_select2', { a: J - 27, ao: 2, b: J, bo: P3.length + 4 })
       await roundTrip(op)
       assert.equal((await read())[J - 27].slice(0, 2), 'F5', 'the selection start paragraph survives in view')
-    }])
-  }
-  for (const [view, op, name, fn] of MULTI) if (!knownHang(view, op)) await check(name, fn)
-  // E, round 2: in Margin/balloons a long selection WITHOUT a hidden mark stays a native edit (no scan cap there), so
-  // no inline-recorded entry lands among margin ones. 46 paragraphs before the reviewer's mark, then a plain edit.
-  for (const view of ['margin', 'balloons']) for (const op of ['Backspace', 'type over']) {
-    await check(`${view} tracked, reviewer's mark later on: 46-paragraph selection without it + ${op}, then a plain edit: native, undo exact; Backspace redo exact or the known db#2237 hang`, async () => {
-      await setupReviewer(view)
-      const orig = await savedAll(), d0 = (await ok('debug_detours')).n
-      await ok('debug_select2', { a: 0, ao: 2, b: 45, bo: 2 })
-      if (op === 'type over') await ok('insert_at_cursor', { text: 'X', replaceSelection: true }); else await ok('delete_backward', {})
-      assert.equal((await ok('debug_detours')).n - d0, 0, 'no detour: the engine edits natively')
-      const first = await savedAll()
-      const p5 = (await read()).findIndex((t) => t.startsWith('第五段'))
-      await ok('debug_caret', { index: p5, offset: 2 }); await ok('insert_at_cursor', { text: 'Y' })
-      const second = await savedAll()
-      await ok('undo', {}); assert.deepEqual(await savedAll(), first, 'undo 1: the plain edit')
-      await ok('undo', {}); assert.deepEqual(await savedAll(), orig, 'undo 2: the whole original file')
-      if (op === 'type over') return   // redo of a multi-paragraph type-over hangs in margin views on master too (db#2237)
-      // Known (db#2237): redo of this native Backspace fails in Margin/balloons: it hangs (always in a fresh editor, on
-      // master too), or, after other rows, the engine's redo throws ('nothing to redo', seen in CI) or it returns. Only
-      // those two failures are tolerated: a redo that returns must be exact.
-      const hangs = async (step) => {
-        const failed = await ok('redo', {}).then(() => false, (e) => { if (/^redo .*(EDITOR_RESULT_TIMEOUT|"nothing to redo")/.test(e.message)) return true; throw e })
-        if (failed) {
-          console.log(`  XFAIL-step ${view} 46-paragraph Backspace: ${step} fails (known, db#2237, same on master)`)
-          await page.close(); page = await openEditor(browser)   // a hang leaves that editor dead
-        }
-        return failed
-      }
-      if (await hangs('redo 1')) return
-      assert.deepEqual(await savedAll(), first, 'redo 1')
-      if (await hangs('redo 2')) return
-      assert.deepEqual(await savedAll(), second, 'redo 2')
     })
   }
-  // E, round 3: past MARGIN_SCAN_PARAS a selection is not scanned and takes the inline detour, mark or not. A plain
-  // margin edit after it must not shift either undo. 230 paragraphs without the reviewer's mark (it is at LONG_FILL + 2).
-  for (const view of ['margin', 'balloons']) for (const op of ['Backspace', 'type over']) {
-    await check(`${view} tracked, ${LONG_FILL + 5}-paragraph doc: 230-paragraph selection without the mark + ${op} (over the scan cap: inline detour), then a plain edit: undo/redo exact`, async () => {
-      const readLong = async () => (await ok('get_document_text', { startParagraph: 0, maxParagraphs: 400 })).paragraphs.map(p => p.text)
-      assert.equal((await exec('load_document', { name: 'long.docx', bytes: Array.from(fs.readFileSync(longPath)) })).kind, 'writer')
+  // Margin/balloons: a long selection, then a plain edit after it: both are recorded inline, so undo and redo of the two
+  // are exact in order. 46 paragraphs before the reviewer's mark, and 230 paragraphs of a longer document.
+  for (const view of ['margin', 'balloons']) for (const [count, file, max] of [[46, reviewerPath, 0], [230, longPath, 400]]) for (const op of ['Backspace', 'type over']) {
+    await check(`${view} tracked, reviewer's mark later on: ${count}-paragraph selection without it + ${op}, then a plain edit: undo/redo exact`, async () => {
+      const readAll = async () => (max ? (await ok('get_document_text', { startParagraph: 0, maxParagraphs: max })).paragraphs.map(p => p.text) : read())
+      assert.equal((await exec('load_document', { name: 'long.docx', bytes: Array.from(fs.readFileSync(file)) })).kind, 'writer')
       await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view })
-      assert.equal((await readLong())[LONG_FILL + 2], P3 + P4, 'the long fixture shows P3+P4 joined')
-      const orig = await savedAll(), d0 = (await ok('debug_detours')).n
-      await ok('debug_select2', { a: 0, ao: 2, b: 229, bo: 2 })
+      assert.ok((await readAll()).includes(P3 + P4), 'the fixture shows P3+P4 joined')
+      const orig = await savedAll()
+      await ok('debug_select2', { a: 0, ao: 2, b: count - 1, bo: 2 })
       if (op === 'type over') await ok('insert_at_cursor', { text: 'X', replaceSelection: true }); else await ok('delete_backward', {})
-      assert.equal((await ok('debug_detours')).n - d0, 1, 'over the cap: one inline detour')
       const first = await savedAll()
-      const p5 = (await readLong()).findIndex((t) => t.startsWith('第五段'))
+      const p5 = (await readAll()).findIndex((t) => t.startsWith('第五段'))
       await ok('debug_caret', { index: p5, offset: 2 }); await ok('insert_at_cursor', { text: 'Y' })
       const second = await savedAll()
       await ok('undo', {}); assert.deepEqual(await savedAll(), first, 'undo 1: the plain edit')
       await ok('undo', {}); assert.deepEqual(await savedAll(), orig, 'undo 2: the whole original file')
-      if (op === 'type over') return   // redo of a multi-paragraph type-over hangs in margin views on master too (db#2237)
       await ok('redo', {}); assert.deepEqual(await savedAll(), first, 'redo 1')
       await ok('redo', {}); assert.deepEqual(await savedAll(), second, 'redo 2')
     })
@@ -566,7 +524,7 @@ try {
   const REVIEWERS = ['QA Reviewer', 'Other Reviewer']
   const runsOf = (para, kind, who) => para.runs.filter(r => r[0] === kind && (who ? r[1] === who : !REVIEWERS.includes(r[1]))).map(r => r[2]).join('')
   for (const view of ['margin', 'balloons']) for (const [opName, op] of Object.entries(MIXED_OPS)) {
-    await check(`${view} tracked, reviewer's mark + other reviewers' redlines inside the selection: ${opName} keeps them all (undo: strict XFAIL db#2237)`, async () => {
+    await check(`${view} tracked, reviewer's mark + other reviewers' redlines inside the selection: ${opName} keeps them all, undo/redo exact`, async () => {
       assert.equal((await exec('load_document', { name: 'mixed.docx', bytes: Array.from(fs.readFileSync(mixedPath)) })).kind, 'writer')
       await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view })
       assert.equal((await read())[J], P3 + P4, 'the fixture shows P3+P4 joined, 旧文 hidden')
@@ -574,8 +532,9 @@ try {
       assert.equal((await ok('debug_select', { index: J, from: 2, to: 16 })).selected, '段：争议提交仲裁第四段：本合')
       await op(ok)
       const typed = /type|paste|replace/.test(opName) ? 'X' : ''
-      // 争议 stays shown: the user's deletion stacks on the reviewer's insertion (saved as a deleted insertion), as on master
-      assert.equal((await read())[J], '第三争议' + typed + '同自签署之日起生效。', 'visible text after the edit')
+      // 争议 goes to the margin like any deleted text: the user's deletion stacks on the reviewer's insertion (saved as a
+      // deleted insertion, checked below). It used to stay in the text until the file was reopened.
+      assert.equal((await read())[J], '第三' + typed + '同自签署之日起生效。', 'visible text after the edit')
       const [p3, p4] = await saved()
       assert.equal(p3.mark, 'QA Reviewer', 'the mark deletion is still pending, by the reviewer')
       assert.equal(runsOf(p3, 'del'), '段：提交仲裁', 'P3: only the selected live text is struck, by the user')
@@ -585,12 +544,9 @@ try {
       assert.equal(runsOf(p3, 'del', 'QA Reviewer') + runsOf(p4, 'del', 'QA Reviewer'), '', 'nothing filed under the reviewer')
       assert.ok(p4.runs.some(r => r[2].includes('同自签署之日起生效。') && r[0] !== 'del'), 'the rest of P4 is live')
       if (typed) assert.ok([p3, p4].some(p => p.runs.some(r => r[0] !== 'del' && r[2].includes(typed))), 'the typed text is in the file')
-      // Strict XFAIL (db#2237, pre-existing, master worse): with other reviewers' redlines inside the selection, Margin
-      // undo replays them paragraphs away from where they were. A whole-file exact undo here means #2237 is fixed.
-      await ok('undo', {})
-      if (isDeepStrictEqual(await savedAll(), orig)) throw new Error('XPASS: undo is exact now (db#2237 fixed?): assert undo/redo again')
-      console.log(`  XFAIL-step ${view} ${opName}: undo not exact (known, db#2237, master worse)`)
-      // redo is not checked: after an inexact undo there is no exact file to redo to (restore with the undo assert)
+      const edited = await savedAll()
+      await ok('undo', {}); assert.deepEqual(await savedAll(), orig, 'undo gives back the whole original file')
+      await ok('redo', {}); assert.deepEqual(await savedAll(), edited, 'redo gives back the whole edited file')
     })
   }
   // db#2244: another reviewer's tracked deletion inside the selection, no deleted mark anywhere. In Margin/balloons it is
@@ -612,25 +568,10 @@ try {
       assert.ok(p4.runs.some(r => r[0] === 'live' && r[2].includes('第四')) && p4.runs.some(r => r[0] === 'live' && r[2].includes('同自签署之日起生效。')), 'saved: the rest of P4 is live')
       if (typed) assert.ok(p4.runs.some(r => r[0] === 'ins' && r[2].includes(typed)), 'saved: the typed text is a tracked insertion')
       const edited = await savedAll()
-      // Known, pre-existing (same on master; Q, db#2234 round 2): in Inline markup and Final a replace (paste, AI replace)
-      // is two undo steps there (the insert, then the deletion). Margin/balloons pieces are one.
-      const steps = (view === 'all' || view === 'final') && /paste|replace/.test(opName) ? 2 : 1
-      await ok('undo', { steps }); assert.deepEqual(await savedAll(), orig, `undo x${steps} gives back the whole original file`)
-      await ok('redo', { steps }); assert.deepEqual(await savedAll(), edited, `redo x${steps} gives back the whole edited file`)
+      // one undo step in every view, a paste or an AI replace included (dev-board#2278)
+      await ok('undo'); assert.deepEqual(await savedAll(), orig, 'one undo gives back the whole original file')
+      await ok('redo'); assert.deepEqual(await savedAll(), edited, 'one redo gives back the whole edited file')
     })
-  }
-  // last: a known hang leaves that editor dead
-  for (const [view, op, name, fn] of MULTI) {
-    if (!knownHang(view, op)) continue
-    await page.close(); page = await openEditor(browser)
-    await fn().then(
-      () => { failures++; console.log(`  XPASS ${name}  (db#2237 fixed? make this row a normal check)`) },
-      (e) => {
-        // only the known failure counts as expected: redo never returning, or the engine reporting nothing to redo
-        // (the same db#2237 failure; which one shows varies by machine, E review of #2293)
-        if (/^redo .*(EDITOR_RESULT_TIMEOUT|nothing to redo)/.test(e.message)) console.log(`  XFAIL ${name}  (known, db#2237, redo hangs or nothing to redo, same on master)`)
-        else { failures++; console.log(`  FAIL ${name}: ${e.message.split('\n').slice(0, 6).join(' / ')}`) }
-      })
   }
 } finally { await browser.close(); server.close() }
 if (failures) { console.error(failures + ' failed'); process.exit(1) }

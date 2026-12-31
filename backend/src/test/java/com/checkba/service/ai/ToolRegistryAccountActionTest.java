@@ -75,6 +75,13 @@ class ToolRegistryAccountActionTest {
             assertTrue(result.found(), request[0]);
             assertTrue(result.success(), "账户动作不触发模型连续失败纠正: " + result.output());
             assertTrue(result.output().contains("基于已有信息继续"), result.output());
+            if ("law_search".equals(request[0])) {
+                assertTrue(LegalTools.isVendorUnavailable(result.output()), result.output());
+                assertTrue(result.output().contains("未核实"), result.output());
+            } else {
+                assertFalse(LegalTools.isVendorUnavailable(result.output()), "其他收费工具文字不变: " + request[0]);
+                assertTrue(result.output().contains("本次已跳过该操作"), "其他收费工具文字不变: " + request[0]);
+            }
         }
         ArgumentCaptor<Object> payloads = ArgumentCaptor.forClass(Object.class);
         verify(sse, times(5)).send(eq(context.conversationId()), eq("account_action_required"), payloads.capture());
