@@ -107,7 +107,7 @@ export default {
 }
 </script>
 <style>
-.qa-host { position: fixed; inset: 0; display: flex; flex-direction: row; background: var(--awd-bg); }
+.qa-host { position: absolute; inset: 0; display: flex; flex-direction: row; background: var(--awd-bg); }
 .qa-pane { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .qa-pane > * { flex: 1; min-height: 0; }
 </style>
@@ -345,17 +345,20 @@ try {
   if (!ONLY || ONLY === 'E') {
     const opened = () => { const v = window.__eds.a; return v.ready && !v.docLoadFailed && v.statusKey === 'ready' && v.chromeInitialized && !v.memoryRenewing }
     const textOf = (page) => page.evaluate(async () => JSON.stringify(await window.__eds.a.executor.executeCommand('get_document_text', {})))
+    const held = (page) => page.evaluate(() => { const v = window.__eds.a, h = v._inputHandoff; return JSON.stringify({ pending: h.pendingCount(), ...h.getState(), focus: document.hasFocus(), at: document.activeElement?.tagName, status: v.statusKey, inputError: v.inputError }) })
     const count = (text, part) => text.split(part).length - 1
     for (const how of ['check', 'page gone']) {
       await step(`E. the engine is lost while the file opens for the first time (${how}): what was typed is written, in order`, async () => {
         const { page, errors, logs } = await openHost(browser, `kind=docx&aid=1&asize=${FIXTURES[1].length}&hangMax=0${how === 'check' ? '&breakCheck=1' : ''}`)
         await page.evaluate(() => { window.__firstFrame = window.__eds.a.webviewEl })
         await page.keyboard.type('qzab', { delay: 40 })
+        console.log('  [E] held after the first keys: ' + await held(page))
         await waitFor(page, () => window.__hangCount >= 1, null, 240000, 'first load_document')
         if (how === 'page gone') await page.evaluate(() => { window.__eds.a.onGuestProcessGone('crashed') })
         await page.waitForFunction(() => { const f = window.__eds.a.webviewEl; return f && window.__firstFrame && f !== window.__firstFrame }, { timeout: 60000, polling: 20 })
         assert.equal(await page.evaluate(() => window.__eds.a.ready), false, 'still opening when the rest is typed')
         await page.keyboard.type('cdqz', { delay: 40 })
+        console.log('  [E] held after the second keys: ' + await held(page))
         await waitFor(page, opened, null, 240000, 'A opened')
         await page.waitForFunction(() => window.__eds.a._inputHandoff.pendingCount() === 0, { timeout: 30000 })
         await sleep(3000)
@@ -379,6 +382,7 @@ try {
       await page.evaluate(() => { window.__firstFrame = window.__eds.a.webviewEl; window.__eds.a.onGuestProcessGone('crashed') })
       await page.waitForFunction(() => window.__eds.a.webviewEl && window.__eds.a.webviewEl !== window.__firstFrame, { timeout: 60000, polling: 20 })
       await page.keyboard.type('qzabcdqz', { delay: 40 })
+      console.log('  [E] held after the keys: ' + await held(page))
       await waitFor(page, opened, null, 240000, 'A reopened')
       await sleep(4000)
       const text = await textOf(page)
