@@ -146,6 +146,17 @@ test('the quit message names what was not saved: documents, matter details, or b
   assert.equal((await setup({ flush: flushQuitWorkbenches }).guard.prepare()).error, 'saveFailedProfile')
 })
 
+test('quitting while every unsaved document is fully in a copy says so; one that is not makes it a failed save', async t => {
+  const one = {}, two = {}
+  t.after(() => { unregisterQuitSave(one); unregisterQuitSave(two) })
+  const say = async (a, b) => {
+    registerQuitSave(one, async () => a); registerQuitSave(two, async () => b)
+    return (await setup({ flush: flushQuitWorkbenches }).guard.prepare()).error
+  }
+  assert.equal(await say({ failed: 1, copyOnly: true }, { failed: 0 }), 'copyOnly')
+  assert.equal(await say({ failed: 1, copyOnly: true }, { failed: 1 }), 'saveFailed')
+})
+
 test('all 20 languages carry the three wordings, each different', async () => {
   const dir = new URL('../../src/locales/', import.meta.url)
   const locales = readdirSync(dir).filter(d => /^[a-z]{2}-[A-Z]{2}$/.test(d))

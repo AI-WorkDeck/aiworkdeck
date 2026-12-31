@@ -149,7 +149,7 @@ public final class SaveConflictGuard {
     ContentChangedException keepAsCopy(ChangedOnDisk changed, Path staged, String stagedSha, Long actor, String session,
                                        ProjectFileService projectFiles, Function<String, Path> resolve) {
         String key = changed.file().getId() + "|" + (session == null ? "" : session) + "|" + stagedSha;
-        synchronized (copyLocks[Math.floorMod(key.hashCode(), copyLocks.length)]) {
+        synchronized (copyLock(key)) {
             ProjectFile file = changed.file();
             ProjectFile copy = null;
             Long earlier = conflictCopies.get(key);
@@ -189,9 +189,9 @@ public final class SaveConflictGuard {
     private final Map<String, DocxTextGuard.Snapshot> diskText = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, DocxTextGuard.Snapshot> eldest) { return size() > MAX_CACHED_SNAPSHOTS; }
     });
-    /** fileId|editor session -> the copy that holds this session's saves after the text check refused one. */
-    private final Map<String, Long> textLossCopies = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) { return size() > MAX_CONFLICT_COPIES; }
+    /** {@link #textLossKey} -> the copy that holds this opening's saves after the text check refused one. */
+    private final Map<String, KeptCopy> textLossCopies = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, KeptCopy> eldest) { return size() > MAX_CONFLICT_COPIES; }
     });
 
     /** The words of the file on disk, or null when it is not a .docx this check can read. */
@@ -256,13 +256,32 @@ public final class SaveConflictGuard {
         return new Baseline("lossy", List.copyOf(kinds), all.subList(0, Math.min(MAX_DIFFERENCES, all.size())), copyName);
     }
 
-    /** The copy that already holds this session's refused saves, if it is still there. */
-    Long textLossCopy(long fileId, String session) {
-        return textLossCopies.get(fileId + "|" + (session == null ? "" : session));
+    /** A copy and the SHA-256 of what the editor last wrote into it. */
+    record KeptCopy(long copyId, String sha256) {}
+
+    /**
+     * One copy per opening. editSession changes whenever the editor loads the file again (engine restarted, reloaded
+     * from disk): what it holds then no longer has the earlier edits, so it must not overwrite the copy that does.
+     */
+    static String textLossKey(long fileId, String session, String editSession) {
+        return fileId + "|" + (session == null ? "" : session) + "|" + (editSession == null ? "" : editSession);
     }
 
-    void rememberTextLossCopy(long fileId, String session, long copyId) {
-        textLossCopies.put(fileId + "|" + (session == null ? "" : session), copyId);
+    KeptCopy textLossCopy(String key) { return textLossCopies.get(key); }
+
+    void rememberTextLossCopy(String key, long copyId, String sha256) { textLossCopies.put(key, new KeptCopy(copyId, sha256)); }
+
+    Object copyLock(String key) { return copyLocks[Math.floorMod(key.hashCode(), copyLocks.length)]; }
+
+    /**
+     * Word, WPS and LibreOffice leave a small marker file next to a document they have open. Word drops the first one
+     * or two characters of a longer name. A marker left behind by a crash only costs one more copy.
+     */
+    static boolean openInAnotherProgram(Path document) {
+        String name = document.getFileName().toString();
+        List<String> markers = new java.util.ArrayList<>(List.of("~$" + name, ".~" + name, ".~lock." + name + "#"));
+        for (int drop = 1; drop <= 2 && name.length() > drop; drop++) markers.add("~$" + name.substring(drop));
+        return markers.stream().anyMatch(marker -> Files.exists(document.resolveSibling(marker)));
     }
 
     /** The save was not written over the file: it would lose text nobody edited. losses: up to 3 places. */

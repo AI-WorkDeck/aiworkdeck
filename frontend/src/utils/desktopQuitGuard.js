@@ -98,8 +98,8 @@ const serviceUnreachable = (error) => {
   return /request:fail/i.test(text) && !/timeout/i.test(text)
 }
 
-/** 没存上的是文档、是案件信息，还是都有 */
-const saveFailedKey = ({ failed, profile = 0 }) => (!profile ? 'saveFailed' : profile < failed ? 'saveFailedBoth' : 'saveFailedProfile')
+/** 没存上的是文档、是案件信息，还是都有；copyOnly：修改都已在副本里，只是原文件没写 */
+const saveFailedKey = ({ failed, profile = 0, copyOnly }) => (copyOnly ? 'copyOnly' : !profile ? 'saveFailed' : profile < failed ? 'saveFailedBoth' : 'saveFailedProfile')
 
 const workbenches = new Map()
 /** profile：这一处存的是案件信息，不是文档 */
@@ -108,11 +108,17 @@ export function unregisterQuitSave(owner) { workbenches.delete(owner) }
 export async function flushQuitWorkbenches(options) {
   let failed = 0
   let profileFailed = 0
+  let copyOnly = 0
   for (const { save, profile } of workbenches.values()) {
     let count
-    try { count = (await save(options)).failed || 0 } catch (_) { count = 1 }
+    try {
+      const result = await save(options)
+      count = result.failed || 0
+      if (result.copyOnly) copyOnly += count
+    } catch (_) { count = 1 }
     failed += count
     if (profile) profileFailed += count
   }
+  if (failed && copyOnly === failed) return { failed, copyOnly: true }
   return profileFailed ? { failed, profile: profileFailed } : { failed }
 }

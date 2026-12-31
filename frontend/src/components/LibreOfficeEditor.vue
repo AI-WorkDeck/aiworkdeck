@@ -210,6 +210,7 @@
             <text class="libre-not-applied-title">{{ $t('editor.textLoss.title') }}</text>
             <text class="libre-not-applied-reason" user-select>{{ textLossMessage() }}</text>
             <text v-for="(line, i) in textLossLines()" :key="i" class="libre-not-applied-reason libre-text-loss-line" user-select>{{ line }}</text>
+            <text v-if="textLossPreviousName" class="libre-not-applied-reason" user-select>{{ $t('editor.textLoss.previousLeft', { previous: textLossPreviousName }) }}</text>
           </view>
           <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="textLossCopyName = ''">×</button>
         </view>
@@ -573,6 +574,10 @@ export default {
       diskConflictCopyName: '',
       textLossCopyName: '', // dev-board#2775: this session's saves go to this copy (text check)
       textLossDifferences: [], // where the copy differs from the file (the server lists at most 3)
+      textLossPreviousName: '', // the earlier copy, left alone because it was changed or is open elsewhere
+      // dev-board#2775: this copy holds everything now in the editor; '' = it does not. The document stays dirty (its
+      // own file was not written), so closing, switching and quitting still ask.
+      savedCopyName: '',
       diskConflictNotKept: false, // refused and no copy could be made: the edits are only in the editor
       inputErrorTitle: '',
       navigationContentKey: 0,
@@ -705,6 +710,9 @@ export default {
     saveStateText() {
       if (this.formatReadOnly && this.ready && this.file && !this.loadingOverlayVisible && !this.docLoadFailed) return this.formatReadOnlyText
       if (!this.ready || !this.file || this.loadingOverlayVisible || this.docLoadFailed) return ''
+      if (!this.saving && this.localSaveReason === 'TEXT_LOSS_NOT_KEPT' && this.localContentSaveText && this.saveRetryDelaySec > 0) {
+        return this.localContentSaveText + ' ' + this.$t('editor.status.saveRetryScheduled', { seconds: this.saveRetryDelaySec })
+      }
       if (!this.saving && (this.localSaveReason === 'DOCX_INVALID_XML' || this.localSaveReason === 'TEXT_LOSS_NOT_KEPT')) return this.localContentSaveText
       if (this.legacyProtected) return this.$t(this.dirty ? 'editor.legacyProtected.edited' : (this.legacyImport ? 'editor.legacyProtected.readOnlyOldFormat' : 'editor.legacyProtected.readOnly'), { ext: this.legacyProtected })
       if (this.waitingVerdict) return this.$t('editor.status.checkingFile')
@@ -720,6 +728,7 @@ export default {
       if (this.statusKey === 'saveFailed' && this.saveUnconfirmed) return this.$t('editor.status.saveUnconfirmed')
       if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed' || this.statusKey === 'binnedSaveFailed') return this.$t('editor.status.' + this.statusKey)
       if (this.statusKey !== 'ready') return ''
+      if (this.dirty && this.savedCopyName) return this.$t('editor.status.savedToCopy', { name: this.savedCopyName })
       if (this.dirty) return this.$t('editor.status.pendingSave')
       // 提示「修改未生效」时，这里说的是之前的内容，不能让人读成刚才那处改动已保存（V01）
       if (this.inputError) return this.$t('editor.notApplied.earlierSaved')
@@ -743,7 +752,10 @@ export default {
       const lines = [this.$t('editor.openLoss.kinds', { kinds: names.join(joiner) })]
       if (this.revisionsNotShown || kinds.includes('revision')) lines.push(this.$t('editor.openLoss.deletedMayShow'))
       lines.push(this.$t('editor.openLoss.originalKept'))
-      if (this.openNoticeHoldsCopy) lines.push(this.$t('editor.openLoss.copy', { name: this.textLossCopyName }))
+      if (this.openNoticeHoldsCopy) {
+        lines.push(this.$t('editor.openLoss.copy', { name: this.textLossCopyName }))
+        if (this.textLossPreviousName) lines.push(this.$t('editor.textLoss.previousLeft', { previous: this.textLossPreviousName }))
+      }
       return lines
     },
     // the save-to-copy message goes into the open notice while that one is showing (never two notices for one file)
@@ -844,6 +856,7 @@ export default {
         this.openNotice = null
         this.openNoticeClosed = false
         this._baselineVerdict = null
+        this.forgetTextLossCopy()
         this._inlineReviewHost?.setBallSuppressed?.(this.shouldSuppressInlineReviewBall())
       }
       if (!newFile || oldFile) return
@@ -2546,6 +2559,8 @@ export default {
       const parts = [renewal.lastSavedAt
         ? this.$t('editor.engineRecoveredAt', { time: new Date(renewal.lastSavedAt).toLocaleTimeString() })
         : this.$t('editor.engineRecoveredDisk')]
+      // the original was opened again; edits saved to a copy are in that copy, not on screen
+      if (renewal.copyName) parts.push(this.$t('editor.engineCopyKept', { name: renewal.copyName }))
       if (renewal.unsaved) parts.push(this.$t('editor.engineUnsavedLost'))
       // 中日文句号后不加空格
       this.engineNotice = parts.join(/[。！？]$/.test(parts[0]) ? '' : ' ')
@@ -2568,11 +2583,13 @@ export default {
       this._guestGoneAt = Date.now()
       // 重装后告诉用户恢复到了哪一刻、有没有没保存上的改动（不能静默丢改动）。
       const last = this._lastViewPosition
-      this._engineRenewal = { kind: 'crashed', unsaved: !!this.dirty || !!this.saving, lastSavedAt: this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
+      this._engineRenewal = { kind: 'crashed', unsaved: (!!this.dirty && !this.savedCopyName) || !!this.saving, copyName: this._textLossShownName || '',
+        lastSavedAt: this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
         position: last && this.file && last.fileId === this.file.id ? last.position : null }
       this.appendLog('render-process-gone（' + reason + '）→ 重启引擎并重装当前文档')
       // 进程里的文档已经没了：脏标记与预取字节都作废，保存闸等重装结果说话。
       this.dirty = false
+      this.forgetTextLossCopy()
       this.docLoadFailed = false
       this._bytesPromise = null
       this.dlLoaded = 0
@@ -3201,6 +3218,7 @@ export default {
       }
       this.dirty = false
       this._dirtySince = 0
+      this.forgetTextLossCopy()
       return true
     },
     failCheckpointRestore(restoreId) {
@@ -3283,6 +3301,7 @@ export default {
         this._saveTimer = null
         this.dirty = false
         this._dirtySince = 0
+        this.forgetTextLossCopy()
       }
       cancelAutoSave()
       // 在途 export/upload 期间不能换文档（export 读的是 worker 当前文档）——
@@ -3588,6 +3607,7 @@ export default {
       const wasEdited = this.editedThisSession
       this.editedThisSession = true
       this.dirty = true
+      this.savedCopyName = '' // the copy no longer holds everything
       if (!wasEdited) {
         this._inlineReviewHost?.setBallSuppressed?.(this.shouldSuppressInlineReviewBall())
       }
@@ -3609,13 +3629,13 @@ export default {
     scheduleAutoSave() {
       clearTimeout(this._saveTimer)
       if (this._docCrypto?.legacy || this.legacyImport || this.formatReadOnly) return
-      if (this._savePaused || this._saveDiscarded || this._flushPromise || this._pendingReload) return
+      if (this.savedCopyName || this._savePaused || this._saveDiscarded || this._flushPromise || this._pendingReload) return
       const elapsed = Date.now() - this._dirtySince
       const delay = Math.max(200, Math.min(2500, 15000 - elapsed))
       this._saveTimer = setTimeout(() => this.autoSave(), delay)
     },
     async autoSave() {
-      if (!this.dirty || this._savePaused || this._saveDiscarded || this._flushPromise || this._pendingReload) return
+      if (!this.dirty || this.savedCopyName || this._savePaused || this._saveDiscarded || this._flushPromise || this._pendingReload) return
       if (this.saving) { this.scheduleAutoSave(); return } // a save is in flight — retry after it
       if (pointerHoldsSave(this._pointerDownAt, this._pointerUpAt, Date.now())) {
         clearTimeout(this._saveTimer)
@@ -3652,6 +3672,11 @@ export default {
       if (!ok && !this._saveDiscarded && this._savePending) {
         // #2657: input still being typed in: stays dirty, saved again when the edit ends (that reports a change)
         this.dirty = true
+        return
+      }
+      if (!ok && this._keptInCopy) {
+        // dev-board#2775: written to the copy. Autosave goes on, always to that copy.
+        this.scheduleAutoSave()
         return
       }
       if (!ok && !this._saveDiscarded) {
@@ -3857,10 +3882,13 @@ export default {
       let settled = true, settleCode = null
       // an explicit save of a dirty sheet settles too, so the cell still being typed into is committed into the save
       // (dev-board#2825); a dirty Word / PPT ordinary flush keeps the old path
-      if (final || !this.dirty || (commitCell && this.docKind === 'calc')) {
+      if (final || !this.dirty || this.savedCopyName || (commitCell && this.docKind === 'calc')) {
         settled = await this.settleEngineInput({ final, commitCell, ime }); settleCode = this._settleCode
       } else settled = await this.waitImeCommitted()
       if (this._saveDiscarded) return false
+      // dev-board#2775: the copy already holds everything (the engine just confirmed nothing newer): no second write.
+      // false, still dirty: the file itself was not saved, so the caller asks before it lets the editor go.
+      if (this.dirty && this.savedCopyName && settled) return false
       if (this.dirty) {
         this.dirty = false
         this._dirtySince = 0
@@ -3872,6 +3900,11 @@ export default {
             if (settleCode === 'CELL_EDIT_NOT_ENDED') this.calcCellEditing = !!this._calcCellEditLive
             this.markLatestUnsaved()
           }
+          return false
+        }
+        if (!ok && this._keptInCopy) {
+          // the latest input was not confirmed to be in the copy: not shown as saved there
+          if (final && !settled) { this.savedCopyName = ''; this.markLatestUnsaved() }
           return false
         }
         if (!ok && !this._saveDiscarded) { this.dirty = true; this._savePaused = true; this.armSaveRetry() }
@@ -4016,6 +4049,7 @@ export default {
     },
     async saveDocument({ trackSnapshot = false } = {}) {
       this._savePending = false
+      this._keptInCopy = false
       const f = this.file
       if (!f || !this.executor || this.saving || this._saveDiscarded || this._pendingReload) return false
       // 带密码的旧格式只读（O14b），Office 97 之前的格式同样只读（B10）：不写回原文件，修改走「另存为副本」
@@ -4050,6 +4084,7 @@ export default {
       this.backendFailedUpload = null
       this.versionSaveBusy = false
       this.localSaveReason = null
+      this.savedCopyName = ''
       this.saving = true
       // 固定细栏通过 saving/dirty 显示保存状态；statusKey 保留慢保存的兼容状态。
       // 上一次的「保存失败」不能当成要恢复的状态，这次成功了就该回到就绪。
@@ -4177,7 +4212,7 @@ export default {
               break
             } catch (e) {
               // 本会话更新的一笔已经落盘（只可能比这份字节新），这笔不算失败。
-              if (e?.staleSave === true) { this.appendLog('  ← newer save already landed (STALE_SAVE)'); break }
+              if (e?.staleSave === true) { this.appendLog('  ← newer save already landed (STALE_SAVE)'); textLossKept = !!this._textLossShownName; break }
               if (e?.saveNotPublished !== true || attempt >= 3) throw e
               safeToOverwrite = true
               this.appendLog('save waiting for version work; retry ' + (attempt + 1))
@@ -4191,24 +4226,35 @@ export default {
           }
         }
         safeToOverwrite = true
-        // dev-board#2775 (B6): the save went to a copy; the file itself was not saved. The edits stay unsaved: no
-        // "saved" signal, autosave stays paused, and closing, switching or quitting
-        // ask first. Saving again (the retry link, Cmd+S) writes to the same copy.
+        // dev-board#2775 (B6): the save went to a copy; the file itself was not saved. The document stays dirty and the
+        // answer is false (no "saved" signal; closing, switching or quitting ask first), but autosave goes on to the
+        // same copy and the bar names it.
         if (textLossKept) {
-          // the bar shows the plain "save failed" state with its retry link; the message over the canvas says why
-          this._saveRetryKind = null
-          this.statusKey = 'saveFailed'
+          const changedSince = this.dirty // edited while this save was on its way
           this.dirty = true
-          if (!this._dirtySince) this._dirtySince = Date.now()
-          this._savePaused = true
+          if (!changedSince) this._dirtySince = 0
+          this.statusKey = 'ready'
+          this.diskConflictNotKept = false
+          this._exportUnsettled = false
+          this.latestUnsaved = false
+          this.saveUnconfirmed = false
+          if (check === 'pending') { this._savePaused = false; this._savePending = true; return false }
+          if (check === 'missing' || check === 'unknown') {
+            if (check === 'missing') this.markLatestUnsaved()
+            else this.markSaveUnconfirmed()
+            this._saveRetryKind = 'copy' // written again by the caller's retry, on the same back-off as a failed save
+            return false
+          }
+          this._savePaused = false
+          this._saveRetryAttempt = 0
+          this._keptInCopy = true
+          if (!changedSince) this.savedCopyName = this._textLossShownName
           return false
         }
         this._savedOnce = true
         this.savedThisSession = true
         // dev-board#2775 (B11): this save went to the file itself, so an earlier "saved to a copy" no longer holds
-        this.textLossCopyName = ''
-        this._textLossShownName = ''
-        if (this.openNotice?.copyName) this.openNotice = { ...this.openNotice, copyName: '' }
+        this.forgetTextLossCopy()
         this.scheduleSlidePreviewCapture(u8)
         this.diskConflictNotKept = false
         // 保存确认后通知项目入口刷新；过期文件/重载中的回执不参与当前状态。
@@ -4270,7 +4316,7 @@ export default {
         if (e?.textLossRefused === true && saveContext === (this._backendSaveContext || 0) &&
             this.file?.id === fileId && this.projectId === saveProjectId) {
           safeToOverwrite = true
-          this._saveRetryKind = null
+          this._saveRetryKind = 'copy' // nothing was written: the caller tries again on the back-off
           this.textLossCopyName = ''
           this.diskConflictNotKept = true
           this.localSaveReason = 'TEXT_LOSS_NOT_KEPT'
@@ -4692,9 +4738,18 @@ export default {
       const differences = Array.isArray(kept.differences) ? kept.differences.filter(d => d && typeof d === 'object') : []
       this._textLossShownName = kept.copy.name
       this.textLossCopyName = kept.copy.name
+      this.textLossPreviousName = typeof kept.previous === 'string' ? kept.previous : ''
       if (this.openNotice) this.openNotice = { ...this.openNotice, copyName: kept.copy.name }
       if (differences.length || kept.first) this.textLossDifferences = differences
       return true
+    },
+    // The copy no longer belongs to what is in the editor (another file, a reload, a save to the file itself).
+    forgetTextLossCopy() {
+      this.savedCopyName = ''
+      this.textLossCopyName = ''
+      this.textLossPreviousName = ''
+      this._textLossShownName = ''
+      if (this.openNotice?.copyName) this.openNotice = { ...this.openNotice, copyName: '' }
     },
     // The save-to-copy message when the open notice does not hold it. A lossy save lists no places ('open': the file
     // loses content as soon as it is opened): name the kinds the open check found, never "0 places".
