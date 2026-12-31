@@ -489,10 +489,26 @@ test('the finished-download marker is the file the backend looks for', () => {
 //   crawl —— 每 20ms 落 100 字节（约 5 KB/s），永不结束
 //   fast  —— 每 20ms 落 20 KB（约 1 MB/s），永不结束
 //   ok    —— 先检查上一个下载进程是否还活着（记进 alive.log），再落完整模型并正常退出
+//   slowstop —— 收到停止信号立刻退出，但一个占着它输出的孙进程在它退出后再留 500ms（各平台的停止都要等这段）
+//
+// Windows: Node puts every non-detached child in a job object that is killed when that child's parent exits
+// (libuv uv_spawn, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE). A grandchild meant to outlive the fake downloader must
+// therefore be spawned detached there. On POSIX it stays non-detached, in the downloader's process group.
+const OUTLIVE = process.platform === 'win32'
 function makePlanManager(dataDir, pick, events, opts = {}) {
   const logFile = path.join(dataDir, 'calls.log')
   const pidFile = path.join(dataDir, 'last.pid')
   const aliveFile = path.join(dataDir, 'alive.log')
+  // slowstop grandchild: ignores SIGTERM, records its PID once that handler is in place (readiness marker),
+  // and leaves 500 ms after its parent (argv[1]) is gone
+  const slowStopGrandchild = `
+    const fs = require('fs');
+    process.on('SIGTERM', () => {});
+    fs.writeFileSync(${JSON.stringify(path.join(dataDir, 'slowstop.pid'))}, String(process.pid));
+    const parent = Number(process.argv[1]);
+    const poll = setInterval(() => { try { process.kill(parent, 0) } catch (e) { clearInterval(poll); setTimeout(() => process.exit(0), 500) } }, 20);
+    setTimeout(() => process.exit(0), 10000);
+  `
   const mm = createModelManager({
     dataDir,
     resourcesPath: null,
@@ -530,7 +546,13 @@ function makePlanManager(dataDir, pick, events, opts = {}) {
           const gcPidFile = ${JSON.stringify(path.join(dataDir, 'grandchild.pid'))};
           require('child_process').spawn(process.execPath, ['-e',
             "process.on('SIGTERM', () => {}); require('fs').appendFileSync(" + JSON.stringify(gcPidFile) + ", process.pid + '\\\\n'); setTimeout(() => process.exit(0), 4000); setInterval(() => {}, 1000)"],
-            { stdio: ['ignore', 'inherit', 'inherit'] });
+            { stdio: ['ignore', 'inherit', 'inherit'], detached: ${OUTLIVE} });
+          process.removeAllListeners('SIGTERM');
+          setInterval(() => {}, 1000);
+        }
+        else if (mode === 'slowstop') {
+          require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(slowStopGrandchild)}, String(process.pid)],
+            { stdio: ['ignore', 'inherit', 'inherit'], detached: ${OUTLIVE} });
           process.removeAllListeners('SIGTERM');
           setInterval(() => {}, 1000);
         }
@@ -623,10 +645,17 @@ test('#3167 mineru: the IPv4-first retry is not given a third chance', async (t)
 test('#3167 cancelling while a stalled source is being stopped never starts the next source', async (t) => {
   const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const events = []
-  const { mm, calls } = makePlanManager(root, { modelscope: 'hang', hf: 'ok' }, events, { stallMs: 150 })
+  const { mm, calls } = makePlanManager(root, { modelscope: 'slowstop', hf: 'ok' }, events, { stallMs: 1e9 })
+  const gcFile = path.join(root, 'slowstop.pid')
+  t.after(() => killRecorded(gcFile))
   await mm.download('kokoro-models')
-  // the stall fires at ~150ms; the hang downloader then takes 400ms to exit — cancel inside that window
-  await new Promise((r) => setTimeout(r, 260))
+  await stallOnceReady(mm, gcFile)
+  // The stall stops the downloader. It exits at once (on Windows SIGTERM is TerminateProcess, so it cannot delay
+  // its own exit), but its grandchild keeps the output open ~500 ms longer: the stop waits for that close.
+  // Cancel inside that window, i.e. after the downloader is gone and before its output has closed.
+  const childPid = Number(fs.readFileSync(path.join(root, 'last.pid'), 'utf8'))
+  await waitFor(() => { try { process.kill(childPid, 0); return false } catch (e) { return true } }, 5000)
+  assert.ok(pidAlive(gcFile), 'the cancel must land while the stop is still waiting for the old output to close')
   await mm.cancel('kokoro-models')
   await new Promise((r) => setTimeout(r, 700))
   assert.deepStrictEqual(calls(), ['modelscope:'])
@@ -739,7 +768,7 @@ test('#3167 the next source starts only after the old process closes, even when 
         ? `
           const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
           fs.mkdirSync(path.join(process.cwd(), 'models', 'kokoro'), { recursive: true });
-          spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: ['ignore', 'inherit', 'inherit'] });
+          spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: ['ignore', 'inherit', 'inherit'], detached: ${OUTLIVE} });
           fs.appendFileSync(${JSON.stringify(order)}, 'child-exit\\n');
           process.exit(0);
         `
