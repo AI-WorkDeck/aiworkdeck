@@ -178,7 +178,7 @@ try {
   }
   for (const [name, [body, parts, steps, expected]] of [...Object.entries(NOTES).map(([name, [body, parts, expected]]) => [name, [body, parts, [], expected]]), ...Object.entries(TYPED),
     ['the user gives a sign another font', [...noted(sym), [['probe_js', { code: `xModel.getFootnotes().getByIndex(0).getAnchor().setPropertyValue('CharFontName', 'Wingdings')` }]], { text: '正文<Wingdings F0A7>末段', notes: '<Wingdings F0A7> 注文' }]]]) {
-    if (process.argv[2] && !new RegExp(process.argv[2]).test(name)) continue
+    if (process.argv[2] && !name.includes(process.argv[2])) continue
     try {
       let bytes = await docx(body, parts || undefined)
       for (let round = 1; round <= 3; round++) {
