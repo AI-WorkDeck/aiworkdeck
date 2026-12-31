@@ -150,8 +150,11 @@ export const fileOpenTabsMethods = {
           const shown = typeof ed.isEditorInputActive === 'function' ? ed.isEditorInputActive() : ed.active !== false
           if (!shown || ed.paneFocused === false) continue
           if (!ed.ready || ed.loadingOverlayVisible || ed.docLoadFailed) return
+          if (ed._inputHandoff?.isReplaying?.()) return // the replay hands the keyboard over when it ends
           const el = typeof document !== 'undefined' ? document.activeElement : null
-          if (el && typeof el.closest === 'function' && el.closest('.file-tree') && typeof el.blur === 'function') {
+          // Only the list itself lets go; a text field inside it (rename box) keeps the keyboard
+          const typing = el && (/^(INPUT|TEXTAREA|SELECT)$/.test(String(el.tagName || '').toUpperCase()) || el.isContentEditable)
+          if (el && !typing && typeof el.closest === 'function' && el.closest('.file-tree') && typeof el.blur === 'function') {
             try { el.blur() } catch (e) { /* ignore */ }
           }
           try { ed.focusEditorIfSafe() } catch (e) { /* ignore */ }
