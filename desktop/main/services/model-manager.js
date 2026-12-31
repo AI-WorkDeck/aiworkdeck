@@ -54,23 +54,55 @@ function signalDownload(child, signal, platform) {
     try { child.kill(signal) } catch (e) { /* already gone */ }
   }
 }
-// 返回 Promise<boolean>：true = 已 close；false = 到上限仍未 close
+// 强杀整棵下载进程树：POSIX 发 SIGKILL 给整个进程组；Windows 用 taskkill /T /F（错误忽略）。同步发出，不等结果。
+function forceKill(child, { platform = process.platform, execFile = defaultExecFile } = {}) {
+  if (!child || !child.pid) return
+  if (platform !== 'win32') return signalDownload(child, 'SIGKILL', platform)
+  try {
+    execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => { /* errors ignored */ })
+  } catch (e) { /* errors ignored */ }
+}
+// POSIX：下载进程组里是否还有进程（不共享 stdout 的孙进程不会拖住 'close'，只能这样查）。ESRCH = 已全部退出。
+function groupAlive(child, platform) {
+  if (platform === 'win32' || !child.pid) return false
+  try { process.kill(-child.pid, 0); return true } catch (e) { return e.code === 'EPERM' }
+}
+const GROUP_POLL_MS = 50
+// 'close' 之后（POSIX 上还要等整个进程组退出）才算真的没了
+function whenGone(child, platform) {
+  return trackClose(child).promise.then(() => new Promise((resolve) => {
+    if (!groupAlive(child, platform)) return resolve()
+    const poll = setInterval(() => { if (!groupAlive(child, platform)) { clearInterval(poll); resolve() } }, GROUP_POLL_MS)
+    if (poll.unref) poll.unref() // 停不掉的进程组可能一直在：轮询不拖住主进程退出
+  }))
+}
+// 返回 Promise<boolean>：true = 已 close（POSIX 上整个进程组也已退出）；false = 到上限仍未退出。
+// Windows 只能等 'close'：taskkill /T 之后若孙进程不共享输出、直接父进程又已退出，无法再确认它是否还在（已知限制）。
 function killAndWait(child, { graceMs = KILL_GRACE_MS, platform = process.platform, execFile = defaultExecFile } = {}) {
   if (!child) return Promise.resolve(true)
   if (stopping.has(child)) return stopping.get(child)
   const state = trackClose(child)
-  const done = state.closed ? Promise.resolve(true) : new Promise((resolve) => {
-    signalDownload(child, 'SIGTERM', platform)
+  const done = new Promise((resolve) => {
+    let finished = false, poll = null
+    const end = (ok) => {
+      if (finished) return
+      finished = true
+      clearTimeout(force); clearTimeout(giveUp); clearInterval(poll)
+      resolve(ok)
+    }
+    const afterClose = () => {
+      if (!groupAlive(child, platform)) return end(true)
+      // 'close' 只说明直接子进程没了；组里还有进程时继续走 SIGKILL 这一步，并轮询到 ESRCH
+      poll = setInterval(() => { if (!groupAlive(child, platform)) end(true) }, GROUP_POLL_MS)
+    }
+    if (!state.closed) signalDownload(child, 'SIGTERM', platform)
+    else if (groupAlive(child, platform)) signalDownload(child, 'SIGTERM', platform)
     const force = setTimeout(() => {
-      if (state.closed) return
-      if (platform !== 'win32') return signalDownload(child, 'SIGKILL', platform)
-      if (!child.pid) return
-      try {
-        execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => { /* errors ignored */ })
-      } catch (e) { /* errors ignored */ }
+      if (state.closed && !groupAlive(child, platform)) return
+      forceKill(child, { platform, execFile })
     }, graceMs)
-    const giveUp = setTimeout(() => resolve(false), graceMs * 3)
-    state.promise.then(() => { clearTimeout(force); clearTimeout(giveUp); resolve(true) })
+    const giveUp = setTimeout(() => end(false), graceMs * 3)
+    state.promise.then(afterClose)
   })
   stopping.set(child, done)
   return done
@@ -431,7 +463,7 @@ class ModelManager {
     // 停不掉的旧进程：记下来，它真的 close 之前同一个模型不能再开下载
     const keepLingering = (child) => {
       this.lingering.set(id, child)
-      trackClose(child).promise.then(() => { if (this.lingering.get(id) === child) this.lingering.delete(id) })
+      whenGone(child, this.killOpts.platform).then(() => { if (this.lingering.get(id) === child) this.lingering.delete(id) })
     }
 
     // 最近 slowWindowMs 内本次尝试新落盘的字节速率（B/s）；样本不够一个完整窗口时返回 null
@@ -610,7 +642,11 @@ class ModelManager {
   }
 
   /** Stop all writers on exit; keep ownership until their streams close. */
+  // 应用退出时调用：不等宽限期，先同步强杀全部在下和停不掉的旧下载进程树（POSIX 整组 SIGKILL，Windows taskkill /T /F），
+  // 否则进程马上退出，忽略 SIGTERM 的下载进程会留下来，重启后与新下载同时写同一个目录。
   killAllActive() {
+    for (const job of this.active.values()) if (job && job.child) forceKill(job.child, this.killOpts)
+    for (const child of this.lingering.values()) forceKill(child, this.killOpts)
     for (const [id] of this.active) this.cancel(id).catch(() => {})
   }
 
