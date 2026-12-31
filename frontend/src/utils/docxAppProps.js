@@ -172,6 +172,22 @@ export function showRevisionsInWord(bytes) {
   })
 }
 
+// The engine links docProps/core.xml with a relationship type of its own; Word then finds no title, author or subject,
+// and shows a content control bound to one of them empty. Seen in docx only (engine r17); xlsx and pptx come out right.
+const WRONG_CORE_LINK = 'http://schemas.openxmlformats.org/officedocument/2006/relationships/metadata/core-properties'
+const CORE_LINK = 'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties'
+
+/** An export with the standard link to its document properties; docProps/core.xml itself is not touched. Same contract as stampApplication. */
+export async function repairCoreLink(raw) {
+  const bytes = raw instanceof ArrayBuffer ? new Uint8Array(raw) : raw
+  const out = await rewriteEntry(bytes, '_rels/.rels', text => {
+    const fixed = text.replace(/(\sType\s*=\s*)(["'])([^"']*)\2/g, (all, head, quote, type) =>
+      type.toLowerCase() === WRONG_CORE_LINK ? head + quote + CORE_LINK + quote : all)
+    return fixed === text ? null : fixed
+  })
+  return out === bytes ? raw : out
+}
+
 // ---------------------------------------------------------------- 主函数
 /**
  * 把 OOXML（docx/xlsx/pptx）字节里的 docProps/app.xml 的 `<Application>` 换成
