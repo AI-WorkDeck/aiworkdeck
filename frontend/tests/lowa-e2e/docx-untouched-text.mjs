@@ -66,7 +66,7 @@ try {
       const check = async (bytes, step) => {
         const after = await story(bytes)
         assert.ok(after.body.includes(TYPED), step + ': the typed word is saved')
-        after.body = after.body.replace(new RegExp('ins [^{}]*\\{' + TYPED + '\\}|' + TYPED), '')
+        after.body = after.body.replace(new RegExp('ins [^{}]*\\{(?:' + TYPED + ')+\\}|(?:' + TYPED + ')+'), '')
         anyone(after)
         assert.deepEqual(after, before, step)
       }
@@ -106,6 +106,10 @@ try {
       await read(3)
       await run('load_document', { name: 'a.docx', bytes: saved })
       await check(await save('reopened'), 'opened again and saved')
+      await read(2)
+      await run('insert_at_cursor', { text: TYPED })
+      const typed = await save('read-typed')
+      if (!LOST_BY_READING.includes(name)) await check(typed, 'read by the assistant, typed in and saved')
     } catch (error) { problem = error.message }
     const right = off && loses ? !!problem : !problem
     console.log(right ? 'PASS' : 'FAIL', name + (off && problem ? ' (changes without the rewording)' : ''))
