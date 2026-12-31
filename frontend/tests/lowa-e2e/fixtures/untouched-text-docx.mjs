@@ -283,6 +283,8 @@ const all = async () => [
   ['empty deleted paragraph between a table and the one that ends the section', await one(GRID() + p('', DEL_END()) + p('', DEL_END() + sect()) + DELETED('删的一段') + p(r('最后一段'))), true],
   ['empty paragraphs added or deleted that end sections, words after them', await one(['ins', 'del'].map(kind => [sect(), CONTINUOUS()].map(own =>
     p('', (kind === 'ins' ? INS_END() : DEL_END()) + own) + p(r('隔开')) + p('', (kind === 'ins' ? INS_END() : DEL_END()) + own) + (kind === 'ins' ? INSERTED : DELETED)('整段') + p(r('又隔开'))).join('')).join('') + p(r('最后一段'))), true],
+  ['paragraphs added on both sides of an empty one', await one([p(''), p('<w:bookmarkStart w:id="77" w:name="B"/><w:bookmarkEnd w:id="77"/>')].map(empty =>
+    INSERTED('前一段') + empty + INSERTED('后一段') + p(r('隔开')) + INSERTED('前一段') + empty + p('', INS_END()) + p(r('又隔开')) + p('', INS_END()) + empty + INSERTED('后一段') + p(r('再隔开'))).join('') + p(r('最后一段'))), true],
   ...await closeTimes(),
   ['empty cells added or deleted', await one(emptyCells('Ins', 'Del') + p(r('最后一段'))), true],
   ['blanks to sign on, Word 2007 layout', await signature(12), true],
@@ -301,6 +303,7 @@ export const changedWhole = async () => {
     made.push([`a paragraph ${said} before a table`, await file(whole('这一整段'), front), '这一整段', 2])
     made.push([`two paragraphs ${said} in the text`, await file(whole('这一整段'), whole('下一整段')), '这一整段', 4])
     made.push([`two paragraphs ${said} before a table`, await file(whole('这一整段'), whole('下一整段'), front), '这一整段', 4])
+    made.push([`two paragraphs ${said} on both sides of an empty one`, await file(whole('这一整段'), p(''), whole('下一整段')), '这一整段', 2])
     for (const [where, own] of [['a section', sect()], ['a continuous section', CONTINUOUS()]]) made.push([`a paragraph ${said} that ends ${where}`, await file(whole('这一整段').replace('</w:pPr>', () => own + '</w:pPr>')), '这一整段', 2])
     // One paragraph fewer before it, and one more where the engine ends the section in a paragraph of its own.
     for (const [where, own] of [['a section', sect()], ['a continuous section', CONTINUOUS()]]) for (const [after, end] of [['deleted', DEL_END()], ['added', INS_END()]])

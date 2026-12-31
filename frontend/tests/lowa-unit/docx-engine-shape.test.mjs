@@ -45,6 +45,22 @@ test('a file without any of the forms passes as the same object, both ways', asy
   assert.equal(await restoreFromEngine(file, state), file)
 })
 
+// Copied from the real engine: it takes the paragraph in between, which nobody changed, into one insertion with both.
+test('an empty paragraph between two that were added is kept out of both', async () => {
+  const added = words => p(`<w:ins ${by()}>${t(words)}</w:ins>`, `<w:rPr><w:ins ${by()}/></w:rPr>`), HELD = '<w:r><w:t>\u2063</w:t></w:r></w:p>'
+  const opened = async body => read((await shapeForEngine(await docx(body))).bytes), last = p(t('尾'))
+  for (const empty of ['<w:p/>', '<w:p w:rsidR="00A1"/>', p(''), p('', '<w:jc w:val="center"/>'), p('<w:bookmarkStart w:id="7" w:name="B"/><w:bookmarkEnd w:id="7"/>')]) {
+    for (const next of [added('后'), p('', `<w:rPr><w:ins ${by()}/></w:rPr>`), p('', `<w:rPr><w:ins ${by()}/></w:rPr><w:sectPr/>`)]) {
+      const body = added('前') + empty + next + last, xml = await opened(body)
+      assert.equal(xml.split(HELD).length, 2, empty + next)
+      assert.ok(xml.indexOf(HELD) < xml.indexOf('<w:p>', xml.indexOf('</w:p>') + 1) || !/<w:ins/.test(xml.slice(xml.indexOf('</w:p>') + 6, xml.indexOf(HELD))), 'in the one between, outside any change')
+      assert.doesNotMatch(await through(body), /\u2063/)
+    }
+    for (const body of [added('前') + empty + last, added('前') + empty + empty + added('后') + last, p(t('前')) + empty + added('后') + last, added('前') + p(t('中')) + added('后') + last])
+      assert.doesNotMatch(await opened(body), /<w:t>\u2063/, 'where the engine keeps them apart')
+  }
+})
+
 test('anything that is no Word package passes as the same object', async () => {
   const zip = new JSZip()
   zip.file('xl/workbook.xml', '<workbook/>')

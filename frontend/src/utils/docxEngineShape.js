@@ -714,7 +714,8 @@ function endsSection(xml, at) {
  * `bare`: where a section ends the paragraph goes to the engine without the mark at its end, which reaches into what
  * follows: hiding the changes, as reading for the AI does, would move the section's end, or the paragraph into the first
  * cell of a table. After a deletion one more character stays outside of it, so that the section is never left with
- * nothing. restoreMarks puts the mark back.
+ * nothing. restoreMarks puts the mark back. And an empty paragraph nobody changed, alone between one that was added and
+ * another insertion, gets the character too: the engine would make one insertion of all three.
  */
 function fillEnds(xml, bare = false) {
   if (xml.includes(FILL)) return xml
@@ -732,6 +733,7 @@ function fillEnds(xml, bare = false) {
         const own = properties.replace(OWN_CHANGES, part => GONE.repeat(part.length))
         for (const mark of own.matchAll(new RegExp((/<w:(?:ins|del|moveFrom|moveTo) /.test(own.match(FORMER)?.[0]) ? FORMER.source + '|' : '') + '<w:(ins|del|moveFrom|moveTo) [^>]*(?:/>|></w:\\1>)', 'g'))) edits.push([tagEnd(xml, at) + mark.index, tagEnd(xml, at) + mark.index + mark[0].length, ''])
       }
+      if (bare && tags.some(tag => kindOf(tag) === 'ins')) edits.push(...holdApart(xml, m.index + 6))
       const stay = bare && breaks && tags.some(tag => kindOf(tag) === 'del') ? '<w:r><w:t>' + FILL + '</w:t></w:r>' : ''
       if (end >= 0 && !last.length) {
         if (!tags.length || /<w:r[ >]/.test(xml.slice(end, m.index)) || !(breaks || endsSection(xml, m.index + 6))) continue
@@ -747,7 +749,18 @@ function fillEnds(xml, bare = false) {
     } else if (new RegExp('^</?w:' + TRACKED + '[ >]').test(tag)) { if (tag[1] === '/') open.pop(); else open.push(tag) }
     else if (paragraphs.length) paragraphs.at(-1).last = open.slice(paragraphs.at(-1).from)
   }
-  return applied(xml, edits)
+  return applied(xml, edits.sort((a, b) => a[0] - b[0]))
+}
+/** The edit that puts the character into such a paragraph when it starts at `at`, outside of any change. */
+function holdApart(xml, at) {
+  at += xml.slice(at, at + 500).search(/\S|$/)
+  if (!/^<w:p[ >\/]/.test(xml.slice(at, at + 5))) return []
+  const inside = tagEnd(xml, at), closed = xml[inside - 2] === '/', from = closed ? inside : propertiesEnd(xml, at, 'w:pPr'), own = xml.slice(inside, from)
+  const nothing = closed ? '' : xml.slice(from, from + 2000).match(/^(?:\s|<w:(?:bookmark|commentRange)(?:Start|End) [^>]*\/>|<w:proofErr [^>]*\/>)*(?=<\/w:p>)/)?.[0]
+  if (nothing === undefined || endMarks(own).length || own.replace(OWN_CHANGES, '').includes('<w:sectPr')) return []
+  const end = from + nothing.length, next = xml.slice(end + (closed ? 0 : 6)).trimStart(), held = '<w:r><w:t>' + FILL + '</w:t></w:r>'
+  if (!/^<w:p(?: [^>]*[^>\/])?>/.test(next) || !/<w:(?:ins|moveTo) /.test(next.slice(0, next.indexOf('</w:p>')))) return []
+  return [closed ? [inside - 2, inside, '>' + held + '</w:p>'] : [end, end, held]]
 }
 const dropFill = xml => withoutEmptied(withoutEmptyRuns(xml.replaceAll(FILL, GONE)))
 
