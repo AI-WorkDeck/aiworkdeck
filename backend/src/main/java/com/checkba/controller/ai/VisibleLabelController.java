@@ -4,24 +4,33 @@ package com.checkba.controller.ai;
 
 import com.checkba.controller.AuthController;
 import com.checkba.service.LangText;
+import com.checkba.service.ProjectMemberService;
+import com.checkba.service.aigc.VisibleLabelFiles;
 import com.checkba.service.aigc.VisibleLabelService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
-/** The visible label on copied and exported answers (dev-board#3062); see {@link VisibleLabelService}. */
+/** The visible label on answers and on files the AI makes (dev-board#3062); see {@link VisibleLabelService}. */
 @RestController
 @RequestMapping("/api/ai/visible-label")
 public class VisibleLabelController {
 
     private final VisibleLabelService labels;
+    private final VisibleLabelFiles files;
+    private final ProjectMemberService members;
 
-    public VisibleLabelController(VisibleLabelService labels) {
+    public VisibleLabelController(VisibleLabelService labels, VisibleLabelFiles files, ProjectMemberService members) {
         this.labels = labels;
+        this.files = files;
+        this.members = members;
     }
 
     public record Answer(Boolean off, String termsVersion) {}
+    public record Files(Long projectId, Set<Long> fileIds) {}
     public record Copied(String conversationId, Boolean labelled) {}
 
     @GetMapping
@@ -44,6 +53,24 @@ public class VisibleLabelController {
             labels.copied(userId, copied.conversationId(), Boolean.TRUE.equals(copied.labelled()));
             return ResponseEntity.noContent().build();
         });
+    }
+
+    /** The files the AI made last in this project; see {@link VisibleLabelFiles#made}. */
+    @GetMapping("/made")
+    public ResponseEntity<?> made(@RequestParam Long projectId, @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        return signedIn(sessionId, userId -> members.hasReadPermission(projectId, userId) && !members.isClient(projectId, userId)
+                ? ResponseEntity.ok(files.made(projectId, userId)) : forbidden());
+    }
+
+    @PostMapping("/made/remove")
+    public ResponseEntity<?> removeFromMade(@RequestBody Files chosen, @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        return signedIn(sessionId, userId -> chosen.projectId() != null && chosen.fileIds() != null
+                && members.hasWritePermission(chosen.projectId(), userId) && !members.isClient(chosen.projectId(), userId)
+                ? ResponseEntity.ok(Map.of("files", files.remove(chosen.projectId(), chosen.fileIds(), userId))) : forbidden());
+    }
+
+    private static ResponseEntity<?> forbidden() {
+        return ResponseEntity.status(403).body(LangText.of("没有这个项目的权限", "No access to this project"));
     }
 
     private static ResponseEntity<?> signedIn(String sessionId, Function<Long, ResponseEntity<?>> action) {

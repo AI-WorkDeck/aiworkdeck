@@ -21,8 +21,9 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Whether an answer leaves the app with the visible label "AI生成内容" (dev-board#3062): copied or exported to Word,
- * on the desktop app of the mainland site, from a conversation the platform's models took part in.
+ * Whether content leaves the AI with the visible label "AI生成内容" (dev-board#3062), on the desktop app of the mainland
+ * site: an answer copied or exported to Word from a conversation the platform's models took part in, and the files they
+ * write ({@link AigcFileLabels}, {@link VisibleLabelFiles}).
  *
  * <p>The label is on unless the account asked for none. That request (AI 生成合成内容标识办法, article 9) holds for one
  * account and one version of the terms: another account, a withdrawal or new terms bring the label back. While the site
@@ -63,6 +64,7 @@ public class VisibleLabelService {
         this.settings = settings;
         this.account = account;
         this.usage = usage;
+        labels.noVisibleLabelWhen(this::turnedOff);
     }
 
     /** This app labels at all: the desktop app of the mainland site. */
@@ -90,17 +92,23 @@ public class VisibleLabelService {
         return !terms.isEmpty() && choice != null && OFF.equals(choice.answer()) && terms.equals(choice.termsVersion());
     }
 
+    /** The account can ask for no label and has not answered under the terms in force now. */
+    boolean unanswered() {
+        String terms = enabled() ? termsVersion() : "", who = enabled() ? connectedAccount() : null;
+        Choice choice = choice(who);
+        return !terms.isEmpty() && who != null && (choice == null || !terms.equals(choice.termsVersion()));
+    }
+
     /** For the page: {@code conversationId} may be null (settings). */
     public Map<String, Object> status(String conversationId) {
         Map<String, Object> view = new LinkedHashMap<>();
         boolean enabled = enabled(), applies = appliesTo(conversationId);
         String terms = enabled ? termsVersion() : "", who = enabled ? connectedAccount() : null;
         boolean canTurnOff = !terms.isEmpty() && who != null;
-        Choice choice = choice(who);
         view.put("enabled", enabled);
         view.put("applies", applies);
         view.put("label", applies && !turnedOff());
-        view.put("ask", applies && canTurnOff && (choice == null || !terms.equals(choice.termsVersion())));
+        view.put("ask", applies && unanswered());
         view.put("canTurnOff", canTurnOff);
         view.put("off", enabled && turnedOff());
         view.put("termsVersion", terms);

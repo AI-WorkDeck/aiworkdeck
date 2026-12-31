@@ -7464,13 +7464,23 @@ function streamReset(discard) {
   STREAM.allowTitle = false; STREAM.wroteTitle = false; STREAM.listRules = null; STREAM.listPreset = null;
   if (!discard) { /* 占位：正常收尾无额外动作 */ }
 }
+const AI_LABEL = 'AI生成内容';
 function streamEnsureActive() {
   if (STREAM.active) return;
   streamReset(true);
   STREAM.active = true;
   // 文档近乎空白才允许把第一个 # 当主标题；往已有文档续写时所有标题一律小标题样式
   let len = 0;
-  try { len = (xModel.getText().getString() || '').trim().length; } catch (e) {}
+  try {
+    const text = xModel.getText();
+    const body = (text.getString() || '').trim();
+    // 国内版 AI 新建的 Word 文首已有一行可见标识（后端 AigcVisibleMark，dev-board#3062）：不算正文，
+    // 正文写在它下面那一段。用户把光标放进这一行时也一样，否则标识会和标题连成一段。
+    if (body === AI_LABEL) {
+      const vc = ctrl.getViewCursor();
+      vc.gotoRange(text.getEnd(), false);
+    } else len = body.length;
+  } catch (e) {}
   STREAM.allowTitle = len < 5;
 }
 function streamTableFlush() {
@@ -13031,6 +13041,7 @@ const EXEC = {
       if (STREAM.active) return tableFail('文档正在流式写入，请等待写入完成后再插入回答');
       if (!String(p.text || '').trim()) return { success: true, idle: true };
       try {
+        streamEnsureActive(); // 先离开文首的可见标识，否则下面会在它前面拆出一个空段
         // 完整回复是一个独立段落块。先隔开已有文字，不能把其所在段落一起套回复格式。
         const vc = ctrl.getViewCursor();
         vc.collapseToEnd();
