@@ -94,7 +94,6 @@ class DocxLookGuardTest {
 
     @Test void aFileWithNothingOfThisIsNotReadTwice() throws IOException {
         assertSame(DocxLookGuard.Looks.NONE, docx("<w:t>正文</w:t>", "<w:t>注</w:t>").looks());
-        assertSame(DocxLookGuard.Looks.NONE, docx(box(" vert=\"horz\"", "甲"), null).looks());
         // Also where the words sought lie across two of the pieces the part is read in.
         for (int before = 65_300; before < 65_560; before += 7) {
             assertEquals(1, docx("<w:t>" + "x".repeat(before - NS.length()) + "</w:t>" + box(RIGHT, "甲"), null).looks().boxes().size());

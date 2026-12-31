@@ -109,11 +109,10 @@ final class DocxLookGuard {
         return true;
     }
 
-    private static final byte[][] SOUGHT = {" vert=\"".getBytes(StandardCharsets.US_ASCII), "layout-flow".getBytes(StandardCharsets.US_ASCII),
+    private static final byte[][] SOUGHT = {":bodyPr".getBytes(StandardCharsets.US_ASCII), "layout-flow".getBytes(StandardCharsets.US_ASCII),
             "customMarkFollows".getBytes(StandardCharsets.US_ASCII)};
-    private static final byte[] HORIZONTAL = "horz".getBytes(StandardCharsets.US_ASCII);
 
-    /** Whether a part names a direction other than horizontal, or a note with a sign of its own. */
+    /** Whether a part has a text box (of any direction: a vertical one may have come out horizontal) or a note with a sign of its own. */
     private static boolean mentions(InputStream in) throws IOException {
         byte[] buffer = new byte[1 << 16];
         int kept = 0;
@@ -121,7 +120,7 @@ final class DocxLookGuard {
             int size = kept + n;
             for (int i = 0; i < size; i++) {
                 for (byte[] sought : SOUGHT) {
-                    if (at(buffer, i, size, sought) && !(sought == SOUGHT[0] && at(buffer, i + sought.length, size, HORIZONTAL))) return true;
+                    if (at(buffer, i, size, sought)) return true;
                 }
             }
             // The end may hold the start of one: seen again with what follows.
