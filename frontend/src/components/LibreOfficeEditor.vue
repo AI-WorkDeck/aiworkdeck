@@ -417,6 +417,13 @@ const FORCE_SAVE_DIRTY_AGE_MS = 10000
 const OPEN_LOSS_KINDS = ['text', 'revision', 'comment', 'link', 'picture']
 const BASELINE_TIMEOUT_MS = 60000
 const BASELINE_GATE_MS = 65000 // the save never waits longer than this, whatever the check does
+// Files the engine hung on, died on or broke on in the open-time check (its export runs out of stack on some files, e.g.
+// a line shape in the text with a floating picture in the header). File id -> SHA-256 of those bytes, for this
+// window: the same bytes then open without the check ('unchecked': saved as before the check existed), so the file can
+// be read and nothing loops. Every other file, and this one once its bytes change, is checked as usual.
+const baselineBrokeEngine = new Map()
+const BASELINE_ABANDONED_MS = 10000 // closed or retried after waiting this long counts as a hang; sooner is just a quick close
+const ENGINE_BROKEN = /call stack|too much recursion|out of bounds|unreachable|signature mismatch|\baborted\b/i // a wasm trap, not a file the engine refuses to export
 function engineBytes(raw) {
   if (raw instanceof Uint8Array) return raw
   if (raw instanceof ArrayBuffer) return new Uint8Array(raw)
@@ -3251,6 +3258,7 @@ export default {
     // 重启引擎并重装当前文件（未保存的编辑随进程一起没了，重装拿到的是后端
     // 最后一次落盘的内容，这已是能做到的最好结果）。
     async onGuestProcessGone(reason) {
+      if (this._loadInFlight) this._loadInFlight.crashed = true
       // Even a second crash must settle pending commands before restart throttling.
       if (this.executor && typeof this.executor.dispose === 'function') this.executor.dispose()
       // 崩溃风暴防抖：起不来的引擎会连着 gone 好几次，别陷进重启循环。
@@ -3346,7 +3354,8 @@ export default {
           // 与 onLateLoadResult 不冲突：这条路径不置 docLoadFailed（那个回调
           // 第一件事就是判它），且 remountEditor 会 dispose 掉旧 executor、
           // 连同 relay 的订阅一起断开，旧的迟到结果根本不会再回调进来。
-          if (shouldSelfHealLoadFailure(e, this._loadSelfHealed)) {
+          // reopenUnchecked can happen once per file content: the next load of it skips the check.
+          if (e?.reopenUnchecked || shouldSelfHealLoadFailure(e, this._loadSelfHealed)) {
             this._loadSelfHealed = true
             this.appendLog('relay 超时 → 重启引擎重装一次 / relay timeout, remounting engine once')
             this.dirty = false
@@ -3777,6 +3786,15 @@ export default {
       }
       // 引擎拒收时用来区分「格式过旧」与「损坏」：只留旧格式文件的字节引用，失败分支用完即清
       this._legacyProbe = /\.(doc|xls|ppt)$/i.test(name) && bytes[0] === 0xd0 && bytes[1] === 0xcf ? { bytes, name } : null
+      // dev-board#2775: a writable Word file gets the open-time text check; a password-protected one cannot be read by
+      // the backend, and one that broke the engine in its check is not tried again: both are 'unchecked'.
+      const docx = String(this.file?.fileType || name.split('.').pop() || '').toLowerCase() === 'docx'
+      const checkable = docx && !crypt && !pre97 && this.canWrite !== false
+      const contentKey = () => diskShaP.then(sha => sha || bytes.length)
+      // only a file that already broke the engine waits for its hash here
+      const skipCheck = checkable && baselineBrokeEngine.has(fileId) && baselineBrokeEngine.get(fileId) === await contentKey()
+      const baseline = checkable && !skipCheck
+      if (skipCheck) assertCurrentGeneration()
       // office 是单线程消息循环，两条 load_document 会按到达顺序依次执行，后到的
       // 那条把先装好的文档整个换掉——被取代的这次到此为止，不再发命令。
       if (seq !== (this._docLoadSeq || 0)) throw new Error('装载已被更晚的一次尝试取代 / load superseded')
@@ -3795,15 +3813,21 @@ export default {
       const inflight = { seq }
       this._loadInFlight = inflight
       const initialViewOptions = typeof getWriterViewOptions === 'function' ? getWriterViewOptions() : null
-      // dev-board#2775: a writable Word file gets the open-time text check; a password-protected one cannot be read by
-      // the backend (it keeps today's behaviour: 'unchecked').
-      const docx = String(this.file?.fileType || name.split('.').pop() || '').toLowerCase() === 'docx'
-      const baseline = docx && !crypt && !pre97 && this.canWrite !== false
       let res
       try {
         res = await this.executor.executeCommand('load_document', { bytes, name, authorName, inputRecoveryContext: this._inputRecoveryContext = globalThis.crypto.randomUUID(), fileType: this.file?.fileType, ...draftOptions, ...(initialViewOptions ? { initialViewOptions } : {}), ...(baseline ? { baseline: true } : {}) }, { timeoutMs: loadBudgetMs(bytes.length) })
       } finally {
         if (this._loadInFlight === inflight) this._loadInFlight = null
+      }
+      if (baseline) {
+        // hung: no answer in time; broken: the document came back but the engine trapped in the export and is unusable
+        const hung = res?.code === 'EDITOR_RESULT_TIMEOUT', broken = !!res?.success && ENGINE_BROKEN.test(res.baselineError || '')
+        if (hung || broken || inflight.crashed || res?.code === 'EDITOR_ENGINE_FAILED' ||
+          (res?.code === 'EDITOR_DISPOSED' && Date.now() - t0 >= BASELINE_ABANDONED_MS)) {
+          baselineBrokeEngine.set(fileId, await contentKey())
+          this.appendLog('text baseline: the engine did not survive it (' + (res?.baselineError || res?.code || 'gone') + '), opening this file without it from now on')
+        }
+        if (hung || broken) throw Object.assign(new Error('open-time check: ' + (hung ? res.message : res.baselineError)), { code: res.code, reopenUnchecked: true })
       }
       this._perfLoad = { ms: Date.now() - t0, bytes: bytes.length }
       this.appendLog('  ← ' + (Date.now() - t0) + 'ms ' + JSON.stringify(res, (k, v) => k === 'baselineBytes' ? '[' + (v?.length ?? v?.byteLength ?? 0) + ' bytes]' : v))
@@ -3811,7 +3835,7 @@ export default {
       assertCurrentGeneration()
       this._localContentMetadata = this._contentSnapshots?.get(buf) || null
       setDiskBase()
-      this.startBaselineVerdict(docx ? (crypt ? 'unchecked' : res) : null, { fileId, name, diskShaP, seq })
+      this.startBaselineVerdict(docx ? (crypt || skipCheck ? 'unchecked' : res) : null, { fileId, name, diskShaP, seq })
       this._checkpointGeneration = generation
       this._checkpointInvalidated = false
       this.embeddedReadOnly = res.readOnlyReason === 'embedded'
