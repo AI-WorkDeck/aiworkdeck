@@ -173,6 +173,40 @@ function loadOfficeComponent(url, target, flags, args) {
 // 其余会自己变的域由宿主在装载前换成 Writer 不重算的写法（utils/docxFieldText.js），不经过这里。
 // 每份装载过的文档（RuntimeUID）→ [[域, 显示的文字], …]。只留最近两份：换文档时旧的一份要到新的一份就位才关。
 const heldTexts = new Map();
+// The names of numberings Writer counts wrong (uncountedNames in utils/docxFieldNames.js), from the host with the file
+// being opened; kept with the texts of the document. Such a number is never computed anew: it keeps the text of the file.
+let openingFixedNumbers = [];
+// The same for a reference with such a number in the words it shows: Writer would put its own count there. Returns the
+// test for one update; what a bookmark holds is looked up once.
+function fixedTextTest() {
+  const names = fieldTexts().fixedNumbers;
+  if (!names || !names.length) return function () { return false; };
+  const marks = xModel.getBookmarks(), known = new Map();
+  const fixed = function (field) {
+    if (field.supportsService('com.sun.star.text.textfield.SetExpression'))
+      return names.indexOf(String(field.getPropertyValue('VariableName')).replace(/"/g, '').trim().replace(/_awd(?= |$)/, '').toLowerCase()) >= 0;
+    if (!field.supportsService('com.sun.star.text.textfield.GetReference') || field.getPropertyValue('ReferenceFieldPart') !== css.text.ReferenceFieldPart.TEXT) return false;
+    const name = String(field.getPropertyValue('SourceName') || '');
+    if (!known.has(name)) {
+      known.set(name, false); // a reference inside its own bookmark
+      known.set(name, !!name && marks.hasByName(name) && fieldsIn(marks.getByName(name).getAnchor()).some(fixed));
+    }
+    return known.get(name);
+  };
+  return fixed;
+}
+function fieldsIn(range) {
+  const found = [];
+  for (const paragraphs = range.getText().createTextCursorByRange(range).createEnumeration(); paragraphs.hasMoreElements();) {
+    const paragraph = paragraphs.nextElement();
+    if (!paragraph.supportsService('com.sun.star.text.Paragraph')) continue;
+    for (const portions = paragraph.createEnumeration(); portions.hasMoreElements();) {
+      const portion = portions.nextElement();
+      if (String(portion.getPropertyValue('TextPortionType')) === 'TextField') found.push(portion.getPropertyValue('TextField'));
+    }
+  }
+  return found;
+}
 function fieldTexts() { try { return (heldTexts.size && heldTexts.get(xModel.getPropertyValue('RuntimeUID'))) || []; } catch (e) { return []; } }
 function heldFields(model) {
   const found = [], en = model.getTextFields().createEnumeration();
@@ -198,6 +232,7 @@ function holdingFieldTexts(load) {
           if (!model.supportsService('com.sun.star.text.TextDocument')) return;
           const texts = heldFields(model);
           if (!texts.length) return;
+          texts.fixedNumbers = openingFixedNumbers;
           heldTexts.set(model.getPropertyValue('RuntimeUID'), texts);
           if (heldTexts.size > 2) heldTexts.delete(heldTexts.keys().next().value);
           model.createInstance('com.sun.star.document.Settings').setPropertyValue('FieldAutoUpdate', false);
@@ -455,8 +490,8 @@ function selectionTest() {
 // `changed` takes the place and the old paragraph of every field that gets a new text (see reportFieldUpdates).
 function updateReferences(native, command, selected, changed) {
   restoreFieldTexts();
-  const texts = heldFields(xModel);
-  const before = texts.filter(function (f) { try { return selected(f[0].getAnchor()); } catch (e) { return false; } });
+  const texts = heldFields(xModel), fixed = fixedTextTest();
+  const before = texts.filter(function (f) { try { return selected(f[0].getAnchor()) && !fixed(f[0]); } catch (e) { return false; } });
   if (!before.length) return;
   const old = before.map(function (f) { return [f[0].getAnchor(), paragraphTextOf(f[0].getAnchor())]; });
   // The engine writes a number again only when its value changes, and it has counted them all along: forget the value.
@@ -2414,6 +2449,14 @@ function commentAt(ref) {
   } catch (e) {}
   return null;
 }
+function annotationFields() {
+  const fields = [], en = xModel.getTextFields().createEnumeration();
+  while (en.hasMoreElements()) {
+    const f = en.nextElement();
+    if (f.supportsService && f.supportsService('com.sun.star.text.textfield.Annotation')) fields.push(f);
+  }
+  return fields;
+}
 function commentIdOf(f) {
   try { const name = String(f.getPropertyValue('Name') || ''); if (name) return name; } catch (e) {}
   // Writer ParaId is the native PostItId in hex, including freshly inserted
@@ -2423,6 +2466,49 @@ function commentIdOf(f) {
     if (/^[0-9a-f]+$/i.test(id)) return 'postit:' + parseInt(id, 16);
   } catch (e) {}
   return '';
+}
+// A comment's line breaks must become paragraphs (dev-board#3173). The Text argument of
+// InsertAnnotation and the Content property only store a plain string: reading Content back
+// still shows '\n', but the docx writer puts that string in one paragraph and drops the
+// breaks. EditAnnotation goes through Writer's own comment window, which stores paragraphs.
+// The window is built by the comment layout, so a comment just inserted may not have one yet:
+// switching ShowAnnotations off and on asks for that layout. ShowAnnotations ends as it was.
+function commentLines(text) { return String(text).replace(/\r\n?/g, '\n'); }
+function putCommentLines(field, content) {
+  const edit = function () {
+    css.frame.DispatchHelper.create(context).executeDispatch(
+      ctrl.getFrame(), '.uno:EditAnnotation', '', 0,
+      [mkProp('Id', String(parseInt(field.getPropertyValue('ParaId'), 16))), mkProp('Text', content)]);
+    return field.getPropertyValue('Content') === content;
+  };
+  if (edit()) return true;
+  const view = ctrl.getViewSettings(), shown = !!view.getPropertyValue('ShowAnnotations');
+  const show = function (on) { withViewOnlyChange(function () { view.setPropertyValue('ShowAnnotations', on); }); };
+  try {
+    show(false); show(true);
+    return edit();
+  } finally { show(false); show(shown); }
+}
+// A comment with line breaks is inserted with spaces instead, so that Content equal to the
+// wanted text proves the paragraphs were stored. Both steps are one undo step; the second one
+// must be recorded, because redo inserts the comment as it was when it was first inserted.
+function insertComment(text, author) {
+  const insert = function (t) {
+    css.frame.DispatchHelper.create(context).executeDispatch(
+      ctrl.getFrame(), '.uno:InsertAnnotation', '', 0,
+      [mkProp('Text', t), mkProp('Author', author)]);
+  };
+  if (!text.includes('\n')) { insert(text); return; }
+  const known = new Set(annotationFields().map(commentIdOf)), um = xModel.getUndoManager();
+  um.enterUndoContext('插入批注');
+  try {
+    insert(text.replace(/\n/g, ' '));
+    annotationFields().filter(function (f) { return !known.has(commentIdOf(f)); }).forEach(function (f) {
+      try { if (putCommentLines(f, text)) return; } catch (e) { log('insertComment: ' + errStr(e)); }
+      log('insertComment: the lines of this comment will be saved as one');
+      f.setPropertyValue('Content', text);
+    });
+  } finally { um.leaveUndoContext(); }
 }
 // Insert text at the view cursor, honoring '\n' as a PARAGRAPH BREAK.
 // XText.insertString does NOT split paragraphs on '\n' (verified against the
@@ -8115,6 +8201,18 @@ function withRecordChangesOff(fn) {
 // 的菜单栏里删掉条目；installReviewCommentInterceptor 在派发层把它们拦成 null（快捷键同样失效，
 // 菜单没裁掉时也只是灰掉）。
 const NATIVE_MENU_BLOCKED = ['.uno:Quit', '.uno:OpenRemote', '.uno:WebHtml'];
+// InsertAnnotation leaves the keyboard in the new comment's own editor, and the engine hands it back to the page only
+// at some later idle, or not at all. Until then there is no text selection, moving the view cursor throws an empty
+// RuntimeException, and typed characters reach neither the page nor the comment. Hiding the comments closes that
+// editor; the setting read here is the one the insert left behind, so what is shown does not change.
+function closeCommentEditor() {
+  withViewOnlyChange(function () {
+    const view = ctrl.getViewSettings(), shown = view.getPropertyValue('ShowAnnotations');
+    view.setPropertyValue('ShowAnnotations', false);
+    view.setPropertyValue('ShowAnnotations', shown);
+  });
+}
+
 // Native InsertAnnotation without Text focuses its own editor. The external
 // gutter hides that editor, so open the existing host form BEFORE insertion.
 let reviewCommentInterceptor = null;
@@ -11707,6 +11805,7 @@ const EXEC = {
   // document. Two independent load strategies (MEMFS file, then private:stream)
   // so a single UNO-API quirk on a device can't blank the user's content.
   load_document(p) {
+    openingFixedNumbers = (p && p.fixedNumbers) || [];
     // 宿主随文档带来当前登录用户名：用户本人编辑的修订署名（AI 的署 AI_AUTHOR）
     if (p && p.authorName != null) humanAuthor = String(p.authorName);
     // 修订默认开（AI_EDITOR_PRIMITIVES §2 原则 4），例外只有一种：宿主判定这是用户自己从空白新建的稿
@@ -13777,22 +13876,14 @@ const EXEC = {
   // Date is stamped by the engine; author comes from the dispatch arg.
   add_comment(p) {
     const anchorId = String(p.anchor || '');
-    const comment = String(p.comment || '');
+    const comment = commentLines(p.comment || '');
     if (!anchorId) return { success: false, message: 'add_comment requires {anchor} (anchorId from find_text_locations)' };
     if (!comment) return { success: false, message: 'add_comment requires {comment}' };
     const range = anchorRange(anchorId);
     if (!range) return { success: false, message: 'anchor not found: ' + anchorId };
     const targetText = String(range.getString() || '');
     if (!targetText) return tableFail('批注目标文本已为空，请重新定位后重试');
-    const annotations = function () {
-      const fields = [], en = xModel.getTextFields().createEnumeration();
-      while (en.hasMoreElements()) {
-        const f = en.nextElement();
-        if (f.supportsService && f.supportsService('com.sun.star.text.textfield.Annotation')) fields.push(f);
-      }
-      return fields;
-    };
-    const before = new Set(annotations().map(commentIdOf));
+    const before = new Set(annotationFields().map(commentIdOf));
     const view = ctrl.getViewSettings();
     const showAnnotations = !!view.getPropertyValue('ShowAnnotations');
     // dev-board#1105: a focused native annotation shell can consume the next
@@ -13801,11 +13892,7 @@ const EXEC = {
     try {
       withViewOnlyChange(function () { view.setPropertyValue('ShowAnnotations', false); });
       if (!selectVisibly(range)) return { success: false, message: 'could not select anchor: ' + anchorId };
-      withRecordChangesOff(function () {
-        css.frame.DispatchHelper.create(context).executeDispatch(
-          ctrl.getFrame(), '.uno:InsertAnnotation', '', 0,
-          [mkProp('Text', comment), mkProp('Author', AI_AUTHOR)]);
-      });
+      withRecordChangesOff(function () { insertComment(comment, AI_AUTHOR); });
     } finally {
       // InsertAnnotation enables annotations itself. Close its editor before
       // restoring the user's setting, including an originally hidden sidebar.
@@ -13814,7 +13901,7 @@ const EXEC = {
         view.setPropertyValue('ShowAnnotations', showAnnotations);
       });
     }
-    const added = annotations().filter(function (f) { return !before.has(commentIdOf(f)); });
+    const added = annotationFields().filter(function (f) { return !before.has(commentIdOf(f)); });
     if (added.length !== 1) return tableFail('批注写入未通过核验，请检查审阅列表后重试');
     const field = added[0], actualRange = field.getAnchor(), text = range.getText();
     const content = String(field.getPropertyValue('Content') || '');
@@ -13838,18 +13925,15 @@ const EXEC = {
   // `.uno:InsertAnnotation`——API 路线（addAnnotation）会抛虚假异常且只批注锚点。
   add_comment_at_selection(p) {
     if (!isWriterDoc()) return tableFail(NOT_TEXT_DOC_MSG);
-    const comment = String((p && p.comment) || '');
+    const comment = commentLines((p && p.comment) || '');
     if (!comment) return tableFail('add_comment_at_selection requires {comment}');
     const vc = ctrl.getViewCursor();
     const annotatedText = String(vc.getString() || '');
     if (!annotatedText.length) return tableFail('请先选中要批注的文字');
     const author = humanAuthor || '';
     const before = countComments();
-    withRecordChangesOff(function () {
-      css.frame.DispatchHelper.create(context).executeDispatch(
-        ctrl.getFrame(), '.uno:InsertAnnotation', '', 0,
-        [mkProp('Text', comment), mkProp('Author', author)]);
-    });
+    withRecordChangesOff(function () { insertComment(comment, author); });
+    closeCommentEditor();
     // 派发不报错也可能没命中——用批注条数变化确认，别对用户谎报成功
     const after = countComments();
     if (after <= before) return tableFail('批注未被插入（引擎未命中）');
@@ -14537,7 +14621,19 @@ const EXEC = {
       // Only those whose target the revisions changed: the others keep the text of the file (see holdingFieldTexts).
       if (before > 0 && countRedlines() === 0) {
         xModel.getTextFields().refresh();
-        shown().forEach(function (text, i) { const held = fieldTexts()[i]; if (text !== null && (text !== earlier[i] || revised.indexOf(held) >= 0)) held[1] = text; });
+        const fixed = fixedTextTest(), renewed = [];
+        shown().forEach(function (text, i) {
+          const held = fieldTexts()[i], isRevised = revised.indexOf(held) >= 0;
+          if (text === null || (text === earlier[i] && !isRevised)) return;
+          if (!fixed(held[0])) held[1] = text;
+          else if (isRevised) renewed.push(held);
+        });
+        restoreFieldTexts();
+        // Words next to a fixed number were revised: the bookmark has the new words, now with the number of the file.
+        for (const held of renewed) {
+          const words = xModel.getBookmarks().getByName(held[0].getPropertyValue('SourceName')).getAnchor().getString();
+          if (words && !/[\r\n]/.test(words)) held[1] = words;
+        }
       }
       restoreFieldTexts();
     } finally { resumeModifyListener(); }
@@ -14604,8 +14700,11 @@ const EXEC = {
     const f = commentAt(p && (p.id || p.index));
     if (!f || typeof p.content !== 'string' || !p.content.trim()) return tableFail('批注内容不能为空');
     if (p.expectedContent != null && f.getPropertyValue('Content') !== p.expectedContent) return tableFail('批注已变化，请刷新后重试');
-    f.setPropertyValue('Content', p.content);
-    return { success: f.getPropertyValue('Content') === p.content, id: commentIdOf(f) };
+    const content = commentLines(p.content);
+    // Setting Content also flattens a comment that already has paragraphs, for undo too.
+    const lines = content.includes('\n') || String(f.getPropertyValue('Content')).includes('\n');
+    if (!lines || !putCommentLines(f, content)) f.setPropertyValue('Content', content);
+    return { success: f.getPropertyValue('Content') === content, id: commentIdOf(f) };
   },
   // AI 工具面（doc_resolve_comment）与 ReviewPanel（{index}）共用本原语：ref 优先
   // 取 id（commentAt 按 Name 定位，跨调用稳定），没有 id 才退回 index。
@@ -14649,7 +14748,7 @@ const EXEC = {
     const ref = p && (p.id != null && p.id !== '' ? p.id : p.index);
     const parent = commentAt(ref);
     if (!parent) return tableFail('未找到要回复的批注: ' + ref);
-    const text = String((p && p.text) || '');
+    const text = commentLines((p && p.text) || '');
     if (!text) return tableFail('reply_comment requires {text}');
     let parentAuthor = '';
     const parentId = commentIdOf(parent);
@@ -14667,11 +14766,8 @@ const EXEC = {
     } catch (e) {}
     const replyContent = (parentAuthor ? ('回复 ' + parentAuthor + '：') : '') + text;
     const author = replyCommentAuthor(p, humanAuthor, AI_AUTHOR);
-    withRecordChangesOff(function () {
-      css.frame.DispatchHelper.create(context).executeDispatch(
-        ctrl.getFrame(), '.uno:InsertAnnotation', '', 0,
-        [mkProp('Text', replyContent), mkProp('Author', author)]);
-    });
+    withRecordChangesOff(function () { insertComment(replyContent, author); });
+    closeCommentEditor();
     let newField = null, newName = '';
     try {
       const en2 = xModel.getTextFields().createEnumeration();
@@ -14751,6 +14847,7 @@ const EXEC = {
   // models. Source files are never written by this action.
   // Unlike compare_document, the result remains editable and can be exported.
   build_comparison_document(p) {
+    openingFixedNumbers = (p && p.fixedNumbers) || [];
     if (!toUnoByteSeq(p && p.baseBytes) || !toUnoByteSeq(p && p.revisedBytes))
       return { success: false, stage: 'input', message: 'baseBytes and revisedBytes are required' };
     let stage = 'configuration', access = null, saved = null;
@@ -14829,6 +14926,7 @@ const EXEC = {
   // 结果留在实例里可编辑：**不派发 .uno:EditDoc**（真机实测该命令在 r5 上根本
   // 不生效，版本对比标签页的只读靠的是「没有保存路径」）。
   build_merge_draft(p) {
+    openingFixedNumbers = (p && p.fixedNumbers) || [];
     const t0 = Date.now();
     const elapsedMs = {};
     const restoreAuthor = function () { try { setRedlineAuthor(humanAuthor); } catch (e) {} };

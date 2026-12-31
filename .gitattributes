@@ -5,9 +5,10 @@
 *.bat text eol=crlf
 *.cmd text eol=crlf
 
-# Kept byte for byte: a recorded answer with CRLF, and a vendored page with both
+# Kept byte for byte: a recorded answer with CRLF, a vendored page with both, and the signed previous manifest
 backend/src/test/resources/pkulaw/2026-11/law_recognition.raw -text
 office-addin/wps/vendor/publish-template.html -text
+desktop/scripts/prev-manifest/* -text
 
 *.bmp binary
 *.doc binary
