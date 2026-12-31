@@ -1,0 +1,509 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 换对话还没打开的那一段（dev-board#3170），在编译好的 H5 与真浏览器里走一遍。
+// 后端是本文件里的替身：历史接口可以扣住、按任意先后放行、报错或一直不回。数据全部自造。
+//
+// 前置：npm run build:h5。
+// 用法：node --test tests/chat-opening-e2e/run.mjs
+// Env：H5_DIST（默认 dist/build/h5）、PUPPETEER_EXECUTABLE_PATH
+import test, { after, before, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import http from 'node:http'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import puppeteer from 'puppeteer-core'
+
+const DIST = process.env.H5_DIST || fileURLToPath(new URL('../../dist/build/h5', import.meta.url))
+const CHROME = process.env.PUPPETEER_EXECUTABLE_PATH || (process.platform === 'darwin'
+  ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome')
+const MIME = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' }
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+const A = 'conv-A', B = 'conv-B', C = 'conv-C', MIRROR = 'conv-RO'
+const conversations = [[A, '对话甲'], [B, '对话乙'], [C, '对话丙'], [MIRROR, '对话丁', 'office-word']]
+  .map(([conversationId, title, sourceChannel = null], i) => ({ conversationId, title, sourceChannel, runStatus: null, lastMessage: title, updatedAt: `2026-12-30T1${i}:00:00Z` }))
+const historyOf = (id) => [
+  { id: 101, role: 'USER', content: `${id} 的问题`, createdAt: '2026-12-30T10:00:00Z' },
+  { id: 102, role: 'ASSISTANT', content: `${id} 的回答`, createdAt: '2026-12-30T10:00:05Z' },
+]
+const FILES = [101, 102].map((id) => ({ id, name: id === 101 ? '收购协议.docx' : '补充协议.docx', fileType: 'docx', parentId: null, isFolder: false, isDir: false, projectId: 1 }))
+
+let server, browser, origin, page, back
+const streams = new Set()
+
+function api(pathname, method, query, body) {
+  if (pathname === '/api/auth/me') return { code: 0, data: { id: 1001, username: 'lawyer', displayName: '测试律师', role: 'OWNER' } }
+  if (pathname === '/api/ai/config') return { activeProvider: 'OLLAMA', model: 'qwen-test' }
+  if (pathname === '/api/ai/models') return [{ id: 'qwen-test', name: 'Qwen Local', provider: 'OLLAMA', available: true, supportsVision: false }]
+  if (pathname === '/api/projects' || pathname === '/api/projects/list') return { code: 0, data: [{ id: 1, name: '测试并购案', role: 'OWNER' }, { id: 2, name: '另一宗诉讼案', role: 'OWNER' }] }
+  const project = pathname.match(/^\/api\/projects\/(\d+)$/)
+  if (project) return { code: 0, data: { id: Number(project[1]), name: project[1] === '1' ? '测试并购案' : '另一宗诉讼案', role: 'OWNER', createdAt: '2026-12-01T00:00:00Z' } }
+  if (/^\/api\/projects\/\d+\/files/.test(pathname)) return FILES
+  if (pathname === '/api/ai/conversations') return conversations
+  if (pathname === '/api/agent/chat' && method === 'POST') {
+    back.posts.push({ to: body.conversationId, text: String(body.message || ''), body })
+    const n = back.posts.length
+    return { status: 'accepted', messageId: body.clientRequestId || `msg-${n}`, state: 'applied', submissionMode: body.submissionMode || 'steer', runId: `run-${n}`, sequence: n }
+  }
+  if (pathname.startsWith('/api/agent/cancel/') && method === 'POST') {
+    back.cancelled.push(decodeURIComponent(pathname.slice('/api/agent/cancel/'.length)))
+    return { status: 'cancelling' }
+  }
+  if (/rollback/.test(pathname)) back.rolledBack.push(query.get('conversationId') || body?.conversationId || pathname)
+  if (pathname.includes('/metadata')) return { fileChanges: [], tokenUsage: null }
+  if (/\/(skills|tasks|plugins|assistants|restarts)/.test(pathname)) return []
+  return { code: 0, data: {} }
+}
+
+before(async () => {
+  assert.ok(fs.existsSync(path.join(DIST, 'index.html')), `先编译 H5：${DIST}`)
+  server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1')
+    const reply = (status, data) => { if (!res.writableEnded) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(data)) } }
+    if (url.pathname.startsWith('/api/agent/connect/')) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
+      res.write(': connected\n\n')
+      streams.add(res); req.on('close', () => streams.delete(res))
+      return
+    }
+    if (url.pathname.startsWith('/api/')) {
+      let raw = ''
+      req.on('data', (chunk) => { raw += chunk })
+      req.on('end', () => {
+        if (url.pathname === '/api/ai/history') {
+          const id = url.searchParams.get('conversationId') || ''
+          const answer = (ok = true) => reply(ok ? 200 : 500, ok ? { messages: historyOf(id), hasMore: false, nextBefore: null } : { code: 500, message: 'history failed' })
+          back.asked.push(id)
+          if (back.hold) back.waiting.push({ id, answer })
+          else answer()
+          return
+        }
+        let body = null
+        try { body = raw ? JSON.parse(raw) : null } catch { /* 上传等非 JSON 请求 */ }
+        reply(200, api(url.pathname, req.method, url.searchParams, body))
+      })
+      return
+    }
+    let file = path.join(DIST, path.normalize(url.pathname))
+    if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html')
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' })
+    fs.createReadStream(file).pipe(res)
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  origin = `http://127.0.0.1:${server.address().port}`
+  browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ['--no-sandbox', '--use-mock-keychain', '--password-store=basic'] })
+})
+after(async () => {
+  await browser?.close()
+  for (const res of streams) res.end()
+  server?.closeAllConnections()
+  server?.close()
+})
+beforeEach(async () => {
+  await page?.close()
+  back = { hold: false, asked: [], waiting: [], posts: [], cancelled: [], rolledBack: [] }
+})
+
+/** 打开工作台，停在甲 */
+async function workbench({ layout = 'ide', start = A } = {}) {
+  page = await browser.newPage()
+  await page.setViewport({ width: 1440, height: 900 })
+  await page.evaluateOnNewDocument((mode) => {
+    localStorage.setItem('checkba_session_id', 'test-session')
+    localStorage.setItem('checkba_user', JSON.stringify({ id: 1001, username: 'lawyer', displayName: '测试律师', role: 'OWNER' }))
+    localStorage.setItem('awd_workbench_view_mode', mode)
+    localStorage.setItem('app_language', 'zh-CN')
+    // 不管包里写的后端地址是哪个，接口一律落到这个替身上
+    const here = (url) => String(url).replace(/^https?:\/\/[^/]+(?=\/api\/)/, location.origin)
+    const open = XMLHttpRequest.prototype.open
+    XMLHttpRequest.prototype.open = function (method, url, ...rest) { return open.call(this, method, here(url), ...rest) }
+    const send = window.fetch
+    window.fetch = (input, init) => send(typeof input === 'string' ? here(input) : input, init)
+    const Source = window.EventSource
+    window.EventSource = class extends Source { constructor(url, init) { super(here(url), init) } }
+  }, layout)
+  await page.goto(`${origin}/#/pages/project-overview/project-overview?id=1`, { waitUntil: 'domcontentloaded' })
+  await page.waitForFunction(() => window.__checkbaActiveOverviewVm?.$refs?.chatInterface && document.querySelector('.chat-input-rich'), { timeout: 30000 })
+  await page.evaluate(async (mode) => {
+    const vm = window.__checkbaActiveOverviewVm
+    if (mode === 'chat') await vm.switchViewMode('chat')
+    await vm.fetchChatHistory(true)
+    // 记下真正画在屏幕上的提示
+    window.__toasts = []
+    let last = ''
+    new MutationObserver(() => {
+      const text = [...document.querySelectorAll('.awd-toast__text')].map((el) => el.textContent.trim()).join('|')
+      if (text && text !== last) window.__toasts.push(text)
+      last = text
+    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+  }, layout)
+  await sleep(300)
+  if (start) await settle(start)
+  back.asked.length = 0
+}
+const click = (id) => page.evaluate((conversationId) => {
+  const vm = window.__checkbaActiveOverviewVm
+  const row = vm.chatHistoryList.find((c) => c.conversationId === conversationId)
+  vm.loadHistoryChat(row || { conversationId })
+}, id)
+async function settle(id) {
+  await click(id)
+  await page.waitForFunction((want) => window.__checkbaActiveOverviewVm.$refs.chatInterface.currentConversationId === want, { timeout: 5000 }, id)
+  await sleep(100)
+}
+/** 点开 id，历史扣住不回；等到转圈那一刻过去 */
+async function openSlowly(id) {
+  back.hold = true
+  await click(id)
+  await waiting(id)
+  await sleep(260)
+}
+async function waiting(id) {
+  for (let i = 0; i < 100 && !back.waiting.some((w) => w.id === id); i++) await sleep(20)
+  assert.ok(back.waiting.some((w) => w.id === id), `没有去取 ${id} 的历史`)
+}
+async function release(id, ok = true) {
+  const i = back.waiting.findIndex((w) => w.id === id)
+  assert.ok(i >= 0, `${id} 没有在等的请求`)
+  back.waiting.splice(i, 1)[0].answer(ok)
+  await sleep(300)
+}
+async function type(text) {
+  await page.evaluate(() => {
+    const box = document.querySelector('.chat-input-rich')
+    box.focus()
+    getSelection().selectAllChildren(box); getSelection().collapseToEnd()
+  })
+  await page.keyboard.type(text)
+}
+const pressSend = async () => { await page.click('.send-btn'); await sleep(120) }
+const pressEnter = async () => { await page.focus('.chat-input-rich'); await page.keyboard.press('Enter'); await sleep(120) }
+const look = () => page.evaluate(() => {
+  const vm = window.__checkbaActiveOverviewVm
+  const shown = (selector) => { const el = document.querySelector(selector); return !!el && el.getClientRects().length > 0 }
+  return {
+    title: vm.currentConversationId || null, open: vm.$refs.chatInterface?.currentConversationId || null, readOnly: vm.pluginReadOnlySource || null,
+    box: document.querySelector('.chat-input-rich')?.innerText.trim() ?? null,
+    chips: [...document.querySelectorAll('.chat-input-rich [data-file-id]')].map((el) => el.dataset.fileId),
+    hint: document.querySelector('.opening-hint')?.textContent.trim() || '',
+    sendOff: document.querySelector('.send-btn')?.classList.contains('disabled') ?? null,
+    stop: shown('.stop-btn'), steer: shown('.alternate-send'), toasts: [...window.__toasts],
+  }
+})
+const sent = () => back.posts.map((p) => [p.to, p.text])
+const HINT = '正在打开对话，打开后再发送'
+/** 没打开时的样子：行为都核对完再看它，免得旧代码只红在「没有这句提示」上 */
+const notSendable = (then) => assert.deepEqual([then.hint, then.sendOff], [HINT, true])
+
+for (const layout of ['ide', 'chat']) {
+  test(`${layout}｜没打开就点发送、按回车：都不发，字留着；打开后自己按才发进点中的那条，只一次`, async () => {
+    await workbench({ layout })
+    await openSlowly(B)
+    await type('发给乙的条款意见')
+    const then = await look()
+    await pressSend(); await pressEnter()
+    assert.deepEqual(sent(), [])
+    await release(B)
+    assert.deepEqual(sent(), [], '打开后也不自己补发')
+    const now = await look()
+    assert.deepEqual([now.title, now.open, now.box, now.hint, now.sendOff], [B, B, '发给乙的条款意见', '', false])
+    await pressSend()
+    assert.deepEqual(sent(), [[B, '发给乙的条款意见']])
+    notSendable(then)
+  })
+}
+
+test('没打开时连按两次发送：打开前后都没有发出去', async () => {
+  await workbench()
+  await openSlowly(B)
+  await type('连按两次')
+  await page.click('.send-btn', { count: 2 })
+  await release(B)
+  assert.deepEqual(sent(), [])
+  assert.equal((await look()).box, '连按两次')
+})
+
+test('甲乙丙甲连着点、倒着回来：停在甲；途中按的发送不作数', async () => {
+  await workbench()
+  back.hold = true
+  await click(B); await click(C); await click(A)
+  await waiting(A)
+  await type('回甲之后再发')
+  await pressSend()
+  await release(C); await release(B); await release(A)
+  assert.deepEqual(sent(), [])
+  const now = await look()
+  assert.deepEqual([now.title, now.open], [A, A])
+  await pressSend()
+  assert.deepEqual(sent(), [[A, '回甲之后再发']])
+})
+
+for (const [name, order] of [['丙先回来', [C, B]], ['乙先回来', [B, C]]]) {
+  test(`点乙、按发送、再点丙，${name}：写给乙的话不会发进丙`, async () => {
+    await workbench()
+    await openSlowly(B)
+    await type('专门写给乙的意见')
+    await pressSend()
+    await click(C); await waiting(C)
+    for (const id of order) await release(id)
+    assert.deepEqual(sent(), [])
+    const now = await look()
+    assert.deepEqual([now.title, now.open, now.box, now.sendOff], [C, C, '专门写给乙的意见', false])
+    await pressSend()
+    assert.deepEqual(sent(), [[C, '专门写给乙的意见']], '打开后由用户自己决定，按一次就发一次')
+  })
+}
+
+test('历史取不回来：不发，标题退回甲，字和刚加的附件都在，还能再点一次', async () => {
+  await workbench()
+  await openSlowly(B)
+  await page.evaluate((file) => window.__checkbaActiveOverviewVm.$refs.chatInterface.addFile(file), FILES[0])
+  await type('失败后保留的话')
+  const then = await look()
+  await pressSend()
+  await release(B, false)
+  let now = await look()
+  assert.deepEqual([now.title, now.open, now.chips, now.hint], [A, A, ['101'], ''])
+  assert.match(now.box, /失败后保留的话/)
+  assert.deepEqual(now.toasts, ['加载对话失败'])
+  assert.deepEqual(sent(), [])
+  back.hold = false
+  await settle(B)
+  now = await look()
+  assert.deepEqual([now.title, now.open], [B, B])
+  assert.equal(back.asked.filter((id) => id === B).length, 2)
+  notSendable(then)
+})
+
+test('历史一直不回来：到时间就停，说打不开；再点一次能打开，旧的回来也不算', async () => {
+  await workbench()
+  await page.evaluate(() => { window.__checkbaActiveOverviewVm._chatOpeningLimit = 900 })
+  await openSlowly(B)
+  await type('等着的话')
+  const then = await look()
+  await sleep(1000)
+  let now = await look()
+  assert.deepEqual([now.title, now.open, now.hint, now.toasts, now.box], [A, A, '', ['加载对话失败'], '等着的话'])
+  await click(B)
+  for (let i = 0; i < 50 && back.waiting.length < 2; i++) await sleep(20)
+  assert.equal(back.waiting.length, 2, '重试真的又取了一次，没有排在卡住的那次后面')
+  back.waiting.pop().answer()
+  await sleep(300)
+  now = await look()
+  assert.deepEqual([now.title, now.open], [B, B])
+  notSendable(then)
+})
+
+test('卡住时点新对话，再点丙：丙照常能用', async () => {
+  await workbench()
+  await openSlowly(B)
+  await type('等乙卡住时按发送')
+  await pressSend()
+  await page.evaluate(() => window.__checkbaActiveOverviewVm.$refs.chatInterface.startNewChat())
+  await sleep(150)
+  assert.equal((await look()).hint, '')
+  assert.equal(await page.evaluate(() => !!window.__checkbaActiveOverviewVm.loadingHistory), false, '历史列表不再停在加载中')
+  await click(C); await waiting(C)
+  await page.evaluate(() => window.__checkbaActiveOverviewVm.$refs.chatInterface.clearComposer())
+  await type('发给丙')
+  await pressSend()
+  await release(C)
+  assert.equal((await look()).box, '发给丙')
+  await pressSend()
+  assert.deepEqual(sent(), [[C, '发给丙']])
+  await release(B)
+  assert.equal((await look()).open, C)
+  await page.evaluate((file) => window.__checkbaActiveOverviewVm.$refs.chatInterface.addFile(file), FILES[0])
+  back.hold = false
+  await settle(A)
+  assert.deepEqual((await look()).chips, [], '丙里挂的附件不跟去甲')
+})
+
+test('甲正在回答时点乙：停止键、插话、回车、Esc 都碰不到甲', async () => {
+  await workbench()
+  await type('让甲开始回答')
+  await pressSend()
+  assert.deepEqual(sent(), [[A, '让甲开始回答']])
+  await type('写了一半')
+  await sleep(150)
+  let now = await look()
+  assert.deepEqual([now.stop, now.steer], [true, true], '甲确实在回答')
+  await openSlowly(B)
+  now = await look()
+  assert.deepEqual([now.stop, now.steer], [false, false])
+  await pressEnter()
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => window.__checkbaActiveOverviewVm.$refs.chatInterface.menuStop())
+  await sleep(150)
+  assert.deepEqual([back.cancelled, sent().length], [[], 1])
+  await release(B)
+  now = await look()
+  assert.deepEqual([now.open, now.stop, now.box], [B, false, '写了一半'])
+})
+
+test('甲的回退确认开着时点乙：确认框收起，按不到，乙打开后也不回来', async () => {
+  await workbench()
+  await page.hover('.message-row.user')
+  await page.click('.message-row.user .rollback-btn')
+  const dialog = () => page.evaluate(() => !!document.querySelector('[data-rollback-confirm]'))
+  await sleep(200)
+  assert.equal(await dialog(), true, '确认框先真的打开了')
+  await openSlowly(B)
+  assert.equal(await dialog(), false)
+  await release(B)
+  assert.deepEqual([await dialog(), back.rolledBack], [false, []])
+})
+
+test('先点只读的那条、马上再点丙而丙打不开：回到甲，甲仍然能写', async () => {
+  await workbench()
+  back.hold = true
+  await click(MIRROR); await click(C)
+  await waiting(C)
+  await release(C, false)
+  const now = await look()
+  assert.deepEqual([now.title, now.open, now.readOnly], [A, A, null])
+  await type('甲还能写')
+  await pressSend()
+  assert.deepEqual(sent(), [[A, '甲还能写']])
+})
+
+test('对话布局真点左栏：没打开不发；丙打不开就退回乙，字留着', async () => {
+  await workbench({ layout: 'chat' })
+  const clickRow = async (title) => {
+    const spot = await page.evaluate((name) => {
+      const row = [...document.querySelectorAll('.chat-sidebar-row.conversation-row')].find((el) => el.innerText.includes(name))
+      if (!row) return null
+      row.scrollIntoView({ block: 'center' })
+      const { left, top, height } = row.getBoundingClientRect()
+      return { x: left + 40, y: top + height / 2 }
+    }, title)
+    assert.ok(spot, title)
+    await page.mouse.click(spot.x, spot.y)
+  }
+  back.hold = true
+  await clickRow('对话乙'); await waiting(B)
+  await type('发给乙'); await pressSend()
+  await release(B)
+  assert.deepEqual(sent(), [])
+  await pressSend()
+  assert.deepEqual(sent(), [[B, '发给乙']])
+  await clickRow('对话丙'); await waiting(C)
+  await type('丙打不开时的话'); await pressSend()
+  await release(C, false)
+  const now = await look()
+  assert.deepEqual([now.title, now.open, now.box, sent().length], [B, B, '丙打不开时的话', 1])
+})
+
+test('打开的途中换了文件和选区：不会带着后一份文件发出去；按下时开着哪份就是哪份', async () => {
+  await workbench()
+  const front = (id, text) => page.evaluate((files, fileId, words) => {
+    const vm = window.__checkbaActiveOverviewVm
+    vm.leftFiles = files; vm.focusedPane = 'left'; vm.activeFileIdLeft = fileId
+    vm.activeSelection = { fileId, text: words }
+  }, FILES, id, text)
+  await front(101, '收购协议第三条')
+  await openSlowly(B)
+  await type('审一下当前这份协议')
+  await pressSend()
+  await front(102, '补充协议第九条')
+  await release(B)
+  assert.deepEqual(sent(), [])
+  await front(101, '收购协议第三条')
+  await sleep(100)
+  await pressSend()
+  await sleep(1800)
+  assert.equal(back.posts.length, 1)
+  assert.deepEqual([back.posts[0].to, String(back.posts[0].body.activeContext?.id)], [B, '101'])
+})
+
+test('打开的途中换到另一个案件：旧页面的那次作废，不发、不弹提示', async () => {
+  await workbench()
+  await openSlowly(B)
+  await type('离开前写的话')
+  await pressSend()
+  const old = await page.evaluateHandle(() => window.__checkbaActiveOverviewVm)
+  await page.evaluate(() => { window.__checkbaActiveOverviewVm.leaveWorkbench('/pages/project-overview/project-overview?id=2') })
+  await page.waitForFunction(() => String(window.__checkbaActiveOverviewVm?.projectId) === '2', { timeout: 10000 })
+  assert.equal(await old.evaluate((vm) => !!vm._chatOpening || !!vm.chatOpening), false)
+  await page.evaluate(() => { window.__toasts.length = 0 })
+  await release(B)
+  assert.deepEqual([sent(), (await look()).toasts], [[], []])
+})
+
+test('从空白新对话点乙：不发；打开后按，进乙，不另起一条', async () => {
+  await workbench({ start: null })
+  await page.evaluate(() => window.__checkbaActiveOverviewVm.$refs.chatInterface.startNewChat())
+  await sleep(200)
+  await openSlowly(B)
+  await type('从空白点到乙')
+  const then = await look()
+  await pressSend()
+  await release(B)
+  assert.deepEqual(sent(), [])
+  assert.equal((await look()).box, '从空白点到乙')
+  await pressSend()
+  assert.deepEqual(sent(), [[B, '从空白点到乙']])
+  notSendable(then)
+})
+
+test('甲里沿用的附件不跟去乙；途中新加的跟过去：气泡上写的和发出去的一致', async () => {
+  await workbench()
+  const add = (file) => page.evaluate((f) => window.__checkbaActiveOverviewVm.$refs.chatInterface.addFile(f), file)
+  await add(FILES[0])
+  await type('甲里带附件的一轮')
+  await pressSend(); await sleep(250)
+  assert.deepEqual((await look()).chips, ['101'], '甲里确实还挂着')
+  await openSlowly(B)
+  await add(FILES[1])
+  await type('到乙再发')
+  await pressSend()
+  await release(B)
+  assert.equal(back.posts.length, 1)
+  assert.deepEqual((await look()).chips, ['102'])
+  await pressSend(); await sleep(250)
+  const post = back.posts[1]
+  assert.deepEqual([post.to, (post.body.fileIds || []).map(String)], [B, ['102']])
+  assert.match(post.text, /到乙再发/)
+  assert.equal(await page.evaluate(() => document.querySelector('.message-area').innerText.includes('收购协议')), false)
+})
+
+test('同一条连点两下：只取一次', async () => {
+  await workbench()
+  await openSlowly(B)
+  await click(B)
+  await sleep(100)
+  assert.equal(back.asked.length, 1)
+  notSendable(await look())
+  await release(B)
+  assert.equal((await look()).open, B)
+})
+
+const plugin = (prompt) => page.evaluate((words) => { window.__checkbaActiveOverviewVm.onPluginChatPrompt({ prompt: words }).then((id) => { (window.__given ||= []).push(id) }) }, prompt)
+test('插件在乙没打开时替用户发话，点了两下：等乙打开，只发一次，进乙', async () => {
+  await workbench()
+  await openSlowly(B)
+  await type('自己写了一半')
+  await plugin('核查会议材料'); await plugin('核查会议材料')
+  await sleep(200)
+  assert.deepEqual(sent(), [])
+  await release(B)
+  assert.deepEqual(sent(), [[B, '核查会议材料']])
+  assert.deepEqual(await page.evaluate(() => window.__given), [B, B])
+  assert.equal((await look()).box, '自己写了一半')
+})
+
+for (const [name, order] of [['丙先回来', [C, B]], ['乙先回来', [B, C]]]) {
+  test(`插件要发给乙，中途点了丙，${name}：谁也不发，话留在输入框里`, async () => {
+    await workbench()
+    await openSlowly(B)
+    await plugin('写给乙的核查要求')
+    await sleep(100)
+    await click(C); await waiting(C)
+    for (const id of order) await release(id)
+    const now = await look()
+    assert.deepEqual([sent(), now.open], [[], C])
+    assert.match(now.box, /写给乙的核查要求/)
+    assert.deepEqual(await page.evaluate(() => window.__given), [null])
+  })
+}

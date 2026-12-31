@@ -145,13 +145,13 @@ test('component_required 在 ChatInterface 就地拦下，不往下透到编辑�
 test('ChatInterface 接了待继续：readyNotice canContinue、继续条、四处 dismiss', () => {
   const src = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
   assert.match(src, /opts && opts\.canContinue[\s\S]{0,120}componentRequiredHandler\.pendingContinue\(\)/)
-  assert.match(src, /v-if="componentReadyContinue"/)
+  assert.match(src, /v-if="componentReadyContinue && !conversationOpening"/)
   assert.match(src, /:class="\{ disabled: isStreaming \}"/)
   assert.match(src, /continuePending\(\{ streaming: isStreaming\.value \}\)/)
   for (const fn of ['const startNewChat = () => {', "const handleSubmit = async (requestedMode = 'steer') => {", 'const loadMessages = (conversationId, loaded) => {']) {
     const i = src.indexOf(fn)
     assert.ok(i > 0, fn)
-    assert.match(src.slice(i, i + 200), /dropComponentPending\(\)/, fn)
+    assert.match(src.slice(i, i + 480), /dropComponentPending\(\)/, fn)
   }
   assert.match(src, /watch\(\(\) => props\.projectId, \(\) => \{[^}]*dropComponentPending\(\)/)
 })
