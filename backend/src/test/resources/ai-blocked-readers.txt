@@ -4,7 +4,7 @@
 [checks the mark]
 AssignmentEngine 1
 ContentSearchService 2
-ContextAssemblerService 2
+ContextAssemblerService 3
 ContractReviewService 1
 DdExportService 2
 DesktopRefHandler 1
@@ -44,6 +44,7 @@ SessionTitleSuggester 2
 SlideMediaTools 1
 TabularTableReaderService 1
 TemplateTools 1
+TrackedChangeNotes 1
 VaultAiMarks 3
 VaultDocumentConverter 6
 VaultOnboardingService 2
