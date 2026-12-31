@@ -277,6 +277,8 @@ try {
         ['第一章', '图1-1。', '表1。', '第二章', '图2-1。', '图2-2。', '表2。', '附件1。']],
       'in Chinese numerals': [numbered('图', ` SEQ ${figure} \\* CHINESENUM3 `, '一') + numbered('图', ` SEQ ${figure} \\* CHINESENUM3 `, '二')],
       'with a name written in two ways': [numbered('图', plain, '1') + numbered('图', ` SEQ "${figure}" \\* ARABIC `, '2')],
+      'with a quoted name': [numbered('图', ` SEQ "${figure}" \\* ARABIC `, '7') + numbered('图', ` SEQ "${figure}" \\* ARABIC `, '8') + numbered('图', ` SEQ "${figure}" \\* ARABIC `, '9')],
+      'with a bookmark behind the name': [numbered('图', plain, '7') + numbered('图', plain, '8') + numbered('图', ` SEQ ${figure} _RefA \\* ARABIC `, '7')],
       'that begin with 5': [numbered('图', ` SEQ ${figure} \\r 5 `, '9') + numbered('图', plain, '9'), ['图5。', '图6。']],
       'that begin with 5, one of them of chapters': [numbered('图', ` SEQ ${figure} \\r 5 `, '9') + numbered('图', anew, '9')],
     }
@@ -294,6 +296,38 @@ try {
       same((await save()).words, words, 'after one redo')
     })
   }
+  // A reference shows the words of its bookmark: with a number in it that stays, it stays too, as one to that reference does.
+  const ofChapter = ' SEQ 图 \\* ARABIC \\s 1 ', figureAt = (id, name, label, was, words = '') => p(named(id, name, text(label) + field(ofChapter, was) + text(words)))
+  const chapters = () => docx(chapter('第一章') + figureAt(11, '_RefA', '图1-', '1') + chapter('第二章') + figureAt(12, '_RefB', '图2-', '1') + chapter('第三章') + figureAt(13, '_RefC', '图3-', '1') +
+    p(named(14, '_RefT', text('表') + field(' SEQ 表 \\* ARABIC ', '7'))) + p(text('图3-') + field(ofChapter, '2') + named(15, '_RefW', text('付款'))) +
+    p(named(16, '_RefR', text('见二：') + field(' REF _RefB \\h ', '图2-1')) + text('；')) + p(text('见三：') + field(' REF _RefC \\h ', '图3-1') + text('；')) + p(text('转引：') + field(' REF _RefR \\h ', '见二：图2-1') + text('；')) +
+    p(text('见表：') + field(' REF _RefT \\h ', '表7') + text('；')) + p(text('见文：') + field(' REF _RefW \\h ', '旧') + text('；')) + p(text('页码：') + field(' PAGEREF _RefC \\h ', '9') + text('；')) + other)
+  await check('F9 on references to numbers of chapters', async () => {
+    const bytes = await chapters(), file = await read(bytes)
+    const news = file.words.map(w => ({ '表7': '表1', '见表：表7；': '见表：表1；', '见文：旧；': '见文：付款；', '页码：9；': '页码：1；' })[w] || w)
+    await open(bytes)
+    await f9(all)
+    same((await save()).words, news, 'after F9')
+    await call('undo')
+    same((await save()).words, file.words, 'after one undo')
+    await call('redo')
+    same((await save()).words, news, 'after one redo')
+  })
+  await check('F9 behind one reference to a number of a chapter', async () => {
+    const bytes = await chapters(), file = await read(bytes)
+    await open(bytes)
+    for (const words of ['见二：', '转引：', '见三：']) await f9(async () => { await select(words)(); must((await call('collapse_selection', { to: 'end' })).success, 'no caret') })
+    same((await save()).words, file.words, 'after F9')
+  })
+  for (const action of ['accept', 'reject']) await check(`references to numbers of chapters after ${action}ing all revisions`, async () => {
+    const see = (name, was) => p(text('见：') + field(` REF ${name} \\h `, was) + text('；'))
+    await open(await docx(chapter('第一章') + p(del(21, text('图1-') + field(ofChapter, '1') + text('删'))) + figureAt(11, '_RefA', '图1-', '2', '存') +
+      chapter('第二章') + p(named(12, '_RefB', text('图2-') + field(ofChapter, '1') + del(22, text('旧')) + ins(23, text('新')))) + p(named(13, '_RefW', del(24, text('甲')) + ins(25, text('乙')) + text('款'))) +
+      see('_RefA', '图1-2存') + see('_RefB', '图2-1旧') + see('_RefW', '甲款') + other))
+    must((await call('resolve_all_revisions', { action })).success, 'not done')
+    const accepted = action === 'accept'
+    same((await save()).words, ['第一章', ...(accepted ? [] : ['图1-1删']), '图1-2存', '第二章', accepted ? '图2-1新' : '图2-1旧', accepted ? '乙款' : '甲款', '见：图1-2存；', accepted ? '见：图2-1新；' : '见：图2-1旧；', accepted ? '见：乙款；' : '见：甲款；', '别的段落'], 'words')
+  })
   await check('accepting all revisions leaves numbers of chapters alone', async () => {
     const code = ' SEQ 图 \\* ARABIC \\s 1 ', gone = `<w:p><w:del w:id="9" w:author="甲" w:date="2026-01-01T00:00:00Z">${field(code, '1').replace(/<(\/?)w:t(?=[ >])/g, '<$1w:delText').replace(/instrText/g, 'delInstrText')}</w:del>${text('删')}</w:p>`
     await open(await docx(gone + numbered('图1-', code, '2', '乙') + numbered('图2-', code, '1', '丙') + other))
