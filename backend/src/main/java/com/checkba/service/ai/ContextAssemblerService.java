@@ -1161,6 +1161,7 @@ public class ContextAssemblerService {
                             .append("\" name=\"").append(attrSafe(activeContext.getName())).append("\"><![CDATA[\n");
                 volatileText.append(fenceSafe(normalizedSelection));
                 volatileText.append("\n]]></active_selection>\n");
+                volatileText.append(trackedChangesIn(activeContext));
             } else if (activeContext.getCursorParagraphText() != null && !activeContext.getCursorParagraphText().isBlank()) {
                 // 光标段落是文档原文（可能来自对方的 docx），每条消息都会带上、不需要用户动作，
                 // 只放进 CDATA 围栏，末位提醒里不复述原文，免得一段正文冒充指令。
@@ -1170,6 +1171,7 @@ public class ContextAssemblerService {
                             .append("\" name=\"").append(attrSafe(activeContext.getName())).append("\"><![CDATA[\n");
                 volatileText.append(fenceSafe(truncateAtCharBoundary(cursorText, Math.min(cursorText.length(), 600))));
                 volatileText.append("\n]]></cursor_paragraph>\n");
+                volatileText.append(trackedChangesIn(activeContext));
             }
             } // end non-image active document
         }
@@ -2408,6 +2410,31 @@ public class ContextAssemblerService {
             }
         }
         return text;
+    }
+
+    /**
+     * The selection and the cursor paragraph come from the editor as bare text. Lists the tracked changes the saved
+     * Word file records; empty for other formats and for files the AI may not read.
+     */
+    private String trackedChangesIn(com.checkba.controller.ai.AiAgentController.ContextItem active) {
+        if (projectFileService == null || active.getId() == null || active.getName() == null
+                || active.getInlineContent() != null || active.getInlineContentHash() != null
+                || !active.getName().toLowerCase(java.util.Locale.ROOT).matches(".*\\.doc[xm]")) return "";
+        try {
+            com.checkba.model.entity.ProjectFile file = projectFileService.getFile(Long.parseLong(active.getId().trim()));
+            if (file == null || com.checkba.service.ai.tools.ToolFileGuard.rejectIfCannotRead(file, fileAccess) != null) return "";
+            String notes;
+            try {
+                notes = com.checkba.service.ai.tools.TrackedChangeNotes.forPassage(projectFileService.getFileBytes(
+                        file.getId(), (int) com.checkba.service.file.ProjectFileTextExtractor.MAX_BYTES));
+            } catch (java.io.IOException unreadable) {
+                notes = com.checkba.service.ai.tools.TrackedChangeNotes.notCompared() + "\n";
+            }
+            return notes.isEmpty() ? "" : "<tracked_changes><![CDATA[\n" + fenceSafe(notes) + "]]></tracked_changes>\n";
+        } catch (Exception e) {
+            log.warn("[Context] tracked changes not read for id={}: {}", active.getId(), e.toString());
+            return "";
+        }
     }
 
     // Chinese and other non-ASCII text can consume substantially more than chars/2.
