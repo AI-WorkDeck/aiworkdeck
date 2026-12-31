@@ -630,6 +630,19 @@ class SaveConflictCopyTest {
         assertArrayEquals(doc(CONTRACT), Files.readAllBytes(document), "restore brings back the bytes as opened");
     }
 
+    @Test void anOriginalKeptByAnEarlierSessionIsNotReplacedByALaterUncheckedSave() throws Exception {
+        // Session A kept the file as opened; session B opens A's output and saves it unchecked. The kept original stays A's.
+        Files.write(document, doc(CONTRACT));
+        save(EDITED, sha(CONTRACT), "editor-a", "1", "unchecked", sha(CONTRACT));
+        String later = EDITED + "\n5. Later session.";
+        assertNull(save(later, sha(EDITED), "editor-b", "1", "unchecked", sha(EDITED)).getBody().get("textLoss"));
+        assertEquals(later, read());
+        var state = content.originalState(11, 7, 3L);
+        assertEquals(sha(CONTRACT), state.original().sha256(), "the earlier session's original wins");
+        content.restoreOriginal(11, 7, 3L, state.currentSha256());
+        assertArrayEquals(doc(CONTRACT), Files.readAllBytes(document));
+    }
+
     @Test void aCheckedFirstSaveWithVersionHistoryStillKeepsNoExtraOriginal() throws Exception {
         // Only UNCHECKED adds the kept original; a clean save relies on the version history as before.
         Files.write(document, doc(CONTRACT));
