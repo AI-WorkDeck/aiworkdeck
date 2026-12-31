@@ -117,6 +117,40 @@ function loadOfficeComponent(url, target, flags, args) {
 // 其余会自己变的域由宿主在装载前换成 Writer 不重算的写法（utils/docxFieldText.js），不经过这里。
 // 每份装载过的文档（RuntimeUID）→ [[域, 显示的文字], …]。只留最近两份：换文档时旧的一份要到新的一份就位才关。
 const heldTexts = new Map();
+// The names of numberings Writer counts wrong (uncountedNames in utils/docxFieldNames.js), from the host with the file
+// being opened; kept with the texts of the document. Such a number is never computed anew: it keeps the text of the file.
+let openingFixedNumbers = [];
+// The same for a reference with such a number in the words it shows: Writer would put its own count there. Returns the
+// test for one update; what a bookmark holds is looked up once.
+function fixedTextTest() {
+  const names = fieldTexts().fixedNumbers;
+  if (!names || !names.length) return function () { return false; };
+  const marks = xModel.getBookmarks(), known = new Map();
+  const fixed = function (field) {
+    if (field.supportsService('com.sun.star.text.textfield.SetExpression'))
+      return names.indexOf(String(field.getPropertyValue('VariableName')).replace(/"/g, '').trim().toLowerCase()) >= 0;
+    if (!field.supportsService('com.sun.star.text.textfield.GetReference') || field.getPropertyValue('ReferenceFieldPart') !== css.text.ReferenceFieldPart.TEXT) return false;
+    const name = String(field.getPropertyValue('SourceName') || '');
+    if (!known.has(name)) {
+      known.set(name, false); // a reference inside its own bookmark
+      known.set(name, !!name && marks.hasByName(name) && fieldsIn(marks.getByName(name).getAnchor()).some(fixed));
+    }
+    return known.get(name);
+  };
+  return fixed;
+}
+function fieldsIn(range) {
+  const found = [];
+  for (const paragraphs = range.getText().createTextCursorByRange(range).createEnumeration(); paragraphs.hasMoreElements();) {
+    const paragraph = paragraphs.nextElement();
+    if (!paragraph.supportsService('com.sun.star.text.Paragraph')) continue;
+    for (const portions = paragraph.createEnumeration(); portions.hasMoreElements();) {
+      const portion = portions.nextElement();
+      if (String(portion.getPropertyValue('TextPortionType')) === 'TextField') found.push(portion.getPropertyValue('TextField'));
+    }
+  }
+  return found;
+}
 function fieldTexts() { try { return (heldTexts.size && heldTexts.get(xModel.getPropertyValue('RuntimeUID'))) || []; } catch (e) { return []; } }
 function heldFields(model) {
   const found = [], en = model.getTextFields().createEnumeration();
@@ -142,6 +176,7 @@ function holdingFieldTexts(load) {
           if (!model.supportsService('com.sun.star.text.TextDocument')) return;
           const texts = heldFields(model);
           if (!texts.length) return;
+          texts.fixedNumbers = openingFixedNumbers;
           heldTexts.set(model.getPropertyValue('RuntimeUID'), texts);
           if (heldTexts.size > 2) heldTexts.delete(heldTexts.keys().next().value);
           model.createInstance('com.sun.star.document.Settings').setPropertyValue('FieldAutoUpdate', false);
@@ -399,8 +434,8 @@ function selectionTest() {
 // `changed` takes the place and the old paragraph of every field that gets a new text (see reportFieldUpdates).
 function updateReferences(native, command, selected, changed) {
   restoreFieldTexts();
-  const texts = heldFields(xModel);
-  const before = texts.filter(function (f) { try { return selected(f[0].getAnchor()); } catch (e) { return false; } });
+  const texts = heldFields(xModel), fixed = fixedTextTest();
+  const before = texts.filter(function (f) { try { return selected(f[0].getAnchor()) && !fixed(f[0]); } catch (e) { return false; } });
   if (!before.length) return;
   const old = before.map(function (f) { return [f[0].getAnchor(), paragraphTextOf(f[0].getAnchor())]; });
   // The engine writes a number again only when its value changes, and it has counted them all along: forget the value.
@@ -11051,6 +11086,7 @@ const EXEC = {
   // document. Two independent load strategies (MEMFS file, then private:stream)
   // so a single UNO-API quirk on a device can't blank the user's content.
   load_document(p) {
+    openingFixedNumbers = (p && p.fixedNumbers) || [];
     // 宿主随文档带来当前登录用户名：用户本人编辑的修订署名（AI 的署 AI WorkDeck）
     if (p && p.authorName != null) humanAuthor = String(p.authorName);
     // 修订默认开（AI_EDITOR_PRIMITIVES §2 原则 4），例外只有一种：宿主判定这是用户自己从空白新建的稿
@@ -13836,7 +13872,19 @@ const EXEC = {
       // Only those whose target the revisions changed: the others keep the text of the file (see holdingFieldTexts).
       if (before > 0 && countRedlines() === 0) {
         xModel.getTextFields().refresh();
-        shown().forEach(function (text, i) { const held = fieldTexts()[i]; if (text !== null && (text !== earlier[i] || revised.indexOf(held) >= 0)) held[1] = text; });
+        const fixed = fixedTextTest(), renewed = [];
+        shown().forEach(function (text, i) {
+          const held = fieldTexts()[i], isRevised = revised.indexOf(held) >= 0;
+          if (text === null || (text === earlier[i] && !isRevised)) return;
+          if (!fixed(held[0])) held[1] = text;
+          else if (isRevised) renewed.push(held);
+        });
+        restoreFieldTexts();
+        // Words next to a fixed number were revised: the bookmark has the new words, now with the number of the file.
+        for (const held of renewed) {
+          const words = xModel.getBookmarks().getByName(held[0].getPropertyValue('SourceName')).getAnchor().getString();
+          if (words && !/[\r\n]/.test(words)) held[1] = words;
+        }
       }
       restoreFieldTexts();
     } finally { resumeModifyListener(); }
@@ -14050,6 +14098,7 @@ const EXEC = {
   // models. Source files are never written by this action.
   // Unlike compare_document, the result remains editable and can be exported.
   build_comparison_document(p) {
+    openingFixedNumbers = (p && p.fixedNumbers) || [];
     if (!toUnoByteSeq(p && p.baseBytes) || !toUnoByteSeq(p && p.revisedBytes))
       return { success: false, stage: 'input', message: 'baseBytes and revisedBytes are required' };
     let stage = 'configuration', access = null, saved = null;
@@ -14128,6 +14177,7 @@ const EXEC = {
   // 结果留在实例里可编辑：**不派发 .uno:EditDoc**（真机实测该命令在 r5 上根本
   // 不生效，版本对比标签页的只读靠的是「没有保存路径」）。
   build_merge_draft(p) {
+    openingFixedNumbers = (p && p.fixedNumbers) || [];
     const t0 = Date.now();
     const elapsedMs = {};
     const restoreAuthor = function () { try { setRedlineAuthor(humanAuthor); } catch (e) {} };
