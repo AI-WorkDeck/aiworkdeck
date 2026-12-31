@@ -240,6 +240,18 @@ try {
     assert.ok(now.startsWith(TITLE)); assert.match(now, /foxtro?hwo?t/)
   })
 
+  await check('crash, caret not known, then the file is reloaded in place before the click: still nothing until a click', async () => {
+    assert.equal((await reopen('c2.docx', 'lost')).restored, false); await settle()
+    const bytes = await page.evaluate(async () => Array.from((await window.__loExecutor.executeCommand('export_document', { name: 'c2.docx' })).bytes))
+    await load('c2.docx', bytes); await settle(); const text = await body()
+    await page.keyboard.type('qqhw', { delay: 60 }); await settle()
+    assert.equal(await body(), text, 'nothing written')
+    await exec('ui_command', { name: 'page_up' })
+    await click(await locate('foxtrot')); await page.keyboard.type('hw', { delay: 60 }); await settle()
+    const now = await body()
+    assert.ok(now.startsWith(TITLE)); assert.match(now, /foxtro?hwo?t/)
+  })
+
   const E = fileURLToPath(new URL('../../../scripts/eval/fixtures/', import.meta.url))
   // ---- Excel
   const range = async a => JSON.stringify((await exec('sheet_read_range', { range: a })))

@@ -12378,6 +12378,7 @@ const EXEC = {
     const retarget = (loaded) => {
       const previous = xModel;
       xModel = loaded;
+      if (inputHeldModel) setInputHeld(true); // reloaded before the click: the caret is at the start again, still ask for it
       formatReadOnlyReason = blank ? '' : readOnlyReason;
       formatReadOnlyModel = formatReadOnlyReason ? loaded : null;
       ctrl = loaded.getCurrentController();
