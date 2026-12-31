@@ -780,8 +780,69 @@ function dropAiAnchors() {
 // body fits neither beside it nor in what it leaves of the page: Writer moves the line to the next page, where the header
 // is the same, and never ends the export. Without the wrapping it does end. So the wrapping goes off for the export. In a
 // DOCX the title of the picture says what it was and the host puts it back (utils/docxHeaderWraps.js), so there we rather
-// do it once too often; a PDF keeps the text as it runs without the wrapping, so there only when the sizes cannot fit.
+// do it once too often; a PDF keeps the text as it runs without the wrapping, so there only for headerPicturesInTheWay.
 // Returns what undoes it here, or null when the file is not like that.
+// The line goes on for ever only when no page it can come to has room for it. So each picture or shape of the body is held
+// against the headers and footers of its own page style and of those that follow it, not against every one in the file: a
+// right page and a left page have their own, and the one of a first page comes once and stops nothing. What cannot be
+// told (the style, or whose header a picture is in) counts as in the way: a PDF without the wrapping beats none at all.
+// Returns the pictures in the way, and what to look at once the wrapping is off: a line that is on the first page then.
+function headerPicturesInTheWay(wrapped, inLine) {
+  const styles = xModel.getStyleFamilies().getByName('PageStyles'), names = Array.from(styles.getElementNames());
+  const same = function (a, b) { try { return zetajs.sameUnoObject(a, b); } catch (e) { return false; } };
+  const known = new Map();
+  const read = function (name) {
+    if (known.has(name)) return known.get(name);
+    const style = styles.getByName(name), get = function (key) { return style.getPropertyValue(key); }, of = function (key) { return Number(get(key)); };
+    const right = [], left = [], first = [];
+    for (const part of ['Header', 'Footer']) {
+      if (!get(part + 'IsOn')) continue;
+      right.push(get(part + 'Text'));
+      left.push(get(part + (get(part + 'IsShared') ? 'Text' : 'TextLeft')));
+      first.push(get(part + (get('FirstIsShared') ? 'Text' : 'TextFirst')));
+    }
+    const page = { right, left, first, ownFirst: !get('FirstIsShared'), next: String(get('FollowStyle') || name), body: of('Height') - of('TopMargin') - of('BottomMargin'), width: of('Width') - of('LeftMargin') - of('RightMargin') };
+    known.set(name, page);
+    return page;
+  };
+  for (const h of wrapped) {
+    const text = h.object.getAnchor().getText();
+    h.on = names.map(read).flatMap(function (page) { return page.right.concat(page.left, page.first); }).filter(function (slot) { return same(slot, text); });
+  }
+  const inTheWay = function (b, page, slots) {
+    return !slots.length ? [] : wrapped.filter(function (h) {
+      return (!h.on.length || h.on.some(function (on) { return slots.some(function (slot) { return same(slot, on); }); })) && h.size.Height + b.size.Height > page.body && h.size.Width + b.size.Width > page.width;
+    });
+  };
+  const found = new Set(), firsts = [];
+  for (const b of inLine) {
+    let own = '';
+    try { own = String(b.object.getAnchor().getPropertyValue('PageStyleName') || ''); } catch (e) { /* not known */ }
+    for (const from of names.includes(own) ? [own] : names) {
+      const path = [];
+      let name = from;
+      while (!path.includes(name)) { path.push(name); name = names.includes(read(name).next) ? read(name).next : name; }
+      const pages = path.slice(path.indexOf(name)).map(read), each = pages.flatMap(function (page) { return [inTheWay(b, page, page.right), inTheWay(b, page, page.left)]; });
+      if (each.some(function (pictures) { return !pictures.length; })) continue;
+      each.flat().forEach(function (h) { found.add(h); });
+      const page = read(from);
+      firsts.push(from === own && page.ownFirst && !inTheWay(b, page, page.first).length ? b.object : null);
+    }
+  }
+  return { tight: [...found], firsts };
+}
+// Whether each of these is on the first page of its page style. Moves the view cursor and puts it back.
+function allOnFirstPage(objects) {
+  const view = ctrl.getViewCursor(), selected = ctrl.getSelection();
+  try {
+    return objects.every(function (object) {
+      view.gotoRange(object.getAnchor(), false);
+      if (view.getPage() === 1) return true;
+      const own = view.getPropertyValue('PageStyleName');
+      return view.jumpToPreviousPage() && view.getPropertyValue('PageStyleName') !== own;
+    });
+  } catch (e) { return false; } finally { try { ctrl.select(selected); } catch (e) { log('selection after the page check: ' + errStr(e)); } }
+}
 function unwrapHeaderPictures(forPdf) {
   if (!isWriterDoc()) return null;
   const W = css.text.WrapTextMode, SIDES = [[W.PARALLEL, 'bothSides'], [W.DYNAMIC, 'largest'], [W.LEFT, 'left'], [W.RIGHT, 'right']];
@@ -790,7 +851,7 @@ function unwrapHeaderPictures(forPdf) {
     try {
       const inHeader = /HeadFoot/.test(String(object.getAnchor().getText().getImplementationName())), size = object.getSize();
       if (object.getPropertyValue('AnchorType') === css.text.TextContentAnchorType.AS_CHARACTER) {
-        if (!inHeader) inLine.push(size);
+        if (!inHeader) inLine.push({ object, size });
         return;
       }
       const wrap = object.getPropertyValue('Surround'), side = inHeader && SIDES.find(function (s) { return s[0] === wrap; });
@@ -801,19 +862,16 @@ function unwrapHeaderPictures(forPdf) {
   const page = xModel.getDrawPage();
   for (let i = 0; i < page.getCount(); i++) { const shape = page.getByIndex(i); if (!shape.supportsService('com.sun.star.text.BaseFrame')) look(shape); }
   if (!wrapped.length || !inLine.length) return null;
-  const styles = xModel.getStyleFamilies().getByName('PageStyles'), pages = [];
-  for (const name of styles.getElementNames()) {
-    const style = styles.getByName(name), of = function (key) { return Number(style.getPropertyValue(key)); };
-    if (style.getPropertyValue('HeaderIsOn') || style.getPropertyValue('FooterIsOn')) pages.push({ height: of('Height'), body: of('Height') - of('TopMargin') - of('BottomMargin'), width: of('Width') - of('LeftMargin') - of('RightMargin') });
+  let tight, firsts = [null];
+  if (forPdf) ({ tight, firsts } = headerPicturesInTheWay(wrapped, inLine));
+  else {
+    const styles = xModel.getStyleFamilies().getByName('PageStyles'), heights = [];
+    for (const name of styles.getElementNames()) {
+      const style = styles.getByName(name);
+      if (style.getPropertyValue('HeaderIsOn') || style.getPropertyValue('FooterIsOn')) heights.push(Number(style.getPropertyValue('Height')));
+    }
+    tight = wrapped.filter(function (h) { return heights.some(function (height) { return inLine.some(function (b) { return h.size.Height + b.size.Height > height * 0.4; }); }); });
   }
-  const tight = wrapped.filter(function (h) {
-    return pages.some(function (on) {
-      return inLine.some(function (b) {
-        const height = h.size.Height + b.Height;
-        return forPdf ? height > on.body && h.size.Width + b.Width > on.width : height > on.height * 0.4;
-      });
-    });
-  });
   if (!tight.length) return null;
   const undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked(), held = [];
   if (ownsUndoLock) undo.lock();
@@ -837,6 +895,8 @@ function unwrapHeaderPictures(forPdf) {
       object.setPropertyValue('Surround', W.THROUGH);
     }
   } catch (e) { back(); throw e; }
+  // All of them on a first page that has room: they never leave it, and the engine ends by itself.
+  if (firsts.every(Boolean) && allOnFirstPage(firsts)) { back(); return null; }
   return back;
 }
 // 导出期间把 __ai_anchor_* 书签摘下、存完按原名原区间挂回（dev-board#2194）：用户的文件
