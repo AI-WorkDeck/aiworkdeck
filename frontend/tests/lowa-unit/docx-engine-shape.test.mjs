@@ -344,6 +344,9 @@ test('a first page with no header of its own anywhere gets a blank one, which th
   }
   assert.doesNotMatch(await read(await opened(usual + A4 + '<w:titlePg/>', A4)), /awdBlank_/, 'the engine leaves the first page of the file blank')
   assert.doesNotMatch(await read(await opened(A4, A4 + '<w:titlePg/>')), /awdBlank_/, 'nothing to repeat')
+  const cover = sectionsIn(await read(await opened(usual.replace('"default" r:id="header1"', '"first" r:id="header1"') + A4 + '<w:titlePg/>', A4)))[0]
+  assert.match(cover, /<w:footerReference w:type="first" r:id="awdBlank_footer"\/>/, 'a cover with a header of its own and no footer')
+  assert.doesNotMatch(cover, /awdBlank_header/)
 })
 
 test('a continuous section keeps its page numbers and has no first page the engine gives it', async () => {

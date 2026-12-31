@@ -167,6 +167,7 @@ export const cases = async () => [
   ['sections continuous with a first page', await varied([['', '', { 'header default': '常' }], ['continuous', FIRST]]), true],
   ['sections text box where a section ends', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }, 2, BOX], ['continuous', ''], ['', '']]), true],
   ['sections first page used later', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }], ['', ''], ['', FIRST]]), true],
+  ['sections cover with a header and no footer', await varied([['', FIRST, { 'header first': '首', 'footer default': '脚' }], ['', '']]), true],
   ['sections first page left blank later', await varied([['', '', { 'header default': '常', 'footer default': '脚' }], ['', ''], ['', FIRST]]), true],
   ['sections number formats', await varied([['', numbered('w:fmt="numberInDash"')], ['', numbered('w:fmt="chineseCounting"')], ['', numbered('w:start="1" w:chapStyle="1" w:chapSep="hyphen"')]]), true],
   ['sections next column', await varied([['', '<w:cols w:num="2" w:space="425"/>'], ['nextColumn', '<w:cols w:num="2" w:space="425"/>'], ['', '']]), true],

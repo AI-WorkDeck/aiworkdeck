@@ -195,7 +195,8 @@ function headersOf(sections, headerText) {
     if (own && !before) {
       for (const kind of ['header', 'footer']) if (taken[kind + ' first']) missing.push('<w:' + kind + 'Reference w:type="first" r:id="' + taken[kind + ' first'] + '"/>')
     }
-    if (own && i > 0) {
+    // On the first page of the file it does so only when one of the two is there.
+    if (own && (i > 0 || ids['header first'] || ids['footer first'])) {
       for (const kind of ['header', 'footer']) if (!ids[kind + ' first'] && current[kind + ' default']) missing.push('<w:' + kind + 'Reference w:type="first" r:id="' + (ids[kind + ' first'] = BLANK + kind) + '"/>')
     }
     shown = {}
