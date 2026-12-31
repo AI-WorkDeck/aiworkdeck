@@ -331,7 +331,7 @@
   "panel.rfp.dropRfpHint": "已依公告內文產生初稿，拖入正式招標文件自動補全評分細則。",
   "panel.rfp.dropRfpNoDraft": "把正式招標文件放進這個專案，可以自動補全評分細則。",
   "panel.leads.searchOnce": "搜尋一次 {price}",
-  "panel.leads.autoRefresh": "每天自動更新一次",
+  "panel.leads.autoRefresh": "每天自動更新一次，每次 {price}",
   "panel.leads.detailPrice": "讀取正文 {price}",
   "panel.leads.noBody": "公告沒有正文",
   "panel.leads.updatedAt": "更新於 {time}",

@@ -331,7 +331,7 @@
   "panel.rfp.dropRfpHint": "Taslak ilan metninden oluşturuldu. Puanlama kriterlerini tamamlamak için resmi ihale dosyasını sürükleyin.",
   "panel.rfp.dropRfpNoDraft": "Puanlama kriterlerini otomatik tamamlamak için resmi ihale dosyasını bu projeye ekleyin.",
   "panel.leads.searchOnce": "Bir kez ara {price}",
-  "panel.leads.autoRefresh": "Günde bir kez otomatik güncelle",
+  "panel.leads.autoRefresh": "Günde bir kez otomatik güncelle, her seferinde {price}",
   "panel.leads.detailPrice": "İlanı oku {price}",
   "panel.leads.noBody": "İlan metni yok",
   "panel.leads.updatedAt": "Güncellendi: {time}",
