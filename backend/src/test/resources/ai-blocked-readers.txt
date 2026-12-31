@@ -38,7 +38,7 @@ ProjectFileController 2
 ProjectFileService 24
 ProjectFileTextExtractor 3
 ProjectRagService 1
-ProjectService 3
+ProjectService 2
 ProjectTreeManifestService 1
 SensitiveController 9
 SessionTitleSuggester 2
@@ -152,9 +152,10 @@ ProjectFileContentService 7
 ProjectFilePdfLocateController 1
 ProjectFilePdfService 3
 ProjectObjectTransferService 5
-ProjectRepoService 14
+ProjectRepoService 13
 PluginCaseFiles 1
-ProjectCleanupService 1
+DeletedCaseRepoScan 2
+OwnedTree 2
 ProvenanceService 1
 RepoGcStamp 6
 RetainedOriginalStore 14
@@ -163,6 +164,8 @@ VersionObjectSharing 6
 ScratchTransferService 2
 SensitiveOoxml 1
 SensitiveService 4
+# ShareholderMeetingService compares the bytes of two files to see whether the copy in the workpaper folder is the same one; the AI is given the file id and name.
+ShareholderMeetingService 1 checked
 StorageLocationService 6
 UserController 1
 VersionController 3 checked

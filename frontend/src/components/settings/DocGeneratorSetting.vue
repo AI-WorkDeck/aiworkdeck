@@ -26,10 +26,17 @@
   <SettingsSection v-if="aigcLabel" :title="$t('account.aigcLabelTitle')">
     <text class="bind-tip">{{ $t('account.aigcLabelHint') }}</text>
   </SettingsSection>
+  <SettingsSection v-if="visibleLabel.enabled" :title="$t('account.visibleLabelTitle')">
+    <SettingsRow v-if="visibleLabel.canTurnOff" :label="$t('account.visibleLabelSwitch', { label: visibleLabel.text })">
+      <AwdSwitch :checked="!visibleLabel.off" :disabled="visibleLabelBusy" @change="onToggleVisibleLabel" />
+    </SettingsRow>
+    <text class="bind-tip">{{ $t('account.visibleLabelHint', { label: visibleLabel.text }) }}</text>
+  </SettingsSection>
 </template>
 
 <script>
-import { getDocumentGeneratorSettings, updateDocumentGeneratorSettings } from '@/services/api.js'
+import { getDocumentGeneratorSettings, updateDocumentGeneratorSettings, getVisibleLabel, setVisibleLabelOff } from '@/services/api.js'
+import { requestNoLabel } from '@/utils/visibleLabel.js'
 import { resetDocumentStampCache } from '@/utils/documentGeneratorSetting.js'
 import AwdSwitch from '@/components/AwdSwitch.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
@@ -50,12 +57,37 @@ export default {
       docGeneratorBusy: false,
       // AI 生成的文件带 AIGC 标识（只在国内版桌面端，由后端判断）：没有开关，只说明（dev-board#3049）
       aigcLabel: false,
+      // 复制、导出回答时的「AI生成内容」（dev-board#3062）。条款没有「申请不加」这一段时只说明，不给开关
+      visibleLabel: { enabled: false, canTurnOff: false, off: false, termsVersion: '', text: '' },
+      visibleLabelBusy: false,
     }
   },
   mounted() {
     this.loadDocGeneratorSetting()
+    this.loadVisibleLabel()
   },
   methods: {
+    async loadVisibleLabel() {
+      try {
+        const res = await getVisibleLabel()
+        this.visibleLabel = (res && res.data) || res || this.visibleLabel
+      } catch (e) {
+        // 读不到就不显示这一段；标识照样带
+      }
+    },
+    async onToggleVisibleLabel(keep) {
+      if (this.visibleLabelBusy) return
+      this.visibleLabelBusy = true
+      try {
+        if (keep) await setVisibleLabelOff(false, this.visibleLabel.termsVersion)
+        else await requestNoLabel(this.visibleLabel)
+      } catch (e) {
+        uni.showToast({ title: this.$t('account.visibleLabelSaveFailed'), icon: 'none' })
+      } finally {
+        await this.loadVisibleLabel()
+        this.visibleLabelBusy = false
+      }
+    },
     async loadDocGeneratorSetting() {
       try {
         const res = await getDocumentGeneratorSettings()

@@ -49,6 +49,13 @@ public class AiChatController {
         this.fileAccess = fileAccess;
     }
 
+    private com.checkba.service.aigc.VisibleLabelService visibleLabels;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setVisibleLabels(com.checkba.service.aigc.VisibleLabelService visibleLabels) {
+        this.visibleLabels = visibleLabels;
+    }
+
     public AiChatController(
             ProjectAiMessageService projectAiMessageService,
             AiDocxExportService aiDocxExportService,
@@ -400,14 +407,14 @@ public class AiChatController {
 
             String markdown = request.getMarkdown() != null ? request.getMarkdown() : request.getContent();
 
-            var file = aiDocxExportService.exportAnswerToDocx(
-                    projectId,
-                    request.getParentId(),
-                    userId,
-                    fileName,
-                    markdown,
-                    writtenByPlatform(request.getConversationId()) ? request.getConversationId() : null
-            );
+            String conversationId = request.getConversationId();
+            boolean platform = writtenByPlatform(conversationId);
+            Boolean visible = visibleLabels == null ? null : visibleLabels.labelFor(conversationId);
+            var file = visible == null
+                    ? aiDocxExportService.exportAnswerToDocx(projectId, request.getParentId(), userId, fileName, markdown,
+                            platform ? conversationId : null)
+                    : aiDocxExportService.exportAnswerToDocx(projectId, request.getParentId(), userId, fileName, markdown,
+                            conversationId, platform, visible);
 
             return ResponseEntity.ok(file);
         } catch (Exception e) {

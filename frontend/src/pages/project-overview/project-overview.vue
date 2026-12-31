@@ -3081,6 +3081,7 @@ import { documentLinkPreviewMethods } from './documentLinkPreview.js'
 import DocumentLinkPreview from '@/components/DocumentLinkPreview.vue'
 import { useLitigationGeneration } from '@/composables/useLitigationGeneration.js'
 import { companyLabelKey } from '@/config/projectTypes.js'
+import { visibleLabelFor } from '@/utils/visibleLabel.js'
 
 // 网页标签保活上限（只在 Web/H5 生效，桌面端保活是 BrowserView 的活，见 leftWebTabs）。
 // 为什么要有上限、而桌面端可以不要：从窗口摘下的 BrowserView 会被 Chromium 冻住渲染进程，
@@ -5088,9 +5089,10 @@ export default {
     this.pollDdClientInbox()
     registerQuitSave(this, async () => {
       if (this._projectVersionBusy) return { failed: 1 }
-      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true })
+      const unsaved = new Set()
+      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true, unsaved })
       this.flushTabSnapshot()
-      return result
+      return { ...result, unsaved: [...unsaved] }
     })
     // 多实例守卫：本页经 navigateTo 反复进入时页面栈里会有多个存活实例，每个都在
     // mounted 绑定了全局（ipcRenderer/window 级）监听；全局事件只让最近展示的实例
@@ -9875,6 +9877,8 @@ export default {
 
       this.exportLoading = true
       try {
+        // 第一次先问要不要带「AI生成内容」（dev-board#3062）；加不加由后端按记下的回答决定
+        await visibleLabelFor(this.exportSourceMessage.conversationId)
         const createdFile = await exportAiDocx({
           projectId,
           parentId,

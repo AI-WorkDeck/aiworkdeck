@@ -264,6 +264,8 @@ import { visibleChatTimeline, isTimelineEntryActive } from './chatTimeline.mjs'
 import { APPROVAL_PLAN_TYPES } from './chatTurns.mjs'
 import { shouldShowUseInDocument, isAssignmentConfirmationReply } from '@/utils/useInDocumentVisibility.js'
 import { answerPlainText, copyToClipboard } from '@/utils/chatClipboard.js'
+import { recordAnswerCopied } from '@/services/api.js'
+import { visibleLabelFor, withVisibleLabel } from '@/utils/visibleLabel.js'
 import { toolDisplayName, humanizeToolNames } from '@/utils/toolDisplayNames.js'
 import { hasUnrecoveredError, unwrittenEdits, interruptedWrites, startFileOf } from '@/utils/executionErrors.js'
 import { resolveSavedPath } from '@/utils/planReview.js'
@@ -275,6 +277,8 @@ const props = defineProps({
   userMessage: { type: String, default: '' },
   /** 提问时编辑器里开着的文件编号；历史对话里没有 */
   startFileId: { type: [Number, String], default: null },
+  /** 复制时判断要不要带「AI生成内容」（dev-board#3062） */
+  conversationId: { type: String, default: '' },
   fileChanges: { type: Array, default: () => [] },
   // 助理对话：文件卡片旁给「存到案件…」「存入知识库」
   fileActions: { type: Boolean, default: false },
@@ -426,8 +430,10 @@ function signInForAi() {
 function reconnectForAi() {
   return requireAccount({ reason: 'ai', force: true })
 }
-function copyAnswer() {
-  copyToClipboard(copyableText.value)
+async function copyAnswer() {
+  const text = copyableText.value, conversationId = props.conversationId
+  const label = await visibleLabelFor(conversationId)
+  if (copyToClipboard(withVisibleLabel(text, label)) && label) recordAnswerCopied(conversationId, label.label).catch(() => {})
 }
 
 // ---- 运行状态条的秒表（dev-board#792）----
