@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="chat-interface" :class="{ 'is-empty': bubbles.length === 0 && !isStreaming }">
+  <view class="chat-interface" :class="{ 'is-empty': bubbles.length === 0 && !isStreaming, 'is-opening': conversationOpening }">
 
     <view v-if="contextFiles.length > 10 || contextFiles.some(file => file.isDir)" class="attachment-status" role="status">
       <text>{{ $t('chat.attachmentBatchHint') }}</text>
@@ -419,6 +419,8 @@
       </span>
       <span v-if="assignmentActivityBanner.sub" class="assign-activity-sub">{{ assignmentActivityBanner.sub }}</span>
     </component>
+
+    <AwdLoadingBlock v-if="conversationOpening" class="conversation-opening" />
 
     <!-- Thinking, tools and replies stay in chronological order in the transcript.
          .message-area 是为钢琴键导航列加的定位层（dev-board#791）：滚动容器自己
@@ -1199,6 +1201,7 @@ import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
 import { useKeepAsk } from '@/composables/useKeepAsk.js'
 import { memoryToOpen } from '@/composables/memoryToOpen.js'
 import KeepAsk from './AgentMessage/KeepAsk.vue'
+import AwdLoadingBlock from './AwdLoadingBlock.vue'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
 import CrossBorderConsentCard from './account/CrossBorderConsentCard.vue'
 import { mayLeaveMainland, processingGroups } from '@/utils/modelProcessing.js'
@@ -1266,7 +1269,7 @@ import {
 
 export default {
   name: 'ChatInterface',
-  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, CrossBorderConsentCard, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, KeepAsk, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
+  components: { AwdLoadingBlock, OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, CrossBorderConsentCard, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, KeepAsk, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
   inject: { openSettingsTab: { default: null }, openFileCheckTab: { default: null } },
   methods: {
     goToMcpManagement() {
@@ -1350,6 +1353,10 @@ export default {
       type: Boolean,
       default: false
     },
+    /** 宿主正在换到另一条对话：眼前的内容还是上一条的 */
+    conversationOpening: { type: Boolean, default: false },
+    /** 发送前问宿主：没有在换对话时返回 null，在换就等它，false = 没换成，这句话不发 */
+    awaitConversation: { type: Function, default: null },
     /**
      * 发消息前把当前活跃文档落盘（dev-board#793 K14 ⑤）。宿主传进来的函数，
      * 签名 `(fileId, { timeoutMs }) => Promise<boolean>`，返回 false = 没能落盘。
@@ -4020,6 +4027,16 @@ export default {
       emit('new-chat')
     }
 
+    // 对话还在换的时候按了发送：等换好再发，话和刚加的附件跟到新的那条；没换成就原样留着
+    let sendHeld = false
+    const conversationReady = () => {
+      const opening = props.awaitConversation?.()
+      if (!opening) return true
+      if (sendHeld || isUploadingPasted.value || isUploading.value || importScanning.value) return false
+      sendHeld = true
+      return opening.then(async (ok) => { await nextTick(); return ok }).finally(() => { sendHeld = false })
+    }
+
     const handleSubmit = async (requestedMode = 'steer') => {
       const taskMessage = pendingTaskMessage.value
       pendingTaskMessage.value = null
@@ -4027,6 +4044,8 @@ export default {
       const openFileId = props.activeTab?.id ?? null   // 点发送的这一刻；下面还要存盘、传图，其间可能换文件
       const canned = sendingCanned
       sendingCanned = false
+      const ready = conversationReady()
+      if (ready !== true && !(await ready)) return
       // 插件镜像会话只读（dev-board#298）：输入区已换成说明条，这里再拦一道
       // 兜住空态输入框等旁路（后端对镜像会话追加也会拒，这是省一次报错）
       if (props.externalReadOnly) return
@@ -4735,8 +4754,21 @@ export default {
        console.log('[ChatInterface] Loading history...', loadedMsgs.length)
        setConversationId(conversationId)  // This triggers resetSSE internally
        clearBubbles()  // Clear existing using composable method
-       selectedSkillIds.value = [] // 切会话即重置手动选择：技能是按轮携带的，不该跨会话粘住
-       clearAttachmentDraft()      // 同理：上一段对话挂着的材料不该跟进这一段
+       if (sendHeld) {
+         contextFiles.value = contextFiles.value.filter((f) => !carriedFileIds.value.includes(String(f.id)))
+         carriedFileIds.value = []
+       } else {
+         selectedSkillIds.value = [] // 切会话即重置手动选择：技能是按轮携带的，不该跨会话粘住
+         clearAttachmentDraft()      // 同理：上一段对话挂着的材料不该跟进这一段
+       }
+       const composer = richInput.value
+       const typed = composer?.innerHTML
+       // 空状态与有对话时是两个输入框：换过去之后把写了一半的话放回来
+       if (typed) nextTick(() => {
+         if (!richInput.value || richInput.value === composer || richInput.value.innerHTML) return
+         richInput.value.innerHTML = typed
+         inputPrompt.value = richInput.value.innerText
+       })
        giveBackBlockedWords(unsent)
        historyHasMore.value = !!page.hasMore
        historyBefore.value = page.nextBefore ?? null
@@ -6074,16 +6106,19 @@ export default {
     // 返回本次会话 ID，供调用方把业务对象绑定到该会话。
     const sendExternalPrompt = async (prompt, options = {}) => {
       if (!prompt) return null
-      if (isStreaming.value) {
-        uni.showToast({ title: t('chat.busyToast'), icon: 'none' })
-        return null
-      }
       const openFileId = props.activeTab?.id ?? null
       let activeContext = null
       const selectionText = options && typeof options.selectionText === 'string' ? options.selectionText.trim() : ''
       const chipTab = activeDocChip.value || (props.activeTab && isContextEligibleTab(props.activeTab)
         ? { id: String(props.activeTab.id), name: props.activeTab.name || '' }
         : null)
+      // 文件与选区已按点发送那一刻记下，再等对话换好
+      const opening = props.awaitConversation?.()
+      if (opening && !(await opening)) return null
+      if (isStreaming.value) {
+        uni.showToast({ title: t('chat.busyToast'), icon: 'none' })
+        return null
+      }
       if (chipTab && (selectionText || (options && options.fileId != null))) {
         let activeDocFlushed = true
         if (typeof props.flushActiveDocument === 'function') {
@@ -6977,6 +7012,15 @@ export default {
   width: 100%;
   box-sizing: border-box;
 }
+
+/* 换对话：上一条的内容先隐去、也点不到。晚 200 毫秒才动，换得快时什么都不闪 */
+.message-area { transition: opacity var(--awd-motion-fast); }
+.is-opening .message-area { opacity: 0; pointer-events: none; transition-delay: 200ms; }
+.empty-top-section > :deep(*), .empty-bottom-section { transition: opacity var(--awd-motion-fast); }
+.is-opening .empty-top-section > :deep(*), .is-opening .empty-bottom-section { opacity: 0; pointer-events: none; transition-delay: 200ms; }
+.conversation-opening { position: absolute; inset-inline: 0; top: 40%; z-index: 1; pointer-events: none; animation: conversation-opening var(--awd-motion-fast) 200ms both; }
+.is-empty .conversation-opening { top: 28%; } /* 空对话的输入框在正中，转圈放在原来那句问话的位置 */
+@keyframes conversation-opening { from { opacity: 0; } }
 
 .message-list-content {
   padding-bottom: 0; /* 底部留白改由下方常驻的定位条留白带提供（dev-board#870，Round-4 Bug #2 去掉叠底空隙） */

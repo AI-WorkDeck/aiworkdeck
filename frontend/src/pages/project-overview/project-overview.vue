@@ -2115,6 +2115,8 @@
                 @toggle-assignments="toggleAssignmentsDrawer"
                 @conversation-changed="onChatConversationChanged"
                 @new-chat="startNewChat"
+                :conversation-opening="chatOpening"
+                :await-conversation="awaitChatOpening"
                 @load-history="loadHistoryChat"
                 @message-action="handleChatInterfaceAction"
                 @client-action="handleClientAction"
@@ -2999,6 +3001,7 @@ import { loadLastConversation } from '@/utils/lastConversation.js'
 import { uniStorage } from '@/utils/uniStorage.js'
 import { HIDDEN_SYSTEM_FOLDER_NAMES } from '@/utils/fileTreeBuild.js'
 import { themeSwitchData, themeSwitchMethods, themeSwitchComputed } from './themeSwitch.js'
+import { chatOpeningData, chatOpeningMethods } from './chatOpening.js'
 import { headerFoldData, headerFoldComputed, headerFoldMethods } from './headerFold.js'
 import { fileOpenTabsMethods } from './fileOpenTabs.js'
 import { useDocumentMerge } from '@/composables/useDocumentMerge.js'
@@ -3510,6 +3513,7 @@ export default {
       ...railSortData(),
       ...themeSwitchData(),
       ...headerFoldData(),
+      ...chatOpeningData(),
       // Desensitize Callback
       desensitizeFileSelectCallback: null,
       // 诉讼可视化面板的材料范围选择回调（复用同一个 FilePickerDialog）
@@ -5767,6 +5771,7 @@ export default {
     ...reviewsEntryMethods,
     ...themeSwitchMethods,
     ...headerFoldMethods,
+    ...chatOpeningMethods,
     // Phase 3a 外置的方法组
     ...clipboardBridgeMethods,
     // Phase 3b 外置的方法组
@@ -9912,10 +9917,13 @@ export default {
       })
     },
     onChatConversationChanged(id) {
+      // 正在打开某一条：对话框刚挂上时报的「没有对话」不能把它冲掉
+      if (this._chatOpening) return
       this.currentConversationId = id || null
     },
     startNewChat() {
       this.cancelRestartRecovery()
+      this.cancelChatOpening()
       this.aiMessages = []
       this.currentConversationId = null
       this.pluginReadOnlySource = null // 新对话必然可写，清掉插件只读态
@@ -9997,6 +10005,9 @@ export default {
     async loadHistoryChat(chat) {
         if (!chat?.restartRecovery) this.cancelRestartRecovery()
         if (!chat || !chat.conversationId) return
+        const opening = this.beginChatOpening(chat.conversationId)
+        let opened = false
+        const readOnlyBefore = this.pluginReadOnlySource
         this.currentConversationId = chat.conversationId
         // 插件镜像会话只读态（dev-board#298）：跟着会话走。深链只带 conversationId
         // 时从历史列表补查；两处都查不到按可写处理，fetchChatHistory 回来会再对齐。
@@ -10017,34 +10028,32 @@ export default {
                 conversationId: chat.conversationId,
                 limit: 60
             })
-            // 竞态防护：快速切换会话时，丢弃已不是当前选中会话的旧响应，避免旧数据覆盖新会话
-            if (this.currentConversationId !== chat.conversationId) return false
-            // Pass conversationId and messages to ChatInterface via $refs
-            if (this.$refs.chatInterface && typeof this.$refs.chatInterface.loadMessages === 'function') {
-                this.$refs.chatInterface.loadMessages(chat.conversationId, msgs)
-                // Load metadata (file changes + token usage) for historical display
-                if (typeof this.$refs.chatInterface.loadConversationMetadata === 'function') {
-                    this.$refs.chatInterface.loadConversationMetadata(chat.conversationId)
-                }
-            } else {
-                // Fallback for legacy - populate aiMessages directly
-                // 契约 D：用户看 displayContent、为空回退 content（模型永远只看 content）
-                this.aiMessages = ((Array.isArray(msgs) ? msgs : (msgs && msgs.messages)) || []).map(m => ({
-                    id: m.id,
-                    role: m.role ? m.role.toLowerCase() : 'user',
-                    // 助手行的 displayContent 是失败提示标记或 PPT 那句人话，正文以 content 为准
-                    content: (m.role === 'USER' && m.displayContent) || m.content
-                }))
+            const chatUi = await this.chatForOpening(opening)
+            // 竞态防护：等的时候又点了别的（或点了新对话），丢弃这份旧响应；又点了同一条就以后一次为准
+            if (this._chatOpening !== opening) {
+                return this._chatOpening?.id === opening.id ? this._chatOpening.done : false
+            }
+            if (!chatUi) throw new Error('chat panel not ready')
+            chatUi.loadMessages(chat.conversationId, msgs)
+            opened = true
+            // Load metadata (file changes + token usage) for historical display
+            if (typeof chatUi.loadConversationMetadata === 'function') {
+                chatUi.loadConversationMetadata(chat.conversationId)
             }
             this.showHistoryDrawer = false
             // 计划审阅提交前要确认切会话成功了（onPlanReviewSubmit）；其余调用方不看返回值
             return true
         } catch (e) {
             console.error('Load chat failed', e)
+            if (this._chatOpening !== opening) return false
+            // 没换成：标题和列表退回对话框里真正开着的那条，再点一次就是重试
+            this.currentConversationId = this.$refs.chatInterface?.currentConversationId || null
+            this.pluginReadOnlySource = readOnlyBefore
             uni.showToast({ title: this.$t('workbench.loadConversationFailed'), icon: 'none' })
             return false
         } finally {
-            this.loadingHistory = false
+            this.endChatOpening(opening, opened)
+            if (!this._chatOpening) this.loadingHistory = false
         }
     },
     /** 历史抽屉里的来源角标文案（映射唯一出处：utils/conversationSource.js）。 */
