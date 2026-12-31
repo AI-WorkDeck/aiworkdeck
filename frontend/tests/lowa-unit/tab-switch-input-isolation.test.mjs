@@ -115,7 +115,7 @@ test('deactivating overlay blocks post-switch IME & Qt canvas keys (Word/Excel/P
     assert.equal(env.overlay.element.disabled, true, 'overlay input must be disabled when inactive')
 
     // A key physically pressed BEFORE the switch (30ms earlier) still belongs to the old file
-    const preSwitchTs = Math.max(1, performance.now() - 30)
+    const preSwitchTs = Math.max(1, nowWall - performance.timeOrigin - 30)
     dispatchInput(env.window, env.overlay.element, 'P', { timeStamp: preSwitchTs })
     assert.deepEqual(env.commits, ['P'], 'in-flight key pressed before leaving must finish landing in old file')
 
