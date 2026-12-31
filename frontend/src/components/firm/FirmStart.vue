@@ -12,13 +12,11 @@
       </component>
       <span v-if="chips.rest.length" ref="more" class="firm-chip-anchor">
         <component :is="'button'" type="button" class="firm-chip is-more" aria-haspopup="listbox" :aria-expanded="open ? 'true' : 'false'" @click="open = !open">{{ $t('workbench.firm.moreMatters', { count: chips.rest.length }) }}</component>
-        <Transition name="firm-pop">
-          <div v-if="open" class="firm-chip-menu awd-float" role="listbox">
-            <component :is="'button'" v-for="matter in chips.rest" :key="matter.id" type="button" role="option" class="firm-chip-option" @click="pick(matter)">
-              <AssistantAvatar class="firm-tile" :avatar="matterAvatar(matter.id, nameOf(matter))" small /><span class="firm-chip-name" dir="auto">{{ nameOf(matter) }}</span>
-            </component>
-          </div>
-        </Transition>
+        <div v-if="open" class="firm-chip-menu awd-float" role="listbox">
+          <component :is="'button'" v-for="matter in chips.rest" :key="matter.id" type="button" role="option" class="firm-chip-option" @click="pick(matter)">
+            <AssistantAvatar class="firm-tile" :avatar="matterAvatar(matter.id, nameOf(matter))" small /><span class="firm-chip-name" dir="auto">{{ nameOf(matter) }}</span>
+          </component>
+        </div>
       </span>
     </div>
   </div>
@@ -71,12 +69,9 @@ export default {
 .firm-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .firm-tile { border-radius: var(--awd-radius-sm); }
 .firm-chip-anchor { position: relative; }
-.firm-chip-menu { position: absolute; top: calc(100% + 6px); inset-inline-end: 0; z-index: 60; width: 260px; max-height: 280px; padding: 6px; box-sizing: border-box; overflow-y: auto; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-dialog); background: var(--awd-surface-elevated, var(--awd-surface)); box-shadow: var(--awd-shadow-lg); }
+.firm-chip-menu { position: absolute; top: calc(100% + 6px); inset-inline-end: 0; z-index: 60; width: 260px; max-height: 280px; padding: 6px; box-sizing: border-box; overflow-y: auto; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-dialog); background: var(--awd-surface-elevated, var(--awd-surface)); box-shadow: var(--awd-shadow-lg); animation: firm-pop 140ms cubic-bezier(.16, 1, .3, 1); }
 .firm-start .firm-chip-option { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border-radius: var(--awd-radius-md); font-size: var(--awd-panel-fs); }
 .firm-start .firm-chip-option:hover { background: var(--awd-surface-2); }
-.firm-pop-enter-active { transition: opacity 140ms ease-out, transform 140ms cubic-bezier(.16, 1, .3, 1); }
-.firm-pop-leave-active { transition: opacity 100ms ease-in; }
-.firm-pop-enter-from { opacity: 0; transform: translateY(-4px); }
-.firm-pop-leave-to { opacity: 0; }
-@media (prefers-reduced-motion: reduce) { .firm-pop-enter-active, .firm-pop-leave-active { transition: none; } }
+@keyframes firm-pop { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .firm-chip-menu { animation: none; } }
 </style>
