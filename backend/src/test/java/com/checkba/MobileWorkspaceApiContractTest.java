@@ -37,6 +37,7 @@ class MobileWorkspaceApiContractTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired com.checkba.repository.UserFeedbackRepository feedback;
+    @Autowired com.checkba.repository.MobileProjectDirRepository directories;
     @Autowired com.checkba.service.feedback.FeedbackUploadService feedbackUpload;
     @Autowired com.checkba.service.optimizer.OptimizerProperties optimizer;
     @MockBean WebTools webTools;
@@ -116,6 +117,41 @@ class MobileWorkspaceApiContractTest {
         mvc.perform(get("/api/mobile/assistant/conversations/"+conversation).header("X-Session-Id",sid)).andExpect(openApi().isValid(validator))
                 .andExpect(jsonPath("$.code").value(1));
         assertNotNull(AuthController.getUserIdFromSession(sid));
+    }
+    /** The answer to the first sending was lost on the way back, so the desktop sends the same thing again. */
+    @Test void directoryCalendarAndSummarySentTwiceAreKeptOnce() throws Exception {
+        String sid=register(),device=UUID.randomUUID().toString();
+        Long user=AuthController.getUserIdFromSession(sid);
+        put("/api/mobile/backup-consent",sid,Map.of("enabled",true,"consentVersion","2026-10-11"));
+        put("/api/mobile/assistant/settings",sid,Map.of("enabled",true,"consentVersion","2026-10-27"));
+        put("/api/mobile/calendar/settings",sid,Map.of("enabled",true,"consentVersion","2026-10-27"));
+
+        var projects=Map.of("deviceId",device,"deviceName","Synthetic desktop","projects",List.of(Map.of("key","42","name","Fixture project"),Map.of("key","43","name","Second project")));
+        for(int i=0;i<2;i++) put("/api/mobile/projects",sid,projects).andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.count").value(2));
+        assertEquals(2,directories.findByUserIdAndDeviceId(user,device).size());
+
+        Instant now=Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        var task=Map.of("projectKey","42","taskId","7","title","Synthetic hearing","dueDate","2026-11-02","dueTime","09:00","status","OPEN");
+        var calendar=Map.of("deviceId",device,"timeZone","Asia/Shanghai","sourceUpdatedAt",now.toString(),"events",List.of(task));
+        put("/api/mobile/calendar/snapshots",sid,calendar).andExpect(jsonPath("$.data.accepted").value(true));
+        put("/api/mobile/calendar/snapshots",sid,calendar).andExpect(jsonPath("$.code").value(0)).andExpect(jsonPath("$.data.accepted").value(false));
+        // An older one arriving late changes nothing.
+        put("/api/mobile/calendar/snapshots",sid,Map.of("deviceId",device,"timeZone","Asia/Shanghai","sourceUpdatedAt",now.minusSeconds(60).toString(),"events",List.of()))
+                .andExpect(jsonPath("$.data.accepted").value(false));
+        mvc.perform(get("/api/mobile/calendar/events").header("X-Session-Id",sid))
+                .andExpect(jsonPath("$.data.events.length()").value(1)).andExpect(jsonPath("$.data.events[0].title").value("Synthetic hearing"));
+
+        clearInvocations(models);
+        var summary=Map.of("deviceId",device,"projectKey","42","projectName","Fixture project","sourceUpdatedAt",now.toString(),"context","Synthetic preparation task.");
+        put("/api/mobile/assistant/snapshots",sid,summary).andExpect(jsonPath("$.code").value(0));
+        int asked=mockingDetails(models).getInvocations().size();
+        assertTrue(asked>0,"The first summary asks the model");
+        put("/api/mobile/assistant/snapshots",sid,summary).andExpect(jsonPath("$.code").value(0));
+        assertEquals(asked,mockingDetails(models).getInvocations().size(),"The same material is not summarized, or charged, again");
+        put("/api/mobile/assistant/snapshots",sid,Map.of("deviceId",device,"projectKey","42","projectName","Fixture project","sourceUpdatedAt",now.minusSeconds(60).toString(),"context","Older."))
+                .andExpect(jsonPath("$.code").value(1));
+        assertEquals(asked,mockingDetails(models).getInvocations().size());
+        mvc.perform(get("/api/mobile/assistant/summaries").header("X-Session-Id",sid)).andExpect(jsonPath("$.data.length()").value(1));
     }
     /** dev-board#3088：停用不看版本号；开启认新旧两版；日程只认自己那一版。 */
     @Test void assistantTakesBothNoticeVersionsAndTurningOffNeedsNone() throws Exception {
