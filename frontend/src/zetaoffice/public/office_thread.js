@@ -1145,7 +1145,7 @@ function hasParagraphSpanningDeletion() {
     try {
       while (!value && en.hasMoreElements()) {
         const r = en.nextElement();
-        let rs = null, re = null;
+        let rs = null, re = null, home = null;
         try {
           let type = '';
           try { type = String(r.getPropertyValue('RedlineType') || ''); } catch (e) { value = true; break; }
@@ -1155,9 +1155,13 @@ function hasParagraphSpanningDeletion() {
           if (hidden !== null) { value = hidden; continue; }
           rs = r.getPropertyValue('RedlineStart'); re = r.getPropertyValue('RedlineEnd');
           if (!rs || !re) continue;
+          // Asking the body for a position in a note throws, and some two hundred throws in one command crash the engine
+          // (a file with 150 deleted notes has that many changes in them).
+          home = rs.getText();
+          if (!zetajs.sameUnoObject(home, body)) continue;
           try { value = spans(rs, re) || spans(re, rs); }
           catch (e) { /* 不在正文（表格、脚注、页眉页脚）：不影响正文段落索引 */ }
-        } finally { releaseUno(r, rs, re); }
+        } finally { releaseUno(home, r, rs, re); }
       }
     } finally { releaseUno(en); }
   } catch (e) { value = true; }
@@ -7820,10 +7824,18 @@ function undoStep(um, kind, run) {
 // inside a deletion, moves one that stands right after a deletion in front of it, and brings a deleted note back without
 // the tracked changes in its own text. Reading the final text makes that trip, so the next save wrote the loss into the
 // file. A picture at the very start of a deletion comes back there, unless that is the start of a paragraph. So before
-// the changes are hidden each such picture waits there, or at the end of the paragraph before, and the changes in the notes are written down; both go back when the changes are
-// shown again. Every object asked of the engine costs milliseconds, and this runs at each pause in typing: ask for few.
-let hiddenContent = null;    // { model, pictures, notes } while the changes are hidden
+// the changes are hidden each such picture waits there, or at the end of the paragraph before, and the changes in the
+// notes are written down; both go back when the changes are shown again. Notes are told apart by number, never by their
+// words: the ones that go away with the changes are the deleted ones. Every object asked of the engine costs
+// milliseconds, and this runs at each pause in typing: ask for few, and release them.
+let hiddenContent = null;    // { model, pictures, notes, before, gone } while the changes are hidden
 let hiddenPlan = { model: null, revision: -1, pictures: [], notes: [], edited: [] };   // what is at risk, valid until the text changes
+/** How many characters a portion other than text takes up: a note number or a tab one, the start of a comment's range or a picture that floats none. */
+function portionWidth(portion, type) {
+  if (type === 'Bookmark' || type === 'SoftPageBreak') return 0;
+  let text = null, start = null, end = null;
+  try { text = portion.getText(); start = portion.getStart(); end = portion.getEnd(); return text.compareRegionStarts(start, end) === 0 ? 0 : 1; } finally { releaseUno(end, start, text); }
+}
 /** Walks the cursor's paragraph up to the first portion `isIt` recognises: its offset (or null), the deletions met on the way, whether one goes on, the length walked. */
 function walkDeletions(cursor, isIt) {
   const walk = { at: null, deletions: [], openedBefore: false, length: 0 };
@@ -7844,11 +7856,13 @@ function walkDeletions(cursor, isIt) {
           else if (last && last.to === Infinity) last.to = walk.length;
           else walk.deletions.push({ from: -1, to: walk.length });
         } else if (type === 'Frame') {
+          const width = portionWidth(t, type);   // a picture in the line stands for one character
+          if (width) { walk.length += width; continue; }
           if (walk.at !== null || !isIt || !isIt(t)) continue;
           walk.at = walk.length;
           if (last && last.to === Infinity) break;
         } else if (type === 'Text') walk.length += String(t.getString()).length;
-        else if (type !== 'Bookmark' && type !== 'SoftPageBreak') walk.length++;
+        else walk.length += portionWidth(t, type);
       } finally { releaseUno(t); }
     }
   } finally { releaseUno(portions, para, en); }
@@ -7903,11 +7917,11 @@ function pictureAtRisk(shape) {
 function changesInNote(note, any) {
   const changes = [], open = new Map();
   let at = 0;
-  for (let paras = note.createEnumeration(), first = true; paras.hasMoreElements(); first = false) {
-    const para = paras.nextElement();
+  const paras = note.createEnumeration();
+  try { for (let first = true; paras.hasMoreElements(); first = false) {
+    const para = paras.nextElement(), portions = para.createEnumeration ? para.createEnumeration() : null;
     if (!first) at++;
-    if (!para.createEnumeration) continue;
-    for (let portions = para.createEnumeration(); portions.hasMoreElements();) {
+    try { while (portions && portions.hasMoreElements()) {
       const t = portions.nextElement(), type = String(t.getPropertyValue('TextPortionType'));
       if (type === 'Text') at += String(t.getString()).length;
       else if (type === 'Redline') {
@@ -7916,29 +7930,41 @@ function changesInNote(note, any) {
         else if (info.isStart) open.set(info.id, { id: info.id, from: at, type: info.type, author: info.author, date: t.getPropertyValue('RedlineDateTime'),
           under: info.under && info.under.type === 'Insert' ? { author: info.under.author, date: propOf(t.getPropertyValue('RedlineSuccessorData'), 'RedlineDateTime') } : null });
         else if (open.has(info.id)) { changes.push(Object.assign(open.get(info.id), { to: at })); open.delete(info.id); }
-      } else if (type !== 'Bookmark' && type !== 'Frame' && type !== 'SoftPageBreak') at++;
+      } else at += portionWidth(t, type);
       releaseUno(t);
       if (any && (changes.length || open.size)) return changes.concat(Array.from(open.values()));
-    }
-    releaseUno(para);
-  }
+    } } finally { releaseUno(portions, para); }
+  } } finally { releaseUno(paras); }
   return changes;
 }
-/** The notes with tracked changes in them. Notes come first in the list of changes, so this ends at the first change elsewhere. */
+/** The notes as the document has them, footnotes first: [{ id, index }]. The engine gives no two footnotes the same number, nor two endnotes. */
+function noteNumbers() {
+  const list = [];
+  for (const kind of ['Footnote', 'Endnote']) {
+    const all = kind === 'Footnote' ? xModel.getFootnotes() : xModel.getEndnotes();
+    try { for (let index = 0, count = all.getCount(); index < count; index++) {
+      const note = all.getByIndex(index);
+      try { list.push({ id: kind + note.getPropertyValue('ReferenceId'), index: index }); } finally { releaseUno(note); }
+    } } finally { releaseUno(all); }
+  }
+  return list;
+}
+/** The tracked changes in the notes that have any. Notes come first in the list of changes, so this ends at the first change elsewhere. */
 function changesInNotes() {
-  const list = [], seen = new Set();
-  for (let en = xModel.getRedlines().createEnumeration(); en.hasMoreElements();) {
+  const list = [], seen = new Set(), all = xModel.getRedlines(), en = all.createEnumeration();
+  try { while (en.hasMoreElements()) {
     const redline = en.nextElement();
     let start = null, text = null;
     try {
       if (seen.has(String(redline.getPropertyValue('RedlineIdentifier')))) continue;
       start = redline.getPropertyValue('RedlineStart'); text = start.getText();
-      if (!text.supportsService('com.sun.star.text.Footnote') && !text.supportsService('com.sun.star.text.Endnote')) break;
+      const kind = ['Footnote', 'Endnote'].find(function (it) { return text.supportsService('com.sun.star.text.' + it); });
+      if (!kind) break;
       const changes = changesInNote(text);
       changes.forEach(function (change) { seen.add(change.id); });
-      if (changes.length) list.push({ words: String(text.getString()), changes: changes });
+      if (changes.length) list.push({ id: kind + text.getPropertyValue('ReferenceId'), words: String(text.getString()), changes: changes });
     } finally { releaseUno(text, start, redline); }
-  }
+  } } finally { releaseUno(en, all); }
   return list;
 }
 /** Typing, Enter and deleting inside one paragraph change nothing further away: the plan lives on, and that paragraph is looked at again. */
@@ -7964,17 +7990,18 @@ function replanEdited(plan) {
         seen.push(cursor.getStart());
         if (!cursor.gotoPreviousParagraph(false)) cursor.gotoStartOfParagraph(false);
         cursor.gotoRange(place, true); cursor.gotoEndOfParagraph(true);
-        for (let paras = cursor.createEnumeration(); paras.hasMoreElements();) {
-          const para = paras.nextElement();
-          if (!para.createEnumeration) continue;
-          for (let portions = para.createEnumeration(); portions.hasMoreElements();) {
+        const paras = cursor.createEnumeration();
+        while (paras.hasMoreElements()) {
+          const para = paras.nextElement(), portions = para.createEnumeration ? para.createEnumeration() : null;
+          while (portions && portions.hasMoreElements()) {
             const t = portions.nextElement(), type = String(t.getPropertyValue('TextPortionType'));
             if (type === 'Footnote' || type === 'Endnote') notes = true;
-            if (type === 'Frame') for (let en = t.createContentEnumeration('com.sun.star.text.TextContent'); en.hasMoreElements();) shapes.push(en.nextElement());
+            if (type === 'Frame') { const en = t.createContentEnumeration('com.sun.star.text.TextContent'); while (en.hasMoreElements()) shapes.push(en.nextElement()); releaseUno(en); }
             releaseUno(t);
           }
-          releaseUno(para);
+          releaseUno(portions, para);
         }
+        releaseUno(paras);
       } finally { releaseUno(cursor, text); }
     }
   } finally { releaseUno.apply(null, edited.concat(seen)); }
@@ -7982,23 +8009,29 @@ function replanEdited(plan) {
     plan.pictures = plan.pictures.filter(function (picture) { return !zetajs.sameUnoObject(picture.shape, shape); });
     const risk = pictureAtRisk(shape);
     if (risk) plan.pictures.push(Object.assign({ shape: shape, title: String(shape.getName()) }, risk));
+    else releaseUno(shape);
   }
   if (notes) plan.notes = changesInNotes();
 }
 function planHiddenContent() {
   const revision = currentReviewRevision(), last = hiddenPlan;
   if (last.model === xModel && last.revision === revision) try { if (last.edited.length) replanEdited(last); return last; } catch (e) { log('replanEdited: ' + errStr(e)); }
-  releaseUno.apply(null, last.edited);
+  releaseUno.apply(null, last.edited.concat(last.pictures.map(function (picture) { return picture.shape; })));
   const plan = hiddenPlan = { model: xModel, revision: revision, pictures: [], notes: [], edited: [], any: false };
-  const page = xModel.getDrawPage(), notes = xModel.getFootnotes().getCount() || xModel.getEndnotes().getCount();
-  plan.any = !!(page.getCount() || notes);
-  // The scan is due right after every such read anyway, and its answer is kept.
-  if (!plan.any || (!hasParagraphSpanningDeletion() && nothingDeletedAt === revision)) return plan;
-  for (let i = 0, failed = 0; i < page.getCount() && failed < 50; i++) {
-    const shape = page.getByIndex(i);
-    try { const risk = pictureAtRisk(shape); if (risk) plan.pictures.push(Object.assign({ shape: shape, title: String(shape.getName()) }, risk)); } catch (e) { failed++; }
-  }
-  if (notes) plan.notes = changesInNotes();
+  const page = xModel.getDrawPage(), footnotes = xModel.getFootnotes(), endnotes = xModel.getEndnotes();
+  try {
+    const notes = footnotes.getCount() || endnotes.getCount();
+    plan.any = !!(page.getCount() || notes);
+    // The scan is due right after every such read anyway, and its answer is kept.
+    if (!plan.any || (!hasParagraphSpanningDeletion() && nothingDeletedAt === revision)) return plan;
+    for (let i = 0, failed = 0; i < page.getCount() && failed < 50; i++) {
+      const shape = page.getByIndex(i);
+      let risk = null;
+      try { risk = pictureAtRisk(shape); if (risk) plan.pictures.push(Object.assign({ shape: shape, title: String(shape.getName()) }, risk)); } catch (e) { risk = null; failed++; }
+      if (!risk) releaseUno(shape);
+    }
+    if (notes) plan.notes = changesInNotes();
+  } finally { releaseUno(page, footnotes, endnotes); }
   return plan;
 }
 function holdHiddenContent() {
@@ -8007,9 +8040,9 @@ function holdHiddenContent() {
   if (!isWriterDoc() || !hasAnyRedline()) return;
   let plan;
   try { plan = planHiddenContent(); } catch (e) { log('holdHiddenContent: ' + errStr(e)); return; }
-  const notes = plan.notes.filter(function (note) { return !note.kept; });
-  if (!plan.pictures.length && !notes.length) return;
-  const held = hiddenContent = { model: xModel, pictures: [], notes: notes };
+  if (!plan.pictures.length && !plan.notes.length) return;
+  const held = hiddenContent = { model: xModel, pictures: [], notes: plan.notes, before: null, gone: null };
+  if (plan.notes.length) try { held.before = noteNumbers(); } catch (e) { plan.model = null; log('holdHiddenContent: ' + errStr(e)); }
   if (plan.pictures.length) quietly('holdHiddenContent', function () {
     for (const picture of plan.pictures) { try {
       const anchor = picture.shape.getAnchor(), cursor = anchor.getText().createTextCursorByRange(anchor);
@@ -8022,56 +8055,75 @@ function holdHiddenContent() {
     } catch (e) { log('holdHiddenContent: ' + errStr(e)); } }
   });
 }
-function returnHiddenContent() {
+/** The changes are hidden now: the deleted notes are the ones that went with them. */
+function noteWhatWentAway() {
   const held = hiddenContent;
-  hiddenContent = null;
-  if (!held || held.model !== xModel) return;
-  quietly('returnHiddenContent', function () {
-    if (held.pictures.length) returnPictures(held.pictures);
-    if (held.notes.length) returnNoteChanges(held.notes);
-  });
+  if (!held || held.model !== xModel || !held.before) return;
+  try {
+    const here = new Set(noteNumbers().map(function (note) { return note.id; }));
+    held.gone = held.before.map(function (note) { return note.id; }).filter(function (id) { return !here.has(id); });
+  } catch (e) { hiddenPlan.model = null; log('noteWhatWentAway: ' + errStr(e)); }
+  held.before = null;
 }
-function pictureNamed(title) {
-  const page = xModel.getDrawPage();
-  for (let i = 0; i < page.getCount(); i++) { const shape = page.getByIndex(i); if (String(shape.getName()) === title) return shape; }
-  return null;
+/** Shows the changes again with `show`; the notes that come with them are the deleted ones. */
+function showHiddenContent(show) {
+  const held = hiddenContent;
+  let here = null;
+  if (held && held.model === xModel && held.gone && held.gone.length) try { here = new Set(noteNumbers().map(function (note) { return note.id; })); } catch (e) { hiddenPlan.model = null; log('showHiddenContent: ' + errStr(e)); }
+  const answer = show();
+  if (!held || readShowChanges() !== true || readShowChangesInMargin() === true) return answer;
+  hiddenContent = null;
+  if (held.model === xModel) quietly('showHiddenContent', function () {
+    if (held.pictures.length) returnPictures(held.pictures);
+    if (here) returnNoteChanges(held, noteNumbers().filter(function (note) { return !here.has(note.id); }));
+  });
+  return answer;
 }
 function returnPictures(pictures) {
-  for (const picture of pictures) { try {
-    let anchor;
-    // A deletion of whole paragraphs brings its picture back as a copy, under the same name.
-    try { anchor = picture.shape.getAnchor(); } catch (e) { picture.shape = pictureNamed(picture.title); anchor = picture.shape.getAnchor(); }
-    const cursor = anchor.getText().createTextCursorByRange(anchor);
-    cursor.goRight(picture.offset, false);
-    picture.shape.attach(cursor);
-    releaseUno(cursor, anchor);
-  } catch (e) { hiddenPlan.model = null; log('returnPictures: ' + errStr(e)); } }
+  // A deletion of whole paragraphs brings its picture back as a copy, under the same name. Asking the old one anything
+  // throws, and many throws crash the engine, so go by the name; only a name used twice needs the old one.
+  const named = new Map(), page = xModel.getDrawPage();
+  try { for (let i = 0; i < page.getCount(); i++) { const shape = page.getByIndex(i), title = String(shape.getName()); named.set(title, (named.get(title) || []).concat(shape)); } } finally { releaseUno(page); }
+  for (const picture of pictures) {
+    let anchor = null, text = null, cursor = null;
+    try {
+      const found = named.get(picture.title) || [];
+      if (found.length === 1) { named.delete(picture.title); releaseUno(picture.shape); picture.shape = found[0]; }
+      anchor = picture.shape.getAnchor(); text = anchor.getText(); cursor = text.createTextCursorByRange(anchor);
+      cursor.goRight(picture.offset, false);
+      picture.shape.attach(cursor);
+    } catch (e) { hiddenPlan.model = null; log('returnPictures: ' + errStr(e)); } finally { releaseUno(cursor, text, anchor); }
+  }
+  named.forEach(function (shapes) { releaseUno.apply(null, shapes); });
 }
-function returnNoteChanges(changed) {
-  const footnotes = xModel.getFootnotes(), endnotes = xModel.getEndnotes(), ahead = footnotes.getCount(), count = ahead + endnotes.getCount(), used = new Set();
-  const noteAt = function (i) { return i < ahead ? footnotes.getByIndex(i) : endnotes.getByIndex(i - ahead); };
-  for (const was of changed) {
-    let note = null;
-    // Where it was last time, or else from the start: the numbers move when a note is added or removed meanwhile.
-    for (let k = -1; k < count && !note; k++) {
-      const i = k < 0 ? was.index : k;
-      if (i === undefined || i >= count || used.has(i)) continue;
-      const it = noteAt(i);
-      if (String(it.getString()) === was.words) { note = it; was.index = i; used.add(i); } else releaseUno(it);
-    }
-    if (!note) continue;
-    if (!was.lost && changesInNote(note, true).length) { was.kept = true; continue; }   // not a deleted note
-    was.lost = true;
-    const redline = function (change, type, by) {
-      const cursor = note.createTextCursor();
-      cursor.goRight(change.from, false); cursor.goRight(change.to - change.from, true);
-      cursor.makeRedline(type, [mkProp('RedlineAuthor', by.author), mkProp('RedlineDateTime', by.date)]);
-      releaseUno(cursor);
-    };
-    for (const change of was.changes) {
-      if (change.under) redline(change, 'Insert', change.under);
-      redline(change, change.type, change);
-    }
+/** `back`: the deleted notes, just shown again. Each is a copy without the changes in it, under a new number, in the old order.
+ * One that does not fit is left as it is and the others go on: a change in the wrong note is worse than one lost. */
+function returnNoteChanges(held, back) {
+  const kindOf = function (id) { return id.replace(/\d+$/, ''); };
+  for (const was of held.notes) {
+    const at = held.gone.indexOf(was.id);
+    if (at < 0) continue;   // not a deleted note: it kept its changes
+    let all = null, note = null;
+    try {
+      const it = held.gone.length === back.length ? back[at] : null;
+      if (!it || kindOf(it.id) !== kindOf(was.id)) throw new Error('the deleted notes changed meanwhile');
+      all = kindOf(was.id) === 'Endnote' ? xModel.getEndnotes() : xModel.getFootnotes();
+      note = all.getByIndex(it.index);
+      if (String(note.getString()) !== was.words) throw new Error('another note stands there');
+      was.id = it.id;
+      if (changesInNote(note, true).length) continue;
+      const redline = function (change, type, by) {
+        const cursor = note.createTextCursor();
+        try {
+          if (!(change.to > change.from) || (change.from && !cursor.goRight(change.from, false)) || !cursor.goRight(change.to - change.from, true)) throw new Error('no such words in the note');
+          cursor.makeRedline(type, [mkProp('RedlineAuthor', by.author), mkProp('RedlineDateTime', by.date)]);
+        } finally { releaseUno(cursor); }
+      };
+      for (const change of was.changes) {
+        if (change.under) redline(change, 'Insert', change.under);
+        redline(change, change.type, change);
+      }
+    } catch (e) { hiddenPlan.model = null; log('returnNoteChanges: ' + errStr(e)); } finally { releaseUno(note, all); }
   }
 }
 
@@ -8097,10 +8149,9 @@ function applyRevisionView(mode, reserveGutter) {
     // from the file too. Hiding through RedlineDisplayType does (CopyToSection), and the margin leaves what is
     // already hidden alone, so hide first and turn the margin on after.
     if (inMargin && readShowChangesInMargin() === false && readShowChanges() === true && hasAnyRedline()) applyShowChanges(false);
-    const e1 = applyShowChangesInMargin(inMargin);
+    const [e1, e2] = showHiddenContent(function () { return [applyShowChangesInMargin(inMargin), applyShowChanges(want !== 'final')]; });
+    if (want !== 'all') noteWhatWentAway();
     if (e1) warnings.push('ShowChangesInMargin: ' + e1);
-    const e2 = applyShowChanges(want !== 'final');
-    if (hiddenContent && readShowChanges() === true && readShowChangesInMargin() !== true) returnHiddenContent();
     balloonModel = want === 'balloons' && !e1 && !e2 ? xModel : null;
     if (e2) warnings.push('ShowChanges: ' + e2);
     // Hiding a whole deleted paragraph changes paragraph membership. View-only

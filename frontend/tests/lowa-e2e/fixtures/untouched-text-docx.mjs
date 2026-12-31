@@ -25,7 +25,7 @@ const cell = inner => `<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>${
 const sect = ({ refs = [], type = '', extra = '' } = {}) => `<w:sectPr>${refs.map(([kind, when, id]) => `<w:${kind}Reference w:type="${when}" r:id="${id}"/>`).join('')}${type && `<w:type w:val="${type}"/>`}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/>${extra}</w:sectPr>`
 const PICTURE = '<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="2" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>219075</wp:posOffset></wp:positionV><wp:extent cx="600000" cy="600000"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="7" name="P"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="7" name="P"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="600000" cy="600000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>'
 
-export async function docx(body, { headers = {}, footnotes = {}, endnotes = {}, evenAndOdd = false, mode = 15 } = {}) {
+export async function docx(body, { headers = {}, footnotes = {}, endnotes = {}, comment = '', evenAndOdd = false, mode = 15 } = {}) {
   const zip = new JSZip(), types = [], rels = []
   const add = (name, kind, xml) => {
     zip.file(`word/${name}.xml`, xml)
@@ -41,6 +41,7 @@ export async function docx(body, { headers = {}, footnotes = {}, endnotes = {}, 
     const line = (id, type) => `<w:${kind} w:id="${id}" w:type="${type}"><w:p><w:r><w:${type}/></w:r></w:p></w:${kind}>`
     add(kind + 's', kind + 's', `<w:${kind}s ${NS}>${line(-1, 'separator')}${line(0, 'continuationSeparator')}${Object.entries(notes).map(([id, xml]) => `<w:${kind} w:id="${id}">${xml}</w:${kind}>`).join('')}</w:${kind}s>`)
   }
+  if (comment) add('comments', 'comments', `<w:comments ${NS}><w:comment w:id="5" w:author="王五" w:date="2026-12-01T00:00:00Z" w:initials="W">${p(r(comment))}</w:comment></w:comments>`)
   add('settings', 'settings', `<w:settings ${NS}>${evenAndOdd ? '<w:evenAndOddHeaders/>' : ''}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${mode}"/></w:compat></w:settings>`)
   rels.push(`<Relationship Id="img" Type="${R}/image" Target="media/i.png"/>`)
   zip.file('word/media/i.png', PNG)
