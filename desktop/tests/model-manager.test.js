@@ -647,7 +647,7 @@ test('#3167 cancelling while a stalled source is being stopped never starts the 
   const events = []
   const { mm, calls } = makePlanManager(root, { modelscope: 'slowstop', hf: 'ok' }, events, { stallMs: 1e9 })
   const gcFile = path.join(root, 'slowstop.pid')
-  t.after(() => killRecorded(gcFile))
+  t.after(() => killRecordedAndWait(gcFile, path.join(root, 'last.pid')))
   await mm.download('kokoro-models')
   await stallOnceReady(mm, gcFile)
   // The stall stops the downloader. It exits at once (on Windows SIGTERM is TerminateProcess, so it cannot delay
@@ -857,6 +857,16 @@ async function stallOnceReady(mm, readyFile, stallMs = 50) {
 }
 const linesOf = (file) => { try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) } catch (e) { return [] } }
 const killRecorded = (file) => { for (const pid of linesOf(file)) { try { process.kill(Number(pid), 'SIGKILL') } catch (e) { /* already gone */ } } }
+// Cleanup before the temp root is deleted: kill the recorded processes and wait (bounded) until each one has really
+// exited. A kill only starts the exit; on Windows a process still running keeps its working directory (the temp root)
+// open, so deleting the root right after the kill fails with EPERM. t.after hooks run in reverse order of
+// registration, so this hook (registered after the root's rmSync) finishes before the rmSync starts.
+const pidRunning = (pid) => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
+async function killRecordedAndWait(...files) {
+  const pids = files.flatMap(linesOf).map(Number).filter((pid) => pid > 0)
+  for (const pid of pids) if (pidRunning(pid)) { try { process.kill(pid, 'SIGKILL') } catch (e) { /* already gone */ } }
+  await waitFor(() => !pids.some(pidRunning), 5000)
+}
 
 function orphanManager(t, root, events, extra = {}) {
   const taskkills = []
@@ -864,7 +874,8 @@ function orphanManager(t, root, events, extra = {}) {
   const made = makePlanManager(root, { modelscope: 'orphan', hf: 'ok' }, events,
     { stallMs: 1e9, killGraceMs: 200, platform: 'win32', execFile: fakeExecFile, ...extra })
   const gcFile = path.join(root, 'grandchild.pid')
-  t.after(() => killRecorded(gcFile))
+  // the stub taskkill kills nothing: the downloader (last.pid) and its grandchild must be stopped here
+  t.after(() => killRecordedAndWait(gcFile, path.join(root, 'last.pid')))
   return { ...made, taskkills, gcFile }
 }
 
@@ -918,7 +929,7 @@ test('#3167 POSIX: a grandchild that does not share our output is stopped before
   const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const order = path.join(root, 'order.log')
   const gcFile = path.join(root, 'grandchild.pid')
-  t.after(() => killRecorded(gcFile))
+  t.after(() => killRecordedAndWait(gcFile))
   const events = []
   const mm = createModelManager({
     dataDir: root, resourcesPath: null, packaged: false,
@@ -956,7 +967,7 @@ test('#3167 quitting the app kills a downloader that ignores SIGTERM at once, so
   const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const order = path.join(root, 'order.log')
   const oldPidFile = path.join(root, 'old.pid')
-  t.after(() => killRecorded(oldPidFile))
+  t.after(() => killRecordedAndWait(oldPidFile))
   const managerPath = path.resolve(__dirname, '../main/services/model-manager.js')
   const downloader = `
     const fs = require('fs'), path = require('path');
@@ -1010,7 +1021,7 @@ test('#3167 quitting the app kills a downloader that ignores SIGTERM at once, so
 function naturalCloseManager(t, root, exitCode, events, onEvent) {
   const order = path.join(root, 'order.log')
   const gcFile = path.join(root, 'grandchild.pid')
-  t.after(() => killRecorded(gcFile))
+  t.after(() => killRecordedAndWait(gcFile))
   const grandchild = `process.on('SIGTERM', () => {}); require('fs').appendFileSync(${JSON.stringify(gcFile)}, process.pid + '\\n'); setTimeout(() => process.exit(0), 5000); setInterval(() => {}, 1000)`
   const mm = createModelManager({
     dataDir: root, resourcesPath: null, packaged: false,
