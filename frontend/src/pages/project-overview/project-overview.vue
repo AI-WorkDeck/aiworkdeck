@@ -1058,6 +1058,7 @@
 
       <FirmSidebar
         v-if="isFirmMode && !chatSidebarCollapsed"
+        ref="firmSidebar"
         :project-id="projectId"
         :beside-ids="firmBesideIds"
         :can-split="firmCanSplit"
@@ -1068,6 +1069,7 @@
         :active-assistant-id="firmAssistantShown ? focusedAssistantId : null"
         @open-assistant="openAssistantTab"
         @open-beside="openFirmBeside"
+        @chat-action="onFirmChatAction"
         @select-conversation="openFirmConversation"
         @new-chat="startFirmChat"
         @create-matter="leaveWorkbench('/pages/newproject/index')"
@@ -10261,6 +10263,10 @@ export default {
         this.renameDraft = ''
         // 没改或清空了就当取消：后端对空标题回 400，把它当成「用户想清掉标题」去报错很蠢
         if (!title || title === chat.title) return
+        await this.saveConversationTitle(chat, title)
+    },
+
+    async saveConversationTitle(chat, title) {
         if (title.length > 60) {
             uni.showToast({ title: this.$t('workbench.conversationTitleTooLong'), icon: 'none' })
             return
@@ -10320,6 +10326,11 @@ export default {
         this.historyActionBusy = true
         try {
             await deleteAiConversation(chat.conversationId)
+            // 删的是正在打开、还没换上来的那条：不再打开它，退回对话框里真正开着的
+            if (this._chatOpening?.id === chat.conversationId) {
+                this.cancelChatOpening()
+                this.showOpenConversation()
+            }
             const beside = this.firmPaneOf?.(chat.conversationId)
             if (beside) this.dropFirmPane(beside)
             // 新建对话的 ID 由 ChatInterface 持有，宿主只在加载历史时更新自己的 ID。

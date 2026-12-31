@@ -72,18 +72,29 @@
           </div>
           <AwdFold :open="matter.open">
             <span v-if="matter.ready && !matter.total" class="firm-none">{{ $t('workbench.firm.noChats') }}</span>
-            <div v-for="chat in matter.shown" :key="chat.conversationId" class="firm-chat-row">
+            <div v-for="chat in matter.shown" :key="chat.conversationId" class="firm-chat-row" :class="{ 'is-menu': menuFor === chat.conversationId }" @contextmenu.prevent="openChatMenu(matter, chat, $event)">
+              <div v-if="renaming && renaming.id === chat.conversationId" class="firm-chat is-renaming">
+                <span class="firm-chat-mark"></span>
+                <component
+                  :is="'input'" ref="renameInput" type="text" class="firm-rename" maxlength="60" :value="renaming.title" :aria-label="$t('workbench.conversationRename')"
+                  @input="renaming.title = $event.target.value" @blur="finishRename(true)" @keydown.enter="onRenameEnter" @keydown.esc.stop="finishRename(false)" @contextmenu.stop />
+              </div>
               <component
-                :is="'button'" type="button"
+                :is="'button'" v-else type="button" :data-chat="chat.conversationId"
                 class="firm-chat" :class="{ 'is-active': isCurrent(chat), 'is-beside': isBeside(chat), 'is-unread': chat.state === 'unread' }" :aria-current="isCurrent(chat) ? 'page' : null"
                 @click="$emit('select-conversation', { projectId: matter.id, conversationId: chat.conversationId })">
                 <span class="firm-chat-mark"><Transition name="firm-mark"><span v-if="chat.state && chat.state !== 'stopped'" :key="chat.state" class="firm-mark" :class="'is-' + chat.state"></span></Transition></span>
                 <span class="firm-chat-title" dir="auto" :title="chat.title || null">{{ chat.title || $t('workbench.chatMode.newChat') }}</span>
                 <span class="firm-chat-side" :class="'is-' + (chat.state || 'idle')">{{ chat.state && chat.state !== 'unread' ? stateLabel(chat.state) : ago(chat.updatedAt) }}</span>
               </component>
-              <component
-                :is="'button'" v-if="canSplit && same(matter.id, projectId) && !isCurrent(chat) && !isBeside(chat)" type="button" class="firm-icon firm-hover"
-                :title="$t('workbench.firm.openBeside')" :aria-label="$t('workbench.firm.openBeside')" @click="$emit('open-beside', chat.conversationId)"><FirmGlyph name="splitCols" /></component>
+              <div v-if="!renaming || renaming.id !== chat.conversationId" class="firm-chat-tools">
+                <component
+                  :is="'button'" v-if="canSplit && same(matter.id, projectId) && !isCurrent(chat) && !isBeside(chat)" type="button" class="firm-icon firm-hover"
+                  :title="$t('workbench.firm.openBeside')" :aria-label="$t('workbench.firm.openBeside')" @click="$emit('open-beside', chat.conversationId)"><FirmGlyph name="splitCols" /></component>
+                <component
+                  :is="'button'" type="button" class="firm-icon firm-hover firm-chat-more" aria-haspopup="menu" :aria-expanded="menuFor === chat.conversationId ? 'true' : 'false'"
+                  :title="$t('workbench.conversationMore')" :aria-label="$t('workbench.conversationMore')" @click="openChatMenu(matter, chat, $event, true)"><svg class="firm-glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg></component>
+              </div>
             </div>
             <component :is="'button'" v-if="matter.hidden > 0 || matter.all" type="button" class="firm-more" @click="toggleAll(matter)">{{ matter.all ? $t('workbench.firm.showLess') : $t('workbench.firm.showMore', { count: matter.hidden }) }}</component>
           </AwdFold>
@@ -98,6 +109,7 @@
       </template>
       <span v-else class="firm-foot-note">{{ $t('workbench.firm.assistantsOnDesktop') }}</span>
     </footer>
+    <TabContextMenu ref="chatMenu" @select="onChatMenu" @close="menuFor = null" />
     <AssistantCreateDialog v-if="creating" :names="assistantState.items.map(item => item.name)" @close="creating = false" />
   </nav>
 </template>
@@ -107,6 +119,7 @@ import { h } from 'vue'
 import AwdFold from '@/components/AwdFold.vue'
 import AwdLoadingBlock from '@/components/AwdLoadingBlock.vue'
 import AwdInlineError from '@/components/AwdInlineError.vue'
+import TabContextMenu from '@/components/TabContextMenu.vue'
 import AssistantAvatar from '@/components/assistants/AssistantAvatar.vue'
 import AssistantCreateDialog from '@/components/assistants/AssistantCreateDialog.vue'
 import { ICONS } from '@/config/icons.js'
@@ -130,7 +143,7 @@ FirmGlyph.props = ['name']
 
 export default {
   name: 'FirmSidebar',
-  components: { AwdFold, AwdLoadingBlock, AwdInlineError, AssistantAvatar, AssistantCreateDialog, FirmGlyph },
+  components: { AwdFold, AwdLoadingBlock, AwdInlineError, AssistantAvatar, AssistantCreateDialog, TabContextMenu, FirmGlyph },
   inject: { host: { from: 'assistantHost' } },
   props: {
     projectId: { type: [String, Number], default: null },
@@ -144,11 +157,12 @@ export default {
     assistantsAvailable: { type: Boolean, default: false },
     activeAssistantId: { type: [String, Number], default: null },
   },
-  emits: ['open-assistant', 'select-conversation', 'open-beside', 'new-chat', 'create-matter', 'connect-ai'],
+  emits: ['open-assistant', 'select-conversation', 'open-beside', 'chat-action', 'new-chat', 'create-matter', 'connect-ai'],
   data: () => ({
     projects: [], byMatter: {}, loaded: false, error: null, creating: false,
     assistantsOpen: true, mattersOpen: true, choices: {}, showAll: {}, query: '', assistantTalks: {},
     assistantHeight: 0, aiEntryShown: true, seen: { since: 0, ids: {} }, now: Date.now(),
+    menuFor: null, renaming: null,
   }),
   computed: {
     matters() { return firmMatters(this.projects) },
@@ -252,7 +266,57 @@ export default {
       this.assistantTalks = { ...this.assistantTalks, ...Object.fromEntries(got.filter(Boolean)) }
     },
     async loadConversations(id) {
-      try { this.keep(id, await getAiConversations(id) || []) } catch { /* 留着上一次的，下一拍再取 */ }
+      const turns = this._turns = this._turns || {}
+      const turn = turns[id] = (turns[id] || 0) + 1
+      try {
+        const list = await getAiConversations(id) || []
+        if (turn === turns[id]) this.keep(id, list)
+      } catch { /* 留着上一次的，下一拍再取 */ }
+    },
+    /** 改名、置顶、删除之后：改之前发出去的请求不再作数，免得旧样子闪回来 */
+    reloadConversations(id) {
+      this._recentTurn = (this._recentTurn || 0) + 1
+      return this.loadConversations(id)
+    },
+
+    // ---- 对话的「⋯」和右键 ----
+    openChatMenu(matter, chat, event, byButton = false) {
+      if (this.renaming) return
+      this._menuChat = { projectId: matter.id, chat }
+      this.$refs.chatMenu.open({
+        x: event.clientX, y: event.clientY, anchor: byButton ? event.currentTarget : null, label: chat.title || this.$t('workbench.chatMode.newChat'),
+        actions: [
+          { key: 'rename', label: this.$t('workbench.conversationRename') },
+          { key: 'pin', label: this.$t(chat.pinned ? 'workbench.conversationUnpin' : 'workbench.conversationPin') },
+          { key: 'delete', label: this.$t('workbench.conversationDelete'), danger: true },
+        ],
+      })
+      this.menuFor = chat.conversationId
+    },
+    onChatMenu(action) {
+      const { projectId, chat } = this._menuChat
+      if (action !== 'rename') return this.$emit('chat-action', { action, projectId, chat })
+      this.renaming = { id: chat.conversationId, title: chat.title, projectId, chat }
+      this.$nextTick(() => { const input = [].concat(this.$refs.renameInput)[0]; input?.focus(); input?.select() })
+    },
+    onRenameEnter(event) {
+      // 输入法选字时的回车不算
+      if (event.isComposing || event.keyCode === 229) return
+      event.preventDefault()
+      this.finishRename(true)
+    },
+    /** 回车、点到别处都算改好；Esc 不改。收起输入框时还会再来一次失焦，那次已经没有 renaming 了 */
+    finishRename(save) {
+      const { id, title, projectId, chat } = this.renaming || {}
+      if (!id) return
+      const byKey = document.activeElement?.classList.contains('firm-rename')
+      this.renaming = null
+      if (byKey) this.$nextTick(() => this.rootElement().querySelector(`[data-chat="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }))
+      const next = title.trim()
+      if (!save || !next || next === chat.title) return
+      const held = this.byMatter[projectId]
+      if (held) this.byMatter = { ...this.byMatter, [projectId]: { ...held, list: held.list.map(item => item.conversationId === id ? { ...item, title: next } : item) } }
+      this.$emit('chat-action', { action: 'rename', projectId, chat, title: next })
     },
     keep(id, list) {
       this.byMatter = { ...this.byMatter, [id]: { total: list.length, list } }
@@ -260,7 +324,8 @@ export default {
     },
     /** 窗口看得见才取 */
     async refresh() {
-      if (document.hidden || this._refreshing) return
+      // 正在改名：清单重排会让输入框失去焦点，等改完再取
+      if (document.hidden || this._refreshing || this.renaming) return
       this._refreshing = true
       this.now = Date.now()
       try {
@@ -379,8 +444,16 @@ export default {
 
 .firm-chat { display: flex; align-items: flex-start; gap: 6px; width: 100%; padding-block: 6px; padding-inline: 18px 8px; border-radius: var(--awd-radius-md); box-sizing: border-box; transition: background-color var(--awd-motion-fast) ease; }
 .firm-chat-row { position: relative; }
-.firm-chat-row .firm-icon { position: absolute; inset-inline-end: 4px; top: 3px; width: 24px; height: 24px; }
-.firm-chat-row:has(.firm-icon):is(:hover, :has(.firm-hover:focus-visible)) .firm-chat-side { opacity: 0; }
+.firm-chat-tools { position: absolute; inset-inline-end: 4px; top: 3px; display: flex; }
+.firm-chat-tools .firm-icon { width: 24px; height: 24px; }
+/* 工具出现时占的就是时间那块地方，两个时标题再让一点 */
+.firm-chat-row:is(:hover, .is-menu, :has(.firm-hover:focus-visible)) .firm-chat-side { opacity: 0; }
+.firm-chat-row:is(:hover, .is-menu, :has(.firm-hover:focus-visible)):has(.firm-hover + .firm-hover) .firm-chat-side { min-width: 42px; }
+.firm-chat-row.is-menu .firm-hover { opacity: 1; }
+.firm-chat-row.is-menu .firm-chat:not(.is-active) { background: var(--awd-surface-2); }
+.firm-chat.is-renaming { padding-block: 2px; padding-inline-end: 4px; align-items: center; }
+.firm-chat.is-renaming:hover { background: transparent; }
+.firm-rename { flex: 1; min-width: 0; width: 0; height: 26px; margin-inline-start: -7px; padding: 0 6px; box-sizing: border-box; border: 1px solid var(--awd-accent); border-radius: var(--awd-radius-sm); outline: none; background: var(--awd-surface); color: var(--awd-text); font: inherit; user-select: text; }
 .firm-chat.is-beside { background: var(--awd-surface-2); }
 .firm-chat-mark { flex: none; display: grid; place-items: center; width: 12px; height: 18px; }
 .firm-chat-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 18px; }

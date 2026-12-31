@@ -31,7 +31,7 @@ const FILTER_ABOVE = 12
 
 export default {
   name: 'TabContextMenu',
-  emits: ['select'],
+  emits: ['select', 'close'],
   data() {
     return { visible: false, position: { x: 0, y: 0 }, count: 0, index: 0, actions: null, label: '', filter: null, query: '', size: null }
   },
@@ -98,6 +98,7 @@ export default {
       if (!this.$refs.menu || !this.$refs.menu.contains(event.target)) this.close()
     },
     close() {
+      if (this.visible) this.$emit('close')
       this.detach()
       this.visible = false
       setGlobalOverlay(false, this.overlayHolder)

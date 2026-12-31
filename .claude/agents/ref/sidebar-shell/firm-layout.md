@@ -35,5 +35,10 @@
 - 「未读」只存在本机（`awd_firm_seen`）。第一次用时把以前的对话都当看过。
 - 其余本机记录：`awd_firm_open_matters`、`awd_firm_assistant_height`、`awd_firm_ai_entry_hidden`。
 
+### 对话的改名、置顶、删除
+- 入口是对话行右侧的「⋯」和右键，菜单复用 `TabContextMenu`，保存与确认框复用工作台原有的 `saveConversationTitle`、`togglePinConversation`、`confirmDeleteConversation`。别的案件的对话也能改。
+- 改名途中左栏不轮询，免得输入框被刷掉；做完或失败都按后端重取。
+- 删的是「正在打开、还没换上来」的那条时，先取消打开，再退回屏幕上那条。
+
 ### 验证
 `node --test tests/firm/*.test.mjs tests/project-home/chat-mode.test.mjs tests/project-home/chat-opening.test.mjs`、`npm run check:nav`、`npm run check:emits`。改左栏或并排时，浅色、深色、窄窗口各看一遍真界面。

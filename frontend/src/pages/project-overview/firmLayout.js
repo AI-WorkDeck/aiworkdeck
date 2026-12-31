@@ -123,6 +123,13 @@ export const firmLayoutMethods = {
     this.firmDropPane = null
     this.handleAiDrop(event, this.firmPaneChat(pane))
   },
+  /** 左栏里对话的改名、置顶、删除，别的案件的也行；做完（或没做成）都让左栏按后端的重取一次 */
+  async onFirmChatAction({ action, projectId, chat, title }) {
+    if (action === 'rename') await this.saveConversationTitle(chat, title)
+    else if (action === 'pin') await this.togglePinConversation(chat)
+    else if (action === 'delete') await this.confirmDeleteConversation(chat)
+    await this.$refs.firmSidebar?.reloadConversations(projectId)
+  },
   openFirmLink(key) {
     if (key === 'history') this.toggleHistoryDrawer()
     else if (key === 'assignments') this.toggleAssignmentsDrawer()

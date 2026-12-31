@@ -126,3 +126,55 @@ test('软件替用户发话前，正看着助理的先回到案件对话；工�
   assert.equal(await ide.resolveChatInterface(), chat)
   assert.equal(ide.assistantVisible, true)
 })
+
+test('左栏改名、置顶、删除走工作台原有的那一套，做完按后端的重取那个案件', async () => {
+  const did = []
+  const chat = { conversationId: 'c1', title: '旧' }
+  const page = pageOf({
+    saveConversationTitle: async (item, title) => { did.push(['rename', item, title]) },
+    togglePinConversation: async item => { did.push(['pin', item]) },
+    confirmDeleteConversation: async item => { did.push(['delete', item]) },
+    $refs: { firmSidebar: { reloadConversations: id => did.push(['reload', id]) } },
+  })
+  await page.onFirmChatAction({ action: 'rename', projectId: 7, chat, title: '新' })
+  await page.onFirmChatAction({ action: 'pin', projectId: 7, chat })
+  await page.onFirmChatAction({ action: 'delete', projectId: 8, chat })
+  assert.deepEqual(did, [['rename', chat, '新'], ['reload', 7], ['pin', chat], ['reload', 7], ['delete', chat], ['reload', 8]])
+})
+
+const sidebar = () => {
+  const sfc = readFileSync(new URL('../../src/components/firm/FirmSidebar.vue', import.meta.url), 'utf8')
+  const script = sfc.match(/<script>([\s\S]*)<\/script>/)[1].replace(/^import [\s\S]*? from .*$/gm, '').replace('export default', 'return')
+  const names = ['h', 'ICONS', 'FIRST_CONVERSATIONS', 'AwdFold', 'AwdLoadingBlock', 'AwdInlineError', 'AssistantAvatar', 'AssistantCreateDialog', 'TabContextMenu', 'matterAvatar', 'getAiConversations', 'getRecentAiConversations', 'mergeRecent']
+  return deps => new Function(...names, script)(...names.map(name => deps[name]))
+}
+
+test('左栏改名：没改、清空、按 Esc 都不提交，输入法选字的回车不算，回车后失焦只提交一次', () => {
+  const { data, methods } = sidebar()({})
+  const before = globalThis.document
+  globalThis.document = { activeElement: null }
+  try {
+    const sent = [], chat = { conversationId: 'c1', title: '旧' }
+    const vm = { ...data(), byMatter: { 7: { total: 1, list: [chat] } }, $refs: {}, $nextTick() {}, $emit: (name, value) => sent.push(value), ...methods }
+    const start = title => { vm._menuChat = { projectId: 7, chat }; vm.onChatMenu('rename'); vm.renaming.title = title }
+    start('旧'); vm.finishRename(true)
+    start('  '); vm.finishRename(true)
+    start('新'); vm.finishRename(false)
+    assert.deepEqual(sent, [])
+    start('新'); vm.onRenameEnter({ isComposing: true }); assert.ok(vm.renaming)
+    vm.onRenameEnter({ preventDefault() {} }); vm.finishRename(true)
+    assert.deepEqual(sent, [{ action: 'rename', projectId: 7, chat, title: '新' }])
+    assert.equal(vm.byMatter[7].list[0].title, '新')
+  } finally { globalThis.document = before }
+})
+
+test('删掉之后，删之前发出去的清单请求晚到也不会把那条带回来', async () => {
+  const waiting = []
+  const later = () => new Promise(resolve => waiting.push(resolve))
+  const { data, methods } = sidebar()({ getAiConversations: later, getRecentAiConversations: later, mergeRecent: (_, recent) => recent })
+  const vm = { ...data(), projectId: 1, matters: [{ id: 7 }], ...methods }
+  const old = [vm.loadConversations(7), vm.loadRecent()], now = vm.reloadConversations(7)
+  waiting[2]([{ conversationId: 'b' }]); await now
+  waiting[0]([{ conversationId: 'a' }, { conversationId: 'b' }]); waiting[1]({ 7: { total: 2, list: [] } }); await Promise.all(old)
+  assert.deepEqual(vm.byMatter, { 7: { total: 1, list: [{ conversationId: 'b' }] } })
+})
