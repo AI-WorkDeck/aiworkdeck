@@ -145,12 +145,12 @@ public class ProjectController {
         }
         LocalProjectService.OpenLocalResult r;
         try {
-            r = localProjectService.openLocalFolder(
+            r = FileWork.run(() -> localProjectService.openLocalFolder(
                     (String) body.get("localRoot"),
                     Boolean.TRUE.equals(body.get("createFolder")),
                     (String) body.get("name"),
                     (String) body.get("openFileName"),
-                    userId, Boolean.TRUE.equals(body.get("allowNested")));
+                    userId, Boolean.TRUE.equals(body.get("allowNested"))));
         } catch (LocalProjectService.NestedFolderConfirmationRequired e) {
             return Map.of("code", 0, "data", Map.of(
                     "requiresNestedConfirmation", true, "overlappingProjectNames", e.projectNames()));
