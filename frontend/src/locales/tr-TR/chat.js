@@ -672,6 +672,8 @@ export default {
   "undoRunDoneLabel": "Bu yapay zekâ çalıştırması geri alındı",
   "undoRunPartial": "{files} geri yüklendi. Şu belgeler geri yüklenemedi: {failures}",
   "undoRunFailed": "Geri alma tamamlanamadı: {error}",
+  "undoRunNotUndone": "Hiçbir şey geri alınmadı. Belgede yapay zekânın değişiklikleri hâlâ duruyor. {error}",
+  "undoRunUnconfirmed": "Geri almanın tamamlanıp tamamlanmadığı doğrulanamadı. {files} dosyasını açıp içeriği kontrol edin.",
   "undoRunFailureItem": "{name} ({error})",
   "undoRunUnavailable": "Bu çalıştırmanın anlık görüntüsü artık mevcut değil (24 saatten eski, uygulama yeniden başlatıldı veya yeni bir çalıştırma başladı); geri alınamaz.",
   "undoRunBusy": "Yapay zekâ hâlâ çalışıyor. Durduktan sonra geri alın.",

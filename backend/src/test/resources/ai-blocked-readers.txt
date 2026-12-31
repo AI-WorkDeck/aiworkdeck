@@ -163,6 +163,8 @@ VersionObjectSharing 6
 ScratchTransferService 2
 SensitiveOoxml 1
 SensitiveService 4
+# ShareholderMeetingService compares the bytes of two files to see whether the copy in the workpaper folder is the same one; the AI is given the file id and name.
+ShareholderMeetingService 1 checked
 StorageLocationService 6
 UserController 1
 VersionController 3 checked

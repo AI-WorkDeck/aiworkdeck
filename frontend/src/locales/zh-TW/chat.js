@@ -672,6 +672,8 @@ export default {
   "undoRunDoneLabel": "已復原本次 AI 修改",
   "undoRunPartial": "已還原 {files}。以下文件未能還原：{failures}",
   "undoRunFailed": "復原沒有完成：{error}",
+  "undoRunNotUndone": "復原沒有成功，檔案還是 AI 改過的樣子。{error}",
+  "undoRunUnconfirmed": "沒有確認復原是否完成。請打開 {files} 核對內容。",
   "undoRunFailureItem": "{name}（{error}）",
   "undoRunUnavailable": "這次修改的快照已無法使用（超過 24 小時、應用程式重新啟動過或已開始新一輪），無法復原",
   "undoRunBusy": "AI 仍在執行，等它停下後再復原",
