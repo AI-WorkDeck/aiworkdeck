@@ -481,6 +481,90 @@ public class FileController {
      * mustExist, so an older server simply ignores them and no CORS preflight list changes. Missing or
      * malformed values mean an unfenced legacy upload (office-addin, mobile, recordings).
      */
+    /** dev-board#2775: where the refused save differs from the file: story, before and after excerpts. */
+    private static java.util.List<Map<String, Object>> textLossDifferences(java.util.List<com.checkba.service.DocxTextGuard.Loss> losses) {
+        java.util.List<Map<String, Object>> out = new java.util.ArrayList<>();
+        for (var loss : losses) {
+            Map<String, Object> item = new HashMap<>();
+            item.put("story", loss.story()); item.put("before", loss.before()); item.put("after", loss.after());
+            item.put("kind", loss.kind());
+            out.add(item);
+        }
+        return out;
+    }
+
+    private static String paramOrHeader(HttpServletRequest request, String param, String header) {
+        String value = request.getParameter(param);
+        return StringUtils.hasText(value) ? value : request.getHeader(header);
+    }
+
+    /**
+     * dev-board#2775: the editor opened a .docx and sends back its own save of it, unedited ("file"), with sha =
+     * SHA-256 of the bytes it loaded. Would saving from the editor lose anything? verdict clean | lossy |
+     * unchecked (not a .docx this check can read); kinds: what would be lost (Loss.kind as is: text, revision, comment, link, picture, or any new kind);
+     * examples: up to 3 short excerpts; copyName: where its saves go when lossy. 409 DISK_CHANGED when the file
+     * on disk is no longer those bytes. Nothing is stored: the editor sends the verdict with each save.
+     */
+    @PostMapping("/{fileId}/text-baseline")
+    public ResponseEntity<Map<String, Object>> textBaseline(
+            @PathVariable("fileId") String fileId,
+            @RequestPart(value = "file", required = false) MultipartFile reopened,
+            @RequestParam(value = "sha", required = false) String sha,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionHeader,
+            @RequestParam(value = "token", required = false) String token) {
+        Optional<ProjectFile> found = findByNumericId(fileId);
+        if (found.isEmpty() || Boolean.TRUE.equals(found.get().getIsDeleted())) {
+            return ResponseEntity.status(404).body(Map.of("code", -1, "message", com.checkba.service.LangText.of("文件不存在", "File not found")));
+        }
+        ProjectFile file = found.get();
+        if (!isAuthorizedForWrite(token, sessionHeader, file.getProjectId())) {
+            return ResponseEntity.status(403).body(Map.of("code", -1, "message", com.checkba.service.LangText.of("无权上传到该文件", "You do not have permission to upload to this file")));
+        }
+        if (reopened == null) {
+            return ResponseEntity.status(400).body(Map.of("code", -1, "message", com.checkba.service.LangText.of("缺少文件内容", "File content is missing")));
+        }
+        java.nio.file.Path original = StringUtils.hasText(file.getFilePath()) ? storageResolver.resolve(file.getFilePath()) : null;
+        if (original == null || !java.nio.file.Files.isRegularFile(original)) {
+            return ResponseEntity.ok(baselineBody(new com.checkba.service.SaveConflictGuard.Baseline("unchecked", List.of(), List.of(),
+                    null)));
+        }
+        String current = com.checkba.service.SaveConflictGuard.sha256(original);
+        if (sha == null || !current.equalsIgnoreCase(sha.trim())) {
+            Map<String, Object> error = new HashMap<>();
+            error.put("code", -1); error.put("reason", "DISK_CHANGED"); error.put("currentSha256", current);
+            error.put("message", com.checkba.service.LangText.of("文件在打开后已被修改", "The file changed after it was opened"));
+            return ResponseEntity.status(409).body(error);
+        }
+        if (!"docx".equalsIgnoreCase(file.getFileType())) {
+            return ResponseEntity.ok(baselineBody(new com.checkba.service.SaveConflictGuard.Baseline("unchecked", List.of(), List.of(), null)));
+        }
+        java.nio.file.Path staged = null;
+        try {
+            staged = java.nio.file.Files.createTempFile("awd-text-baseline-", ".docx");
+            try (InputStream in = reopened.getInputStream()) {
+                java.nio.file.Files.copy(in, staged, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            return ResponseEntity.ok(baselineBody(com.checkba.service.SaveConflictGuard.textBaseline(file, original, staged)));
+        } catch (IOException | RuntimeException e) {
+            log.warn("Text baseline check failed: fileId={}", file.getId(), LogSafe.trace(e));
+            return ResponseEntity.ok(baselineBody(new com.checkba.service.SaveConflictGuard.Baseline("unchecked", List.of(), List.of(), null)));
+        } finally {
+            if (staged != null) {
+                try { java.nio.file.Files.deleteIfExists(staged); } catch (IOException ignored) { /* temp file */ }
+            }
+        }
+    }
+
+    private static Map<String, Object> baselineBody(com.checkba.service.SaveConflictGuard.Baseline baseline) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("code", 0);
+        body.put("verdict", baseline.verdict());
+        body.put("kinds", baseline.kinds());
+        body.put("examples", textLossDifferences(baseline.examples()));
+        if (baseline.copyName() != null) body.put("copyName", baseline.copyName());
+        return body;
+    }
+
     private static com.checkba.service.ProjectFileContentService.SaveOrder saveOrder(HttpServletRequest request) {
         String session = request.getParameter("saveSession"), seq = request.getParameter("saveSeq");
         if (!StringUtils.hasText(session) || session.length() > 128 || !StringUtils.hasText(seq)) return null;
@@ -609,6 +693,12 @@ public class FileController {
             String sid = StringUtils.hasText(sessionHeader) ? sessionHeader : token;
             Long actor = AuthController.getUserIdFromSession(sid);
             long incoming = multipartFile != null ? multipartFile.getSize() : request.getContentLengthLong();
+            // dev-board#2775: SHA-256 of what the editor loaded or last saved. Query parameter like mustExist.
+            // textBaseline + baselineSha: what POST /text-baseline answered when the editor opened the file (query, or
+            // headers X-AWD-Text-Baseline / X-AWD-Baseline-Sha); missing = "none", the save is compared with the file.
+            com.checkba.service.SaveConflictGuard.expect(projectFileOpt.get().getId(), request.getParameter("baseSha256"),
+                    paramOrHeader(request, "textBaseline", "X-AWD-Text-Baseline"),
+                    paramOrHeader(request, "baselineSha", "X-AWD-Baseline-Sha"));
             var published = contentService.upload(projectFileOpt.get().getId(), projectFileOpt.get().getProjectId(),
                     actor, inputStream, incoming, offset, "1".equals(request.getParameter("mustExist")),
                     request.getHeader("X-File-Total-Size"), saveOrder(request));
@@ -636,6 +726,21 @@ public class FileController {
 
             Map<String, Object> result = new HashMap<>();
             result.put("code", 0);
+            // dev-board#2775: the hash of the bytes just saved is the editor's next baseSha256.
+            if (published.sha256() != null) result.put("sha256", published.sha256());
+            // dev-board#2775: not written over the file (text would be lost); the save is in this copy.
+            if (published.textLoss() != null) {
+                var kept = published.textLoss();
+                Map<String, Object> copy = new HashMap<>();
+                copy.put("fileId", kept.copy().getId());
+                copy.put("name", kept.copy().getName());
+                copy.put("parentId", kept.copy().getParentId());
+                Map<String, Object> textLoss = new HashMap<>();
+                textLoss.put("copy", copy);
+                textLoss.put("first", kept.first());
+                textLoss.put("differences", textLossDifferences(kept.losses()));
+                result.put("textLoss", textLoss);
+            }
             return ResponseEntity.ok(result);
 
         } catch (com.checkba.service.ProjectFileContentService.ContentWriteException e) {
@@ -643,6 +748,22 @@ public class FileController {
             error.put("code", -1); error.put("message", e.getMessage());
             if (e.reason() != null) error.put("reason", e.reason());
             if (e.status() == 423 && "VERSION_BUSY".equals(e.reason())) error.put("writeState", "not_started");
+            if (e instanceof com.checkba.service.SaveConflictGuard.TextLossNotKeptException lost) {
+                error.put("writeState", "not_started");
+                error.put("differences", textLossDifferences(lost.losses()));
+            }
+            if (e instanceof com.checkba.service.SaveConflictGuard.ContentChangedException changed) {
+                error.put("writeState", "not_started");
+                error.put("currentSha256", changed.currentSha256());
+                if (changed.copy() != null) {
+                    Map<String, Object> copy = new HashMap<>();
+                    copy.put("fileId", changed.copy().getId());
+                    copy.put("name", changed.copy().getName());
+                    copy.put("parentId", changed.copy().getParentId());
+                    copy.put("sha256", changed.copySha256());
+                    error.put("copy", copy);
+                }
+            }
             return ResponseEntity.status(e.status()).body(error);
         } catch (com.checkba.version.VersionException e) {
             // Pre-publication lock rejection was translated by the content service. A version
@@ -658,6 +779,7 @@ public class FileController {
             String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
             return ResponseEntity.status(500).body(Map.of("code", -1, "message", msg));
         } finally {
+            com.checkba.service.SaveConflictGuard.clear();
             // 关闭上传输入流：此前无 finally，multipart/大文件上传每次泄漏一个句柄
             if (inputStream != null) {
                 try { inputStream.close(); } catch (IOException ignored) {}

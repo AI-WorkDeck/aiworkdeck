@@ -133,6 +133,7 @@ POST /api/dd/requests/{requestId}/prepare-materials
 POST /api/dd/requests/{requestId}/publish
 POST /api/feedback/{id}/ai-report-resolution
 POST /api/feedback/{id}/resolution
+POST /api/files/{fileId}/text-baseline
 POST /api/files/{fileId}/upload
 POST /api/mcp/connections/{id}/enable
 POST /api/mcp/connections/{id}/oauth/authorize
