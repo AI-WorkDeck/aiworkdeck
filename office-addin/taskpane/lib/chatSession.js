@@ -929,7 +929,8 @@ async function runUpload(entry) {
   } catch (e) {
     entry.status = 'failed'
     // 维护由顶部状态条说明；条目上的字在恢复后还留着，只写没传成
-    entry.error = e?.maintenance ? t('uploadFailed') : errorText(e, t('uploadFailed'))
+    entry.error = errorText(e, t('uploadFailed'))
+    if (e?.maintenance) entry.error = t('uploadFailed')
   }
 }
 

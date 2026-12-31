@@ -39,8 +39,11 @@
             </view>
           </view>
 
+          <!-- dev-board#3198: a signed-in user who opens the page during maintenance is still signed in: no form until the server answers -->
+          <MaintenanceStatus class="login-maintenance" />
+
           <!-- Tabs -->
-          <view class="auth-tabs">
+          <view v-if="!resumeWaiting" class="auth-tabs">
             <view class="tab-btn" :class="{ active: activeTab === 'login' }" @tap="switchTab('login')">{{ $t('account.loginTab') }}</view>
             <view class="tab-btn" :class="{ active: activeTab === 'register' }" @tap="switchTab('register')">{{ $t('account.registerTab') }}</view>
             <view class="tab-btn" :class="{ active: activeTab === 'client' }" @tap="switchTab('client')">{{ $t('account.clientTab') }}</view>
@@ -48,7 +51,8 @@
           </view>
 
           <!-- Login Form -->
-          <view v-if="activeTab === 'login' && !smsStep" class="form-body swing-in">
+          <template v-if="resumeWaiting"></template>
+          <view v-else-if="activeTab === 'login' && !smsStep" class="form-body swing-in">
             <!-- Q2: this page is only reached in a browser on a team server; say which account it wants -->
             <text class="server-hint">{{ $t('account.teamServerLoginHint') }}</text>
             <view class="input-group">
@@ -129,19 +133,23 @@ import { login, register, getMyProjects, sendSmsCode, sendMailCode } from '@/ser
 import { saveSession, getSessionId, getCurrentUser } from '@/utils/auth.js'
 import { syncRecentToMenu } from '@/utils/recentProjects.js'
 import BrandShowcase from '@/components/BrandShowcase.vue'
+import MaintenanceStatus from '@/components/MaintenanceStatus.vue'
+import { onServerRecovered } from '@/services/maintenance.js'
 import ClientAccessCodeForm from '@/components/account/ClientAccessCodeForm.vue'
 
 export default {
   name: 'Login',
-  components: { BrandShowcase, ClientAccessCodeForm },
+  components: { BrandShowcase, ClientAccessCodeForm, MaintenanceStatus },
   onLoad() {
     // 首启向导已下线（2026-08-27）：初始化由桌面解锁页承担，浏览器/团队服务器
     // 场景直接尝试恢复会话回到上次的工作现场
     this.tryAutoResume()
+    this._stopServerWatch = onServerRecovered(() => { if (this.resumeWaiting) this.tryAutoResume() })
   },
   data() {
     return {
       activeTab: 'login',
+      resumeWaiting: false, // signed in, but the server is under maintenance
       loginForm: {
         username: '',
         password: '',
@@ -164,6 +172,7 @@ export default {
     }
   },
   onUnload() {
+    this._stopServerWatch?.()
     if (this.smsCountdownTimer) clearInterval(this.smsCountdownTimer)
   },
   computed: {
@@ -218,6 +227,7 @@ export default {
           uni.reLaunch({ url: '/pages/project-list/project-list' })
         }
       } catch (e) {
+        this.resumeWaiting = !!e?.maintenance
         console.warn('会话恢复失败，停留登录页:', e && e.message)
       }
     },
@@ -538,6 +548,8 @@ export default {
   margin-bottom: 12px;
   color: var(--awd-text-2);
 }
+
+.login-maintenance:not(:empty) { margin-block-end: var(--awd-space-3); }
 
 .auth-tabs {
   display: flex;
