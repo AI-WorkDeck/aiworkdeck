@@ -154,6 +154,7 @@ public class SubAgentService {
         final com.checkba.service.ai.TurnWrites writes = new com.checkba.service.ai.TurnWrites();
         private final AtomicInteger completedRounds = new AtomicInteger(0);
         private final AtomicBoolean cancelled = new AtomicBoolean();
+        volatile boolean websiteGateway;
 
         boolean isCancelled(ToolContext parentCtx) {
             return cancelled.get() || Thread.currentThread().isInterrupted()
@@ -361,7 +362,8 @@ public class SubAgentService {
                 result.success() ? com.checkba.service.LangText.of("子任务完成", "Subtask completed")
                         : cancelledByUser ? com.checkba.service.LangText.of("子任务已停止", "Subtask stopped")
                         : com.checkba.service.LangText.of("子任务失败：", "Subtask failed: ") + brief(result.error()));
-        return result.withFileChanges(progress.fileChanges).withFilesRead(progress.filesRead);
+        return result.withFileChanges(progress.fileChanges).withFilesRead(progress.filesRead)
+                .withWebsiteGateway(progress.websiteGateway);
     }
 
     /**
@@ -475,11 +477,14 @@ public class SubAgentService {
                 String choice = mustConsult && !specs.isEmpty() ? consultToolChoice(round, toolsUsed.isEmpty(), specs) : null;
                 if (choice != null && !"auto".equals(choice)) log.info("[SubAgent] {} round {} tool_choice {}", subtaskId, round, choice);
                 if (streaming instanceof com.checkba.service.ai.CancellableStreamingChatModel orm && choice != null) {
+                    if (ChatModelFactory.isWebsiteGateway(orm)) progress.websiteGateway = true;
                     response = generateBlocking(orm, messages, specs, choice, cacheUsage, turnTag(parentCtx), promptSession);
                 } else if (streaming instanceof com.checkba.service.ai.CancellableStreamingChatModel) {
+                    if (ChatModelFactory.isWebsiteGateway(streaming)) progress.websiteGateway = true;
                     response = generateBlocking(streaming, messages, specs, cacheUsage, turnTag(parentCtx), promptSession);
                 } else {
                     ChatLanguageModel model = chatModelFactory.getChatModel(modelId);
+                    if (ChatModelFactory.isWebsiteGateway(model)) progress.websiteGateway = true;
                     response = specs.isEmpty() ? model.generate(messages) : model.generate(messages, specs);
                 }
             } catch (Exception e) {

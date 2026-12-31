@@ -24,23 +24,34 @@ public record SubAgentResult(
         List<String> toolsUsed,
         int rounds,
         List<FileChange> fileChanges,
-        List<Long> filesRead
+        List<Long> filesRead,
+        boolean websiteGateway
 ) {
 
     public record FileChange(Long fileId, String changeType) {}
 
     public SubAgentResult(String subtaskId, boolean success, String result, String error,
                           List<String> toolsUsed, int rounds) {
-        this(subtaskId, success, result, error, toolsUsed, rounds, List.of(), List.of());
+        this(subtaskId, success, result, error, toolsUsed, rounds, List.of(), List.of(), false);
+    }
+
+    public SubAgentResult(String subtaskId, boolean success, String result, String error,
+                          List<String> toolsUsed, int rounds, List<FileChange> fileChanges, List<Long> filesRead) {
+        this(subtaskId, success, result, error, toolsUsed, rounds, fileChanges, filesRead, false);
     }
 
     public SubAgentResult withFileChanges(List<FileChange> changes) {
-        return new SubAgentResult(subtaskId, success, result, error, toolsUsed, rounds, List.copyOf(changes), filesRead);
+        return new SubAgentResult(subtaskId, success, result, error, toolsUsed, rounds, List.copyOf(changes), filesRead, websiteGateway);
     }
 
     /** 子 Agent 用读文件工具（extract_file_text / read_document）实际读过的文件 ID——收尾核验据此校验「有依据」的来源。 */
     public SubAgentResult withFilesRead(List<Long> ids) {
-        return new SubAgentResult(subtaskId, success, result, error, toolsUsed, rounds, fileChanges, List.copyOf(ids));
+        return new SubAgentResult(subtaskId, success, result, error, toolsUsed, rounds, fileChanges, List.copyOf(ids), websiteGateway);
+    }
+
+    /** 本次子任务实际发请求时是否走网站 AI 网关（dev-board#3172）。 */
+    public SubAgentResult withWebsiteGateway(boolean gateway) {
+        return new SubAgentResult(subtaskId, success, result, error, toolsUsed, rounds, fileChanges, filesRead, gateway);
     }
 
     public static SubAgentResult success(String subtaskId, String result, List<String> toolsUsed, int rounds) {

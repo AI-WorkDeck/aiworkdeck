@@ -133,7 +133,8 @@ test('packaged brand.json: a clean build gets its own feed and key, or no feed a
   const packaged = packagedBrand(loaded, { BUILD_PROFILE: 'clean', CLEAN_UPDATE_MANIFEST_URL: url, CLEAN_UPDATE_PUBKEY: 'AAAA' })
   assert.deepEqual(packaged.update.manifestUrls, { default: [url] })
   assert.match(packaged.keys.update, /^-----BEGIN PUBLIC KEY-----\nAAAA\n/)
-  assert.equal(packagedBrand(loaded, { BUILD_PROFILE: 'clean', CLEAN_UPDATE_MANIFEST_URL: url }).keys.update, packagedBrand(loaded, {}).keys.update)
+  assert.equal(packaged.keys.updateNext, null, 'a feed with a key of its own is not signed by our spare key either')
+  assert.deepEqual(packagedBrand(loaded, { BUILD_PROFILE: 'clean', CLEAN_UPDATE_MANIFEST_URL: url }).keys, packagedBrand(loaded, {}).keys)
   const cleanBrand = { ...loaded, brand: { ...loaded.brand, features: { ...loaded.brand.features, buildProfile: 'clean' } } }
   assert.equal(packagedBrand(cleanBrand, { BUILD_PROFILE: 'clean' }).update, loaded.brand.update, 'the feed of a clean brand already serves clean packages')
 })

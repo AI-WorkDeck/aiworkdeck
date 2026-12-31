@@ -24,7 +24,7 @@ function element(tagName, extra = {}) {
   const el = { tagName, hidden: false, ...extra,
     focus() { doc.activeElement = el },
     blur() { if (doc.activeElement === el) doc.activeElement = body },
-    closest() { return null } }
+    closest(sel) { return extra.className && String(sel).includes('.' + extra.className) ? el : null } }
   return el
 }
 function editor(name) {
@@ -95,9 +95,9 @@ const treeEnd = tabsSource.indexOf('    toggleQuickLook(file) {', treeFrom)
 const treeMethods = new Function('return {' + tabsSource.slice(treeFrom, treeEnd) + '}')()
 
 function workbench(a, b) {
-  const tree = element('UNI-VIEW', { tabIndex: 0 })
+  const tree = element('UNI-VIEW', { tabIndex: 0, className: 'file-tree' })
   const editors = { 1: a, 2: b }
-  const wb = { ...treeMethods, quickLookFile: null, activeFileIdLeft: 1,
+  const wb = { ...treeMethods, useLibreEditor: (file) => file.fileType !== 'pdf', quickLookFile: null, activeFileIdLeft: 1,
     _libreRefs: { 'left:1': a.vm, 'left:2': b.vm },
     closeQuickLook() {},
     // 已打开的标签：openFile 同步改 activeFileIdLeft，两份编辑器的 active 随之翻转。
@@ -131,12 +131,31 @@ for (const how of ['handleFileTreeSelect', 'handleFileTreeOpen']) {
   })
 }
 
-test('the file list keeps the keyboard when the clicked document is still loading', async () => {
+// A document opened for the first time: an editor that starts while the list has the keyboard leaves it there, during
+// and after loading. The list lets go before openFile, not after it.
+for (const how of ['handleFileTreeSelect', 'handleFileTreeOpen']) {
+  test(`the file list lets go of the keyboard before the document opens (${how})`, async () => {
+    const a = editor('A'), b = editor('B')
+    b.vm.webviewEl.hidden = true; b.vm.active = false; b.vm.loadingOverlayVisible = true
+    const { wb, tree } = workbench(a, b)
+    const open = wb.openFile
+    let atOpen = null
+    wb.openFile = function (file) { atOpen = doc.activeElement; return open.call(this, file) }
+    wb.closeQuickLook = function () { this.$nextTick(() => tree.focus()) } // as in the workbench
+    tree.focus()
+    wb[how]({ id: 2, isFolder: false })
+    assert.notEqual(atOpen, tree)
+    await flush()
+    assert.notEqual(doc.activeElement, tree)
+  })
+}
+
+test('a preview (PDF) opened from the file list leaves the keyboard on the list', async () => {
   const a = editor('A'), b = editor('B')
-  b.vm.webviewEl.hidden = true; b.vm.active = false; b.vm.loadingOverlayVisible = true
   const { wb, tree } = workbench(a, b)
+  wb.openFile = () => {}
   tree.focus()
-  wb.handleFileTreeSelect({ id: 2, isFolder: false })
+  wb.handleFileTreeSelect({ id: 3, fileType: 'pdf', isFolder: false })
   await flush()
   assert.equal(doc.activeElement, tree)
 })
