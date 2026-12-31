@@ -1591,6 +1591,8 @@ public class AgentOrchestrator {
         guard.lastPartialSavedLength = body.length();
         String logText = executionLog == null ? "" : executionLog.toString();
         saveAssistantMessageQuietly(guard, projectId, userId, logText + body);
+        // 半截保存不算「已存的正文」：空末轮不能拿它顶掉后来流出的全文（#3050 第八轮 B5）
+        guard.savedContent = null;
     }
 
     /**
@@ -6474,6 +6476,7 @@ public class AgentOrchestrator {
                     // 这一段已经流给律师看过：并进执行日志，后面的保存不能丢了它（#3050 第七轮 B5）
                     appendBoundedExecutionLog(executionLog, content + "\n");
                     guard.takeStreamSnapshot();
+                    guard.savedContent = null;   // 先前存的不含这一段（#3050 第八轮 B5）
                     messages.add(dev.langchain4j.data.message.UserMessage.from(claimNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6489,6 +6492,7 @@ public class AgentOrchestrator {
                     // 这一段已经流给律师看过：并进执行日志，后面的保存不能丢了它（#3050 第七轮 B5）
                     appendBoundedExecutionLog(executionLog, content + "\n");
                     guard.takeStreamSnapshot();
+                    guard.savedContent = null;   // 先前存的不含这一段（#3050 第八轮 B5）
                     messages.add(dev.langchain4j.data.message.UserMessage.from(relistNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6538,6 +6542,7 @@ public class AgentOrchestrator {
                     // 这一段已经流给律师看过：并进执行日志，后面的保存不能丢了它（#3050 第七轮 B5）
                     appendBoundedExecutionLog(executionLog, content + "\n");
                     guard.takeStreamSnapshot();
+                    guard.savedContent = null;   // 先前存的不含这一段（#3050 第八轮 B5）
                     messages.add(dev.langchain4j.data.message.UserMessage.from(rememberNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6722,15 +6727,14 @@ public class AgentOrchestrator {
                 String notice = sourceNotice(conversationId, projectId, guard, userVisibleText(content), false);
                 guard.amountNote = notice.isEmpty() ? null : notice;
             } else if (content.isEmpty()) {
-                // 最后一轮没有正文：前面给过的金额照样提醒，已存的正文不动
+                // 最后一轮没有正文：前面给过的金额照样提醒；已流出的正文照样存（#3050 第八轮 B5）
                 noteAmountsBeforeStop(guard, projectId);
                 String before = guard.savedContent != null ? guard.savedContent : executionLog + guard.streamSnapshot();
                 // 前面一段引了法条：这一轮不走出处提醒与补标，同停机一样当场补「未核实」（#3050 第六轮复核）
                 String lawNote = lawNoteBeforeStop(guard, before);
                 if (lawNote != null) sendTextDelta(guard, lawNote);
-                if (guard.amountNote != null || lawNote != null) {
-                    saveAssistantMessage(guard, projectId, userId, lawNote == null ? before : before + lawNote);
-                }
+                String toSave = lawNote == null ? before : before + lawNote;
+                if (!toSave.isBlank()) saveAssistantMessage(guard, projectId, userId, toSave);
             }
             // 交给出处提醒、它却没拿定的带条号引用：在正文补「未核实」（#3050 第五轮 B3）
             String deferredLaw = guard.lawSource.deferredNotice(guard.sourceDecided);

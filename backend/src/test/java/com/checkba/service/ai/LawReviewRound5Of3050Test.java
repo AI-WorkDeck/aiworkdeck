@@ -62,8 +62,8 @@ class LawReviewRound5Of3050Test {
     }
 
     @Test
-    @DisplayName("B4：长段材料里条号单独一行、正文在下一行的，仍算贴了条文")
-    void longPasteWithTheTextOnTheNextLineStillCounts() {
+    @DisplayName("B4：长段材料里条号单独一行、正文在下一行的，仍认作贴了条文（写「按您提供的文本」），第八轮复核起同时标未核实")
+    void longPasteWithTheTextOnTheNextLineIsAttributedAndUnverified() {
         String said = "双方于2026年签订买卖合同，履行过程中就损失范围发生争议。".repeat(20)
                 + "\n《民法典》第584条\n当事人一方不履行合同义务或者履行合同义务不符合约定，造成对方损失的，损失赔偿额应当相当于因违约所造成的损失。";
         String answer = "按《民法典》第584条，损失赔偿额应当相当于违约造成的损失。";
@@ -73,7 +73,8 @@ class LawReviewRound5Of3050Test {
         String notice = p.finalNotice(answer);
         assertNotNull(notice);
         assertTrue(notice.contains("按您提供的文本"), notice);
-        assertFalse(notice.contains("未核实"), notice);
+        // 第八轮复核 BLOCKING 3 起反转：律师贴的条文也标未核实
+        assertTrue(notice.contains("未核实") && notice.contains("584"), notice);
     }
 
     // ---------- BLOCKING 2 ----------
@@ -129,8 +130,8 @@ class LawReviewRound5Of3050Test {
     }
 
     @Test
-    @DisplayName("B1 对照：录下来的真实 1082 回执仍算查到；不带标题、只有条文正文的也算；检索结果带条文正文的也算")
-    void realRecordedArticleAndTextOnlyResultsStillVerify() throws Exception {
+    @DisplayName("B1 对照：录下来的真实 1082 回执仍算查到；不带标题、只有条文正文的也算；检索结果里的自由文本条文不算出处")
+    void realRecordedArticleVerifiesButFreeTextSearchResultIsNotASource() throws Exception {
         String raw;
         try (var in = getClass().getResourceAsStream("/pkulaw/2026-11/get_article.raw")) {
             raw = new String(in.readAllBytes(), StandardCharsets.UTF_8);
@@ -148,11 +149,13 @@ class LawReviewRound5Of3050Test {
         assertNull(q.finalAnswerReminder(a585));
         assertNull(q.finalNotice(a585));
 
+        // 第八轮 B2 起反转：检索结果给的自由文本分不出原文和摘要，条文不算出处，标未核实（安全方向）
         LawSourceDownPolicy s = offeredNeverCalled();
         s.noteResult("law_search", "{\"query\":\"违约金\"}", true,
                 "《中华人民共和国民法典》第五百八十五条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。");
-        assertNull(s.finalAnswerReminder(a585));
-        assertNull(s.finalNotice(a585));
+        String sr = s.finalAnswerReminder(a585), sn = s.finalNotice(a585);
+        assertTrue((sr != null && sr.contains("585")) || (sn != null && sn.contains("585") && sn.contains("未核实")),
+                "reminder=" + sr + " notice=" + sn);
     }
 
     // ---------- BLOCKING 6 ----------

@@ -325,20 +325,12 @@ public final class LegalSourceCheck {
     }
 
     /**
-     * 律师说的话：利率算出处；法条只认一大段贴进来的材料里、条号后面紧跟着条文正文的那几条——
-     * 一大段案情加一句「请问第584条是否适用？」不算贴了条文（#3050 第六轮 B2）。
+     * 律师说的话：利率算出处；法条一律不算——分不出贴进来的是条文原文还是律师自己的概括或主张，
+     * 按未核实处理（#3050 第八轮复核 BLOCKING 3；此前长段材料里条号后紧跟条文措辞的算出处）。
      */
     public static Doc fromUser(String text) {
         Doc d = collect(text, false);
-        if (text == null || text.length() <= PASTED) return new Doc(Set.of(), Set.of(), Set.of(), Set.of(), d.rates(), d.lpr(), false);
-        String s = plain((text.length() > MAX_TEXT ? text.substring(0, MAX_TEXT) : text).replace("*", "").replace("`", ""));
-        Set<String> pasted = new HashSet<>();
-        for (Hit h : articles(s, false)) if (LawSourceDownPolicy.provisionTextFollows(s.substring(h.end))) pasted.add(h.article);
-        Set<String> cites = new HashSet<>();
-        for (String c : d.cites()) if (pasted.contains(c.substring(c.lastIndexOf('#') + 1))) cites.add(c);
-        Set<String> articles = new HashSet<>(d.articles());
-        articles.retainAll(pasted);
-        return new Doc(cites, d.laws(), articles, Set.of(), d.rates(), d.lpr(), d.authority() && !articles.isEmpty());
+        return new Doc(Set.of(), Set.of(), Set.of(), Set.of(), d.rates(), d.lpr(), false);
     }
 
     // ---- 条文正文（#3050 第六轮 B1）：结果里要有这一条自己的条文措辞，只写条号、摘要、元数据都不算 ----
@@ -465,8 +457,27 @@ public final class LegalSourceCheck {
             Long k = ChineseNumerals.parse(fullWidthDigits(h.group(1)));
             if (k != null) headed.add(String.valueOf(k));
         }
-        if (headed.isEmpty()) return holdsProvisionText(output);
+        // 没有行首条号：别的条号后面那一段不算，只看剩下的——查第584条回来「第五百八十四条，另见第五百八十五条 …」
+        // 借不到第585条的正文（#3050 第八轮 B1）
+        if (headed.isEmpty()) return holdsProvisionText(withoutOtherArticles(output, String.valueOf(n)));
         return headed.contains(String.valueOf(n)) && articlesWithText(output).contains(String.valueOf(n));
+    }
+
+    /** 去掉别的条号起、到下一个条号前的那几段；所查的条号与条号前的文字留着。 */
+    private static String withoutOtherArticles(String output, String number) {
+        StringBuilder kept = new StringBuilder();
+        int from = 0;
+        boolean skipping = false;
+        for (Matcher m = ZH_ARTICLE_NO.matcher(output); m.find(); ) {
+            if (!skipping) kept.append(output, from, m.start());
+            Long k = ChineseNumerals.parse(fullWidthDigits(m.group(1)));
+            skipping = k == null || !String.valueOf(k).equals(number);
+            if (!skipping) kept.append(output, m.start(), m.end());
+            else kept.append('\n');
+            from = m.end();
+        }
+        if (!skipping) kept.append(output.substring(from));
+        return kept.toString();
     }
 
     /** 行首（可带【…】抬头、《法名》）的条号。 */
@@ -505,7 +516,225 @@ public final class LegalSourceCheck {
         } catch (RuntimeException e) {
             // 参数读不出来：只看结果正文
         }
-        return onlyWithText(collect(output, true), output);
+        // 检索类结果（law_search 等）给的是摘要和片段，分不出哪句是条文原文、哪句是转述：条文一律不算出处，
+        // 只有单条查询所查那一条自己的正文算；利率、LPR、法名照旧（#3050 第八轮 B2）
+        // 例外：法宝检索给的逐条记录（law_title + article_number + article_content 三个字段，内容以同一条号开头、带条文措辞）
+        // 是数据库按字段给的条文本身，不是摘要；按字段结构认，不看措辞词表。只认 law_search，law_recognition 是识别回显不算
+        Doc all = collect(output, true);
+        Doc records = "law_search".equals(tool) && semanticSearch(argsJson) ? fromArticleRecords(output) : null;
+        if (records == null) return new Doc(Set.of(), all.laws(), Set.of(), Set.of(), all.rates(), all.lpr(), all.authority());
+        return new Doc(records.cites(), all.laws(), records.articles(), records.ranges(), all.rates(), all.lpr(), all.authority());
+    }
+
+    /** law_search 的语义检索（缺省）才给逐条记录；关键词检索（mode=keyword）给的是法规列表和片段。参数读不出来不算。 */
+    private static boolean semanticSearch(String argsJson) {
+        if (argsJson == null || argsJson.isBlank()) return true;
+        try {
+            String mode = cn.hutool.json.JSONUtil.parseObj(argsJson).getStr("mode", "").strip();
+            return mode.isEmpty() || "semantic".equalsIgnoreCase(mode);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 法宝语义检索的逐条记录（#3050 第八轮复核 BLOCKING 1）：整个回执按 JSON 读，只能是一个接一个的对象（或一个对象数组），
+     * 中间夹一句别的就整份不认；每个对象自己那一层的 law_title、article_number、article_content 三个字段齐全，
+     * 内容开头就是同一条号、后面有条文措辞，才算这一条查到了。不在文字里找字段名。
+     * 录下来的回执（pkulaw/2026-11/search_article.raw）几条记录直接拼在一起、每条末尾被截掉：
+     * 等着下一个字段名时碰到下一条的「{」或回执结束，算这一条到头了。
+     */
+    static Doc fromArticleRecords(String output) {
+        List<java.util.Map<String, Object>> records = RecordReader.read(output);
+        if (records == null) return null;
+        StringBuilder cites = new StringBuilder();
+        for (var rec : records) {
+            if (!(rec.get("law_title") instanceof String rawTitle) || !(rec.get("article_content") instanceof String rawContent)) continue;
+            String number = recordNumber(rec.get("article_number"));
+            String title = rawTitle.replaceAll("[《》]", "").strip();
+            String content = rawContent.strip();
+            Matcher head = ZH_ARTICLE_NO.matcher(content);
+            if (number == null || title.isEmpty() || title.length() > 120 || !head.lookingAt()) continue;
+            Long k = ChineseNumerals.parse(fullWidthDigits(head.group(1)));
+            if (k == null || !String.valueOf(k).equals(number) || head.group(2) != null) continue;
+            if (!holdsProvisionText(content.substring(head.end()))) continue;
+            cites.append('《').append(title).append("》第").append(k).append("条\n");
+        }
+        return cites.length() == 0 ? null : collect(cites.toString(), true);
+    }
+
+    /** "585.0"、"585"、585、585.0 都是第585条；带小数、读不出来的不算。 */
+    private static String recordNumber(Object v) {
+        String t = v instanceof String str ? str.strip() : v instanceof java.math.BigDecimal || v instanceof Long ? v.toString() : null;
+        if (t == null || !t.matches("[0-9]{1,5}(?:\\.0+)?")) return null;
+        return String.valueOf(Integer.parseInt(t.replaceAll("\\.0+$", "")));
+    }
+
+    /** 只读 JSON 的那几样东西；语法不对返回 null。值是字符串、数字（BigDecimal / Long）、布尔、null，嵌套的对象与数组只校验不留。 */
+    private static final class RecordReader {
+        private final String s;
+        private int i;
+        private boolean ended;
+
+        private RecordReader(String s) {
+            this.s = s;
+        }
+
+        static List<java.util.Map<String, Object>> read(String output) {
+            if (output == null) return null;
+            RecordReader r = new RecordReader(output.strip());
+            try {
+                return r.top();
+            } catch (IllegalStateException e) {
+                return null;
+            }
+        }
+
+        private List<java.util.Map<String, Object>> top() {
+            List<java.util.Map<String, Object>> out = new ArrayList<>();
+            ws();
+            if (peek() == '[') {
+                i++;
+                ws();
+                if (peek() == ']') return out;
+                while (true) {
+                    ws();
+                    out.add(object());
+                    if (ended) return out;
+                    ws();
+                    if (eof()) return out;
+                    char c = s.charAt(i++);
+                    if (c == ']') break;
+                    if (c != ',') throw bad();
+                }
+                ws();
+                if (!eof()) throw bad();
+                return out;
+            }
+            while (true) {
+                ws();
+                if (eof()) return out;
+                out.add(object());
+                if (ended) return out;
+                ws();
+                if (!eof() && peek() == ',') i++;
+            }
+        }
+
+        /** 一个对象；被截掉的（等字段名时碰到下一个「{」或结束）也算到头。 */
+        private java.util.Map<String, Object> object() {
+            if (peek() != '{') throw bad();
+            i++;
+            java.util.Map<String, Object> map = new java.util.LinkedHashMap<>();
+            ws();
+            if (eof()) { ended = true; return map; }
+            if (peek() == '}') { i++; return map; }
+            while (true) {
+                ws();
+                if (eof()) { ended = true; return map; }
+                if (peek() == '{') return map;
+                String key = string();
+                if (ended) return map;
+                ws();
+                if (eof()) { ended = true; return map; }
+                if (s.charAt(i++) != ':') throw bad();
+                ws();
+                Object v = value();
+                if (ended) return map;
+                if (!map.containsKey(key)) map.put(key, v);
+                ws();
+                if (eof()) { ended = true; return map; }
+                char c = s.charAt(i++);
+                if (c == '}') return map;
+                if (c != ',') throw bad();
+            }
+        }
+
+        private Object value() {
+            if (eof()) { ended = true; return null; }
+            char c = peek();
+            if (c == '"') return string();
+            if (c == '{') {
+                object();
+                return null;
+            }
+            if (c == '[') {
+                i++;
+                ws();
+                if (!eof() && peek() == ']') { i++; return null; }
+                while (true) {
+                    ws();
+                    value();
+                    if (ended) return null;
+                    ws();
+                    if (eof()) { ended = true; return null; }
+                    char d = s.charAt(i++);
+                    if (d == ']') return null;
+                    if (d != ',') throw bad();
+                }
+            }
+            for (String word : new String[]{"true", "false", "null"}) {
+                if (s.startsWith(word, i)) {
+                    i += word.length();
+                    return "true".equals(word) ? Boolean.TRUE : "false".equals(word) ? Boolean.FALSE : null;
+                }
+            }
+            Matcher m = NUMBER.matcher(s).region(i, s.length());
+            if (!m.lookingAt()) throw bad();
+            i = m.end();
+            String n = m.group();
+            return n.matches("-?[0-9]{1,18}") ? (Object) Long.parseLong(n) : new java.math.BigDecimal(n);
+        }
+
+        private String string() {
+            if (peek() != '"') throw bad();
+            i++;
+            StringBuilder b = new StringBuilder();
+            while (true) {
+                if (eof()) { ended = true; return null; }
+                char c = s.charAt(i++);
+                if (c == '"') return b.toString();
+                if (c < 0x20) throw bad();
+                if (c != '\\') { b.append(c); continue; }
+                if (eof()) { ended = true; return null; }
+                char e = s.charAt(i++);
+                switch (e) {
+                    case '"', '\\', '/' -> b.append(e);
+                    case 'b' -> b.append('\b');
+                    case 'f' -> b.append('\f');
+                    case 'n' -> b.append('\n');
+                    case 'r' -> b.append('\r');
+                    case 't' -> b.append('\t');
+                    case 'u' -> {
+                        if (i + 4 > s.length()) { ended = true; return null; }
+                        String hex = s.substring(i, i + 4);
+                        if (!hex.matches("[0-9a-fA-F]{4}")) throw bad();
+                        b.append((char) Integer.parseInt(hex, 16));
+                        i += 4;
+                    }
+                    default -> throw bad();
+                }
+            }
+        }
+
+        private static final Pattern NUMBER = Pattern.compile("-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?");
+
+        private void ws() {
+            while (i < s.length() && (s.charAt(i) == ' ' || s.charAt(i) == '\n' || s.charAt(i) == '\r' || s.charAt(i) == '\t')) i++;
+        }
+
+        private boolean eof() {
+            return i >= s.length();
+        }
+
+        private char peek() {
+            if (eof()) throw bad();
+            return s.charAt(i);
+        }
+
+        private static IllegalStateException bad() {
+            return new IllegalStateException("not JSON");
+        }
     }
 
     private static final Pattern NOTHING_FOUND = Pattern.compile(

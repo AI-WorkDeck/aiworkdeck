@@ -521,8 +521,28 @@ public final class LawSourceDownPolicy {
             int nl2 = next.indexOf('\n');
             rest = nl2 < 0 ? next : next.substring(0, nl2);
         }
-        return rest.length() >= 20 && !PASTE_REQUEST.matcher(rest).find() && !PASTE_QUESTION.matcher(rest).find()
+        return rest.length() >= 20 && longFirstSentence(rest) && !PASTE_REQUEST.matcher(rest).find() && !PASTE_QUESTION.matcher(rest).find()
                 && !PASTE_CASE_TALK.matcher(rest).find() && PROVISION_WORDING.matcher(rest).find();
+    }
+
+    private static final Pattern FIRST_SENTENCE_END = Pattern.compile("[。！？!?]|\\.(?=\\s|$)");
+    /** 第一句的长度下限：汉字记 2、其余记 1，约 50 个汉字或 100 个英文字符。 */
+    private static final int PASTED_SENTENCE_WEIGHT = 100;
+
+    /**
+     * 分不出条文原文和律师自己概括的一句话，只认长段原文：条号后面第一句要够长（约 50 个汉字）。
+     * 「第584条 当事人可以请求违约方赔偿全部律师费及间接损失。」这类一句话的主张不算贴了条文；
+     * 真条文第一句短的（宪法第二条）照标未核实，方向是安全的（#3050 第八轮 B3）。
+     */
+    private static boolean longFirstSentence(String rest) {
+        Matcher end = FIRST_SENTENCE_END.matcher(rest);
+        String first = end.find() ? rest.substring(0, end.start()) : rest;
+        int weight = 0;
+        for (int i = 0; i < first.length(); i++) {
+            char c = first.charAt(i);
+            if (!Character.isWhitespace(c)) weight += c >= '\u2e80' ? 2 : 1;
+        }
+        return weight >= PASTED_SENTENCE_WEIGHT;
     }
 
     private boolean isUserProvided(ArticleKey key) {
@@ -1046,7 +1066,7 @@ public final class LawSourceDownPolicy {
             CitedArticle c = cited.get(i);
             // 同一条出现几次只看第一次（dev-board#3050）
             if (cited.subList(0, i).stream().anyMatch(o -> equivalent(o.key(), c.key()))) continue;
-            if (isUserProvided(c.key())) continue;
+            // 律师贴进来的条文也不算核实过：分不出是原文还是概括、主张（#3050 第八轮复核 BLOCKING 3）
             if (isVerified(c)) continue;
             if (onlyExplicitlyFailed && !isFailed(c)) continue;
             if (!ignoreSentenceMark) {

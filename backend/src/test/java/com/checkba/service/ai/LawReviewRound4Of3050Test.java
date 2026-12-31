@@ -122,8 +122,8 @@ class LawReviewRound4Of3050Test {
     }
 
     @Test
-    @DisplayName("4：用户自己贴的条文不标未核实，回答要写「按您提供的文本」")
-    void userPastedArticleIsNotMarkedButAttributed() {
+    @DisplayName("4：用户自己贴的条文回答要写「按您提供的文本」；第八轮复核起同时标未核实")
+    void userPastedArticleIsAttributedAndMarkedUnverified() {
         String answer = "按《民法典》第584条，损失赔偿额应当相当于违约造成的损失。";
         LawSourceDownPolicy p = offeredNeverCalled();
         p.noteUserText(PASTED_584);
@@ -131,15 +131,20 @@ class LawReviewRound4Of3050Test {
         String notice = p.finalNotice(answer);
         assertNotNull(notice, "要说明是按用户提供的文本");
         assertTrue(notice.contains("按您提供的文本") && notice.contains("584"), notice);
-        assertFalse(notice.contains("未核实"), "用户贴的不标未核实：" + notice);
+        // 第八轮复核 BLOCKING 3 起反转：分不出律师贴的是原文还是概括、主张，照标未核实
+        assertTrue(notice.contains("未核实"), "用户贴的也标未核实：" + notice);
 
         LawSourceDownPolicy said = offeredNeverCalled();
         said.noteUserText(PASTED_584);
         String saysSo = "按您提供的文本，《民法典》第584条规定损失赔偿额应当相当于违约造成的损失。";
         assertNull(said.finalAnswerReminder(saysSo));
-        assertNull(said.finalNotice(saysSo), "已经写了就不再补");
+        // 已经写了「按您提供的文本」就不再补那一句；第八轮复核起仍标未核实
+        String saidNotice = said.finalNotice(saysSo);
+        assertNotNull(saidNotice);
+        assertFalse(saidNotice.contains("按您提供的文本"), "已经写了就不再补：" + saidNotice);
+        assertTrue(saidNotice.contains("未核实") && saidNotice.contains("584"), saidNotice);
 
-        // 法源不可用时也一样：贴的那条不标，另一条照标
+        // 法源不可用时：另一条照标；第八轮复核起贴的那条也点名
         LawSourceDownPolicy down = new LawSourceDownPolicy();
         down.noteRoundOffered(OFFERED);
         down.noteUserText(PASTED_584);
@@ -148,7 +153,7 @@ class LawReviewRound4Of3050Test {
         String reminder = down.finalAnswerReminder(mixed);
         assertNotNull(reminder);
         assertTrue(reminder.contains("585"), reminder);
-        assertFalse(reminder.contains("第584条"), "贴的那条不点名：" + reminder);
+        assertTrue(reminder.contains("584"), "贴的那条也点名：" + reminder);
 
         // 只问条号不是贴原文
         LawSourceDownPolicy asked = offeredNeverCalled();
@@ -167,7 +172,8 @@ class LawReviewRound4Of3050Test {
         String enNotice = en.finalNotice(enAnswer);
         assertNotNull(enNotice);
         assertTrue(enNotice.contains("per the text you provided"), enNotice);
-        assertFalse(enNotice.contains("Unverified"), enNotice);
+        // 第八轮复核 BLOCKING 3 起反转：贴的条文也标未核实
+        assertTrue(enNotice.contains("Unverified") && enNotice.contains("584"), enNotice);
     }
 
     @Test

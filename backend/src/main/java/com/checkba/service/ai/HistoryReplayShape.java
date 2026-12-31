@@ -73,6 +73,7 @@ final class HistoryReplayShape {
     /** {@code withheld} (call, result): results from files now kept from the AI, replaced by one line (dev-board#2801). */
     static String forModel(String content, java.util.function.Predicate<String> quoteResultOf,
                            java.util.function.BiPredicate<String, String> withheld) {
+        content = neutralizeQuoteMarkers(content);
         if (content == null || content.indexOf('<') < 0) return content;
         List<String> tools = new ArrayList<>();
         StringBuilder quotes = new StringBuilder();
@@ -129,11 +130,26 @@ final class HistoryReplayShape {
             String status = hasOut ? status(out.group(1)) : null;
             tools.add(entry(name, status));
             if (hasOut && "SUCCESS".equals(status) && quoteResultOf.test(name)) {
-                quote(name, withheld.test(code.group(1), out.group(2)) ? EarlierReads.removed() : out.group(2), quotes);
+                String shown = "law_search".equals(name) && KEYWORD_MODE.matcher(code.group(1)).find() ? "law_search(keyword)" : name;
+                quote(shown, withheld.test(code.group(1), out.group(2)) ? EarlierReads.removed() : out.group(2), quotes);
             }
         }
         return "";
     }
+
+    /**
+     * 「[Earlier result of …]」只能由 {@link #quote} 写出：账本凭它把前几轮的查询结果记作法条出处（{@link FileReadLedger#noteEarlierLookups}）。
+     * 助理自己写的字、工具读回来的文件里照抄这两个标记的，插一个看不见的连字符，认不出来（#3050 第八轮复核 BLOCKING 1）。
+     */
+    static String neutralizeQuoteMarkers(String text) {
+        if (text == null || (!text.contains(QUOTE_OPEN) && !text.contains(QUOTE_CLOSE))) return text;
+        return text.replace(QUOTE_OPEN, "[Earlier result of\u2060 ").replace(QUOTE_CLOSE, "[End of\u2060 earlier result]");
+    }
+
+    private static final String QUOTE_OPEN = "[Earlier result of ", QUOTE_CLOSE = "[End of earlier result]";
+
+    /** 法宝关键词检索（law_search mode=keyword）：给的是法规列表和片段，不是逐条记录；引回去时标上，账本不补记（#3050 第八轮复核 BLOCKING 1）。 */
+    private static final Pattern KEYWORD_MODE = Pattern.compile("\\bmode\\W{1,4}keyword\\b", Pattern.CASE_INSENSITIVE);
 
     private static void quote(String name, String payload, StringBuilder quotes) {
         String text = payload == null ? "" : payload.strip();

@@ -62,12 +62,13 @@ class LawReviewRound6Of3050Test {
     }
 
     @Test
-    @DisplayName("B2 对照：长段材料里条号后面紧跟条文正文的，仍算出处")
-    void aLongPasteWithTheProvisionTextStillCounts() {
+    @DisplayName("B2 对照（第八轮复核 BLOCKING 3 起反转）：长段材料里条号后面紧跟条文正文的，也不算出处")
+    void aLongPasteWithTheProvisionTextIsNotASource() {
         String said = "双方于2026年签订买卖合同，履行过程中就损失范围发生争议。".repeat(20)
                 + "\n《民法典》第584条 当事人一方不履行合同义务或者履行合同义务不符合约定，造成对方损失的，损失赔偿额应当相当于因违约所造成的损失。";
         var item = LegalSourceCheck.find(A584).get(0);
-        assertTrue(LegalSourceCheck.known(item, new LegalSourceCheck.Basis(java.util.List.of(LegalSourceCheck.fromUser(said))), java.util.Map.of()));
+        // 第八轮复核 BLOCKING 3：分不出律师贴的是原文还是概括、主张，条文一律不算出处
+        assertFalse(LegalSourceCheck.known(item, new LegalSourceCheck.Basis(java.util.List.of(LegalSourceCheck.fromUser(said))), java.util.Map.of()));
     }
 
     // ---------- BLOCKING 1 ----------
@@ -242,7 +243,9 @@ class LawReviewRound6Of3050Test {
     @Test
     @DisplayName("SF3：真实短条文（宪法第二条，17 字）算查到原文")
     void aShortRealProvisionCounts() {
-        String output = "《中华人民共和国宪法》第二条 中华人民共和国的一切权力属于人民。";
+        // 输入改成法宝检索真实回执的逐条记录形状（search_article.raw）：检索结果里的自由文本条文不算出处（#3050 第八轮 B2）
+        String output = "{\n  \"gid\": \"x\",\n  \"law_title\": \"中华人民共和国宪法\",\n  \"article_content\": \"第二条　中华人民共和国的一切权力属于人民。\","
+                + "\n  \"article_number\": \"2.0\",\n  \"article_label\": \"第二条\"\n}";
         var doc = LegalSourceCheck.fromDatabase("law_search", "{\"query\":\"一切权力\"}", output);
         assertNotNull(doc);
         assertTrue(doc.articles().contains("2"), doc.toString());

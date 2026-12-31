@@ -136,13 +136,14 @@ class LegalSourceCheckTest {
     }
 
     @Test
-    @DisplayName("律师的话：利率算；短短一句里点到的法条不算，贴进来的一大段算")
+    @DisplayName("律师的话：利率算；法条不论短句还是贴进来的一大段都不算")
     void theUsersOwnWords() {
         assertTrue(backed("年利率24%", LegalSourceCheck.fromUser("按年利率24%算")));
         assertFalse(backed("《民法典》第585条", LegalSourceCheck.fromUser("按《民法典》第585条写")));
         // #3050 第六轮 B2：长长一段话里只点到条号、没贴条文，不算出处；贴了条文正文才算
         assertFalse(backed("《民法典》第585条", LegalSourceCheck.fromUser("《民法典》第585条" + "，双方对违约金有争议".repeat(60))));
-        assertTrue(backed("《民法典》第585条", LegalSourceCheck.fromUser("《民法典》第585条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。" + "双方对违约金有争议，".repeat(60))));
+        // 第八轮复核 BLOCKING 3 起反转：贴了第五百八十五条第二款全文也不算出处——分不出是原文还是律师自己的概括、主张，标未核实
+        assertFalse(backed("《民法典》第585条", LegalSourceCheck.fromUser("《民法典》第585条 约定的违约金低于造成的损失的，人民法院或者仲裁机构可以根据当事人的请求予以增加；约定的违约金过分高于造成的损失的，人民法院或者仲裁机构可以根据当事人的请求予以适当减少。" + "双方对违约金有争议，".repeat(60))));
     }
 
     @Test

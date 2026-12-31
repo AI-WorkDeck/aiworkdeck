@@ -96,8 +96,10 @@ class LawReviewRound7Of3050Test {
     @Test
     @DisplayName("B1.2 对照：阿拉伯条号后面是真条文措辞的照样算")
     void anArabicNumberedProvisionWithWordingCounts() {
+        // 输入改成法宝检索真实回执的逐条记录形状（search_article.raw）：检索结果里的自由文本条文不算出处（#3050 第八轮 B2）
         var doc = LegalSourceCheck.fromDatabase("law_search", "{\"query\":\"违约金\"}",
-                "《民法典》第585条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。");
+                "{\n  \"gid\": \"x\",\n  \"law_title\": \"中华人民共和国民法典\",\n  \"article_content\": \"第585条　当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。\","
+                        + "\n  \"article_number\": \"585.0\",\n  \"article_label\": \"第五百八十五条\"\n}");
         assertNotNull(doc);
         assertTrue(doc.articles().contains("585"), doc.toString());
     }
@@ -134,16 +136,17 @@ class LawReviewRound7Of3050Test {
     }
 
     @Test
-    @DisplayName("B2 对照：长段材料里条号后面紧跟条文正文的，仍算出处")
-    void aPastedProvisionStillCounts() {
+    @DisplayName("B2 对照（第八轮复核 BLOCKING 3 起反转）：长段材料里条号后面紧跟条文正文的，也标未核实")
+    void aPastedProvisionIsUnverified() {
         String said = CASE.repeat(20)
                 + "\n《民法典》第584条 当事人一方不履行合同义务或者履行合同义务不符合约定，造成对方损失的，损失赔偿额应当相当于因违约所造成的损失。";
         var item = LegalSourceCheck.find(A584).get(0);
-        assertTrue(LegalSourceCheck.known(item, new LegalSourceCheck.Basis(List.of(LegalSourceCheck.fromUser(said))), Map.of()));
+        // 第八轮复核 BLOCKING 3：分不出律师贴的是原文还是概括、主张，条文一律不算出处
+        assertFalse(LegalSourceCheck.known(item, new LegalSourceCheck.Basis(List.of(LegalSourceCheck.fromUser(said))), Map.of()));
         LawSourceDownPolicy p = offeredNeverCalled();
         p.noteUserText(said);
-        String notice = p.finalNotice(A584);
-        assertTrue(notice == null || !notice.contains("未核实"), notice);
+        // 与正式收尾一样先过提醒、再出说明（第八轮复核 BLOCKING 3）
+        assertNamedUnverified(p, A584, "584");
     }
 
     // ---------- B3 ----------

@@ -144,7 +144,8 @@ class SubAgentServiceTest {
     @Test void anArticleASubAgentLookedUpIsASourceForTheConversation() {
         when(registry.getAllSpecifications(any())).thenReturn(List.of(ToolSpecification.builder().name("law_search").description("test").build()));
         for (boolean found : new boolean[]{false, true}) {
-            when(registry.execute(eq("law_search"), any(), any())).thenReturn(new ToolRegistry.ToolResult("《民法典》第五百八十五条 约定的违约金过分高于造成的损失的", null, found));
+            // #3050 第八轮：law_search 只有逐条记录（法宝 search_article 的真实回执形状）才算出处，自由文本按未核实处理，所以输入改成记录。
+            when(registry.execute(eq("law_search"), any(), any())).thenReturn(new ToolRegistry.ToolResult("{\n  \"gid\": \"aa00daaeb5a4fe4ebdfb\",\n  \"law_title\": \"中华人民共和国民法典\",\n  \"article_content\": \"第五百八十五条　当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。\",\n  \"article_number\": \"585.0\",\n  \"article_label\": \"第五百八十五条\"\n}", null, found));
             when(model.generate(anyList(), anyList())).thenReturn(toolCallTurn("law_search", "{\"query\":\"违约金\"}")).thenReturn(textTurn("查完"));
             newService().dispatch("查法条", "摘要", List.of("law_search"),
                     new ToolContext(42L, "conv-sub-law-" + found, 7L, AUX_MODEL, List.of(), null, "parent-run", null));
