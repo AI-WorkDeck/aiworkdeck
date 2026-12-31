@@ -83,7 +83,7 @@ function putBack(kept, properties, at, opening, broken) {
   const key = keyOf(properties), now = indOf(properties)
   if (opening) kept.was ??= key
   // Of a paragraph broken in two, the engine leaves out an indent equal to that of the style. In one paragraph alone the user has cleared it.
-  const left = broken && !now && !SIDES.some(names => has(kept.ind, names, '="')) && kept.was?.replace(/<.*/, '') === key
+  const left = broken && !now && !SIDES.some(names => has(kept.ind, names, '="')) && kept.was?.split('<')[0] === key
   if (kept.was !== undefined && kept.was !== key && !left) return []
   let ind = kept.ind
   if (kept.was === undefined) {

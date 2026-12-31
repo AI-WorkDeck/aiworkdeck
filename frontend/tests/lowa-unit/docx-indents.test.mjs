@@ -34,7 +34,7 @@ async function edited(source, edit, baseline = true) {
   if (baseline) await restoreFromEngine(await engineSaves(bytes), state, [], new Set(), true)
   return restoreFromEngine(await engineSaves(bytes, edit), state)
 }
-const inds = xml => [...xml.matchAll(/<w:p>.*?<\/w:p>/g)].map(([p]) => [p.replace(/<[^>]*>/g, ''), p.match(/<w:ind [^>]*>/)?.[0].slice(7, -2) || ''])
+const inds = xml => [...xml.matchAll(/<w:p>.*?<\/w:p>/g)].map(([p]) => [[...p.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)/g)].map(m => m[1]).join(''), p.match(/<w:ind [^>]*>/)?.[0].slice(7, -2) || ''])
 const ZERO = 'w:leftChars="0"', FIRST = 'w:firstLineChars="0"'
 
 test('indents switched off in characters come back, three times, in the text, a header and the styles', async () => {

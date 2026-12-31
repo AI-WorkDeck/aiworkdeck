@@ -8,7 +8,7 @@
 //               takes the inner fields apart. Opened as that one paragraph, and made several again on saving.
 // Whatever else is in a code is left to the engine. tornFields finds the fields it then takes apart, for the save check.
 
-const attr = (tag, name) => tag.match(new RegExp('\\s' + name + '="([^"]*)"'))?.[1]
+const attr = (tag, name) => [...tag.matchAll(/\s([^\s=]+)="([^"]*)"/g)].find(([, key]) => key === name)?.[2]
 const DRAWING = /<w:drawing(?=[\s>])[\s\S]*?<\/w:drawing>/g
 const PROPERTIES = String.raw`<w:pPr/>|<w:pPr>[\s\S]*?</w:pPr>`
 const HEAD = new RegExp('^(?:' + PROPERTIES + ')')

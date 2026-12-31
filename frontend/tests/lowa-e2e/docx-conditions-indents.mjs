@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Conditions with fields in them, and indents switched off in characters, in the real engine through the host's own relay:
 // made-up files are saved untouched, typed in and opened again three times, and changed the way a user does.
-//   npm run build:zetaoffice && LOWA_ENGINE_DIR=... node tests/lowa-e2e/docx-conditions-indents.mjs [pattern of the names]
+//   npm run build:zetaoffice && LOWA_ENGINE_DIR=... node tests/lowa-e2e/docx-conditions-indents.mjs ['words of a name|words of another']
 // Env: LOWA_DIST_DIR, LOWA_ENGINE_DIR, LOWA_E2E_PORT, PUPPETEER_EXECUTABLE_PATH (see _boot.mjs); LOWA_E2E_OUT keeps the files.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -12,7 +12,7 @@ import JSZip from 'jszip'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 
-const only = new RegExp(process.argv[2] || ''), keep = process.env.LOWA_E2E_OUT, TYPED = 'ZQX'
+const only = (process.argv[2] || '').split('|'), keep = process.env.LOWA_E2E_OUT, TYPED = 'ZQX'
 preflight()
 if (keep) fs.mkdirSync(keep, { recursive: true })
 
@@ -128,7 +128,7 @@ try {
     if (to) await call('collapse_selection', { to })
   }
   const check = async (what, fn) => {
-    if (!only.test(what)) return
+    if (!only.some(words => what.includes(words))) return
     name = what; count++
     try { await fn(); console.log('PASS ' + what) } catch (e) { failures.push(what); console.log('FAIL ' + what + '\n      ' + e.message.slice(0, 1500)) }
   }
