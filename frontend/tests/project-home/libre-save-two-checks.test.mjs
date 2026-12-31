@@ -61,8 +61,8 @@ function makeVm({ exportXml, upload }) {
   }
   for (const [k, fn] of Object.entries(options.methods)) vm[k] = fn.bind(vm)
   Object.assign(vm, { appendLog() {}, scheduleAnchorCheck() {}, noteViewPosition() {}, $emit() {},
-    // textGuard is the last argument (master also passes the office intent before it; v0.99.0 does not)
-    uploadBytes: async (...args) => { uploads.push(args.length > 3 ? args[args.length - 1] : undefined); return upload() } })
+    // textGuard was the fifth argument (url, bytes, name, office intent, textGuard); plan B sends none
+    uploadBytes: async (...args) => { uploads.push(args[4]); return upload() } })
   vm._diskBase = { fileId: 7, sha: 'a'.repeat(64) }
   live.push(vm)
   return { vm, uploads }
