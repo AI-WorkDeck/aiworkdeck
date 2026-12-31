@@ -1747,4 +1747,73 @@ class AgentOrchestratorFailoverFlowTest {
             orchestrator.setCancelled("conv-other-409");
         }
     }
+
+    @Test
+    @DisplayName("dev-board#3172 Item 11：网站网关超时/断线/半截断/502/usage_pending 503/409 request_already_submitted 均发 requestOutcomeUncertain 且不叠 AI_NETWORK_UNREACHABLE；DNS/连接被拒仍发 AI_NETWORK_UNREACHABLE")
+    void websiteGatewayFailureKindsMapToExactNoticesWithoutMixingUnsentNetworkErrors() {
+        useRealPlatformFactory(false, new PlatformAiKeyService.Resolved(
+                "awdai_firm_synthetic", "fp", null, "bailian", "https://workdeck.ai/api/account/ai/v1", PRIMARY));
+
+        List<java.util.Map.Entry<String, Throwable>> uncertainCases = List.of(
+                java.util.Map.entry("timeout", new java.net.SocketTimeoutException("Read timed out")),
+                java.util.Map.entry("disconnect", new java.net.SocketException("Connection reset")),
+                java.util.Map.entry("502", new dev.ai4j.openai4j.OpenAiHttpException(502, "<html>Bad Gateway</html>")),
+                java.util.Map.entry("503-usage-pending", new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"error\":\"usage_pending\",\"message\":\"settling\"}")),
+                java.util.Map.entry("409-already-submitted", new dev.ai4j.openai4j.OpenAiHttpException(409, "{\"error\":\"request_already_submitted\",\"message\":\"dup\"}"))
+        );
+        for (var entry : uncertainCases) {
+            sseData.clear();
+            sseEvents.clear();
+            String cid = "conv-gw-uncertain-" + entry.getKey();
+            var primary = script(PRIMARY, h -> h.onError(entry.getValue()));
+            try {
+                run(cid);
+                assertEquals(1, primary.get(), entry.getKey());
+                String err = errorEvent();
+                assertTrue(err.endsWith("[AI_NOTICE:requestOutcomeUncertain]"), entry.getKey() + ": " + err);
+                assertFalse(err.contains("AI_NETWORK_UNREACHABLE"), entry.getKey() + " must not be masked by network marker: " + err);
+            } finally {
+                orchestrator.setCancelled(cid);
+            }
+        }
+
+        // Mid-stream cut (partial text already streamed before disconnect) -> still [AI_NOTICE:requestOutcomeUncertain] without AI_NETWORK_UNREACHABLE
+        sseData.clear();
+        sseEvents.clear();
+        var midCut = script(PRIMARY, h -> {
+            h.onNext("部分回答");
+            h.onError(new java.net.SocketException("Connection reset"));
+        });
+        try {
+            run("conv-gw-mid-cut");
+            assertEquals(1, midCut.get());
+            String err = errorEvent();
+            assertTrue(err.endsWith("[AI_NOTICE:requestOutcomeUncertain]"), "mid-stream cut: " + err);
+            assertFalse(err.contains("AI_NETWORK_UNREACHABLE"), "mid-stream cut must not carry network marker: " + err);
+        } finally {
+            orchestrator.setCancelled("conv-gw-mid-cut");
+        }
+
+        // Unsent failures (DNS / connect refused / connect timed out) -> still AI_NETWORK_UNREACHABLE + [AI_NOTICE:networkUnreachable]
+        List<java.util.Map.Entry<String, Throwable>> unsentCases = List.of(
+                java.util.Map.entry("dns", new java.net.UnknownHostException("workdeck.ai")),
+                java.util.Map.entry("conn-refused", new java.net.ConnectException("Connection refused")),
+                java.util.Map.entry("connect-timeout", new java.net.SocketTimeoutException("connect timed out"))
+        );
+        for (var entry : unsentCases) {
+            sseData.clear();
+            sseEvents.clear();
+            String cid = "conv-gw-unsent-" + entry.getKey();
+            var primary = script(PRIMARY, h -> h.onError(entry.getValue()));
+            try {
+                run(cid);
+                assertEquals(1, primary.get(), entry.getKey());
+                String err = errorEvent();
+                assertTrue(err.contains("AI_NETWORK_UNREACHABLE"), entry.getKey() + ": " + err);
+                assertTrue(err.endsWith("[AI_NOTICE:networkUnreachable]"), entry.getKey() + ": " + err);
+            } finally {
+                orchestrator.setCancelled(cid);
+            }
+        }
+    }
 }

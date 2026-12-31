@@ -388,5 +388,61 @@ class LlmErrorClassifierTest {
                 503, "{\"error\":\"service_unavailable\",\"message\":\"The service is updating, please try again in a moment.\"}");
         assertEquals(LlmErrorClassifier.Kind.TRANSIENT, LlmErrorClassifier.classify(connectRefused503));
         assertTrue(LlmErrorClassifier.isSurelyUncharged(connectRefused503));
+        assertEquals("serverError", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.TRANSIENT, connectRefused503, true),
+                "connect-refused 503.json did not reach upstream -> serverError, not uncertain");
+    }
+
+    @Test
+    @DisplayName("dev-board#3172 Items 11 & 12：网站网关超时/断线/502/504/usage_pending 503/unfinished 503/409 request_already_submitted 均不算没扣费且走可能已处理提示；未发出的网络错仍说检查网络")
+    void websiteGatewayUncertainFailuresVsUnsentNetworkErrorsAndUnchargedAccounting() {
+        var usagePending503 = new dev.ai4j.openai4j.OpenAiHttpException(
+                503, "{\"error\":\"usage_pending\",\"message\":\"Usage is still being settled.\"}");
+        var unfinished503 = new dev.ai4j.openai4j.OpenAiHttpException(
+                503, "{\"error\":\"service_unavailable\",\"message\":\"The service did not finish responding; your request may already have been processed.\"}");
+        var alreadySubmitted409 = new dev.ai4j.openai4j.OpenAiHttpException(
+                409, "{\"error\":\"request_already_submitted\",\"message\":\"Request already submitted\"}");
+        var badGateway502 = new dev.ai4j.openai4j.OpenAiHttpException(502, "<html>Bad Gateway</html>");
+        var gatewayTimeout504 = new dev.ai4j.openai4j.OpenAiHttpException(504, "<html>Gateway Timeout</html>");
+        var readTimeout = new java.net.SocketTimeoutException("Read timed out");
+        var callTimeout = new java.io.InterruptedIOException("timeout");
+        var connReset = new java.net.SocketException("Connection reset");
+        var brokenPipe = new java.net.SocketException("Broken pipe");
+        var eof = new java.io.EOFException("unexpected end of stream");
+
+        for (Throwable uncertain : List.of(usagePending503, unfinished503, alreadySubmitted409,
+                badGateway502, gatewayTimeout504, readTimeout, callTimeout, connReset, brokenPipe, eof)) {
+            assertFalse(LlmErrorClassifier.isSurelyUncharged(uncertain),
+                    "must NOT treat uncertain failure as surely uncharged: " + uncertain);
+            assertEquals("requestOutcomeUncertain",
+                    AiFailureNotices.keyFor(LlmErrorClassifier.classify(uncertain), uncertain, true),
+                    "website gateway must show requestOutcomeUncertain for: " + uncertain);
+        }
+
+        // Gateway-specific 503 usage_pending / 409 request_already_submitted show requestOutcomeUncertain even via 2-arg keyFor
+        assertEquals("requestOutcomeUncertain", AiFailureNotices.keyFor(null, usagePending503));
+        assertEquals("requestOutcomeUncertain", AiFailureNotices.keyFor(null, alreadySubmitted409));
+
+        // Direct channel (websiteGateway=false) keeps original notices for timeout/disconnect/502
+        assertEquals("networkUnreachable", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.TRANSIENT, readTimeout, false));
+        assertEquals("networkUnreachable", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.TRANSIENT, connReset, false));
+        assertEquals("serverError", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.TRANSIENT, badGateway502, false));
+
+        // Unsent failures on website gateway MUST still show networkUnreachable ("检查网络"), never requestOutcomeUncertain
+        for (Throwable unsent : List.of(
+                new java.net.UnknownHostException("workdeck.ai"),
+                new java.net.ConnectException("Connection refused"),
+                new java.net.NoRouteToHostException("No route to host"),
+                new javax.net.ssl.SSLHandshakeException("Remote host terminated the handshake"),
+                new java.net.SocketTimeoutException("connect timed out"))) {
+            assertEquals("networkUnreachable",
+                    AiFailureNotices.keyFor(LlmErrorClassifier.classify(unsent), unsent, true),
+                    "unsent failure must stay networkUnreachable: " + unsent);
+        }
+
+        // Unsent DNS/Connect/NoRoute stay surely uncharged; plain OpenRouter 503 stays surely uncharged
+        assertTrue(LlmErrorClassifier.isSurelyUncharged(new java.net.UnknownHostException("workdeck.ai")));
+        assertTrue(LlmErrorClassifier.isSurelyUncharged(new java.net.ConnectException("Connection refused")));
+        assertTrue(LlmErrorClassifier.isSurelyUncharged(
+                new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"error\":{\"message\":\"refused\"}}")));
     }
 }

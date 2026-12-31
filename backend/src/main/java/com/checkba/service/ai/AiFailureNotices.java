@@ -54,6 +54,13 @@ public final class AiFailureNotices {
      * @param kind 可为 null（拿不到分类的路径）
      */
     static String keyFor(LlmErrorClassifier.Kind kind, Throwable err) {
+        return keyFor(kind, err, false);
+    }
+
+    /**
+     * @param websiteGateway true when the failing request went through our website AI gateway (dev-board#3172)
+     */
+    static String keyFor(LlmErrorClassifier.Kind kind, Throwable err, boolean websiteGateway) {
         com.checkba.service.ai.own.OwnAiException own = LlmErrorClassifier.findOwnAi(err);
         if (own != null) {
             return switch (own.reason()) {
@@ -71,8 +78,12 @@ public final class AiFailureNotices {
         for (Throwable t = err; t != null; t = t.getCause() == t ? null : t.getCause()) {
             if (t instanceof ChatModelFactory.ModelNotConfiguredException) return MODEL_NOT_CONFIGURED;
         }
-        // 官网网关在请求可能已收下后断开或超时（409 service_unavailable / nginx 405，dev-board#3172）：提醒用户可能已计费、自行决定是否重试
-        if (LlmErrorClassifier.isGatewayUncertainOutcome(err)) return REQUEST_OUTCOME_UNCERTAIN;
+        // 官网网关在请求可能已收下后断开或超时（dev-board#3172）：提醒用户可能已计费、自行决定是否重试。
+        // 还没发出去就失败的（没网/DNS/连接被拒/握手失败/建连超时）仍落到 networkUnreachable。
+        if (websiteGateway ? LlmErrorClassifier.isWebsiteGatewayUncertainFailure(err)
+                : LlmErrorClassifier.isGatewayUncertainOutcome(err)) {
+            return REQUEST_OUTCOME_UNCERTAIN;
+        }
         LlmErrorClassifier.Kind k = kind != null ? kind : LlmErrorClassifier.classify(err);
         String raw = err == null || err.getMessage() == null ? "" : err.getMessage();
         return switch (k) {

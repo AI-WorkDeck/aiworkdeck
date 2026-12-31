@@ -131,7 +131,7 @@ export function toUserMessage(err, ctx = {}) {
 
   // Account and billing first: they carry their own codes regardless of HTTP status.
   if (RECONNECT_KINDS.has(String(ctx.accountKind || (err && err.kind) || ''))) return done('accountReconnect')
-  if (chosen && (!ctx.partial || chosen === 'localOnlyChat') && ERROR_KEYS.includes(chosen)) return done(chosen)
+  if (chosen && (!ctx.partial || chosen === 'localOnlyChat' || chosen === 'requestOutcomeUncertain') && ERROR_KEYS.includes(chosen)) return done(chosen)
   if ((err && err.accountRequired === true) || code === 4011) return done('signInRequired')
   if (code === 4010) return done('sessionExpired')
   // D39: the chat-start refusal carries the account envelope (reason=no_credits); match it before any text
