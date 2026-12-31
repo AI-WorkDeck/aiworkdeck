@@ -5,7 +5,7 @@ import { SaxesParser } from 'saxes'
 import { findStuckLink } from './docxStuckLink.js'
 import { rewriteEntry, showRevisionsInWord } from './docxAppProps.js'
 import { fieldCodeCheck, releaseFields, repairFieldStart, withoutFieldMarks } from './docxFieldText.js'
-import { isHeaderPart, headerWraps } from './docxHeaderWraps.js'
+import { isHeaderPart, headerWraps, withoutWrapMarks } from './docxHeaderWraps.js'
 import { numberingNames } from './docxFieldNames.js'
 import { isPageName, pageNames, pageRestorer, pageWatch } from './docxPageFormats.js'
 
@@ -246,7 +246,7 @@ export async function refusedWithCopy({ bytes, revisionsHiddenInSettings }, { li
     for (const entry of Object.values(zip.files)) {
       if (!corePart.test(entry.name)) continue
       if (/^word\/[^/]+\.xml$/.test(entry.name)) {
-        const xml = await entry.async('string'), plain = withoutFieldMarks(xml)
+        const xml = await entry.async('string'), plain = withoutFieldMarks(isHeaderPart(entry.name) ? withoutWrapMarks(xml, baseline) : xml)
           .replace(/[\u2062-\u2064]|_awdvert_\w*/g, '')
           .replace(/<w:bookmarkStart\s[^>]*w:name="_awd[a-z]+_[^>]*\/>/g, tag => (ends.push(/w:id="(\d+)"/.exec(tag)?.[1]), ''))
         const ids = new Set(ends.splice(0))
