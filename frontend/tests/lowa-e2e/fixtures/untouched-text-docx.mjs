@@ -1,0 +1,229 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Small made-up .docx files, one per form the engine reads wrongly (dev-board#3141), and `story`, which writes a
+// file out as text: words, pictures and note numbers with the deletion or insertion they stand in, who made it and when,
+// notes where they are cited, table rows added or deleted, the place of frames, section ends (§), starts and headers, and
+// the Word version the file is laid out for. A changed paragraph end is written after its ¶, but for the ends the engine loses.
+import JSZip from 'jszip'
+
+const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+const P = 'http://schemas.openxmlformats.org/package/2006/'
+const NS = `xmlns:w="${W}" xmlns:r="${R}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"`
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+
+const r = t => `<w:r><w:t xml:space="preserve">${t}</w:t></w:r>`
+const d = t => `<w:r><w:delText xml:space="preserve">${t}</w:delText></w:r>`
+const p = (inner, properties = '') => `<w:p>${properties && `<w:pPr>${properties}</w:pPr>`}${inner}</w:p>`
+let ids = 10
+const by = (author = '张三') => `w:id="${ids++}" w:author="${author}" w:date="2026-12-01T00:00:00Z"`
+const tracked = (kind, inner, author) => `<w:${kind} ${by(author)}>${inner}</w:${kind}>`
+/** A paragraph whose alignment was changed while changes were tracked. */
+const realigned = inner => p(inner, `<w:jc w:val="center"/><w:pPrChange ${by()}><w:pPr><w:jc w:val="left"/></w:pPr></w:pPrChange>`)
+const control = (kind, id, inner) => `<w:sdt><w:sdtPr>${kind}<w:id w:val="${id}"/></w:sdtPr><w:sdtContent>${inner}</w:sdtContent></w:sdt>`
+const cell = inner => `<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>${inner}</w:tc>`
+const sect = ({ refs = [], type = '', extra = '' } = {}) => `<w:sectPr>${refs.map(([kind, when, id]) => `<w:${kind}Reference w:type="${when}" r:id="${id}"/>`).join('')}${type && `<w:type w:val="${type}"/>`}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/>${extra}</w:sectPr>`
+const PICTURE = '<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="2" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>219075</wp:posOffset></wp:positionV><wp:extent cx="600000" cy="600000"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="7" name="P"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="7" name="P"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="600000" cy="600000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>'
+
+export async function docx(body, { headers = {}, footnotes = {}, endnotes = {}, comments = '', replies = '', evenAndOdd = false, mode = 15 } = {}) {
+  const zip = new JSZip(), types = [], rels = []
+  const add = (name, kind, xml) => {
+    zip.file(`word/${name}.xml`, xml)
+    types.push(`<Override PartName="/word/${name}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml"/>`)
+    rels.push(`<Relationship Id="${name}" Type="${R}/${kind}" Target="${name}.xml"/>`)
+  }
+  for (const [name, xml] of Object.entries(headers)) {
+    const kind = name.startsWith('header') ? 'header' : 'footer', root = kind === 'header' ? 'w:hdr' : 'w:ftr'
+    add(name, kind, `<${root} ${NS}>${xml}</${root}>`)
+  }
+  for (const [kind, notes] of [['footnote', footnotes], ['endnote', endnotes]]) {
+    if (!Object.keys(notes).length) continue
+    const line = (id, type) => `<w:${kind} w:id="${id}" w:type="${type}"><w:p><w:r><w:${type}/></w:r></w:p></w:${kind}>`
+    add(kind + 's', kind + 's', `<w:${kind}s ${NS}>${line(-1, 'separator')}${line(0, 'continuationSeparator')}${Object.entries(notes).map(([id, xml]) => `<w:${kind} w:id="${id}">${xml}</w:${kind}>`).join('')}</w:${kind}s>`)
+  }
+  if (comments) add('comments', 'comments', `<w:comments ${NS} xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml">${comments}</w:comments>`)
+  if (replies) {
+    zip.file('word/commentsExtended.xml', `<w15:commentsEx xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml">${replies}</w15:commentsEx>`)
+    types.push('<Override PartName="/word/commentsExtended.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml"/>')
+    rels.push('<Relationship Id="commentsExtended" Type="http://schemas.microsoft.com/office/2011/relationships/commentsExtended" Target="commentsExtended.xml"/>')
+  }
+  add('settings', 'settings', `<w:settings ${NS}>${evenAndOdd ? '<w:evenAndOddHeaders/>' : ''}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${mode}"/></w:compat></w:settings>`)
+  rels.push(`<Relationship Id="img" Type="${R}/image" Target="media/i.png"/>`)
+  zip.file('word/media/i.png', PNG)
+  zip.file('[Content_Types].xml', `<Types xmlns="${P}content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>${types.join('')}</Types>`)
+  zip.file('_rels/.rels', `<Relationships xmlns="${P}relationships"><Relationship Id="d" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`)
+  zip.file('word/_rels/document.xml.rels', `<Relationships xmlns="${P}relationships">${rels.join('')}</Relationships>`)
+  zip.file('word/document.xml', `<w:document ${NS}><w:body>${body}</w:body></w:document>`)
+  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
+}
+
+/** Sections of two paragraphs, each with its own header and footer. */
+function sections(types, { extra = '', evenAndOdd = false, start = r } = {}) {
+  const headers = {}, last = types.length - 1
+  let body = ''
+  types.forEach((type, i) => {
+    const refs = (evenAndOdd ? ['default', 'even'] : ['default']).flatMap(when => ['header', 'footer'].map(kind => {
+      const id = kind + when + i
+      headers[id] = p(r(`第${i + 1}节${kind}${when}`))
+      return [kind, when, id]
+    }))
+    const properties = sect({ refs, type, extra: i ? extra : '' })
+    body += p(start(`第${i + 1}节正文一`)) + (i < last ? p(r(`第${i + 1}节正文末`), properties) : p(r(`第${i + 1}节正文末`)) + properties)
+  })
+  return docx(body, { headers, evenAndOdd })
+}
+const one = (body, parts) => docx(p(r('正文第一段')) + body + sect(), parts)
+const cite = (id, kind = 'footnote') => `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`
+const FOOT = '<w:r><w:footnoteRef/></w:r>', END = '<w:r><w:endnoteRef/></w:r>'
+const PART = '<w:docPartObj><w:docPartGallery w:val="Page Numbers (Bottom of Page)"/><w:docPartUnique/></w:docPartObj>'
+const LIST = '<w:dropDownList><w:listItem w:displayText="甲" w:value="1"/></w:dropDownList>'
+const sentence = inner => p(r('保留的开头') + inner + r('保留的结尾'))
+const sameRun = (after, kind = 'footnote') => one(p(r('前文') + `<w:r><w:${kind}Reference w:id="1"/>${after}</w:r>` + r('后文')),
+  { footnotes: { 1: p(FOOT + r('注一')) }, endnotes: { 1: p(END + r('尾一')) } })
+
+const UNDERLINED = inner => `<w:r><w:rPr><w:u w:val="single"/></w:rPr>${inner}</w:r>`
+const table = rows => `<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>${rows.map(cells => `<w:tr>${cells.map(cell).join('')}</w:tr>`).join('')}</w:tbl>`
+const signature = mode => one(table([[p(r('甲方：') + UNDERLINED('<w:t xml:space="preserve">        </w:t>')), p(r('签字：') + UNDERLINED('<w:tab/><w:tab/>'))]]) + p(r('表后一段')), { mode })
+const FRAME = '<w:framePr w:hSpace="180" w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:y="1"/>'
+const DROPPED = '<w:framePr w:dropCap="drop" w:lines="2" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/>'
+const changed = () => sentence(tracked('ins', r('加上的'))) + p(r('没动的')) + sentence(tracked('del', d('删掉的'), '李四')) + sentence(tracked('moveFrom', r('挪走的'))) + sentence(tracked('moveTo', r('挪走的')))
+  + table([[sentence(tracked('ins', r('格里加的'))), sentence(tracked('del', d('格里删的')))]]) + p(r('最后一段'))
+/** A paragraph, and a table row, added or deleted whole and formatted while changes were tracked. */
+const whole = (kind, words, properties = '<w:jc w:val="center"/>') => p(tracked(kind, kind === 'del' ? d(words) : r(words)),
+  `${properties}<w:rPr><w:${kind} ${by()}/></w:rPr><w:pPrChange ${by()}><w:pPr><w:jc w:val="left"/></w:pPr></w:pPrChange>`)
+const row = (kind, words) => table([['一', '二'].map(n => whole(kind, words + n))]).match(/<w:tr>[^]*<\/w:tr>/)[0].replace('<w:tr>', `<w:tr><w:trPr><w:${kind} ${by()}/></w:trPr>`)
+/** `before` changes come first: which paragraphs the engine loses a change in depends on how many there are. */
+const formatted = before => one(p(r('开头') + ['ins', 'del', 'ins'].slice(0, before).map((kind, i) => tracked(kind, kind === 'del' ? d('前删' + i) : r('前加' + i)) + r('隔开')).join(''))
+  + whole('ins', '新加的一段') + p(r('没动的一段')) + whole('del', '删掉的一段') + p(r('没动的又一段'))
+  + table([[p(r('甲')), p(r('乙'))], [p(r('丙')), p(r('丁'))]]).replace('</w:tbl>', () => row('ins', '新加的行') + row('del', '删掉的行') + '</w:tbl>') + p(r('最后一段')))
+/** Three notes, each added or deleted whole, its number included. */
+const notes = (kind, note, number) => one(p(r('前文') + [1, 2, 3].map(id => tracked(kind, cite(id, note)) + r('后文' + id)).join('')),
+  { [note + 's']: Object.fromEntries([1, 2, 3].map(id => [id, p(tracked(kind, number + (kind === 'del' ? d('注' + id) : r('注' + id))))])) })
+const INS_END = () => `<w:rPr><w:ins ${by()}/></w:rPr>`, DEL_END = () => `<w:rPr><w:del ${by()}/></w:rPr>`
+/** Eight times over: which of them the engine loses depends on how many changes there are. */
+const manyTimes = paragraph => one(Array.from({ length: 8 }, paragraph).join('') + p(r('最后一段')))
+const manyDeleted = () => Array.from({ length: 7 }, (_, i) => realigned(tracked('del', d(`删${i}`)) + r(`留${i}`))).join('')
+const beside = inner => one(sentence(inner))
+
+/** One change of a file reworded on the way is accepted or rejected: the others stay, and that one does not come back. */
+async function resolved(action, left) {
+  const file = inner => { ids = 500; return one(table([[p(r('甲方'), FRAME), p(r('乙方'), FRAME)]]) + realigned(inner + r('原来的')) + p(r('隔开')) + realigned(tracked('del', d('删掉的')) + r('留下的')) + p(r('最后一段'))) }
+  return [[`one of the changes: ${action}`, await file(tracked('ins', r('加上的'))), true, [['resolve', { text: '加上的', action }]], await file(left)]]
+}
+
+/**
+ * [name, file, whether the engine loses something of it when it is opened as it is, and for a file changed on the way:
+ * the commands (`resolve` takes the change by its words), and the file it must then say the same as]
+ */
+export const cases = async () => [
+  ['sections odd', await sections(['', '', 'oddPage', '']), true],
+  ['sections even and odd', await sections(['', '', 'evenPage', 'oddPage']), true],
+  ['sections all odd', await sections(['oddPage', 'oddPage', 'oddPage']), true],
+  ['sections odd, numbering restarts, even headers', await sections(['', 'oddPage'], { evenAndOdd: true, extra: '<w:pgNumType w:start="1"/>' }), true],
+  ['sections continuous with own headers', await sections(['', 'continuous']), true],
+  ['sections odd, even and continuous, each starting with a deletion', await sections(['', 'oddPage', 'evenPage', 'continuous'], { start: t => tracked('del', d('删掉的')) + r(t) }), true],
+  ['sections odd, even and continuous, each starting with a paragraph deleted whole', await sections(['', 'oddPage', 'evenPage', 'continuous'], { start: t => tracked('del', d(t)) }), true],
+  ['sections next page', await sections(['', 'nextPage', '']), false],
+  ['header ends with a floating table', await docx(p(r('正文第一段')) + sect({ refs: [['header', 'default', 'header1']] }), { headers: {
+    header1: `<w:tbl><w:tblPr><w:tblpPr w:vertAnchor="page" w:horzAnchor="page" w:tblpX="500" w:tblpY="400"/><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid><w:tr>${cell(p(r('标志')))}${cell(p(r('某某律师事务所')) + p(r('地址一行')) + p(r('电话末行')))}</w:tr></w:tbl>` } }), true],
+  ['deleted text around a floating picture', await one(sentence(tracked('del', d('删掉的前半') + PICTURE + d('删掉的后半')))), true],
+  ['inserted text after a floating picture', await one(sentence(tracked('ins', PICTURE + r('新加的一句话')))), true],
+  ['deleted text left outside its deletion', await one(sentence(tracked('del', PICTURE + d('删掉的前半')) + d('删掉的后半'))), true],
+  ['special controls around footnotes', await one(p(r('正文') + cite(1) + r('中间') + cite(2) + r('结尾')),
+    { footnotes: { 1: control(PART, 3, p(FOOT + r('注一'))), 2: control(PART, 4, p(FOOT + r('注二'))) } }), true],
+  ['special controls around endnotes', await one(p(r('正文') + cite(1, 'endnote') + r('中间') + cite(2, 'endnote') + r('结尾')),
+    { endnotes: { 1: control(LIST, 3, p(END + r('尾一'))), 2: control(LIST, 4, p(END + r('尾二'))) } }), true],
+  ['footnote number, line break and text in one run', await sameRun('<w:br/><w:t>紧跟的文字</w:t>'), true],
+  ['footnote number and text in one run', await sameRun('<w:t>紧跟的文字。</w:t>'), true],
+  ['endnote number and text in one run', await sameRun('<w:t>紧跟的文字。</w:t>', 'endnote'), true],
+  ['deletion that starts a realigned paragraph', await manyTimes(() => realigned(tracked('del', d('删掉的')) + r('留下的'))), true],
+  ['realigned paragraphs deleted whole', await one(realigned(tracked('del', d('删掉的一段'))) + realigned(tracked('del', d('删掉的又一段'))) + p(r('最后一段'))), true],
+  ['paragraphs in a row added or deleted whole and formatted', await one(['del', 'ins'].map(kind => [1, 2, 3].map(n => whole(kind, `${kind}第${n}段`)).join('') + p(r('没动的一段'))).join('')), true],
+  ['insertion that starts a realigned paragraph', await manyTimes(() => realigned(tracked('ins', r('加上的')) + r('原来的'))), true],
+  ['deletion of another person\'s insertion in a realigned paragraph', await manyTimes(() => realigned(tracked('ins', tracked('del', d('先加后删'), '李四')) + r('留下的'))), true],
+  ['large table of realigned cells with deletions', await one(table(Array.from({ length: 40 }, (_, i) => [realigned(tracked('del', d(`删${i}`)) + r(`留${i}`)), realigned(r(`价${i}`))])) + p(r('最后一段'))), true],
+  ['paragraph realigned and its start deleted here', await one(manyDeleted() + p(r('要删的字留下的字')) + p(r('最后一段'))), true,
+    [['set_track_changes', { on: true }], ['set_paragraph_format', { paragraphIndex: 8, alignment: 'center' }], ['delete_text', { text: '要删的字' }]],
+    await one(manyDeleted() + realigned(tracked('del', d('要删的字')) + r('留下的字')) + p(r('最后一段')))],
+  ['deletion of the same person\'s insertion', await one(sentence(tracked('ins', r('加') + tracked('del', d('先加后删')) + r('留')))), true],
+  ['floating picture before a deletion', await beside(PICTURE + tracked('del', d('删掉的'))), true],
+  ['floating picture after a deletion', await beside(tracked('del', d('删掉的')) + PICTURE), false],
+  ['floating picture between deletions', await beside(tracked('del', d('删一')) + PICTURE + tracked('del', d('删二'))), true],
+  ['floating picture before an insertion', await beside(PICTURE + tracked('ins', r('加上的'))), true],
+  ['footnote number before a deletion', await one(p(r('前文') + cite(1) + r('后文')), { footnotes: { 1: p(FOOT + tracked('del', d('删掉的')) + r('留下的')) } }), true],
+  // The paragraph ends that are changes themselves stay so when a picture is taken out of a change next to them.
+  ['paragraphs split and joined, floating picture before a deletion', await one(p(r('前半'), INS_END()) + p(r('后半')) + p(r('甲段') + PICTURE + tracked('del', d('甲段的尾巴')), DEL_END()) + p(r('乙段')) + p(r('最后一段'))), true],
+  ['frame in a table cell, changes after it', await one(table([[p(r('甲方'), FRAME), p(r('乙方'), FRAME)]]) + changed()), true],
+  ['frame opening the file, a table of frames, changes after it', await docx(p(r('信头'), FRAME) + table([[p(r('甲方'), FRAME), p(r('乙方'), FRAME)]]) + changed() + sect()), true],
+  ['dropped capital, changes after it', await one(p(r('首'), '<w:keepNext/>' + DROPPED) + p(r('字下沉')) + changed()), true],
+  ['frame with changes in it and right after it', await one(p(r('边注') + tracked('ins', r('框里加的')) + tracked('del', d('框里删的')), FRAME) + changed()), true],
+  ['frame starting with a deletion, changes after it', await one(p(tracked('del', d('框里删的')) + r('边注'), FRAME) + changed()), true],
+  ['frame in a table cell starting with a deletion, changes after it', await one(table([[p(tracked('del', d('格里删的')) + r('甲方'), FRAME), p(tracked('del', d('整格删的')), FRAME)]]) + changed()), true],
+  ...await Promise.all([0, 1, 2, 3].map(async before => [`added and deleted whole and formatted, ${before} changes before`, await formatted(before), true])),
+  ...await Promise.all([['ins', 'added'], ['del', 'deleted']].flatMap(([kind, said]) => [['footnote', FOOT], ['endnote', END]].map(async ([note, number]) => [`${note}s ${said} whole`, await notes(kind, note, number), true]))),
+  ...await resolved('accept', r('加上的')), ...await resolved('reject', ''),
+  ['blanks to sign on, Word 2007 layout', await signature(12), true],
+  ['blanks to sign on, Word 2010 layout', await signature(14), true],
+  ['blanks to sign on, current layout', await signature(15), false],
+]
+
+const decode = t => t.replace(/&(lt|gt|quot|apos|amp);/g, (_, n) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[n])
+const attr = (tag, name) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]
+
+/** The bookmarks of ours left in a file. */
+export async function ours(bytes) {
+  const zip = await JSZip.loadAsync(bytes)
+  return (await Promise.all(zip.file(/^word\/[^/]*\.xml$/).map(part => part.async('string')))).flatMap(xml => xml.match(/_awd(?:sec|frame|end|row)_[^"]*/g) || [])
+}
+
+/** The file as text, for exact comparison; what is written differently but means the same reads the same. */
+export async function story(bytes) {
+  const zip = await JSZip.loadAsync(bytes), read = async name => (await zip.file(name)?.async('string')) || ''
+  const rels = Object.fromEntries([...(await read('word/_rels/document.xml.rels')).matchAll(/<Relationship\s[^>]*>/g)].map(([rel]) => [attr(rel, 'Id'), 'word/' + attr(rel, 'Target')]))
+  const notes = {}
+  const text = xml => {
+    let out = '', kind = '', last = ''
+    const say = (words, next = within.at(-1) || '') => { if (kind !== next) out += (kind && '}') + (next && next + '{'); kind = next; out += words }
+    const within = [], who = tag => attr(tag, 'w:author') + ' ' + attr(tag, 'w:date')
+    let rowOf = ''
+    let mark = ''
+    const read = xml.replace(/<w:pPrChange [^>]*(?:\/>|>(?:<w:pPr>[^]*?<\/w:pPr>|<w:pPr\/>)?<\/w:pPrChange>)/g, '').replace(/<mc:Fallback>[^]*?<\/mc:Fallback>|<w:[pr]Pr>[^]*?<\/w:[pr]Pr>|<w:sectPr[ >][^]*?<\/w:sectPr>/g, part => part.startsWith('<w:pPr') ? (part.match(/<w:framePr [^>]*>/)?.[0].replace('w:framePr', 'w:framed') || '') + (part.match(/<w:(?:ins|del|moveFrom|moveTo) [^>]*>/)?.[0].replace(/w:(?:ins|moveTo) /, 'w:markOf w:kind="ins" ').replace(/w:(?:del|moveFrom) /, 'w:markOf w:kind="del" ') || '') + (part.includes('<w:sectPr') ? '<w:lastOfSection/>' : '') : '')
+    for (const found of read.matchAll(/<(\/?[\w:]+)[^>]*>([^<]*)/g)) {
+      const [tag, name, words] = found
+      if (name === 'w:trPr') { rowOf = '-'; continue }
+      if (name === '/w:trPr') { rowOf = ''; continue }
+      if (rowOf) { if (/^w:(?:ins|del)$/.test(name)) say(`(row ${name.slice(2)} ${who(tag)})`, ''); continue }
+      const change = name.match(/^(\/?)w:(ins|del|moveFrom|moveTo)$/)
+      if (change?.[1]) within.pop()
+      else if (change) { if (!tag.includes('/>')) within.push((within.at(-1) || '') + (/^(?:del|moveFrom)$/.test(change[2]) ? 'del ' : 'ins ') + who(tag)) }
+      else if (name === 'w:t' || name === 'w:delText') { if (words) say(decode(words), name === 'w:delText' ? within.at(-1) || kind : undefined) }
+      else if (name === 'pic:pic') say('[picture]')
+      else if (/^w:(?:foot|end)noteRef$/.test(name)) say('#')
+      else if (name === 'w:tab') say('\t')
+      else if (name === 'w:br') say('\v')
+      else if (/^w:(foot|end)noteReference$/.test(name)) say('[' + notes[name[2] + attr(tag, 'w:id')] + ']')
+      else if (name === 'w:framed') say(`(frame ${tag.match(/w:[a-zA-Z]+="[^"]*"/g).sort().join(' ')})`, '')
+      else if (name === 'w:tblpPr') say(`(table at ${attr(tag, 'w:tblpX')} ${attr(tag, 'w:tblpY')})`, '')
+      else if (name === 'w:lastOfSection') last = '§'
+      else if (name === 'w:markOf') mark = `(${attr(tag, 'w:kind')} ${who(tag)})`
+      else if (name === '/w:p') {
+        // Known, and not written here: the engine keeps no such mark on the last paragraph of a cell, note or file, or before a table.
+        const rest = read.slice(found.index + found[0].length), kept = rest && !/^(?:<w:(?:bookmark|commentRange)(?:Start|End) [^>]*>)*\s*(?:<w:tbl>|<\/w:(?:tc|body)>)/.test(rest)
+        say('¶' + (kept ? mark : '') + last, '')
+        last = mark = ''
+      }
+    }
+    return out
+  }
+  for (const kind of ['footnote', 'endnote']) {
+    for (const [, id, xml] of (await read(`word/${kind}s.xml`)).matchAll(new RegExp(`<w:${kind} [^>]*w:id="(-?\\d+)"[^>]*>([^]*?)</w:${kind}>`, 'g'))) notes[kind[0] + id] = text(xml).trim()
+  }
+  const xml = await read('word/document.xml'), evenAndOdd = /<w:evenAndOddHeaders\/>/.test(await read('word/settings.xml')), shown = {}, sections = []
+  // Word itself puts an empty paragraph after a table that ends a header, so empty ones at the end do not count.
+  for (const [, properties] of xml.matchAll(/<w:sectPr[ >]([^]*?)<\/w:sectPr>/g)) {
+    for (const [ref, kind] of properties.matchAll(/<w:(header|footer)Reference\s[^>]*>/g)) shown[`${kind} ${attr(ref, 'w:type')}`] = text(await read(rels[attr(ref, 'r:id')])).replace(/¶+$/, '')
+    const inUse = key => key.endsWith('default') || (key.endsWith('even') ? evenAndOdd : /<w:titlePg\/>/.test(properties))
+    sections.push({ starts: properties.match(/<w:type w:val="(\w+)"/)?.[1] || 'nextPage', ...Object.fromEntries(Object.entries(shown).filter(([key]) => inUse(key)).sort()) })
+  }
+  return { body: text(xml), sections, mode: (await read('word/settings.xml')).match(/"compatibilityMode"[^>]*w:val="(\d+)"/)?.[1] }
+}

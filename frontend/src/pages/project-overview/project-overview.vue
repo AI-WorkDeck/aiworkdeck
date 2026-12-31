@@ -5938,7 +5938,7 @@ export default {
     async prepareMatterArchiveExport() {
       const result = await flushDirtyEditors(this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
       if (result && result.failed > 0) {
-        throw new Error(this.$t('version.archiveSaveBeforeExportFailed'))
+        throw new Error(this.$t(result.copyOnly ? 'editor.copyOnlyLeave' : 'version.archiveSaveBeforeExportFailed'))
       }
       return result
     },
@@ -5975,7 +5975,12 @@ export default {
         const result = await flushDirtyEditors(
           this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
+          const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
+          if (refused) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'),
+              content: refused.invalidDocxLink ? this.$t('editor.invalidDocxLink', refused.invalidDocxLink) : this.$t('editor.invalidDocxSave'),
+              showCancel: false, confirmText: this.$t('editor.keepEditing') })
+          } else uni.showToast({ title: this.$t(result.copyOnly ? 'editor.copyOnlyLeave' : 'editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
       } catch (e) {
@@ -6148,7 +6153,7 @@ export default {
     async prepareVersionCommit() {
       const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0 })
       if (result.failed) {
-        uni.showToast({ title: this.$t('version.saveBeforeCommitFailed'), icon: 'none', duration: 4000 })
+        uni.showToast({ title: this.$t(result.copyOnly ? 'editor.copyOnlyLeave' : 'version.saveBeforeCommitFailed'), icon: 'none', duration: 4000 })
         return false
       }
       return true
@@ -7112,7 +7117,7 @@ export default {
         const result = await flushDirtyEditors(
           this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
+          uni.showToast({ title: this.$t(result.copyOnly ? 'editor.copyOnlyLeave' : 'editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
       } catch (e) {
@@ -7999,7 +8004,12 @@ export default {
         const result = await flushDirtyEditors(
           this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
+          const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
+          if (refused) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'),
+              content: refused.invalidDocxLink ? this.$t('editor.invalidDocxLink', refused.invalidDocxLink) : this.$t('editor.invalidDocxSave'),
+              showCancel: false, confirmText: this.$t('editor.keepEditing') })
+          } else uni.showToast({ title: this.$t(result.copyOnly ? 'editor.copyOnlyLeave' : 'editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
         return await confirmLeaveWithDrafts(this.projectId, attempt)
@@ -10138,7 +10148,7 @@ export default {
       const projectId = this.projectId
       const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0 })
       if (result.failed || String(projectId) !== String(this.projectId) || !this.isScratchWorkspace) {
-        throw new Error(this.$t('version.saveBeforeCommitFailed'))
+        throw new Error(this.$t(result.copyOnly ? 'editor.copyOnlyLeave' : 'version.saveBeforeCommitFailed'))
       }
     },
 

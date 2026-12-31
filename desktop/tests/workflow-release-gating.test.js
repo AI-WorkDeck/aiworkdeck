@@ -663,3 +663,12 @@ test('ci.yml: DPIA and PPT suites are job-gated by changed paths on PRs and alwa
   }
   assert.ok(!wf.on.pull_request || !wf.on.pull_request.paths, 'no workflow-level paths filter: it would leave required checks pending')
 })
+
+test('the update signing key is used in one step only: the release job, after the checks, into a draft', () => {
+  const { jobs } = loadWorkflow('desktop-build.yml')
+  const uses = Object.entries(jobs).flatMap(([job, { env, steps }]) => [{ env }, ...(steps || [])]
+    .filter((part) => JSON.stringify(part).includes('UPDATE_SIGNING_KEY')).map((step) => [job, step.name]))
+  assert.deepEqual(uses, [['release', 'Check the manifest, add full installers, sign']])
+  assert.ok(!jobs.release.steps.some((s) => s.uses?.startsWith('actions/upload-artifact')), 'the signed manifest stays in the draft')
+  assert.equal(jobs.release.steps.find((s) => s.uses?.startsWith('softprops/action-gh-release')).with.draft, true)
+})

@@ -830,26 +830,27 @@ class ProjectFileNameCaseTest {
     }
 
     @Test
-    @DisplayName("write_file：与另一份文件只差大小写时拒绝，那份文件不变；根目录与子文件夹一样")
-    void writingATextFileOntoACaseVariantIsRefused() throws Exception {
-        assumeTrue(ignoresCase, "needs a disk that ignores case");
+    @DisplayName("write_file：与另一份文件只差大小写时另存带编号的一份，那份文件不变；根目录与子文件夹一样")
+    void writingATextFileOntoACaseVariantIsNumbered() throws Exception {
         for (Long parent : new Long[] {null, folder(null, "F").getId()}) {
             ProjectFile old = file(parent, "Notes.md", "old");
             String out = writeFile(parent, "notes.md", "new");
-            assertTrue(out.startsWith("Error") && out.contains("notes.md"), out);
+            assertTrue(out.contains("\"file_name\":\"notes (1).md\""), out);
             assertEquals("old", content(old.getId()));
+            assertEquals("new", content(com.checkba.service.ai.tools.GeneratedFileLocation.createdId(out)));
         }
-        assertEquals(3, files.count());
+        assertEquals(5, files.count());
     }
 
     @Test
-    @DisplayName("write_file：完全同名照旧更新同一份")
-    void writingATextFileUnderItsOwnNameStillUpdatesIt() throws Exception {
+    @DisplayName("write_file：完全同名也另存带编号的一份，两份都在")
+    void writingATextFileUnderAnExistingNameKeepsBoth() throws Exception {
         ProjectFile old = file(null, "Notes.md", "old");
         String out = writeFile(null, "Notes.md", "new");
         assertFalse(out.startsWith("Error"), out);
-        assertEquals("new", content(old.getId()));
-        assertEquals(1, files.count());
+        assertEquals("old", content(old.getId()));
+        assertEquals("new", content(com.checkba.service.ai.tools.GeneratedFileLocation.createdId(out)));
+        assertEquals(2, files.count());
     }
 
     @Test

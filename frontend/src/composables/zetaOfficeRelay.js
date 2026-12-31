@@ -24,6 +24,8 @@
 // isolated<->non-isolated boundary, which would need on-device validation
 // first. (Transfer stays a possible later optimization — see #47 notes.)
 
+import { withEngineShape } from '../utils/docxEngineShape.js'
+
 const TAG = 'lo-relay' // ignore unrelated messages on a shared channel
 
 /**
@@ -127,6 +129,8 @@ export function actionBudgetMs(action) {
 export const PROBE_ACTION = 'get_ui_state'
 export const PROBE_BUDGET_MS = 3000
 
+const isZip = value => { const head = value instanceof ArrayBuffer ? new Uint8Array(value, 0, Math.min(2, value.byteLength)) : value; return head?.[0] === 0x50 && head?.[1] === 0x4b }
+
 /**
  * HOST side: an executeCommand(action, params) that round-trips to the webview.
  * SAME contract as libreofficeExecutorClient.executeCommand, so useEditorBridge
@@ -154,6 +158,8 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
   let seq = 0
   let disposed = false
   let terminalResult
+  let docxBaseline = Promise.resolve(new Set())
+  let preparing = null // a file being prepared for the editor: later commands wait, so the order stays
   const disposedResult = () => ({ success: false, code: 'EDITOR_DISPOSED', message: 'Editor closed / 编辑器已关闭' })
   let readyCb = onReady
   const pending = new Map() // reqId -> {resolve, timer}
@@ -205,6 +211,18 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
     // Only the cancellable standalone comparison may opt out of the deadline.
     const waitForCompletion = callOpts?.waitForCompletion === true &&
       (action === 'build_comparison_document' || action === 'export_document')
+    const previousBaseline = docxBaseline
+    let openedBaseline
+    const sources = action === 'load_document' ? [params.bytes] : action === 'build_comparison_document' ? [params.baseBytes, params.revisedBytes]
+      : action === 'build_merge_draft' ? [params.baseBytes, params.otherBytes, params.mainBytes] : []
+    if (sources.some(bytes => bytes?.byteLength || bytes?.length)) {
+      openedBaseline = import('../utils/docxSaveGuard.js').then(async ({ readDocxBaseline }) => {
+        const baselines = await Promise.all(sources.filter(Boolean).map(bytes => readDocxBaseline(bytes)))
+        return baselines.includes(null) ? null : new Set(baselines.flatMap(names => [...names]))
+      }).catch(error => { console.warn('[docx-save-check] Baseline unavailable:', error); return null })
+      docxBaseline = openedBaseline
+    }
+    const exportBaseline = docxBaseline
     const reqId = 'rly_' + Date.now() + '_' + (++seq)
     // Whole-document transfers (load/export can be tens of MB and the worker
     // marshals every byte into UNO) and whole-document batch edits get a longer
@@ -238,11 +256,52 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
         pending.delete(reqId)
         resolve({ success: false, message: 'LibreOffice relay send failed: ' + action + ': ' + (e && e.message ? e.message : String(e)) })
       }
+      const post = params => {
+        if (!pending.has(reqId)) return
+        try {
+          const sent = send({ __lo: TAG, type: 'exec', reqId, action, params, ...(waitForCompletion ? { waitForCompletion: true } : {}) })
+          if (sent && typeof sent.then === 'function') sent.then(null, sendFailed)
+        } catch (e) {
+          sendFailed(e)
+        }
+      }
+      // A Word file's fields must keep their words (utils/docxFieldText.js); everything else is sent at once.
+      const packages = Object.entries(params || {}).filter(([, value]) => sources.includes(value) && isZip(value))
+      if (!packages.length) { if (preparing) preparing.then(() => post(params)); else post(params); return }
+      const prepared = import('../utils/docxFieldText.js')
+        .then(async ({ holdFields }) => {
+          const opening = packages.map(() => ({}))
+          const held = await Promise.all(packages.map(async ([key, value], i) => [key, await holdFields(value, opening[i])]))
+          return { ...params, ...Object.fromEntries(held), fixedNumbers: opening.flatMap(one => one.fixedNumbers || []) }
+        })
+        .catch(error => { console.warn('[docx-fields] Unavailable:', error); return params })
+      const turn = Promise.all([prepared, preparing]).then(([held]) => { if (preparing === turn) preparing = null; post(held) })
+      preparing = turn
+    }).then(async result => {
+      if (openedBaseline && result?.success === false && !result.outcomeUnknown && docxBaseline === openedBaseline) docxBaseline = previousBaseline
+      // Both LOWA and native Writer, including autosave, Save As and exports,
+      // cross this relay before callers can publish bytes or accept a save.
+      // The open-time baseline (dev-board#2775) stands for a save of the untouched file: the same check and field release.
+      if (action === 'load_document' && result?.success && result.baselineBytes) {
+        try {
+          const { guardDocxExport } = await import('../utils/docxSaveGuard.js')
+          const checked = await guardDocxExport({ success: true, bytes: result.baselineBytes }, { baseline: await openedBaseline })
+          const { baselineBytes, ...rest } = result
+          return disposed ? terminalResult : checked?.success && checked.bytes ? { ...rest, baselineBytes: checked.bytes }
+            : { ...rest, baselineRevisionMarks: undefined, baselineError: checked?.code || 'baseline check failed' }
+        } catch (error) {
+          const { baselineBytes, baselineRevisionMarks, ...rest } = result
+          return disposed ? terminalResult : { ...rest, baselineError: 'baseline check unavailable' }
+        }
+      }
+      if (action !== 'export_document' || !result?.success || !result.bytes) return result
       try {
-        const sent = send({ __lo: TAG, type: 'exec', reqId, action, params, ...(waitForCompletion ? { waitForCompletion: true } : {}) })
-        if (sent && typeof sent.then === 'function') sent.then(null, sendFailed)
-      } catch (e) {
-        sendFailed(e)
+        const { guardDocxExport } = await import('../utils/docxSaveGuard.js')
+        const checked = await guardDocxExport(result, { baseline: await exportBaseline })
+        return disposed ? terminalResult : checked
+      } catch (error) {
+        console.warn('[docx-save-check] Unavailable; keeping the original export:', error)
+        return disposed ? terminalResult : result
       }
     })
   }
@@ -260,7 +319,7 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
     pending.clear()
     tombstones.clear()
   }
-  return { executeCommand, dispose }
+  return withEngineShape({ executeCommand, dispose })
 }
 
 /**

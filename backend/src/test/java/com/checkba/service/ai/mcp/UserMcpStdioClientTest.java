@@ -40,7 +40,13 @@ class UserMcpStdioClientTest {
     private void assertStopped() throws Exception {
         long pid = Long.parseLong(Files.readString(Path.of(trace() + ".pid")));
         assertTimeoutPreemptively(Duration.ofSeconds(2), () -> { while (ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false)) Thread.sleep(20); });
-        assertFalse(Thread.getAllStackTraces().keySet().stream().anyMatch(t -> t.isAlive() && t.getName().equals("user-mcp-stdio-" + pid)), "No reader, writer or stderr drainer may survive cleanup");
+        // awaitTermination returns before the pool's workers have fully exited, so give them a bounded wait.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (!thread.getName().equals("user-mcp-stdio-" + pid)) continue;
+            thread.join(Math.max(1, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())));
+            assertFalse(thread.isAlive(), "No reader, writer or stderr drainer may survive cleanup");
+        }
     }
     private void awaitMethod(String method) throws Exception {
         assertTimeoutPreemptively(Duration.ofSeconds(4), () -> {
@@ -203,7 +209,8 @@ class UserMcpStdioClientTest {
                 "C:\\path with spaces\\", "slash\\\"quote", "line\nbreak");
         List<String> arguments = new ArrayList<>(List.of("-e", script, "--"));
         arguments.addAll(values);
-        var config = new UserMcpStdioClient.Config("node", arguments, Map.of(), temp.toString(), 5);
+        // Starting node on a loaded build machine can take longer than 5 s (dev-board#3128); this test is not about the limit.
+        var config = new UserMcpStdioClient.Config("node", arguments, Map.of(), temp.toString(), 30);
         var result = client.call(config, "echo", UserMcpStdioFixture.SCHEMA, Map.of("query", "中文 😀"), () -> true);
         var payload = JSON.readTree((String) ((Map<?, ?>) ((List<?>) result.get("content")).get(0)).get("text"));
         assertEquals(JSON.valueToTree(values), payload.path("argv"));

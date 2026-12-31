@@ -237,18 +237,19 @@ class NewFileHeldPlaceTest {
 
     @ParameterizedTest(name = "{0} / {1}")
     @MethodSource("actionsAndKinds")
-    @DisplayName("同名文件在用：新建与上传照旧报错；write_file 就地更新同一份")
+    @DisplayName("同名文件在用：新建与上传照旧报错；write_file 另存带编号的一份，原文件不变")
     void aNameInUseKeepsItsBehaviour(Action action, Kind kind) throws Exception {
         setUp(kind, action.inFolder);
         ProjectFile live = seed(action.name, action.type(), original(action));
         Outcome outcome = run(action, action.name);
-        assertEquals(1, liveFiles().size());
+        assertEquals(action.writeFile() ? 2 : 1, liveFiles().size());
         if (action.writeFile()) {
             assertNull(outcome.error);
-            assertEquals(live.getId(), outcome.file.getId());
-            assertEquals(action.name, outcome.file.getName());
-            assertArrayEquals(expected(action), bytes(live.getFilePath()));
-            assertEquals((long) expected(action).length, row(live.getId()).getFileSize());
+            assertNotEquals(live.getId(), outcome.file.getId());
+            assertEquals(numbered(action.name), outcome.file.getName());
+            assertArrayEquals(expected(action), bytes(outcome.file.getFilePath()));
+            assertArrayEquals(original(action), bytes(live.getFilePath()));
+            assertEquals((long) original(action).length, row(live.getId()).getFileSize());
         } else {
             assertInstanceOf(IllegalArgumentException.class, outcome.error);
             assertNull(outcome.file);
@@ -356,7 +357,7 @@ class NewFileHeldPlaceTest {
 
     @ParameterizedTest(name = "{0} / {1}")
     @MethodSource("writeFileAndKinds")
-    @DisplayName("write_file 更新在用的同名文件时正文写不进去：原文件的内容与登记的大小都不变")
+    @DisplayName("write_file 遇到在用的同名文件、正文又写不进去：原文件的内容与登记的大小都不变，也不多出登记")
     void aFailedUpdateKeepsTheFileAndItsSize(Action action, Kind kind) throws Exception {
         setUp(kind, action.inFolder);
         ProjectFile live = seed(action.name, action.type(), OLD_TEXT);

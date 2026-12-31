@@ -10,6 +10,7 @@ export default {
   "updatePreparingVerify": "Menyediakan kemas kini: mengesahkan tandatangan (biasanya mengambil beberapa minit)…",
   "updateRestart": "Mulakan semula untuk kemas kini",
   "updateRestarting": "Menyimpan dan menyediakan untuk memulakan semula…",
+  "updateWaitFiles": "Sedang memproses fail. Kemas kini selepas selesai.",
   "updateDownloading": "Memuat turun kemas kini",
   "updateProgress": "Memuat turun kemas kini {percent}%",
   "updateFailed": "Kemas kini tidak lengkap",

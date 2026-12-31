@@ -3,6 +3,7 @@
 
 package com.checkba.service.vault;
 
+import com.checkba.service.ai.tools.TrackedDocx;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFRun;
@@ -41,6 +42,16 @@ class VaultDocumentConverterTest {
         assertTrue(md.startsWith("## 第二条 交付\n"), md);
         assertTrue(md.contains("应于 **2026 年 3 月** 前交付。"), md);
         assertTrue(md.contains("| 项目 | 金额 |\n| --- | --- |\n| 货款\\|尾款 | 800 |"), md);
+    }
+
+    /** dev-board#3140: the note taken from such a file runs deleted and inserted words together, so it has to say so. */
+    @Test
+    void noteSaysWhenTheChangesCouldNotBeMarked() throws Exception {
+        byte[] docx = TrackedDocx.of(TrackedDocx.p("", TrackedDocx.run("验收期限 ") + TrackedDocx.del("7") + TrackedDocx.ins("15") + TrackedDocx.run(" 日")));
+        assertFalse(VaultDocumentConverter.docxToMarkdown(docx).contains("没能标出来"));
+        String md = VaultDocumentConverter.docxToMarkdown(TrackedDocx.withOversizedPart(docx));
+        assertTrue(md.startsWith("> 这份文件的修订没能标出来"), md);
+        assertTrue(md.contains("验收期限"), md);
     }
 
     @Test
