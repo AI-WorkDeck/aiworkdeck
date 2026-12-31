@@ -208,6 +208,29 @@ test('the end of a paragraph goes before section properties, empty ones too', as
   }
 })
 
+test('a mark in deleted text is still ours under the name the engine gives it, in one place only', async () => {
+  // The engine renames bookmarks in deleted text each time the final text is shown, as an AI read does.
+  const renamed = (x, times = '_副本_1') => x.replace(/_is"/g, `_is${times}"`).replace(/(_awdsec_\w+_(?:odd|even|cont))"/g, `$1${times}"`)
+  const mark = `<w:del ${by('甲', 5)}/>`, gone = `<w:del ${by()}>${dt('删')}</w:del>`
+  const table = properties => `<w:tbl><w:tblPr/><w:tr>${properties}<w:tc>${p(gone)}</w:tc></w:tr></w:tbl>`
+  const bodies = [
+    [p(gone, `<w:rPr>${mark}</w:rPr>`) + table('') + p(''), /<w:rPr><w:del [^>]*\/><\/w:rPr>/g],
+    [p(gone, FRAME) + table('') + p(''), /<w:framePr [^>]*>/g],
+    [p(t('一'), '<w:sectPr/>') + p(gone) + '<w:sectPr><w:type w:val="oddPage"/></w:sectPr>', /w:val="oddPage"/g],
+  ]
+  for (const [body, lost] of bodies) {
+    const engine = x => lost.source.includes('odd') || lost.source.includes('frame') ? x : x.replace(lost, '')
+    const count = async change => {
+      const back = await through(body, x => change(engine(x)))
+      assert.doesNotMatch(back, /_awd/, 'none stays in the file')
+      return (back.match(lost) || []).length
+    }
+    for (const times of ['_副本_1', '_副本_1_副本_1', '_Copy_1']) assert.equal(await count(x => renamed(x, times)), 1, times)
+    const second = (x, name) => x.replace('<w:body>', `<w:body><w:p><w:bookmarkStart w:id="77" w:name="${x.match(/_awd[^"]*/)[0]}${name}"/><w:bookmarkEnd w:id="77"/></w:p>`)
+    assert.equal(await count(x => renamed(second(x, ''))), 0, 'the same name in two places')
+  }
+})
+
 test('a section keeps its odd-page start when it is copied, and loses it with its text', async () => {
   const sect = type => `<w:sectPr>${type && `<w:type w:val="${type}"/>`}<w:pgSz w:w="11906" w:h="16838"/></w:sectPr>`
   const body = p(t('一'), sect('')) + p(t('二')) + sect('oddPage')
