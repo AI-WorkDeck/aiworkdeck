@@ -233,6 +233,10 @@ node brand/tools/snapshot.mjs --record               # write the golden files ag
   must never build a value from `brand.json` itself: both sides would then come from the brand and always agree.
 - `--compare` looks only at texts that name the brand, so other wording changes on master do not disturb it. When you
   replace names in many files, also run `--against` your base: it finds an accident in any other text.
+- The website is always read at the time in `fixtures/golden/website/clock.json`, never at the time of today: some of its
+  legal texts change by themselves on a date, and the comparison must not fail on that day without a change. So it does not
+  see what such a text says later; the website's own `scripts/verify-cn-legal.mts` checks every phase. Move the time only
+  together with `--record`, and say why.
 - A new text is reported and does not fail. A changed or missing text fails, and so does any change to a value.
 - A token that no program replaces fails, in a new text too: a user would see `[[brand]]`.
 - Every check says how much it looked at, and fails when that is nothing.
