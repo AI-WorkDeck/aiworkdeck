@@ -393,12 +393,15 @@ function marksOf(xml, always = false) {
     const former = tags.length ? properties.replace(OWN_CHANGES, '').match(FORMER)?.[0] : ''
     if (former && /<w:(?:ins|del|moveFrom|moveTo) /.test(former)) { some = true; Object.assign(paragraph, { former, kinds: tags.map(kindOf) }) }
     // The engine keeps no mark at the end of a paragraph before a table, in the last one of a cell, nor where a section ends.
-    const lost = !!next || properties.replace(OWN_CHANGES, '').includes('<w:sectPr')
+    const breaks = properties.replace(OWN_CHANGES, '').includes('<w:sectPr'), lost = !!next || breaks
     if (!tags.length || !lost && !paragraph.empty && new Set(tags.map(kindOf)).size < 2) continue
     some = true
-    Object.assign(paragraph, { lost, held: changesIn(xml.slice(start, end)), said: tags.map(tag => {
+    // `outer`: an insertion deleted again. The engine keeps the deletion alone, so elsewhere too only this one is counted here.
+    // `kept`: where a section ends the file is opened without the mark; only an insertion that the engine joins to a change
+    // in the paragraph after it still reaches over the end there, and the editor tells of it itself.
+    Object.assign(paragraph, { lost, kept: breaks && !next && tags.some(tag => kindOf(tag) === 'ins') && new RegExp(TRACKED_TAG.source).test(xml.slice(end + 6, xml.indexOf('</w:p>', end + 6))), held: changesIn(xml.slice(start, end)), said: tags.map(tag => {
       const own = xml.slice(start, end), change = sameChange(tag)
-      return { tag, count: stretches(own, change), had: wordsUnder(own, change), last: lastStretch(own, change), settled: settledWords(own) }
+      return { tag, count: stretches(own, change), had: wordsUnder(own, change), last: lastStretch(own, change), settled: settledWords(own), outer: tags.length > 1 && kindOf(tag) === 'ins' }
     }) })
   }
   for (const row of rows) {
@@ -585,10 +588,10 @@ function restoreMarks(xml, { lists, changes }, nth = 0, tell = () => {}) {
     const sure = one => next === nextNow || how === 'same' && !!text && text === whole && (!one.count || ended(its, one))
     // Elsewhere the engine keeps the deletion, so a paragraph without it has had it rejected.
     const missing = said.filter(({ tag }) => !there.includes(kindOf(tag))), put = end < 0 ? [] : missing.filter(one => sure(one) && same(one)), ends = put.map(({ tag }) => tag)
-    if (lost) for (const one of missing) {
-      if (put.includes(one)) continue
-      if ((one.count ? !without(its, one) : stillStands(one)) || retimed(words(its), sameChange(one.tag), paragraph.held) || moved(paragraph, one)) missed++
-      else if (!copied.has(pair)) settled++
+    for (const one of missing) {
+      if (put.includes(one) || !lost && !one.outer) continue
+      if ((one.count ? !without(its, one) : stillStands(one)) || retimed(words(its), sameChange(one.tag), paragraph.held) || moved(paragraph, one)) missed += lost ? 1 : 0
+      else if (!copied.has(pair) && (!paragraph.kept || one.outer)) settled++
     }
     const own = properties.replace(OWN_CHANGES, part => GONE.repeat(part.length)), back = ends.map(numbered).join('')
     const old = former && how === 'same' && next === nextNow && !own.includes('<w:rPrChange ') && kinds.every(kind => there.includes(kind) || ends.some(tag => kindOf(tag) === kind))
@@ -610,10 +613,11 @@ function restoreMarks(xml, { lists, changes }, nth = 0, tell = () => {}) {
   // One of several that say the same, or without a place of its own: left out, and told of when one of them has its change.
   for (const pair of loose) {
     const [paragraph, could] = pair, { said = [], lost, key, row } = paragraph
-    if (lost) for (const one of said) {
+    for (const one of said) {
+      if (!lost && !one.outer) continue
       const change = sameChange(one.tag)
-      if (could.some(its => unmarkedNow(its, one) && (one.count ? holds(its, one) : its.key === key && stands(change, row, its.row)) || retimed(words(its), change, paragraph.held)) || moved(paragraph, one)) missed++
-      else if (!copied.has(pair) && (could.length ? !left.has(change) || one.count > 0 && !could.some(its => stretches(words(its), change)) : true)) settled++
+      if (could.some(its => unmarkedNow(its, one) && (one.count ? holds(its, one) : its.key === key && stands(change, row, its.row)) || retimed(words(its), change, paragraph.held)) || moved(paragraph, one)) missed += lost ? 1 : 0
+      else if (!copied.has(pair) && (!paragraph.kept || one.outer) && (could.length ? !left.has(change) || one.count > 0 && !could.some(its => stretches(words(its), change)) : true)) settled++
     }
   }
   // A row: the engine loses the mark, or gives it the author of the first cell. Only for a row with every word in its place.

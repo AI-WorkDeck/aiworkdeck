@@ -430,6 +430,15 @@ test('marks that went with their change are counted apart from those not put bac
   assert.deepEqual(await count(rows, x => x.replace(/<w:tbl>.*<\/w:tbl>/, '')), [0, 1], 'the row accepted')
   assert.deepEqual(await count(rows, x => once(once(x, first, t('删一')), second, t('删二'))), [0, 1], 'the row rejected')
   assert.deepEqual(await count(rows, x => once(x, first, t('删一'))), [1, 0], 'half of it')
+  // Inserted by one person and deleted by another: in the text the engine keeps the deletion of such an end, not the insertion.
+  const both = wrapped('ins', wrapped('del', dt('加了又删'), '乙'), '甲'), twice = p(t('前')) + p(both, `<w:rPr><w:ins ${by('甲', 5)}/><w:del ${by('乙', 6)}/></w:rPr>`) + p(t('后'))
+  const whole = /<w:p>(?:(?!<\/w:p>).)*加了又删(?:(?!<\/w:p>).)*<\/w:p>/
+  assert.deepEqual(await count(twice, x => x), [0, 0], 'in the text, put back')
+  assert.deepEqual(await count(twice, x => x.replace(whole, '')), [0, 1], 'in the text, accepted')
+  // Where a section ends the file is opened without the mark, so the editor knows nothing of it.
+  const section = p(t('前')) + p(wrapped('del', dt('删三')), `<w:rPr><w:del ${by('甲', 7)}/></w:rPr><w:sectPr/>`) + p(t('后')), third = wrapped('del', dt('删三'))
+  assert.deepEqual(await count(section, x => x), [0, 0], 'at the end of a section, put back')
+  assert.deepEqual(await count(section, x => once(x, third, t('删三'))), [0, 1], 'at the end of a section, rejected')
 })
 
 test('a table in a content control with nothing said of the control is a table', async () => {
