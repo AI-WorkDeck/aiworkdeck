@@ -314,7 +314,8 @@ test('stalled byte progress times out even if downloader keeps printing', async 
   await mm.download('mineru-models')
   await waitFor(() => events.some((e) => e.phase === 'error'))
   assert.equal(mm.active.size, 0)
-  assert.match(events.find((e) => e.phase === 'error').message, /超时|timed out/)
+  // #3167：mineru 只有一个来源，卡住后先以优先 IPv4 的新进程重试一次，仍卡住才报错
+  assert.match(events.find((e) => e.phase === 'error').message, /没有响应|stopped responding/)
   assert.equal(events.filter((e) => e.phase === 'error').length, 1)
 })
 
@@ -479,4 +480,206 @@ test('the finished-download marker is the file the backend looks for', () => {
   assert.strictEqual(MARKER, '.aiworkdeck-complete')
   const java = fs.readFileSync(path.join(__dirname, '../../backend/src/main/java/com/checkba/service/pack/ModelPresence.java'), 'utf8')
   assert.match(java, /"\.aiworkdeck-complete"|text\("ids\.dataDirName"\) \+ "-complete"/)
+})
+
+// ── dev-board#3167：来源卡住或很慢时换下一个来源，而不是直接报超时 ──
+// 假下载器按 (source, 是否优先 IPv4) 选行为；每次调起记一行 `source:ipv4Flag:pid` 到 calls.log。
+// 行为：
+//   hang  —— 不落任何字节；收到 SIGTERM 后再拖 400ms 才退出（Windows 上 SIGTERM 即 TerminateProcess）
+//   crawl —— 每 20ms 落 100 字节（约 5 KB/s），永不结束
+//   fast  —— 每 20ms 落 20 KB（约 1 MB/s），永不结束
+//   ok    —— 先检查上一个下载进程是否还活着（记进 alive.log），再落完整模型并正常退出
+function makePlanManager(dataDir, pick, events, opts = {}) {
+  const logFile = path.join(dataDir, 'calls.log')
+  const pidFile = path.join(dataDir, 'last.pid')
+  const aliveFile = path.join(dataDir, 'alive.log')
+  const mm = createModelManager({
+    dataDir,
+    resourcesPath: null,
+    packaged: false,
+    onProgress: (e) => events.push(e),
+    progressPollMs: 20,
+    ...opts,
+    spawnSpecOverride: (component, ctx, source) => ({
+      cmd: process.execPath,
+      args: ['-e', `
+        const fs = require('fs'), path = require('path');
+        const ipv4 = process.env.AWD_PREFER_IPV4 || '';
+        fs.appendFileSync(${JSON.stringify(logFile)}, ${JSON.stringify(String(source))} + ':' + ipv4 + ':' + process.pid + '\\n');
+        const modes = ${JSON.stringify(pick)};
+        const mode = modes[${JSON.stringify(String(source))} + ':' + ipv4] || modes[${JSON.stringify(String(source))}] || 'hang';
+        const dir = path.join(process.cwd(), 'models', ${JSON.stringify(component.id.replace('-models', ''))});
+        fs.mkdirSync(dir, { recursive: true });
+        if (mode === 'ok') {
+          let alive = false;
+          try { process.kill(Number(fs.readFileSync(${JSON.stringify(pidFile)}, 'utf8')), 0); alive = true } catch (e) {}
+          fs.appendFileSync(${JSON.stringify(aliveFile)}, String(alive) + '\\n');
+          { ${fixtureCode(component.id)} }
+          process.exit(0);
+        }
+        fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+        process.on('SIGTERM', () => setTimeout(() => process.exit(0), 400));
+        const file = path.join(dir, 'partial-' + process.pid + '.incomplete');
+        if (mode === 'crawl') setInterval(() => fs.appendFileSync(file, Buffer.alloc(100)), 20);
+        else if (mode === 'fast') setInterval(() => fs.appendFileSync(file, Buffer.alloc(20 * 1024)), 20);
+        else setInterval(() => {}, 1000);
+      `],
+      env: process.env,
+      cwd: dataDir
+    })
+  })
+  const read = (f) => { try { return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean) } catch (e) { return [] } }
+  const calls = () => read(logFile).map((l) => l.split(':').slice(0, 2).join(':'))
+  const alive = () => read(aliveFile)
+  return { mm, calls, alive }
+}
+// 测试规模的判慢参数：预热 100ms + 窗口 300ms，下限 50 KB/s（crawl≈5 KB/s 在下限之下，fast≈1 MB/s 在之上）
+const FAST_JUDGE = { slowWarmupMs: 100, slowWindowMs: 300, minBytesPerSec: 50 * 1024 }
+
+test('#3167 a stalled first source is stopped, waited for, and the next source is tried', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls, alive } = makePlanManager(root, { modelscope: 'hang', hf: 'ok' }, events, { stallMs: 150 })
+  await mm.download('kokoro-models')
+  await waitFor(() => mm.isInstalled('kokoro-models'), 8000)
+  assert.deepStrictEqual(calls(), ['modelscope:', 'hf:'])
+  assert.deepStrictEqual(alive(), ['false'], 'the stalled downloader must have exited before the next source starts')
+  assert.ok(!events.some((e) => e.phase === 'error'), 'a successful fallback reports no error')
+  assert.ok(events.some((e) => e.phase === 'done'))
+})
+
+test('#3167 a crawling source (data still trickling in) is treated as too slow and the next source is tried', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls, alive } = makePlanManager(root, { modelscope: 'crawl', hf: 'ok' }, events, { stallMs: 60000, ...FAST_JUDGE })
+  await mm.download('asr-models')
+  await waitFor(() => mm.isInstalled('asr-models'), 8000)
+  assert.deepStrictEqual(calls(), ['modelscope:', 'hf:'])
+  assert.deepStrictEqual(alive(), ['false'])
+  assert.ok(!events.some((e) => e.phase === 'error'))
+})
+
+test('#3167 a slow-but-adequate source above the floor is kept', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls } = makePlanManager(root, { modelscope: 'fast', hf: 'ok' }, events, { stallMs: 60000, ...FAST_JUDGE })
+  await mm.download('kokoro-models')
+  await new Promise((r) => setTimeout(r, 1200))
+  assert.deepStrictEqual(calls(), ['modelscope:'], 'a source moving above the floor must not be abandoned')
+  assert.equal(mm.stateOf('kokoro-models'), 'downloading')
+  await mm.cancel('kokoro-models')
+})
+
+test('#3167 when every source stalls: one IPv4-first retry of the first source, then an error naming every source tried', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls } = makePlanManager(root, { modelscope: 'hang', hf: 'hang' }, events, { stallMs: 150 })
+  await mm.download('kokoro-models')
+  await waitFor(() => events.some((e) => e.phase === 'error'), 10000)
+  assert.deepStrictEqual(calls(), ['modelscope:', 'hf:', 'modelscope:1'])
+  assert.equal(events.filter((e) => e.phase === 'error').length, 1)
+  const msg = mm.status().find((c) => c.id === 'kokoro-models').message
+  assert.match(msg, /ModelScope/)
+  assert.match(msg, /HuggingFace/)
+  assert.match(msg, /IPv4/)
+  assert.match(msg, /没有响应|stopped responding/)
+  assert.equal(mm.active.size, 0)
+})
+
+test('#3167 mineru (single source): a stall retries once on a fresh process that prefers IPv4', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls, alive } = makePlanManager(root, { 'null:': 'hang', 'null:1': 'ok' }, events, { stallMs: 150 })
+  await mm.download('mineru-models')
+  await waitFor(() => mm.isInstalled('mineru-models'), 8000)
+  assert.deepStrictEqual(calls(), ['null:', 'null:1'], 'first attempt must not prefer IPv4 (IPv6-only networks), the retry must')
+  assert.deepStrictEqual(alive(), ['false'])
+  assert.ok(!events.some((e) => e.phase === 'error'))
+})
+
+test('#3167 mineru: the IPv4-first retry is not given a third chance', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls } = makePlanManager(root, { null: 'hang' }, events, { stallMs: 150 })
+  await mm.download('mineru-models')
+  await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
+  await new Promise((r) => setTimeout(r, 300))
+  assert.deepStrictEqual(calls(), ['null:', 'null:1'])
+  assert.match(mm.status().find((c) => c.id === 'mineru-models').message, /IPv4/)
+})
+
+test('#3167 cancelling while a stalled source is being stopped never starts the next source', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls } = makePlanManager(root, { modelscope: 'hang', hf: 'ok' }, events, { stallMs: 150 })
+  await mm.download('kokoro-models')
+  // the stall fires at ~150ms; the hang downloader then takes 400ms to exit — cancel inside that window
+  await new Promise((r) => setTimeout(r, 260))
+  await mm.cancel('kokoro-models')
+  await new Promise((r) => setTimeout(r, 700))
+  assert.deepStrictEqual(calls(), ['modelscope:'])
+  assert.equal(events.filter((e) => e.phase === 'cancelled').length, 1)
+  assert.ok(!events.some((e) => e.phase === 'error'))
+  assert.equal(mm.stateOf('kokoro-models'), 'absent')
+})
+
+test('#3167 the total time limit spans all sources and the error names the sources tried', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls } = makePlanManager(root, { modelscope: 'hang', hf: 'fast' }, events, { stallMs: 150, totalMs: 900, ...FAST_JUDGE })
+  await mm.download('kokoro-models')
+  await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
+  await new Promise((r) => setTimeout(r, 300))
+  assert.deepStrictEqual(calls(), ['modelscope:', 'hf:'])
+  assert.equal(events.filter((e) => e.phase === 'error').length, 1)
+  const msg = mm.status().find((c) => c.id === 'kokoro-models').message
+  assert.match(msg, /时间上限|time limit/)
+  assert.match(msg, /ModelScope/)
+  assert.match(msg, /HuggingFace/)
+  assert.equal(mm.active.size, 0)
+})
+
+test('#3167 the final (IPv4-first) attempt is judged against the time left, not the floor', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  // crawl ≈ 5 KB/s: far under the 50 KB/s floor, but 100 KB in the ~59 s left is reachable → keep going on the last attempt
+  const events = []
+  const { mm, calls } = makePlanManager(root, { 'null:': 'hang', 'null:1': 'crawl' }, events, { stallMs: 150, totalMs: 60000, ...FAST_JUDGE })
+  mm.component('mineru-models').estBytes = 100 * 1024
+  t.after(() => { mm.component('mineru-models').estBytes = 3.0 * 1024 * 1024 * 1024 })
+  await mm.download('mineru-models')
+  await new Promise((r) => setTimeout(r, 1500))
+  assert.deepStrictEqual(calls(), ['null:', 'null:1'])
+  assert.equal(mm.stateOf('mineru-models'), 'downloading', 'a slow last attempt that can still finish in time is not abandoned')
+  await mm.cancel('mineru-models')
+})
+
+test('#3167 the final attempt is stopped early when it cannot finish before the time limit', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls } = makePlanManager(root, { 'null:': 'hang', 'null:1': 'crawl' }, events, { stallMs: 150, totalMs: 60000, ...FAST_JUDGE })
+  await mm.download('mineru-models') // estBytes 3 GB at ~5 KB/s cannot finish in 60s
+  await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
+  assert.deepStrictEqual(calls(), ['null:', 'null:1'])
+  const msg = mm.status().find((c) => c.id === 'mineru-models').message
+  assert.match(msg, /too slow/)
+  assert.equal(mm.active.size, 0)
+})
+
+test('#3167 the mineru launcher prefers IPv4 only when the retry asks for it', async (t) => {
+  const { execFileSync } = require('child_process')
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const fake = path.join(root, 'fakelib', 'mineru', 'cli')
+  fs.mkdirSync(fake, { recursive: true })
+  fs.writeFileSync(path.join(root, 'fakelib', 'mineru', '__init__.py'), '')
+  fs.writeFileSync(path.join(fake, '__init__.py'), '')
+  fs.writeFileSync(path.join(fake, 'models_download.py'),
+    'import socket\ndef download_models():\n    print("gai=" + socket.getaddrinfo.__name__)\n')
+  const mm = makeManager(root, FAKE_DOWNLOAD_OK, [])
+  const spec = mm.component('mineru-models').spawnSpec(mm.ctx, null)
+  const python = process.platform === 'win32' ? 'python' : 'python3'
+  const run = (extra) => execFileSync(python, spec.args, {
+    cwd: root, env: { ...spec.env, PYTHONPATH: path.join(root, 'fakelib'), ...extra }, encoding: 'utf8'
+  }).trim()
+  assert.equal(run({}), 'gai=getaddrinfo')
+  assert.equal(run({ AWD_PREFER_IPV4: '1' }), 'gai=_ipv4_first')
 })
