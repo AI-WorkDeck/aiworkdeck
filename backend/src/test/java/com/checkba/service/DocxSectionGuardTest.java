@@ -103,6 +103,19 @@ class DocxSectionGuardTest {
         assertEquals(List.of(), changes(file(A4 + numbers("w:start=\"1\"")), file(A4)), "the first section counts from 1 anyway");
     }
 
+    @Test void theLastSectionNeedNotBeWrittenDown() throws Exception {
+        String words = "<w:p>" + say("One") + "</w:p>", table = "<w:tbl><w:tr><w:tc>" + words + "</w:tc></w:tr></w:tbl>";
+        String wide = "<w:p><w:pPr><w:sectPr>" + LAND + "</w:sectPr></w:pPr></w:p>", letter = "<w:sectPr><w:pgSz w:w=\"12240\" w:h=\"15840\"/></w:sectPr>", a4 = "<w:sectPr>" + A4 + "</w:sectPr>";
+        assertEquals(List.of(), changes(text(words), text(words + letter)), "none said, so the editor writes one");
+        assertEquals(List.of(), changes(text(words + table), text(words + table + a4)), "on the paper it takes");
+        assertEquals(List.of(), changes(text(words + wide + words), text(words + wide + words + letter)));
+        assertEquals(List.of(), changes(text(words + wide + table), text(words + wide + table + letter)));
+        assertEquals(List.of("sections: 1 -> 2"), changes(text(words), text(words + wide + words + letter)));
+        assertEquals(List.of("sections: 2 -> 1"), changes(text(words + wide + words), text(words + words + letter)));
+        assertEquals(List.of("section 1 paper: 16838x11906 -> 11906x16838"), changes(text(words + wide + words), text(words + wide.replace(LAND, A4) + words + letter)));
+        assertEquals(List.of(), changes(text(words + a4), text(words + a4)));
+    }
+
     @Test void propertiesATrackedChangeKeepsAreNoSection() throws Exception {
         assertEquals(List.of(), changes(file(A4 + "<w:sectPrChange w:id=\"1\" w:author=\"A\"><w:sectPr>" + type("oddPage") + LAND + "</w:sectPr></w:sectPrChange>"), file(A4)));
     }
@@ -131,6 +144,14 @@ class DocxSectionGuardTest {
     private static String foot(String when, String part) { return "<w:footerReference w:type=\"" + when + "\" r:id=\"" + part + "\"/>"; }
 
     private static String say(String words) { return "<w:r><w:t>" + words + "</w:t></w:r>"; }
+
+    private Path text(String body) throws Exception {
+        Path file = directory.resolve(++files + ".docx");
+        try (var zip = new ZipOutputStream(Files.newOutputStream(file))) {
+            put(zip, "word/document.xml", "<w:document " + NS + "><w:body>" + body + "</w:body></w:document>");
+        }
+        return file;
+    }
 
     private Path file(String... sections) throws Exception { return file(new String[0], sections); }
 

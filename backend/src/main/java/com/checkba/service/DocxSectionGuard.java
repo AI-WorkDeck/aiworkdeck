@@ -59,6 +59,7 @@ final class DocxSectionGuard {
             try (ZipFile zip = new ZipFile(docx.toFile())) {
                 if (zip.getEntry("word/document.xml") == null) return null;
                 List<Raw> raw = sections(zip);
+                if (raw == null) return null;
                 boolean evenAndOdd = evenAndOdd(zip);
                 Map<String, String> parts = parts(zip), said = new HashMap<>(), current = new HashMap<>();
                 List<Section> list = new ArrayList<>();
@@ -104,7 +105,7 @@ final class DocxSectionGuard {
             if (i > 0 && !was.type().equals(is.type()) && !(is.type().equals("nextPage") && (was.type().equals("oddPage") || was.type().equals("evenPage")))) {
                 found.add(at + "starts: " + was.type() + " -> " + is.type());
             }
-            if (Math.abs(was.width() - is.width()) > PAPER_TOLERANCE || Math.abs(was.height() - is.height()) > PAPER_TOLERANCE) {
+            if (was.width() > 0 && is.width() > 0 && Math.max(Math.abs(was.width() - is.width()), Math.abs(was.height() - is.height())) > PAPER_TOLERANCE) {
                 found.add(at + "paper: " + was.width() + "x" + was.height() + " -> " + is.width() + "x" + is.height());
             }
             // The first section counts from 1 whether it says so or not.
@@ -146,11 +147,17 @@ final class DocxSectionGuard {
         try (InputStream in = zip.getInputStream(zip.getEntry("word/document.xml"))) {
             XMLStreamReader r = XML.createXMLStreamReader(in);
             Raw open = null;
+            int paragraphs = 0;
+            boolean unsaid = true;   // text no section properties have followed yet
             while (r.hasNext()) {
                 int event = r.next();
-                if (event == XMLStreamConstants.END_ELEMENT && open != null && r.getLocalName().equals("sectPr")) open = null;
+                if (event == XMLStreamConstants.END_ELEMENT && open != null && r.getLocalName().equals("sectPr")) { open = null; unsaid = false; }
+                if (event == XMLStreamConstants.END_ELEMENT && r.getLocalName().equals("p") && word(r)) paragraphs--;
                 if (event != XMLStreamConstants.START_ELEMENT) continue;
                 String name = r.getLocalName();
+                if (name.equals("p") && word(r) && paragraphs++ == 0) unsaid = true;
+                // Text brought in from another file comes with that file's sections.
+                if (name.equals("altChunk")) return null;
                 // Former properties a tracked change keeps, and the second copy of a drawing.
                 if (name.equals("sectPrChange") || name.equals("Fallback")) { skip(r); continue; }
                 if (name.equals("sectPr") && word(r)) { found.add(open = new Raw()); continue; }
@@ -169,6 +176,8 @@ final class DocxSectionGuard {
                     default -> { }
                 }
             }
+            // The last section need not be written down, nor its paper: the editor writes both.
+            if (unsaid) { found.add(open = new Raw()); open.width = open.height = 0; }
         }
         return found;
     }
