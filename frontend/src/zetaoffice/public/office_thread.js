@@ -11621,7 +11621,8 @@ const EXEC = {
     if (vc) {
       try { const pt = vc.getPosition(); out.pos = { X: pt.X, Y: pt.Y }; } catch (e) { out.posErr = errStr(e); }
       try { out.charHeightPt = vc.getPropertyValue('CharHeight'); } catch (e) { out.charHeightErr = errStr(e); }
-      try { out.collapsed = (vc.getString() || '').length === 0; } catch (e) {}
+      // Not vc.getString(): reading the text makes Writer forget the column Shift+Up/Down aim for (dev-board#3163).
+      try { out.collapsed = vc.isCollapsed(); } catch (e) {}
     }
     try { out.zoom = ctrl.getViewSettings().getPropertyValue('ZoomValue'); } catch (e) { out.zoomErr = errStr(e); }
     try {
