@@ -164,7 +164,7 @@ class KeepOwnAccountRoutingTest {
         usage = mock(TokenUsageService.class);
 
         service = new KeepAskService(messages, members, runs, factory, usage, pages, matterNames, projects, clients);
-        keptLines = new KeptLinesService(pages, service, projects);
+        keptLines = new KeptLinesService(pages, service, projects, members);
 
         when(organizations.listSpaces(anyLong())).thenReturn(List.of());
         when(members.hasReadPermission(any(), any())).thenReturn(true);
@@ -262,7 +262,12 @@ class KeepOwnAccountRoutingTest {
         assertFalse(moved.here());
         assertEquals("user", moved.line().space());
 
-        // Editing a user (all matters) line also checks via OWN_ACCOUNT aux model.
+        // Editing a user (all matters) line in a matter shared with a colleague also checks via OWN_ACCOUNT aux model.
+        com.checkba.model.entity.ProjectMember colleague = new com.checkba.model.entity.ProjectMember();
+        colleague.setProjectId(matter.getId());
+        colleague.setUserId(user + 1000);
+        colleague.setRole("PARTICIPANT");
+        when(members.getProjectMembers(matter.getId())).thenReturn(List.of(colleague));
         nextContent.set("{\"items\":[{\"text\":\"写函落款统一写我方团队\",\"names\":[],\"fact\":false}]}");
         KeptLinesService.Changed edited = keptLines.edit(
                 user, new KeptLinesService.Target(matter.getId(), moved.line().space(), moved.line().path(), moved.line().revision(), "写函落款统一写我方团队", null, null));
