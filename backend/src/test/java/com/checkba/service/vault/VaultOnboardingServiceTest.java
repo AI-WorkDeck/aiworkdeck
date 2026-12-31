@@ -124,7 +124,11 @@ class VaultOnboardingServiceTest {
     }
 
     private VaultOnboardingService service() {
-        return new VaultOnboardingService(vault, VaultOnboardingServiceTest::readText, ai, marks,
+        return service(ai);
+    }
+
+    private VaultOnboardingService service(VaultOnboardingService.Ai with) {
+        return new VaultOnboardingService(vault, VaultOnboardingServiceTest::readText, with, marks,
                 (files, chars) -> new VaultOnboardingService.Estimate("CNY", 0.12, "platform"), Runnable::run, 1);
     }
 
