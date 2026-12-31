@@ -82,6 +82,19 @@ public class SseEmitterService {
      */
     private final Map<String, Long> deliveredHighWater = new ConcurrentHashMap<>();
 
+    /** 最近一次连接说自己会先认领再执行编辑器命令的会话。旧页面不说，后端就不敢断言「没执行」。 */
+    private final java.util.Set<String> claimingConnections = ConcurrentHashMap.newKeySet();
+
+    public void setClaimsEditorCommands(String connectionId, boolean claims) {
+        if (claims) claimingConnections.add(connectionId);
+        else claimingConnections.remove(connectionId);
+    }
+
+    /** 这段对话的页面执行编辑器命令前会不会先来认领（断线后仍记着，直到下一次连接改写）。 */
+    public boolean claimsEditorCommands(String connectionId) {
+        return connectionId != null && claimingConnections.contains(connectionId);
+    }
+
     /** 这次进程的标识：前端看到它变了就把去重游标清零（dev-board#2588 走查）。 */
     private final String serverRun = java.util.UUID.randomUUID().toString();
 
@@ -447,6 +460,7 @@ public class SseEmitterService {
         epochs.keySet().removeIf(id -> !emitters.containsKey(id));
         // 客户端归属表与代次表同生命周期，一起按规模兜底清理
         clientByConnection.keySet().removeIf(id -> !emitters.containsKey(id));
+        claimingConnections.removeIf(id -> !emitters.containsKey(id));
     }
 
     public long currentEpoch(String connectionId) {
