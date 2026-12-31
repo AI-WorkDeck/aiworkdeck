@@ -21,6 +21,7 @@
 import ChatInterface from '@/components/ChatInterface.vue'
 import AwdLoadingBlock from '@/components/AwdLoadingBlock.vue'
 import { getAiHistory } from '@/services/api.js'
+import { withinOpeningLimit } from '@/pages/project-overview/chatOpening.js'
 
 export default {
   name: 'FirmChatPane',
@@ -42,23 +43,27 @@ export default {
     if (this.conversationId) this.load(this.conversationId)
     else this.$nextTick(() => this.$refs.chat?.focusComposer())
   },
-  beforeUnmount() { this._alive = false },
+  beforeUnmount() { this._alive = false; this._opening?.abort() },
   methods: {
     chat() { return this.$refs.chat || null },
     changed(id) { if ((id || null) !== this.conversationId && !this.restoring) this.$emit('conversation', id || null) },
     async load(id) {
-      const ticket = this._opening = {}
+      // 上一次的请求一起断开：同一地址的请求还挂着时，浏览器会让重试的那次排在它后面
+      this._opening?.abort()
+      const ticket = this._opening = new AbortController()
       this.restoring = true
       this.failed = false
       try {
-        const page = await getAiHistory({ projectId: this.projectId, conversationId: id, limit: 60 })
+        const page = await withinOpeningLimit(getAiHistory({ projectId: this.projectId, conversationId: id, limit: 60 }, { signal: ticket.signal }))
         if (!this._alive || ticket !== this._opening) return
         this.$refs.chat.loadMessages(id, page)
         this.$refs.chat.loadConversationMetadata(id)
       } catch (error) {
+        if (!this._alive || ticket !== this._opening) return
         console.error('Load chat failed', error)
-        if (ticket === this._opening) this.failed = true
+        this.failed = true
       } finally {
+        ticket.abort()
         if (ticket === this._opening) this.restoring = false
       }
     },

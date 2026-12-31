@@ -22,7 +22,7 @@ const methodBody = (src, head) => {
 }
 
 test('问题 13：有项目时欢迎页提问先在本项目新建对话，再发送', () => {
-  const body = methodBody(page, 'async handleWelcomeStartChat(')
+  const body = methodBody(page, 'async startChatFromWelcome(')
   assert.match(body, /const newChatInProject = this\.hasNamedProject/)
   const newChat = body.indexOf('this.handleChatSidebarNewChat()')
   assert.ok(newChat > 0, '没有新建对话')

@@ -35,6 +35,6 @@ test('the card stays until the question is really sent again', () => {
 
 test('a refusal by the consent card returns before the failed-send notice', () => {
   const chat = read('components/ChatInterface.vue')
-  const refused = chat.slice(chat.indexOf('failChatSubmission(submissionTracker, attempt)'), chat.indexOf("t('chat.sendFailedDraftKept')"))
+  const refused = chat.slice(chat.indexOf('failChatSubmission(submissionTracker, attempt)'), chat.lastIndexOf("t('chat.sendFailedDraftKept')", chat.indexOf('const sendExternalPrompt')))
   assert.match(refused, /b\.consentRequired\)\) \{[\s\S]*blockedDraft = \{[\s\S]*return\s+\}[\s\S]*applyRecall\(refusedText\)/)
 })

@@ -367,6 +367,7 @@ export default {
   "queueInstead": "Coda",
   "steerInstead": "Intervieni subito",
   "sendFailedDraftKept": "Invio non riuscito. La bozza e gli allegati sono stati conservati.",
+  "openingHint": "Apertura della conversazione in corso. Potrà inviare quando sarà aperta.",
   "inboxTitle": "Messaggi in sospeso",
   "inboxSteer": "Devia ora",
   "inboxQueued": "In coda",

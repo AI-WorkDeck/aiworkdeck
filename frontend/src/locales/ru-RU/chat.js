@@ -367,6 +367,7 @@ export default {
   "queueInstead": "Очередь",
   "steerInstead": "Перехватить сейчас",
   "sendFailedDraftKept": "Не удалось отправить. Ваш черновик и вложения сохранены.",
+  "openingHint": "Беседа открывается. Отправьте, когда она откроется.",
   "inboxTitle": "Ожидающие сообщения",
   "inboxSteer": "Перехватить сейчас",
   "inboxQueued": "В очереди",

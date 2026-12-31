@@ -367,6 +367,7 @@ export default {
   "queueInstead": "Wachtrij",
   "steerInstead": "Nu bijsturen",
   "sendFailedDraftKept": "Verzenden mislukt. Uw concept en bijlagen zijn bewaard gebleven.",
+  "openingHint": "Het gesprek wordt geopend. U kunt verzenden zodra het open is.",
   "inboxTitle": "In behandeling zijnde berichten",
   "inboxSteer": "Nu bijsturen",
   "inboxQueued": "In wachtrij",

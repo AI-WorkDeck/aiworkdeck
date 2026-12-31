@@ -46,6 +46,13 @@
   - 三条闸缺一不可：① `restoredLastConversation` 每个页面实例只试一次（关掉面板再打开不再恢复）；② 会话必须还在 `chatHistoryList` 里（已删除/换账号/脏值静默放弃）；③ 等待期间 `currentConversationId` 已经有值就让开，绝不覆盖正在进行的会话。全程不弹提示。
   - **三条「已经指定了要开哪一条」的入口必须先把闸关掉**（`onLoad` 的 `query.conversationId`、`openConversationInPanel`、`resolveChatInterface`），否则两条路会同时调 `loadHistoryChat`。
   - 点「新对话」把 `currentConversationId` 置空，watcher 随即清除记录——刷新后再把旧会话拽回来是违背用户刚表达的意图。
+- **对话还没打开时不发送（dev-board#3170）**：`loadHistoryChat` 一开始就把 `currentConversationId` 指向新的那条，`ChatInterface` 却要等历史取回、`loadMessages` 之后才换。这一段由 `pages/project-overview/chatOpening.js` 管，对话框从 `conversationOpening` 得知：
+  - **用户自己发的**：`handleSubmit` 直接返回，不排队、不补发；字留在框里，旁边常显 `chat.openingHint`，打开后由用户自己按。不要再做「先按下、等打开再补发」：中途改点别的对话，那句话就会进错案子。
+  - **软件替用户发的**（插件、面板、首页、会议纪要等）：一律走 `sendToChat(prompt, options, stillWanted)`，不许直接调 `sendExternalPrompt`。它认准点下那一刻的对话，等那条打开才发；中途换了别的、没打开、离开了页面都不发，话交给 `keepUnsent` 留在输入框里；同一句连点只发一次。
+  - 上一条对话的停止键、插话、Esc、续跑条、确认卡、回退框在这段时间都按不到。**消息区外新增能作用到对话的按钮，也要看 `conversationOpening`**。
+  - 没打开（报错，或 30 秒没回来）时 `showOpenConversation` 按对话框里真正开着的那条恢复标题和能不能写，再点一次就是重试。作废的那次要连请求一起断开：同一地址的请求还挂着时，浏览器会让重试的那次排在它后面。
+  - 点新对话、换案件、关页面都要作废在途的那次（`cancelChatOpening`、`leaveChat`；没走成用 `stayInChat` 恢复）。
+  - 守护测试：`frontend/tests/chat-opening-e2e/run.mjs`（编译好的 H5＋真浏览器，`npm run test:chat-opening-e2e`，CI 在 Build H5 之后跑）和 `frontend/tests/project-home/chat-opening.test.mjs`。
 - **菜单「停止当前任务」（dev-board#779 K5）**：`ChatInterface.menuStop` 先 `await handleAbort()`（`isStreaming` 时）再逐个取消 `runningTasks`，返回「AI 轮次算 1 + 后台任务数」。**判据必须与菜单项的置灰判据 `menuState().aiRunning`（`isStreaming || runningTasks.length`）对齐**——此前只遍历 runningTasks，于是最常见的「只有 AI 在生成」点了循环零次、什么都不发生，而模型照样在跑、在改文档、在烧 token。停 AI 复用 `handleAbort`（输入区停止键的同一条路，附带提示；它现在 `return abort()` 以便被 await）。
 
 ## 被跨境同意卡拦下的提问（dev-board#2750）

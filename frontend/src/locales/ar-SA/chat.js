@@ -367,6 +367,7 @@ export default {
   "queueInstead": "قائمة الانتظار",
   "steerInstead": "التوجيه الآن",
   "sendFailedDraftKept": "فشل الإرسال. تم الاحتفاظ بمسودتك والمرفقات.",
+  "openingHint": "جارٍ فتح المحادثة. يمكنك الإرسال بعد فتحها.",
   "inboxTitle": "الرسائل المعلقة",
   "inboxSteer": "التوجيه الآن",
   "inboxQueued": "في قائمة الانتظار",
