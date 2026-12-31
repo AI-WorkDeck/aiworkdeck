@@ -33,6 +33,22 @@ class DesktopHealthControllerTest {
     }
 
     @Test
+    void theMaintenanceAnswerNamesTheStateAndGoesBackToNull() {
+        var controller = new DesktopHealthController(mock(DataSource.class), ready());
+        String server = "https://maintenance-3198.example.test/api/x";
+        com.checkba.service.ServerMaintenance.note(server, 503, com.checkba.service.ServerMaintenance.BODY);
+        try {
+            var down = (Map<?, ?>) controller.maintenance().get("maintenance");
+            assertTrue(down.containsKey("until"));
+            assertNull(down.get("until"));
+        } finally {
+            com.checkba.service.ServerMaintenance.note(server, 200, "{}");
+        }
+        assertTrue(controller.maintenance().containsKey("maintenance"));
+        assertNull(controller.maintenance().get("maintenance"));
+    }
+
+    @Test
     void acceptingTrafficStillWaitsForTheLocalHandoffAndReadyCallback() {
         DataSource ds = mock(DataSource.class);
         var bootstrap = mock(com.checkba.localcore.LocalCoreBootstrap.class);
