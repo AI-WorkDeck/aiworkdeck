@@ -6,7 +6,8 @@
 Runs from awd-health-check.timer (every minute). Reads each instance's loopback
 management port (application-ops.yml): /actuator/health and /actuator/prometheus,
 plus local disk usage and, when configured, the website AI gateway's nginx access log,
-and (opt-in, once a day) whether the AI-PPT image models in AWD_HC_ZDR_MODELS still
+and (opt-in) the age of a small object that a job on another machine writes into an OSS bucket
+after each successful run, and (opt-in, once a day) whether the AI-PPT image models in AWD_HC_ZDR_MODELS still
 have a zero-data-retention provider on OpenRouter. Alerts through the existing ops
 channel (Aliyun SMS notification template SMS_512065498 "站点${name}于${time}探测失败",
 the same one site-probe uses; optional Resend e-mail). Stdlib only.
@@ -23,6 +24,7 @@ See deploy/cloud/README.md (运维监控) for configuration.
 """
 import base64
 import datetime
+import email.utils
 import glob
 import hashlib
 import hmac
@@ -62,8 +64,13 @@ AI_RECOVER = env_float("AWD_HC_AI_RECOVER_MINUTES", "180") * 60
 ZDR_MODELS = ENV.get("AWD_HC_ZDR_MODELS", "").split()  # empty = check off, no outbound request
 ZDR_URL = ENV.get("AWD_HC_ZDR_URL", "https://openrouter.ai/api/v1/endpoints/zdr")
 ZDR_INTERVAL = 24 * 3600
+# Jobs that run elsewhere, e.g. the daily off-site backup check: label=https://BUCKET.oss-REGION[-internal].aliyuncs.com/KEY.
+# The label is the alert name; at most 20 characters, the SMS template cuts the rest. Empty = check off, no outbound request.
+HEARTBEATS = [h.split("=", 1) for h in ENV.get("AWD_HC_HEARTBEATS", "").split()]
+HEARTBEAT_MAX_AGE = env_float("AWD_HC_HEARTBEAT_HOURS", "26") * 3600
 # consecutive failures before alerting (heap and pool waits are noisy by nature; the AI window debounces itself)
-NEEDED = {"health": 2, "5xx": 2, "heap": 3, "dbpool": 3, "disk": 2, "ai": 1, "ailog": 2, "zdr": 1}
+NEEDED = {"health": 2, "5xx": 2, "heap": 3, "dbpool": 3, "disk": 2, "ai": 1, "ailog": 2, "zdr": 1,
+          "heartbeat": 10}  # hours matter here, not minutes: ride out a short OSS or network problem
 
 SAMPLE = re.compile(r'^([a-zA-Z_:][a-zA-Z0-9_:]*)(\{(.*)\})?\s+(\S+)')
 LABEL = re.compile(r'(\w+)="((?:[^"\\]|\\.)*)"')
@@ -224,6 +231,33 @@ def check_zdr(models):
             for m in models]
 
 
+def check_heartbeat(label, url, now):
+    """Age of one OSS object by its Last-Modified, i.e. OSS's clock. The key may only read this object."""
+    try:
+        u = urllib.parse.urlsplit(url)
+        bucket, region = re.match(r"([^.]+)\.oss-(.+?)(?:-internal)?\.aliyuncs\.com$", u.hostname).groups()
+        stamp = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        headers = {"x-oss-content-sha256": "UNSIGNED-PAYLOAD", "x-oss-date": stamp}
+        # OSS signature V4; the same algorithm as sign_v4 in deploy/backup/awd-inc-backup.py
+        canonical = "\n".join(["GET", f"/{bucket}{u.path}", "", *(f"{k}:{v}" for k, v in headers.items()), "", "",
+                               "UNSIGNED-PAYLOAD"])
+        scope = f"{stamp[:8]}/{region}/oss/aliyun_v4_request"
+        to_sign = "\n".join(["OSS4-HMAC-SHA256", stamp, scope, hashlib.sha256(canonical.encode()).hexdigest()])
+        key = ("aliyun_v4" + ENV["AWD_HC_HEARTBEAT_KEY_SECRET"]).encode()
+        for part in scope.split("/"):
+            key = hmac.new(key, part.encode(), hashlib.sha256).digest()
+        signature = hmac.new(key, to_sign.encode(), hashlib.sha256).hexdigest()
+        headers["Authorization"] = (f"OSS4-HMAC-SHA256 Credential={ENV['AWD_HC_HEARTBEAT_KEY_ID']}/{scope},"
+                                    f"Signature={signature}")
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=10) as r:
+            age = now - email.utils.parsedate_to_datetime(r.headers["Last-Modified"]).timestamp()
+    except urllib.error.HTTPError as e:
+        return label, "heartbeat", False, f"cannot read: HTTP {e.code}"
+    except Exception as e:  # wrong setting, network, no Last-Modified
+        return label, "heartbeat", False, f"cannot read: {e.__class__.__name__}"
+    return label, "heartbeat", age <= HEARTBEAT_MAX_AGE, f"last run {age / 3600:.1f}h ago"
+
+
 # ---- alert channels (same as site-probe) ----
 
 def pct(s):
@@ -318,6 +352,8 @@ def main(argv):
             results.append((label + "-disk", "disk", False, f"{path}: {e.strerror}"))
     for label, log in AI_SITES:
         results.append(check_ai_site(label, log, bool(checks.get(label + "-ai", {}).get("alerted_at")), time.time()))
+    for label, url in HEARTBEATS:
+        results.append(check_heartbeat(label, url, time.time()))
 
     now = time.time()
     # Once a day per model. Between runs the key is simply not evaluated, so its stored state

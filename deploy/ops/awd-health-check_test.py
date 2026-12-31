@@ -166,6 +166,33 @@ class HealthCheckTest(unittest.TestCase):
         self.assertNotIn("-ai ", self.run_check())
 
 
+class HeartbeatTest(unittest.TestCase):
+    """Age of an object another machine writes into OSS. The signed request and the age limit are tested together with
+    the job that writes it: deploy/backup/offsite-verify/awd-offsite-verify_test.py."""
+    def run_check(self, **extra):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("SMS_", "RESEND", "AWD_HC_"))}
+        env.update(AWD_HC_TARGETS="", AWD_HC_DISK_PATHS="", AWD_HC_STATE=os.path.join(self.dir, "state.json"), **extra)
+        return subprocess.run([sys.executable, "-I", "-X", "utf8", SCRIPT], env=env, stdout=subprocess.PIPE, check=True).stdout.decode()
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+
+    URL = "https://bucket.oss-cn-test-internal.aliyuncs.com/one/heartbeat"
+
+    def test_off_by_default(self):
+        self.assertNotIn("cannot read", self.run_check())
+
+    def test_unreadable_alerts_after_ten_rounds(self):
+        # no key configured: refused before any request is made
+        rounds = [self.run_check(AWD_HC_HEARTBEATS=f"备份站外核对={self.URL}") for _ in range(11)]
+        self.assertIn("FAIL 备份站外核对 cannot read: KeyError", rounds[0])
+        self.assertEqual([i for i, out in enumerate(rounds, 1) if "alert ->" in out], [10])
+
+    def test_wrong_address_is_a_fail_not_a_crash(self):
+        for url in ("https://example.invalid/one", "nonsense"):
+            self.assertIn("FAIL x cannot read: ", self.run_check(AWD_HC_HEARTBEATS="x=" + url))
+
+
 CHAT = "/api/account/ai/v1/chat/completions"
 
 

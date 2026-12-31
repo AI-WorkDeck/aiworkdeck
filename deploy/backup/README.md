@@ -10,6 +10,7 @@
 | `check-rule-overlap.py` | 往桶里写过期规则之前，查规则有没有写重叠 |
 | `awd-inc-backup.service`、`.timer` | 每晚北京 04:30 |
 | `awd-inc-backup-alert.py`、`.service` | 备份失败时发邮件和短信，由备份服务的 `OnFailure` 触发 |
+| `offsite-verify/` | 站外每天的核对：定时任务、告警，和发现它自己停了的办法 |
 | `offsite-alert/` | 旧备份的告警改后的文件，附写入和还原步骤 |
 | `config.example.json` | 配置样例。真实目录和桶名不进仓库 |
 | `fake_oss.py`、`awd-inc-backup_test.py`、`check-rule-overlap_test.py`、`awd-inc-backup-alert_test.py` | 测试 |
@@ -54,7 +55,7 @@ $T verify  --config C --overdue-out 超期.tsv     # 在服务器之外跑，每
 退出码 0 表示正常。`restore` 只要缺一个文件就返回 1，并在报告里列全。
 `state_dir` 必须只有自己能读写（700）。`work_dir` 放导出的数据库、清单和抽查的内容，不设就用 `state_dir`，不会落到系统的 `/tmp`；要留得下最大的一个文件。
 配置里的 `notify` 是可选的发送命令，标题作为最后一个参数，正文走标准输入；不设就只打印。
-`verify` 每天都出一条结果，**哪天没收到，就是核对自己停了**。
+`verify` 由站外的 Mac 每天跑，正常时不发消息；它自己停了由服务器告警，见 `offsite-verify/README.md`。
 
 `exclude` 从 `base` 起逐级匹配，只排除写明的那个位置，不会误伤用户在别处的同名文件。
 
@@ -142,7 +143,7 @@ $T verify  --config C --overdue-out 超期.tsv     # 在服务器之外跑，每
 | 身份 | 权限 | 放在哪 |
 |---|---|---|
 | 备份 | 只有 `oss:PutObject` | 服务器 |
-| 站外核对 | `oss:ListObjects`、`oss:ListObjectVersions`、`oss:GetBucketLifecycle`；`oss:GetObject` 只限 `*/blobs.idx`、`*/DONE` | 核对用的机器 |
+| 站外核对 | `oss:ListObjects`、`oss:ListObjectVersions`、`oss:GetBucketLifecycle`；`oss:GetObject` 只限 `*/blobs.idx`、`*/DONE`；`oss:PutObject` 只限报到文件这一个键 | 核对用的机器 |
 | 同站恢复 | `oss:ListObjects`、`oss:ListObjectVersions`、`oss:GetObject`、`oss:GetObjectVersion` | 不存放，每次签发，限时 |
 
 核对机的 `state_dir` 里记着每一块第一次见到时的大小和 ETag，用来发现「块和索引一起被换掉」。**别清空它。**
@@ -168,6 +169,7 @@ $T lag report  --config C
 python3 -I deploy/backup/awd-inc-backup_test.py
 python3 -I deploy/backup/check-rule-overlap_test.py
 python3 -I deploy/backup/awd-inc-backup-alert_test.py
+python3 -I deploy/backup/offsite-verify/awd-offsite-verify_test.py
 ```
 
 超过 5 GB 的文件要加 `AWD_BACKUP_TEST_LARGE=1`，数据库导出要加 `AWD_BACKUP_TEST_PG=1`，CI 两样都跑。
