@@ -74,7 +74,7 @@ function makeVm(exec, fileSize = 4096) {
       return exec(action, params, opts)
     } },
   }
-  for (const name of ['finishDocLoad', 'prepareInitialChrome', 'loadDocument', 'retryLoad', 'bootMilestone', 'initWritingAssistance', 'loadWaitBudgetMs', 'countOfficeBaseline', 'startBaselineVerdict', 'checkBaseline']) if (METHODS[name]) vm[name] = METHODS[name].bind(vm)
+  for (const name of ['finishDocLoad', 'prepareInitialChrome', 'loadDocument', 'retryLoad', 'bootMilestone', 'initWritingAssistance', 'loadWaitBudgetMs', 'countOfficeBaseline', 'startBaselineVerdict', 'dropBaselineVerdict', 'recheckBaseline', 'checkBaseline']) if (METHODS[name]) vm[name] = METHODS[name].bind(vm)
   // remountEditor 用真实现（它负责让在途链路作废），只把建元素那一步桩掉。
   // 新引擎的 executor 由 mountEditor 接线；这里复用同一个桩（各用例可改它的 executeCommand）。
   const execStub = vm.executor
@@ -402,7 +402,7 @@ const loads = (vm) => vm.calls.filter(c => c.action === 'load_document').map(c =
 const fileWith = (vm, id, text) => { vm.file = { id, name: 'a.docx', fileType: 'docx', fileSize: text.length }; vm.fetchDocumentBytes = async () => new TextEncoder().encode(text).buffer }
 function checkVm(id, text, answer) {
   const vm = makeVm((action, params) => action === 'load_document' ? answer(params, vm) : { success: true })
-  for (const name of ['startBaselineVerdict', 'awaitBaselineVerdict', 'onGuestProcessGone', 'currentRevisionView', 'forgetTextLossCopy', 'dropSaveStateOfLostEngine']) vm[name] = METHODS[name].bind(vm)
+  for (const name of ['startBaselineVerdict', 'dropBaselineVerdict', 'recheckBaseline', 'awaitBaselineVerdict', 'onGuestProcessGone', 'currentRevisionView', 'forgetTextLossCopy', 'dropSaveStateOfLostEngine']) vm[name] = METHODS[name].bind(vm)
   vm.checkBaseline = async () => ({ verdict: 'clean', kinds: [], sha: 'x' })
   vm.afterEngineRenewed = () => {}
   vm.$refs = {}
