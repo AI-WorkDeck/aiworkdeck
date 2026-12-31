@@ -25,7 +25,12 @@ import java.util.*;
 /** Account-private mobile assistant. Project identity, source reads and billing are all server-owned. */
 @Service
 public class MobileAssistantService {
-    public static final String CONSENT_VERSION = "2026-10-27";
+    /**
+     * The notices a person may have agreed to, oldest first (dev-board#3088). The later one matches the consent screen of the
+     * phone apps. Calendar sync has its own version in {@link MobileCalendarService}; the two never share a constant.
+     */
+    public static final String CONSENT_VERSION = "2026-10-27", LATEST_CONSENT_VERSION = "2026-12-29";
+    private static final List<String> CONSENT_VERSIONS = List.of(CONSENT_VERSION, LATEST_CONSENT_VERSION);
     public static final String NOTICE = "开通后，云端会为已同意备份的项目生成摘要，并按您的问题读取必要材料。项目档案、待办及必要文件内容会发送至现有AI服务商处理，摘要和对话保存在本账户云端。需同意按量计费，AI与企查查、北大法宝查询按现有账户额度计费；关闭后删除摘要和个人助理对话，不删除原文件。";
     private static final Set<String> EXTERNAL_TOOLS = Set.of("law_search", "law_search_keyword", "law_recognition", "get_law_article", "qichacha_query", "qichacha_ipr");
     private static final int SOURCE_LIMIT = 20;
@@ -78,6 +83,13 @@ public class MobileAssistantService {
             @org.springframework.beans.factory.annotation.Value("${mobile.assistant.summary-check-enabled:false}") boolean checkSummaries) {
         this.labelAnswers=labelAnswers;this.checkSummaries=checkSummaries;
     }
+    /** Off: every listed notice counts. On: only the latest one. Nothing stored changes, so it can be switched back. */
+    private boolean latestConsentOnly;
+    @org.springframework.beans.factory.annotation.Autowired
+    void setLatestConsentOnly(@org.springframework.beans.factory.annotation.Value("${mobile.assistant.latest-consent-only:false}") boolean latestOnly) {this.latestConsentOnly=latestOnly;}
+    /** The only place that decides which notice versions count. */
+    private boolean accepts(String version) {return latestConsentOnly ? LATEST_CONSENT_VERSION.equals(version) : version!=null && CONSENT_VERSIONS.contains(version);}
+    private boolean granted(MobileAssistantConsentRepository.AccessState c) {return c.getEnabled() && accepts(c.getConsentVersion());}
     private static final int[] WAIVE_AGAIN={1,5,30};
     private MobileBillingService platform;
     private com.checkba.service.telemetry.InstallIdentityService identity;
@@ -91,18 +103,23 @@ public class MobileAssistantService {
         var log=org.slf4j.LoggerFactory.getLogger(MobileAssistantService.class);String producer=producer();
         log.info("手机助理回答的 AI 标识：{}",producer!=null ? "写入，服务提供者 "+producer : labelAnswers ? "不写入（开关已打开，但这里不是国内官方站，或品牌没有填服务提供者）" : "不写入（开关未打开）");
         log.info("手机项目摘要的内容审核：{}",checkSummaries ? "打开" : "关闭");
+        log.info("手机助理说明的版本：{}",latestConsentOnly ? "只认 "+LATEST_CONSENT_VERSION : "都认 "+String.join("、",CONSENT_VERSIONS));
     }
 
     public Map<String,Object> status(Long user) {
         boolean subscribed=false, subscriptionAvailable=true, backed=Boolean.TRUE.equals(consents.backupEnabled(user));
         try {subscribed=quota.subscriptionQuota(user)>0;} catch(MobileBillingFailureException unavailable) {subscriptionAvailable=false;}
-        boolean accepted=consents.accessState(user).map(c -> c.getEnabled() && CONSENT_VERSION.equals(c.getConsentVersion())).orElse(false);
+        var consent=consents.accessState(user);
+        boolean accepted=consent.filter(this::granted).isPresent();
         boolean allowed=false;
         try { allowed=quota.canUse(user); } catch(MobileBillingFailureException unavailable) { subscriptionAvailable=false; }
         boolean enabled=allowed && backed && accepted;
         Map<String,Object> out=new LinkedHashMap<>();
         out.put("enabled",enabled); out.put("subscriptionActive",subscribed); out.put("subscriptionAvailable",subscriptionAvailable); out.put("backupEnabled",backed);
-        out.put("consentEnabled",accepted); out.put("consentVersion",CONSENT_VERSION); out.put("notice",CloudBillingText.get("assistantNotice"));
+        out.put("consentEnabled",accepted); out.put("consentVersion",latestConsentOnly ? LATEST_CONSENT_VERSION : CONSENT_VERSION);
+        // Agreed to an older notice and still on: the app shows the latest one again. Billing or backup state plays no part.
+        out.put("reconfirmRequired",consent.filter(c -> c.getEnabled() && !LATEST_CONSENT_VERSION.equals(c.getConsentVersion())).isPresent());
+        out.put("notice",CloudBillingText.get("assistantNotice"));
         out.put("reason",!subscriptionAvailable ? "subscription_unavailable" : !allowed ? "billing_required" : !backed ? "backup_consent_required" : !accepted ? "assistant_consent_required" : "ready");
         quota.appendCloudState(user,out);
         out.put("summaryCount",enabled ? visible(user).size() : 0);
@@ -110,21 +127,35 @@ public class MobileAssistantService {
     }
 
     public Map<String,Object> settings(Long user, boolean enabled, String version) {
-        if (!CONSENT_VERSION.equals(version)) throw bad("请阅读并确认最新个人助理说明","Please review and accept the latest personal assistant notice");
+        // Turning off never depends on the version: an app of any age must be able to stop the processing.
+        if (enabled && latestConsentOnly && CONSENT_VERSION.equals(version)) throw bad("请先更新应用，再阅读并确认最新个人助理说明","Please update the app first, then review and accept the latest personal assistant notice");
+        if (enabled && !accepts(version)) throw bad("请阅读并确认最新个人助理说明","Please review and accept the latest personal assistant notice");
         if (enabled && (!quota.canUse(user) || !Boolean.TRUE.equals(consents.backupEnabled(user)))) throw new IllegalArgumentException(CloudBillingText.get("assistantEnableBilling"));
         tx.executeWithoutResult(s -> {
             users.lockStorageOwner(user).orElseThrow(() -> bad("账户不存在","Account not found"));
-            var consent=consents.findById(user).orElseGet(MobileAssistantConsent::new);
-            consent.setUserId(user); consent.setEnabled(enabled); consent.setConsentVersion(version);
-            consent.setRevision(consent.getRevision()+1); consents.saveAndFlush(consent);
+            var consent=consents.findById(user).orElse(null);
+            if (enabled) {
+                if (consent==null) {consent=new MobileAssistantConsent(); consent.setUserId(user);}
+                // Turning off withdrew the earlier agreement, so turning on again records the notice shown this time.
+                // While on, only the latest notice replaces the record: an older app resending its version changes nothing.
+                if (!consent.isEnabled() || LATEST_CONSENT_VERSION.equals(version)) consent.setConsentVersion(version);
+                // Agreeing again while on is the same grant: a new revision would stop running answers and waiting desktop copies.
+                if (!consent.isEnabled()) consent.setRevision(consent.getRevision()+1);
+                consent.setEnabled(true); consents.saveAndFlush(consent);
+            } else if (consent!=null) {
+                consent.setEnabled(false); consent.setRevision(consent.getRevision()+1); consents.saveAndFlush(consent);
+            }
             if (!enabled) { summaries.deleteByUserId(user); turns.deleteByUserId(user); desktopCopies.revokePending(user); }
         });
         return status(user);
     }
 
-    private long requireEnabled(Long user) {
+    private void requireAccess(Long user) {
         if (!quota.canRead(user) || !Boolean.TRUE.equals(consents.backupEnabled(user))) throw new IllegalArgumentException(CloudBillingText.get("assistantReadAccess"));
-        var consent=consents.accessState(user).filter(c -> c.getEnabled() && CONSENT_VERSION.equals(c.getConsentVersion()))
+    }
+    private long requireEnabled(Long user) {
+        requireAccess(user);
+        var consent=consents.accessState(user).filter(this::granted)
                 .orElseThrow(() -> bad("请先阅读并开通云端个人助理","Please review the notice and enable the cloud personal assistant first"));
         return consent.getRevision();
     }
@@ -252,7 +283,7 @@ public class MobileAssistantService {
     }
     private void checkConsent(MobileAssistantConsent consent,long revision) {
         var state=consents.accessState(consent.getUserId());
-        if(state.isEmpty() || !state.get().getEnabled() || state.get().getRevision()!=revision || !CONSENT_VERSION.equals(state.get().getConsentVersion()))
+        if(state.isEmpty() || !granted(state.get()) || state.get().getRevision()!=revision)
             throw bad("个人助理设置已改变","Personal assistant settings changed");
     }
     private List<MobileProjectSummary> visible(Long user) {
@@ -677,6 +708,18 @@ public class MobileAssistantService {
         long revision = requireEnabled(user);
         if (expectedRevision != null && revision != expectedRevision) throw bad("个人助理授权已改变", "Personal assistant consent changed");
         checkConsent(consents.lockByUserId(user).orElseThrow(), revision);
+        var rows = copySource(user, conversationId, turnIds);
+        requireRevision(user, revision);
+        return rows;
+    }
+    /** On, but the recorded notice does not count at the moment. A waiting desktop copy pauses instead of ending. */
+    public boolean noticePending(MobileAssistantConsentRepository.AccessState c) {return c.getEnabled() && !accepts(c.getConsentVersion());}
+    /** For a paused copy: everything {@link #readableCopyTurns} checks except the notice version. Returns no content. */
+    public void requireCopySource(Long user, String conversationId, List<Long> turnIds) {
+        requireAccess(user);
+        copySource(user, conversationId, turnIds);
+    }
+    private List<MobileAssistantTurn> copySource(Long user, String conversationId, List<Long> turnIds) {
         var rows = turns.findByUserIdAndConversationIdOrderByCreatedAtAscIdAsc(user, uuid(conversationId));
         if (turnIds != null) {
             var frozenIds = new java.util.HashSet<>(turnIds);
@@ -688,7 +731,6 @@ public class MobileAssistantService {
             if ("running".equals(row.getStatus())) throw bad("请等待回复完成后再转存", "Wait for the reply to finish before copying");
             if ("completed".equals(row.getStatus())) requireTurnSources(user, row);
         }
-        requireRevision(user, revision);
         return rows;
     }
 

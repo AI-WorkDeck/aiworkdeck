@@ -30,12 +30,24 @@ export function textsOfSites({ cn, intl }) {
   return { strings: cn, differs }
 }
 
-export default async function collect({ root }) {
-  const out = { 'css.json': cssVariables([fs.readFileSync(path.join(root, 'app/globals.css'), 'utf8'), ...['app/brand.generated.css'].map((f) => path.join(root, f)).filter(fs.existsSync).map((f) => fs.readFileSync(f, 'utf8'))].join('\n')) }
+/**
+ * The time at which the website is read. Some of its texts change by themselves on a date; read at the time of today, the
+ * comparison would fail on that day without any change. It is an argument because the probe gets no outside environment.
+ */
+function readClock(golden) {
+  const file = path.join(golden, 'website/clock.json')
+  const now = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).now : undefined
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(Z|[+-]\d\d:\d\d)$/.test(now) || Number.isNaN(Date.parse(now))) throw new Error(`${file} must hold the time at which the website is read, with its zone: { "now": "2026-12-31T12:00:00+08:00" }`)
+  return now
+}
+
+export default async function collect({ root, golden }) {
+  const now = readClock(golden)
+  const out = { 'clock.json': { now }, 'css.json': cssVariables([fs.readFileSync(path.join(root, 'app/globals.css'), 'utf8'), ...['app/brand.generated.css'].map((f) => path.join(root, f)).filter(fs.existsSync).map((f) => fs.readFileSync(f, 'utf8'))].join('\n')) }
   const texts = {}
   for (const site of ['cn', 'intl']) {
     const env = { PATH: process.env.PATH, NEXT_PUBLIC_AWD_SITE: site, NODE_ENV: 'production', NODE_NO_WARNINGS: '1' }
-    const probe = JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('./website-probe.mjs', import.meta.url)), root], { cwd: root, env, maxBuffer: 256 * 1024 * 1024 }))
+    const probe = JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL('./website-probe.mjs', import.meta.url)), root, now], { cwd: root, env, maxBuffer: 256 * 1024 * 1024 }))
     const { legal, dictionaries, ...rest } = probe
     texts[site] = Object.fromEntries(Object.entries(dictionaries).map(([locale, d]) => [locale, flatten(d)]))
     out[`site-${site}.json`] = rest
