@@ -220,4 +220,43 @@ class OfficePackageLossTest {
         assertEquals(List.of("embeddedFiles=1"), kinds(OfficePackageLoss.compare(registered("word/document.xml", MAIN, "<w:body/>", file), registered("word/document.xml", MAIN, "<w:body/>", null))));
     }
 
+    private static final String STRICT = "http://purl.oclc.org/ooxml/officeDocument/relationships/";
+    /** The same package written in the Strict variant: every relationship and namespace address the test uses, in its strict spelling. */
+    private Path strict(Path file) throws Exception {
+        try (var zip = java.nio.file.FileSystems.newFileSystem(file); var files = Files.walk(zip.getPath("/"))) {
+            for (Path part : files.filter(value -> value.toString().endsWith(".rels") || value.toString().endsWith(".xml")).toList())
+                Files.writeString(part, Files.readString(part).replace(REL.substring(0, REL.length() - 1), STRICT.substring(0, STRICT.length() - 1))
+                        .replace("http://schemas.openxmlformats.org/wordprocessingml/2006/main", "http://purl.oclc.org/ooxml/wordprocessingml/main"));
+        }
+        return file;
+    }
+
+    /** The editor always writes the transitional spelling, so a strict original is compared across the two. */
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.MethodSource("placesThatShowAPicture")
+    void aStrictOriginalIsComparedWithItsTransitionalExport(String place, String owner, String type, String xml) throws Exception {
+        String without = xml.replace("rPic", "");
+        assertEquals(List.of(), kinds(OfficePackageLoss.compare(strict(registered(owner, type, xml, PICTURE)), registered(owner, type, xml, PICTURE))), "kept");
+        assertEquals(List.of("images=1"), kinds(OfficePackageLoss.compare(strict(registered(owner, type, xml, PICTURE)), registered(owner, type, without, null))), "shown, then lost");
+        assertEquals(List.of("images=1"), kinds(OfficePackageLoss.compare(strict(registered(owner, type, xml, PICTURE)), registered(owner, type, without, PICTURE))), "left behind, no longer shown");
+        assertEquals(List.of(), kinds(OfficePackageLoss.compare(strict(registered(owner, type, without, PICTURE)), registered(owner, type, without, null))), "registered, never shown");
+    }
+
+    @Test void everyCountedPartOfAStrictOriginalIsFoundAgainAndStillMissedWhenGone() throws Exception {
+        String slide = "application/vnd.openxmlformats-officedocument.presentationml.slide+xml", owner = "ppt/slides/slide1.xml", drawing = "application/vnd.openxmlformats-officedocument.drawingml.";
+        for (Part target : List.of(new Part("ppt/charts/chart1.xml", drawing + "chart+xml", REL + "chart", bytes("<chart/>")),
+                new Part("ppt/media/media1.mp4", "video/mp4", REL + "video", new byte[]{1}),
+                new Part("ppt/diagrams/data1.xml", drawing + "diagramData+xml", REL + "diagramData", bytes("<data/>")),
+                new Part("ppt/embeddings/one.bin", "application/vnd.openxmlformats-officedocument.oleObject", REL + "oleObject", new byte[]{1}))) {
+            Path source = strict(registered(owner, slide, IMAGE_NAMED, target));
+            assertEquals(List.of(), kinds(OfficePackageLoss.compare(source, registered(owner, slide, IMAGE_NAMED, target))), target.name());
+            assertEquals(1, OfficePackageLoss.compare(source, registered(owner, slide, "", null)).size(), target.name());
+        }
+    }
+
+    @Test void onlyTheKnownStrictAddressIsReadAsTheTransitionalOne() throws Exception {
+        var elsewhere = new Part(PICTURE.name(), "image/png", "http://purl.oclc.org/ooxml/other/relationships/diagramData", PICTURE.body());
+        assertEquals(List.of("smartArt=1"), kinds(OfficePackageLoss.compare(registered("word/document.xml", MAIN, "<w:body>" + IMAGE_NAMED + "</w:body>", elsewhere),
+                registered("word/document.xml", MAIN, "<w:body>" + IMAGE_NAMED + "</w:body>", new Part(PICTURE.name(), "image/png", REL + "diagramData", PICTURE.body())))));
+    }
 }

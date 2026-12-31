@@ -20,6 +20,8 @@ public final class OfficePackageLoss {
     private static final int MAX_PART = 64 * 1024 * 1024;
     private static final long MAX_TOTAL = 256L * 1024 * 1024;
     private static final Pattern INFRASTRUCTURE = Pattern.compile("/(?:officeDocument|styles|stylesWithEffects|tableStyles|printerSettings|viewProps|settings|webSettings|fontTable|numbering|theme|themeOverride|sharedStrings|calcChain|worksheet|slide|slideLayout|slideMaster|notesMaster|notesSlide|header|footer|footnotes|endnotes|extended-properties|custom-properties|core-properties|thumbnail|hyperlink)$");
+    private static final String STRICT_RELATION = "http://purl.oclc.org/ooxml/officeDocument/relationships/";
+    private static final String TRANSITIONAL_RELATION = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
     private static final Set<String> SHOWN_BY_REFERENCE = Set.of("images", "charts", "media");
     public record Finding(String kind, int count, String fingerprint) {}
     private record Owner(PackagePart part, String role) {}
@@ -77,7 +79,7 @@ public final class OfficePackageLoss {
                     if (relationship.getTargetMode() == TargetMode.EXTERNAL) continue;
                     PackagePart target = owner.part() == null ? pkg.getPart(relationship) : owner.part().getRelatedPart(relationship);
                     if (target == null) throw new IOException("OFFICE_MISSING_PART");
-                    String type = target.getContentType(), relation = relationship.getRelationshipType();
+                    String type = target.getContentType(), relation = transitional(relationship.getRelationshipType());
                     if (relation.endsWith("/officeDocument")) documentFound = true;
                     String kind = feature(type, relation);
                     if (kind == null && !INFRASTRUCTURE.matcher(relation).find()) ignored++;
@@ -159,6 +161,11 @@ public final class OfficePackageLoss {
             @Override public void endElement(String uri, String local, String qualified) { previous.remove(previous.size() - 1); }
         });
         reader.parse(new org.xml.sax.InputSource(new java.io.ByteArrayInputStream(xml)));
+    }
+
+    /** Strict Open XML spells the same relationship with another address; the editor writes the transitional one. */
+    private static String transitional(String relation) {
+        return relation.startsWith(STRICT_RELATION) ? TRANSITIONAL_RELATION + relation.substring(STRICT_RELATION.length()) : relation;
     }
 
     private static String feature(String type, String relation) {
