@@ -117,6 +117,7 @@ export default {
   "keepEditing": "Continua a modificare",
   "pdfExporting": "Esportazione PDF in corso…",
   "pdfExported": "PDF esportato: {name}",
+  "pdfHeaderPicturesNote": "(un’immagine nell’intestazione o nel piè di pagina può coprire del testo, controllare il PDF)",
   "pdfExportFailed": "Esportazione PDF non riuscita: {reason}",
   "saveCopyAs": "Salva con nome…",
   "savedCopyAs": "Copia salvata: {name} (il file del progetto non è ancora aggiornato)",

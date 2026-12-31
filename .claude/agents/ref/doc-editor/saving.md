@@ -28,9 +28,10 @@
 ## 页眉里的高图片让导出停不下来（dev-board#3164）
 
 - 原因：页眉、页脚里有文字环绕的高图片或形状，正文里又有嵌入型的宽图片或形状。它放不到图片旁边，图片下面剩的高度也不够，引擎就把它推到下一页，下一页页眉一样，于是一直加页。r16、r17 都有，`storeToURL` 不返回，不报错。导出 PDF 同样。
-- 绕法：`unwrapHeaderPictures()`（`office_thread.js`）只在写盘那一刻把环绕改成「不环绕」，锁撤销，写完或失败都改回。docx 把原来的环绕写进图片标题（`awdr:` 加 base64），宿主存盘前由 `utils/docxHeaderWraps.js` 按打开时记下的原文写回，读不回就拒绝保存。新增任何直接调 `storeToURL` 的地方都要包上它。
+- 绕法：`unwrapHeaderPictures()`（`office_thread.js`）只在写盘那一刻把环绕改成「不环绕」，锁撤销，写完或失败都改回。docx 把原来的环绕写进图片标题（`awdr:` 加 base64），宿主存盘前由 `utils/docxHeaderWraps.js` 按打开时记下的原文写回，读不回就拒绝保存。docx 导出由 `withoutAiAnchors` 统一包上（`exportInFlight` 记着正在写 docx），PDF 由 `export_pdf` 自己包；新增任何直接调 `storeToURL` 的地方都要包上它。
 - 条件：docx 从宽（两者高度之和超过页高的 0.4 倍），反正会还原；PDF 还原不了，从严（高度之和超过版心高，宽度之和也超过版心宽），那几页的字会按不环绕排。
 - 页眉里的形状，引擎每页给一个替身，页数变少后旧替身写了不生效也不报错，所以改回时逐个核对。`style.isInUse()` 恒为 false，不能用来挑页面样式。
+- 导出 PDF 时取消过环绕，`export_pdf` 回 `headerPicturesUnwrapped`，编辑器在「已导出 PDF」后面接一句「图片可能盖住文字，请核对 PDF」（`editor.pdfHeaderPicturesNote`）。文件树的转 PDF 走后端程序，与此无关；AI 导出 PDF 目前不带这句。
 - 回归：`tests/lowa-unit/docx-header-wraps.test.mjs`；真引擎 `node tests/lowa-e2e/docx-header-wrap.mjs`，里面有不加绕法就停不下来的反证。
 
 ## Word 自动内容（域）不自行重算（dev-board#3118）

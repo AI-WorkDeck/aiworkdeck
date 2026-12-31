@@ -117,6 +117,7 @@ export default {
   "keepEditing": "Lanjutkan Mengedit",
   "pdfExporting": "Mengekspor PDF…",
   "pdfExported": "PDF diekspor: {name}",
+  "pdfHeaderPicturesNote": "(gambar di header atau footer mungkin menutupi teks, harap periksa PDF)",
   "pdfExportFailed": "Ekspor PDF gagal: {reason}",
   "saveCopyAs": "Simpan Sebagai…",
   "savedCopyAs": "Salinan tersimpan: {name} (berkas proyek masih belum diperbarui)",

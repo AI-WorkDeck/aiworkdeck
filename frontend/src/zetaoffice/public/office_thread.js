@@ -842,8 +842,13 @@ function unwrapHeaderPictures(forPdf) {
 // 导出期间把 __ai_anchor_* 书签摘下、存完按原名原区间挂回（dev-board#2194）：用户的文件
 // （自动保存、另存副本、比对导出都走 export_document）里一个都不留，活文档照旧有，同一会话后续回合的锚点仍然有效。
 // 区间靠摘前建的文字光标记住（光标不依附书签）；不进撤销栈、不记修订，modified 由导出方复原。
-function withoutAiAnchors(fn) {
-  if (!isWriterDoc()) return fn();
+// A DOCX also gets the wrapping of its header pictures off for the export.
+function withoutAiAnchors(store) {
+  if (!isWriterDoc()) return store();
+  const fn = exportInFlight !== 'docx' ? store : function () {
+    const wrapAgain = unwrapHeaderPictures(false);
+    try { return store(); } finally { if (wrapAgain) wrapAgain(); }
+  };
   settleFieldTexts();
   const bms = xModel.getBookmarks();
   const names = ((bms.getElementNames && bms.getElementNames()) || []).filter(n => String(n).indexOf(ANCHOR_PREFIX) === 0);
@@ -12060,7 +12065,7 @@ const EXEC = {
     // synchronous: later input can only modify the model after this snapshot.
     if (drained && Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0)
       post('save-snapshot', { saveSnapshotId: p.saveSnapshotId });
-    exportInFlight = true;
+    exportInFlight = ext === 'docx' ? 'docx' : true; // which one: withoutAiAnchors
     noteAiAuthor();
     // dev-board#2237: in the user's Final view the docx body is the All Markup one, but word/settings.xml says
     // <w:revisionView w:insDel="0"/> (Word would open with every revision hidden). The executor client takes that element
@@ -12070,7 +12075,7 @@ const EXEC = {
     let revisionMarks = null;
     try {
       if (ext === 'docx' && p && p.revisionMarks && isWriterDoc()) revisionMarks = markRevisions();
-      const store = function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); const wrapAgain = ext === 'docx' ? unwrapHeaderPictures(false) : null; try { xModel.storeToURL('private:stream', props); } finally { if (wrapAgain) wrapAgain(); } }); };
+      const store = function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); };
       withInlineMarkupForExport(store, revisionsHiddenInSettings);
     } finally {
       if (revisionMarks) revisionMarks.remove();
@@ -12214,7 +12219,7 @@ const EXEC = {
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
     log('export_pdf: 已导出 PDF / exported (' + u8.length + ' bytes, filter=' + filter + (revisionsHidden ? ', final view, ' + revisionsHidden + ' revisions hidden' : '') + ')');
-    return { success: true, size: u8.length, bytes: u8, revisionsHidden: revisionsHidden };
+    return Object.assign({ success: true, size: u8.length, bytes: u8, revisionsHidden: revisionsHidden }, wrapAgain ? { headerPicturesUnwrapped: true } : {});
   },
   // [diagnostic #66] report the resolved UI locale (ooLocale) so the host/verify
   // panel can confirm whether the injected zh-CN langpack took effect.

@@ -19,7 +19,8 @@ const patchServed = (url, content) => {
   if (!url.endsWith('office_thread.js')) return content
   const code = content.toString('utf8')
   assert.equal(code.split(STORE).length, 2, 'one place that writes the file')
-  const own = code.replace(STORE, `(function () { if (p.failStore) throw Error('store failed'); ${STORE}; })()`).replace(/unwrapHeaderPictures\((false|true)\)/g, '(p.asIs ? null : $&)')
+  const own = code.replace(STORE, `(function () { if (p.failStore) throw Error('store failed'); ${STORE}; })()`)
+    .replace("ext === 'docx' ? 'docx' : true", "ext === 'docx' && !p.asIs ? 'docx' : true").replace('unwrapHeaderPictures(true)', '(p.asIs ? null : $&)')
   assert.equal(own.split('p.asIs').length, 3, 'the save and the PDF')
   return Buffer.from(own)
 }
@@ -98,7 +99,9 @@ try {
   for (const [name, options] of [['picture', {}], ['shape', { strip: true }]]) await check(`the PDF of such a file is written, and the wrapping is on again for the save: a ${name}`, async () => {
     const source = await headerWrapDocx(options), before = await read(source)
     await run('load_document', { name: 'a.docx', bytes: source })
-    assert.equal(Buffer.from((await run('export_pdf')).bytes.slice(0, 5)).toString(), '%PDF-')
+    const pdf = await run('export_pdf')
+    assert.equal(Buffer.from(pdf.bytes.slice(0, 5)).toString(), '%PDF-')
+    assert.equal(pdf.headerPicturesUnwrapped, true, 'the user is told to check the PDF')
     assert.deepEqual(await read(await save()), before)
   })
 
@@ -111,6 +114,7 @@ try {
     const own = await headers(await save({ asIs: true }))
     assert.ok(own.some(xml => xml.includes('<wp:wrapSquare')))
     assert.deepEqual(await headers(await save()), own)
+    assert.equal('headerPicturesUnwrapped' in await run('export_pdf'), false, 'nothing to tell about its PDF')
   })
 
   // Should an engine end these by itself, all of this can go.
