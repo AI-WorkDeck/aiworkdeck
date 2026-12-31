@@ -229,6 +229,8 @@ test('换文档（版本退回 / 检查点恢复 / AI 直改文件）之后，�
     executor: { executeCommand: async () => ({ success: true, kind: 'writer' }) },
   })
   vm.loadDocument = METHODS.loadDocument.bind(vm)
+  vm.startBaselineVerdict = METHODS.startBaselineVerdict.bind(vm)
+  vm.checkBaseline = METHODS.checkBaseline.bind(vm)
   const loaded = await vm.loadDocument()
   assert.equal(loaded, true)
   assert.equal(vm.uiRefreshKey, 1, '工具栏一直是刷的')
