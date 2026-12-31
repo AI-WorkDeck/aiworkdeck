@@ -105,6 +105,7 @@ export default {
   "engineRecoveredAt": "Công cụ tài liệu đã dừng bất ngờ và được khởi động lại với nội dung đã lưu lúc {time}.",
   "engineRecoveredDisk": "Công cụ tài liệu đã dừng bất ngờ và phiên bản mới nhất trên ổ đĩa đã được mở lại.",
   "engineUnsavedLost": "Các thay đổi sau lần lưu gần nhất không thể khôi phục — vui lòng kiểm tra và thực hiện lại.",
+  "engineClickToType": "Không thể đưa con trỏ về vị trí trước đó. Hãy nhấp vào tài liệu tại vị trí bạn muốn tiếp tục nhập.",
   "engineOptimizing": "Đang tối ưu bộ nhớ để việc chỉnh sửa luôn mượt. Công việc của bạn được lưu trước; mất vài giây.",
   "engineOptimizingHint": "Cứ tiếp tục gõ ở đây; văn bản sẽ được đưa vào tài liệu khi xong.",
   "engineTypedNotInserted": "Không thể đưa văn bản đã gõ trong lúc tối ưu bộ nhớ vào tài liệu. Hãy sao chép tại đây: {text}",

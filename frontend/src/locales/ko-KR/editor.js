@@ -105,6 +105,7 @@ export default {
   "engineRecoveredAt": "문서 엔진이 예기치 않게 중지되어 {time}에 저장된 내용으로 자동 복구했습니다.",
   "engineRecoveredDisk": "문서 엔진이 예기치 않게 중지되어 디스크에 있는 최신 버전을 다시 열었습니다.",
   "engineUnsavedLost": "마지막 저장 이후의 변경 내용은 복구되지 않았습니다. 확인 후 다시 입력해 주세요.",
+  "engineClickToType": "커서를 이전 위치로 되돌리지 못했습니다. 문서에서 계속 입력할 위치를 클릭하세요.",
   "engineOptimizing": "편집을 원활하게 유지하기 위해 메모리를 최적화하는 중입니다. 먼저 저장한 뒤 문서 엔진을 새로 고칩니다(몇 초 소요).",
   "engineOptimizingHint": "여기에서 계속 입력하세요. 완료되면 문서에 들어갑니다.",
   "engineTypedNotInserted": "메모리 최적화 중 입력한 텍스트를 문서에 넣지 못했습니다. 여기에서 복사하세요: {text}",

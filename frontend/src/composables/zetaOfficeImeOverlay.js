@@ -934,6 +934,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     element: input,
     focus,
     setActive,
+    isComposing: () => composing,
     reposition,
     computeRect,
     destroy() {

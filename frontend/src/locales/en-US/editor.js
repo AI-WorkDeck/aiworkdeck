@@ -106,6 +106,7 @@ export default {
   engineRecoveredAt: 'The document engine stopped unexpectedly and was restarted with the content saved at {time}.',
   engineRecoveredDisk: 'The document engine stopped unexpectedly and the latest version on disk was reopened.',
   engineUnsavedLost: 'Changes made after the last save could not be recovered — please check and redo them.',
+  engineClickToType: 'The cursor could not be put back where it was. Click in the document where you want to continue typing.',
   engineOptimizing: 'Optimizing memory to keep editing smooth. Your work is saved first; this takes a few seconds.',
   engineOptimizingHint: 'Keep typing here; the text goes into the document when it is done.',
   engineTypedNotInserted: 'Text typed while memory was being optimized could not be placed in the document. Copy it from here: {text}',

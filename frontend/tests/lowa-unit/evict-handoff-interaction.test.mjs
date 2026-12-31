@@ -586,3 +586,29 @@ for (const [label, mode, delayMs] of [
     }
   })
 }
+
+// Buffered keys: an ordinary open or switch writes them once the document is there; after a crash the document and the
+// caret they were aimed at are gone, so they are not written and the notice names them.
+for (const crashed of [false, true]) {
+  test(`keys typed while the document loads are ${crashed ? 'not written after a crash, and named' : 'written after an ordinary open'}`, async (t) => {
+    const toasts = []
+    const a = makeEditorInstance({ fileId: 1, name: 'A.docx', active: true, toasts })
+    t.after(() => a.dispose())
+    a.ed._engineLostKeys = crashed
+    a.ed.engineDroppedText = ''
+    const typeAndHandOver = async (text) => {
+      const ep = nextInputSwitchEpoch()
+      a.ed._activeEpoch = ep
+      a.ed._guestActiveAckedEpoch = ep
+      a.ed._inputHandoff.activate({ fileId: 1, epoch: ep, armed: true })
+      for (const c of text) a.ed._inputHandoff.enqueueCommand({ type: 'text', text: c })
+      await a.ed.completeActivationHandoff(ep)
+    }
+    await typeAndHandOver('qqhw')
+    assert.equal(a.st.written.join(''), crashed ? '' : 'qqhw')
+    assert.equal(a.ed.engineDroppedText, crashed ? 'qqhw' : '')
+    assert.equal(toasts.length, 0, 'one notice, not a second one')
+    await typeAndHandOver('ok') // the next ordinary switch writes again
+    assert.equal(a.st.written.join(''), crashed ? 'ok' : 'qqhwok')
+  })
+}

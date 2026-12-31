@@ -27,6 +27,7 @@ let commentShading = null
 import { startEditorEndpoint } from '../composables/zetaOfficeEditorEndpoint.js'
 import { attachDocumentLinkClicks } from '../composables/zetaOfficeLinkClick.js'
 import { placeCaretAtDrop } from '../composables/zetaOfficeEvidenceDrop.js'
+import { createInputOrder, isOrderedInput } from '../composables/zetaOfficeInputOrder.js'
 import { attachSelectionDrag } from '../composables/zetaOfficeSelectionDrag.js'
 import { installFocusGuard } from '../composables/zetaOfficeFocusGuard.js'
 import { attachImeOverlay } from '../composables/zetaOfficeImeOverlay.js'
@@ -374,6 +375,11 @@ function relayModified(d) {
     return
   }
   if (d.cmd === 'comment-request') { relayCommentRequest(d.documentSeq); return }
+  // the caret could not be put back after a crash: typing is refused until a click in the document
+  if (d.cmd === 'input-held') {
+    try { hostTransport.send({ __lo: 'lo-relay', type: 'input-held', held: d.held === true }) } catch (e) { /* ignore */ }
+    return
+  }
   // 原生「导出为 PDF」入口被 worker 拦下（dev-board#886）：宿主取字节并下载
   if (d.cmd === 'export-pdf-request') {
     try { hostTransport.send({ __lo: 'lo-relay', type: 'export-pdf-request', source: d.source || '' }) } catch (e) { /* ignore */ }
@@ -408,7 +414,9 @@ let lastInteractionRelay = 0
 for (const event of ['keydown', 'pointerdown', 'wheel']) {
   document.addEventListener(event, e => {
     if (!e.isTrusted || (typeof editorActive !== 'undefined' && !editorActive)) return
-    try { hostTransport.send({ __lo: 'lo-relay', type: 'user-input' }) } catch (_) {}
+    // moved: the caret may be somewhere else now, so the place noted for a crash is out of date
+    const moved = event === 'pointerdown' || (event === 'keydown' && (e.ctrlKey || e.metaKey || /^(Arrow|Home$|End$|Page|Enter$|Tab$|Backspace$|Delete$)/.test(e.key || '')))
+    try { hostTransport.send({ __lo: 'lo-relay', type: 'user-input', moved }) } catch (_) {}
     if (Date.now() - lastInteractionRelay < 100) return
     lastInteractionRelay = Date.now()
     try { hostTransport.send({ __lo: 'lo-relay', type: 'interaction' }) } catch (_) {}
@@ -705,6 +713,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
 })).then((endpoint) => {
   if (engineFailed) { endpoint.dispose(); return }
   let semanticWriting = null
+  let overlay = null
   reviewBalloons = attachReviewBalloons({ canvas: document.getElementById('qtcanvas'), execute: (a,p) => endpoint.executor.executeCommand(a,p), transport: hostTransport, locale: q.get('uilang') || 'zh', dictionary: guestEditorDictionary })
   reviewHover = attachReviewHover({ canvas: document.getElementById('qtcanvas'), execute: (a,p) => endpoint.executor.executeCommand(a,p), locale: q.get('uilang') || 'zh', dictionary: guestEditorDictionary })
   commentShading = attachCommentShading({ canvas: document.getElementById('qtcanvas'), execute: (a,p) => endpoint.executor.executeCommand(a,p) })
@@ -718,7 +727,18 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
     return res
   }
   let inputRecoveryContext = null
-  endpoint.executor.executeCommand = async (action, params, callOpts) => {
+  // Keys and clicks reach the engine on two queues; this keeps them in the order the user made them.
+  const inputOrder = createInputOrder({
+    canvas: document.getElementById('qtcanvas'),
+    clickSeen: (count) => executeWithReview('get_click_seen', { count }),
+    onPressHeld: () => {
+      if (overlay?.isComposing?.()) overlay.element.blur() // the open composition was typed before this click
+      overlay?.focus()
+    },
+  })
+  endpoint.executor.executeCommand = (action, params, callOpts) => isOrderedInput(action, params)
+    ? inputOrder.run(() => runCommand(action, params, callOpts)) : runCommand(action, params, callOpts)
+  const runCommand = async (action, params, callOpts) => {
     if (action === 'load_document' && params?.bytes !== undefined) inputRecoveryContext = params.inputRecoveryContext || null
     if (['capture_writing_context', 'accept_writing_suggestion'].includes(action) && semanticWriting?.isComposing())
       return { success: false, available: false, reason: 'composing', error: 'composing', message: '请先完成当前输入，再生成或采用建议。' }
@@ -751,7 +771,6 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
   dropExecutor = endpoint.executor
   themeExecutor = endpoint.executor
   applyTheme(currentTheme)
-  let overlay = null
   let writingAssistance = null
   selectionDrag = attachSelectionDrag({
     canvas: document.getElementById('qtcanvas'),

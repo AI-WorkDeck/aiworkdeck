@@ -105,6 +105,7 @@ function makeWorker({ kind, modified = false, modifiedThrows = false, missingIsM
     const impressTypedPages = new Set();
     let impressTypedModel = xModel, impressTypedAll = false, editGen = 0;
     let formatReadOnlyModel = null, formatReadOnlyReason = '';
+    const inputHeldRefuses = () => false;
     ${calcStateSrc}
     ${calcTrackSrc}
     ${calcReportSrc}
@@ -187,6 +188,7 @@ test('load_document still succeeds even if posting doc-loaded throws', () => {
     let xModel = { kind: 'calc', isModified: () => false, setModified() {}, getCurrentController: () => ({}), close() {} };
     let ctrl = {}, docSeq = 0, inputSinceExport = true, humanAuthor = '', standInScriptFonts = {}, statedDocx = null, slideShowViewState = null;
     let formatReadOnlyModel = null, formatReadOnlyReason = '';
+    const inputHeldRefuses = () => false;
     const EXEC = { ${loadSrc} };
     return { EXEC, get model() { return xModel }, get inputSinceExport() { return inputSinceExport } };
   })()`, env)

@@ -1870,6 +1870,101 @@ function eachParagraph(fn) {
     for (let i = 0; i < ix.total; i++) { if (fn(ix.ranges[i], i)) return; }
   });
 }
+// Where the caret is, told by the text around it. After a crash the document that opens again is the last saved one:
+// paragraph numbers from before may point somewhere else, the words do not. null when the caret is in a header, a
+// footnote, a text box or a selection of cells: those are not put back.
+function caretPlace() {
+  if (tableCellSelection()) return null;
+  let at = null, text = null, table = null, cell = null;
+  try {
+    const vc = ctrl.getViewCursor();
+    at = vc.getStart(); text = at.getText();
+    const kind = String(text.getImplementationName());
+    if (kind !== 'SwXBodyText' && kind !== 'SwXCell') return null;
+    const place = textAround(text, at);
+    if (kind === 'SwXCell') {
+      table = vc.getPropertyValue('TextTable'); cell = vc.getPropertyValue('Cell');
+      place.table = String(table.getName()); place.cell = String(cell.getPropertyValue('CellName'));
+      place.print = tablePrint(table, place.cell);
+    }
+    return place;
+  } catch (e) { return null; } finally { releaseUno(at, text, table, cell); }
+}
+function textAround(text, at) {
+  const c = text.createTextCursorByRange(at);
+  try {
+    c.gotoStartOfParagraph(true);
+    const out = { head: String(c.getString() || '') };
+    c.gotoRange(at, false); c.gotoEndOfParagraph(true);
+    out.tail = String(c.getString() || '');
+    c.gotoRange(at, false); c.gotoStartOfParagraph(false);
+    out.prev = c.gotoPreviousParagraph(false) ? wholeParagraph(c) : null;
+    c.gotoRange(at, false); c.gotoEndOfParagraph(false);
+    out.next = c.gotoNextParagraph(false) ? wholeParagraph(c) : null;
+    return out;
+  } finally { releaseUno(c); }
+}
+function wholeParagraph(c) {
+  c.gotoStartOfParagraph(false); c.gotoEndOfParagraph(true);
+  return String(c.getString() || '');
+}
+// Tells one table, and one row in it, from another: size, first cell and first cell of the row (not the caret's own).
+function tablePrint(table, cellName) {
+  const row = /^[A-Za-z]+(\d+)$/.exec(cellName);
+  const read = function (name) {
+    if (name === cellName) return null;
+    let cell = null;
+    try { cell = table.getCellByName(name); return cell ? String(cell.getString() || '') : null; } catch (e) { return null; } finally { releaseUno(cell); }
+  };
+  return JSON.stringify([table.getCellNames().length, read('A1'), row ? read('A' + row[1]) : null]);
+}
+// Puts the caret back only where the text says it was, and only if that is one place. What was typed after the last
+// save is gone from the text, so in front of the caret one side may be longer; the text behind it must be the same.
+function restoreCaretPlace(place) {
+  if (!place || typeof place.head !== 'string' || typeof place.tail !== 'string') return false;
+  let table = null, cell = null, owned = [], paras;
+  try {
+    if (place.table) {
+      const tables = xModel.getTextTables();
+      try { if (!tables.hasByName(place.table)) return false; table = tables.getByName(place.table); } finally { releaseUno(tables); }
+      if (tablePrint(table, place.cell) !== place.print) return false;
+      cell = table.getCellByName(place.cell);
+      if (!cell) return false;
+      const en = cell.createEnumeration();
+      owned.push(en);
+      while (en.hasMoreElements()) owned.push(en.nextElement());
+      paras = owned.slice(1).filter(function (el) { return el.supportsService('com.sun.star.text.Paragraph'); });
+    } else paras = getParaIndex().ranges;
+    const full = place.head + place.tail, same = [], near = [];
+    for (const el of paras) {
+      const t = String(el.getString() || '');
+      if (t === full) same.push({ el: el, offset: place.head.length });
+      else if (t.endsWith(place.tail)) {
+        const head = t.slice(0, t.length - place.tail.length);
+        if (head.startsWith(place.head) || place.head.startsWith(head)) near.push({ el: el, offset: head.length });
+      }
+    }
+    const neighbours = function (hit) {
+      let at = null, text = null;
+      try { at = hit.el.getStart(); text = at.getText(); const a = textAround(text, at); return a.prev === place.prev && a.next === place.next; }
+      finally { releaseUno(at, text); }
+    };
+    let hits = same;
+    if (same.length !== 1 || full.length < 8) hits = same.filter(neighbours);
+    if (!same.length) hits = near.length <= 5000 ? near.filter(neighbours) : [];
+    if (hits.length !== 1) return false;
+    placeCaretInParagraph(hits[0].el, hits[0].offset);
+    return true;
+  } catch (e) { return false; } finally { releaseUno.apply(null, owned.concat([cell, table])); }
+}
+// the offset counts the model's text: the view cursor would skip hidden deletions, and goRight counts
+// comment anchors, which have no text (dev-board#2237)
+function placeCaretInParagraph(el, offset) {
+  const at = el.getText().createTextCursorByRange(el.getStart());
+  for (let left = offset; left > 0 && at.goRight(left, true); left = offset - String(at.getString()).length);
+  ctrl.getViewCursor().gotoRange(at.getEnd(), false);
+  releaseUno(at);
+}
 // Select a range THE WAY A HUMAN WOULD: the view cursor jumps there (the view
 // scrolls to it) and the selection is visibly painted. gotoRange(range, false)
 // makes the view cursor span the range — the standard "select the found hit"
@@ -8726,6 +8821,24 @@ function hostHandlesContextMenu() {
 // (a slow or busy machine). The click handler runs inside Writer's own press/release handling, so it is in order.
 let mouseHeld = false;
 let mouseClickHandler = null;
+let leftReleasesSeen = 0;      // get_click_seen: the page keeps keys typed behind a click until the click has arrived
+// After a crash the caret could not be put back: it stands at the start of the document. Text the user types is refused
+// until they click in the document, so it never lands in front of the title. The host shows it (post 'input-held').
+let inputHeldModel = null;
+const HELD_INPUT_ACTIONS = new Set(['insert_at_cursor', 'insert_paragraph', 'replace_selection', 'delete_selection', 'delete_backward', 'delete_forward', 'tab_key']);
+function setInputHeld(held) {
+  if (held ? inputHeldModel === xModel : !inputHeldModel) return;
+  inputHeldModel = held ? xModel : null;
+  post('input-held', { held: held });
+}
+function inputHeldRefuses(action, params) {
+  if (!inputHeldModel || inputHeldModel !== xModel || (params && params.__agent)) return false;
+  return HELD_INPUT_ACTIONS.has(action) || (action === 'ui_command' && !UI_COMMANDS_NOT_EDITING.has(params && params.name));
+}
+// A scrollbar or ruler is a narrow window of its own; the document is not.
+function clickedInDocument(e) {
+  try { const r = e.Source.getPosSize(); return r.Width > 60 && r.Height > 60; } catch (err) { return true; }
+}
 function installMouseClickTracking(controller) {
   const previous = mouseClickHandler;
   if (previous && previous.controller === controller) return;
@@ -8735,7 +8848,12 @@ function installMouseClickTracking(controller) {
   try {
     const handler = zetajs.unoObject([css.awt.XMouseClickHandler], {
       mousePressed() { mouseHeld = true; return false; },
-      mouseReleased() { mouseHeld = false; return false; },
+      mouseReleased(e) {
+        mouseHeld = false;
+        if (!e || e.Buttons === 1 || e.Buttons === 0) leftReleasesSeen++;
+        if (inputHeldModel && clickedInDocument(e)) setInputHeld(false);
+        return false;
+      },
       disposing() {},
     });
     controller.addMouseClickHandler(handler);
@@ -9054,7 +9172,7 @@ const INFLIGHT = Object.create(null);    // reqId -> action（只对在飞命令
 const READ_ONLY_ACTIONS = new Set([
   'get_review_layout', 'get_comment_shading', 'get_review_context', 'list_revisions', 'list_comments', 'goto_comment', 'goto_revision',
   'get_cursor_rect', 'get_cursor_context', 'get_selection', 'get_view_position', 'get_outline', 'get_paragraph',
-  'get_document_text', 'get_doc_kind', 'get_engine_heap', 'get_ui_state', 'get_opened_revisions',
+  'get_document_text', 'get_doc_kind', 'get_engine_heap', 'get_ui_state', 'get_opened_revisions', 'get_click_seen',
 ]);
 function onlyReadsInFlight() {
   for (const id in INFLIGHT) if (!READ_ONLY_ACTIONS.has(INFLIGHT[id])) return false;
@@ -15684,6 +15802,19 @@ const EXEC = {
     }
     return { success: true, usedBytes: used, limitBytes: u.length * 4, method: 'scan' };
   },
+  // Has the engine handled `count` left-button releases since it started? A click waits in Qt's queue, not behind this
+  // command, so let Qt run a few turns before saying no. selected: typing now would replace something.
+  async get_click_seen(p) {
+    const count = Number(p && p.count) || 0;
+    for (let i = 0; i < 13 && leftReleasesSeen < count; i++) await new Promise(function (r) { setTimeout(r, i < 3 ? 0 : 20); });
+    let selected = true;
+    try {
+      if (leftReleasesSeen >= count) selected = false;
+      else if (isWriterDoc()) selected = tableCellSelection() || !ctrl.getViewCursor().isCollapsed();
+      else if (isImpressDoc()) selected = impressTextEditing();
+    } catch (e) {}
+    return { success: true, count: leftReleasesSeen, selected: selected };
+  },
   // 换引擎前后保持阅读位置。控制器的 restoreViewData 在本引擎上运行期调用不生效（实测读回仍在文首），
   // 所以记光标：Writer 记正文段号 + 段内偏移，Calc 记活动表与单元格，Impress 记当前页；
   // 恢复时把光标放回去，视图随光标滚到那里。
@@ -15692,6 +15823,7 @@ const EXEC = {
   get_view_position(p) {
     const out = { success: true };
     try {
+      if (isWriterDoc()) { const place = caretPlace(); if (place) out.place = place; }
       if (isWriterDoc() && p && p.ifIndexed && !paraIndexReady()) { out.indexed = false; return out; }
       if (isWriterDoc()) {
         const vc = ctrl.getViewCursor();
@@ -15709,19 +15841,12 @@ const EXEC = {
   restore_view_position(p) {
     let restored = false;
     try {
-      if (isWriterDoc() && Number.isInteger(p && p.paragraph) && p.paragraph >= 0) {
-        const el = paraAt(p.paragraph);
+      if (isWriterDoc() && p) {
+        const el = !p.crashed && Number.isInteger(p.paragraph) && p.paragraph >= 0 ? paraAt(p.paragraph) : null;
         if (el) {
-          const vc = ctrl.getViewCursor();
-          // the offset counts the model's text: the view cursor would skip hidden deletions, and goRight counts
-          // comment anchors, which have no text (dev-board#2237)
-          const at = el.getText().createTextCursorByRange(el.getStart());
-          const offset = Math.max(0, Math.min(Number(p.offset) || 0, String(el.getString() || '').length));
-          for (let left = offset; left > 0 && at.goRight(left, true); left = offset - String(at.getString()).length);
-          vc.gotoRange(at.getEnd(), false);
-          releaseUno(at);
+          placeCaretInParagraph(el, Math.max(0, Math.min(Number(p.offset) || 0, String(el.getString() || '').length)));
           restored = true;
-        }
+        } else restored = restoreCaretPlace(p.place);
       } else if (isCalcDoc() && p && typeof p.sheet === 'string' && typeof p.cell === 'string') {
         const sheets = xModel.getSheets();
         if (sheets.hasByName(p.sheet)) {
@@ -15735,6 +15860,8 @@ const EXEC = {
         if (p.slide <= pages.getCount()) { ctrl.setCurrentPage(pages.getByIndex(p.slide - 1)); restored = true; }
       }
     } catch (e) {}
+    // PPT opens again with no text being edited: typing has nowhere to go until a click.
+    if (p && p.hold && !(formatReadOnlyModel && formatReadOnlyModel === xModel)) setInputHeld(!restored || (!!p.crashed && isImpressDoc()));
     return { success: true, restored: restored };
   },
   slide_get_current() {
@@ -18928,6 +19055,10 @@ function execCommand(reqId, action, params) {
   }
   if (formatReadOnlyModel && formatReadOnlyModel === xModel && !formatReadOnlyAllows(action, params)) {
     finish({ success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: formatReadOnlyReason });
+    return;
+  }
+  if (inputHeldRefuses(action, params)) {
+    finish({ success: false, code: 'INPUT_NOT_TAKEN', error: '文字没有写进文档：光标没能回到原处。请点一下要输入的位置再试。' });
     return;
   }
   INFLIGHT[reqId] = action;

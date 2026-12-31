@@ -105,6 +105,7 @@ export default {
   "engineRecoveredAt": "Mesin dokumen berhenti secara tak terduga dan dijalankan ulang dengan konten yang disimpan pada {time}.",
   "engineRecoveredDisk": "Mesin dokumen berhenti secara tak terduga dan versi terbaru di disk dibuka kembali.",
   "engineUnsavedLost": "Perubahan setelah penyimpanan terakhir tidak dapat dipulihkan — periksa dan ulangi perubahan tersebut.",
+  "engineClickToType": "Kursor tidak dapat dikembalikan ke posisi semula. Klik di dokumen pada tempat Anda ingin melanjutkan mengetik.",
   "engineOptimizing": "Mengoptimalkan memori agar penyuntingan tetap lancar. Pekerjaan Anda disimpan dulu; perlu beberapa detik.",
   "engineOptimizingHint": "Lanjutkan mengetik di sini; teks akan dimasukkan ke dokumen setelah selesai.",
   "engineTypedNotInserted": "Teks yang diketik saat memori dioptimalkan tidak dapat dimasukkan ke dokumen. Salin dari sini: {text}",

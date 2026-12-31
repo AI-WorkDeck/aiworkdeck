@@ -173,9 +173,9 @@
       :file-id="file.id"
       @draft-state="onAssignmentDraftState"
     />
-    <view v-if="engineNotice" class="libre-input-error libre-engine-notice" role="alert">
-      <text user-select>{{ engineNotice }}</text>
-      <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="engineNotice = ''">×</button>
+    <view v-if="engineNoticeText" class="libre-input-error libre-engine-notice" role="alert">
+      <text user-select>{{ engineNoticeText }}</text>
+      <button v-if="engineNotice || engineDroppedText" :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="closeEngineNotice">×</button>
     </view>
     <view v-if="revisionsNotShown" class="libre-input-error libre-engine-notice" role="alert">
       <text user-select>{{ $t('editor.revisionsNotShown') }}</text>
@@ -518,6 +518,8 @@ export default {
       assignmentDraftActive: false,
       // 引擎意外停止后已自动恢复：告诉用户恢复到了哪一刻、哪些改动没保存上（R-086）
       engineNotice: '',
+      engineDroppedText: '', // typed while the engine was being replaced, not written
+      clickToType: false, // the caret could not be put back: the worker refuses typing until a click
       // 原文件里有修订、打开后的文档里没有（dev-board#3136）：屏幕上的部分文字可能是已删除的内容
       revisionsNotShown: false,
       // 硬上限换引擎期间（dev-board#2174）：键盘在宿主的输入框里，记下的字换好后放回文档
@@ -631,6 +633,13 @@ export default {
     }
   },
   computed: {
+    // One notice after the engine was replaced: what came back, what was typed meanwhile, whether a click is needed.
+    engineNoticeText() {
+      const parts = [this.engineNotice]
+      if (this.engineDroppedText) parts.push(this.$t('editor.notApplied.inputNotTaken', { text: this.engineDroppedText.trim() || '␣' }))
+      else if (this.clickToType) parts.push(this.$t('editor.engineClickToType'))
+      return parts.filter(Boolean).reduce((all, part) => all + (!all || /[。！？]$/.test(all) ? '' : ' ') + part, '')
+    },
     formatReadOnly() {
       return this.embeddedReadOnly || (!!this.file && !isOfficeSaveSupported(this.file.name || this.file.fileName, this.file.fileType))
     },
@@ -986,6 +995,7 @@ export default {
     clearTimeout(this._renewTimer)
     clearTimeout(this._heapTimer)
     clearTimeout(this._heapWatchTimer)
+    clearTimeout(this._viewNoteTimer)
     clearTimeout(this._ceilingGuardTimer)
     this._provSeq = (this._provSeq || 0) + 1
     if (this._writingHost) { this._writingHost.destroy(); this._writingHost = null }
@@ -1807,6 +1817,10 @@ export default {
         }
         if (!this.canWrite || this.formatReadOnly) {
           this._inputHandoff.failAndDrop('unavailable')
+        } else if (this._engineLostKeys) {
+          // Typed while a crashed engine was being replaced: aimed at a document and a caret that are gone. An
+          // ordinary open or switch replays them (below); here they would land wherever the new caret is.
+          this._inputHandoff.failAndDrop('engineLost', { keepArmed: !this.isHostFrameFocused() })
         } else if (this.docKind !== 'writer') {
           // Word replays buffered keys via direct UNO cursor commands; Calc/Impress alert clearly
           // if keys arrived before editor focus rather than risking silent loss in native key dispatch.
@@ -1841,6 +1855,7 @@ export default {
         }
       }
       this.syncFrameInert()
+      this._engineLostKeys = false
       if (activeEpoch) this._handoffCompletedEpoch = activeEpoch
       if (!alreadyCompleted || (hasPending && this._inputHandoff && !this._inputHandoff.getState().guestFocused)) {
         this.focusEditorIfSafe()
@@ -1852,11 +1867,19 @@ export default {
       const lost = this._lostInput
       return lost && lost.msg === this.inputError && Date.now() - lost.at < 10000 ? lost.msg : ''
     },
+    closeEngineNotice() {
+      this.engineNotice = ''
+      this.engineDroppedText = '' // the request to click stays until the click
+    },
     closeInputError() {
       this.inputError = ''
       this._lostInput = null // read and closed: later edits do not bring it back
     },
     notifyDroppedHandoffInput(info = {}) {
+      if (info.reason === 'engineLost' || this.clickToType) {
+        this.engineDroppedText += info.text || ''
+        return
+      }
       let reason = info.reason || 'failed'
       // Typed right after a toolbar button, not while switching files: say it that way.
       if (reason === 'needsFocus' && info.text && this._activeEpoch && this._handoffCompletedEpoch === this._activeEpoch) reason = 'notTaken'
@@ -2728,6 +2751,7 @@ export default {
         } else if (msg.type === 'user-input') {
           if (!this.isEditorInputActive()) return
           this._userInputSeq = (this._userInputSeq || 0) + 1 // every real input, including those inside the activity throttle
+          if (msg.moved) this.viewPositionMoved()
           if (this._inputHandoff && this._inputHandoff.pendingCount() === 0 && !this._inputHandoff.isReplaying()) {
             this._inputHandoff.markGuestFocused(this._activeEpoch)
           }
@@ -2743,7 +2767,10 @@ export default {
         } else if (msg.type === 'pointer') {
           if (msg.down) this._pointerDownAt = Date.now()
           else this._pointerUpAt = Date.now()
+        } else if (msg.type === 'input-held') {
+          this.clickToType = msg.held === true
         } else if (msg.type === 'input-error') {
+          if (msg.code === 'INPUT_NOT_TAKEN' && !msg.text && this.clickToType) return // the notice already asks for a click
           if (msg.code === 'INPUT_NOT_TAKEN' && msg.text) this.notifyDroppedHandoffInput({ reason: 'notTaken', text: msg.text })
           else this.showEditNotApplied(msg, { sure: msg.refused === true })
         } else if (msg.type === 'modified' || msg.type === 'input-committed') {
@@ -2847,6 +2874,7 @@ export default {
           if ((action === 'slide_show_control' && params?.operation === 'state') || action === 'export_document' || ['get_ui_state', 'office_get_navigation', 'slide_get_thumbnail', 'list_fonts', 'list_styles'].includes(action) || (callOpts && callOpts.background)) return innerExec(action, params, callOpts) // 保存自身与后台只读溯源不算「活跃编辑」
           this._cmdBusy++
           this._lastCmdAt = Date.now()
+          if (!params?.__agent && !/^(get_|list_)/.test(action)) this.viewPositionMoved()
           try { return await innerExec(action, params, callOpts) }
           finally { this._cmdBusy--; this._lastCmdAt = Date.now() }
         }
@@ -3023,12 +3051,20 @@ export default {
     },
     // dev-board#2193：引擎崩溃后已经问不到光标在哪，所以平时（每次保存成功、每次量堆）顺手记一笔，
     // 崩溃重装后放回去。worker 只在段落索引现成时才答（ifIndexed），不会为记位置重建索引。
+    // The caret went somewhere else: a crash before it is noted again must not put it back at the old place.
+    viewPositionMoved() {
+      this._viewMoves = (this._viewMoves || 0) + 1
+      this._lastViewPosition = null
+      clearTimeout(this._viewNoteTimer)
+      this._viewNoteTimer = setTimeout(() => { if (!this._backendHealthDisposed && this.ready) this.noteViewPosition() }, 350)
+    },
     async noteViewPosition() {
-      const executor = this.executor, fileId = this.file && this.file.id
+      const executor = this.executor, fileId = this.file && this.file.id, moves = this._viewMoves
       if (!executor || fileId == null || this.memoryRenewing || this._engineRenewal) return
       let r = null
       try { r = await executor.executeCommand('get_view_position', { ifIndexed: true }, { background: true }) } catch (e) { return }
-      if (executor !== this.executor || !this.file || this.file.id !== fileId || !r || !r.success || r.indexed === false) return
+      if (executor !== this.executor || !this.file || this.file.id !== fileId || !r || !r.success || (r.indexed === false && !r.place)) return
+      if (moves !== this._viewMoves) return // moved on while the engine was answering
       this._lastViewPosition = { fileId, position: r }
     },
     // 硬上限（dev-board#2174）：不等 8 秒安静。顺序决定不丢字——
@@ -3150,27 +3186,35 @@ export default {
       this._loadSelfHealed = false
       await this.remountEditor()
     },
+    // Same revision view and caret as before the engine was replaced. When the caret cannot be put back the worker
+    // refuses typing until a click in the document ('input-held'): its caret is at the start, in front of the title.
+    async putCaretBack(renewal) {
+      const opts = { background: true, timeoutMs: 10000 }
+      // 换新/恢复后回到用户原来的修订视图（最终稿不能变回所有标记，R2）；先切视图再恢复光标
+      if (renewal.revisionView && this.docKind === 'writer') {
+        let v = null
+        try { v = await this.executor.executeCommand('set_revision_view', { mode: renewal.revisionView }, opts) } catch (e) { v = null }
+        this.appendLog('  revision view restored: ' + renewal.revisionView + ' ' + !!(v && v.success))
+        this.uiRefreshKey++
+      }
+      // 换新与崩溃恢复都把光标放回原处，视图随光标滚过去（dev-board#2193；崩溃时用最近一次记下的位置）
+      let r = null
+      try {
+        r = await this.executor.executeCommand('restore_view_position', { ...renewal.position,
+          crashed: renewal.kind === 'crashed', hold: !!this.canWrite && !this.formatReadOnly }, opts)
+      } catch (e) { /* 位置恢复失败不影响编辑 */ }
+      this.appendLog('  view position restored: ' + !!(r && r.restored))
+      renewal.placed = r && r.restored ? 'restored' : 'lost'
+    },
     async afterEngineRenewed() {
       const renewal = this._engineRenewal
       this._engineRenewal = null
       this.appendLog('engine renewed (' + renewal.kind + ')')
       // 旧引擎上超时的输入提示不再成立（R3）
       this.inputError = ''
-      // 换新/恢复后回到用户原来的修订视图（最终稿不能变回所有标记，R2）；先切视图再恢复光标
-      if (renewal.revisionView && this.docKind === 'writer') {
-        let v = null
-        try { v = await this.executor.executeCommand('set_revision_view', { mode: renewal.revisionView }, { background: true }) } catch (e) { v = null }
-        this.appendLog('  revision view restored: ' + renewal.revisionView + ' ' + !!(v && v.success))
-        this.uiRefreshKey++
-      }
-      // 换新与崩溃恢复都把光标放回原处，视图随光标滚过去（dev-board#2193；崩溃时用最近一次记下的位置）
-      let restored = false
-      if (renewal.position) {
-        let r = null
-        try { r = await this.executor.executeCommand('restore_view_position', renewal.position, { background: true }) } catch (e) { /* 位置恢复失败不影响编辑 */ }
-        this.appendLog('  view position restored: ' + JSON.stringify(r))
-        restored = !!(r && r.success)
-      }
+      if (!renewal.placed) await this.putCaretBack(renewal)
+      const restored = renewal.placed === 'restored'
+      if (!this.isEditorInputActive()) this._engineLostKeys = false // recovered in the background: nothing typed meant this file
       if (renewal.kind === 'renew') {
         if (renewal.ceiling) await this.finishCeilingRenew(restored && this.docKind === 'writer')
         uni.showToast({ title: this.$t('editor.engineRenewed'), icon: 'none', duration: 4000 })
@@ -3198,6 +3242,8 @@ export default {
         return
       }
       this._guestGoneAt = Date.now()
+      this._engineLostKeys = true // what is typed from here on is not written into the reloaded document
+      this.clickToType = false
       // 重装后告诉用户恢复到了哪一刻、有没有没保存上的改动（不能静默丢改动）。
       const last = this._lastViewPosition
       this._engineRenewal = { kind: 'crashed', unsaved: !!this.dirty || !!this.saving, lastSavedAt: this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
@@ -3265,6 +3311,7 @@ export default {
       // 重试装好的文档连同其间的编辑整个换掉。世代号让被取代的那条在每个 await
       // 之后自行退场：只有最新一次尝试有权推命令、改状态、发 ready。
       const seq = this._docLoadSeq = (this._docLoadSeq || 0) + 1
+      this.clickToType = false
       this._loadStartedAt = Date.now()
       if (this.file) {
         try {
@@ -3327,6 +3374,8 @@ export default {
       // D12 / Round-4 Bug #5：首开（含备胎过继）揭开画布前先适配页宽；热重载保留现有缩放与菜单
       const initialFitted = (!this.docLoadFailed && this.file && !hadToolbar && typeof this.fitInitialPaneWidth === 'function')
         ? await this.fitInitialPaneWidth(seq) : false
+      // before anything can be typed: until then the caret of the new engine is at the start of the document
+      if (this._engineRenewal && this.file && !this.docLoadFailed) await this.putCaretBack(this._engineRenewal)
       if (seq !== this._docLoadSeq) return
       if (!initialFitted && !this.docLoadFailed && this.file && !hadToolbar && typeof this.fitPaneWidth === 'function') this.fitPaneWidth(300)
       this.bootPct = 100

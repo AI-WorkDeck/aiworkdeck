@@ -105,6 +105,7 @@ export default {
   "engineRecoveredAt": "O mecanismo do documento parou inesperadamente e foi reiniciado com o conteúdo salvo às {time}.",
   "engineRecoveredDisk": "O mecanismo do documento parou inesperadamente e a versão mais recente no disco foi reaberta.",
   "engineUnsavedLost": "As alterações feitas após o último salvamento não puderam ser recuperadas — verifique e refaça-as.",
+  "engineClickToType": "Não foi possível devolver o cursor à posição anterior. Clique no documento onde deseja continuar digitando.",
   "engineOptimizing": "Otimizando a memória para manter a edição fluida. Seu trabalho é salvo primeiro; leva alguns segundos.",
   "engineOptimizingHint": "Continue digitando aqui; o texto será inserido no documento ao terminar.",
   "engineTypedNotInserted": "O texto digitado durante a otimização da memória não pôde ser inserido no documento. Copie-o daqui: {text}",

@@ -67,3 +67,12 @@ IME 光标定位优先用 `XController.getViewData()` 的实时分号数据与 V
 - **宿主闸门之外还要引擎侧的按键状态（dev-board#2538）**：页面在「没按键、队列空闲」时发出的那条读取，送到 office 线程时 Writer 可能已经处理了下一次按下（CI 的 Linux 机器上必现于第一次拖选：格式刷只刷段落格式，`runs:1, painted:false, jc:center`）。`office_thread.js` 的 `installMouseClickTracking` 随右键拦截一起在每个控制器上装 `XMouseClickHandler`（在 Writer 自己的按下/松开处理里同步回调），按着时 `readSelectionCaretRects` 直接返回 null，不挪视图光标。回归：`format-painter.mjs` 的「selection read during a held drag」两项（拖到一半发这条读取，去掉守卫即红）。
 - **同一点再按一次会被引擎算成双击（dev-board#2539）**：点击次数由引擎自己数（VCL `ImplHandleMouseEvent`：与上一次按下相距 2 px 内、按引擎的时钟不到 500 ms 就是双击），不看浏览器的 `detail`。格式刷开着时双击＝选中一个词再刷，结果只刷上那个词、段落格式不刷（Word 部分加粗、对齐不变）。Mac 上把两次按下压到 450 ms 即必现、520 ms 不现；Windows 上实际间隔约 0.6 s 也偶发（引擎时钟与真实时间的偏差来源未查明）。`format-painter.mjs` 曾在 TARGET two 同一点按两次（单次刷之后的「不刷」拖选与常驻的第一次拖选），现在前一次改成从右往左拖。写新的鼠标 e2e：同一点的两次按下要隔开 1 s 以上或换起点。Excel 同理（dev-board#3073）：点过 B3 再从 B3 拖选，被算成双击就是打开单元格、一格都没选中，之后按回车一路往下写到「选区」外；`calc-save-after-cell-edit.mjs` 在两次按下之间先点一下别的格，并先断言拖选确实选中了 B3:B5。
 - 测引擎时注意：`LOWA_ENGINE_DIR` 直接用构建产物目录时，`soffice.js` 没经过 `fetch-lowa-assets.js` 的 `stripEmbindLeakWarning`，每次 UNO 调用回 JS 都要造一次 Error 堆栈（实测 get_ui_state 约 35 ms，打过补丁约 2.5 ms），与产品不一致；对比引擎前先给它套上同一补丁。
+
+## 点击与打字按先后生效（dev-board#3203）
+
+- **病因**：键盘命令走消息通道，鼠标事件由 Qt 代理进引擎线程自己的事件队列，两路互不排序。引擎忙时点击会越过还没执行的「Shift＋方向键」，从点中的格重新拉开选区，第一个字经 `replaceSelection` 把整片格子清空。
+- **排队**在 `zetaOfficeInputOrder.js`（`editor-main.js` 把 `isOrderedInput` 的命令交给它）：没有未答复的键盘命令时，点击与命令都直达，不多等一步；有未答复的，就在 window 捕获阶段扣住主键按下的整组事件，等前面的命令答复后用合成事件（`awdReplayed`）重放。每次画布松开后问一次 `get_click_seen{count}`，引擎处理过这一下，后面的字才执行。30 s 等不到就不写，回 `INPUT_NOT_TAKEN`，宿主说明是哪些字。
+- 重放保留双击、三击、拖选、Shift＋点；分开的两次单击重放时至少隔 600 ms，否则引擎算成双击。扣住点击前先提交正在组的字（`onPressHeld`）。
+- **崩后光标**：`get_view_position` 另带 `place`（段落或单元格连同前后文字），`restore_view_position{crashed,hold}` 只在文字对得上时放回。放不回，worker 就拒收编辑类命令（`inputHeldRefuses`），直到用户点一下正文；滚动条、工具栏不算。宿主显示 `editor.engineClickToType`。PPT 崩后一律先点一下。
+- **载入期间存下的按键**：平常打开、切换照旧补写；只有崩后重装（`_engineLostKeys`）不补写，字列在恢复提示里。两者别合并。
+- 回归：`npm run test:lowa-click-then-type`（真引擎）、`tests/lowa-unit/input-order.test.mjs`、`tests/lowa-unit/evict-handoff-interaction.test.mjs`。PDF 不走本引擎的输入路径。

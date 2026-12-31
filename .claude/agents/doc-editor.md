@@ -32,7 +32,7 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 
 **输入与界面**
 
-- `input-and-ime.md`：IME 覆盖层、Esc、控制键代收、拖选与滚轮、文字拖移、粘贴与剪贴板、批注结尾锚点、光标定位。红线：不派发 `.uno:Escape`（会退出全屏）；输入框用 `opacity: 0`，不用 `visibility`/`display` 藏；吞尾随 input 的闩不跨事件循环；提前确认不同时清 `composing` 与输入框；退格/删除先跨过批注结尾锚点，否则整条批注丢失；拖选中途不读选区端点；复制失败或截断不得继续剪切；迟到的光标回包不落位；点击校准只作最后兜底。
+- `input-and-ime.md`：IME 覆盖层、Esc、控制键代收、拖选与滚轮、文字拖移、粘贴与剪贴板、批注结尾锚点、光标定位。红线：不派发 `.uno:Escape`（会退出全屏）；输入框用 `opacity: 0`，不用 `visibility`/`display` 藏；吞尾随 input 的闩不跨事件循环；提前确认不同时清 `composing` 与输入框；退格/删除先跨过批注结尾锚点，否则整条批注丢失；拖选中途不读选区端点；点击与打字按用户先后生效，崩后光标没放回就不收打字；复制失败或截断不得继续剪切；迟到的光标回包不落位；点击校准只作最后兜底。
 - `toolbar-and-chrome.md`：`EditorToolbar.vue`、藏原生菜单、弹层定位、标尺、主题配色、格式刷、修改未生效提示。红线：工具栏按钮只走 `ui_command` 白名单，不开放任意 `.uno:`；LO 原生对话框不挂进自建菜单；`hideElement()` 返回值不可信，用 `isElementVisible()` 复核；弹层必须 fixed；画布不再深色化；内层命令的 `{success:false}` 必须原样返回。
 - `fonts.md`：系统字体、随包多语种字体、中文度量字体、字体框、样式框名字。红线：字体路由只认白名单 id，其余 404；度量字体的 name 表不得出现源字体名，OFL 与版权记录保留；`get_ui_state` 只读有界文字，不对整个选区 `getString`；不为显示去改导出的样式名。
 

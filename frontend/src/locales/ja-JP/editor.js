@@ -105,6 +105,7 @@ export default {
   "engineRecoveredAt": "文書エンジンが予期せず停止したため、{time} に保存された内容で自動的に復元しました。",
   "engineRecoveredDisk": "文書エンジンが予期せず停止したため、ディスク上の最新版を開き直しました。",
   "engineUnsavedLost": "最後の保存以降の変更は復元できませんでした。内容を確認して入力し直してください。",
+  "engineClickToType": "カーソルを元の位置に戻せませんでした。文書内で入力を続ける位置をクリックしてください。",
   "engineOptimizing": "編集をなめらかに保つため、メモリを最適化しています。先に保存してから文書エンジンを更新します（数秒）。",
   "engineOptimizingHint": "ここで入力を続けられます。完了後に文書へ戻ります。",
   "engineTypedNotInserted": "メモリ最適化中に入力したテキストを文書に戻せませんでした。ここからコピーしてください：{text}",

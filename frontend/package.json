@@ -126,6 +126,7 @@
     "test:lowa-context-menu": "node tests/lowa-e2e/context-menu.mjs",
     "test:lowa-review-panel-menu": "node tests/lowa-e2e/review-panel-context-menu.mjs",
     "test:lowa-escape-chrome": "node tests/lowa-e2e/escape-chrome.mjs",
+    "test:lowa-click-then-type": "node tests/lowa-e2e/click-then-type.mjs",
     "test:lowa-ime-underline": "node tests/lowa-e2e/ime-underline.mjs",
     "test:lowa-redline-author": "node tests/lowa-e2e/redline-author.mjs",
     "test:lowa-mcp-revision": "node tests/lowa-e2e/mcp-pending-revision.mjs",

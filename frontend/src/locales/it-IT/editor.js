@@ -105,6 +105,7 @@ export default {
   "engineRecoveredAt": "Il motore del documento si è arrestato in modo imprevisto ed è stato riavviato con il contenuto salvato alle {time}.",
   "engineRecoveredDisk": "Il motore del documento si è arrestato in modo imprevisto ed è stata riaperta l’ultima versione su disco.",
   "engineUnsavedLost": "Le modifiche successive all’ultimo salvataggio non sono state recuperate: verificale e ripetile.",
+  "engineClickToType": "Non è stato possibile riportare il cursore nella posizione precedente. Fare clic nel documento nel punto in cui si desidera continuare a scrivere.",
   "engineOptimizing": "Ottimizzazione della memoria per mantenere fluida la modifica. Prima viene salvato il lavoro; richiede alcuni secondi.",
   "engineOptimizingHint": "Continua a scrivere qui; il testo verrà inserito nel documento al termine.",
   "engineTypedNotInserted": "Il testo digitato durante l'ottimizzazione della memoria non è stato inserito nel documento. Copialo da qui: {text}",

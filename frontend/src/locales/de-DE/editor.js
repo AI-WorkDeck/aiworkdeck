@@ -105,6 +105,7 @@ export default {
   "engineRecoveredAt": "Die Dokument-Engine wurde unerwartet beendet und mit dem um {time} gespeicherten Inhalt neu gestartet.",
   "engineRecoveredDisk": "Die Dokument-Engine wurde unerwartet beendet; die neueste Version auf dem Datenträger wurde erneut geöffnet.",
   "engineUnsavedLost": "Änderungen nach dem letzten Speichern konnten nicht wiederhergestellt werden – bitte prüfen und erneut vornehmen.",
+  "engineClickToType": "Der Cursor konnte nicht an die vorherige Stelle zurückgesetzt werden. Klicken Sie im Dokument auf die Stelle, an der Sie weiterschreiben möchten.",
   "engineOptimizing": "Speicher wird optimiert, damit die Bearbeitung flüssig bleibt. Zuerst wird gespeichert; das dauert einige Sekunden.",
   "engineOptimizingHint": "Hier weiterschreiben – der Text wird danach in das Dokument eingefügt.",
   "engineTypedNotInserted": "Text, der während der Speicheroptimierung eingegeben wurde, konnte nicht in das Dokument eingefügt werden. Hier kopieren: {text}",

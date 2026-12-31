@@ -105,6 +105,7 @@ export default {
   "engineRecoveredAt": "De documentengine is onverwacht gestopt en opnieuw gestart met de inhoud die om {time} is opgeslagen.",
   "engineRecoveredDisk": "De documentengine is onverwacht gestopt; de nieuwste versie op schijf is opnieuw geopend.",
   "engineUnsavedLost": "Wijzigingen na de laatste keer opslaan konden niet worden hersteld. Controleer ze en voer ze opnieuw uit.",
+  "engineClickToType": "De cursor kon niet op de vorige plaats worden teruggezet. Klik in het document op de plaats waar u verder wilt typen.",
   "engineOptimizing": "Geheugen wordt geoptimaliseerd zodat bewerken soepel blijft. Uw werk wordt eerst opgeslagen; dit duurt enkele seconden.",
   "engineOptimizingHint": "Typ hier verder; de tekst wordt daarna in het document gezet.",
   "engineTypedNotInserted": "Tekst die tijdens het optimaliseren van het geheugen is getypt, kon niet in het document worden gezet. Kopieer hem hier: {text}",

@@ -44,7 +44,7 @@ function rig(view) {
   }
   const ctx = vm.createContext({
     console, setTimeout, clearTimeout, Date, Promise,
-    xModel: makeModel(), ctrl: { getSelection: () => ({ supportsService: () => true }), getViewCursor: () => ({ isCollapsed: () => true, getText: () => text, gotoRange(to, expand) { state.caret = to; state.mark = !!expand } }) }, docSeq: 1, editGen: 0, INFLIGHT: {}, CANCELLED: {}, formatReadOnlyModel: null, formatReadOnlyReason: '',
+    xModel: makeModel(), ctrl: { getSelection: () => ({ supportsService: () => true }), getViewCursor: () => ({ isCollapsed: () => true, getText: () => text, gotoRange(to, expand) { state.caret = to; state.mark = !!expand } }) }, docSeq: 1, editGen: 0, INFLIGHT: {}, CANCELLED: {}, formatReadOnlyModel: null, inputHeldRefuses: () => false, formatReadOnlyReason: '',
     humanAuthor: 'Editor', exportInFlight: false, saveSeq: 0, statedDocx: null, standInScriptFonts: {}, inputSinceExport: false, inlineReflowOwed: null,
     IMPORT_FILTERS: {}, BINARY_EXPORT_EXTS: {}, css: { io: {} }, zetajs: { unoObject: (t, o) => o }, mkProp: (Name, Value) => ({ Name, Value }),
     officeFileExtension: () => 'docx', drainNativeKeys: () => true, impressSaveStart: noop, impressSaveDone: noop, noteAiAuthor: noop, withoutAiAnchors: fn => fn(),

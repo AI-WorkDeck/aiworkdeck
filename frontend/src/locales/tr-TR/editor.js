@@ -105,6 +105,7 @@ export default {
   "engineRecoveredAt": "Belge motoru beklenmedik şekilde durdu ve {time} saatinde kaydedilen içerikle yeniden başlatıldı.",
   "engineRecoveredDisk": "Belge motoru beklenmedik şekilde durdu ve diskteki en son sürüm yeniden açıldı.",
   "engineUnsavedLost": "Son kaydetmeden sonraki değişiklikler kurtarılamadı; lütfen kontrol edip yeniden yapın.",
+  "engineClickToType": "İmleç önceki yerine getirilemedi. Belgede yazmaya devam etmek istediğiniz yere tıklayın.",
   "engineOptimizing": "Düzenlemenin akıcı kalması için bellek iyileştiriliyor. Önce çalışmanız kaydedilir; birkaç saniye sürer.",
   "engineOptimizingHint": "Buraya yazmaya devam edin; metin bittiğinde belgeye eklenecek.",
   "engineTypedNotInserted": "Bellek iyileştirilirken yazılan metin belgeye eklenemedi. Buradan kopyalayın: {text}",
