@@ -231,6 +231,7 @@ import { accountIdentityOf, defaultMode, isModeAvailable, visibleCodeTabs } from
 import { saveSettings, normalizeBaseUrl, DEFAULT_SERVER_URL } from '../lib/settings.js'
 import { t } from '../lib/i18n.js'
 import { errorText } from '../lib/errorText.js'
+import { onServerRecovered } from '../lib/maintenance.js'
 import { legalUrl, openExternal, signUpUrl } from '../lib/site.js'
 
 const props = defineProps({
@@ -365,6 +366,8 @@ onBeforeUnmount(() => {
 // 装控件要下载第三方脚本，放在挂载时预热；失败不打扰用户——真出问题会在发码那步
 // 由官网给出可读的报错（「请先完成安全验证后再试」）。
 onMounted(() => { captchaReady = ensureCaptcha() })
+// 维护中取不到配置会当成「未启用」，恢复后重取
+onBeforeUnmount(onServerRecovered(() => { if (!disposed) captchaReady = ensureCaptcha() }))
 
 async function ensureCaptcha() {
   if (captcha) return captcha

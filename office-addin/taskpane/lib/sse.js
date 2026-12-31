@@ -27,6 +27,7 @@
  */
 import { decodeAttr } from './askUser.js'
 import { t } from './i18n.js'
+import { maintenanceFetch, noteAnswer } from './maintenance.js'
 
 const RECONNECT_BASE_MS = 1000
 const RECONNECT_MAX_MS = 30000
@@ -149,7 +150,7 @@ export function createSseConnection({ baseUrl, token, conversationId, clientId, 
 
   async function connectOnce() {
     controller = new AbortController()
-    const resp = await fetch(connectUrl(), {
+    const resp = await maintenanceFetch(connectUrl(), {
       method: 'GET',
       headers: requestHeaders(),
       signal: controller.signal
@@ -260,12 +261,16 @@ export function createSseConnection({ baseUrl, token, conversationId, clientId, 
       }
       xhr.onreadystatechange = () => {
         if (!opened && xhr.readyState >= 2 && xhr.status) {
+          // Only the body tells maintenance from an ordinary 503, so wait for it
+          if (xhr.status === 503 && xhr.readyState < 4) return
+          const down = noteAnswer(connectUrl(), xhr.status, xhr.status === 503 ? xhr.responseText : null,
+            xhr.getResponseHeader?.('Retry-After'))
           if (xhr.status === 200) {
             opened = true
             reading = true
             if (!settled) { settled = true; resolve() }
           } else {
-            const err = httpError(xhr.status)
+            const err = down || httpError(xhr.status)
             try { xhr.abort() } catch (e) { /* ignore */ }
             if (!settled) { settled = true; reject(err) }
             return
@@ -324,16 +329,21 @@ export function createSseConnection({ baseUrl, token, conversationId, clientId, 
   }
 
   let connecting = false
+  // Stopped by server maintenance; resume() picks up again
+  let parked = false
 
   async function attemptReconnect() {
     if (closed || connecting) return
     connecting = true
+    parked = false
     try {
       await connectAndRead()
       // 退避复位不在这里做：连得上不等于连得住（见 markConnected 与文件头注释）
       notifyStatus('connected')
     } catch (e) {
-      if (!closed) {
+      // Under maintenance the shared probe watches the server; chatSession calls resume() once it is back
+      if (e?.maintenance) parked = true
+      else if (!closed) {
         console.warn('[Addin] SSE 重连失败，继续退避', e)
         scheduleReconnect()
       }
@@ -373,6 +383,10 @@ export function createSseConnection({ baseUrl, token, conversationId, clientId, 
       if (closed || reading) return Promise.resolve()
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
       return attemptReconnect()
+    },
+    /** Server maintenance is over: reconnect only if that is what stopped us (never after superseded). */
+    resume() {
+      return parked ? attemptReconnect() : Promise.resolve()
     },
     close() {
       closed = true
