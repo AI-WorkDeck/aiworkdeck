@@ -180,7 +180,7 @@ ChatInterface.handleSubmit（~:927）→ useAgentStream.sendMessage（确保 SSE
   内部一致性错误的 SSE 载荷带 `LlmErrorClassifier.INTERNAL_ERROR_MARKER`（`AI_INTERNAL_ERROR`），
   前端 `useAgentStream` 据此换成人话（`agentStream.internalErrorNotice`，两套 locale 成对）——
   这个标记**不由 `classify()` 产出**，是编排器直接拼的，别往 `Kind` 枚举里加。
-- **已流出的正文一律经 `foldShownText` 并进执行日志（#3050 B5）**：十条纠正轮（声称做了、列事项、全文结论、文件覆盖、记住、法源、算式、写后核对、补汇报、改语言）与原生 / XML 工具轮（`toolRoundLead` 去掉模型自写的调用）都在分支开头调它：追加到执行日志、清流式缓冲、作废 `savedContent`。增量保存直接存 `executionLog`，于是实时流、增量保存、空末轮与取消落库同一顺序、各出现一次。新增纠正轮照此调用，别只 append 不清 `savedContent`（空末轮会退回旧保存，丢掉刚流出的正文）。回归 `AgentOrchestratorInboxTest` 的 `textShownBefore*` / `textBefore*ToolCall*`。
+- **已流出的正文一律经 `foldShownText` 并进执行日志（#3050 B5）**：十条纠正轮（声称做了、列事项、全文结论、文件覆盖、记住、法源、算式、写后核对、补汇报、改语言）与原生 / XML 工具轮（`toolRoundLead` 去掉模型自写的调用）都在分支开头调它：追加到执行日志、清流式缓冲、作废 `savedContent`。增量保存直接存 `executionLog`，于是实时流、增量保存、空末轮与取消落库同一顺序、各出现一次。新增纠正轮照此调用，别只 append 不清 `savedContent`（空末轮会退回旧保存，丢掉刚流出的正文）。回归 `AgentOrchestratorInboxTest` 的 `textShownBefore*` / `textBefore*ToolCall*`；意见书收尾补检的续轮与原生 LENGTH / XML 未闭合 tool_code 的纠正轮同样先 fold。工具轮里停机（ask_user、等组件）只存 `executionLog`（引导语已在日志里，再拼一次就重复）。**恢复内容与保存缓冲分开**：`RunGuard.recoveryContent` 是 state_recovery 的 `content`（Office/WPS 窗格只读它，旧窗格不用升级），整轮累积，只在 `startAssistantSegment` 清空，fold 不清；重启检查点另存 `recoveryContent`（旧检查点退回 `streamContent`）。各调用点清什么、存什么的表在 #3031 的 PR 描述里。回归另见 `AgentOrchestratorShownTextTest`、`AgentOrchestratorReviewCounterexampleTest`。
 - **一个字都没出就失败也要落库（dev-board#2320）**：正文与执行日志都空时，`finishWithError` 落 `AiFailureNotices` 的本地化提示
   （`backend/src/main/resources/i18n/ai-failure-notices.json`，20 语种，与前端 `agentStream.*Notice` / `errors.*` 逐字相同，
   `frontend/tests/chat/saved-failure-notice.test.mjs` 守着；改前端那几条文案要同步这份 JSON）。**不带中断标记**：没有可接着写的正文，
