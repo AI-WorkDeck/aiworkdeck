@@ -276,6 +276,8 @@ export default {
   "modelPriceUpdatedOn": "actualizado el {date}",
   "modelPriceListPlatform": "Precio de lista en USD del proveedor; los cargos reales se deducen del saldo de la cuenta (tasa de facturación de la cuenta no disponible)",
   "modelPriceListByok": "Precio de lista en USD del proveedor: este equipo sigue usando la configuración antigua de clave propia, facturada directamente a tu cuenta de OpenRouter; vuelve al canal oficial de [[brand]] para pagar con el saldo de la cuenta",
+  "turnCostUserPlan": "Usando tu plan",
+  "modelPriceListPlan": "Usa la cuota de su propio plan; no se muestran precios por consulta",
   "modelPriceListLocal": "Precio de lista en USD del proveedor como referencia; los modelos locales son gratuitos",
   "modelPriceListUnknown": "Precio de lista en USD del proveedor",
   "modelPriceLevelLegend": "Cuanto más oscuro, más caro: Económico, Estándar, Prémium, Insignia (según precio combinado: 80 % entrada + 20 % salida)",

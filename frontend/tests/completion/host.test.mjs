@@ -480,3 +480,79 @@ test('外查结果的来源映射成用户名称、日期本地化，标签表�
   assert.equal(config.labels.title, '自动补全')
   assert.equal('suggestions' in config.labels, false, '缺词不下发，客体保留兜底')
 })
+
+function planFixture({ isPlanAccount, save, stored = {} }) {
+  const automatic = [], states = [], store = { value: stored }
+  const host = createWritingAssistanceHost({ projectId: 1, fileId: 2, userId: `plan-${Math.random()}`, writable: true, isPlanAccount,
+    savePlanAutocomplete: save, send: () => {}, api: {}, onState: (s) => states.push(s),
+    storage: { get: () => store.value, set: (_k, v) => { store.value = v } },
+    semantic: { bindSession() {}, setActive() {}, destroy() {}, setAutomaticEnabled: (v) => automatic.push(v) },
+    execute: async () => ({}) })
+  return { host, automatic, states, store }
+}
+
+test('automatic completion waits until the AI account is known, and a plan account starts off', () => {
+  const f = planFixture({ isPlanAccount: null })
+  assert.equal(f.automatic.at(-1), false)
+  f.host.setPlanAccount(true)
+  assert.equal(f.automatic.at(-1), false)
+  f.host.setPlanAccount(null); f.host.setPlanAccount(false)
+  assert.equal(f.automatic.at(-1), true)
+  f.host.setPlanAccount(null)
+  assert.equal(f.automatic.at(-1), false)
+  f.host.reloadPreferences()
+  assert.equal(f.automatic.at(-1), false, 'a settings change does not let it through early')
+})
+
+test('on a plan account the editor switch tells the backend first and stays off when that fails', async () => {
+  const sent = []; let refuse = true
+  const f = planFixture({ isPlanAccount: true, save: async (v) => { sent.push(v); if (refuse) throw new Error('offline') } })
+  assert.equal(await f.host.setEnabled(true), false)
+  assert.equal(f.automatic.at(-1), false)
+  assert.equal(f.states.at(-1).error, 'PREFERENCES_SAVE_FAILED')
+  refuse = false
+  assert.equal(await f.host.setEnabled(true), true)
+  assert.deepEqual(sent, [true, true])
+  assert.equal(f.automatic.at(-1), true)
+  assert.equal(f.store.value.planEnabled, true)
+  assert.equal(f.store.value.enabled, true, 'the choice for other accounts is untouched')
+})
+
+test('the editor switch on other accounts never touches the plan setting', () => {
+  const sent = []
+  const f = planFixture({ isPlanAccount: false, save: async (v) => sent.push(v) })
+  assert.equal(f.host.setEnabled(false), true)
+  assert.deepEqual(sent, [])
+  assert.equal(f.automatic.at(-1), false)
+})
+
+test('the editor finds out the account before completing: retries a failed lookup, drops a stale one, leaves the web alone', async () => {
+  const source = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
+  const body = source.match(/ {4}async syncWritingPlanAccount\(\) \{\n([^]*?)\n {4}\},/)[1]
+  const make = new Function('host', 'getAiConfig', 'isOwnAiPlanProvider', 'setTimeout', 'clearTimeout', `return async function () {${body}}`)
+  const isPlan = (p) => p === 'chatgpt-plan'
+  const plan = { activeProvider: 'OWN_ACCOUNT', ownAccountProvider: 'chatgpt-plan' }
+  const setup = (getAiConfig, host = { ownAi: {} }) => {
+    const seen = [], timers = []
+    const vm = { _writingHost: { setPlanAccount: (v) => seen.push(v) } }
+    vm.syncWritingPlanAccount = make(host, getAiConfig, isPlan, (fn, ms) => timers.push({ fn, ms }), () => {})
+    return { vm, seen, timers }
+  }
+  let fail = true
+  const a = setup(async () => { if (fail) throw new Error('offline'); return plan })
+  await a.vm.syncWritingPlanAccount()
+  assert.deepEqual(a.seen, [null]); assert.equal(a.timers[0].ms, 3000)
+  fail = false; await a.timers[0].fn()
+  assert.deepEqual(a.seen, [null, null, true])
+
+  const answers = []
+  const b = setup(() => new Promise((resolve) => answers.push(resolve)))
+  const first = b.vm.syncWritingPlanAccount(), second = b.vm.syncWritingPlanAccount()
+  answers[1](plan); await second
+  answers[0]({ activeProvider: 'AWD_CLOUD' }); await first
+  assert.deepEqual(b.seen, [null, null, true])
+
+  const c = setup(() => { throw new Error('must not ask') }, {})
+  await c.vm.syncWritingPlanAccount()
+  assert.deepEqual(c.seen, []); assert.equal(c.timers.length, 0)
+})

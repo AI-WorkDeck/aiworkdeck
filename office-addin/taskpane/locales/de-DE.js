@@ -597,5 +597,13 @@ export default {
   "consentCardOutdated": "Ihr KI-Konto oder die Modellliste hat sich geändert, daher wurde nichts ausgeführt. Bitte versuchen Sie es bei Bedarf erneut.",
   "consentCheckFailed": "Ihr aktuelles KI-Konto und die Modellliste konnten nicht geprüft werden, daher wurde nichts ausgeführt. Bitte klicken Sie erneut.",
   "modelConsentOnce": "Wird nur einmal gefragt. Widerruf im Kontomenü.",
-  "consentWithdraw": "Einwilligung widerrufen"
+  "consentWithdraw": "Einwilligung widerrufen",
+  "ownAiProviderChatgptPlan": "ChatGPT-Abo",
+  "ownAiProviderClaudePlan": "Claude-Abo",
+  "ownAiPlanSignedOut": "Die Anmeldung bei {provider} ist abgelaufen. Öffnen Sie [[brand]] auf dem Desktop zur erneuten Anmeldung oder wechseln Sie das Konto.",
+  "ownAiPlanUsageLimit": "Das Nutzungslimit von {provider} ist erreicht. Die offizielle KI übernimmt nicht automatisch; versuchen Sie es später erneut oder wechseln Sie das Konto.",
+  "ownAiPlanUsageLimitUntil": "Das Nutzungslimit von {provider} ist erreicht und wird voraussichtlich gegen {resetAt} zurückgesetzt. Die offizielle KI übernimmt nicht automatisch; versuchen Sie es später erneut oder wechseln Sie das Konto.",
+  "ownAiPlanNotInstalled": "Das für {provider} benötigte offizielle Programm {program} wurde nicht gefunden. Offizielle Installationsseite: {installUrl}",
+  "ownAiPlanOutdated": "Das installierte {program} ist für {provider} zu alt. Bitte über die offizielle Seite aktualisieren: {installUrl}",
+  "ownAiPlanBroken": "Das offizielle Programm {program} konnte nicht gestartet werden (oft fehlt Node), daher ist {provider} nicht nutzbar. Offizielle Installationsseite: {installUrl}",
 }

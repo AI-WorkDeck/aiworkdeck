@@ -597,5 +597,13 @@ export default {
   "consentCardOutdated": "Akun AI atau daftar model Anda telah berubah, jadi tidak ada yang dijalankan. Silakan coba lagi jika masih diperlukan.",
   "consentCheckFailed": "Akun AI Anda saat ini dan daftar model tidak dapat diperiksa, jadi tidak ada yang dijalankan. Silakan klik lagi.",
   "modelConsentOnce": "Hanya ditanyakan sekali. Dapat ditarik di menu akun.",
-  "consentWithdraw": "Tarik persetujuan"
+  "consentWithdraw": "Tarik persetujuan",
+  "ownAiProviderChatgptPlan": "Paket ChatGPT",
+  "ownAiProviderClaudePlan": "Paket Claude",
+  "ownAiPlanSignedOut": "Sesi masuk {provider} berakhir. Buka [[brand]] desktop untuk masuk kembali atau ganti akun.",
+  "ownAiPlanUsageLimit": "Kuota {provider} telah habis. AI resmi tidak akan mengambil alih otomatis; coba lagi nanti atau ganti akun.",
+  "ownAiPlanUsageLimitUntil": "Kuota {provider} telah habis dan diperkirakan pulih sekitar {resetAt}. AI resmi tidak akan mengambil alih otomatis; coba lagi nanti atau ganti akun.",
+  "ownAiPlanNotInstalled": "Program resmi {program} untuk {provider} tidak ditemukan. Pasang dari halaman resmi: {installUrl}",
+  "ownAiPlanOutdated": "Versi {program} di komputer ini terlalu lama untuk {provider}. Perbarui dari halaman resmi: {installUrl}",
+  "ownAiPlanBroken": "Program resmi {program} tidak dapat dibuka (sering karena Node belum terpasang), sehingga {provider} tidak dapat digunakan. Lihat halaman resmi: {installUrl}",
 }

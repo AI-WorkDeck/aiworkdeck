@@ -597,5 +597,13 @@ export default {
   "consentCardOutdated": "Sua conta de IA ou a lista de modelos mudou, então nada foi executado. Tente novamente se ainda precisar.",
   "consentCheckFailed": "Não foi possível verificar sua conta de IA atual e a lista de modelos, então nada foi executado. Clique novamente.",
   "modelConsentOnce": "Perguntado só uma vez. Você pode retirar no menu da conta.",
-  "consentWithdraw": "Retirar o consentimento"
+  "consentWithdraw": "Retirar o consentimento",
+  "ownAiProviderChatgptPlan": "Plano ChatGPT",
+  "ownAiProviderClaudePlan": "Plano Claude",
+  "ownAiPlanSignedOut": "O login do {provider} expirou. Abra o [[brand]] no computador para entrar novamente ou troque de conta.",
+  "ownAiPlanUsageLimit": "O limite de uso do {provider} foi atingido. A IA oficial não assumirá automaticamente; tente mais tarde ou troque de conta.",
+  "ownAiPlanUsageLimitUntil": "O limite de uso do {provider} foi atingido e deve ser restabelecido por volta de {resetAt}. A IA oficial não assumirá automaticamente; tente mais tarde ou troque de conta.",
+  "ownAiPlanNotInstalled": "Programa oficial {program} necessário para o {provider} não encontrado. Instale pela página oficial: {installUrl}",
+  "ownAiPlanOutdated": "O programa {program} neste computador é muito antigo para o {provider}. Atualize pela página oficial: {installUrl}",
+  "ownAiPlanBroken": "O programa oficial {program} não pôde ser iniciado (geralmente falta o Node), então o {provider} não pode ser usado. Veja a página oficial: {installUrl}",
 }
