@@ -12,8 +12,14 @@
         <text class="launch-status">{{ statusText }}</text>
       </view>
       <view v-else class="launch-error">
-        <text class="launch-error-text">{{ errorText }}</text>
-        <text v-if="backendDetail" class="launch-error-detail">{{ $t('onboarding.launch.detailLabel') }}{{ backendDetail }}</text>
+        <text class="launch-error-text">{{ database ? $t('onboarding.launch.databaseUnreadable') : errorText }}</text>
+        <view v-if="database" class="launch-database">
+          <text class="launch-error-detail">{{ $t('onboarding.launch.databaseFile') }}</text>
+          <text class="launch-path" user-select>{{ database.file }}</text>
+          <text class="launch-error-detail">{{ $t(database.backupDir ? 'onboarding.launch.databaseBackups' : 'onboarding.launch.databaseNoBackup') }}</text>
+          <text v-if="database.backupDir" class="launch-path" user-select>{{ database.backupDir }}</text>
+        </view>
+        <text v-else-if="backendDetail" class="launch-error-detail">{{ $t('onboarding.launch.detailLabel') }}{{ backendDetail }}</text>
         <button class="launch-retry-btn" @tap="retry">{{ $t('onboarding.launch.retry') }}</button>
       </view>
     </view>
@@ -56,6 +62,8 @@ export default {
       // 后端启动失败的诊断信息（desktop 端 backend.onStatus 推送），浏览器态始终为空
       backendDetail: '',
       unsubscribeBackendStatus: null,
+      // dev-board#3130: { file, backupDir } when the backend cannot read the local database (desktop database-note.js)
+      database: null,
       // 进度条（0–1）：按本机上次启动耗时估算，后端可达才置满（见 launchProgress.js）
       progress: 0,
       progressTimer: null,
@@ -73,6 +81,7 @@ export default {
     if (query && query.failed === '1') {
       this.bootCount = 1
       this.failed = true
+      this.readDatabaseNote()
       if (this._serviceRetry) this._serviceRetry.failed()
       return
     }
@@ -80,6 +89,7 @@ export default {
   },
   beforeUnmount() {
     if (this.unsubscribeBackendStatus) this.unsubscribeBackendStatus()
+    if (this._databaseUnsubscribe) this._databaseUnsubscribe()
     if (this._serviceRetry) this._serviceRetry.dispose()
     this._serviceRetry = null
     this.stopProgress()
@@ -94,6 +104,18 @@ export default {
       this.unsubscribeBackendStatus = host.backend.onStatus((data) => {
         if (data && data.ok === false) this.backendDetail = data.message || ''
       })
+      if (host.backend.onHealthChanged) {
+        this._databaseUnsubscribe = host.backend.onHealthChanged((health) => { if (health && health.database) this.database = health.database })
+      }
+    },
+    // True when the backend said it cannot read the local database: another two minutes of waiting would not help.
+    async readDatabaseNote() {
+      try {
+        const health = await host.backend.getHealth()
+        if (!health || !health.database) return false
+        this.database = health.database
+        return true
+      } catch (e) { return false } // browser or an older shell
     },
     // dev-board#2364: on the failure page, run the launch again by itself once the local service is healthy
     // (at most once per down → healthy, never while a boot runs; a failed reboot waits for the next one).
@@ -139,6 +161,7 @@ export default {
     },
     async runBoot() {
       this.failed = false
+      this.database = null
       this.statusText = this.$t('onboarding.launch.starting')
       const firstBoot = this.bootCount++ === 0
 
@@ -213,6 +236,7 @@ export default {
         stepMs: 1500,
         probeTimeoutMs: PROBE_TIMEOUT_MS,
         onWaiting,
+        giveUp: () => this.readDatabaseNote(),
       }
     },
     async waitLicenseStatus() {
@@ -298,6 +322,25 @@ export default {
 .launch-error-detail {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-3);
+}
+
+.launch-database {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: min(640px, 90vw);
+}
+
+.launch-path {
+  margin-bottom: 8px;
+  font-size: var(--awd-panel-fs);
+  color: var(--awd-text-2);
+  direction: ltr;
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+  text-align: center;
+  user-select: text;
 }
 
 .launch-retry-btn {
