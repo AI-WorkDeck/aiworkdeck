@@ -19,3 +19,5 @@ user快照（与 `/auth/me` 同源，avatarUrl无头像为空串）。后续仍�
 验证：`AwdkLoginServiceTest` 历史phone/email继承及冲突拒绝、`AuthControllerOfficialPasswordTest`
 旧入口封闭、`MobileApiContractTest`桥成功/受限challenge形状。生产旧版本需要配合官网先发版、
 客户端升级顺序；源码测试不代表真机/生产密码重置撤销所有设备令牌已经完成。
+
+- **服务器维护回答（dev-board#3198）**：`openapi/mobile-v1.yaml` 每个接口都引用 `responses.Maintenance`（HTTP 503，体里带 `maintenance` 对象，`until` 可为 `null`）。新增手机接口要一并加这条引用，`MobileMaintenanceContractTest` 会查。维护不是登录失效：客户端先认它，再判断 401 / 4010。

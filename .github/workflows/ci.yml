@@ -238,7 +238,7 @@ jobs:
     runs-on: ubuntu-latest
     # The test steps alone take 17-24 min on ubuntu-latest (2026-12-16: master 0aad97cc 17 min, slow runners cut off at 25),
     # plus up to 15 for a cold engine fetch (dev-board#2128). A hung engine boot fails on its own limit in _boot.mjs.
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
       LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r17/
@@ -301,6 +301,10 @@ jobs:
         env:
           TZ: Asia/Shanghai
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-revision-roundtrip
+      - name: Shift and the arrow keys select text (dev-board#3163)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/shift-arrow-selection.mjs
       - name: Workbook image insert on the real engine
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
@@ -381,6 +385,10 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-proxy-members
+      - name: Engine exceptions leave no stack behind over 500 steps in Word, Excel and PowerPoint
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-engine-stack
       - name: AI document reads show tables in place as small markers (dev-board#2255)
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
@@ -490,6 +498,60 @@ jobs:
       - name: What the user does during a long replace waits for it, in every view; a save in between holds every revision (dev-board#2212)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-sliced-replace-interleave
+
+  lowa-list-click:
+    # The built workbench with real mouse clicks; the only real-engine job that needs build:h5.
+    name: Click a file in the list, then type (real engine)
+    needs: paths
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
+      LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r17/
+      # Tried first; LOWA_BASE_URL is the fallback (dev-board#2971, see fetch-lowa-assets.js).
+      LOWA_ENGINE_COPY: https://github.com/AI-WorkDeck/aiworkdeck/releases/download/lowa-engine-
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Build the workbench and the editor bundle
+        working-directory: frontend
+        run: npm run build:h5 && npm run build:zetaoffice
+      - name: Restore LOWA runtime and fonts
+        # Restored after the build, which empties dist/zetaoffice. The fetch below re-validates
+        # cached bytes and reuses the runtime only when it is stamped with this same versioned
+        # LOWA_BASE_URL (dev-board#2128); restore-keys keep the runtime across fetch-script edits.
+        id: lowa-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            frontend/dist/zetaoffice/lowa
+            frontend/dist/zetaoffice/cjk*
+          key: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
+          restore-keys: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-
+      - name: Fetch LOWA runtime
+        # A cold fetch of the 42 MB runtime takes 5-10 min from the runners; stalls now fail and retry.
+        timeout-minutes: 15
+        run: node desktop/scripts/fetch-lowa-assets.js
+      - name: Save LOWA runtime and fonts
+        # Saved right after a good fetch, not at job end: a failing test must not throw the download away.
+        if: steps.lowa-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            frontend/dist/zetaoffice/lowa
+            frontend/dist/zetaoffice/cjk*
+          key: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
+      - name: Text typed after a click in the file list reaches the document on screen (dev-board#3089)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-list-click
 
   frontend:
     name: Frontend (build:h5)
@@ -694,6 +756,9 @@ jobs:
       - name: Build H5
         working-directory: frontend
         run: npm run build:h5
+      - name: Nothing is sent while a conversation is still opening, in a real browser (dev-board#3170)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:chat-opening-e2e
       - name: No remote resources fetched by the built app at launch (D7)
         working-directory: frontend
         run: node scripts/check-dist-egress.mjs

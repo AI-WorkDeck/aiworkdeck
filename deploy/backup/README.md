@@ -1,7 +1,7 @@
 # 服务器增量备份
 
 设计与依据见 dev-board#2940。脚本只用 Python 标准库，要求 Python 3.6 以上。
-**当前状态：只用合成数据和本地假 OSS 测过，还没有在真实 OSS 桶上跑过，也没有装到任何服务器。**
+**当前状态：用合成数据在两站的 OSS 测试桶上备份、恢复过，还没有装到任何服务器，也没有写过正式桶。**
 
 | 文件 | 用途 |
 |---|---|
@@ -9,8 +9,12 @@
 | `awd-inc-backup-db.sh` | 导出 PostgreSQL 和官网 SQLite 快照，由备份脚本先调用 |
 | `check-rule-overlap.py` | 往桶里写过期规则之前，查规则有没有写重叠 |
 | `awd-inc-backup.service`、`.timer` | 每晚北京 04:30 |
+| `awd-inc-backup-alert.py`、`.service` | 备份失败时发邮件和短信，由备份服务的 `OnFailure` 触发 |
+| `offsite-verify/` | 站外每天的核对：定时任务、告警，和发现它自己停了的办法 |
+| `offsite-alert/` | 旧备份的告警改后的文件，附写入和还原步骤 |
+| `offsite-roles/` | 旧备份脚本改后的两份：角色只导我们自己的，不带口令。附写入、核对、还原步骤 |
 | `config.example.json` | 配置样例。真实目录和桶名不进仓库 |
-| `fake_oss.py`、`awd-inc-backup_test.py`、`check-rule-overlap_test.py` | 测试 |
+| `fake_oss.py`、`awd-inc-backup_test.py`、`check-rule-overlap_test.py`、`awd-inc-backup-alert_test.py` | 测试 |
 
 ## 不能改的几条
 
@@ -19,11 +23,25 @@
 - **上传完成后必须比对整文件 CRC64**，对不上就不记状态、不写 `DONE`。OSS 没返回 CRC64 也算失败。
 - **正式桶只接受 20/4/5 和 19/4/4**（过期 / 再留 / 续期天数）。其他天数只有名字含 `test` 的桶能用。
 - **`rules_file` 必须是从桶里读回来的规则，不是打算设的规则。** 过期、旧版本、7 天清未完成分片、清失效删除标记，四条都要启用并盖住新目录，缺一条就一个字节也不上传。
+- **`PG_DATABASES` 写明要导出的数据库，不写就失败。** 同一台服务器上可能有其他项目的数据库，不能整机全导。名字只能用字母、数字、`_`、`-`，用空格隔开；写错、写重、写了本机没有的库，都算失败。
+- **服务器上新增了我们自己的数据库，要同时加进 `PG_DATABASES`，否则不会备份，备份也不会报错。** 日志里有「导几个、本机共几个」，可以对一下。
+- **`PG_ROLES` 写明我们的服务登录数据库用的账号，不写就失败。** 只靠对所有人开放的权限访问的账号，数据库里没有记录，脚本自己找不出来。写了的一定进角色清单，本机没有这个账号就失败。写 `postgres` 可以，但它每台服务器都有，不进清单。
+- **两台服务器现在的值**（2026-12-31 上机核过角色、角色组、授权和表空间）：
+
+  | | `PG_DATABASES` | `PG_ROLES` |
+  |---|---|---|
+  | 新加坡 | `aiworkdeck_cloud` | `aiworkdeck_cloud` |
+  | 北京 | `aiworkdeck_cloud aiworkdeck_case` | `aiworkdeck_cloud aiworkdeck_case` |
+
+  服务实际用哪个账号登录，没有直接核到，只有旁证：连着这些库的只有同名角色。
+- **我们的角色属于清单外的角色组，或被授了 `postgres`，备份会失败并写明是哪个。** 是我们的角色组，就加进 `PG_ROLES`；是其他项目的，或是 `postgres`，先查清为什么授，不要绕过。
+- **不许改回 `pg_dumpall --globals-only`。** 它会带上同机其他项目的角色名和密码哈希。`pg-roles.sql` 只写点名的库用到的角色和必要属性，**没有口令**。
 - **每次往桶里写过期规则，先跑 `python3 -I check-rule-overlap.py 规则.xml`，不通过就不写。** 它只放行现有规则文件用到的写法：一条规则一个 `Prefix`、`Status` 是 `Enabled`，`Expiration` 里只写 `Days` 或 `ExpiredObjectDeleteMarker` 其中一项。`Filter`、`Not`、`Tag`、`Date` 和不认识的标签一律不通过。 「清失效删除标记」和「按天过期」在 OSS 里都算过期动作，不能写进同一条规则，前缀重叠时默认拒收（`Overlap for same action type Expiration`），所以要带请求头 `x-oss-allow-same-action-overlap: true`。带了它，写错的重叠规则 OSS 也照收，只能靠这一步拦。规则整份一次替换，写完读回核对。
 - **先导数据库，后扫文件；Git 仓库先读引用，后读对象；引用里先读 `refs/`，后读 `packed-refs`。**
 - **读三次都在变的文件，算备份失败**，文件名记在 `state_dir` 的 `unsettled-file.txt`，日志里不写。确实一直在写、写坏一点也无妨的（如日志），在该来源的 `allow_unstable` 里写明路径，写法同 `exclude`；放行的个数记进 `DONE`，`verify` 每天告警。超过 100 MiB 的不放行。
-- **正在用的 SQLite 库（连同 `-wal`、`-shm`）必须写进 `exclude`，另走快照。** 主文件和 `-wal` 分开读，各自读得稳，合起来也可能是坏的，脚本查不出来。
+- **正在用的 SQLite 库（连同 `-wal`、`-shm`）必须写进 `exclude`，另走快照。** 主文件和 `-wal` 分开读，各自读得稳，合起来也可能是坏的，脚本查不出来。官网的 `data/` 下有两个：`awd.db` 有每晚快照；`appstore-sandbox.sqlite`（App Store 沙盒测试购买记录）没有快照，排除后就不在备份里。
 - **`verify` 出的超期清单只给本脚本写的对象标 `yes`。** 目录里有不认识的对象，或快照文件被改写过，整份清单都标 `NO`。
+- **告警里不放日志。** 日志里有数据库名，同机还有其他项目。邮件只写主机、服务名、时间、退出码和查看命令；短信模板只有名称和时间两处可填，写不下主机和退出码。
 - **脚本不删桶里任何东西。** 没人用的内容不再续期，自己到期。
 - `manifest.json` 有文件名，不出本站。站外只读 `blobs.idx` 和 `DONE`。
 
@@ -46,9 +64,37 @@ $T verify  --config C --overdue-out 超期.tsv     # 在服务器之外跑，每
 退出码 0 表示正常。`restore` 只要缺一个文件就返回 1，并在报告里列全。
 `state_dir` 必须只有自己能读写（700）。`work_dir` 放导出的数据库、清单和抽查的内容，不设就用 `state_dir`，不会落到系统的 `/tmp`；要留得下最大的一个文件。
 配置里的 `notify` 是可选的发送命令，标题作为最后一个参数，正文走标准输入；不设就只打印。
-`verify` 每天都出一条结果，**哪天没收到，就是核对自己停了**。
+`verify` 由站外的 Mac 每天跑，正常时不发消息；它自己停了由服务器告警，见 `offsite-verify/README.md`。
 
 `exclude` 从 `base` 起逐级匹配，只排除写明的那个位置，不会误伤用户在别处的同名文件。
+
+## 把数据库恢复到新服务器
+
+`db/` 目录里：`pg-roles.sql` 是角色清单，`pg-库名.dump` 是数据，`pg-库名.rows` 是备份时各表的行数。用数据库超级用户执行：
+
+0. 先给新机器的 PostgreSQL 装上 pgvector，版本不低于原服务器（原服务器上用 `select extversion from pg_extension where extname = 'vector'` 看）。我们三个库都用了 `vector` 扩展，备份里只有「启用它」这一句，没有扩展本身；没装，第 4 步会停在 `CREATE EXTENSION`。
+   Ubuntu 22.04 自带的源里没有 pgvector，PostgreSQL 官方的 apt 源里有，包名是 `postgresql-主版本号-pgvector`。装好后 `select 1 from pg_available_extensions where name = 'vector'` 应返回一行。
+1. `psql -X -v ON_ERROR_STOP=1 -d postgres -f pg-roles.sql`。先建角色，否则下一步会因为找不到所有者而失败。服务器上已经有这些角色的，跳过这一步。
+2. 给要登录的角色设口令：`psql -d postgres` 里用 `\password 角色名`，名字里有大写、空格或横杠的要加双引号。口令从服务器自己的配置里取，备份里没有。
+3. 打开 `pg-roles.sql` 看末尾，执行时不会提示：有 `also has its own settings` 的，按那里列的参数名用 `ALTER ROLE … SET` 补上，值不在备份里。只对某个库生效的设置不用补，下一步会带回来。
+4. `pg_restore --exit-on-error -C -d postgres pg-库名.dump`。`-C` 连库一起建，库的所有者、授权和设置才会回来；目标库必须还不存在。
+5. 用应用的账号连一次，各表行数和 `pg-库名.rows` 对上，再做下一节。
+
+角色清单包括：`PG_ROLES` 写明的账号、库和对象的所有者、被授权的角色、在这些库里有单独设置的角色，以及它们的成员。
+
+## 失败告警
+
+`awd-inc-backup-alert.py` 装在 `/opt/aiworkdeck/ops/`，用服务器上已有的 `/usr/local/sbin/site-probe.py` 发送，收件人和密钥都沿用它的配置。
+每个通道的结果写进告警自己的日志（`journalctl -u awd-inc-backup-alert`），`FAILED` 就是没发出去；有一个没发出去，告警服务就显示失败。一个通道出错不影响另一个。
+
+只有返回值恰好是 `True` 才算发出去，返回文字、数字等别的一律算失败。2026-12-31 上机看过 `site-probe.py`（SHA-256 `0200dbbc035fb095a47670365abc056b7a03eeb4e46009fbb745c4623b08ba27`）：`send_mail`、`send_sms` 成功返回 `True`，缺配置、网络或服务商出错都返回 `False`。
+**`True` 只表示服务商收下了，不表示送到了人。**
+
+**启用的前提：** 服务器上的 `site-probe.py` 还是上面那一份。换过的，先看这两个函数的函数体（不看配置和密钥），确认成功时仍返回 `True`。再按下面跑一次 `--test`，由收件人确认收到。
+
+把 `awd-inc-backup-alert.service` 装到 `/etc/systemd/system/`，`systemctl daemon-reload`。启用备份之前先跑一次 `python3 -I /opt/aiworkdeck/ops/awd-inc-backup-alert.py --test`，它真发一封测试邮件，不发短信。
+
+服务器断电、定时器没启用时不会有这个告警，要靠站外每天的 `verify`。
 
 ## 恢复数据库之后：先补做注销，再开放（dev-board#2715）
 
@@ -105,13 +151,39 @@ $T verify  --config C --overdue-out 超期.tsv     # 在服务器之外跑，每
 - 至少每 7 天更新一次；先写临时文件再改名。文件缺失、读不懂、不完整或过旧时，后端什么都不删。
 - 本目录的脚本**还不会**生成这份清单。生成之前不要设这一项，登记会一直保留。
 
-## 三个身份
+## 身份
+
+都限到目录或单个文件。`SITE-inc` 是配置里的 `prefix`，`SITE-verify/heartbeat` 是报到文件，在备份目录之外。
 
 | 身份 | 权限 | 放在哪 |
 |---|---|---|
-| 备份 | 只有 `oss:PutObject` | 服务器 |
-| 站外核对 | `oss:ListObjects`、`oss:ListObjectVersions`、`oss:GetBucketLifecycle`；`oss:GetObject` 只限 `*/blobs.idx`、`*/DONE` | 核对用的机器 |
-| 同站恢复 | `oss:ListObjects`、`oss:ListObjectVersions`、`oss:GetObject`、`oss:GetObjectVersion` | 不存放，每次签发，限时 |
+| 备份 | 只有 `oss:PutObject`，只限备份目录 | 服务器 |
+| 站外核对 | 列举、读过期规则；读只限备份目录里的 `blobs.idx`、`DONE`；写只限报到文件 | 核对用的机器 |
+| 看报到 | 只有 `oss:GetObject`，只限报到文件 | 服务器，和备份身份分开 |
+| 同站恢复 | `oss:ListObjects`、`oss:ListObjectVersions` 给桶；`oss:GetObject`、`oss:GetObjectVersion` 只限 `BUCKET/SITE-inc/*` | 不存放，每次签发，限时 |
+
+前三个的策略原文。`SITE-inc/*` 的斜杠不能漏，漏了会连带 `SITE-inc` 开头的别的目录；报到文件不带通配符。
+
+```json
+{"Version": "1", "Statement": [
+  {"Effect": "Allow", "Action": "oss:PutObject", "Resource": "acs:oss:*:*:BUCKET/SITE-inc/*"}]}
+```
+
+```json
+{"Version": "1", "Statement": [
+  {"Effect": "Allow", "Action": ["oss:ListObjects", "oss:ListObjectVersions", "oss:GetBucketLifecycle"],
+   "Resource": "acs:oss:*:*:BUCKET"},
+  {"Effect": "Allow", "Action": "oss:GetObject",
+   "Resource": ["acs:oss:*:*:BUCKET/SITE-inc/snapshots/*/blobs.idx", "acs:oss:*:*:BUCKET/SITE-inc/snapshots/*/DONE"]},
+  {"Effect": "Allow", "Action": "oss:PutObject", "Resource": "acs:oss:*:*:BUCKET/SITE-verify/heartbeat"}]}
+```
+
+```json
+{"Version": "1", "Statement": [
+  {"Effect": "Allow", "Action": "oss:GetObject", "Resource": "acs:oss:*:*:BUCKET/SITE-verify/heartbeat"}]}
+```
+
+备份身份能写报到文件的话，服务器被人控制后就能伪造报到。建好后先逐条试该拒的确实返回 403，再启用。
 
 核对机的 `state_dir` 里记着每一块第一次见到时的大小和 ETag，用来发现「块和索引一起被换掉」。**别清空它。**
 
@@ -128,13 +200,17 @@ $T lag report  --config C
 多出的天数 = 从上传到彻底清除的天数 −（过期 + 再留），取最坏的一批：不超过 3 天用 20/4/5；超过 3、不超过 4 天用 19/4/4；超过 4 天两组都不用，停下来报。
 批次不够、有批次没清完、没有北京 08:00 后的一批、或续期的对照对象提前消失，`report` 都不给结论。
 
-还要在真桶上核的：返回的 XML 能不能照样解析（含翻页）；续期重传后 ETag 是否不变；合并分片的响应里有没有 CRC64；三个身份该拒的是否真的被拒。
+还要在真桶上核的：返回的 XML 能不能照样解析（含翻页）；续期重传后 ETag 是否不变；合并分片的响应里有没有 CRC64；各身份该拒的是否真的被拒。
 
 ## 测试
 
 ```bash
 python3 -I deploy/backup/awd-inc-backup_test.py
 python3 -I deploy/backup/check-rule-overlap_test.py
+python3 -I deploy/backup/awd-inc-backup-alert_test.py
+python3 -I deploy/backup/offsite-verify/awd-offsite-verify_test.py
+python3 -I deploy/backup/offsite-roles/awd-offsite-backup_test.py
 ```
 
 超过 5 GB 的文件要加 `AWD_BACKUP_TEST_LARGE=1`，数据库导出要加 `AWD_BACKUP_TEST_PG=1`，CI 两样都跑。
+CI 还用 `AWD_BACKUP_TEST_SYSTEMD=1` 在真的 systemd 下让备份失败，看告警有没有发出。它会往 `/etc`、`/opt` 写文件，只在用完就扔的机器上跑。

@@ -9351,6 +9351,27 @@ function readNativeCaretRect(frame, live, charHeightPt) {
 }
 
 let stashedDragSelection = null;
+// Select from `to` back to `from`, with the moving end at `from` (dev-board#3163). gotoRange(x, true) always leaves the
+// moving end on the right, whatever the direction, and the next Shift+Left or Shift+Up then takes the selection back
+// instead of growing it. Only the cursor's own steps keep the direction. A step is not always one character of the
+// text read back (a field, a note, a hidden deletion), so measure what is left and correct. false: did not get there.
+function selectBackwards(vc, from, to) {
+  vc.gotoRange(to, false);
+  const text = from.getText();
+  for (let i = 0; i < 40; i++) {
+    let at = null, rest = null;
+    try {
+      at = vc.getStart();
+      const side = text.compareRegionStarts(from, at);   // 1: `from` is still further back; -1: went past it
+      if (side === 0) return true;
+      rest = text.createTextCursorByRange(side > 0 ? from : at);
+      rest.gotoRange(side > 0 ? at : from, true);
+      const steps = i < 6 ? Math.max(1, String(rest.getString() || '').length) : 1;
+      if (side > 0) vc.goLeft(steps, true); else vc.goRight(steps, true);
+    } finally { releaseUno(at, rest); }
+  }
+  return false;
+}
 function readSelectionCaretRects(frame, vc, charHeightPt) {
   if (!vc || mouseHeld) return null;
   let selText = '';
@@ -9381,10 +9402,9 @@ function readSelectionCaretRects(frame, vc, charHeightPt) {
     try {
       const backward = curPos && sPos && ePos
         && Math.hypot(curPos.X - sPos.X, curPos.Y - sPos.Y) < Math.hypot(curPos.X - ePos.X, curPos.Y - ePos.Y);
-      if (backward) {
-        vc.gotoRange(e, false);
-        vc.gotoRange(s, true);
-      } else {
+      let done = false;
+      if (backward) { try { done = selectBackwards(vc, s, e); } catch (err) { /* selected forwards below */ } }
+      if (!done) {
         vc.gotoRange(s, false);
         vc.gotoRange(e, true);
       }
@@ -10893,8 +10913,9 @@ const EXEC = {
   goto(p) {
     const vc = ctrl.getViewCursor();
     const type = String(p.type || '');
-    if (type === 'start') vc.gotoStart(false);
-    else if (type === 'end') vc.gotoEnd(false);
+    const extend = p.extend === true;   // Shift+Cmd/Ctrl+Up/Down (dev-board#3163)
+    if (type === 'start') vc.gotoStart(extend);
+    else if (type === 'end') vc.gotoEnd(extend);
     else return { success: false, message: 'goto type not supported yet: ' + type + ' (anchor-based nav TODO, §0.2)' };
     return { success: true, type: type };
   },
@@ -11922,7 +11943,8 @@ const EXEC = {
     if (vc) {
       try { const pt = vc.getPosition(); out.pos = { X: pt.X, Y: pt.Y }; } catch (e) { out.posErr = errStr(e); }
       try { out.charHeightPt = vc.getPropertyValue('CharHeight'); } catch (e) { out.charHeightErr = errStr(e); }
-      try { out.collapsed = (vc.getString() || '').length === 0; } catch (e) {}
+      // Not vc.getString(): reading the text makes Writer forget the column Shift+Up/Down aim for (dev-board#3163).
+      try { out.collapsed = vc.isCollapsed(); } catch (e) {}
     }
     try { out.zoom = ctrl.getViewSettings().getPropertyValue('ZoomValue'); } catch (e) { out.zoomErr = errStr(e); }
     try {
@@ -19240,7 +19262,7 @@ function markSlideWriteModified(action, result) {
 Module.zetajs.then(function (pZetajs) {
   zetajs = pZetajs;
   css = zetajs.uno.com.sun.star;
-  zetajs.mainPort.onmessage = function (e) {
+  const handle = function (e) {
     if (formatReadOnlyModel && formatReadOnlyModel === xModel && ['redline', 'perf', 'inserttext'].includes(e.data.cmd)) {
       log('Read-only document: diagnostic write skipped');
       return;
@@ -19253,6 +19275,15 @@ Module.zetajs.then(function (pZetajs) {
       case 'inserttext': testInsertText(e.data.text); break;
       default: log('unknown cmd: ' + e.data.cmd);
     }
+  };
+  // Second line behind keepStack in zeta.js, for exceptions that reach JS outside a UNO proxy call. A message starts from
+  // the event loop with no JS or wasm frame above it, and a wasm frame cannot stay suspended (the engine has neither
+  // Asyncify nor JSPI), so whatever the handler leaves below its entry point belongs to nobody. What runs after an await
+  // or from a timer is covered by keepStack.
+  zetajs.mainPort.onmessage = function (e) {
+    const sp = stackSave();
+    try { handle(e); }
+    finally { if (stackSave() < sp) stackRestore(sp); }
   };
   bootDoc(self.__awdInitialDocument === true);
   post('thr_running');

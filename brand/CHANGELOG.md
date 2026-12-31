@@ -16,6 +16,7 @@ First version.
   library leaves out the address.
 Added later, all optional:
 
+- `update.nextPublicKey`: a second key the desktop app accepts for the update manifest. Without it only `publicKey` is accepted.
 - `pricing.json`: what the brand sells. Without it nothing is sold or shown. Product ids have at most 40 characters.
 - `features.community`, `features.chatRoom`, `features.quiz`, `features.membershipTiers`: off when absent.
 - `skills/`: AI skills of your own. Without the folder the app has only ours.
