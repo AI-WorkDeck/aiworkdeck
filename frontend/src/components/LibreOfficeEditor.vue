@@ -140,11 +140,12 @@
       <view class="libre-author-prompt-btn" role="button" @tap="dismissAuthorPrompt"><text>{{ $t('editor.authorPrompt.later') }}</text></view>
       <text v-if="authorPromptError" class="libre-author-prompt-error">{{ authorPromptError }}</text>
     </view>
-    <view v-if="saveStateText" class="libre-save-bar" :class="{ 'is-quiet': saveBarQuiet, 'invalid-docx': localSaveReason === 'DOCX_INVALID_XML' }">
+    <view v-if="saveStateText" class="libre-save-bar" :class="{ 'is-quiet': saveBarQuiet, 'invalid-docx': localSaveReason === 'DOCX_INVALID_XML' || localSaveReason === 'TEXT_LOSS_NOT_KEPT' }">
       <view v-if="saveStateText" class="libre-save-state" :class="{ error: isError && !saving }" role="status">
         <text class="libre-save-label" :title="saveStateText">{{ saveStateText }}</text>
         <text v-if="(statusKey === 'saveFailed' || statusKey === 'movedSaveFailed') && !saving" class="libre-save-retry" @tap="retrySave({ commitCell: true })">{{ $t('editor.retrySave') }}</text>
         <text v-if="statusKey === 'movedSaveFailed' && !saving" class="libre-save-retry" @tap="saveCopyAs">{{ $t('editor.saveCopyAs') }}</text>
+        <text v-if="diskConflictNotKept && statusKey !== 'movedSaveFailed' && !saving" class="libre-save-retry" @tap="saveCopyAs">{{ $t('editor.saveCopyAs') }}</text>
         <text v-if="statusKey === 'binnedSaveFailed' && !saving" class="libre-save-retry" :class="{ busy: binRestoreBusy }" @tap="restoreFromBin">{{ $t('editor.restoreFromBin') }}</text>
         <text v-if="statusKey === 'binnedSaveFailed' && !saving" class="libre-save-retry" @tap="closeBinnedTab">{{ $t('editor.closeBinnedTab') }}</text>
         <text v-if="legacyProtected" class="libre-save-retry libre-legacy-copy" :class="{ busy: legacyCopyBusy }" @tap="saveProtectedCopy">{{ legacyCopyBusy ? $t('editor.legacyProtected.copying') : $t(legacyImport ? 'editor.legacyProtected.saveCopyPlain' : 'editor.legacyProtected.saveCopy', { ext: legacyProtected }) }}</text>
@@ -166,9 +167,12 @@
       <text user-select>{{ engineNotice }}</text>
       <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="engineNotice = ''">×</button>
     </view>
-    <view v-if="revisionsNotShown" class="libre-input-error libre-engine-notice" role="alert">
-      <text user-select>{{ $t('editor.revisionsNotShown') }}</text>
-      <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="revisionsNotShown = false">×</button>
+    <!-- One notice per opened file (dev-board#2775 B10): what the open-time check found, merged with #3136's -->
+    <view v-if="openNoticeLines.length" class="libre-input-error libre-engine-notice libre-open-notice" role="alert">
+      <view class="libre-open-notice-text">
+        <text v-for="(line, i) in openNoticeLines" :key="i" user-select>{{ line }}</text>
+      </view>
+      <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="closeOpenNotice">×</button>
     </view>
     <!-- review-overview-open：审阅概览现在浮在画布右侧（不挤宽画布），画布上的
          宿主浮层据此让出面板宽度，见样式 .libre-review-overview 之后那一段。 -->
@@ -191,6 +195,23 @@
             <text class="libre-not-applied-reason" user-select>{{ inputError }}</text>
           </view>
           <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="inputError = ''">×</button>
+        </view>
+        <!-- dev-board#2775: the file was changed outside the editor; the save went to a copy and the editor reloaded -->
+        <view v-else-if="diskConflictCopyName" class="libre-not-applied libre-disk-conflict" role="alert">
+          <view class="libre-not-applied-text">
+            <text class="libre-not-applied-title">{{ $t('editor.diskConflict.title') }}</text>
+            <text class="libre-not-applied-reason" user-select>{{ $t('editor.diskConflict.copySaved', { name: diskConflictCopyName }) }}</text>
+          </view>
+          <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="diskConflictCopyName = ''">×</button>
+        </view>
+        <!-- dev-board#2775: the save would have changed text nobody edited; it went to a copy, the file is unchanged -->
+        <view v-else-if="textLossCopyName && !openNoticeHoldsCopy" class="libre-not-applied libre-text-loss" role="alert">
+          <view class="libre-not-applied-text">
+            <text class="libre-not-applied-title">{{ $t('editor.textLoss.title') }}</text>
+            <text class="libre-not-applied-reason" user-select>{{ textLossMessage() }}</text>
+            <text v-for="(line, i) in textLossLines()" :key="i" class="libre-not-applied-reason libre-text-loss-line" user-select>{{ line }}</text>
+          </view>
+          <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="textLossCopyName = ''">×</button>
         </view>
         <!-- 改字 stale 提示条：绝对定位叠在画布顶部，非阻塞；不依赖审阅面板开着 -->
         <EvidenceStaleBar
@@ -297,7 +318,7 @@ import { getAuthHeaders, getCurrentUser } from '@/utils/auth.js'
 import { findRevisionsNotShown } from '@/utils/docxRevisionCheck.js'
 import { draftLoadOptions, resolveCurrentUserId } from '@/utils/ownBlankDraft.js'
 import { createAuthorNameResolver, REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS, needsAuthorPrompt, personalName } from '@/utils/editorAuthor.js'
-import { host } from '@/services/host.js'
+import { host, isDesktopHost } from '@/services/host.js'
 import { watchDownloadDone, displayName } from '@/utils/downloadDone.js'
 import { anchorHash } from '@/utils/anchorHash.js'
 import { StaleQueue } from '@/utils/evidenceStaleQueue.js'
@@ -371,6 +392,19 @@ function autoSaveIdleMs(lastExportMs) {
 }
 // 脏数据存活超过该时长即不再为「命令繁忙 / 刚输入」让路，强制导出保存（崩溃丢失上限）。
 const FORCE_SAVE_DIRTY_AGE_MS = 10000
+// dev-board#2775: the open-time text check. The backend compares the engine's export of the file just opened (nothing
+// edited yet) with the file on disk and answers what a save would lose. A save waits for that answer; anything other
+// than a definite answer is 'none' (the backend then checks the save itself), never 'clean'.
+const OPEN_LOSS_KINDS = ['text', 'revision', 'comment', 'link', 'picture']
+const BASELINE_TIMEOUT_MS = 60000
+const BASELINE_GATE_MS = 65000 // the save never waits longer than this, whatever the check does
+function engineBytes(raw) {
+  if (raw instanceof Uint8Array) return raw
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw)
+  if (raw && raw.buffer instanceof ArrayBuffer) return new Uint8Array(raw.buffer, raw.byteOffset || 0, raw.byteLength)
+  if (Array.isArray(raw)) return new Uint8Array(raw)
+  return null
+}
 // AI 命令在飞（修订风暴）时仍按旧的 60s 上限：每 10s 硬塞一次全文导出会把风暴中的
 // 滚动重新冻住（见 autoSave 注释）；用户自己打字停顿时才用 10s。
 const FORCE_SAVE_DIRTY_AGE_BUSY_MS = 60000
@@ -496,6 +530,11 @@ export default {
       engineNotice: '',
       // 原文件里有修订、打开后的文档里没有（dev-board#3136）：屏幕上的部分文字可能是已删除的内容
       revisionsNotShown: false,
+      // dev-board#2775: what the open-time text check found ({ kinds, copyName }; null = nothing to say), and whether
+      // the user closed the one notice for this load. waitingVerdict: a save is waiting for that check.
+      openNotice: null,
+      openNoticeClosed: false,
+      waitingVerdict: false,
       // 硬上限换引擎期间（dev-board#2174）：键盘在宿主的输入框里，记下的字换好后放回文档
       memoryRenewing: false,
       renewTyped: '',
@@ -523,6 +562,11 @@ export default {
       presenting: false,
       navigationStructureKey: 0,
       inputError: '', // 修改未生效的原因；空 = 不显示
+      // dev-board#2775: the file changed on disk, the refused save went to this copy; '' = hidden
+      diskConflictCopyName: '',
+      textLossCopyName: '', // dev-board#2775: this session's saves go to this copy (text check)
+      textLossDifferences: [], // where the copy differs from the file (the server lists at most 3)
+      diskConflictNotKept: false, // refused and no copy could be made: the edits are only in the editor
       inputErrorTitle: '',
       navigationContentKey: 0,
       // 状态用 key 存（editor.status.* 命名空间），显示时经 $t 取文案；
@@ -617,6 +661,7 @@ export default {
     localContentSaveText() {
       if (!this.statusKey.endsWith('Failed')) return ''
       if (this.localSaveReason === 'DOCX_INVALID_XML') return this.invalidDocxLink ? this.$t('editor.invalidDocxLink', this.invalidDocxLink) : this.$t('editor.invalidDocxSave')
+      if (this.localSaveReason === 'TEXT_LOSS_NOT_KEPT') return this.$t('editor.textLoss.notKept')
       if (this.localSaveReason === 'OPERATION_CANCELLED') return this.$t('editor.status.contentSaveReloadRequired')
       if (this.localSaveReason === 'CONTENT_CONFLICT') return this.$t('editor.status.contentSaveConflict')
       if (this.localSaveReason === 'VERSION_BUSY') return this.$t('editor.status.localVersionSaveBusy')
@@ -653,8 +698,9 @@ export default {
     saveStateText() {
       if (this.formatReadOnly && this.ready && this.file && !this.loadingOverlayVisible && !this.docLoadFailed) return this.formatReadOnlyText
       if (!this.ready || !this.file || this.loadingOverlayVisible || this.docLoadFailed) return ''
-      if (!this.saving && this.localSaveReason === 'DOCX_INVALID_XML') return this.localContentSaveText
+      if (!this.saving && (this.localSaveReason === 'DOCX_INVALID_XML' || this.localSaveReason === 'TEXT_LOSS_NOT_KEPT')) return this.localContentSaveText
       if (this.legacyProtected) return this.$t(this.dirty ? 'editor.legacyProtected.edited' : (this.legacyImport ? 'editor.legacyProtected.readOnlyOldFormat' : 'editor.legacyProtected.readOnly'), { ext: this.legacyProtected })
+      if (this.waitingVerdict) return this.$t('editor.status.checkingFile')
       if (this.saving) return this.$t('editor.status.saving')
       if (this.localContentSaveText) return this.localContentSaveText
       if (this.statusKey === 'saveFailed' && this.saveRetryDelaySec > 0) return this.$t('editor.status.saveRetryScheduled', { seconds: this.saveRetryDelaySec })
@@ -678,6 +724,24 @@ export default {
         && !this.formatReadOnly && !this.legacyProtected && !this.saving && !this.localContentSaveText
         && this.statusKey === 'ready' && !this.dirty && !this.inputError && !this.savedThisSession
         && !this.calcCellEditing
+    },
+    // dev-board#2775 B10: the lines of the one open notice, each only when it applies. #3136 alone (the text check found
+    // nothing to lose, or could not check) keeps its own sentence.
+    openNoticeLines() {
+      if (this.openNoticeClosed || !this.ready || this.loadingOverlayVisible || this.docLoadFailed) return []
+      const kinds = (this.openNotice?.kinds || []).filter(k => OPEN_LOSS_KINDS.includes(k))
+      if (!kinds.length) return this.revisionsNotShown ? [this.$t('editor.revisionsNotShown')] : []
+      const names = kinds.map(k => this.$t('editor.openLoss.kind.' + k))
+      const joiner = this.$t('editor.openLoss.joiner')
+      const lines = [this.$t('editor.openLoss.kinds', { kinds: names.join(joiner) })]
+      if (this.revisionsNotShown || kinds.includes('revision')) lines.push(this.$t('editor.openLoss.deletedMayShow'))
+      lines.push(this.$t('editor.openLoss.originalKept'))
+      if (this.openNoticeHoldsCopy) lines.push(this.$t('editor.openLoss.copy', { name: this.textLossCopyName }))
+      return lines
+    },
+    // the save-to-copy message goes into the open notice while that one is showing (never two notices for one file)
+    openNoticeHoldsCopy() {
+      return !!this.textLossCopyName && !this.openNoticeClosed && !!this.openNotice?.kinds?.length
     },
     displayStatus() {
       if (this.saveStateText) return ''
@@ -770,6 +834,9 @@ export default {
         this.assignmentDraftActive = false
         this.editedThisSession = false
         this.revisionsNotShown = false
+        this.openNotice = null
+        this.openNoticeClosed = false
+        this._baselineVerdict = null
         this._inlineReviewHost?.setBallSuppressed?.(this.shouldSuppressInlineReviewBall())
       }
       if (!newFile || oldFile) return
@@ -858,6 +925,11 @@ export default {
     this._onDocMutated = (p) => this.onDocMutatedEvent(p)
     uni.$on(DOC_MUTATED_EVENT, this._onDocMutated)
     uni.$on(DOC_EDIT_FAILED_EVENT, this.onDocEditFailed)
+    this._onFilesChanged = (p) => {
+      if (p && p.projectId != null && String(p.projectId) !== String(this.projectId)) return
+      if (typeof isDesktopHost === 'function' && isDesktopHost()) this.checkDiskChanged()
+    }
+    uni.$on('awd:files-changed', this._onFilesChanged)
     // 修订署名：本地缓存里没有展示名时问一次后端，拿到就补给引擎——空名字会让
     // 引擎按自己的兜底把用户本人的修订全署成「未知作者」。不 await：解析慢了也
     // 不该拖住 boot，loadDocument 到点会用那一刻已知的名字。
@@ -918,6 +990,7 @@ export default {
     if (this._onThemeChanged) { uni.$off(APP_THEME_EVENT, this._onThemeChanged); this._onThemeChanged = null }
     if (this._onDocMutated) { uni.$off(DOC_MUTATED_EVENT, this._onDocMutated); this._onDocMutated = null }
     uni.$off(DOC_EDIT_FAILED_EVENT, this.onDocEditFailed)
+    if (this._onFilesChanged) { uni.$off('awd:files-changed', this._onFilesChanged); this._onFilesChanged = null }
     // Autosave timers die with the instance. Any still-dirty edits were flushed
     // by the closer (closeFile / evictLibreInstance await flushSave first) —
     // export needs the live webview, so saving from here is already too late.
@@ -2899,6 +2972,21 @@ export default {
         }
       }
       assertCurrentGeneration()
+      // dev-board#2775: hash of the bytes on disk (before decryption or a recovery draft), sent as baseSha256 on save.
+      // Started here (WebCrypto copies the input at call time) and not awaited, so loading takes no extra step.
+      let diskShaP = Promise.resolve(null)
+      try {
+        diskShaP = globalThis.crypto.subtle.digest('SHA-256', buf || new ArrayBuffer(0))
+          .then(d => Array.from(new Uint8Array(d), b => b.toString(16).padStart(2, '0')).join(''), () => null)
+      } catch { /* no WebCrypto: saves go without a base, as before */ }
+      const setDiskBase = () => {
+        this._diskBase = null
+        diskShaP.then(sha => {
+          // A save that finished meanwhile already set the newer base; a later load owns the field.
+          if (sha && this._diskBase === null && seq === (this._docLoadSeq || 0) && this.file?.id === fileId)
+            this._diskBase = { fileId, sha }
+        })
+      }
       let bytes = new Uint8Array(buf || new ArrayBuffer(0))
       const name = f.name || (String(fileId) + '.' + String(f.fileType || 'docx'))
       // 用户自己从空白新建的 Word：作者本人打字不记修订（dev-board#1910）；别的文档不传，worker 默认开修订
@@ -2933,6 +3021,8 @@ export default {
         this.legacyImport = false
         this.embeddedReadOnly = false
         this._localContentMetadata = this._contentSnapshots?.get(buf) || null
+        setDiskBase()
+        this.startBaselineVerdict(null, { fileId })
         this._checkpointGeneration = generation
         this._checkpointInvalidated = false
         return false
@@ -2993,17 +3083,23 @@ export default {
       const inflight = { seq }
       this._loadInFlight = inflight
       const initialViewOptions = typeof getWriterViewOptions === 'function' ? getWriterViewOptions() : null
+      // dev-board#2775: a writable Word file gets the open-time text check; a password-protected one cannot be read by
+      // the backend (it keeps today's behaviour: 'unchecked').
+      const docx = String(this.file?.fileType || name.split('.').pop() || '').toLowerCase() === 'docx'
+      const baseline = docx && !crypt && !pre97 && this.canWrite !== false
       let res
       try {
-        res = await this.executor.executeCommand('load_document', { bytes, name, authorName, fileType: this.file?.fileType, ...draftOptions, ...(initialViewOptions ? { initialViewOptions } : {}) }, { timeoutMs: loadBudgetMs(bytes.length) })
+        res = await this.executor.executeCommand('load_document', { bytes, name, authorName, fileType: this.file?.fileType, ...draftOptions, ...(initialViewOptions ? { initialViewOptions } : {}), ...(baseline ? { baseline: true } : {}) }, { timeoutMs: loadBudgetMs(bytes.length) })
       } finally {
         if (this._loadInFlight === inflight) this._loadInFlight = null
       }
       this._perfLoad = { ms: Date.now() - t0, bytes: bytes.length }
-      this.appendLog('  ← ' + (Date.now() - t0) + 'ms ' + JSON.stringify(res))
+      this.appendLog('  ← ' + (Date.now() - t0) + 'ms ' + JSON.stringify(res, (k, v) => k === 'baselineBytes' ? '[' + (v?.length ?? v?.byteLength ?? 0) + ' bytes]' : v))
       if (!res || !res.success) throw Object.assign(new Error((res && res.message) || 'load_document returned no success'), { code: res?.code })
       assertCurrentGeneration()
       this._localContentMetadata = this._contentSnapshots?.get(buf) || null
+      setDiskBase()
+      this.startBaselineVerdict(docx ? (crypt ? 'unchecked' : res) : null, { fileId, name, diskShaP, seq })
       this._checkpointGeneration = generation
       this._checkpointInvalidated = false
       this.embeddedReadOnly = res.readOnlyReason === 'embedded'
@@ -3926,6 +4022,7 @@ export default {
       const saveContext = this._backendSaveContext || 0
       const saveProjectId = this.projectId
       let uploadRecoverySeq = null
+      let textLossKept = false
       this.backendFailedUpload = null
       this.versionSaveBusy = false
       this.localSaveReason = null
@@ -3937,6 +4034,12 @@ export default {
       clearTimeout(this._slowSaveTimer)
       this._slowSaveTimer = setTimeout(() => { if (this.saving) this.statusKey = 'saving' }, 2000)
       try {
+        // dev-board#2775 (B2): a Word file's first save waits for the open-time text check. This save holds `saving`,
+        // so a later save, Cmd+S or a close joins it instead of overtaking it.
+        const { verdict: baseline } = await this.awaitBaselineVerdict(fileId)
+        if (baseline && (this._reloading || this._saveDiscarded || this._pendingReload ||
+            saveContext !== (this._backendSaveContext || 0) || this.file?.id !== fileId || this.projectId !== saveProjectId)) return false
+        const textBaseline = baseline ? { mode: baseline.verdict, sha: baseline.sha || null } : null
         // Resolve the exact earlier upload before exporting anything newer. Its receipt can only
         // clear that operation's checkpoint guard, never an unrelated upload with unknown outcome.
         if (this._localContentPending) {
@@ -4005,7 +4108,7 @@ export default {
           this.appendLog('save aborted: 正在重载后端最新内容，丢弃这一笔在途导出')
           return false
         }
-        u8 = await this.stampGeneratorMetadata(u8)
+        u8 = await this.toSaveBytes(u8)
         u8 = await this.sealForStorage(u8, fileId)
         if (this._reloading || this._saveDiscarded || checkpointSaveBarrier(this.projectId, fileId) ||
             documentCheckpointGeneration(this.projectId, fileId) !== generation) return false
@@ -4018,7 +4121,7 @@ export default {
         safeToOverwrite = false
         uploadRecoverySeq = this.backendHealthRecoverySeq || 0
         if (this._localContentMetadata) {
-          const pending = await createLocalContentSave(this._localContentMetadata, u8, edit)
+          const pending = await createLocalContentSave(this._localContentMetadata, u8, edit, textBaseline)
           Object.assign(pending, { fileId, projectId: saveProjectId, generation, saveContext })
           if (this._reloading || this._saveDiscarded || checkpointSaveBarrier(this.projectId, fileId) ||
               documentCheckpointGeneration(this.projectId, fileId) !== generation ||
@@ -4035,13 +4138,18 @@ export default {
           this._saveSeq = (this._saveSeq || 0) + 1
           const url = getFileWriteUrl(fileId) + '?' + (mustExist ? 'mustExist=1&' : '') +
             'saveSession=' + encodeURIComponent(this._saveSessionId) + '&saveSeq=' + this._saveSeq +
-            (edit ? '&editSession=' + encodeURIComponent(edit.editSession) + '&editGen=' + edit.editGen : '')
+            (edit ? '&editSession=' + encodeURIComponent(edit.editSession) + '&editGen=' + edit.editGen : '') +
+            // dev-board#2775: what this editor loaded or last saved; the backend refuses to write over other content
+            (this._diskBase?.fileId === fileId ? '&baseSha256=' + this._diskBase.sha : '') +
+            // dev-board#2775: the open-time text check this save is judged against (clean / lossy / none / unchecked)
+            (textBaseline ? '&textBaseline=' + encodeURIComponent(textBaseline.mode) +
+              (textBaseline.sha ? '&baselineSha=' + textBaseline.sha : '') : '')
           // Only a confirmed pre-publication rejection is safe to retry. Keep the same export
           // and save lease; re-exporting would freeze editing and could mix newer input into it.
           for (let attempt = 0; ; attempt++) {
             safeToOverwrite = false
             try {
-              await this.uploadBytes(url, u8, name)
+              textLossKept = this.noteTextLossCopy(await this.uploadBytes(url, u8, name), fileId)
               break
             } catch (e) {
               // 本会话更新的一笔已经落盘（只可能比这份字节新），这笔不算失败。
@@ -4059,9 +4167,26 @@ export default {
           }
         }
         safeToOverwrite = true
+        // dev-board#2775 (B6): the save went to a copy; the file itself was not saved. The edits stay unsaved: no
+        // "saved" signal, autosave stays paused, and closing, switching or quitting
+        // ask first. Saving again (the retry link, Cmd+S) writes to the same copy.
+        if (textLossKept) {
+          // the bar shows the plain "save failed" state with its retry link; the message over the canvas says why
+          this._saveRetryKind = null
+          this.statusKey = 'saveFailed'
+          this.dirty = true
+          if (!this._dirtySince) this._dirtySince = Date.now()
+          this._savePaused = true
+          return false
+        }
         this._savedOnce = true
         this.savedThisSession = true
+        // dev-board#2775 (B11): this save went to the file itself, so an earlier "saved to a copy" no longer holds
+        this.textLossCopyName = ''
+        this._textLossShownName = ''
+        if (this.openNotice?.copyName) this.openNotice = { ...this.openNotice, copyName: '' }
         this.scheduleSlidePreviewCapture(u8)
+        this.diskConflictNotKept = false
         // 保存确认后通知项目入口刷新；过期文件/重载中的回执不参与当前状态。
         if (!this._reloading && !this._saveDiscarded && !this._pendingReload && !this._checkpointInvalidated &&
             saveContext === (this._backendSaveContext || 0) && this.file?.id === fileId &&
@@ -4093,6 +4218,45 @@ export default {
         this.scheduleProvenanceReload()
         return true
       } catch (e) {
+        // dev-board#2775: the file was changed on disk (add-in, another program) since this editor loaded it.
+        // Nothing was written to it. With a copy, the edits are safe in it: show its name and reload the file.
+        if (e?.contentChanged === true && saveContext === (this._backendSaveContext || 0) &&
+            this.file?.id === fileId && this.projectId === saveProjectId) {
+          safeToOverwrite = true
+          this._saveRetryKind = null
+          if (e.copy?.name) {
+            this.diskConflictCopyName = e.copy.name
+            this.statusKey = 'ready'
+            this.appendLog('save refused: file changed on disk; edits kept as ' + e.copy.name + ', reloading')
+            this.reloadFromBackend()
+          } else {
+            this.diskConflictNotKept = true
+            this.inputErrorTitle = this.$t('editor.diskConflict.title')
+            this.inputError = this.$t('editor.diskConflict.notKept')
+            this.statusKey = 'saveFailed'
+            this.appendLog('save refused: file changed on disk; no copy was made')
+          }
+          return false
+        }
+        // One save, one prompt (dev-board#2775): the file check (#2732, at export) runs before the text check (at
+        // upload), so a save it stops never reaches the text check. Its message replaces an earlier text-check one.
+        if (e?.code === 'DOCX_INVALID_XML') this.textLossCopyName = ''
+        // dev-board#2775: the save would have lost text nobody edited and no copy could be made. Nothing was written;
+        // the edits stay in the editor, marked unsaved, so closing or switching asks first. One message, in the save bar.
+        if (e?.textLossRefused === true && saveContext === (this._backendSaveContext || 0) &&
+            this.file?.id === fileId && this.projectId === saveProjectId) {
+          safeToOverwrite = true
+          this._saveRetryKind = null
+          this.textLossCopyName = ''
+          this.diskConflictNotKept = true
+          this.localSaveReason = 'TEXT_LOSS_NOT_KEPT'
+          this.statusKey = 'saveFailed'
+          this.dirty = true
+          if (!this._dirtySince) this._dirtySince = Date.now()
+          this._savePaused = true
+          this.appendLog('save refused (' + e.reason + '); nothing was written')
+          return false
+        }
         // 引擎已经停了（R-086 OOM 中止）：换引擎恢复接管全部状态，这笔不落 saveFailed、也不排重试，
         // 否则恢复期间状态栏会闪「保存失败」、重试还会去导一台新引擎里的旧内容。
         if (e?.code === 'EDITOR_ENGINE_FAILED' || (e?.code === 'EDITOR_DISPOSED' && this._engineRenewal)) {
@@ -4197,7 +4361,7 @@ export default {
         uni.showToast({ title: this.$t('editor.saveCopyAsFailed', { reason }), icon: 'none' })
         return false
       }
-      u8 = await this.stampGeneratorMetadata(u8)
+      u8 = await this.toSaveBytes(u8)
       try { u8 = await this.sealForStorage(u8, f.id) } catch (e) {
         this._copyExporting = false
         this.appendLog('save copy failed: ' + (e && e.message ? e.message : e))
@@ -4242,7 +4406,7 @@ export default {
           : raw && raw.buffer instanceof ArrayBuffer ? new Uint8Array(raw.buffer, raw.byteOffset || 0, raw.byteLength)
             : Array.isArray(raw) ? new Uint8Array(raw) : null
         if (!u8 || !u8.length) throw Object.assign(new Error((res && (res.message || res.error)) || 'export failed'), { code: res?.code, link: res?.link })
-        u8 = await this.stampGeneratorMetadata(u8)
+        u8 = await this.toSaveBytes(u8)
         const { createEncryptionSession, encryptOoxml, handOffSession } = await import('@/utils/officeEncryption.js')
         const session = plain ? null : await createEncryptionSession(c.password)
         const sealed = plain ? u8 : await encryptOoxml(u8, session)
@@ -4322,6 +4486,100 @@ export default {
     //
     // 这条链路上任何异常都不许影响保存：开关读不到、字节不是 zip、补丁自检不过，
     // 一律拿回原样的字节继续上传。
+    // Every host step between the engine's export and the upload (dev-board#2775): save, save-as copy and the open-time
+    // baseline go through it, so the baseline stands for what a save of the untouched file would write. The XML check
+    // and the field release run in the relay for exports and baselines alike; encryption is per target (sealForStorage).
+    async toSaveBytes(u8) {
+      return this.stampGeneratorMetadata(u8)
+    },
+    // dev-board#2775: start the open-time text check for this load. res: the load_document reply (docx), 'unchecked'
+    // (password-protected docx) or null (not a Word file: no check, saves go as before).
+    startBaselineVerdict(res, { fileId, name, diskShaP, seq } = {}) {
+      if (!this._engineRenewal) { this.openNotice = null; this.openNoticeClosed = false }
+      if (!res) { this._baselineVerdict = null; return null }
+      const entry = { fileId, seq, settled: null, promise: null }
+      entry.promise = (res === 'unchecked' ? Promise.resolve(diskShaP).then(sha => ({ verdict: 'unchecked', kinds: [], sha: sha || null }), () => ({ verdict: 'unchecked', kinds: [], sha: null }))
+        : this.checkBaseline(res, { fileId, name, shaOfDisk: diskShaP })).then(v => {
+        entry.settled = v
+        if (this._baselineVerdict === entry && this.file?.id === fileId) {
+          this.appendLog('text baseline: ' + v.verdict + (v.kinds?.length ? ' (' + v.kinds.join(', ') + ')' : ''))
+          this.openNotice = v.verdict === 'lossy' && v.kinds?.length ? { kinds: v.kinds, copyName: '' } : null
+          // what the file loses is shown when it is known, also when an earlier notice (#3136) was closed meanwhile
+          if (this.openNotice) this.openNoticeClosed = false
+        }
+        return v
+      })
+      this._baselineVerdict = entry
+      return entry
+    },
+    async checkBaseline(res, { fileId, name, shaOfDisk }) {
+      let sha = null
+      try {
+        sha = (await shaOfDisk) || null
+        if (!sha) return { verdict: 'none', kinds: [], sha: null }
+        if (res?.baselineError) this.appendLog('text baseline not taken: ' + res.baselineError)
+        const raw = res?.via === 'file' ? engineBytes(res.baselineBytes) : null
+        if (!raw || !raw.length) return { verdict: 'none', kinds: [], sha }
+        const bytes = await this.toSaveBytes(raw)
+        const url = getFileWriteUrl(fileId).replace(/\/upload$/, '/text-baseline') + '?sha=' + sha
+        const reply = await this.postBaseline(url, bytes, name || 'document.docx')
+        const data = reply && typeof reply === 'object' && typeof reply.verdict === 'string' ? reply : reply?.data
+        if (data?.verdict !== 'clean' && data?.verdict !== 'lossy') return { verdict: 'none', kinds: [], sha }
+        const kinds = Array.isArray(data.kinds) ? data.kinds.filter(k => OPEN_LOSS_KINDS.includes(k)) : []
+        // a 'lossy' answer that names nothing the editor can show is still lossy for the save
+        return { verdict: data.verdict, kinds: data.verdict === 'lossy' ? kinds : [], sha,
+          examples: Array.isArray(data.examples) ? data.examples.slice(0, 3) : [], copyName: typeof data.copyName === 'string' ? data.copyName : '' }
+      } catch (e) {
+        this.appendLog('text baseline check failed: ' + (e && e.message ? e.message : e))
+        return { verdict: 'none', kinds: [], sha }
+      }
+    },
+    async postBaseline(url, u8, filename) {
+      const headers = await getCloudWriteHeaders(url)
+      return new Promise((resolve, reject) => {
+        const form = new FormData()
+        form.append('file', new Blob([u8]), filename)
+        const xhr = new XMLHttpRequest()
+        xhr.open('POST', url, true)
+        xhr.timeout = BASELINE_TIMEOUT_MS
+        Object.keys(headers).forEach((k) => { if (k.toLowerCase() !== 'content-type') xhr.setRequestHeader(k, headers[k]) })
+        xhr.onload = () => {
+          if (xhr.status < 200 || xhr.status >= 300) return reject(new Error('text baseline HTTP ' + xhr.status))
+          try { resolve(typeof xhr.response === 'string' ? JSON.parse(xhr.response) : xhr.response) } catch (e) { reject(e) }
+        }
+        xhr.onerror = () => reject(new Error('text baseline: network error'))
+        xhr.ontimeout = () => reject(new Error('text baseline: timeout'))
+        xhr.onabort = () => reject(new Error('text baseline: aborted'))
+        xhr.send(form)
+      })
+    },
+    // The save gate (B2): the verdict for this load, waited for if it is still coming. null = this file has no check.
+    // While waiting the document stays marked unsaved and the bar says the file is being checked.
+    async awaitBaselineVerdict(fileId) {
+      const entry = this._baselineVerdict
+      if (!entry || entry.fileId !== fileId) return { entry, verdict: null }
+      if (entry.settled) return { entry, verdict: entry.settled }
+      const hadDirty = this.dirty
+      this.waitingVerdict = true
+      this.dirty = true
+      if (!this._dirtySince) this._dirtySince = Date.now()
+      let timer
+      try {
+        const verdict = await Promise.race([entry.promise,
+          new Promise(resolve => { timer = setTimeout(() => resolve({ verdict: 'none', kinds: [], sha: null }), BASELINE_GATE_MS) })])
+        return { entry, verdict: verdict || { verdict: 'none', kinds: [], sha: null } }
+      } finally {
+        clearTimeout(timer)
+        this.waitingVerdict = false
+        // the export below holds whatever was typed while waiting; the callers re-mark the document if the save fails
+        this.dirty = hadDirty
+        if (!hadDirty) this._dirtySince = 0
+      }
+    },
+    closeOpenNotice() {
+      this.openNoticeClosed = true
+      this.revisionsNotShown = false
+    },
     async stampGeneratorMetadata(u8) {
       try {
         const application = await documentStampApplication()
@@ -4361,12 +4619,83 @@ export default {
         this.binRestoreBusy = false
       }
     },
+    // dev-board#2775: lowercase hex SHA-256, the same form the backend answers with; null if unavailable
+    async contentSha256(bytes) {
+      try {
+        const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes)
+        return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+      } catch { return null }
+    },
+    // dev-board#2775: the file tree reloaded (window focus, folder watcher, SSE). If this file has no unsaved
+    // edits and its bytes on disk are no longer the ones loaded or saved here, show the disk version.
+    // Desktop only: in the browser that would download every open document on each refresh.
+    async checkDiskChanged() {
+      const base = this._diskBase, f = this.file
+      const quiet = () => this.file === f && this._diskBase === base && this.active && this.ready && !this.dirty && !this.saving &&
+        !this._reloading && !this._pendingReload && !this.docLoadFailed && !this._saveDiscarded
+      if (!base || !f || base.fileId !== f.id || this._localContentMetadata || this._diskCheckBusy || !quiet()) return false
+      if (Date.now() - (this._diskCheckedAt || 0) < 5000) return false
+      this._diskCheckBusy = true
+      this._diskCheckedAt = Date.now()
+      try {
+        const buf = await this.fetchArrayBuffer(getFileBytesUrl(f.id))
+        const sha = await this.contentSha256(new Uint8Array(buf || new ArrayBuffer(0)))
+        if (!sha || sha === base.sha || !quiet()) return false
+        this.appendLog('file changed on disk with no unsaved edits: reloading')
+        return await this.reloadFromBackend()
+      } catch (e) {
+        this.appendLog('disk change check failed: ' + (e?.message || e))
+        return false
+      } finally { this._diskCheckBusy = false }
+    },
     closeBinnedTab() {
       if (!this.file?.id) return
       try { uni.$emit('awd:close-file-tab', { projectId: this.projectId, fileId: this.file.id }) } catch (e) { /* ignore */ }
     },
     // Authed multipart POST — the upload twin of fetchArrayBuffer (backend
     // contract: POST /api/files/{fileId}/upload, part name "file").
+    // dev-board#2775: the save went to a copy (text nobody edited would have changed). Said once, on the save that
+    // made the copy; later saves of this session go to the same copy quietly. The file on disk stays as it was.
+    // Answers whether the save went to a copy. The copy is named once per name: also when the answer to the save that
+    // made it was lost and the retry says first:false, and again when the copy was renamed since (its current name).
+    noteTextLossCopy(response, fileId) {
+      let reply = response
+      try { if (typeof reply === 'string') reply = JSON.parse(reply) } catch { return false }
+      const kept = reply?.textLoss
+      if (!kept?.copy?.name || this.file?.id !== fileId) return false
+      this.appendLog('save kept as ' + kept.copy.name + ' (text check)')
+      if (!kept.first && this._textLossShownName === kept.copy.name) return true
+      const differences = Array.isArray(kept.differences) ? kept.differences.filter(d => d && typeof d === 'object') : []
+      this._textLossShownName = kept.copy.name
+      this.textLossCopyName = kept.copy.name
+      if (this.openNotice) this.openNotice = { ...this.openNotice, copyName: kept.copy.name }
+      if (differences.length || kept.first) this.textLossDifferences = differences
+      return true
+    },
+    // The save-to-copy message when the open notice does not hold it. A lossy save lists no places ('open': the file
+    // loses content as soon as it is opened): name the kinds the open check found, never "0 places".
+    textLossMessage() {
+      const places = this.textLossDifferences.filter(d => d.story !== 'open')
+      const name = this.textLossCopyName
+      if (places.length) return this.$t(places.length >= 3 ? 'editor.textLoss.copySavedMore' : 'editor.textLoss.copySaved', { name, count: places.length }, places.length)
+      const kinds = (this.openNotice?.kinds || this._baselineVerdict?.settled?.kinds || []).filter(k => OPEN_LOSS_KINDS.includes(k))
+      if (!kinds.length) return this.$t('editor.textLoss.copySavedOpenUnnamed', { name })
+      const joiner = this.$t('editor.openLoss.joiner')
+      return this.$t('editor.textLoss.copySavedOpen', { name, kinds: kinds.map(k => this.$t('editor.openLoss.kind.' + k)).join(joiner) })
+    },
+    // One line per difference the server listed. The copy is the editor's saved result, not a clean version.
+    textLossLines() {
+      const places = ['body', 'header', 'footer', 'footnotes', 'endnotes', 'comments']
+      return this.textLossDifferences.filter(d => d.story !== 'open').map(d => {
+        if (d.story === 'noteCount') return this.$t('editor.textLoss.notesChanged')
+        if (d.story === 'fields') return this.$t('editor.textLoss.fieldsHeld')
+        const place = this.$t('editor.textLoss.place.' + (places.includes(d.story) ? d.story : 'other'))
+        const before = String(d.before || ''), after = String(d.after || '')
+        if (!after) return this.$t('editor.textLoss.excerptGone', { place, before })
+        if (!before) return this.$t('editor.textLoss.excerptAdded', { place, after })
+        return this.$t('editor.textLoss.excerpt', { place, before, after })
+      })
+    },
     async uploadBytes(url, u8, filename) {
       const fileId = this.file?.id
       const projectId = this.projectId
@@ -4381,7 +4710,14 @@ export default {
         xhr.timeout = 60000
         Object.keys(headers).forEach((k) => { if (k.toLowerCase() !== 'content-type') xhr.setRequestHeader(k, headers[k]) })
         xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) return resolve(xhr.response)
+          if (xhr.status >= 200 && xhr.status < 300) {
+            // dev-board#2775: the backend answers sha256 only to a save that sent baseSha256 (this file's own
+            // save), and that hash is the next base.
+            let saved = null
+            try { saved = (typeof xhr.response === 'string' ? JSON.parse(xhr.response) : xhr.response)?.sha256 || null } catch { /* not JSON */ }
+            if (saved && this.file?.id === fileId) this._diskBase = { fileId, sha: saved }
+            return resolve(xhr.response)
+          }
           let response
           try { response = JSON.parse(xhr.response) } catch { /* An unreadable error cannot prove no write occurred. */ }
           const saveNotPublished = xhr.status === 423 && response?.code === -1 &&
@@ -4389,6 +4725,11 @@ export default {
           reject(Object.assign(new Error('HTTP ' + xhr.status), {
             status: xhr.status, backendUnavailable: xhr.status >= 500, saveNotPublished,
             staleSave: xhr.status === 409 && response?.reason === 'STALE_SAVE',
+            contentChanged: xhr.status === 409 && response?.reason === 'CONTENT_CHANGED_ON_DISK',
+            textLossRefused: xhr.status === 409 && response?.writeState === 'not_started' &&
+              response?.reason === 'TEXT_LOSS_NOT_KEPT',
+            copy: response?.reason === 'CONTENT_CHANGED_ON_DISK' ? response.copy || null : undefined,
+            currentSha256: response?.currentSha256 || undefined,
             reason: response?.reason || undefined,
           }))
         }
@@ -4416,10 +4757,12 @@ export default {
 .libre-not-applied-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .libre-not-applied-title { font-weight: 600; color: var(--awd-danger-text); }
 .libre-not-applied-reason { color: var(--awd-text); }
+.libre-text-loss-line { margin-top: 2px; padding-inline-start: 12px; }
 .libre-not-applied button { flex-shrink: 0; margin: 0; padding: 0 6px; font-size: 18px; line-height: 20px; background: transparent; color: var(--awd-text-2); }
 .libre-body.review-overview-open .libre-not-applied { left: calc(50% - 160px); max-width: min(560px, calc(100% - 344px)); }
 .libre-body.review-overview-open.review-en .libre-not-applied { left: calc(50% - 216px); max-width: min(560px, calc(100% - 456px)); }
 .libre-input-error button { margin: 0 0 0 auto; padding: 0 8px; font-size: 18px; line-height: 24px; background: transparent; color: inherit; }
+.libre-open-notice-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .libre-editor-wrapper { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--awd-surface); }
 /* PPT Present (patrol 1202-2210): only the show controls and the stage while presenting. */
 .libre-editor-wrapper.presenting { background: #000; }
