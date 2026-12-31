@@ -1278,7 +1278,7 @@ public final class DocxTextGuard {
         /** What a failing region lost (see {@link Loss}): words first, then a link, comment ranges, tracked changes. */
         String kindOf(List<Integer> olds, List<Integer> news) {
             if (lost(olds, news)) return wordsKept(olds, news) ? "picture" : "text";   // only objects went
-            if (changed(olds, news)) return "text";
+            if (changed(olds, news)) return sameWords(olds, news) ? "revision" : "text";   // tracked words turned plain, or back
             List<String> before = new ArrayList<>(), after = new ArrayList<>();
             for (int x : olds) before.add(ra[x]);
             for (int y : news) after.add(rb[y]);
@@ -1287,6 +1287,11 @@ public final class DocxTextGuard {
             oldRev = ANCHOR.matcher(LINK.matcher(oldRev).replaceAll("")).replaceAll("");
             newRev = ANCHOR.matcher(LINK.matcher(newRev).replaceAll("")).replaceAll("");
             return oldRev.equals(newRev) ? "comment" : "revision";
+        }
+
+        /** All words (deleted, inserted and plain, in order) are the same, links aside: only their tracked state changed. */
+        boolean sameWords(List<Integer> olds, List<Integer> news) {
+            return LINK.matcher(plain(olds, a)).replaceAll("").equals(LINK.matcher(plain(news, b)).replaceAll(""));
         }
 
         /** Every word of olds is still in news, in order: what lost() found missing is objects only. */

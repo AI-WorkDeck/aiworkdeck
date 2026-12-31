@@ -179,6 +179,11 @@ public final class SaveConflictGuard {
     // ---- dev-board#2775: text the save would lose ----
 
     private static final int MAX_DIFFERENCES = 3;
+    /**
+     * The difference a LOSSY save reports: the file loses content as soon as the editor opens it (the open-time check
+     * found it), not at places the save changed. The editor names the kinds it was told on open; never an empty list.
+     */
+    static final DocxTextGuard.Loss OPEN_LOSS = new DocxTextGuard.Loss("open", "", "", "open");
     private static final int MAX_CACHED_SNAPSHOTS = 8;
     /** path|size|mtime of a file on disk -> its words, so a save every few seconds does not re-read a large file. */
     private final Map<String, DocxTextGuard.Snapshot> diskText = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
@@ -217,7 +222,7 @@ public final class SaveConflictGuard {
                        java.util.function.Supplier<DocxTextGuard.Snapshot> saved, Function<String, Path> resolve) {
         if (expected == null || expected.baseline() == TextBaseline.UNCHECKED) return null;
         if (file == null || !"docx".equalsIgnoreCase(file.getFileType())) return null;
-        if (expected.baseline() == TextBaseline.LOSSY) return currentSha256(file, resolve) == null ? null : new TextLoss(file, List.of());
+        if (expected.baseline() == TextBaseline.LOSSY) return currentSha256(file, resolve) == null ? null : new TextLoss(file, List.of(OPEN_LOSS));
         if (expected.baseline() == TextBaseline.CLEAN && expected.baselineSha() != null) {
             String current = currentSha256(file, resolve);
             if (current == null || current.equals(expected.baselineSha()) || current.equals(expected.base())

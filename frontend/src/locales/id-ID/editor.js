@@ -42,6 +42,8 @@ export default {
     title: "Menyimpan akan menghilangkan teks yang tidak Anda ubah",
     copySaved: "File asli tidak diubah. Suntingan Anda ada di salinan \"{name}\" dalam folder yang sama, dan penyimpanan berikutnya masuk ke salinan itu. Salinan adalah hasil yang disimpan editor: salinan berbeda dari aslinya di {count} tempat yang tidak Anda sunting. Periksa sebelum memakai salinan:",
     copySavedMore: "File asli tidak diubah. Suntingan Anda ada di salinan \"{name}\" dalam folder yang sama, dan penyimpanan berikutnya masuk ke salinan itu. Salinan adalah hasil yang disimpan editor: salinan berbeda dari aslinya di setidaknya {count} tempat yang tidak Anda sunting. Periksa sebelum memakai salinan:",
+    copySavedOpen: "File asli tidak diubah. Suntingan Anda ada di salinan \"{name}\" dalam folder yang sama, dan penyimpanan berikutnya masuk ke salinan itu. File ini memiliki {kinds} yang tidak dapat dipertahankan editor, jadi salinan bisa berbeda dari aslinya di bagian itu. Periksa sebelum memakai salinan.",
+    copySavedOpenUnnamed: "File asli tidak diubah. Suntingan Anda ada di salinan \"{name}\" dalam folder yang sama, dan penyimpanan berikutnya masuk ke salinan itu. File ini memiliki konten yang tidak dapat dipertahankan editor, jadi salinan bisa berbeda dari aslinya. Periksa sebelum memakai salinan.",
     excerpt: "{place}: \"{before}\" menjadi \"{after}\"",
     excerptGone: "{place}: \"{before}\" hilang",
     excerptAdded: "{place}: \"{after}\" ditambahkan",

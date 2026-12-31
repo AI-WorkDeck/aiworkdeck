@@ -955,8 +955,25 @@ class DocxTextGuardTest {
             assertTrue(compare(resource(name + ".before.docx"), resource(name + ".before.docx"), "{}").isEmpty(), what);
             java.util.Set<String> kinds = kinds(saved(name));
             assertFalse(kinds.isEmpty(), what);
-            // Case 01: the same author's add-then-delete comes back as plain text, a text loss.
-            assertTrue(kinds.contains(i == 1 ? "text" : "revision"), what + " " + kinds);
+            // Case 01: the same author's add-then-delete comes back as plain text. The words are all still there,
+            // only no longer tracked, so it is a revision loss like the others.
+            assertTrue(kinds.contains("revision"), what + " " + kinds);
+        }
+    }
+
+    @Test void aTrackedReplacementSavedAsPlainTextIsARevisionLoss() throws IOException {
+        // 0.100 shape samples (framePr, pPrChange): clause 3 deleted (20%) and re-inserted (5%) as whole paragraphs;
+        // the engine saved both as plain text. Every word is still there, in order; only the tracking went.
+        String mark = "<w:pPr>%s<w:rPr><w:%s w:id=\"2\" w:author=\"B\"/></w:rPr>%s</w:pPr>";
+        String pPrChange = "<w:pPrChange w:id=\"3\" w:author=\"B\"><w:pPr><w:jc w:val=\"left\"/></w:pPr></w:pPrChange>";
+        String old20 = "Clause 3: 20% of the price.", new5 = "Clause 3: 5% of the price.";
+        for (boolean withPPrChange : new boolean[]{false, true}) {
+            String jc = withPPrChange ? "<w:jc w:val=\"both\"/>" : "", change = withPPrChange ? pPrChange : "";
+            String opened = p("Clause 2.") + "<w:p>" + mark.formatted(jc, "del", change) + del("B", old20) + "</w:p>"
+                    + "<w:p>" + mark.formatted(jc, "ins", change) + ins("B", new5) + "</w:p>" + p("Clause 4.");
+            String saved = p("Clause 2.") + p(old20) + p(new5) + p("Clause 4.");
+            assertTrue(compare(opened, opened, "{}").isEmpty(), "pPrChange " + withPPrChange);
+            assertEquals(java.util.Set.of("revision"), kinds(compare(opened, saved, "{}")), "pPrChange " + withPPrChange);
         }
     }
 

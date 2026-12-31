@@ -42,6 +42,8 @@ export default {
     title: "Salvar perderia texto que você não alterou",
     copySaved: "O arquivo original não foi alterado. Suas edições estão na cópia \"{name}\" na mesma pasta, e os salvamentos seguintes vão para essa cópia. A cópia é o que o editor salvou: ela difere do original em {count} ponto que você não editou. Confira-o antes de usar a cópia: | O arquivo original não foi alterado. Suas edições estão na cópia \"{name}\" na mesma pasta, e os salvamentos seguintes vão para essa cópia. A cópia é o que o editor salvou: ela difere do original em {count} pontos que você não editou. Confira-os antes de usar a cópia:",
     copySavedMore: "O arquivo original não foi alterado. Suas edições estão na cópia \"{name}\" na mesma pasta, e os salvamentos seguintes vão para essa cópia. A cópia é o que o editor salvou: ela difere do original em pelo menos {count} pontos que você não editou. Confira-os antes de usar a cópia:",
+    copySavedOpen: "O arquivo original não foi alterado. Suas edições estão na cópia \"{name}\" na mesma pasta, e os salvamentos seguintes vão para essa cópia. Este arquivo tem {kinds} que o editor não consegue manter, então a cópia pode diferir do original nesses pontos. Confira antes de usar a cópia.",
+    copySavedOpenUnnamed: "O arquivo original não foi alterado. Suas edições estão na cópia \"{name}\" na mesma pasta, e os salvamentos seguintes vão para essa cópia. Este arquivo tem conteúdo que o editor não consegue manter, então a cópia pode diferir do original. Confira antes de usar a cópia.",
     excerpt: "{place}: \"{before}\" virou \"{after}\"",
     excerptGone: "{place}: falta \"{before}\"",
     excerptAdded: "{place}: \"{after}\" foi acrescentado",
