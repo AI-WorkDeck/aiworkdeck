@@ -172,3 +172,37 @@ test('a comparison gets the formats of its files only if they had the same', asy
   assert.deepEqual(mergeBaselines([dashed, new Set(dashed)]), dashed)
   assert.equal(mergeBaselines([dashed, null]), null)
 })
+
+// A file too large for the time limit of the check: the format comes back all the same, or the save is refused.
+const LATE = { budgetMs: -1, log() {} }
+const dashedFile = () => docx([['w:fmt="numberInDash"', F]], { footer1: ['PAGE \\* ArabicDash'] }), plainFile = () => docx([['w:fmt="decimal"', F]], { footer1: ['PAGE'] })
+async function formats(bytes) {
+  const zip = await JSZip.loadAsync(bytes)
+  return [(await zip.file('word/document.xml').async('string')).match(/w:fmt="(\w+)"/)[1], (await zip.file('word/footer1.xml').async('string')).match(/<w:instrText[^>]*>([^<]*)/)[1].trim()]
+}
+for (const [when, open, close] of [['the save', {}, LATE], ['the opening', LATE, {}], ['both', LATE, LATE]]) test(`past the time limit of ${when} the formats still come back`, async () => {
+  const baseline = await readDocxBaseline(await dashedFile(), open)
+  const saved = await guardDocxExport({ success: true, bytes: await plainFile() }, { log() {}, ...close, baseline })
+  assert.equal(saved.success, true)
+  assert.deepEqual(await formats(saved.bytes), ['numberInDash', 'PAGE \\* ArabicDash'])
+})
+test('past the time limit a file without such formats goes out as before', async () => {
+  const opened = await plainFile(), result = { success: true, bytes: await plainFile() }
+  assert.equal(await readDocxBaseline(opened, LATE), null)
+  for (const baseline of [null, await readDocxBaseline(opened)]) assert.equal(await guardDocxExport(result, { ...LATE, baseline }), result)
+})
+test('formats that cannot be put back: the save is refused and comes with a copy', async () => {
+  const saved = await guardDocxExport({ success: true, bytes: await plainFile() }, { ...LATE, baseline: new Set(['pages\0{']) })
+  assert.equal(saved.code, 'DOCX_INVALID_XML')
+  assert.deepEqual(await formats(saved.copy), ['decimal', 'PAGE'])
+})
+test('a file not read in time is still not known: damage it may have had does not stop its save', async () => {
+  const damaged = async bytes => { const zip = await JSZip.loadAsync(bytes); zip.file('word/styles.xml', '<bad>'); return zip.generateAsync({ type: 'uint8array' }) }
+  const baseline = await readDocxBaseline(await damaged(await dashedFile()), LATE)
+  const saved = await guardDocxExport({ success: true, bytes: await damaged(await plainFile()) }, { log() {}, baseline })
+  assert.equal(saved.success, true)
+  assert.deepEqual(await formats(saved.bytes), ['numberInDash', 'PAGE \\* ArabicDash'])
+  assert.equal(mergeBaselines([baseline, null]), null)
+  const both = mergeBaselines([baseline, await readDocxBaseline(await dashedFile())])
+  assert.deepEqual(await formats((await guardDocxExport({ success: true, bytes: await damaged(await plainFile()) }, { log() {}, baseline: both })).bytes), ['numberInDash', 'PAGE \\* ArabicDash'])
+})
