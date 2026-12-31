@@ -2485,26 +2485,30 @@ function putCommentLines(field, content) {
   const view = ctrl.getViewSettings(), shown = !!view.getPropertyValue('ShowAnnotations');
   const show = function (on) { withViewOnlyChange(function () { view.setPropertyValue('ShowAnnotations', on); }); };
   try {
-    css.awt.Toolkit.create(context).processEventsToIdle();
     show(false); show(true);
     return edit();
   } finally { show(false); show(shown); }
 }
-// A new comment is inserted with its breaks as spaces, so that Content equal to the wanted text
-// proves the paragraphs were stored. Undo is locked: inserting stays one undo step.
-function newCommentText(content) { return content.replace(/\n/g, ' '); }
-function splitNewComment(field, content) {
-  if (!content.includes('\n')) return;
-  const um = xModel.getUndoManager();
-  um.lock();
+// A comment with line breaks is inserted with spaces instead, so that Content equal to the
+// wanted text proves the paragraphs were stored. Both steps are one undo step; the second one
+// must be recorded, because redo inserts the comment as it was when it was first inserted.
+function insertComment(text, author) {
+  const insert = function (t) {
+    css.frame.DispatchHelper.create(context).executeDispatch(
+      ctrl.getFrame(), '.uno:InsertAnnotation', '', 0,
+      [mkProp('Text', t), mkProp('Author', author)]);
+  };
+  if (!text.includes('\n')) { insert(text); return; }
+  const known = new Set(annotationFields().map(commentIdOf)), um = xModel.getUndoManager();
+  um.enterUndoContext('插入批注');
   try {
-    let split = false;
-    try { split = putCommentLines(field, content); } catch (e) { log('splitNewComment: ' + errStr(e)); }
-    if (!split) {
-      log('splitNewComment: the lines of this comment will be saved as one');
-      field.setPropertyValue('Content', content);
-    }
-  } finally { um.unlock(); }
+    insert(text.replace(/\n/g, ' '));
+    annotationFields().filter(function (f) { return !known.has(commentIdOf(f)); }).forEach(function (f) {
+      try { if (putCommentLines(f, text)) return; } catch (e) { log('insertComment: ' + errStr(e)); }
+      log('insertComment: the lines of this comment will be saved as one');
+      f.setPropertyValue('Content', text);
+    });
+  } finally { um.leaveUndoContext(); }
 }
 // Insert text at the view cursor, honoring '\n' as a PARAGRAPH BREAK.
 // XText.insertString does NOT split paragraphs on '\n' (verified against the
@@ -13876,11 +13880,7 @@ const EXEC = {
     try {
       withViewOnlyChange(function () { view.setPropertyValue('ShowAnnotations', false); });
       if (!selectVisibly(range)) return { success: false, message: 'could not select anchor: ' + anchorId };
-      withRecordChangesOff(function () {
-        css.frame.DispatchHelper.create(context).executeDispatch(
-          ctrl.getFrame(), '.uno:InsertAnnotation', '', 0,
-          [mkProp('Text', newCommentText(comment)), mkProp('Author', AI_AUTHOR)]);
-      });
+      withRecordChangesOff(function () { insertComment(comment, AI_AUTHOR); });
     } finally {
       // InsertAnnotation enables annotations itself. Close its editor before
       // restoring the user's setting, including an originally hidden sidebar.
@@ -13891,7 +13891,6 @@ const EXEC = {
     }
     const added = annotationFields().filter(function (f) { return !before.has(commentIdOf(f)); });
     if (added.length !== 1) return tableFail('批注写入未通过核验，请检查审阅列表后重试');
-    splitNewComment(added[0], comment);
     const field = added[0], actualRange = field.getAnchor(), text = range.getText();
     const content = String(field.getPropertyValue('Content') || '');
     const author = String(field.getPropertyValue('Author') || '');
@@ -13920,17 +13919,11 @@ const EXEC = {
     const annotatedText = String(vc.getString() || '');
     if (!annotatedText.length) return tableFail('请先选中要批注的文字');
     const author = humanAuthor || '';
-    const before = countComments(), known = new Set(annotationFields().map(commentIdOf));
-    withRecordChangesOff(function () {
-      css.frame.DispatchHelper.create(context).executeDispatch(
-        ctrl.getFrame(), '.uno:InsertAnnotation', '', 0,
-        [mkProp('Text', newCommentText(comment)), mkProp('Author', author)]);
-    });
+    const before = countComments();
+    withRecordChangesOff(function () { insertComment(comment, author); });
     // 派发不报错也可能没命中——用批注条数变化确认，别对用户谎报成功
     const after = countComments();
     if (after <= before) return tableFail('批注未被插入（引擎未命中）');
-    annotationFields().filter(function (f) { return !known.has(commentIdOf(f)); })
-      .forEach(function (f) { splitNewComment(f, comment); });
     return {
       success: true, author: author, comment: comment,
       annotatedText: annotatedText.slice(0, 120), count: after,
@@ -14760,11 +14753,7 @@ const EXEC = {
     } catch (e) {}
     const replyContent = (parentAuthor ? ('回复 ' + parentAuthor + '：') : '') + text;
     const author = replyCommentAuthor(p, humanAuthor, AI_AUTHOR);
-    withRecordChangesOff(function () {
-      css.frame.DispatchHelper.create(context).executeDispatch(
-        ctrl.getFrame(), '.uno:InsertAnnotation', '', 0,
-        [mkProp('Text', newCommentText(replyContent)), mkProp('Author', author)]);
-    });
+    withRecordChangesOff(function () { insertComment(replyContent, author); });
     let newField = null, newName = '';
     try {
       const en2 = xModel.getTextFields().createEnumeration();
@@ -14776,7 +14765,6 @@ const EXEC = {
       }
     } catch (e) {}
     if (!newField) return tableFail('回复未生效（引擎未产生新批注）');
-    splitNewComment(newField, replyContent);
     try { newField.setPropertyValue('ParentId', parentId); } catch (e) {}
     try { const name = parent.getPropertyValue('Name'); if (name) newField.setPropertyValue('ParentName', name); } catch (e) {}
     return { success: true, id: newName, parentId: parentId, author: author, text: text };

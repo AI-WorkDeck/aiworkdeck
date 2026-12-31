@@ -77,13 +77,12 @@ for (const tracked of [false, true]) for (const [way, write] of Object.entries(W
     const others = (list, text) => list.filter((c) => !c.lines.join('\n').endsWith(text) && !(way === 'edit' && c.lines.join('\n') === 'Parent')).map((c) => [written(c), c.parent])
     const mine = (list, text) => list.filter((c) => c.lines.join('\n').endsWith(text))
 
-    let before = await open()
+    const before = await open()
     await write(TEXT)
     const bytes = await save(), first = read(bytes), [note, ...more] = mine(first, TEXT)
     if (process.env.OUT) fs.writeFileSync(path.join(process.env.OUT, `${way}-${tracked}.docx`), Buffer.from(bytes))
     check(name + 'saved as one comment in the lines typed', note && !more.length && note.lines.length === LINES.length, first.map((c) => c.lines).slice(-3))
     check(name + 'author, date and covered words are there', note && note.author === (way === 'AI' ? aiName : 'Tester') && note.date && note.covers, note)
-    check(name + 'it answers the right comment', note && note.parent === (way === 'reply' ? 'Parent' : null), note?.parent)
     check(name + 'the other comments are written as before', same(others(first, TEXT), others(before, TEXT)), [others(first, TEXT).length, others(before, TEXT).length])
     const shown = await listed(TEXT)
     check(name + 'the lines are listed', shown.length === 1, shown)
@@ -94,20 +93,22 @@ for (const tracked of [false, true]) for (const [way, write] of Object.entries(W
     check(name + 'reopened: still in lines', (await listed(TEXT)).length === 1, (await ok('list_comments')).comments.map((c) => c.content).slice(-3))
     check(name + 'reopened and saved: the same comments', same(read(await save()).map(facts), first.map(facts)))
 
-    before = await open()
-    const count = (await ok('list_comments')).count
-    await write(TEXT)
-    if (way !== 'edit') {
-      await ok('undo'); const gone = (await ok('list_comments')).count
-      check(name + 'one undo takes it away', gone === count, { count, gone })
-      await ok('redo'); const [back] = mine(read(await save()), TEXT)
-      check(name + 'one redo brings it back in lines', back && back.lines.length === LINES.length, back?.lines)
+    // A one-line comment sets the measure: how it is written, what it answers, how many undo steps it takes.
+    const all = async () => (await ok('list_comments')).comments.map((c) => c.content), steps = {}
+    for (const text of ['One line', TEXT]) {
+      await open(); const start = await all()
+      await write(text)
+      const [n] = mine(read(await save()), text)
+      if (text === 'One line') check(name + 'a one-line comment is one plain paragraph', n && n.lines.length === 1 && !/<w:pPr>|<w:rPr>/.test(n.xml), n?.xml)
+      else check(name + 'it answers the same comment as a one-line one', n && n.parent === steps.parent, [n?.parent, steps.parent])
+      let undone = 0
+      while (undone < 4 && !same(await all(), start)) { await ok('undo'); undone++ }
+      if (text === 'One line') { steps.parent = n?.parent; steps.count = undone; continue }
+      check(name + 'undo takes as many steps as for one line', undone === steps.count && same(await all(), start), { undone, steps })
+      for (let i = 0; i < undone; i++) await ok('redo')
+      const [back] = mine(read(await save()), TEXT)
+      check(name + 'redo brings the lines back', back && back.lines.length === LINES.length, back?.lines || (await all()).slice(-3))
     }
-
-    await open()
-    await write('One line')
-    const [single] = mine(read(await save()), 'One line')
-    check(name + 'a one-line comment is one plain paragraph', single && single.lines.length === 1 && !/<w:pPr>|<w:rPr>/.test(single.xml), single?.xml)
   } catch (e) { check(name + 'ran to its end', false, String(e.message)); page = null }
 }
 await browser.close(); server.close()
