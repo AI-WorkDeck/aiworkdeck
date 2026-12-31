@@ -8,8 +8,8 @@ import * as Vue from 'vue'
 import zh from '../../src/locales/zh-CN/workbench.js'
 const source = readFileSync(new URL('../../src/components/MobileReceiveStatus.vue', import.meta.url), 'utf8')
 const script = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>')).replace(/^import .*$/gm, '').replace('export default', 'return')
-function create(load, onEmit = () => {}) {
-  const component = new Function('getMobileReceiveStatus', 'checkMobileReceive', 'setTimeout', 'clearTimeout', 'CloudAiConsentCard', 'requireCloudConsent', script)(load, async () => {}, () => 1, () => {}, {}, async () => {})
+function create(load, onEmit = () => {}, unreachableText = text => text) {
+  const component = new Function('getMobileReceiveStatus', 'checkMobileReceive', 'setTimeout', 'clearTimeout', 'CloudAiConsentCard', 'requireCloudConsent', 'unreachableText', script)(load, async () => {}, () => 1, () => {}, {}, async () => {}, unreachableText)
   const events = []
   const vm = { ...component.data(), projectId: 42, $emit: (...args) => { events.push(args); onEmit(...args) }, $t: (key, params = {}) => key.split('.').slice(1).reduce((o, k) => o[k], zh).replace(/\{(\w+)\}/g, (_, k) => params[k]) }
   for (const [key, fn] of Object.entries(component.methods)) vm[key] = fn.bind(vm)
@@ -80,6 +80,11 @@ test('a connection broken for a while shows a quiet grey 连接中断 and clears
   assert.equal(vm.summary, '连接中断')
   lost = false; await vm.refresh()
   assert.equal(vm.visible, false)
+})
+test('a relay that cannot be reached during maintenance says maintenance, not a lost connection (dev-board#3198)', async () => {
+  const { vm } = create(async () => ({ active: true, error: 'connection', connectionLost: true, items: [] }), undefined, () => '正在维护，稍后恢复')
+  await vm.refresh()
+  assert.equal(vm.summary, '正在维护，稍后恢复'); assert.equal(vm.connectionText, '正在维护，稍后恢复')
 })
 test('while the connection is lost, a retry in progress does not read as healthy in the open panel', async () => {
   // the backend clears its last error when a retry starts; connectionLost stays true until a check succeeds

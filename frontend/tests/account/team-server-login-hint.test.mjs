@@ -9,7 +9,7 @@ import test from 'node:test'
 
 test('team-server login page explains which account it takes', async () => {
   const src = readFileSync(new URL('../../src/pages/login/login.vue', import.meta.url), 'utf8')
-  const form = src.slice(src.indexOf(`v-if="activeTab === 'login' && !smsStep"`))
+  const form = src.slice(src.indexOf(`v-else-if="activeTab === 'login' && !smsStep"`))
   assert.ok(form.indexOf("account.teamServerLoginHint") < form.indexOf("account.usernameLabel"))
   const en = (await import('../../src/locales/en-US/account.js')).default
   assert.match(en.teamServerLoginHint, /team server/)
