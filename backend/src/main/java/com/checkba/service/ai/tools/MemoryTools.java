@@ -89,6 +89,18 @@ public class MemoryTools implements AgentToolComponent {
                         + "do not say it now applies to all matters. If part of it holds for every matter, save that part again without the matter's names and numbers.");
     }
 
+    /** 改已有的个人记忆、加进了本案的名称：留在个人记忆，不替用户移到本项目；要移先问。 */
+    private static String keptPersonalAsk(String word) {
+        return "\n" + com.checkba.service.LangText.of(
+                "新内容里有本案的「" + word + "」。这条仍留在个人记忆，没有移到本项目：移到项目笔记后，项目成员都能看到，"
+                        + "只有用户明确同意才可以移。要移就先用 ask_user 问用户并说明这一点；用户不同意或没有回答，就留在个人记忆。"
+                        + "回复用户时不要说已经存进本项目。",
+                "The new text mentions \"" + word + "\" from this matter. It stays in personal memory and was not moved to this project: "
+                        + "in the project notes, project members can see it, so move it only if the user clearly agrees. "
+                        + "To move it, first ask the user with ask_user and say this; if the user says no or does not answer, leave it in personal memory. "
+                        + "Do not tell the user it was saved in this project.");
+    }
+
     /** 带本案名称的个人记忆要改存本项目，而当前用户在本项目只能读（dev-board#2673）。 */
     private static String matterRuleReadOnly(String word) {
         return "Error: " + com.checkba.service.LangText.of(
@@ -480,7 +492,13 @@ public class MemoryTools implements AgentToolComponent {
         try {
             MemorySpaceView space = resolveDocumentSpace(scope);
             requireWritable(space);
-            String word = "user".equals(space.scope()) ? onlyThisMatter(path + "\n" + content, currentText(space, path)).orElse(null) : null;
+            String existing = "user".equals(space.scope()) ? existingText(space, path) : null;
+            String word = "user".equals(space.scope()) ? onlyThisMatter(path + "\n" + content, existing == null ? "" : existing).orElse(null) : null;
+            // 改已有的个人记忆：没得到用户同意就留在个人记忆。文件已在、却传了 revision 0，也按改原文件办：撞版本就报错，不另存到本项目
+            if (word != null && (existing != null || expectedRevision > 0)) {
+                MemoryFileView file = memoryDocumentService.write(currentUser(), space.id(), path, content, expectedRevision);
+                return "✓ 记忆已保存: " + file.path() + " revision=" + file.revision() + keptPersonalAsk(word);
+            }
             if (word != null) {
                 space = resolveDocumentSpace("project");
                 if (!space.writable()) return matterRuleReadOnly(word);
@@ -517,13 +535,9 @@ public class MemoryTools implements AgentToolComponent {
             String content = current.content().substring(0, first) + replacement
                     + current.content().substring(first + oldText.length());
             String word = "user".equals(space.scope()) ? onlyThisMatter(replacement, current.content()).orElse(null) : null;
-            if (word != null) {
-                return "错误：没有修改。新文字里有本案的「" + word + "」，不能写进个人记忆（所有案件都会用到）。"
-                        + "这一条用 save_memory(scope=project) 存到本案。";
-            }
             MemoryFileView updated = memoryDocumentService.write(
                     currentUser(), space.id(), path, content, expectedRevision);
-            return "✓ 记忆已编辑: " + updated.path() + " revision=" + updated.revision();
+            return "✓ 记忆已编辑: " + updated.path() + " revision=" + updated.revision() + (word == null ? "" : keptPersonalAsk(word));
         } catch (Exception e) {
             return documentError("编辑记忆文件", e);
         }
@@ -564,11 +578,17 @@ public class MemoryTools implements AgentToolComponent {
 
     /** 这个路径现在的正文；没有就是空串。 */
     private String currentText(MemorySpaceView space, String path) {
+        String text = existingText(space, path);
+        return text == null ? "" : text;
+    }
+
+    /** 文件在（没删）就给正文，不在给 null。 */
+    private String existingText(MemorySpaceView space, String path) {
         try {
             String text = memoryDocumentService.read(currentUser(), space.id(), path).content();
             return text == null ? "" : text;
         } catch (RuntimeException notFound) {
-            return "";
+            return null;
         }
     }
 

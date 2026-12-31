@@ -24,6 +24,8 @@ function view() {
       setPropertyValue(name, any) { assert.equal(name, 'RedlineDisplayType'); state.showChanges = any.val === 2 },
       isSetModifiedEnabled: () => true, disableSetModified() {}, enableSetModified() {},
       refresh() { state.refreshes++ },
+      // No pictures and no notes: hiding the changes puts nothing at risk (dev-board#3162, covered by lowa-e2e).
+      getDrawPage: () => ({ getCount: () => 0 }), getFootnotes: () => ({ getCount: () => 0 }), getEndnotes: () => ({ getCount: () => 0 }),
     },
     ctrl: {
       getViewSettings: () => ({
@@ -39,6 +41,7 @@ function view() {
     // These fixtures are all about documents that DO carry tracked changes; the
     // redline-free shortcut (dev-board#725) is covered by lowa-e2e.
     hasAnyRedline: () => true, hasParagraphSpanningDeletion: () => false,
+    currentReviewRevision: () => 1, releaseUno() {}, log(line) { throw new Error('unexpected log: ' + line) },
     agentViewPending: null, inUndoStep: (title, fn) => fn(), inlineUndoTitle: String,
     tableFail: message => ({ success: false, message }),
     // dev-board#2305: anchor/selection writes take the intact-model route; these fixtures only read

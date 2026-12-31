@@ -262,6 +262,13 @@ sms:
   access-key-secret: ${SMS_ACCESS_KEY_SECRET:}
   sign-name: ${SMS_SIGN_NAME:${brand.messaging.sms.signName:}}
   template-code: ${SMS_TEMPLATE_CODE:${brand.messaging.sms.templateCode:}}
+  # 备用阿里云账号（可选）：上面的首选账号没受理或 15 秒没送达时，用同一个码补发（首选密钥要有 QuerySendDetails 权限）。
+  # 四项都填才启用；签名与模板必须是这个账号自己名下的。
+  backup:
+    access-key-id: ${SMS_BACKUP_ACCESS_KEY_ID:}
+    access-key-secret: ${SMS_BACKUP_ACCESS_KEY_SECRET:}
+    sign-name: ${SMS_BACKUP_SIGN_NAME:}
+    template-code: ${SMS_BACKUP_TEMPLATE_CODE:}
   # 境外号码走 Twilio（大陆号仍走上面的阿里云通道，两条独立开关）。
   # 各国 Sender ID / 美国 10DLC / 印度 DLT 等合规在 Twilio 控制台的 Messaging Service
   # 里配置，代码只认 messaging-service-sid——加国家不需要改代码发版。
