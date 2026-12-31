@@ -573,6 +573,7 @@ public class FileController {
     public ResponseEntity<Map<String, Object>> textBaseline(
             @PathVariable("fileId") String fileId,
             @RequestPart(value = "file", required = false) MultipartFile reopened,
+            @RequestPart(value = "opened", required = false) MultipartFile opened,
             @RequestParam(value = "sha", required = false) String sha,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionHeader,
             @RequestParam(value = "token", required = false) String token) {
@@ -593,6 +594,34 @@ public class FileController {
                     null)));
         }
         String current = com.checkba.service.SaveConflictGuard.sha256(original);
+        // dev-board#3186: a late check (second engine) may answer after a save already replaced the file. It sends the
+        // bytes it opened ("opened"); when they are the bytes named by sha they stand in for the file on disk.
+        java.nio.file.Path openedCopy = null;
+        try {
+            if (opened != null && sha != null && !current.equalsIgnoreCase(sha.trim())) {
+                openedCopy = java.nio.file.Files.createTempFile("awd-text-opened-", ".docx");
+                try (InputStream in = opened.getInputStream()) {
+                    java.nio.file.Files.copy(in, openedCopy, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+                if (com.checkba.service.SaveConflictGuard.sha256(openedCopy).equalsIgnoreCase(sha.trim())) {
+                    original = openedCopy;
+                    current = sha.trim().toLowerCase(java.util.Locale.ROOT);
+                }
+            }
+        } catch (IOException e) {
+            log.warn("Text baseline: opened copy unreadable: fileId={}", file.getId(), LogSafe.trace(e));
+        }
+        try {
+            return textBaselineOf(file, original, current, sha, reopened);
+        } finally {
+            if (openedCopy != null) {
+                try { java.nio.file.Files.deleteIfExists(openedCopy); } catch (IOException ignored) { /* temp file */ }
+            }
+        }
+    }
+
+    private ResponseEntity<Map<String, Object>> textBaselineOf(ProjectFile file, java.nio.file.Path original, String current,
+                                                               String sha, MultipartFile reopened) {
         if (sha == null || !current.equalsIgnoreCase(sha.trim())) {
             Map<String, Object> error = new HashMap<>();
             error.put("code", -1); error.put("reason", "DISK_CHANGED"); error.put("currentSha256", current);

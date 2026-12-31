@@ -11,6 +11,8 @@ import com.checkba.version.WorkSessionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
@@ -137,5 +139,82 @@ class OfficeSavePublicationTest {
                 new ProjectFileContentService.SaveOrder("open-one", 1), Set.of()));
         assertEquals("OFFICE_COMPLETE_EXPORT_REQUIRED", error.reason());
         assertArrayEquals(original, Files.readAllBytes(source));
+    }
+
+    // dev-board#3193: a new file is created blank and then filled, so its own first content used to be refused.
+
+    /** What a password-protected or damaged document looks like to the inspection: bytes it cannot open. */
+    private final byte[] unreadable = "not a package this server can inspect".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+    private void blank(String extension, NewDocumentTemplates.Paper paper, String language) throws Exception {
+        source = root.resolve("projects/7/new." + extension);
+        file.setFilePath("projects/7/new." + extension); file.setFileType(extension);
+        Files.deleteIfExists(source);
+        try (var in = NewDocumentTemplates.open(NewDocumentTemplates.resourceFor(extension, paper, language))) { Files.copy(in, source); }
+        file.setFileSize(Files.size(source));
+    }
+    private ProjectFileContentService.UploadResult fill(byte[] bytes, long incoming, Long offset, String total,
+                                                       ProjectFileContentService.SaveOrder order) throws Exception {
+        return content.upload(11, 7, 3L, new ByteArrayInputStream(bytes), incoming, offset, false, total, order, Set.of());
+    }
+    private void refused(String reason, org.junit.jupiter.api.function.Executable upload) throws Exception {
+        byte[] before = Files.readAllBytes(source);
+        assertEquals(reason, assertThrows(ProjectFileContentService.ContentWriteException.class, upload).reason());
+        assertArrayEquals(before, Files.readAllBytes(source));
+    }
+
+    @ParameterizedTest @CsvSource({"docx,A4,zh-CN", "docx,A4,en-US", "docx,LETTER,zh-CN", "docx,LETTER,en-US",
+            "xlsx,A4,zh-CN", "xlsx,LETTER,zh-CN", "pptx,A4,zh-CN"})
+    void aNewFileTakesItsOwnFirstContentEvenWhenItCannotBeInspected(String extension, NewDocumentTemplates.Paper paper, String language) throws Exception {
+        blank(extension, paper, language);
+        assertTrue(fill(unreadable, unreadable.length, null, null, null).complete());
+        assertArrayEquals(unreadable, Files.readAllBytes(source));
+        blank(extension, paper, language);
+        assertTrue(fill(unreadable, -1, 0L, String.valueOf(unreadable.length), null).complete());
+        assertArrayEquals(unreadable, Files.readAllBytes(source));
+    }
+
+    @Test void aNewFileFromTheDeploymentsOwnTemplateTakesItsFirstContent() throws Exception {
+        var properties = new StorageProperties(); properties.getLocal().setRootPath(root.toString());
+        Path template = root.resolve("firm.docx"); Files.copy(fixture("source", "contract.docx"), template);
+        properties.getLocal().setTemplatePath(template.toString());
+        when(factory.getStorageService()).thenReturn(new LocalFileStorageService(new ProjectStorageResolver(properties, mock(ProjectRepository.class))));
+        Files.copy(template, source);
+        assertTrue(fill(unreadable, unreadable.length, null, null, null).complete());
+        assertArrayEquals(unreadable, Files.readAllBytes(source));
+    }
+
+    @Test void sendingTheSameFileAgainAfterALostAnswerIsNotRefused() throws Exception {
+        blank("docx", NewDocumentTemplates.Paper.A4, "zh-CN");
+        fill(unreadable, unreadable.length, 0L, String.valueOf(unreadable.length), null);
+        assertTrue(fill(unreadable, unreadable.length, 0L, String.valueOf(unreadable.length), null).complete());
+        assertArrayEquals(unreadable, Files.readAllBytes(source));
+    }
+
+    @Test void contentAlreadyInTheFileIsStillInspected() throws Exception {
+        blank("docx", NewDocumentTemplates.Paper.A4, "zh-CN");
+        fill(unreadable, unreadable.length, null, null, null);
+        byte[] other = "another file nobody can inspect".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        refused("OFFICE_CONTENT_LOSS", () -> fill(other, other.length, null, null, null));
+        byte[] lossy = preparePairAt("smartart-minimal.docx");
+        refused("OFFICE_CONTENT_LOSS", () -> fill(lossy, lossy.length, null, null, null));
+    }
+    private byte[] preparePairAt(String name) throws Exception { Files.delete(source); return preparePair(name); }
+
+    @Test void onlyAWholeFileCountsAsAFirstUpload() throws Exception {
+        blank("docx", NewDocumentTemplates.Paper.A4, "zh-CN");
+        String whole = String.valueOf(unreadable.length + 1);
+        refused("OFFICE_COMPLETE_EXPORT_REQUIRED", () -> fill(unreadable, unreadable.length, 0L, whole, null));
+        refused("OFFICE_COMPLETE_EXPORT_REQUIRED", () -> fill(unreadable, unreadable.length, 10L, null, null));
+        // No length was announced, or a different one, or it is one piece of several: nothing shows the file is whole.
+        refused("OFFICE_CONTENT_LOSS", () -> fill(unreadable, -1, null, null, null));
+        refused("OFFICE_CONTENT_LOSS", () -> fill(unreadable, unreadable.length + 1, null, null, null));
+        refused("OFFICE_CONTENT_LOSS", () -> fill(unreadable, unreadable.length, 0L, null, null));
+    }
+
+    @Test void anEditorsSaveOfABlankDocumentIsStillInspected() throws Exception {
+        blank("docx", NewDocumentTemplates.Paper.A4, "zh-CN");
+        refused("OFFICE_CONTENT_LOSS", () -> fill(unreadable, unreadable.length, null, null,
+                new ProjectFileContentService.SaveOrder("open-one", 1)));
     }
 }
