@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// build-patch-assets.js — 小版本补丁产物 + 签名 manifest（增量更新设计 §5/§9）。
+// build-patch-assets.js — 小版本补丁产物 + 未签名 manifest（增量更新设计 §5/§9）。
 //
 // 在 tag 构建末尾（单个 runner）跑一次，产出：
 //   <out>/patch-backend-app-<ver>.tar.gz        后端业务 jar（app.jar）
 //   <out>/patch-frontend-h5-<ver>.tar.gz        h5 整包
 //   <out>/patch-zetaoffice-wrapper-<ver>.tar.gz 编辑器壳层（排除 LOWA 引擎与字体）
-//   <out>/manifest.json + manifest.json.sig     Ed25519 签名清单
+//   <out>/manifest.json                         未签名清单，由 finalize-update-manifest.js 核对后签名
 //
 // 组件版本去重：与上一版 manifest 的 contentHash 相同的组件沿用旧版本号与旧
 // asset URL（客户端便跳过下载）。补丁产物平台无关（业务 jar / h5 / 壳层 js
@@ -18,8 +18,7 @@
 //     --out <out dir> \
 //     [--prev <上一版 manifest 的 URL 或本地路径>]   旁边必须有它的 .sig；首个版本不传
 //
-// 签名私钥经 env UPDATE_SIGNING_KEY（PEM 文本，CI secret）传入；
-// 缺失时报错退出（无签名的 manifest 客户端不会接受）。
+// 这一步不签名，也不接触签名私钥；签名只在发布收口那一步做。
 
 const fs = require('fs')
 const os = require('os')
@@ -34,6 +33,7 @@ const { UPDATE_PUBKEY_PEM } = require('../main/services/update-service')
 const MIRROR_ASSET_BASE = 'https://www.aiworkdeck.com/update/desktop/assets/'
 const GH_RELEASE_BASE = 'https://github.com/AI-WorkDeck/aiworkdeck/releases/download/'
 const DOWNLOAD_PAGE = 'https://www.aiworkdeck.com'
+const COMPONENTS = ['backend-app', 'frontend-h5', 'zetaoffice-wrapper']
 const patchUrls = (version, assetName) => [MIRROR_ASSET_BASE + assetName, `${GH_RELEASE_BASE}v${version}/${assetName}`]
 
 // 壳层组件排除项：LOWA 引擎与全部 CJK 字体只随大版本走（fetch-lowa-assets 烙入）。
@@ -156,7 +156,7 @@ async function loadPrevManifest(prev, { publicKey = UPDATE_PUBKEY_PEM, ...retry 
 }
 
 // 签名前核对新清单里每个补丁的来历：本版的，就是 dir 里本次产出的那个文件；其余的，和已验过签名的上一版清单
-// 一字不差。多出来的、少掉的、对不上的都抛错。
+// 一字不差；三个组件各有且只有一个。多出来的、少掉的、对不上的都抛错。
 function checkOrigins(manifest, { version, major, dir, prev }) {
   const { [major]: channel, ...others } = manifest.channels
   const { [major]: channelBefore, ...othersBefore } = (prev && prev.channels) || {}
@@ -174,6 +174,35 @@ function checkOrigins(manifest, { version, major, dir, prev }) {
     }
   }
   if (files.size) throw new Error(`本次产出的 ${[...files].join('、')} 不在清单里`)
+  const names = (channel.components || []).map((c) => c.name).sort()
+  if (!isDeepStrictEqual(names, COMPONENTS)) throw new Error(`清单的组件应当是 ${COMPONENTS.join('、')} 各一个，实际是 ${names.join('、') || '空的'}`)
+}
+
+// 清单里除组件以外的内容全部由版本号和上一版清单决定；收口时用同一个函数再算一遍来核对。
+function buildManifest({ version, components, prev, generatedAt }) {
+  const [x, y] = version.split('.').map(Number)
+  const major = `${x}.${y}`
+  // latestMajor 单调不降：本次发布的大版本与上一版记录取大者
+  let latestMajor = major
+  if (prev && prev.latestMajor) {
+    const [pa, pb] = prev.latestMajor.split('.').map(Number)
+    if (pa > x || (pa === x && pb > y)) latestMajor = prev.latestMajor
+  }
+  return {
+    schema: 1,
+    generatedAt,
+    latestMajor,
+    majorDownloadPage: (prev && prev.majorDownloadPage) || DOWNLOAD_PAGE,
+    ...(prev && prev.telemetryUrl ? { telemetryUrl: prev.telemetryUrl } : {}),
+    channels: {
+      ...((prev && prev.channels) || {}),
+      [major]: {
+        latest: version,
+        notes: `https://github.com/AI-WorkDeck/aiworkdeck/releases/tag/v${version}`,
+        components
+      }
+    }
+  }
 }
 
 async function main() {
@@ -186,12 +215,8 @@ async function main() {
   if (!m) fail(`版本号不合法: ${version}`)
   const major = `${m[1]}.${m[2]}`
 
-  // Reject stale/copied frontend output before producing or signing any patch.
+  // Reject stale/copied frontend output before producing any patch.
   require('../../frontend/scripts/check-vue-shared.cjs').checkVueSharedDist(path.resolve(args.h5))
-
-  const signingKey = process.env.UPDATE_SIGNING_KEY
-  if (!signingKey) fail('env UPDATE_SIGNING_KEY 缺失（Ed25519 私钥 PEM）——无签名的 manifest 客户端不接受')
-  const privateKey = crypto.createPrivateKey(signingKey)
 
   const outDir = path.resolve(args.out)
   fs.rmSync(outDir, { recursive: true, force: true })
@@ -264,32 +289,11 @@ async function main() {
     fail('确认体积合理后可用 ALLOW_LARGE_PATCH=1 放行')
   }
 
-  // --- 生成并签名 manifest ---------------------------------------------------
-  const channels = { ...(prev && prev.channels ? prev.channels : {}) }
-  channels[major] = {
-    latest: version,
-    notes: `https://github.com/AI-WorkDeck/aiworkdeck/releases/tag/v${version}`,
-    components
-  }
-  // latestMajor 单调不降：本次发布的大版本与上一版记录取大者
-  let latestMajor = major
-  if (prev && prev.latestMajor) {
-    const [pa, pb] = prev.latestMajor.split('.').map(Number)
-    if (pa > Number(m[1]) || (pa === Number(m[1]) && pb > Number(m[2]))) latestMajor = prev.latestMajor
-  }
-  const manifest = {
-    schema: 1,
-    generatedAt: new Date().toISOString(),
-    latestMajor,
-    majorDownloadPage: (prev && prev.majorDownloadPage) || DOWNLOAD_PAGE,
-    ...(prev && prev.telemetryUrl ? { telemetryUrl: prev.telemetryUrl } : {}),
-    channels
-  }
+  // --- 生成 manifest（未签名）------------------------------------------------
+  const manifest = buildManifest({ version, components, prev, generatedAt: new Date().toISOString() })
   const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2))
   checkOrigins(JSON.parse(manifestBytes), { version, major, dir: outDir, prev })
   fs.writeFileSync(path.join(outDir, 'manifest.json'), manifestBytes)
-  const sig = crypto.sign(null, manifestBytes, privateKey)
-  fs.writeFileSync(path.join(outDir, 'manifest.json.sig'), sig.toString('base64') + '\n')
   fs.rmSync(work, { recursive: true, force: true })
   console.log(`[build-patch-assets] done: ${outDir}`)
 }
@@ -299,4 +303,4 @@ if (require.main === module) {
   main().catch((e) => fail(e.stack || String(e)))
 }
 
-module.exports = { loadPrevManifest, checkOrigins, patchUrls }
+module.exports = { loadPrevManifest, checkOrigins, buildManifest, patchUrls }

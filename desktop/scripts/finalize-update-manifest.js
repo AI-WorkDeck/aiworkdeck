@@ -1,27 +1,28 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Called only after both platform artifacts exist. Keep the existing signed
-// manifest and mirror installer paths as the sole distribution channel.
+// Called only after both platform artifacts exist. The only step that signs: the manifest from the build is unsigned,
+// is checked here against the previous manifest and the files about to be published, and is signed after that.
+// Usage: node scripts/finalize-update-manifest.js <artifacts dir> <version> [previous manifest, with its .sig next to it]
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
-const { checkOrigins } = require('./build-patch-assets')
+const { isDeepStrictEqual } = require('util')
+const { loadPrevManifest, checkOrigins, buildManifest } = require('./build-patch-assets')
 
-async function finalize(dir, version, signingKey) {
+async function finalize(dir, version, signingKey, prev) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid release version')
   const key = crypto.createPrivateKey(signingKey)
-  const manifestPath = path.join(dir, 'patch', 'manifest.json')
-  const bytes = fs.readFileSync(manifestPath)
-  const sig = Buffer.from(fs.readFileSync(manifestPath + '.sig', 'utf8').trim(), 'base64')
-  if (!crypto.verify(null, bytes, crypto.createPublicKey(key), sig)) throw new Error('Input manifest signature invalid')
-  const manifest = JSON.parse(bytes)
+  const patchDir = path.join(dir, 'patch')
+  const manifestPath = path.join(patchDir, 'manifest.json')
+  const manifest = JSON.parse(fs.readFileSync(manifestPath))
   const major = version.split('.').slice(0, 2).join('.')
   const channel = manifest.channels && manifest.channels[major]
   if (!channel || channel.latest !== version) throw new Error('Manifest does not match release')
-  // The build compared everything older with the previous manifest before it signed this one; here the patches of
-  // this version must be the files that are about to be published.
-  const older = (channel.components || []).filter((c) => c.version !== version)
-  checkOrigins(manifest, { version, major, dir: path.join(dir, 'patch'), prev: { channels: { ...manifest.channels, [major]: { components: older } } } })
+  checkOrigins(manifest, { version, major, dir: patchDir, prev })
+  const expected = buildManifest({ version, components: channel.components, prev, generatedAt: manifest.generatedAt })
+  if (!isDeepStrictEqual(manifest, expected)) throw new Error('Manifest differs from the one this version and the previous manifest give')
+  const extra = fs.readdirSync(patchDir).filter((name) => name !== 'manifest.json' && !/^patch-.*\.tar\.gz$/.test(name))
+  if (extra.length) throw new Error(`Unexpected files next to the manifest: ${extra.join(', ')}`)
   const installers = {}
   for (const [platform, suffix] of [['darwin-arm64', '-arm64.dmg'], ['win32', '.exe']]) {
     const names = fs.readdirSync(dir).filter((n) => n.endsWith(suffix) && n.includes(version))
@@ -68,5 +69,5 @@ function githubFirst(value) {
   }
   return out
 }
-if (require.main === module) finalize(process.argv[2], process.argv[3], process.env.UPDATE_SIGNING_KEY).catch((e) => { console.error(e.message); process.exitCode = 1 })
+if (require.main === module) loadPrevManifest(process.argv[4]).then((prev) => finalize(process.argv[2], process.argv[3], process.env.UPDATE_SIGNING_KEY, prev)).catch((e) => { console.error(e.message); process.exitCode = 1 })
 module.exports = { finalize, githubFirst }
