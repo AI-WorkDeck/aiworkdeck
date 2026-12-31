@@ -191,6 +191,23 @@ public class MemoryManager {
     }
 
     /**
+     * 这个用户已有的、同一标题的个人记忆（scope=user）；与 {@link #saveMemory} 原位覆写认的是同一条。
+     * save_memory 再存一次已有的个人记忆时据此判断（dev-board#2669）。
+     */
+    public Optional<MemoryEntry> findPersonalEntry(Long userId, String key) {
+        if (userId == null || key == null || key.isBlank()) return Optional.empty();
+        String wanted = key.trim();
+        List<MemoryEntry> existingUserEntries = memoryEntryRepository.findByUserIdAndScope(
+                userId, MemoryEntry.MemoryScope.USER, PageRequest.of(0, 50));
+        if (existingUserEntries == null) return Optional.empty();
+        for (MemoryEntry existing : existingUserEntries) {
+            if (existing == null || isIndexDocumentEntry(existing) || existing.getMemoryKey() == null) continue;
+            if (wanted.equals(existing.getMemoryKey().trim())) return Optional.of(existing);
+        }
+        return Optional.empty();
+    }
+
+    /**
      * 幂等防噪与 L3 同键覆写：
      * <ul>
      *   <li>L3 用户级记忆（{@code scope=user}）：同一 {@code userId + memoryKey} 更新时原位覆写，
@@ -211,31 +228,24 @@ public class MemoryManager {
         String incomingValue = cleanMemoryValue(entry.getMemoryValue());
         try {
             if (MemoryEntry.MemoryScope.USER.equals(entry.getScope()) && entry.getUserId() != null) {
-                List<MemoryEntry> existingUserEntries = memoryEntryRepository.findByUserIdAndScope(
-                        entry.getUserId(), MemoryEntry.MemoryScope.USER, PageRequest.of(0, 50));
-                if (existingUserEntries != null) {
-                    for (MemoryEntry existing : existingUserEntries) {
-                        if (existing == null || isIndexDocumentEntry(existing) || existing.getMemoryKey() == null) {
-                            continue;
-                        }
-                        if (key.equals(existing.getMemoryKey().trim())) {
-                            existing.setMemoryValue(entry.getMemoryValue());
-                            if (entry.getMemoryType() != null) {
-                                existing.setMemoryType(entry.getMemoryType());
-                            }
-                            if (Boolean.TRUE.equals(entry.getIsProtected())) {
-                                existing.setIsProtected(true);
-                            }
-                            if (entry.getImportanceScore() != null) {
-                                existing.setImportanceScore(Math.max(
-                                        existing.getImportanceScore() != null ? existing.getImportanceScore() : 0.7,
-                                        entry.getImportanceScore()));
-                            }
-                            existing.setLastAccessedAt(LocalDateTime.now());
-                            existing.setAccessCount((existing.getAccessCount() == null ? 0 : existing.getAccessCount()) + 1);
-                            return existing;
-                        }
+                Optional<MemoryEntry> same = findPersonalEntry(entry.getUserId(), key);
+                if (same.isPresent()) {
+                    MemoryEntry existing = same.get();
+                    existing.setMemoryValue(entry.getMemoryValue());
+                    if (entry.getMemoryType() != null) {
+                        existing.setMemoryType(entry.getMemoryType());
                     }
+                    if (Boolean.TRUE.equals(entry.getIsProtected())) {
+                        existing.setIsProtected(true);
+                    }
+                    if (entry.getImportanceScore() != null) {
+                        existing.setImportanceScore(Math.max(
+                                existing.getImportanceScore() != null ? existing.getImportanceScore() : 0.7,
+                                entry.getImportanceScore()));
+                    }
+                    existing.setLastAccessedAt(LocalDateTime.now());
+                    existing.setAccessCount((existing.getAccessCount() == null ? 0 : existing.getAccessCount()) + 1);
+                    return existing;
                 }
             } else if (entry.getProjectId() != null && isProjectScope(entry.getScope())) {
                 List<MemoryEntry> sameKeyEntries = memoryEntryRepository.findByProjectIdAndMemoryKeyIn(

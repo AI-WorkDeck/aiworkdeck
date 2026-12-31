@@ -72,6 +72,17 @@ public class MemoryTools implements AgentToolComponent {
         this.matterNames = matterNames;
     }
 
+    /** 这个用户已有的同一标题的个人记忆；查不到或查失败就是 null（dev-board#2669）。 */
+    private MemoryEntry existingPersonal(Long userId, String key) {
+        try {
+            java.util.Optional<MemoryEntry> found = memoryManager.findPersonalEntry(userId, key);
+            return found == null ? null : found.orElse(null);
+        } catch (RuntimeException e) {
+            log.warn("Personal memory lookup failed: {}", LogSafe.why(e));
+            return null;
+        }
+    }
+
     /** 要写进个人记忆的话里属于本案的词（dev-board#2816）；没有就是空。 */
     private java.util.Optional<String> onlyThisMatter(String text, String before) {
         return matterNames == null ? java.util.Optional.empty()
@@ -149,7 +160,12 @@ public class MemoryTools implements AgentToolComponent {
         // 用户级/通用知识不强依赖项目上下文，其余作用域必须有项目ID
         boolean projectFree = MemoryEntry.MemoryScope.USER.equals(normalizedScope)
                 || MemoryEntry.MemoryScope.GLOBAL.equals(normalizedScope);
-        String matterWord = projectFree ? onlyThisMatter(key + "\n" + value, null).orElse(null) : null;
+        // 再存一次已有的个人记忆：照旧原位改个人记忆，不另存一份到本项目；新加进来的本案名称只提醒要先问（dev-board#2669）。
+        MemoryEntry personal = MemoryEntry.MemoryScope.USER.equals(normalizedScope) && userId != null
+                ? existingPersonal(userId, key) : null;
+        String keptWord = personal == null ? null
+                : onlyThisMatter(key + "\n" + value, personal.getMemoryKey() + "\n" + personal.getMemoryValue()).orElse(null);
+        String matterWord = projectFree && personal == null ? onlyThisMatter(key + "\n" + value, null).orElse(null) : null;
         if (matterWord != null) {
             normalizedScope = MemoryEntry.MemoryScope.PROJECT;
             projectFree = false;
@@ -193,7 +209,8 @@ public class MemoryTools implements AgentToolComponent {
 
             return String.format("✓ 记忆已保存\n- 层级: %s (%s)\n- 类型: %s\n- 作用域: %s\n- 关键词: %s\n- 受保护: %s",
                     tier.code(), tier.labelZh(), type, normalizedScope, key, isProtected ? "是" : "否")
-                    + (matterWord == null ? "" : keptInMatter(matterWord));
+                    + (matterWord == null ? "" : keptInMatter(matterWord))
+                    + (keptWord == null ? "" : keptPersonalAsk(keptWord));
         } catch (Exception e) {
             log.error("Failed to save memory: {}", LogSafe.why(e), LogSafe.trace(e));
             return "错误：保存记忆时出错: " + e.getMessage();
