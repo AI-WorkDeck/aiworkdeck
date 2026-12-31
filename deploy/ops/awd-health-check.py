@@ -292,7 +292,7 @@ def safe_notify(key, detail, recovered=False):
 
 def main(argv):
     if "--test" in argv:
-        print(safe_notify("health-check-test", "test alert from awd-health-check --test"))
+        print(safe_notify("巡检测试", "这是测试，服务器没有出错。"))
         return 0
     dry = "--dry-run" in argv
     try:

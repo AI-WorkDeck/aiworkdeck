@@ -3,12 +3,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Database export for awd-inc-backup.py ("db_export" in its config); the target folder is the last argument.
 # Writes the roles those databases use, one checked custom-format dump per database, the row count of every table in that
-# dump (the baseline for a restore drill), and the website's latest SQLite snapshot, also checked.
+# dump (the baseline for a restore drill), and the latest snapshot of each SQLite database, also checked.
 #   PG_DATABASES         the databases to export, separated by spaces; required. Never "all": a server can also
 #                        hold databases of other projects, which must not end up in this bucket
 #   PG_ROLES             the roles our services log in with, separated by spaces; required. PostgreSQL has no record of
 #                        a role that only uses what is open to everyone, so these are written even if nothing shows them
 #   SQLITE_SNAPSHOT_DIR  folder with awd-*.db snapshots; empty = this server has none
+#   SQLITE_MORE_SNAPSHOTS  other SQLite databases, NAME=/FOLDER with NAME-*.db snapshots in it, separated by spaces
 #   PG_RUN               how to become the database superuser; default "runuser -u postgres --"
 set -Eeuo pipefail
 umask 077
@@ -81,17 +82,19 @@ for db in "${dbs[@]}"; do
   pg_restore --data-only -f - "$out/pg-$db.dump" | python3 -I "$here/awd-inc-backup.py" rows >"$out/pg-$db.rows"
 done
 
-if [ -n "${SQLITE_SNAPSHOT_DIR:-}" ]; then
-  # Never the live database: the nightly snapshot made by the website's own backup, at most 26 hours old. The copy is
-  # what gets checked and packed, so a snapshot still being written cannot slip through.
-  python3 -I - "$SQLITE_SNAPSHOT_DIR" "$out/website-awd.db" <<'PY'
+# Never the live database: the newest finished snapshot, at most 26 hours old. The copy is what gets checked and packed,
+# so a snapshot still being written cannot slip through.
+sqlite_snapshot() {  # folder, start of the file names, name in the backup
+  [ ! -e "$out/$3.db.gz" ] || { echo "two databases called $3" >&2; return 1; }
+  python3 -I - "$1" "$2" "$out/$3.db" <<'PY'
 import glob, os, shutil, sqlite3, sys, time
-found = [p for p in glob.glob(os.path.join(sys.argv[1], "awd-*.db")) if time.time() - os.path.getmtime(p) < 26 * 3600]
+folder, start, copy = sys.argv[1:]
+found = [p for p in glob.glob(os.path.join(glob.escape(folder), start + "-*.db")) if time.time() - os.path.getmtime(p) < 26 * 3600]
 if not found:
-    sys.exit("no SQLite snapshot newer than 26 hours")
-snap, copy = max(found, key=os.path.getmtime), sys.argv[2]
+    sys.exit("no SQLite snapshot %s-*.db newer than 26 hours" % start)
+snap = max(found, key=os.path.getmtime)
 if any(os.path.exists(snap + s) and os.path.getsize(snap + s) for s in ("-wal", "-journal")):
-    sys.exit("the SQLite snapshot is not finished")
+    sys.exit("the SQLite snapshot %s is not finished" % start)
 shutil.copyfile(snap, copy)
 try:
     db = sqlite3.connect("file:%s?immutable=1" % copy, uri=True)  # immutable: leaves no -wal or -shm beside it
@@ -101,7 +104,14 @@ try:
 except sqlite3.DatabaseError:
     ok = False
 if not ok or not tables:  # an empty file passes integrity_check
-    sys.exit("the SQLite snapshot is damaged or empty")
+    sys.exit("the SQLite snapshot %s is damaged or empty" % start)
 PY
-  gzip -n "$out/website-awd.db"
-fi
+  gzip -n "$out/$3.db"
+}
+if [ -n "${SQLITE_SNAPSHOT_DIR:-}" ]; then sqlite_snapshot "$SQLITE_SNAPSHOT_DIR" awd website-awd; fi
+read -r -a more <<<"${SQLITE_MORE_SNAPSHOTS:-}"
+for m in ${more[@]+"${more[@]}"}; do
+  names SQLITE_MORE_SNAPSHOTS "${m%%=*}"
+  case $m in ?*=/*) ;; *) echo "SQLITE_MORE_SNAPSHOTS: NAME=/FOLDER, spaces between them" >&2; exit 1 ;; esac
+  sqlite_snapshot "${m#*=}" "${m%%=*}" "${m%%=*}"
+done
