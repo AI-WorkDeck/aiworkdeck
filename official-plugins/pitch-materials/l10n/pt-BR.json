@@ -331,7 +331,7 @@
   "panel.rfp.dropRfpHint": "Minuta gerada a partir do aviso. Arraste o edital oficial para completar os critérios de pontuação.",
   "panel.rfp.dropRfpNoDraft": "Adicione o edital oficial a este projeto para completar automaticamente os critérios de pontuação.",
   "panel.leads.searchOnce": "Buscar uma vez {price}",
-  "panel.leads.autoRefresh": "Atualizar automaticamente uma vez por dia",
+  "panel.leads.autoRefresh": "Atualizar automaticamente uma vez por dia, {price} por vez",
   "panel.leads.detailPrice": "Ler o edital {price}",
   "panel.leads.noBody": "Aviso sem texto",
   "panel.leads.updatedAt": "Atualizado: {time}",
