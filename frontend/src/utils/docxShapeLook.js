@@ -81,7 +81,7 @@ function textBoxes(xml, body) {
     const end = elementEnd(xml, m.index, m[1])
     if (end < 0) return []
     const shape = readShape(xml.slice(m.index, end))
-    if (shape) shapes.push(shape)
+    if (shape) shapes.push({ ...shape, at: m.index })
     starts.lastIndex = end
   }
   const pictures = shapes.filter(s => !s.box), part = body ? '' : wordsOf(xml).replace(/\d/g, '')
@@ -90,7 +90,7 @@ function textBoxes(xml, body) {
     const name = [body, b.words.replace(/\d/g, '') || '/' + part].join('|'), count = (seen.get(name) || 0) + 1
     seen.set(name, count)
     const covered = !!b.words && b.floating && pictures.some(p => p.layer > b.layer || (p.layer === b.layer && p.height > b.height))
-    return { key: name + '|' + count, body, words: b.words, covered, pictured: !!b.words && b.floating && pictures.length > 0, gradients: b.gradients }
+    return { key: name + '|' + count, name, at: b.at, body, words: b.words, front: b.layer === 2, covered, pictured: !!b.words && b.floating && pictures.length > 0, gradients: b.gradients }
   })
 }
 /** Whether a file has boxes that can go wrong at all. */
@@ -119,7 +119,7 @@ export function turnedBoxes(original, opened) {
     const from = known.get(b.key)
     if (b.art || !from) return []
     const covered = from.every(f => f.covered !== b.covered), fills = from.map(f => turnedGradients(f, b)).sort((x, y) => x.length - y.length)[0]
-    return covered || fills.length ? [{ key: b.key, body: b.body, covered: covered ? b.covered : null, fills }] : []
+    return covered || fills.length ? [{ key: b.key, body: b.body, covered: covered ? b.covered : null, lift: b.covered && !b.front && from.every(f => f.front && !f.covered), fills }] : []
   })]
 }
 /** Whether a save still has one of them that way. A box somebody has since put right, deleted, or given another fill, is theirs. */
@@ -129,4 +129,55 @@ export function stillTurned(turned, opened, saved) {
     ? count(saved, t.art, t.body) <= t.left && (!t.boxed || inBox(saved, t.art, t.body) || boxes(saved).length >= boxes(opened).length)
     : boxes(saved).some(b => b.body === t.body && (b.key === t.key || (!now.has(t.key) && !before.has(b.key))) &&
       ((t.covered !== null && b.covered === t.covered && b.pictured) || b.gradients.some(g => g && t.fills.includes(g.fill)))))
+}
+
+// ---- put right, so that a save shows them as the file did
+
+const FALLBACK_OR = what => new RegExp('<mc:Fallback(?=[\\s>])[^]*?</mc:Fallback>|' + what, 'g')
+/** Negative angles of VML gradients, which the engine reads the other way round, as the positive ones that mean the same. */
+export function positiveGradients(xml) {
+  if (!/<v:fill\s[^>]*angle="-/.test(xml)) return xml
+  return xml.replace(FALLBACK_OR('<v:fill\\s[^>]*>'), tag => !tag.startsWith('<v:') || attr(tag, 'type') !== 'gradient' ? tag
+    : tag.replace(/\sangle="(-[\d.]+)"/, (all, angle) => +angle < 0 ? ` angle="${modulo(+angle + 180, 360)}"` : all))
+}
+
+/**
+ * The body with the boxes that opening put behind the text back in front of it; each is found by its words. One that a
+ * save has in front already is somebody's from then on: later saves leave it where it is.
+ */
+export function liftBoxes(xml, turned, opened) {
+  const all = textBoxes(xml, true), named = (boxes, name) => boxes.filter(b => b.body && b.name === name).length
+  for (const b of all.reverse()) {
+    const from = turned.find(t => t.lift && t.key === b.key)
+    if (!from || named(all, b.name) !== named(opened, b.name)) continue
+    if (b.front) Object.assign(from, { lift: false, covered: null })
+    else xml = xml.slice(0, b.at) + xml.slice(b.at).replace(/(<wp:anchor\s(?:[^>]*\s)?behindDoc=)"[^"]*"/, '$1"0"')
+  }
+  return xml
+}
+
+const TEXT_SHAPE = '<wps:wsp(?=[\\s>])[^]*?</wps:wsp>', BODY = /<wps:bodyPr(?=[\s/>])[^>]*>/
+const warpOf = shape => shape.match(/<a:prstTxWarp\s[^>]*?(?:\/>|>[^]*?<\/a:prstTxWarp>)/)?.[0] || ''
+const straight = warp => !warp || warp.includes('prst="textNoShape"')
+/** Bent words of shapes (DrawingML) -> how they are bent. Words that also stand in a straight shape, or bent in two ways, are left out. */
+export function bendsOf(xml, bends = new Map()) {
+  if (!xml.includes('<a:prstTxWarp')) return bends
+  for (const [shape] of xml.matchAll(FALLBACK_OR(TEXT_SHAPE))) {
+    const words = shape.startsWith('<wps') && plain(wordsOf(shape))
+    if (!words) continue
+    const warp = warpOf(shape), bend = straight(warp) ? null : { warp, wrap: attr(shape.match(BODY)?.[0] || '', 'wrap') }
+    bends.set(words, bends.has(words) && bends.get(words)?.warp !== warp ? null : bend)
+  }
+  return bends
+}
+/** Bends them again where the engine wrote them straight; in a group it always does. */
+export function bendAgain(xml, bends) {
+  return xml.replace(FALLBACK_OR(TEXT_SHAPE), shape => {
+    const bend = shape.startsWith('<wps') && straight(warpOf(shape)) && bends.get(plain(wordsOf(shape)))
+    if (!bend) return shape
+    return shape.replace(/<a:prstTxWarp\s[^>]*?(?:\/>|>[^]*?<\/a:prstTxWarp>)/, '').replace(BODY, tag => {
+      const open = tag.replace(/\s(?:wrap|fromWordArt)="[^"]*"|\s*\/?>$/g, '') + (bend.wrap ? ` wrap="${bend.wrap}"` : '') + ' fromWordArt="1">'
+      return open + bend.warp + (tag.endsWith('/>') ? '</wps:bodyPr>' : '')
+    })
+  })
 }

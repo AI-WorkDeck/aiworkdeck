@@ -39,13 +39,14 @@
 //   ends       The end of a paragraph right before a table loses that it was added or deleted: a paragraph deleted
 //              whole would leave an empty line behind. Any other end that was both added and deleted keeps the deletion
 //              only. A hidden bookmark at that end keeps it for the export.
-//   shapes     The engine puts text boxes behind pictures, turns gradients round and makes plain text of WordArt. Nothing is
-//              reworded; the opened file is compared with the export made on opening, and a save that still has what
-//              opening did is refused with a copy (utils/docxShapeLook.js).
+//   shapes     The engine puts text boxes behind pictures, turns gradients round and makes plain text of WordArt. Negative
+//              gradient angles are opened as the positive ones that mean the same. The opened file is compared with the
+//              export made on opening: boxes are put back in front and words bent again in each save, and one that
+//              still has what opening did is refused with a copy (utils/docxShapeLook.js).
 //
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
 import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
-import { boxesOf, worthWatching, turnedBoxes, stillTurned } from './docxShapeLook.js'
+import { boxesOf, worthWatching, turnedBoxes, stillTurned, positiveGradients, liftBoxes, bendsOf, bendAgain } from './docxShapeLook.js'
 
 const DOCUMENT = 'word/document.xml'
 const MARK = '_awdsec_', MARK_ID = 990000000, REVISION_ID = 980000000
@@ -762,7 +763,7 @@ export async function shapeForEngine(source) {
     const xml = await readZipEntryText(bytes, DOCUMENT)
     if (!editable(xml)) return { bytes: source, state: null }
     const headers = await targetsOf(bytes, DOCUMENT, HEADERS), text = new Map(), done = new Map()
-    const sections = [], frames = [], ends = [], looks = []
+    const sections = [], frames = [], ends = [], looks = [], bends = new Map()
     let changes = new Set()
     let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
     const beside = noneBeside()
@@ -784,17 +785,19 @@ export async function shapeForEngine(source) {
         if (editable(part)) {
           count(part)
           looks.push(...boxesOf(part, false))
+          bendsOf(part, bends)
           elsewhere ||= TRACKS.test(part)
           tables ||= part.includes('</w:tbl>')
-          bytes = await rewritten(bytes, name, part, x => named(closeFloatingTable(dropCopiedGoBacks(x))))
+          bytes = await rewritten(bytes, name, part, x => named(closeFloatingTable(positiveGradients(dropCopiedGoBacks(x)))))
         }
       }
       text.set(id, done.get(name))
     }
     looks.push(...boxesOf(xml, true))
-    const shapes = worthWatching(looks) ? { looks } : null
+    bendsOf(xml, bends)
+    const shapes = worthWatching(looks) ? { looks, bends } : null
     const formatted = xml.includes('<w:pPrChange')
-    let next = dropCopiedGoBacks(xml)
+    let next = positiveGradients(dropCopiedGoBacks(xml))
     if (/<w:(?:footnote|endnote)Reference\s/.test(next)) {
       next = splitNoteRuns(next)
       for (const name of ['word/footnotes.xml', 'word/endnotes.xml']) {
@@ -889,12 +892,23 @@ async function looksOf(bytes) {
   }
   return looks
 }
-/** Keeps with `shapes` what opening alone did to them, for the saves to come. */
+/** Keeps with `shapes` what opening alone did to them, for the saves to come, and which bent words to bend again in them. */
 async function noteTurned(shapes, baseline) {
   try {
     const opened = await looksOf(asBytes(baseline)), turned = turnedBoxes(shapes.looks, opened)
-    if (turned.length) Object.assign(shapes, { turned, opened })
+    if (turned.length) Object.assign(shapes, { turned, opened, bent: new Map([...shapes.bends].filter(([words, bend]) => bend && turned.some(t => t.art === words))) })
   } catch (error) { console.warn('[docx-shape] shapes not compared:', error) }
+}
+
+/** An export with the boxes back in front and the words bent again, where opening alone changed that. */
+async function putShapesRight(bytes, { turned, opened, bent } = {}, changed) {
+  if (!turned) return bytes
+  const lifts = turned.some(t => t.lift)
+  for (const name of bent.size ? await storiesOf(bytes, HEADERS) : lifts ? [DOCUMENT] : []) {
+    const xml = await readZipEntryText(bytes, name)
+    if (editable(xml)) bytes = await rewritten(bytes, name, xml, x => bendAgain(lifts && name === DOCUMENT ? liftBoxes(x, turned, opened) : x, bent), changed)
+  }
+  return bytes
 }
 
 /** Whether a save still shows its shapes the way opening left them. One that cannot be compared is not held back. */
@@ -924,12 +938,13 @@ export function withEngineShape({ executeCommand, dispose }) {
     if (action === 'load_document' && result?.success && result.baselineBytes) {
       const { baselineBytes, baselineRevisionMarks, ...rest } = result, changed = new Set()
       try {
-        const bytes = await restoreFromEngine(baselineBytes, opened || state, baselineRevisionMarks || [], changed)
-        const refusal = changed.size && await (await import('./docxSaveGuard.js')).recheckRewritten({ success: true, bytes: baselineBytes }, bytes, changed)
-        if (!refusal) {
-          if (state.shapes) await noteTurned(state.shapes, bytes)
-          return { ...rest, baselineBytes: bytes }
+        let bytes = await restoreFromEngine(baselineBytes, opened || state, baselineRevisionMarks || [], changed)
+        if (state.shapes) {
+          await noteTurned(state.shapes, bytes)
+          bytes = await putShapesRight(asBytes(bytes), state.shapes, changed)
         }
+        const refusal = changed.size && await (await import('./docxSaveGuard.js')).recheckRewritten({ success: true, bytes: baselineBytes }, bytes, changed)
+        if (!refusal) return { ...rest, baselineBytes: bytes }
         return { ...rest, baselineError: refusal.code || 'baseline restore failed' }
       } catch (error) {
         console.warn('[docx-shape] baseline not put back:', error)
@@ -951,6 +966,7 @@ export function withEngineShape({ executeCommand, dispose }) {
     let bytes, refusal
     try {
       bytes = await restoreFromEngine(result.bytes, exporting, revisionMarks, changed)
+      if (exporting.shapes?.turned) bytes = await putShapesRight(asBytes(bytes), exporting.shapes, changed)
       if (changed.size) refusal = await (await guard()).recheckRewritten(result, bytes, changed)
       if (!refusal && await showsTurned(exporting.shapes || undefined, bytes)) refusal = await (await guard()).refusedWithCopy({ ...result, bytes }, { checked: true })
     } catch (error) {
