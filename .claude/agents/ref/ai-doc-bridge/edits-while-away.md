@@ -32,7 +32,14 @@
 - 每次开流 `_docStreamSeq` 加一。`handleDocStreamEnd` 每次等待醒来都要比对：号变了说明后一段已接手，只回报自己没写完，不再发 `stream_flush`，不动状态。新加的 `await` 后面也要比。
 - **每一条正常收尾**（完成、暂停、反问、等审批、等组件、长度到顶、换语言重写）存档前都要接上 `AgentOrchestrator.streamWriteNote(guard)`：补一步失败的 `doc_start_stream` 和一句提醒，本轮只说一次，跟着正文落库，刷新后还在。新增一条收尾就要接一次；取消和出错不接。
 
-界面计数在 `utils/executionErrors.js` 的 `unwrittenEdits`：同一处后来写成功的不算；摘要的「已执行 N 项操作」不含没写进的，文件卡与明细同时标出。新增写入类工具若以 `doc_ / sheet_ / slide_ / text_` 开头会自动计入，只读的要能被 `NOT_EDIT` 认出。
+界面计数在 `utils/executionErrors.js` 的 `unwrittenEdits`：同一份文件里同一处后来写成功的不算；摘要的「已执行 N 项操作」不含没写进的，文件卡与明细同时标出。新增写入类工具若以 `doc_ / sheet_ / slide_ / text_` 开头会自动计入，只读的要能被 `NOT_EDIT` 认出、产出新文件的要能被 `NEW_FILE` 认出，`turn-writes.test.mjs` 扫后端全部 `@Tool` 的 `fileEffect` 来比，漏了会红。
+
+## 没执行之后：写进了哪几处由程序说
+真模型实测：4 处只写进 1 处就关了文件，模型接着只做读取、读不到就收尾，把第 2 处也说成「已改」。所以不靠模型回忆：
+- **给模型**：`TurnWrites` 按成功回执记下每一处（`fileEffect` 非空、`fileChanged()`、不是 `replaced: 0`、不是 `list` / `get` 动作）。任何一步回 `EDITOR_NOT_EXECUTED`（读取也算），`AgentOrchestrator.modelCopy`（确认后重放在 `replayPendingCall` 里自己接）和 `SubAgentService.executeScoped` 在给模型的那份回执末尾附上清单；过程卡和落库的过程用工具原文，不带清单。清单随重启快照保存。会改文件的新工具要标 `fileEffect`，漏标就会被清单说成「没有写入」；新的定位参数要加进 `TurnWrites.PLACE_ARGS`，否则只显示工具名。
+- **给用户**：`utils/executionErrors.js` 的 `interruptedWrites`，气泡里写明写进几处、是哪几处、其余没有写进；文件卡同时标出。只在有步骤没执行、之后也没补上时出现；流式中不显示。
+- **「后来补上了」只认同一份文件**（`turnSteps` 给每步算文件）：`text_` / `pdf_` 是参数里的 `fileId`；其余是当前开着的那份，`doc_open_file` 成功、新建文件成功（回执的 `db_id`）才换。编辑器类工具里别的 `fileId` 可能是图片，不能当目标。开头那份取提问时的 `openFileId`；历史对话没有记，用 `startFileOf` 从文件卡认，认不准就留着提醒。
+- 两边各算各的，规则要一起改。新建文件界面上不算「写进了几处」（文件卡已标新建），后端清单写「新建 …」。取舍：程序不知道用户原本要改几处，全部写完后最后一次核对没读成，也会说「其余没有写进」；普通报错（没找到文字等）不触发；派过子任务的一轮界面不报处数。撤销类步骤（`doc_undo`）按一处记。
 
 ## 验证
-`cd frontend && node --test tests/project-home/agent-edits-while-away.test.mjs tests/chat/unwritten-edits.test.mjs`；后端 `EditorBridgeClaimTest`、`AgentOrchestratorDocumentSummaryTest`。
+`cd frontend && node --test tests/project-home/agent-edits-while-away.test.mjs tests/chat/unwritten-edits.test.mjs tests/chat/turn-writes.test.mjs`；后端 `EditorBridgeClaimTest`、`AgentOrchestratorTurnWritesTest`、`AgentOrchestratorDocumentSummaryTest`。
