@@ -150,6 +150,8 @@ public class SubAgentService {
         private final List<SubAgentResult.FileChange> fileChanges = new java.util.concurrent.CopyOnWriteArrayList<>();
         /** 读文件工具成功读过的文件 ID（去重、按首次读取顺序）。 */
         private final List<Long> filesRead = new java.util.concurrent.CopyOnWriteArrayList<>();
+        /** 这个子任务真正写进文件的有哪几处，同主编排器。 */
+        final com.checkba.service.ai.TurnWrites writes = new com.checkba.service.ai.TurnWrites();
         private final AtomicInteger completedRounds = new AtomicInteger(0);
         private final AtomicBoolean cancelled = new AtomicBoolean();
 
@@ -750,7 +752,8 @@ public class SubAgentService {
                 } catch (Exception ignored) { /* No confirmed target identity. */ }
             }
         }
-        String output = result.output();
+        progress.writes.note(resolved, argsJson, result, () -> null);
+        String output = progress.writes.receipt(result.output());
         // 空输出归一（同主编排器）：ToolExecutionResultMessage.from 的 ensureNotBlank 会对空白
         // 抛异常，一个返回空串的工具就能把整个子任务打成 LLM call failed。两条协议分支共用这里。
         return output == null || output.isBlank()

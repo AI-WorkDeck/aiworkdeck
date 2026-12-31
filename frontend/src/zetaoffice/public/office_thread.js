@@ -176,10 +176,36 @@ const heldTexts = new Map();
 // The names of numberings Writer counts wrong (uncountedNames in utils/docxFieldNames.js), from the host with the file
 // being opened; kept with the texts of the document. Such a number is never computed anew: it keeps the text of the file.
 let openingFixedNumbers = [];
-function hasFixedNumber(field) {
+// The same for a reference with such a number in the words it shows: Writer would put its own count there. Returns the
+// test for one update; what a bookmark holds is looked up once.
+function fixedTextTest() {
   const names = fieldTexts().fixedNumbers;
-  if (!names || !names.length || !field.supportsService('com.sun.star.text.textfield.SetExpression')) return false;
-  return names.indexOf(String(field.getPropertyValue('VariableName')).replace(/"/g, '').trim().replace(/_awd$/, '').toLowerCase()) >= 0;
+  if (!names || !names.length) return function () { return false; };
+  const marks = xModel.getBookmarks(), known = new Map();
+  const fixed = function (field) {
+    if (field.supportsService('com.sun.star.text.textfield.SetExpression'))
+      return names.indexOf(String(field.getPropertyValue('VariableName')).replace(/"/g, '').trim().replace(/_awd(?= |$)/, '').toLowerCase()) >= 0;
+    if (!field.supportsService('com.sun.star.text.textfield.GetReference') || field.getPropertyValue('ReferenceFieldPart') !== css.text.ReferenceFieldPart.TEXT) return false;
+    const name = String(field.getPropertyValue('SourceName') || '');
+    if (!known.has(name)) {
+      known.set(name, false); // a reference inside its own bookmark
+      known.set(name, !!name && marks.hasByName(name) && fieldsIn(marks.getByName(name).getAnchor()).some(fixed));
+    }
+    return known.get(name);
+  };
+  return fixed;
+}
+function fieldsIn(range) {
+  const found = [];
+  for (const paragraphs = range.getText().createTextCursorByRange(range).createEnumeration(); paragraphs.hasMoreElements();) {
+    const paragraph = paragraphs.nextElement();
+    if (!paragraph.supportsService('com.sun.star.text.Paragraph')) continue;
+    for (const portions = paragraph.createEnumeration(); portions.hasMoreElements();) {
+      const portion = portions.nextElement();
+      if (String(portion.getPropertyValue('TextPortionType')) === 'TextField') found.push(portion.getPropertyValue('TextField'));
+    }
+  }
+  return found;
 }
 function fieldTexts() { try { return (heldTexts.size && heldTexts.get(xModel.getPropertyValue('RuntimeUID'))) || []; } catch (e) { return []; } }
 function heldFields(model) {
@@ -464,8 +490,8 @@ function selectionTest() {
 // `changed` takes the place and the old paragraph of every field that gets a new text (see reportFieldUpdates).
 function updateReferences(native, command, selected, changed) {
   restoreFieldTexts();
-  const texts = heldFields(xModel);
-  const before = texts.filter(function (f) { try { return selected(f[0].getAnchor()) && !hasFixedNumber(f[0]); } catch (e) { return false; } });
+  const texts = heldFields(xModel), fixed = fixedTextTest();
+  const before = texts.filter(function (f) { try { return selected(f[0].getAnchor()) && !fixed(f[0]); } catch (e) { return false; } });
   if (!before.length) return;
   const old = before.map(function (f) { return [f[0].getAnchor(), paragraphTextOf(f[0].getAnchor())]; });
   // The engine writes a number again only when its value changes, and it has counted them all along: forget the value.
@@ -14547,7 +14573,19 @@ const EXEC = {
       // Only those whose target the revisions changed: the others keep the text of the file (see holdingFieldTexts).
       if (before > 0 && countRedlines() === 0) {
         xModel.getTextFields().refresh();
-        shown().forEach(function (text, i) { const held = fieldTexts()[i]; if (text !== null && (text !== earlier[i] || revised.indexOf(held) >= 0) && !hasFixedNumber(held[0])) held[1] = text; });
+        const fixed = fixedTextTest(), renewed = [];
+        shown().forEach(function (text, i) {
+          const held = fieldTexts()[i], isRevised = revised.indexOf(held) >= 0;
+          if (text === null || (text === earlier[i] && !isRevised)) return;
+          if (!fixed(held[0])) held[1] = text;
+          else if (isRevised) renewed.push(held);
+        });
+        restoreFieldTexts();
+        // Words next to a fixed number were revised: the bookmark has the new words, now with the number of the file.
+        for (const held of renewed) {
+          const words = xModel.getBookmarks().getByName(held[0].getPropertyValue('SourceName')).getAnchor().getString();
+          if (words && !/[\r\n]/.test(words)) held[1] = words;
+        }
       }
       restoreFieldTexts();
     } finally { resumeModifyListener(); }
