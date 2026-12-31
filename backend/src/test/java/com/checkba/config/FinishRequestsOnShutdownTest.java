@@ -181,12 +181,13 @@ class FinishRequestsOnShutdownTest {
     }
 
     @Test
-    void onlyServersWaitAndNeverLongerThanThirtySeconds() throws Exception {
+    void onlyServersWaitAndEvenTheWorstStopStaysUnderFortySeconds() throws Exception {
         assertEquals(true, setting("application-ops.yml", "awd.shutdown.finish-requests"));
-        long seconds = DurationStyle.detectAndParse(setting("application-ops.yml", "awd.shutdown.answer-within").toString())
-                .plus(DurationStyle.detectAndParse(setting("application-ops.yml", "spring.lifecycle.timeout-per-shutdown-phase").toString()))
-                .toSeconds();
-        assertTrue(seconds <= 30, seconds + " s");
+        long answers = DurationStyle.detectAndParse(setting("application-ops.yml", "awd.shutdown.answer-within").toString()).toSeconds();
+        long phase = DurationStyle.detectAndParse(setting("application-ops.yml", "spring.lifecycle.timeout-per-shutdown-phase").toString()).toSeconds();
+        // 每个阶段各等各的：先答完请求，再等定时任务一段，最后审计与知识库各自收尾 5 秒
+        long worst = answers + phase + 5 + 5;
+        assertTrue(worst <= 35, worst + " s");
         for (String file : List.of("application.yml", "application-desktop.yml")) {
             assertNull(setting(file, "awd.shutdown.finish-requests"), file);
         }

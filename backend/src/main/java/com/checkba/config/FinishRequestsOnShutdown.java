@@ -23,7 +23,8 @@ import java.time.Duration;
  * 对话连接在 ContextClosedEvent 当场关掉；一轮答完就关它的连接；到上限仍没答完的一并关掉，运行记录留在
  * RUNNING，下次启动由 AgentRunRecoveryService 记为中断，用户看到「继续」。
  *
- * <p>总上限 30 秒 = 本阶段 answer-within（25 秒）+ 其余阶段 timeout-per-shutdown-phase（5 秒）。
+ * <p>上限按阶段各算各的：监听端口当场关，本阶段最多 answer-within（20 秒）；之后定时任务最多等
+ * timeout-per-shutdown-phase（5 秒），审计、知识库收尾再各等最多 5 秒。都占满时合计约 35 秒，改任何一段都要重新实测总时长。
  */
 @Slf4j
 @Component
@@ -42,7 +43,7 @@ public class FinishRequestsOnShutdown implements SmartLifecycle {
 
     public FinishRequestsOnShutdown(AgentOrchestrator orchestrator, AgentRunStateService runStates,
                                     SseEmitterService streams, DefaultLifecycleProcessor lifecycle,
-                                    @Value("${awd.shutdown.answer-within:25s}") Duration answerWithin) {
+                                    @Value("${awd.shutdown.answer-within:20s}") Duration answerWithin) {
         this.orchestrator = orchestrator;
         this.runStates = runStates;
         this.streams = streams;

@@ -1701,7 +1701,7 @@ class MobileRelayClientHttpTest {
             server.createContext("/api/mobile/backup/", ex -> {
                 String query = String.valueOf(ex.getRequestURI().getRawQuery());
                 if (ex.getRequestMethod().equals("DELETE")) {
-                    removed.add(query.replaceAll(".*fileId=", "")); respond(ex, 200, "{\"code\":0}");
+                    removed.add(query.replaceAll(".*fileId=|&.*", "")); respond(ex, 200, "{\"code\":0}");
                 } else if (ex.getRequestMethod().equals("GET")) {
                     // As the cloud does: only the copies this device made.
                     var mine = query.contains("deviceId=" + device) ? copies : List.of();
