@@ -431,6 +431,8 @@
               </view>
             </view>
 
+            <FirmOwnerlessProjects v-if="canManageFirm" />
+
             <text class="sub-title">{{ $t('team.firmTeamsTitle') }}</text>
             <view v-for="t in firmTeams" :key="t.id" class="team-list-row">
               <view class="team-list-main">
@@ -664,6 +666,7 @@ import AwdSelect from '@/components/AwdSelect.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import SettingsRow from '@/components/settings/SettingsRow.vue'
 import TeamWeekBoard from './TeamWeekBoard.vue'
+import FirmOwnerlessProjects from './FirmOwnerlessProjects.vue'
 import { boardWeek } from '@/utils/teamWeek.js'
 import {
   getAccountStatus,
@@ -688,7 +691,7 @@ const ROLE_KEYS = ['ADMIN', 'MEMBER']
 
 export default {
   name: 'TeamPanel',
-  components: { AwdSwitch, AwdSelect, SettingsSection, SettingsRow, TeamWeekBoard },
+  components: { AwdSwitch, AwdSelect, SettingsSection, SettingsRow, TeamWeekBoard, FirmOwnerlessProjects },
   emits: ['go-account'],
   data() {
     return {

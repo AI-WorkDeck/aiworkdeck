@@ -15,7 +15,7 @@
 
 export const OWN_AI_PROVIDERS = Object.freeze(['deepseek', 'claude', 'openai', 'openrouter', 'custom'])
 export const OFFICIAL_PROVIDER = null
-export const DEFAULT_OLLAMA_BASE_URL = 'http://127.0.0.1:11434'
+export const DEFAULT_OLLAMA_BASE_URL = 'http://127.0.0.1:11434/v1'
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
 const PRINTABLE_ASCII_KEY_RE = /^[\x21-\x7e]+$/
@@ -69,6 +69,17 @@ export function normalizeBaseUrl(raw) {
   return url.href.replace(/\/+$/, '')
 }
 
+/**
+ * Ollama's OpenAI-compatible API is under /v1: add it to a normalized local address that has no path. Without
+ * `anyPort` only Ollama's own port counts, because the address alone does not say which service it belongs to
+ * (same rule: OwnAiProvider.completeOllamaBaseUrl in the backend). Every other address is returned unchanged.
+ */
+export function completeOllamaBaseUrl(baseUrl, { anyPort = false } = {}) {
+  if (!isLoopbackBaseUrl(baseUrl)) return baseUrl
+  const url = new URL(baseUrl)
+  return url.pathname === '/' && (anyPort || url.port === '11434') ? `${url.origin}/v1` : baseUrl
+}
+
 /** True when a non-empty API key is valid printable ASCII on a single line. */
 export function isValidApiKey(raw) {
   const key = String(raw ?? '').trim()
@@ -78,7 +89,7 @@ export function isValidApiKey(raw) {
 /**
  * Validate an add/replace form before calling host.ownAi.save / saveOwnAiModels.
  * Returns `{ ok: true, apiKey, baseUrl?, model?, auxModel?, keyUnchanged? }` or `{ ok: false, errorKey }`.
- * Never puts the entered key into any error field.
+ * `options.ollama`: the form is on the local Ollama tab. Never puts the entered key into any error field.
  */
 export function validateOwnAiDraft(provider, draft = {}, options = {}) {
   if (!OWN_AI_PROVIDERS.includes(provider)) {
@@ -91,10 +102,11 @@ export function validateOwnAiDraft(provider, draft = {}, options = {}) {
     return { ok: true, apiKey }
   }
 
-  const baseUrl = normalizeBaseUrl(draft.baseUrl)
-  if (!baseUrl) return { ok: false, errorKey: 'admin.ownAi.errInvalidUrl' }
+  const entered = normalizeBaseUrl(draft.baseUrl)
+  if (!entered) return { ok: false, errorKey: 'admin.ownAi.errInvalidUrl' }
+  const existingNorm = completeOllamaBaseUrl(normalizeBaseUrl(options.existingBaseUrl))
+  const baseUrl = completeOllamaBaseUrl(entered, { anyPort: Boolean(options.ollama) })
   const loopback = isLoopbackBaseUrl(baseUrl)
-  const existingNorm = normalizeBaseUrl(options.existingBaseUrl)
   const keyUnchanged = Boolean(
     options.existingSaved
     && !options.hasProblem
@@ -252,8 +264,11 @@ export const OWN_AI_ERROR_SPEC = Object.freeze({
   other: { key: 'ownAiOther', action: 'retry', secondaryAction: 'switchAccount' },
 })
 
+// The backend names `ollama` only when an address on this computer cannot be reached.
+const OLLAMA_UNREACHABLE_KEY = 'ownAiOllamaUnreachable'
+
 export const OWN_AI_ERROR_KEYS = Object.freeze(
-  Object.values(OWN_AI_ERROR_SPEC).map((entry) => entry.key)
+  [...Object.values(OWN_AI_ERROR_SPEC).map((entry) => entry.key), OLLAMA_UNREACHABLE_KEY]
 )
 
 /**
@@ -271,7 +286,7 @@ export function parseOwnAiError(rawText) {
   return {
     provider,
     reason,
-    key: spec.key,
+    key: provider === 'ollama' && reason === 'unreachable' ? OLLAMA_UNREACHABLE_KEY : spec.key,
     action: spec.action,
     secondaryAction: spec.secondaryAction,
     readable: redactOwnAiSecrets(readable),

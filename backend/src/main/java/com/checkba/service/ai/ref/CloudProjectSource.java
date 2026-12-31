@@ -18,7 +18,7 @@ import java.util.Map;
  * 云端项目文件（dev-board#718），ref 形如 {@code cloud:<fileId>}。只读（D 决策）。
  *
  * <p>list 只列当前会话项目里的文件；read 接受用户能读的任何项目里的文件——fileId 是模型抄来的参数，
- * 读之前一律按 {@link com.checkba.service.ProjectFileAccessService#canRead} 判权，判不过与「不存在」同一句话，
+ * 读之前一律按 {@link com.checkba.service.ProjectFileAccessService#canReadText} 判权，判不过与「不存在」同一句话，
  * 不回显别人项目的文件名。正文走与 extract_file_text 同一个 {@link ProjectFileTextExtractor}。
  */
 @Component
@@ -54,7 +54,7 @@ public class CloudProjectSource implements RefSource {
         for (Map.Entry<String, ProjectFile> e :
                 fileService.listRelativePaths(q.projectId(), keyword, ReferenceSourceService.MAX_ENTRIES)) {
             ProjectFile pf = e.getValue();
-            if (!fileAccess.canRead(pf, q.userId())) continue;
+            if (!fileAccess.canReadText(pf, q.userId())) continue;
             out.add(new RefEntry("cloud:" + pf.getId(), "cloud", pf.getName(), e.getKey(), null,
                     pf.getUpdatedAt() == null ? null : pf.getUpdatedAt().toString(), null));
         }
@@ -87,7 +87,7 @@ public class CloudProjectSource implements RefSource {
             throw new RefSourceException(NOT_FOUND);
         }
         if (pf == null || Boolean.TRUE.equals(pf.getIsDeleted()) || pf.getProjectId() == null
-                || !fileAccess.canRead(pf, q.userId())) {
+                || !fileAccess.canReadText(pf, q.userId())) {
             throw new RefSourceException(NOT_FOUND);
         }
         return pf;

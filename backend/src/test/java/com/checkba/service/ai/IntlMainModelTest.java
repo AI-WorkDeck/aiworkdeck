@@ -174,6 +174,107 @@ class IntlMainModelTest {
         assertFalse(catalog.contains(OPUS));
     }
 
+    /** The website's list; "" = the website is down. */
+    private String offeredList;
+    @org.junit.jupiter.api.io.TempDir java.nio.file.Path state;
+
+    private PlatformOfferedModels offer(String... ids) {
+        offeredList = Arrays.stream(ids).map(id -> "{\"id\":\"" + id + "\"}").collect(Collectors.joining(",", "{\"models\":[", "]}"));
+        PlatformOfferedModels offered = new PlatformOfferedModels((method, url, key, body) -> new AccountTransport.Reply(200, offeredList),
+                com.checkba.service.site.SiteProfileService.pinnedTo("https://www.workdeck.ai"), state.toString());
+        catalog.setOfferedModelsForTest(offered);
+        models.setOfferedModelsForTest(offered);
+        models.offeredForMenu();
+        // With a list on disk the menu does not wait for the new one; this does, and is true only once it was read.
+        assertTrue(offered.certainlyLacks("on/no-list"), "the new list was read");
+        return offered;
+    }
+
+    private String failover(String current, String... tried) { return models.platformFailover(List.of(), current, Set.of(tried), false); }
+
+    @Test
+    @DisplayName("名单里没有主答模型（dev-board#2286）：菜单默认、没点名、智能都不是它，用名单里的默认")
+    void aMainModelOffTheListIsNotUsed() {
+        offer(FLASH, V4, KIMI);
+        assertOldDefault();
+        assertFalse(models.isAvailableModel(OPUS));
+        assertEquals(V4, pick(OPUS).effectiveModelId());
+        assertTrue(models.pickReplaced(OPUS));
+        for (String id : Arrays.asList(null, "", "default", "auto", V4)) assertFalse(models.pickReplaced(id), "[" + id + "]");
+        region(AiRegionFixtures.observed("HK", "anthropic"));
+        assertFalse(models.pickReplaced(OPUS), "the region rule hides it: silent as before");
+    }
+
+    @Test
+    @DisplayName("名单里没有默认、备用、深度模型：菜单默认、智能、带图、换备用都按名单顺序顺延，不走去掉的")
+    void missingDefaultsGiveWayToTheNextOnTheList() {
+        listed = List.of(V4, KIMI, FLASH, "z/no-tools", "g/first", "g/second");
+        offer("g/first", FLASH, "g/second");   // the website's order counts, not the catalogue's
+        assertEquals("g/first", models.resolveMainModel());
+        assertEquals("g/first", models.intlDefaultModel());
+        assertEquals("g/first", catalog.known().defaultModel());
+        assertEquals("g/first", pick(null).effectiveModelId());
+        assertEquals("g/first", pick(V4).effectiveModelId());
+        for (var tier : SmartModelRouter.Tier.values()) assertEquals("g/first", auto(tier, false), tier.name());
+        assertEquals("g/first", auto(SmartModelRouter.Tier.BALANCED, true));
+        stored.put("ai.defaultModel", KIMI);
+        assertEquals("g/first", models.resolveMainModel(), "a stored default that left the list");
+        assertEquals("g/first", models.resolveDefaultModel());
+
+        assertEquals(FLASH, failover("g/first"));
+        assertEquals("g/first", failover(FLASH));
+        assertNull(failover("g/first", "g/first", FLASH), "still two backups at most");
+
+        offer(FLASH, KIMI);   // only our default is missing: the backup we chose comes before the list's order
+        assertEquals(KIMI, catalog.current().defaultModel());
+        assertEquals(KIMI, failover(FLASH));
+    }
+
+    @Test
+    @DisplayName("名单与地区目录没有交集：用上一次能用的名单，重启后也是；不清空、不放开、不停交办；名单恢复后跟着恢复")
+    void aListThatFitsNothingKeepsTheLastUsableOne() {
+        long[] now = {1_000_000};
+        PlatformOfferedModels offered = offer(FLASH);
+        offered.clock = () -> now[0];
+        assertEquals(FLASH, models.resolveMainModel());
+        offeredList = "{\"models\":[{\"id\":\"nobody/unknown\"}]}";
+        now[0] = System.currentTimeMillis() + 400_000;
+        assertFalse(models.assignmentModelNotOffered(KIMI), "read again, and it fits nothing");
+        for (int restart = 0; restart < 2; restart++) {
+            var menu = models.offeredForMenu();
+            assertFalse(menu.lacks(FLASH));
+            for (String id : List.of(OPUS, V4, KIMI)) assertTrue(menu.lacks(id) && models.notOffered(id), id);
+            assertFalse(models.notOffered(FLASH));
+            assertEquals(FLASH, models.resolveMainModel());
+            assertEquals(FLASH, auto(SmartModelRouter.Tier.DEEP, false));
+            assertFalse(models.assignmentModelNotOffered(KIMI));
+            offer("nobody/unknown");   // a new process with the same folder
+        }
+        offered = offer(KIMI);
+        assertEquals(KIMI, models.resolveMainModel());
+        assertTrue(models.assignmentModelNotOffered(V4));
+    }
+
+    @Test
+    @DisplayName("名单与目录没有交集，也没有上一次能用的：只给内置的几个；目录里连内置的都没有，就给第一个能用工具的")
+    void aListThatNeverFitLeavesTheBuiltInModels() {
+        listed = List.of("x/other", OPUS, V4, KIMI, FLASH);
+        offer("nobody/unknown");
+        var menu = models.offeredForMenu();
+        assertEquals(List.of(OPUS, V4, KIMI), listed.stream().filter(id -> !menu.lacks(id)).toList());
+        assertTrue(models.notOffered("x/other"));
+        assertEquals(OPUS, models.resolveMainModel());
+        assertEquals(KIMI, failover(OPUS));
+        assertFalse(models.assignmentModelNotOffered("x/other"));
+
+        region(AiRegionFixtures.observed("HK", "anthropic"));   // another list of the same account: nothing built in is on it
+        when(channel.connection()).thenReturn(new PlatformAiKeyService.Resolved("sk-or-y", "y", null));
+        listed = List.of("x/other", "x/more");
+        assertFalse(models.notOffered("x/other"));
+        assertTrue(models.notOffered("x/more"));
+        assertEquals("x/other", models.resolveMainModel());
+    }
+
     private void assertOldDefault() {
         assertEquals(V4, auto(SmartModelRouter.Tier.BALANCED, false));
         assertEquals(KIMI, auto(SmartModelRouter.Tier.DEEP, false));

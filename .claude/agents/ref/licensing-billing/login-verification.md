@@ -67,13 +67,14 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   **code 4005** + `{smsRequired, phoneMasked}`（与 4001/4003 同族，前端 api.js 据此切验证码步骤）；
   存量未绑定用户不拦。`POST /api/auth/sms/send-code`（scene=login 须带正确用户名密码且与 /login 共用
   失败锁定，**否则就是免锁定的密码试探口**；scene=bind 须已登录）、`POST /api/auth/sms/bind`。
-  IP 维度限频在 `AuthAbuseGuard.checkCodeSendRate`（20 条/小时，**短信与邮件共用这一把闸**——
+  IP 维度限频在 `AuthAbuseGuard.reserveCodeSend`（20 条/小时，先占一条再发，发出去了 `keep()`、没发成退回，**短信与邮件共用这一把闸**——
   各开一把等于换个通道就能绕过限频）。
 - **密码校验共用一把锁**：`/login`、`/device-token`、`/sms/send-code`、`/mail/send-code`（后两条的 scene=login）
   都在 `AuthAbuseGuard.loginLock(ip, 用户名)` 里完成「查锁定 → 比对（前两条含二次验证码）→ 记失败」，共用一个失败计数。
   **锁不包住发送**：两个发码入口走 `AuthController.checkPasswordForCode()`，出锁后才调短信/邮件通道。
   新增密码入口时同样接这把锁。`/sms-login/verify`、`/mail-login/verify` 用同一把锁，计数键是规范化后的
   手机号/邮箱（`phoneKey` / `emailKey`，与核销同一口径）。护栏 `SignInAttemptLimitConcurrencyTest`。
+  `/totp/activate` 与 `/totp/disable` 按用户共用一个计数（`TOTP_RATE_KEY`，上限同密码登录），走 `reserveAttempt`。
 - **审核账号固定码每日错误次数上限**（`config/ReviewAccountGate`）：设置项 `auth.review-account.max-wrong-codes-per-day`
   （env `AUTH_REVIEW_ACCOUNT_MAX_WRONG_CODES_PER_DAY`）；清零接口 `POST /api/auth/review-account/reset-attempts`（仅管理员）。
   日志原文 `review account: daily wrong-code limit reached (<次数>)`——**线上健康检查按这行字匹配，不要改字面量**。

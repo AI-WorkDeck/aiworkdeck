@@ -1010,6 +1010,25 @@ class AssignmentEngineTest {
         assertTrue(runner.cancelled.contains(left.getId()));
     }
 
+    /** PR review of dev-board#2715: a quota reservation before the refusal would be spent on nothing. */
+    @Test
+    void aMatterWithoutAnOwnerStopsTheRunBeforeAnythingIsReserved() {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = queued(a, "k1");
+        ProjectRepository gone = mock(ProjectRepository.class);
+        when(gone.countWithoutOwner(PROJECT)).thenReturn(1L);
+        var guard = new com.checkba.service.ProjectOwnershipGuard(gone, new org.springframework.mock.env.MockEnvironment());
+        doAnswer(inv -> { guard.requireWritable(inv.getArgument(0)); return null; }).when(members).requireActiveOwner(anyLong());
+        engine.dispatch();
+        AssistantAssignmentRun failed = reload(r);
+        assertEquals(AssistantAssignmentRun.FAILED, failed.getStatus());
+        assertEquals("NO_OWNER", failed.getFailureCode());
+        assertEquals(AssistantAssignment.PAUSED, reload(a).getState());
+        assertEquals("NO_OWNER", reload(a).getPausedReason());
+        assertTrue(runner.started.isEmpty() && runner.issued.isEmpty());
+        verify(cost, never()).capBlock(any(), any());
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {
             AssignmentTexts.MODEL_GONE, AssignmentTexts.NO_ACCESS, AssignmentTexts.NOT_SIGNED_IN, AssignmentTexts.NO_BALANCE,
@@ -2263,7 +2282,7 @@ class AssignmentEngineTest {
 
     static class FakeRunner implements AssignmentRunner {
         final List<Long> started = new ArrayList<>();
-        final List<Long> cancelled = new ArrayList<>();
+        final List<Long> cancelled = new java.util.concurrent.CopyOnWriteArrayList<>();
         final Map<Long, Poll> polls = new HashMap<>();
         RuntimeException paidAccess;
 
@@ -2272,6 +2291,7 @@ class AssignmentEngineTest {
         }
 
         RuntimeException startFailure;
+        Runnable onStart;
         String lastPrompt = "";
 
         boolean platform = true;
@@ -2280,7 +2300,10 @@ class AssignmentEngineTest {
             return platform;
         }
 
+        final List<Long> issued = new ArrayList<>();
+
         @Override public String issue(AssistantAssignmentRun run, AssistantAssignment assignment) {
+            issued.add(run.getId());
             return "conv-" + UUID.randomUUID();
         }
 
@@ -2289,6 +2312,7 @@ class AssignmentEngineTest {
             assertEquals(conversationId, run.getConversationId(), "the conversation is stored before submitting");
             if (startFailure != null) throw startFailure;
             started.add(run.getId());
+            if (onStart != null) onStart.run();
             lastPrompt = prompt;
             return new Started(conversationId, "run-" + run.getId());
         }
@@ -2346,6 +2370,123 @@ class AssignmentEngineTest {
         @Override public void release(AssistantAssignmentRun run) {
             released.add(run.getId());
         }
+    }
+
+    // ---------------------------------------------------------------- 删案卷时正在跑的交办（dev-board#3032）
+
+    /** What deleting the case does to its runs: the content goes, what they cost stays (dev-board#3020). */
+    private void closeRunsOf(Long project) {
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(s -> {
+            entities.createQuery(com.checkba.service.ProjectService.CLOSE_ASSIGNMENT_RUNS).setParameter("pid", project)
+                    .setParameter("now", clock.now()).executeUpdate();
+            entities.clear();
+        });
+    }
+
+    private void assertClosedWithoutContent(AssistantAssignmentRun run) {
+        AssistantAssignmentRun r = reload(run);
+        assertEquals("FAILED deleted:" + r.getId(), r.getStatus() + " " + r.getIdempotencyKey());
+        assertNotNull(r.getFinishedAt());
+        for (String text : java.util.Arrays.asList(r.getTriggerDetail(), r.getFailureMessage(), r.getDid(), r.getNeeds(), r.getRemarks(), r.getTitle(), r.getEntryTag()))
+            assertNull(text);
+    }
+
+    @Test
+    void deletingTheCaseStopsItsRunAndNoOther() throws Exception {
+        AssistantAssignment here = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignment elsewhere = assignment(AssistantAssignment.SCHEDULE);
+        elsewhere.setProjectId(8L);
+        elsewhere = assignments.save(elsewhere);
+        queued(here, "k-here");
+        queued(elsewhere, "k-elsewhere");
+        engine.dispatch();
+        Long mine = runsOf(here).get(0).getId();
+        assertEquals(2, runner.started.size());
+
+        closeRunsOf(PROJECT);   // the deletion has committed: the rows are closed, only the model is still working
+        engine.onProjectDeleted(new com.checkba.service.ProjectService.ProjectDeletedEvent(PROJECT));
+
+        for (int i = 0; i < 200 && runner.cancelled.isEmpty(); i++) Thread.sleep(10);
+        assertEquals(List.of(mine), runner.cancelled);
+        assertEquals(AssistantAssignmentRun.RUNNING, runsOf(elsewhere).get(0).getStatus());
+    }
+
+    @Test
+    void aRunWhoseCaseIsDeletedWhileItStartsIsWithdrawnAndKeepsNoContent() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
+        engine.setPresence(cases.presence);
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = queued(a, "k-start");
+        runner.onStart = () -> {
+            cases.delete(PROJECT);
+            closeRunsOf(PROJECT);
+        };
+
+        engine.dispatch();
+
+        assertEquals(List.of(r.getId()), runner.cancelled);
+        assertClosedWithoutContent(r);
+    }
+
+    @Test
+    void aRunIsNotStartedForADeletedCase() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
+        engine.setPresence(cases.presence);
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        queued(a, "k-gone");
+        cases.delete(PROJECT);
+
+        engine.dispatch();
+
+        assertTrue(runner.issued.isEmpty(), "no conversation is issued for the deleted case");
+        assertTrue(runner.started.isEmpty(), "no model is asked");
+    }
+
+    @Test
+    void aFinishedRunWhoseCaseIsGoneWritesNoResult() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
+        engine.setPresence(cases.presence);
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = running(a, "k-done", "conv-done");
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("正文"));
+        org.mockito.Mockito.doAnswer(inv -> {
+            cases.delete(PROJECT);
+            closeRunsOf(PROJECT);
+            return null;   // what AssignmentOutputs answers when the case is gone
+        }).when(outputs).save(any(), any(), any(), any());
+
+        engine.dispatch();
+
+        assertClosedWithoutContent(r);
+        assertEquals(List.of(r.getId()), runner.released, "nothing of it stays in memory");
+    }
+
+    @Test
+    void aFailedRunWhoseCaseIsGoneIsNotWrittenBack() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
+        engine.setPresence(cases.presence);
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        AssistantAssignmentRun r = running(a, "k-failed", "conv-failed");
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.failed(AssignmentTexts.MODEL_ERROR, "案卷里的一句话"));
+        cases.delete(PROJECT);
+
+        engine.dispatch();
+
+        assertNull(reload(r).getFailureMessage());
+    }
+
+    @Test
+    void nothingIsQueuedForADeletedCase() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases(transactions);
+        engine.setPresence(cases.presence);
+        AssistantAssignment a = assignment(AssistantAssignment.NEW_FILE);
+        file("答辩状.docx", "uid-gone", "sha-gone", clock.now().minusMinutes(5));
+        cases.delete(PROJECT);
+
+        assertEquals(0, engine.sweepNewFiles());
+
+        assertTrue(runsOf(a).isEmpty());
+        assertEquals(0, seen.count());
     }
 
     // ---------------------------------------------------------------- 拍摄走查 F1：等待落定时列表先说一句

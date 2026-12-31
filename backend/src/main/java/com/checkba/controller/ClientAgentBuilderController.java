@@ -6,6 +6,7 @@ import com.checkba.service.LangText;
 import com.checkba.service.clientagent.ClientAgentBuilderService;
 import com.checkba.service.clientagent.ClientAgentPublishedCopy;
 import com.checkba.service.clientagent.ClientAgentService;
+import com.checkba.util.LogSafe;
 import com.checkba.version.CloudSyncService;
 import com.checkba.version.VersionException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -196,7 +197,7 @@ public class ClientAgentBuilderController {
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, Object>> onUnreachable(IllegalStateException e) {
-        log.warn("client agent builder: {}", e.getMessage());
+        log.warn("client agent builder: {}", LogSafe.why(e));
         return error(HttpStatus.BAD_GATEWAY, "unreachable", LangText.of("案件库暂时无法连接，请稍后再试", "The case library can't be reached right now; please try again later"));
     }
 }

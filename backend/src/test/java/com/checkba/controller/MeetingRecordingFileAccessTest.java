@@ -61,7 +61,7 @@ class MeetingRecordingFileAccessTest {
 
     @Test void historicalOriginalIsLabelledAndMalformedTextIsNotDiscarded() throws Exception {
         role("USER");
-        var original = com.checkba.model.entity.MeetingTranscriptOriginal.capture(meeting, "legacy", "[broken", true);
+        var original = com.checkba.model.entity.MeetingTranscriptOriginal.legacy(meeting, "legacy", "[broken", true);
         when(meetings.originals(20L)).thenReturn(List.of(original));
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
@@ -103,6 +103,40 @@ class MeetingRecordingFileAccessTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.meeting.summaryJson").value("private summary"));
         mvc.perform(get("/api/meetings/projects/10").header("X-Session-Id", "s"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.meetings[0].id").value(20));
+    }
+    /** dev-board#484: the recording is shared, but its text took names from a material this client cannot see. */
+    @Test void transcriptFollowsTheMaterialsItsNamesCameFrom() throws Exception {
+        var sources = mock(com.checkba.service.meeting.TranscriptSources.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(access, "transcripts", sources);
+        when(sources.materials(eq(10L), any())).thenReturn(Optional.of(java.util.Set.of()));
+        when(sources.materials(10L, java.util.Set.of("a1"))).thenReturn(Optional.of(java.util.Set.of(new com.checkba.service.meeting.TranscriptSources.Material(10L, 3L))));
+        ProjectFile material = new ProjectFile(); material.setId(3L); material.setProjectId(10L); material.setUserId(2L);
+        when(files.findById(3L)).thenReturn(Optional.of(material));
+        audio.setClientVisible(true); meeting.setTranscriptAttemptId("a1");
+        var used = com.checkba.model.entity.MeetingTranscriptOriginal.capture(meeting, "attempt:a1", "[]");
+        var unused = com.checkba.model.entity.MeetingTranscriptOriginal.capture(meeting, "attempt:a2", "[]");
+        var old = com.checkba.model.entity.MeetingTranscriptOriginal.legacy(meeting, "legacy", "[]", false);
+        when(meetings.originals(20L)).thenReturn(List.of(used, unused, old));
+        try (var auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            for (String path : List.of("/api/meetings/20", "/api/meetings/20/originals"))
+                mvc.perform(get(path).header("X-Session-Id", "s")).andExpect(status().isForbidden());
+            mvc.perform(post("/api/meetings/20/minutes-prompt").header("X-Session-Id", "s")).andExpect(status().isForbidden());
+            mvc.perform(get("/api/meetings/projects/10/by-file/1").header("X-Session-Id", "s"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.meeting").isEmpty());
+            mvc.perform(get("/api/meetings/projects/10").header("X-Session-Id", "s")).andExpect(jsonPath("$.meetings").isEmpty());
+            // The text shown is from another attempt: only the original with the hidden names stays out
+            meeting.setTranscriptAttemptId("a2"); assertReadable();
+            mvc.perform(get("/api/meetings/20/originals").header("X-Session-Id", "s")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(2))
+                    .andExpect(jsonPath("$[0].original.attemptKey").value("attempt:a2"));
+            // A refresh publishes the attempt with the hidden names while the request is running
+            when(transcription.refreshIfNeeded(meeting)).thenAnswer(i -> { meeting.setTranscriptAttemptId("a1"); return meeting; });
+            mvc.perform(get("/api/meetings/20").header("X-Session-Id", "s")).andExpect(status().isForbidden());
+            role("USER");
+            mvc.perform(get("/api/meetings/20/originals").header("X-Session-Id", "s")).andExpect(jsonPath("$.length()").value(3));
+            role("CLIENT"); material.setClientVisible(true); assertReadable();
+        }
     }
     @Test void interviewFormatUsesInterviewPrompt() throws Exception {
         audio.setUserId(7L);

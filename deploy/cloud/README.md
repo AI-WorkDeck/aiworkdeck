@@ -110,6 +110,14 @@
 - 工具调用记录：`AWD_TOOL_CALL_RECORDS_ENABLED=false` 时本服务器不写 `user_activity_log` 的 `ai_tool` 行，默认照常写。
   各站按当前公布的隐私文字决定是否写入，取值见内部部署记录；改完重启，核对启动日志「工具调用记录：写入 / 不写入」。
   已写入的行不受影响，照常 180 天清理；内容安全检查记录与应用日志也不受影响。
+- 手机个人助理回答的 AI 标识：`AWD_ASSISTANT_AIGC_LABEL_ENABLED=true`（即 `mobile.assistant.aigc-label-enabled`），默认关。
+  **只写在官方国内云端**（北京 `addin.aiworkdeck.com`）的 `/opt/aiworkdeck/cloud/env`；国际站、案件库、预发和自行部署都不设。改完重启，核对两处：
+  1. 启动日志是「手机助理回答的 AI 标识：写入，服务提供者 …」，名称与品牌的 `sites.cn.legal.aigcProducer` 一致。显示「不写入」时括号里有原因；
+  2. 用测试账户在手机上问一句，`GET /api/mobile/assistant/conversations/{id}` 里这条回答有 `aigc`，其中 `ProduceID` 与 `mobile_assistant_turn.aigc_produce_id` 相同。
+
+  关掉后新回答不再带标识，已有的保留。
+- 手机项目摘要的内容审核：`AWD_ASSISTANT_SUMMARY_CHECK_ENABLED`（即 `mobile.assistant.summary-check-enabled`），默认关。
+  **现行规则会误拦正常刑案摘要，用测试集校准之前任何服务器都不要打开**。核对启动日志「手机项目摘要的内容审核：打开 / 关闭」。
 - **核对「官网已注销、后端还留着」的账号（只读）**：`GET /api/admin/closed-accounts`，北京、新加坡、案件库三处用法相同，要管理员会话。
   在服务器上走回环，不经公网：
   ```bash
@@ -126,6 +134,13 @@
   有一条问不清就不出报告。它不删任何东西，也没有对应的删除接口；要不要清理由人工看过再定。
   对官网不是完全只读：每个关联各问一次，官网会顺带刷新部分账户的积分快照；账号多时会慢。
   看不到的两类：关联行已经不在的账号（官网注销后，本人又在手机上读过一次余额，关联行就会被清掉）；不带 `user_id` 列的表里的数据（如项目里的文件内容）。
+- **补上漏掉的注销：先数，再开（dev-board#2970）**。`ACCOUNT_CLOSED_LIST_ENABLED=true` 打开后，后端每小时读官网「已注销账户清单」，漏掉的注销按 App 内注销同一套删除。
+  默认关。**第一次会把历史上注销过的账户全过一遍，删掉的账号找不回来**，打开前在每台服务器上先数一次：
+  ```bash
+  curl -s -H "X-Session-Id: $SID" http://127.0.0.1:9696/api/admin/closed-accounts/website-list   # 案件库端口 9797
+  ```
+  它只读，不改数据，也不需要先打开开关。返回 `{"listed":清单上的账户数,"accounts":会被注销的账号数,"linksOnly":只解除旧关联的人数,"projects":这些账号名下的项目数,"firmProjects":其中属于律所的,"hiddenWorkspaces":其中系统自建的个人工作区}`。
+  `projects` 是会失去负责人的项目数，不是会被删的数：之后按 `ACCOUNT_DELETION_EXECUTION_ENABLED` 与归属规则处理。官网清单读不全就不给数字。数字与预期不符，先不要开。
 - **取回桌面端删掉的云端备份（dev-board#3025）**：桌面端逐个文件删除的备份在云端保留 30 天，期间用户看不到、不占空间、不计费。
   只在用户本人要求时做。要管理员会话，在服务器上走回环；国内站、国际站、案件库用法相同（案件库端口 9797）。
   1. 找到账号编号 `userId`：在官网管理后台「用户」里找到这个人（手机号、邮箱打码显示，逐个点开看完整的）和官网账户 id，再按它查 `account_binding` 的 `user_id`；
@@ -279,6 +294,10 @@ systemctl start awd-health-check && journalctl -u awd-health-check -n 30
   secret 位置见 EXTERNAL_SERVICES.md §1.1。
 - 开关与凭证 = env 里的 `MOBILE_RELAY_OSS_*` 五项（见 env.example）；不配即回落本地盘
   （desktop/团队服务器形态）。enabled=true 而配置不全会拒绝启动，属刻意设计。
+- 历史大文件分块可由桌面端直接从桶下载，省服务器出网流量（dev-board#2939，`MOBILE_RELAY_OSS_DIRECT_*`，默认关）。打开前依次做完：
+  桶绑自定义域名并配 https 证书；该域名写进该站全部隐私文件和品牌的 `sites.<id>.hosts.fileDownloads`，随桌面版发出；
+  在测试桶实测 V4 签名、响应头覆盖与子用户权限；影子计量对直连失败后改经服务器的同一块会记两次，先改掉。
+  `MOBILE_RELAY_OSS_DIRECT_REGION` 只写地域本身（`cn-beijing`），带 `oss-` 前缀会拒绝启动。已发布的旧版桌面端不认识这个接口，照旧经服务器下载。
 - 存量本地 blob 无需搬迁：storagePath 以 `/` 开头的旧行走双读兼容，最迟 30 天被
   ACK/TTL 消化。
   （会话已 DB 落库，重启不掉浏览器登录态）

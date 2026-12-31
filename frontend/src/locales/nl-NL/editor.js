@@ -3,6 +3,7 @@
 
 export default {
   invalidDocxSave: "Opslaan is mislukt. Het eerdere bestand is ongewijzigd. Houd het document open. Maak de laatste bewerkingen één voor één ongedaan en probeer na elke stap opnieuw op te slaan, totdat het lukt.",
+  invalidDocxLink: "Opslaan is mislukt: het eerdere bestand is ongewijzigd en uw bewerkingen zijn nog niet opgeslagen. De oorzaak is de link ‘{link}’ in de alinea ‘{paragraph}’. Deze begint met een paginanummer (of andere automatische tekst), direct gevolgd door een nootverwijzing, afbeelding of formule. Typ in de link een spatie na het paginanummer en sla opnieuw op. Helpt dat niet, schakel dan ‘Wijzigingen bijhouden’ uit voordat u de spatie typt.",
   officeToolNames: {
     "deadline_compute": "Termijn berekenen",
     "listAttachedFiles": "Bijlagen van deze beurt tonen",
@@ -96,6 +97,7 @@ export default {
   "engineOptimizing": "Geheugen wordt geoptimaliseerd zodat bewerken soepel blijft. Uw werk wordt eerst opgeslagen; dit duurt enkele seconden.",
   "engineOptimizingHint": "Typ hier verder; de tekst wordt daarna in het document gezet.",
   "engineTypedNotInserted": "Tekst die tijdens het optimaliseren van het geheugen is getypt, kon niet in het document worden gezet. Kopieer hem hier: {text}",
+  "revisionsNotShown": "Sommige bijgehouden wijzigingen in dit bestand konden niet worden weergegeven. Een deel van de tekst op het scherm is mogelijk al verwijderd. Ga uit van wat u in Word of WPS ziet.",
   "linkPreviewTitle": "Linkvoorbeeld",
   "linkPreviewUnavailable": "Deze verwijzing kan niet worden weergegeven. Uw leespositie blijft ongewijzigd.",
   "linkPreviewTruncated": "Fragment ingekort",

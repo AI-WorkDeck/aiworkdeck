@@ -228,6 +228,18 @@ test('an older case library is said to have no limit in force; before publishing
   assert.equal(none.reasonText('BUDGET'), '这位客户本月 AI 费用上限的剩余金额不够回答这个问题')
 })
 
+test('an older case library is only said not to be upgraded: publishing again would not make it comparable (dev-board#3010)', async () => {
+  const limit = { currency: 'CNY', monthlyCents: 3000, clients: 0, spent: [] }
+  for (const [remote, limitState, unknown] of [[{}, 'unsupported', false], [{ limit, agentId: 7, version: 1 }, 'on', true]]) {
+    const { vm } = await builder({
+      project: async () => ({ linked: true, remote: { exists: true, status: 'ACTIVE', ...remote } }),
+      updates: async () => ({ known: false }),
+    })
+    await vm.load(); await new Promise(resolve => setTimeout(resolve))
+    assert.deepEqual([vm.updates.known, vm.limitState, vm.unknown], [false, limitState, unknown])
+  }
+})
+
 test('the client portal knows nothing about limits or balances (dev-board#3010)', () => {
   for (const rel of ['components/dd/ClientAgentChat.vue', 'components/dd/DdClientWorkspace.vue'])
     assert.doesNotMatch(source(rel), /clientAgent\.limit|noBalance|NO_CREDITS|BUDGET|monthlyCents/, rel)
@@ -269,7 +281,8 @@ test('notes changed after publishing: the lawyer sees how many, and what is kept
   const notice = text.slice(text.indexOf('v-if="outdated"'), text.indexOf('</div>', text.indexOf('v-if="outdated"')))
   assert.ok(notice.indexOf('updates.blocked') > 0 && notice.indexOf('updates.blocked') < notice.indexOf('updates.count'))
   assert.match(notice, /@click="publish"/)
-  assert.match(text, /!updates\.known"[^>]*>\{\{ \$t\('clientAgent\.updates\.unknown'\)/)
+  assert.match(notice, /v-if="updates\.blocked"[^>]*@click="toggleStatus"/, 'pausing is one click away while clients may still see it')
+  assert.match(text, /v-if="unknown"[^>]*>\{\{ \$t\('clientAgent\.updates\.unknown'\)/)
 })
 
 test('notes that cannot be read and a failed comparison are each said, and the last result stays (dev-board#3010)', async () => {
@@ -300,6 +313,20 @@ test('notes that cannot be read and a failed comparison are each said, and the l
   assert.match(text, /v-if="updatesFailed"[^>]*role="status"[^>]*>\{\{ outdated \|\| unreadable \? \$t\('clientAgent\.updates\.failedKept'\) : \$t\('clientAgent\.updates\.failed'\)/)
   assert.match(vm.$t('clientAgent.updates.failed'), /这次没能比对/)
   assert.match(vm.$t('clientAgent.updates.failedKept'), /这次没能比对.*之前查到的结果/)
+})
+
+test('deleting the assistant takes its update reminder and a failed comparison with it', async () => {
+  let answer = async () => ({ known: true, updates: 2, blocked: 0, unreadable: 1 })
+  const { vm } = await builder({
+    project: async () => ({ linked: true, draft: { folders: ['客户须知'] }, remote: { exists: true, status: 'ACTIVE', version: 1, publishedAt: 'a' } }),
+    updates: () => answer(),
+  })
+  await vm.load(); await new Promise(resolve => setTimeout(resolve))
+  answer = async () => { throw new Error('offline') }
+  await vm.loadUpdates()
+  assert.deepEqual([vm.unreadable, vm.updatesFailed], [1, true])
+  vm.remove(); await new Promise(resolve => setTimeout(resolve))
+  assert.deepEqual([vm.remote, vm.updates, vm.updatesFailed], [{ exists: false }, null, false])
 })
 
 test('a failure about an earlier version is not shown for the new one', async () => {

@@ -3,6 +3,7 @@
 
 export default {
   invalidDocxSave: "Không lưu được. Tệp trước đó không thay đổi. Hãy giữ tài liệu đang mở. Hoàn tác các chỉnh sửa gần đây từng bước và thử lưu lại sau mỗi bước cho đến khi thành công.",
+  invalidDocxLink: "Không lưu được: tệp trước đó không thay đổi và các chỉnh sửa của bạn chưa được lưu. Nguyên nhân là liên kết “{link}” trong đoạn “{paragraph}”. Liên kết này bắt đầu bằng số trang (hoặc nội dung tự động khác), ngay sau đó là dấu chú thích, hình ảnh hoặc công thức. Hãy gõ một dấu cách sau số trang bên trong liên kết rồi lưu lại. Nếu vẫn không được, hãy tắt “Ghi lại thay đổi” trước khi gõ dấu cách.",
   officeToolNames: {
     "deadline_compute": "Tính thời hạn",
     "listAttachedFiles": "Liệt kê tệp đính kèm lượt này",
@@ -96,6 +97,7 @@ export default {
   "engineOptimizing": "Đang tối ưu bộ nhớ để việc chỉnh sửa luôn mượt. Công việc của bạn được lưu trước; mất vài giây.",
   "engineOptimizingHint": "Cứ tiếp tục gõ ở đây; văn bản sẽ được đưa vào tài liệu khi xong.",
   "engineTypedNotInserted": "Không thể đưa văn bản đã gõ trong lúc tối ưu bộ nhớ vào tài liệu. Hãy sao chép tại đây: {text}",
+  "revisionsNotShown": "Không thể hiển thị một số thay đổi được theo dõi trong tệp này. Một phần văn bản trên màn hình có thể đã bị xóa. Hãy căn cứ vào nội dung hiển thị trong Word hoặc WPS.",
   "linkPreviewTitle": "Xem trước liên kết",
   "linkPreviewUnavailable": "Không thể xem trước tham chiếu này. Vị trí đang đọc được giữ nguyên.",
   "linkPreviewTruncated": "Đoạn trích đã bị cắt bớt",

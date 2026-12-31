@@ -71,7 +71,9 @@ export function attachReviewBalloons({ canvas, execute, transport, locale = 'zh'
   const FAIL_RETRY_DELAYS = [1000, 2000, 4000, 8000]
   let failStreak = 0
   function readFailed() {
-    showNotice(labels.failed)
+    // The first failure stays quiet: its retry comes in a second and usually succeeds
+    // (resizing the pane is enough to fail one read), so a notice would only flash.
+    if (failStreak) showNotice(labels.failed)
     if (failStreak < FAIL_RETRY_DELAYS.length) schedule(FAIL_RETRY_DELAYS[failStreak++])
   }
   let enabled = false, cards = [], focusKey = '', busy = false, editingKey = '', pointerDown = false

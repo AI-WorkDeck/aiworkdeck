@@ -38,6 +38,19 @@ public interface MobileRelayBlobStore {
         throw new UnsupportedOperationException("Persistent backups unavailable");
     }
 
+    /** 一个短时有效的下载地址。地址本身就是凭证：不进日志、不进报错、不给前端。 */
+    record SignedDownload(String url, java.time.Instant expiresAt) {
+        @Override public String toString() { return "SignedDownload[expiresAt=" + expiresAt + "]"; }
+    }
+
+    /**
+     * 给本账户名下的一件内容签一个直连下载地址（dev-board#2939）；空 = 这里不提供直连，走原来的下载口。
+     * 归属与存在在这里核，签名本身不核。
+     */
+    default java.util.Optional<SignedDownload> signDownload(Long userId, String locator, long size) {
+        return java.util.Optional.empty();
+    }
+
     /** 打开内容流。调用方负责关闭。 */
     InputStream open(String locator) throws IOException;
 
@@ -45,6 +58,18 @@ public interface MobileRelayBlobStore {
 
     /** Lifecycle cleanup must independently prove the locator belongs to this cloud account. */
     default boolean ownedLocator(Long userId,String locator) { return false; }
+
+    /** One stored object, whether or not a row still names it. */
+    record StoredObject(String locator, java.time.Instant modifiedAt) {}
+
+    /** Everything under one account's own number, in transit and backed up. Fails when it cannot be read completely. */
+    default java.util.List<StoredObject> stored(Long userId) { throw new UnsupportedOperationException("Listing unavailable"); }
+
+    /** Fails unless deleting an object here leaves no older version of it behind. */
+    default void requireNoOldVersions() { throw new UnsupportedOperationException("Version state unavailable"); }
+
+    /** Ends the uploads one account never finished; the parts already sent go with them. */
+    default void abortUploads(Long userId) { throw new UnsupportedOperationException("Upload state unavailable"); }
 
     /** 删除失败只 warn 绝不抛——blob 删不掉不该挡住 ACK/TTL 的行级操作。 */
     void deleteQuietly(String locator);

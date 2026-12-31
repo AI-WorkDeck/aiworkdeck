@@ -54,15 +54,24 @@ public class TranscriptVocabularyService {
         Project project = project(projectId);
         List<Term> result = new ArrayList<>();
         List<Term> terms = stored(projectId);
+        Map<Long, Optional<Material>> read = new HashMap<>();
         for (Term term : terms) {
-            if (current(term, project, userId)) result.add(term);
+            if (current(term, project, userId, read)) result.add(term);
         }
         // New company information follows the same source rule, without creating a new consent prompt.
         // An exclusion belongs to the name: it still holds when the entry that carried it is unavailable.
         for (Term company : companies(project)) {
             if (named(result, company.text()).isEmpty()) result.add(company.withExcluded(excluded(terms, company.text())));
         }
-        return new Preview(List.copyOf(result.subList(0, Math.min(MAX_TERMS, result.size()))), false);
+        int left = MAX_TERMS;
+        List<Term> shown = new ArrayList<>();
+        for (Term term : result) if (excludedCompany(term) || left-- > 0) shown.add(term);
+        return new Preview(List.copyOf(shown), false);
+    }
+
+    /** It is not used and cannot be removed, only included again, so it takes no place on the list. */
+    private static boolean excludedCompany(Term term) {
+        return term.excluded() && (term.source() == Source.LISTED_COMPANY || term.source() == Source.TARGET_COMPANY);
     }
 
     /** Separate explicit entry path: it cannot replace the provenance of an existing candidate. */
@@ -95,7 +104,7 @@ public class TranscriptVocabularyService {
             Term existing = terms.stream().filter(t -> Objects.equals(t.id(), termId)).findFirst()
                     .or(() -> companies(project).stream().filter(t -> t.id().equals(termId)).findFirst())
                     .orElseThrow(TranscriptVocabularyService::invalidTerm);
-            if (!current(existing, project, userId)) throw denied();
+            if (!current(existing, project, userId, new HashMap<>())) throw denied();
             put(terms, existing.withExcluded(excluded));
             write(row, terms);
         });
@@ -107,10 +116,13 @@ public class TranscriptVocabularyService {
             ProjectTranscriptVocabulary row = row(projectId);
             List<Term> terms = decode(row);
             Term removed = terms.stream().filter(t -> Objects.equals(t.id(), termId)).findFirst().orElse(null);
-            if (removed == null) return;
+            // A company name the list shows is not stored until someone acts on it; removing it is such an act.
+            String name = removed != null ? removed.text()
+                    : companies(project).stream().filter(t -> t.id().equals(termId)).map(Term::text).findFirst().orElse(null);
+            if (name == null) return;
             terms.remove(removed);
             // A removed name must not return by itself as the company name.
-            named(companies(project), removed.text()).ifPresent(company -> terms.add(company.withExcluded(true)));
+            named(companies(project), name).ifPresent(company -> put(terms, company.withExcluded(true)));
             write(row, terms);
         });
     }
@@ -118,11 +130,12 @@ public class TranscriptVocabularyService {
     private Term save(Long userId, Long projectId, Term candidate) {
         return transactions.execute(tx -> {
             Project project = lock(userId, projectId);
-            if (!current(candidate, project, userId)) throw denied();
+            Map<Long, Optional<Material>> read = new HashMap<>();
+            if (!current(candidate, project, userId, read)) throw denied();
             ProjectTranscriptVocabulary row = row(projectId);
             List<Term> terms = decode(row);
             Term existing = named(terms, candidate.text()).orElse(null);
-            if (existing != null && current(existing, project, userId)) return existing;
+            if (existing != null && current(existing, project, userId, read)) return existing;
             boolean wasExcluded = existing != null && existing.excluded();
             if (candidate.source() == Source.MANUAL) {
                 Optional<Term> company = named(companies(project), candidate.text());
@@ -130,7 +143,7 @@ public class TranscriptVocabularyService {
                 // Do not allow an already sourced candidate to be relabelled as manual by dropping its source.
                 if (existing != null && existing.source() == Source.MATERIAL) throw selectFromMaterial();
             }
-            if (existing == null) makeRoom(terms, project, userId);
+            makeRoom(terms, existing, project, userId, read);
             Term saved = candidate.withExcluded(wasExcluded);
             put(terms, saved);
             write(row, terms);
@@ -139,11 +152,12 @@ public class TranscriptVocabularyService {
     }
 
     /** Only terms that can be used now count towards the limit; nobody can see or remove the others. */
-    private void makeRoom(List<Term> terms, Project project, Long userId) {
+    private void makeRoom(List<Term> terms, Term replaced, Project project, Long userId, Map<Long, Optional<Material>> read) {
         if (terms.size() < MAX_TERMS) return;
-        List<Term> unavailable = terms.stream().filter(t -> !current(t, project, userId)).toList();
-        if (terms.size() - unavailable.size() >= MAX_TERMS) throw full();
-        if (terms.size() < MAX_STORED) return;
+        List<Term> unavailable = terms.stream().filter(t -> !current(t, project, userId, read)).toList();
+        long taken = terms.stream().filter(t -> !excludedCompany(t) && !unavailable.contains(t)).count();
+        if (taken >= MAX_TERMS) throw full();
+        if (replaced != null || terms.size() < MAX_STORED) return;
         // The oldest unavailable term gives way, but never an exclusion the lawyer made.
         terms.remove(unavailable.stream().filter(t -> !t.excluded()).findFirst().orElseThrow(TranscriptVocabularyService::full));
     }
@@ -167,26 +181,34 @@ public class TranscriptVocabularyService {
         if (fileId == null) throw denied();
         ProjectFile file = files.findById(fileId).orElseThrow(TranscriptVocabularyService::denied);
         if (!Objects.equals(file.getProjectId(), projectId) || Boolean.TRUE.equals(file.getIsFolder())
+                // A recording's text is itself a transcript; names taken from it would lose their real source
+                || MeetingRecordingService.isTranscribableMediaName(file.getName())
                 || !access.canRead(file, userId) || access.aiRefusal(file) != null) throw denied();
         return file;
     }
 
-    private boolean current(Term term, Project project, Long userId) {
+    private record Material(String text, String version) {}
+
+    /** Each file is read once per call, however many names came from it. */
+    private boolean current(Term term, Project project, Long userId, Map<Long, Optional<Material>> read) {
         if (term.source() == null) return false;
         return switch (term.source()) {
             case MANUAL -> term.fileId() == null && term.enteredBy() != null;
             case LISTED_COMPANY -> project.getListedCompanyName() != null && term.text().equals(project.getListedCompanyName().strip());
             case TARGET_COMPANY -> project.getTargetCompanyName() != null && term.text().equals(project.getTargetCompanyName().strip());
-            case MATERIAL -> {
-                try {
-                    ProjectFile file = material(project.getId(), term.fileId(), userId);
-                    String text = texts.extractTextWithoutOcr(file);
-                    yield text != null && Objects.equals(term.sourceVersion(), fingerprint(file, text))
-                            && term.start() >= 0 && term.end() <= text.length() && term.end() > term.start()
-                            && text.substring(term.start(), term.end()).equals(term.text());
-                } catch (IOException | IllegalArgumentException unavailable) { yield false; }
-            }
+            case MATERIAL -> read.computeIfAbsent(term.fileId(), id -> readMaterial(project.getId(), id, userId))
+                    .filter(m -> Objects.equals(term.sourceVersion(), m.version())
+                            && term.start() >= 0 && term.end() <= m.text().length() && term.end() > term.start()
+                            && m.text().substring(term.start(), term.end()).equals(term.text())).isPresent();
         };
+    }
+
+    private Optional<Material> readMaterial(Long projectId, Long fileId, Long userId) {
+        try {
+            ProjectFile file = material(projectId, fileId, userId);
+            String text = texts.extractTextWithoutOcr(file);
+            return text == null ? Optional.empty() : Optional.of(new Material(text, fingerprint(file, text)));
+        } catch (IOException | IllegalArgumentException unavailable) { return Optional.empty(); }
     }
 
     private static List<Term> companies(Project project) {

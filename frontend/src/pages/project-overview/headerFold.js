@@ -35,6 +35,7 @@ const shown = (el) => !!el && el.getClientRects().length > 0
 
 export const headerFoldData = () => ({
   headerMoreOpen: false, // 「⋯」菜单（Q28 / X-S10）
+  statusMoreOpen: false, // 窄屏底栏「⋯」菜单
   headerFolded: [],
 })
 
@@ -45,7 +46,7 @@ export const headerFoldComputed = {
     const items = []
     const add = (key, label, run, on = false) => items.push({ key, label, run, on })
     if (folded('promote')) add('promote', this.$t('workbench.chatMode.promoteAction'), () => this.handlePromoteScratchWorkspace())
-    if (folded('copy')) add('copy', this.$t('workbench.scratchCopyTitle'), () => this.openScratchTransfer())
+    if (folded('copy')) add('copy', this.$t('workbench.scratchCopyAction'), () => this.openScratchTransfer())
     if (folded('lang')) add('language', this.$t('common.languagePickerLabel'), () => this.$refs.headerLangPicker.openDropdown())
     if (folded('theme')) add('appearance', this.$t('workbench.appearance'), () => this.openThemeMenu(this.themeCurrentIndex()))
     if (folded('panels')) add('sidebar', this.sidebarCollapsed ? this.$t('workbench.expandSidebar') : this.$t('workbench.collapseSidebar'), () => this.toggleSidebar(), !this.sidebarCollapsed)
@@ -60,6 +61,28 @@ export const headerFoldComputed = {
     }
     if (folded('settings')) add('settings', this.$t('workbench.settingsTabName'), () => this.onAvatarMenuSettings())
     return items
+  },
+  // 窄屏底栏「⋯ 更多工具」里的可操作项，顺序与底栏一致
+  statusMoreItems() {
+    const items = []
+    const add = (key, label, run, opts = {}) => items.push({ key, label, run, ...opts })
+    for (const t of (this.bottomToolsList || [])) {
+      add('tool:' + t.key, t.label, () => this.openToolFromStatusBar(t.key), { on: !!(this.showToolsPanel && this.activeToolKey === t.key) })
+    }
+    if (this.isRecording) {
+      add('recording', this.$t('workbench.recordingActive'), () => this.openSettingsTab({ nav: 'work_log' }), { dot: 'recording' })
+    }
+    if (this.hasNamedProject && this.versionWorkStatus && this.versionWorkStatus.enabled && (this.versionWorkStatus.working || this.versionWorkStatus.onDraft)) {
+      add('version', this.versionWorkStatusLabel, () => this.goHandleAdoptConflict(), { dot: 'amber' })
+    }
+    if (this.collabLinked) {
+      add('collab', this.collabStateText, () => this.openCollab('casefile'), { dot: this.collabTone })
+    }
+    return items
+  },
+  statusMoreAriaLabel() {
+    const base = this.$t('workbench.moreTools')
+    return this.isRecording ? `${base} · ${this.$t('workbench.recordingActive')}` : base
   },
 }
 
@@ -82,6 +105,9 @@ export const headerFoldMethods = {
   },
 
   fitHeader() {
+    if (this.statusMoreOpen && typeof window !== 'undefined' && window.innerWidth > 768) {
+      this.statusMoreOpen = false
+    }
     const header = this.$el && this.$el.querySelector && this.$el.querySelector('.project-header')
     if (!shown(header)) return // another page is on top: sizes are 0
     const start = header.querySelector('.header-left')
@@ -176,5 +202,41 @@ export const headerFoldMethods = {
   // The language list was opened from 「⋯」: its own button is not there to take the focus back
   onHeaderLangClose() {
     if (this.headerFolded.includes('lang')) this.focusHeaderMore()
+  },
+
+  // ---- 底栏「⋯ 更多工具」键盘操作：照顶栏「⋯」的做法 ----
+  onStatusMoreKey(e) {
+    const key = e && e.key
+    const items = Array.from(this.$el.querySelectorAll('.status-more-menu .theme-menu-item[role="menuitem"]'))
+    const index = items.indexOf(document.activeElement)
+    const activate = key === 'Enter' || key === ' ' || key === 'Spacebar'
+    if (!this.statusMoreOpen || (activate && index < 0)) {
+      if (!activate && key !== 'ArrowDown' && key !== 'ArrowUp') return
+      e.preventDefault()
+      this.statusMoreOpen = !this.statusMoreOpen
+      if (this.statusMoreOpen) this.$nextTick(() => {
+        const now = this.$el.querySelectorAll('.status-more-menu .theme-menu-item[role="menuitem"]')
+        if (now.length) now[key === 'ArrowUp' ? now.length - 1 : 0].focus()
+      })
+      return
+    }
+    const act = themeMenuKeyAction(key, index < 0 && key === 'ArrowUp' ? 0 : index, items.length)
+    if (!act) return
+    if (!act.keepDefault) e.preventDefault()
+    if (act.type === 'move') items[act.index].focus()
+    else if (act.type === 'pick') this.runStatusMoreItem(this.statusMoreItems[act.index])
+    else {
+      this.statusMoreOpen = false
+      if (!act.keepDefault) this.focusStatusMore()
+    }
+  },
+  runStatusMoreItem(item) {
+    this.statusMoreOpen = false
+    this.focusStatusMore()
+    if (item) item.run()
+  },
+  focusStatusMore() {
+    const el = this.$el && this.$el.querySelector && this.$el.querySelector('.status-more-btn')
+    if (el && el.focus) el.focus()
   },
 }

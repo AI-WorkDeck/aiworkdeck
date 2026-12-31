@@ -27,7 +27,7 @@
         <template v-if="projectId">
           <strong>{{ status.project?.name || $t('workbench.mobileReceive.missingProject') }}</strong>
           <span>{{ $t('workbench.mobileReceive.project') }}: {{ status.project?.key || projectId }}</span>
-          <span>{{ status.project?.path || $t('workbench.mobileReceive.managedPath') }}</span>
+          <span class="receive-path">{{ status.project?.path || $t('workbench.mobileReceive.managedPath') }}</span>
         </template>
         <small>{{ $t('workbench.mobileReceive.matchHint') }}</small>
       </view>
@@ -38,9 +38,9 @@
       <view class="receive-list">
         <p v-if="!items.length">{{ $t('workbench.mobileReceive.empty') }}</p>
         <view v-for="item in items" :key="item.id" class="receive-item">
-          <view class="receive-item-title"><strong>{{ item.fileName }}</strong><span :class="{ 'receive-error': mustFix(item) }">{{ $t('workbench.mobileReceive.' + item.phase) }}</span></view>
+          <view class="receive-item-title"><strong class="receive-file-name">{{ item.fileName }}</strong><span :class="{ 'receive-error': mustFix(item) }">{{ $t('workbench.mobileReceive.' + item.phase) }}</span></view>
           <span>{{ item.project.name || $t('workbench.mobileReceive.missingProject') }} · {{ $t('workbench.mobileReceive.project') }} {{ item.project.key }}</span>
-          <span v-if="item.phase === 'saved' || item.phase === 'savedPendingAck'">{{ item.savedPath }}</span>
+          <span v-if="item.phase === 'saved' || item.phase === 'savedPendingAck'" class="receive-path">{{ item.savedPath }}</span>
           <span v-if="item.message" :class="{ 'receive-error': mustFix(item) }">{{ $t('workbench.mobileReceive.error_' + item.message) }}</span>
           <small>{{ $t('workbench.mobileReceive.updated') }}: {{ dateTime(item.updatedAt) }}</small>
         </view>
@@ -108,7 +108,7 @@ export default {
   methods: {
     // 手机采集整理在云端用 AI：打开这里时问一次（dev-board#2650）；收文件本身不受影响
     async askConsent() { try { await requireCloudConsent({ opening: true }); this.consentNeeded = false } catch (_) { this.consentNeeded = true } },
-    mustFix(item) { return item.phase === 'failed' && ['project', 'save'].includes(item.message) },
+    mustFix(item) { return item.phase === 'failed' && ['project', 'save', 'gone'].includes(item.message) },
     dateTime(value) { return value ? new Date(value).toLocaleString() : '—' },
     time(value) { return value ? new Date(value).toLocaleTimeString() : this.$t('workbench.mobileReceive.notChecked') },
     async refresh() {
@@ -157,6 +157,7 @@ export default {
 .receive-item-title { align-items: flex-start; }
 .receive-item-title span { flex-shrink: 0; }
 .receive-item-title strong { min-width: 0; }
+.receive-path, .receive-file-name { text-autospace: no-autospace; }
 .receive-error, .attention { color: #c45843; }
 .receive-consent { margin-bottom: 12px; }
 .receive-panel small { opacity: .7; }

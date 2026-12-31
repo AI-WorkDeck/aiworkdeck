@@ -23,6 +23,9 @@ import java.util.*;
 @Service
 @lombok.RequiredArgsConstructor
 public class ImService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
+
     public static final int MAX_FILE_BYTES = 8 * 1024 * 1024;
     public static final String FILE_UNAVAILABLE = "抱歉文件还在准备中，请联系您的律师。";
     static final long MAX_CONVERSATION_BYTES = 100L * 1024 * 1024;
@@ -143,7 +146,7 @@ public class ImService {
                 throw portalDenied(userId, invited, switch (reason) {
                     case ACCESS_REVOKED -> DENIED_ACCESS_REVOKED;
                     case SHARED_CODE -> DENIED_GENERIC_CODE;
-                    case CODE_INACTIVE -> DENIED_CODE_INACTIVE;
+                    case CODE_INACTIVE, CASE_DELETED -> DENIED_CODE_INACTIVE;
                 });
             }
             portalProjectId = portalCode.getProjectId();
@@ -264,6 +267,7 @@ public class ImService {
             throw bad(com.checkba.service.LangText.of("项目不存在或无权访问", "Project does not exist or access denied"));
         ImConversation c = conversations.findByProjectId(projectId).orElse(null);
         if (c == null) {
+            projectPermissions.requireActiveOwner(projectId);
             c = new ImConversation(); c.setId(UUID.randomUUID().toString()); c.setType("GROUP");
             String title = Objects.toString(project.getName(), com.checkba.service.LangText.of("项目", "Project")) + com.checkba.service.LangText.of(" · 项目群", " · Project Group");
             c.setTitle(title.substring(0, Math.min(128, title.length()))); c.setOwnerId(project.getUserId());
@@ -408,6 +412,7 @@ public class ImService {
                 throw bad(com.checkba.service.LangText.of("消息重试标识已用于其他内容", "Message retry key has already been used for different content"));
             return messageView(old, me);
         }
+        requireActiveOwner(c);
         if (!attachmentId.isBlank()) {
             ImAttachment file = requireAttachment(c.getId(), attachmentId);
             if (!file.getUploadedBy().equals(me.getUserId())) throw bad(com.checkba.service.LangText.of("只能发送自己上传的文件", "You can only send files that you uploaded"));
@@ -419,6 +424,12 @@ public class ImService {
         message.setCreatedAt(Instant.now()); messages.saveAndFlush(message);
         c.setLastMessageAt(message.getCreatedAt()); conversations.save(c);
         return messageView(message, me);
+    }
+
+    /** A project's chat takes nothing new while the project has no owner; its history stays readable. */
+    private void requireActiveOwner(ImConversation c) {
+        Long projectId = ImAgentService.projectAssociation(c);
+        if (projectId != null && projectPermissions != null) projectPermissions.requireActiveOwner(projectId);
     }
 
     private Object markRead(ImConversation c, ImMember me, Map<String,Object> p) {
@@ -459,6 +470,7 @@ public class ImService {
                 return attachmentView(old, me);
             }
         }
+        requireActiveOwner(c);
         if (fromClient && attachments.totalSizeBy(c.getId(), me.getUserId()) + bytes.length > clientMaxTotalBytes())
             throw new ImLimitException(ImLimitException.QUOTA_FULL, clientMaxTotalBytes(), com.checkba.service.LangText.of(
                     "你在本项目上传的文件总量已达 " + mib(clientMaxTotalBytes()) + "MiB 上限，请联系律师",
@@ -632,7 +644,7 @@ public class ImService {
             Map<String,Object> result = new LinkedHashMap<>(); result.put("id", m.getId()); result.put("uid", m.getUid());
             result.put("clientMessageId", m.getClientMessageId()); result.put("senderId", m.getSenderId());
             boolean agent = "AGENT".equals(m.getActorType()); result.put("actorType", agent ? "AGENT" : "HUMAN");
-            String senderName = agent ? m.getAgentName() : displayName(senders.get(m.getSenderId()));
+            String senderName = agent ? m.getAgentName() : com.checkba.service.account.AccountNames.shown(accountNames, m.getSenderId(), displayName(senders.get(m.getSenderId())));
             // dev-board#2142: a client never sees a lawyer's phone/email (a bridged account's display name is its masked phone).
             if (client && !agent && !clientSenders.contains(m.getSenderId()) && com.checkba.service.ContactDetails.looksLike(senderName))
                 senderName = com.checkba.service.LangText.of("律师", "Lawyer");
@@ -682,7 +694,7 @@ public class ImService {
             throw bad(com.checkba.service.LangText.of("文件来源编号无效", "Invalid file source ID"));
         return UUID.fromString(raw).toString();
     }
-    private String displayName(Long userId) { return displayName(users.findById(userId).orElse(null)); }
+    private String displayName(Long userId) { return com.checkba.service.account.AccountNames.shown(accountNames, userId, displayName(users.findById(userId).orElse(null))); }
     private static String displayName(User user) { return Optional.ofNullable(user).map(User::getDisplayName).filter(s -> !s.isBlank()).orElse(com.checkba.service.LangText.of("用户", "User")); }
     static String safeName(String name) {
         String clean = name.replace('\\', '/'); clean = clean.substring(clean.lastIndexOf('/') + 1);

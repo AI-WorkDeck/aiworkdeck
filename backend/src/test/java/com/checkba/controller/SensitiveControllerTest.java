@@ -142,6 +142,17 @@ class SensitiveControllerTest {
         }
     }
 
+    /** Switched off (dev-board#2801), a restored file is still created with its mark, as with the switch on. */
+    @Test void restoreWithTheSwitchOffStillMarksTheRestoredFile() throws Exception {
+        boolean before = AiBlockedFeature.set(false);
+        try {
+            projectRecoveryPersistsAndReloadsWithShortPassword();
+        } finally {
+            AiBlockedFeature.set(before);
+        }
+        verify(files).createAiBlockedFile(eq(2L), any(), anyString(), anyString(), anyLong(), anyString(), anyString(), eq(9L));
+    }
+
     @Test void absentProjectRecoveryDoesNotPickUnrelatedMaterial() throws Exception {
         file(); when(members.hasReadPermission(2L, 9L)).thenReturn(true);
         var kit = new ProjectFile(); kit.setId(3L); kit.setProjectId(2L); kit.setFilePath("projects/2/other.txt.awd-recovery");

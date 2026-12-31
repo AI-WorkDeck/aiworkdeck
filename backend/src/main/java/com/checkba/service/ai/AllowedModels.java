@@ -85,11 +85,11 @@ public enum AllowedModels {
 
     DEEPSEEK_V4_PRO("deepseek/deepseek-v4-pro", "DeepSeek V4 Pro",
             Vendor.DEEPSEEK, Region.GLOBAL, 1_048_576,
-            tier(0, 0.888188, 1.5463)),
+            tier(0, 0.9, 1.7)),   // OpenRouter headline, checked 2026-12-30
 
     GLM_5_2("z-ai/glm-5.2", "GLM-5.2",
             Vendor.ZHIPU, Region.GLOBAL, 1_048_576,
-            tier(0, 0.007, 5.8)),   // OpenRouter headline (Wafer), checked 2026-12-11; 7/8 live probes routed there
+            tier(0, 0.065, 5.2)),   // OpenRouter headline (Wafer US), checked 2026-12-30
 
     KIMI_K2_6("moonshotai/kimi-k2.6", "Kimi K2.6",
             Vendor.MOONSHOT, Region.GLOBAL, 262_144,

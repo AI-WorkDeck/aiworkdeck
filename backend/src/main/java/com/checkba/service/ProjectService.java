@@ -22,9 +22,9 @@ import org.springframework.util.StringUtils;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -35,6 +35,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class ProjectService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     private final ProjectRepository projectRepository;
     private final ProjectMemberRepository projectMemberRepository;
@@ -64,10 +66,15 @@ public class ProjectService {
 
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
+    /** 本实例是律所案件库（只有 case profile 打开）：在这里建的项目记下建案人所属的律所。 */
+    @org.springframework.beans.factory.annotation.Value("${lawfirm.case-library:false}")
+    private boolean caseLibrary;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.lawfirm.LawFirmAuthority lawFirmAuthority;
     @org.springframework.beans.factory.annotation.Autowired
     private com.checkba.repository.ProjectRemoteRepository cloudProjectRemotes;
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.checkba.service.mobile.MobileDirectoryPurgeMarkers directoryPurgeMarkers;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ProjectCleanupService cleanups;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private ProjectCreationPolicy projectCreationPolicy;
 
@@ -97,15 +104,25 @@ public class ProjectService {
      * 这些表全部只存一个裸 Long 的 projectId（没有 JPA 关联），而各 profile 都是
      * hibernate ddl-auto=update——裸 Long 列不会生成外键，数据库层也就没有
      * ON DELETE CASCADE。级联只能在这里手写，漏一张表就是一批永久孤儿行。
-     * 新增项目级实体时同步往这里加一条。
+     * 新增项目级实体时同步往这里加一条；没有项目编号的子表写进 {@link #PROJECT_CONTENT}。
+     * 漏了 {@code ProjectDeleteCoverageTest} 会红；确实要留的，在 {@link ProjectDeletionRetention#KEPT} 写明理由。
      */
     private static final List<String> PROJECT_SCOPED_ENTITIES = List.of(
             "ProjectTranscriptVocabulary", "ProjectTranscriptConsent",
-            "MeetingTranscriptOriginal", "MeetingRecording", "ProjectMember", "ProjectFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
-            "ProjectMemory", "ProjectInvitation", "ProjectRemote", "ProjectTask",
-            "ProjectAiMessage", "EvidenceLink", "WorkSession",
+            "MeetingTranscriptOriginal", "MeetingTranscriptAttempt", "MeetingRecording", "ProjectMember", "ProjectFile", "HandDeletedFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
+            "ProjectMemory", "ProjectInvitation", "ProjectHandoverRequest", "ProjectRemote", "ProjectTask",
+            "ProjectAiMessage", "EvidenceLink", "WorkSession", "TencentMeetingRecord",
             "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest",
-            "ClientAgentSpend", "ClientAgentHold", "TabularTableShare");
+            // The client assistant, the row its own code locks last at the end. What it cost stays (ProjectDeletionRetention).
+            "ClientAgentMessage", "ClientAgentEscalation", "ClientAgent",
+            // dev-board#3020: the work done in the case.
+            "DocFileLink", "DocInsightFinding", "DocInsightEntity", "DocInsightRun", "ExtractionCell",
+            "PluginDoc", "PluginAgentSession", "PluginJob", "TabularBatchSnapshot", "TabularCellComment",
+            "TabularRowAssignment", "TabularTableShare", "TabularTemplate", "Tag", "ShareholderMeetingCheck",
+            "AssistantAssignment", "UserAssistantMatter", "ImageAssetGeneration",
+            "ProjectObjectLocalOnly", "ProjectObjectPlan",
+            // Append-only only while the case exists; that the case was deleted is in the firm's own audit log.
+            "TabularAuditEvent", "CollabEvent", "MessageCenterNotice");
 
     /**
      * 项目建好了（dev-board#438）。{@code VersionLifecycleService} 监听它自动开启版本记录——
@@ -176,6 +193,8 @@ public class ProjectService {
             project.setCreateRequestId(request.getClientRequestId().strip());
         }
         assignCloudBillingOwner(project, userId);
+        // 只认名录查到的律所，不认请求里带的；查不到就留空，不挡建项目（dev-board#2715）。此时还没有加任何行锁。
+        if (caseLibrary && lawFirmAuthority != null) project.setFirmId(lawFirmAuthority.firmOf(userId).firmId());
 
         if (request.getListedCompanyInfo() != null) {
             project.setListedCompanyInfoJson(JSONUtil.toJsonStr(request.getListedCompanyInfo()));
@@ -343,13 +362,13 @@ public class ProjectService {
 
             // Determine Manager info
             // Owner is the manager
-            userRepository.findById(p.getUserId()).ifPresent(u -> {
+            userRepository.findById(p.getUserId()).ifPresentOrElse(u -> {
                 dto.setManagerId(u.getId());
                 // local-mode 下 owner 可能是库里存了中文哨兵值的本机用户，按界面语言本地化
                 // （项目列表页「Lead: {name}」提示读的就是这个字段）
                 dto.setManagerName(LocalIdentityService.displayNameOf(u.getDisplayName()));
                 dto.setManagerAvatarUrl(u.getAvatarUrl());
-            });
+            }, () -> dto.setManagerName(com.checkba.service.account.AccountNames.shown(accountNames, p.getUserId(), null)));
 
             return dto;
         }).collect(Collectors.toList());
@@ -460,11 +479,26 @@ public class ProjectService {
 
     private static final String IN_CONVERSATIONS = ".conversationId in (select m.conversationId from ProjectAiMessage m where m.projectId = :pid)";
     private static final String IN_FILES = ".fileId in (select f.id from ProjectFile f where f.projectId = :pid)";
+    private static final String IN_EXTRACTIONS = ".runId in (select r.id from ExtractionRun r where r.projectId = :pid)";
     /**
-     * 删项目不管、但还留着助理对话与文件内容的行（dev-board#2588）。都在消息、文件行还在的时候删。
-     * token_usage 不在内：那是花费记录，没有内容。
+     * 抽取运行的行留着核对花费（{@link ProjectDeletionRetention}），问题和范围这些内容清空；没跑完的就此结束，
+     * 不再占着发起人「同时最多几个」的名额。
      */
-    private static final List<String> ASSISTANT_WORKSPACE_CONTENT = List.of(
+    public static final String CLOSE_EXTRACTION_RUNS = com.checkba.repository.ExtractionRunRepository.CLOSE_WITHOUT_CONTENT + "where r.projectId = :pid";
+    /**
+     * 助理交办的运行同样只留花费：正文、文件名和触发去重用的键清掉，没跑完的就此结束，不再被当作排队或在跑。
+     * 会话与运行编号不动，没结清的费用之后还要靠它们结清。
+     */
+    public static final String CLOSE_ASSIGNMENT_RUNS = "update AssistantAssignmentRun r set r.triggerDetail = null, r.failureMessage = null, r.did = null, "
+            + "r.needs = null, r.remarks = null, r.title = null, r.entryTag = null, r.idempotencyKey = concat('deleted:', cast(r.id as string)), "
+            + "r.finishedAt = case when r.status in ('QUEUED', 'RUNNING') then :now else r.finishedAt end, "
+            + "r.status = case when r.status in ('QUEUED', 'RUNNING') then 'FAILED' else r.status end "
+            + "where r.projectId = :pid";
+    /**
+     * 对话与文件的内容（dev-board#2588 起只管助理工作区，dev-board#3020 起所有项目都删）：没有项目编号、或只删一部分的行。
+     * 都在消息、文件行还在的时候删。token_usage 不在内：那是花费记录，没有内容。
+     */
+    private static final List<String> PROJECT_CONTENT = List.of(
             "ProjectAiMessageAttachment e where e.messageId in (select m.id from ProjectAiMessage m where m.projectId = :pid)",
             "ConversationSummary e where e.projectId = :pid or e" + IN_CONVERSATIONS,
             "ConversationFileChange e where e.projectId = :pid or e" + IN_CONVERSATIONS,
@@ -477,7 +511,14 @@ public class ProjectService {
             "ProjectFileReview e where e.projectId = :pid",
             "PendingRevision e where e.projectId = :pid",
             "ProjectFileTextCache e where e" + IN_FILES,
-            "FileVariable e where e" + IN_FILES);
+            "FileVariable e where e" + IN_FILES,
+            "FileTag e where e" + IN_FILES + " or e.tagId in (select t.id from Tag t where t.projectId = :pid)",
+            "ExtractionFile e where e" + IN_EXTRACTIONS,
+            "ExtractionRunColumn e where e" + IN_EXTRACTIONS,
+            "PluginDocEntry e where e.docId in (select d.id from PluginDoc d where d.projectId = :pid)",
+            "AssistantAssignmentSeenFile e where e.assignmentId in (select a.id from AssistantAssignment a where a.projectId = :pid)",
+            // 律师改成「对我所有案件生效」的那几条属于本人，留着
+            "HarnessEvolutionEntry e where e.projectId = :pid and (e.scope is null or e.scope <> 'user')");
 
     /**
      * 助理删掉时，连同它的自有工作区（对话、附件、它写的文件与磁盘目录）一起删。只认助理工作区，别的项目一律拒绝；
@@ -488,12 +529,7 @@ public class ProjectService {
         Project workspace = projectRepository.findById(id).orElse(null);
         if (workspace == null) return;
         if (!workspace.isAssistantWorkspace()) throw new IllegalStateException("Not an assistant workspace: " + id);
-        workSessions.runProjectDeletion(id, () -> {
-            for (String rows : ASSISTANT_WORKSPACE_CONTENT) {
-                entityManager.createQuery("delete from " + rows).setParameter("pid", id).executeUpdate();
-            }
-            deleteProjectLocked(id);
-        });
+        workSessions.runProjectDeletion(id, () -> deleteProjectLocked(id));
     }
 
     /**
@@ -503,7 +539,7 @@ public class ProjectService {
     @Transactional
     public void purgeDeletedAssistantWorkspace(Long id) {
         if (projectRepository.existsById(id)) return;
-        for (String rows : ASSISTANT_WORKSPACE_CONTENT) {
+        for (String rows : PROJECT_CONTENT) {
             entityManager.createQuery("delete from " + rows).setParameter("pid", id).executeUpdate();
         }
         entityManager.createQuery("delete from ProjectAiMessage m where m.projectId = :pid").setParameter("pid", id).executeUpdate();
@@ -551,6 +587,140 @@ public class ProjectService {
         });
     }
 
+    /**
+     * What came of deleting a project of a closed account.
+     *
+     * @param done  the project is gone; false when it no longer is plainly that person's alone, and nothing was touched
+     * @param left  under the kept copies of this number, what is not known to be this project's (relative to the storage root)
+     */
+    public record ClosureDeletion(boolean done, List<String> left) {}
+
+    /**
+     * Deletes one project of an account that is already gone (dev-board#2715), after checking everything once more under
+     * the project's lock. There is no account row and no quota to settle any more.
+     *
+     * @param untouched whether still nobody else has had to do with the project; asked inside the same transaction
+     */
+    @Transactional
+    public ClosureDeletion deleteForClosedAccount(Long id, Long ownerId, String expectedUid, java.util.function.BooleanSupplier untouched) {
+        ClosureDeletion[] result = {new ClosureDeletion(false, List.of())};
+        workSessions.runProjectDeletion(id, () -> {
+            Project project = entityManager.find(Project.class, id, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+            if (project == null) {
+                result[0] = new ClosureDeletion(true, List.of());
+                return;
+            }
+            if (!java.util.Objects.equals(expectedUid, project.getUid()) || !ownerId.equals(project.getUserId())
+                    || !Project.OWNER_UNVERIFIED.equals(project.getOwnerState()) || StringUtils.hasText(project.getLocalRoot())
+                    || !project.isHiddenWorkspace() && project.getFirmId() != null
+                    || !untouched.getAsBoolean() || !storedInItsOwnFolder(id)) return;
+            boolean ownsHistory = projectRepoService.ownsRepository(id);
+            String memoryRepoKey = com.checkba.version.memory.MemoryRealm.project(id).repoKey();
+            for (Path path : List.of(storageResolver.projectRoot(id), projectRepoService.gitDir(id), projectRepoService.objects().projectRoot(id),
+                    memoryRepoService.gitDir(memoryRepoKey), memoryRepoService.workTree(memoryRepoKey))) requireCloudPath(path);
+            List<String> only = new java.util.ArrayList<>(), left = new java.util.ArrayList<>();
+            sortKeptCopies(id, ownerId, only, left);
+            sortPluginFiles(project, only, left);
+            if (!ownsHistory) left.add("repos/project-" + id + ".git");
+            cleanups.begin(id);
+            cleanups.register(id, true, ownsHistory, false, true, List.of(), only);
+            deleteRows(id);
+            projectRepository.deleteById(id);
+            storageResolver.invalidate(id);
+            result[0] = new ClosureDeletion(true, left);
+        });
+        return result[0];
+    }
+
+    /** Never follow a persisted storage key into another project or out of the storage root. */
+    private boolean storedInItsOwnFolder(Long id) {
+        return projectFileRepository.findByProjectId(id).stream().map(ProjectService::storageKey).filter(java.util.Objects::nonNull)
+                .allMatch(key -> key.startsWith("projects/" + id + "/") && !key.contains("\\")
+                        && !java.util.Arrays.asList(key.split("/")).contains(".."));
+    }
+
+    /**
+     * The two folders of kept copies are named after the project's number only, and numbers start over with a new
+     * database. The names inside follow from this project's own files; anything else there is not known to be its.
+     */
+    private void sortKeptCopies(Long id, Long ownerId, List<String> own, List<String> others) {
+        java.util.Set<String> files = new java.util.HashSet<>(), inputs = new java.util.HashSet<>(), mirrors = new java.util.HashSet<>();
+        for (var file : projectFileRepository.findByProjectId(id)) {
+            if (StringUtils.hasText(file.getUid())) {
+                files.add(sha256(file.getUid()));
+                inputs.add(sha256(ownerId + ":" + file.getUid()));
+            }
+            String key = storageKey(file);
+            if (key == null) continue;
+            mirrors.add(com.checkba.service.mobile.DocumentMirrorWriter.keptKey(id, key));
+            mirrors.add(com.checkba.service.mobile.DocumentMirrorWriter.stateKey(id, key));
+        }
+        String mirror = com.checkba.service.mobile.DocumentMirrorWriter.KEPT_ROOT + "/" + id, kept = "retained-originals/" + id;
+        for (String name : names(mirror)) (mirrors.contains(mirror + "/" + name) ? own : others).add(mirror + "/" + name);
+        for (String name : names(kept)) {
+            String path = kept + "/" + name;
+            if (name.equals("drafts")) {
+                for (String actor : names(path)) for (String file : names(path + "/" + actor))
+                    (files.contains(file) ? own : others).add(path + "/" + actor + "/" + file);
+            } else if (name.equals("input-recovery")) {
+                for (String input : names(path)) (inputs.contains(input) ? own : others).add(path + "/" + input);
+            } else if (!name.equals(".lock")) {
+                java.util.regex.Matcher file = KEPT_ORIGINAL.matcher(name);
+                (file.matches() && files.contains(file.group(1)) ? own : others).add(path);
+            }
+        }
+    }
+
+    /**
+     * A plugin's folder is named after the person's and the project's number, and both start over with a new database:
+     * it is this project's when it is the owner's and nothing in it is older than the project.
+     */
+    private void sortPluginFiles(Project project, List<String> own, List<String> others) {
+        Path data = com.checkba.brand.BrandConfig.get().dataDir();
+        try {
+            for (Path dir : com.checkba.service.plugin.PluginCaseFiles.of(data, project.getId())) {
+                // u7/p12, or users/7/projects/12
+                Path in = dir.getParent();
+                String person = in.getFileName().toString().equals("projects") ? "u" + in.getParent().getFileName() : in.getFileName().toString();
+                boolean mine = person.equals("u" + project.getUserId()) && project.getCreatedAt() != null;
+                if (mine) try (var all = Files.walk(dir)) {
+                    // File clocks run a little behind the one createdAt comes from.
+                    java.time.Instant created = project.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant().minusSeconds(1);
+                    for (Path path : all.toList())
+                        mine &= !Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(created);
+                }
+                if (mine) own.add(dir.toString()); else others.add(data.relativize(dir).toString().replace('\\', '/'));
+            }
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    /** One file's kept original, a damaged copy of it, or the note that it was put back. */
+    private static final java.util.regex.Pattern KEPT_ORIGINAL =
+            java.util.regex.Pattern.compile("(?:\\.damaged-|\\.restored-)?([0-9a-f]{64})(?:-[0-9a-f-]{36})?");
+
+    private List<String> names(String directory) {
+        Path dir = storageResolver.globalRoot().resolve(directory);
+        if (!Files.exists(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return List.of();
+        requireCloudPath(dir);
+        if (!Files.isDirectory(dir)) return List.of("");
+        try (var entries = Files.list(dir)) {
+            return entries.map(p -> p.getFileName().toString()).sorted().toList();
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static String sha256(String value) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private void deleteProjectLocked(Long id) { deleteProjectLocked(id, false, false); }
 
     private void deleteProjectLocked(Long id, boolean cloudCleanup, boolean metadataOnly) {
@@ -564,6 +734,9 @@ public class ProjectService {
         // 物理路径必须在删行之前算：localRoot 存在 Project 行上，行没了就解析不出来。
         // IDE 化本地文件夹项目的目录是用户自己的文件夹，只解绑不删。
         Path projectDir = storageResolver.hasLocalRoot(id) ? null : storageResolver.projectRoot(id);
+        // 本机文件夹案卷在应用自己的目录里本来没有东西，除非两者重叠：那就一个字节都不碰。
+        boolean ownsFiles = projectDir != null || !overlaps(storageResolver.projectRoot(id),
+                storageResolver.globalRoot().resolve("projects").resolve(Long.toString(id)));
         Path gitDir = projectRepoService.gitDir(id);
         // dev-board#2204：同号的版本库目录可能是另一份数据库留下的历史；不是本项目的就不删它和它的版本对象。
         // 必须在删行之前判（要读本项目的 uid）。
@@ -593,115 +766,145 @@ public class ProjectService {
             }
         }
 
-        // Whole-project deletion is authorized by its existing controller. Remove evidence references
-        // in this transaction before storage deletion; any failure rolls the references back too.
-        entityManager.createQuery("delete from DdSubmission s where s.projectId = :pid")
-                .setParameter("pid", id).executeUpdate();
-
-        // Cloud bytes must disappear before their accounting records. A failed deletion remains retryable.
-        if (officialCloud && !metadataOnly) {
-            Set<String> keys = new HashSet<>();
+        cleanups.begin(id);
+        if (!metadataOnly) {
+            cleanups.register(id, ownsFiles, ownsHistory, localMode && !cloudCleanup, cloudCleanup,
+                    officialCloud ? storedOutsideTheCase(id) : List.of());
+        }
+        // The account authority is told the bytes are gone as soon as this commits, so here they go first and strictly:
+        // a failure keeps the project row for retry. An ordinary deletion touches no byte before its commit
+        // (ProjectCleanupService), so a failure halfway loses nothing.
+        if (cloudCleanup && !metadataOnly) {
+            // Evidence references would keep the storage layer from deleting the originals.
+            deleteWhere("DdSubmission e where e.projectId = :pid", id);
             for (var file : projectFileRepository.findByProjectId(id)) {
-                if (Boolean.TRUE.equals(file.getIsFolder())) continue;
-                String key = StringUtils.hasText(file.getFilePath()) ? file.getFilePath() : file.getWpsFileId();
-                if (StringUtils.hasText(key)) keys.add(key);
+                String key = storageKey(file);
+                if (key != null) storageServiceFactory.getStorageService().delete(key);
             }
-            for (String key : keys) storageServiceFactory.getStorageService().delete(key);
             deleteDirectoryStrictly(projectDir);
+            cleanups.otherDirectories(id).forEach(this::deleteDirectoryStrictly);
+            if (ownsHistory) {
+                try {
+                    projectRepoService.objects().deleteProject(id);
+                } catch (IOException e) {
+                    throw new IllegalStateException(LangText.of("版本文件未能完整删除，请重试", "Version files could not be fully deleted; please retry"), e);
+                }
+                deleteDirectoryStrictly(gitDir);
+            } else {
+                log.warn("版本库目录属于另一个项目，删除项目时保留: project={}, gitDir={}", id, gitDir);
+            }
+            deleteDirectoryStrictly(memoryGitDir);
+            deleteDirectoryStrictly(memoryWorkTree);
         }
+        deleteRows(id);
+        projectRepository.deleteById(id);
+        storageResolver.invalidate(id);
+    }
 
-        // dev-board#2189: the account catalogue must drop this desktop project too, even if it was the last one.
-        if (localMode && !cloudCleanup && directoryPurgeMarkers != null) {
-            try { directoryPurgeMarkers.mark(id); }
-            catch (IOException e) { log.warn("项目目录云端清除标记写入失败: project={} ({})", id, e.toString()); }
-        }
-        try {
-            if (!metadataOnly && ownsHistory) projectRepoService.objects().deleteProject(id);
-        } catch (IOException e) {
-            throw new IllegalStateException(LangText.of("版本文件未能完整删除，请重试", "Version files could not be fully deleted; please retry"), e);
-        }
+    private static String storageKey(com.checkba.model.entity.ProjectFile file) {
+        if (Boolean.TRUE.equals(file.getIsFolder())) return null;
+        String key = StringUtils.hasText(file.getFilePath()) ? file.getFilePath() : file.getWpsFileId();
+        return StringUtils.hasText(key) ? key : null;
+    }
 
-        entityManager.createQuery("delete from DdComment c where c.ddItemId in "
-                        + "(select i.id from DdItem i where i.ddRequestId in (select r.id from DdRequest r where r.projectId = :pid))")
-                .setParameter("pid", id).executeUpdate();
-        entityManager.createQuery("delete from DdItem i where i.ddRequestId in (select r.id from DdRequest r where r.projectId = :pid)")
-                .setParameter("pid", id).executeUpdate();
+    /** 不在 {@code projects/<编号>/} 下的旧存储对象；键指向别的案卷的、别的案卷也在用的，都不算本案卷的。 */
+    private List<String> storedOutsideTheCase(Long id) {
+        List<String> keys = new java.util.ArrayList<>(projectFileRepository.findByProjectId(id).stream().map(ProjectService::storageKey)
+                .filter(key -> key != null && !key.matches("projects/\\d+/.*")).distinct().toList());
+        java.util.Set<String> shared = new java.util.HashSet<>();
+        for (int from = 0; from < keys.size(); from += 500)
+            projectFileRepository.findOtherProjectsFilesStoredAt(id, keys.subList(from, Math.min(keys.size(), from + 500)))
+                    .forEach(file -> shared.add(storageKey(file)));
+        keys.removeAll(shared);
+        return List.copyOf(keys);
+    }
 
+    private void deleteWhere(String rows, Long id) {
+        entityManager.createQuery("delete from " + rows).setParameter("pid", id).executeUpdate();
+    }
+
+    /**
+     * 案卷在库里的全部内容，不含案卷行本身。删除时跑一遍，之后 {@link ProjectCleanupService} 清扫晚到的行时再跑，
+     * 所以重复执行必须没有副作用。
+     */
+    void deleteRows(Long id) {
+        deleteWhere("DdSubmission e where e.projectId = :pid", id);
+        deleteWhere("DdComment c where c.ddItemId in (select i.id from DdItem i where i.ddRequestId in (select r.id from DdRequest r where r.projectId = :pid))", id);
+        deleteWhere("DdItem i where i.ddRequestId in (select r.id from DdRequest r where r.projectId = :pid)", id);
         // evidence_link_target 没有 project_id 列，只能先按 link id 级联，再删 evidence_link 本身。
-        entityManager.createQuery(
-                        "delete from EvidenceLinkTarget t where t.linkId in (select l.id from EvidenceLink l where l.projectId = :pid)")
-                .setParameter("pid", id)
-                .executeUpdate();
+        deleteWhere("EvidenceLinkTarget t where t.linkId in (select l.id from EvidenceLink l where l.projectId = :pid)", id);
         // project_task_file（dev-board#895）同理：没有 project_id 列，按所属事项子查询删，必须在删 project_task 之前。
-        entityManager.createQuery(
-                        "delete from ProjectTaskFile f where f.taskId in (select t.id from ProjectTask t where t.projectId = :pid)")
-                .setParameter("pid", id)
-                .executeUpdate();
+        deleteWhere("ProjectTaskFile f where f.taskId in (select t.id from ProjectTask t where t.projectId = :pid)", id);
         // Suggestion feedback has no project_id; remove it while the conversation messages still exist.
         // The "AI changes withdrawn" marks are kept per matter under project-<id> (ChatSuggestionService).
         entityManager.createQuery(
                         "delete from ChatSuggestion s where s.conversationId in (select m.conversationId from ProjectAiMessage m where m.projectId = :pid) or s.conversationId = :mark")
                 .setParameter("pid", id).setParameter("mark", "project-" + id)
                 .executeUpdate();
-        for (String entity : PROJECT_SCOPED_ENTITIES) {
-            entityManager.createQuery("delete from " + entity + " e where e.projectId = :pid")
-                    .setParameter("pid", id)
-                    .executeUpdate();
-        }
-        if (cloudCleanup) {
-            entityManager.createQuery("delete from MemoryDocument d where d.spaceId in (select s.id from MemoryDocumentSpace s where s.scope = 'project' and s.ownerKey = :owner)")
-                    .setParameter("owner",String.valueOf(id)).executeUpdate();
-            entityManager.createQuery("delete from MemoryDocumentSpace s where s.scope = 'project' and s.ownerKey = :owner")
-                    .setParameter("owner",String.valueOf(id)).executeUpdate();
-            entityManager.createQuery("delete from MemoryEntry e where e.projectId = :pid and (e.scope is null or e.scope in (\'project\', \'file\', \'conversation\'))")
-                    .setParameter("pid", id).executeUpdate();
-        }
-        if (cloudCleanup && !metadataOnly) {
-            // Strict before commit: failed physical cleanup keeps the project row for retry.
-            if (ownsHistory) deleteDirectoryStrictly(gitDir);
-            deleteDirectoryStrictly(memoryGitDir);
-            deleteDirectoryStrictly(memoryWorkTree);
-        }
+        // dev-board#484: transcripts of its recordings may have been copied into other cases
+        ProjectFileAccessService.aiBlockedFiles(id, projectFileRepository)
+                .forEach(file -> ProjectFileAccessService.beforePurge(file, projectFileRepository));
+        for (String rows : PROJECT_CONTENT) deleteWhere(rows, id);
+        for (String close : List.of(CLOSE_EXTRACTION_RUNS, CLOSE_ASSIGNMENT_RUNS))
+            entityManager.createQuery(close).setParameter("pid", id).setParameter("now", LocalDateTime.now()).executeUpdate();
+        // client_agent_doc（dev-board#3020）只存助手编号，趁 client_agent 还在先删。
+        deleteWhere("ClientAgentDoc d where d.agentId in (select a.id from ClientAgent a where a.projectId = :pid)", id);
+        deleteConversations(id);
+        rememberDeletedMeetings(id);
+        for (String entity : PROJECT_SCOPED_ENTITIES) deleteWhere(entity + " e where e.projectId = :pid", id);
+        entityManager.createQuery("delete from MemoryDocument d where d.spaceId in (select s.id from MemoryDocumentSpace s where s.scope = 'project' and s.ownerKey = :owner)")
+                .setParameter("owner",String.valueOf(id)).executeUpdate();
+        entityManager.createQuery("delete from MemoryDocumentSpace s where s.scope = 'project' and s.ownerKey = :owner")
+                .setParameter("owner",String.valueOf(id)).executeUpdate();
+        // 传进云端案卷的影像；电脑上案卷的那些由 MobileRelayStoreService.removeDirectoryEntry 删
+        entityManager.createQuery("delete from MobileCaptureOrganization c where c.deviceId = 'cloud' and c.projectKey = :owner")
+                .setParameter("owner",String.valueOf(id)).executeUpdate();
         // memory_remote 按 repoKey 建索引、没有 projectId 列，上面那套
         // 「delete from E where e.projectId = :pid」批量语句吃不到它。
-        memoryRemoteRepository.findByRepoKey(memoryRepoKey).ifPresent(memoryRemoteRepository::delete);
+        memoryRemoteRepository.findByRepoKey(com.checkba.version.memory.MemoryRealm.project(id).repoKey()).ifPresent(memoryRemoteRepository::delete);
         // addin_git_repo_link 的列叫 cloud_project_id，也不在上面那套里；行里有成员各自的访问令牌（加密存放）
-        entityManager.createQuery("delete from AddinGitRepoLink l where l.cloudProjectId = :pid")
-                .setParameter("pid", id).executeUpdate();
+        deleteWhere("AddinGitRepoLink l where l.cloudProjectId = :pid", id);
         completionEntryRepository.deleteByScopeKey("p:" + id);
-        entityManager.createQuery("delete from SystemSetting s where s.key in (:keys)")
-                .setParameter("keys", com.checkba.service.clientagent.ClientAgentBuilderService.settingKeys(id)).executeUpdate();
-        projectRepository.deleteById(id);
-        storageResolver.invalidate(id);
+        // 按案卷存的设置：键里带案卷编号
+        List<String> keys = new java.util.ArrayList<>(com.checkba.service.clientagent.ClientAgentBuilderService.settingKeys(id));
+        keys.add(com.checkba.service.meeting.MeetingAutoInterviewService.SETTING_PREFIX + id);
+        keys.add(com.checkba.service.ai.skill.BuiltinWorkflowVersionService.KEY_PROJECT_SELECT_PREFIX + id);
+        entityManager.createQuery("delete from SystemSetting s where s.key in (:keys) or s.key like :plugins")
+                .setParameter("keys", keys).setParameter("plugins", "plugin-project." + id + ".%").executeUpdate();
+    }
 
-        // 磁盘清理失败不回滚：库里已经删干净了，剩下的目录是可再清的垃圾，
-        // 为它报错反而会让用户以为项目没删掉。
-        // 若当前在事务同步上下文中，放到 afterCommit 同步回调里执行，先把 Project/User 的悲观锁与数据库连接释放掉。
-        Runnable cleanupDirs = () -> {
-            if (cloudCleanup) return; // No ordinary deletion event or desktop synchronization.
-            try {
-                eventPublisher.publishEvent(new ProjectDeletedEvent(id));
-            } catch (RuntimeException e) {
-                log.warn("项目已删除，通知本地监听失败: project={} ({})", id, e.toString());
-            }
-            if (!officialCloud) deleteDirectoryQuietly(projectDir);
-            deleteDirectoryQuietly(storageResolver.globalRoot()
-                    .resolve(com.checkba.service.mobile.DocumentMirrorWriter.KEPT_ROOT).resolve(Long.toString(id)));
-            if (ownsHistory) deleteDirectoryQuietly(gitDir);
-            else log.warn("版本库目录属于另一个项目，删除项目时保留: project={}, gitDir={}", id, gitDir);
-            deleteDirectoryQuietly(memoryGitDir);
-            deleteDirectoryQuietly(memoryWorkTree);
-        };
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override
-                        public void afterCommit() {
-                            cleanupDirs.run();
-                        }
-                    });
-        } else {
-            cleanupDirs.run();
+    private static boolean overlaps(Path a, Path b) {
+        Path x = a.toAbsolutePath().normalize(), y = b.toAbsolutePath().normalize();
+        return x.startsWith(y) || y.startsWith(x);
+    }
+
+    /**
+     * 项目群和助手私聊（dev-board#3032）。先锁会话行：正在发送的消息要么已经提交、随下面一起删，
+     * 要么等删完后发现会话不在。附件正文就在 im_attachment 里，没有另存的文件。
+     */
+    private void deleteConversations(Long id) {
+        var ids = entityManager.createQuery("select c from ImConversation c where c.projectId = :pid or c.agentProjectId = :pid order by c.id",
+                        com.checkba.model.entity.ImConversation.class)
+                .setParameter("pid", id).setLockMode(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+                .getResultList().stream().map(com.checkba.model.entity.ImConversation::getId).toList();
+        if (ids.isEmpty()) return;
+        for (String entity : java.util.List.of("ImMessage", "ImAttachment", "ImAgentTurn", "ImInvitation", "ImMember")) {
+            entityManager.createQuery("delete from " + entity + " e where e.conversationId in :ids").setParameter("ids", ids).executeUpdate();
+        }
+        entityManager.createQuery("delete from ImConversation c where c.id in :ids").setParameter("ids", ids).executeUpdate();
+    }
+
+    /** 逐字稿随案卷删，记下会议编号，之后的同步不再把它导回来（dev-board#3032）。 */
+    private void rememberDeletedMeetings(Long id) {
+        for (Object[] row : entityManager.createQuery("select distinct r.userId, r.recordFileId from TencentMeetingRecord r "
+                        + "where r.projectId = :pid and not exists "
+                        + "(select d.id from TencentMeetingDeletion d where d.userId = r.userId and d.recordFileId = r.recordFileId)", Object[].class)
+                .setParameter("pid", id).getResultList()) {
+            var deletion = new com.checkba.model.entity.TencentMeetingDeletion();
+            deletion.setUserId((Long) row[0]);
+            deletion.setRecordFileId((String) row[1]);
+            deletion.setDeletedAt(java.time.LocalDateTime.now());
+            entityManager.persist(deletion);
         }
     }
 
@@ -717,29 +920,11 @@ public class ProjectService {
     }
 
     private void deleteDirectoryStrictly(Path dir) {
-        if (dir == null || !Files.exists(dir)) return;
-        try (var walk = Files.walk(dir)) {
-            for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
+        if (dir == null) return;
+        try {
+            com.checkba.storage.OwnedTree.delete(dir);
         } catch (IOException e) {
             throw new IllegalStateException("Cloud project deletion failed; retaining its storage records", e);
-        }
-    }
-
-    /** 递归删目录，失败只记日志。 */
-    private void deleteDirectoryQuietly(Path dir) {
-        if (dir == null || !Files.isDirectory(dir)) {
-            return;
-        }
-        try (java.util.stream.Stream<Path> walk = Files.walk(dir)) {
-            walk.sorted(Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException e) {
-                    log.warn("删除项目文件失败: {}", p, e);
-                }
-            });
-        } catch (IOException e) {
-            log.warn("删除项目目录失败: {}", dir, e);
         }
     }
 }

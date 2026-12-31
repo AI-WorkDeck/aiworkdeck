@@ -68,6 +68,12 @@ class TranscriptVocabularyServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.addFromMaterial(20L, 10L, 30L, "Not In Material"));
     }
 
+    @Test void aRecordingIsNotAMaterialBecauseItsTextIsAlreadyATranscript() {
+        file.setName("meeting.m4a");
+        assertThrows(IllegalArgumentException.class, () -> service.addFromMaterial(20L, 10L, 30L, "林青"));
+        verifyNoInteractions(texts);
+    }
+
     @Test void revokedOrChangedSourceIsNotReturnedEvenWhenStored() throws Exception {
         service.addFromMaterial(20L, 10L, 30L, "林青");
         when(access.canRead(file, 20L)).thenReturn(false);
@@ -157,6 +163,37 @@ class TranscriptVocabularyServiceTest {
         assertTrue(used("Fresh Name")); assertFalse(used("Nameaa"));
         when(access.aiRefusal(file)).thenReturn(null);
         assertTrue(used("Nameaa"));
+    }
+
+    @Test void limitAlsoHoldsWhenOldNamesAreSelectedAgainAndEachFileIsReadOnce() throws Exception {
+        String names = java.util.stream.IntStream.range(0, 100).mapToObj(i -> "Name" + (char) ('a' + i / 26) + (char) ('a' + i % 26))
+                .collect(java.util.stream.Collectors.joining(" "));
+        when(texts.extractTextWithoutOcr(file)).thenReturn(names);
+        for (String each : names.split(" ")) service.addFromMaterial(20L, 10L, 30L, each);
+        clearInvocations(texts);
+        assertEquals(100, service.preview(20L, 10L).terms().size());
+        verify(texts, times(1)).extractTextWithoutOcr(file);
+        when(texts.extractTextWithoutOcr(file)).thenReturn(names + " v2");
+        for (int i = 0; i < 99; i++) service.addManual(20L, 10L, "Typed " + i, true);
+        service.addFromMaterial(20L, 10L, 30L, "Nameaa");
+        assertThrows(IllegalArgumentException.class, () -> service.addFromMaterial(20L, 10L, 30L, "Nameab"));
+        assertTrue(used("Nameaa")); assertFalse(used("Nameab"));
+    }
+
+    @Test void removingACompanyNameNobodyTouchedBeforeTakesEffect() {
+        service.remove(20L, 10L, service.preview(20L, 10L).terms().get(0).id());
+        assertFalse(used("Example Limited"));
+        service.exclude(20L, 10L, service.preview(20L, 10L).terms().get(0).id(), false);
+        assertTrue(used("Example Limited"));
+        service.remove(20L, 10L, "unknown"); assertTrue(used("Example Limited"));
+    }
+
+    @Test void anExcludedCompanyNameTakesNoPlaceOnTheList() {
+        service.remove(20L, 10L, service.preview(20L, 10L).terms().get(0).id());
+        for (int i = 0; i < 100; i++) service.addManual(20L, 10L, "Name " + i, true);
+        assertTrue(used("Name 99"));
+        assertThrows(IllegalArgumentException.class, () -> service.addManual(20L, 10L, "One Too Many", true));
+        assertEquals(101, service.preview(20L, 10L).terms().size());
     }
 
     @Test void unavailableTermsAreBoundedButExclusionsStay() throws Exception {

@@ -4,6 +4,7 @@ const path = require('path')
 const { app, BrowserWindow, BrowserView, webContents, ipcMain, shell, desktopCapturer, screen, clipboard, Menu, globalShortcut, nativeTheme, powerMonitor, powerSaveBlocker, dialog } = require('electron')
 const { createServiceManager } = require('./services/service-manager')
 const { BackendSupervisor } = require('./services/backend-supervisor')
+const { withDatabaseNote } = require('./services/database-note')
 const { createBackendDescriptor } = require('./services/backend-service')
 const { createPptxDescriptor } = require('./services/pptx-service')
 const { createMineruDescriptor } = require('./services/mineru-service')
@@ -143,10 +144,11 @@ function configureBackendSupervision(startupFailed = false) {
   backendStartupFailed = startupFailed
   if (backendSupervisor || !services) return
   if (startupFailed && (!services.isOwned('backend') || !services.ports.backend)) return
-  backendSupervisor = new BackendSupervisor(services, (health, verifiedLaunch) => {
+  backendSupervisor = new BackendSupervisor(services, (snapshot, verifiedLaunch) => {
+    const health = withDatabaseNote(snapshot)
     if (health.ok && verifiedLaunch) recordBackendBoot(true, verifiedLaunch)
     if (health.ok && verifiedLaunch) ownAiAccounts().backendReady().catch((e) => console.error('[own-ai]', e.code || e.name))
-    logDesktopEvent('backend-health', health)
+    logDesktopEvent('backend-health', snapshot)
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('checkba:backend-health-changed', health)
     }
@@ -161,10 +163,10 @@ function configureBackendSupervision(startupFailed = false) {
 }
 
 function getBackendHealth() {
-  return backendSupervisor?.getHealth() || {
+  return withDatabaseNote(backendSupervisor?.getHealth() || {
     state: backendStartupFailed ? 'failed' : 'starting', ok: false, owned: false, attempts: 0,
     reason: backendStartupFailed ? 'startup-failed' : '', updatedAt: Date.now()
-  }
+  })
 }
 
 // Bind the verdict to the overlay actually used by this owned launch. A background
@@ -598,6 +600,16 @@ function createMainWindow() {
       mainWindow.setMenuBarVisibility(false)
       mainWindow.setAutoHideMenuBar(false)
     } catch (e) { /* ignore */ }
+    // Shutdown and sign-out skip before-quit; without this the backend is killed while its database is open (dev-board#3130).
+    mainWindow.on('session-end', (event) => {
+      if (quitInProgress) return // the ordinary quit is already stopping it
+      quitInProgress = true
+      const startedAt = Date.now()
+      backendSupervisor?.stop()
+      const stopped = require('./services/session-end').stopBackendBlocking(services)
+      logDesktopEvent('session-end', { stopped, elapsedMs: Date.now() - startedAt, reasons: event?.reasons })
+      if (stopped) app.exit(0)
+    })
   }
 
   // Schedule startup requests before navigation; authentication is installed below.
@@ -1718,6 +1730,7 @@ ipcMain.handle('checkba:ui-confirm', async (_evt, payload) => {
 })
 
 // 组件 → 对应本地服务（下载完成自动拉起、「启用」按钮、删除前停服 都查这张表）
+const PYTHON_SERVICES = Object.keys(require('./services/pysvc-runtime').PACK_ID_BY_SERVICE)
 const COMPONENT_SERVICE = {
   'mineru-models': 'mineru-service',
   'kokoro-models': 'kokoro-service',
@@ -1738,6 +1751,29 @@ function retireFirstLaunchSplash() {
     setTimeout(destroy, 5000)
   } else {
     destroy()
+  }
+}
+
+// dev-board#2226: the four Python services start on first use and stop after a quiet period.
+let idleStopper = null
+const ensureService = require('./services/service-ensure').createServiceEnsurer({
+  services: () => services,
+  // dev-board#2420: full cause to the desktop log at error level; one readable sentence to the screen
+  onFailure: (name, e) => require('./component-start-error').componentStartFailure(name, e, { logEvent: logDesktopEvent }),
+  onUse: (name) => { if (idleStopper && PYTHON_SERVICES.includes(name)) idleStopper.touch(name) },
+})
+
+/** Before the backend starts: it gets the address where it can ask for a service (spawnEnv reads ctx.serviceEnsure). */
+async function prepareOnDemandServices(mgr) {
+  // Development runs these services in Docker or by hand; there is nothing to start or stop.
+  if (!mgr.ctx.packaged) return
+  const { createIdleStopper, CHECK_INTERVAL_MS } = require('./services/service-idle')
+  idleStopper = createIdleStopper({ services: mgr })
+  setInterval(() => { if (!quitInProgress) idleStopper.tick() }, CHECK_INTERVAL_MS).unref()
+  try {
+    mgr.ctx.serviceEnsure = await require('./services/service-ensure').startEnsureServer(ensureService)
+  } catch (e) {
+    logDesktopEvent('service-ensure-unavailable', { level: 'error', cause: String(e && e.stack ? e.stack : e).slice(0, 8000) })
   }
 }
 
@@ -1823,27 +1859,8 @@ ipcMain.handle('checkba:model-remove', async (_evt, payload) => {
   }
   return modelManager.remove(payload && payload.id)
 })
-ipcMain.handle('checkba:service-ensure', async (_evt, payload) => {
-  if (!services) return { ok: false, message: 'services not ready' }
-  try {
-    const name = payload && payload.name
-    const res = { ...await services.start(name) }
-    // dev-board#2266: already running on an older pack (the user just updated it): restart onto the new one
-    if (res.ok && res.reused && (await services.restartIfPackChanged(name)).restarted) res.restarted = true
-    delete res.launch // Child-process/overlay evidence stays in the main process, never Electron IPC.
-    if (!res.ok) return { ...res, ok: false }
-    const { PACK_ID_BY_SERVICE, waitForServiceHealth } = require('./services/pysvc-runtime')
-    if (PACK_ID_BY_SERVICE[name] && !(await waitForServiceHealth(name, services.ports[name]))) {
-      // dev-board#2420: same record and same 20-language sentence as a start that throws
-      return { ok: false, message: require('./component-start-error').componentStartFailure(name,
-        new Error('the service did not pass its HTTP startup check'), { logEvent: logDesktopEvent }) }
-    }
-    return { ...res, ok: true, validation: 'service-started' }
-  } catch (e) {
-    // dev-board#2420: full cause to the desktop log at error level; one readable sentence to the screen
-    return { ok: false, message: require('./component-start-error').componentStartFailure(payload && payload.name, e, { logEvent: logDesktopEvent }) }
-  }
-})
+// A person clicked something that needs the component: never held back by an earlier failed start.
+ipcMain.handle('checkba:service-ensure', (_evt, payload) => ensureService(payload && payload.name, { manual: true }))
 
 // 本机偏好（<数据目录>/prefs.json）。目前只有「可选组件面板提示过没有」一个键，
 // 键名与取值由渲染层决定，主进程只负责落盘。
@@ -2110,12 +2127,13 @@ app.whenReady().then(() => {
   try { require('./services/overlay').cleanupStaleMajors(overlayCtx()) } catch (e) { console.error('[overlay]', e) }
   // 端口一分配好就建主窗口：页面（启动页）与 Java 后端并行加载，用户不再对着空白干等；
   // 后端没起来之前，发给它的请求由 backend-request-gate 暂扣（backendBooting）。
-  // 四个 Python 服务等后端就绪且主页面加载完才启动，避免模型加载与 Java/H5 首启争抢资源。
+  // 四个 Python 服务不在启动时拉起：第一次用到才启动（service-ensure.js），空闲后停掉（service-idle.js）。
   Promise.resolve()
     .then(() => {
       services = createServices()
       return services.allocatePorts()
     })
+    .then(() => prepareOnDemandServices(services))
     .then(() => {
       backendBooting = true
       mainWindowStartupReady = true

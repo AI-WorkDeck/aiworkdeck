@@ -218,6 +218,7 @@ export default {
   "memoryNoFirm": "Ekip bir büroya bağlı değil",
   "memoryReasonNoProject": "Önce bir proje açın",
   "memoryReasonProjectForbidden": "Bu projeye erişiminiz yok",
+  "memoryReasonProjectOwnerless": "Bu projenin şu anda bir sahibi yok",
   "memoryReasonTemporarilyUnavailable": "Geçici olarak kullanılamıyor",
   "memoryReasonNotConnected": "[[brand]] hesabına giriş yapılmadı",
   "memoryReasonSharedUnconfigured": "Bu sunucuda ayarlanmamış",

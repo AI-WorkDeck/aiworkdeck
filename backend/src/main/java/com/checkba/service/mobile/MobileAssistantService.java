@@ -31,6 +31,7 @@ public class MobileAssistantService {
     private static final int SOURCE_LIMIT = 20;
     /** Prompt material cap (dev-board#1898): 100k chars timed out at 45 s in production; the coverage note reports what was left out. */
     private static final int MATERIAL_LIMIT = 60_000;
+    private static final String BLOCKED = "blocked";
     private final MobileAssistantConsentRepository consents;
     private final MobileProjectSummaryRepository summaries;
     private final MobileAssistantTurnRepository turns;
@@ -48,6 +49,10 @@ public class MobileAssistantService {
     private final TransactionTemplate tx;
     /** Used when the calendar mirror has no zone: mainland site → Asia/Shanghai, international site → UTC. */
     private ZoneId siteZone=ZoneId.of("Asia/Shanghai");
+    /** Which site this server belongs to decides whose name goes on an answer; null in tests that do not care. */
+    private com.checkba.service.site.SiteProfileService sites;
+    /** dev-board#3046, both off unless the server turns them on: the AIGC label of an answer, the content check of a summary. */
+    private boolean labelAnswers, checkSummaries;
     private final ObjectMapper json = new ObjectMapper();
     private final Set<String> generating = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -64,6 +69,29 @@ public class MobileAssistantService {
     }
     @org.springframework.beans.factory.annotation.Value("${ai.account.resolved-site:cn}")
     void setSite(String site) { siteZone=com.checkba.service.UserClock.siteZone(site); }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setSites(com.checkba.service.site.SiteProfileService sites) {this.sites=sites;}
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setSwitches(@org.springframework.beans.factory.annotation.Value("${mobile.assistant.aigc-label-enabled:false}") boolean labelAnswers,
+            @org.springframework.beans.factory.annotation.Value("${mobile.assistant.summary-check-enabled:false}") boolean checkSummaries) {
+        this.labelAnswers=labelAnswers;this.checkSummaries=checkSummaries;
+    }
+    private static final int[] WAIVE_AGAIN={1,5,30};
+    private MobileBillingService platform;
+    private com.checkba.service.telemetry.InstallIdentityService identity;
+    @org.springframework.beans.factory.annotation.Autowired
+    void setTurnBilling(MobileBillingService platform,com.checkba.service.telemetry.InstallIdentityService identity) {this.platform=platform;this.identity=identity;}
+    private String producer() {return labelAnswers ? com.checkba.service.site.AigcProvider.nameFor(sites) : null;}
+
+    /** What an operator checks after changing a switch. */
+    @jakarta.annotation.PostConstruct
+    void logSwitches() {
+        var log=org.slf4j.LoggerFactory.getLogger(MobileAssistantService.class);String producer=producer();
+        log.info("手机助理回答的 AI 标识：{}",producer!=null ? "写入，服务提供者 "+producer : labelAnswers ? "不写入（开关已打开，但这里不是国内官方站，或品牌没有填服务提供者）" : "不写入（开关未打开）");
+        log.info("手机项目摘要的内容审核：{}",checkSummaries ? "打开" : "关闭");
+    }
 
     public Map<String,Object> status(Long user) {
         boolean subscribed=false, subscriptionAvailable=true, backed=Boolean.TRUE.equals(consents.backupEnabled(user));
@@ -145,7 +173,9 @@ public class MobileAssistantService {
         String backupHash=backupHash(files), sourceHash=hash(dir.getName()+"\n"+context+"\n"+backupHash);
         var prior=summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key);
         if (prior.isPresent() && sourceTime.isBefore(Instant.parse(prior.get().getSourceUpdatedAt()))) throw bad("已有较新的项目快照","A newer project snapshot is already available");
-        if (prior.isPresent() && "ready".equals(prior.get().getStatus()) && sourceHash.equals(prior.get().getSourceHash())) {
+        // A blocked summary is kept as an empty row, so the same material is not sent to the model again; new rules look again.
+        String blockedHash=hash(sourceHash+"\n"+contentSafety.rulesVersion());
+        if (prior.isPresent() && (BLOCKED.equals(prior.get().getStatus()) ? checkSummaries ? blockedHash : "" : "ready".equals(prior.get().getStatus()) ? sourceHash : "").equals(prior.get().getSourceHash())) {
             requireRevision(user,revision);
             // A new desktop heartbeat proves metadata freshness without buying another model call.
             tx.executeWithoutResult(s -> {var c=consents.lockByUserId(user).orElseThrow();
@@ -169,7 +199,8 @@ public class MobileAssistantService {
         }
         material.append("\n覆盖范围：已读取 ").append(read).append(" 份云备份（最多20份，每份最多12000字），云备份文件共 ").append(files.size()).append(" 份。未备份、未解析和截断内容未读取。");
         String summary;
-        if (read==0 && context.isBlank()) summary=LangText.of("尚无可读取的项目档案、待办或文件正文，等待桌面同步及云备份。","No readable project profile, tasks or file text is available yet. Waiting for desktop sync and cloud backup.");
+        boolean generated=read>0 || !context.isBlank();
+        if (!generated) summary=LangText.of("尚无可读取的项目档案、待办或文件正文，等待桌面同步及云备份。","No readable project profile, tasks or file text is available yet. Waiting for desktop sync and cloud backup.");
         else try { summary=PlatformAiUserScope.call(user,()-> {
             requireRevision(user,revision);
             var model=com.checkba.service.ai.ConsentExemption.call(() -> models.getPlatformChatModel(summaryBudget(material.length()),2200));
@@ -185,17 +216,26 @@ public class MobileAssistantService {
         requireRevision(user,revision); directory(user,device,key);
         if (!backupHash.equals(backupHash(sourceFiles(user,device,key)))) throw bad("云备份已变化，稍后重新生成摘要","Cloud backups changed; regenerate the summary later");
         String resultSummary=bounded(summary,16000);
+        boolean blocked=checkSummaries && generated && !passesCheck(user,blockedHash,resultSummary);
         MobileProjectSummary row=tx.execute(s -> {
             users.lockStorageOwner(user).orElseThrow();quota.requireCloudWrite(user);
             checkConsent(consents.lockByUserId(user).orElseThrow(),revision);
+            // The desktop may have deleted the project since the check above; its removal takes this same user lock.
+            directory(user,device,key);
             var current=summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key).orElseGet(MobileProjectSummary::new);
             if(current.getSourceUpdatedAt()!=null && sourceTime.isBefore(Instant.parse(current.getSourceUpdatedAt()))) throw bad("已有较新的项目快照","A newer project snapshot is already available");
             current.setUserId(user);current.setDeviceId(device);current.setProjectKey(key);current.setProjectName(dir.getName());
-            current.setSourceUpdatedAt(sourceDate);current.setSourceHash(sourceHash);current.setBackupHash(backupHash);
-            current.setContext(context);current.setSummary(resultSummary);current.setSourcesJson(encode(sources));
-            current.setStatus("ready");current.setUpdatedAt(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));return summaries.saveAndFlush(current);
+            current.setSourceUpdatedAt(sourceDate);current.setSourceHash(blocked ? blockedHash : sourceHash);current.setBackupHash(backupHash);
+            current.setContext(context);current.setSummary(blocked ? "" : resultSummary);current.setSourcesJson(encode(blocked ? List.of() : sources));
+            current.setStatus(blocked ? BLOCKED : "ready");current.setUpdatedAt(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));return summaries.saveAndFlush(current);
         });
         var result=publicSummaryView(user,row);requireRevision(user,revision);return result;
+    }
+
+    /** The check of every answer, for a summary too. A repeated push of the same material keeps one review ticket. */
+    private boolean passesCheck(Long user,String hash,String summary) {
+        try {contentSafety.checkSummary(user,"mobile-summary",UUID.nameUUIDFromBytes((user+"\n"+hash).getBytes(StandardCharsets.UTF_8)).toString(),summary);return true;}
+        catch(MobileAssistantContentSafetyService.Rejected notShown) {return false;}
     }
 
     /** 90 s base plus 1 s per 2,000 prompt chars, capped below the desktop's 3-minute PUT deadline. */
@@ -221,14 +261,20 @@ public class MobileAssistantService {
         return summaries.findByUserIdOrderByUpdatedAtDesc(user).stream().filter(s -> allowed.contains(s.getDeviceId()+"\n"+s.getProjectKey())).toList();
     }
     private boolean stale(Long user,MobileProjectSummary s) {
-        return Instant.parse(s.getSourceUpdatedAt()).isBefore(Instant.now().minus(Duration.ofHours(24)))
-                || !s.getBackupHash().equals(backupHash(sourceFiles(user,s.getDeviceId(),s.getProjectKey())));
+        return stale(s,backupHash(sourceFiles(user,s.getDeviceId(),s.getProjectKey())));
+    }
+    /** A blocked summary does not go stale with time: it keeps saying why there is none until the files change. */
+    private static boolean stale(MobileProjectSummary s,String fingerprint) {
+        return !s.getBackupHash().equals(fingerprint)
+                || !BLOCKED.equals(s.getStatus()) && Instant.parse(s.getSourceUpdatedAt()).isBefore(Instant.now().minus(Duration.ofHours(24)));
     }
     private Map<String,Object> view(MobileProjectSummary s,boolean stale) {
         Map<String,Object> out=new LinkedHashMap<>();
         out.put("id",s.getId());out.put("deviceId",s.getDeviceId());out.put("projectKey",s.getProjectKey());
         out.put("projectName",s.getProjectName());out.put("sourceUpdatedAt",s.getSourceUpdatedAt());
-        out.put("updatedAt",s.getUpdatedAt().toString());out.put("status",stale ? "stale" : s.getStatus());out.put("summary",s.getSummary());
+        out.put("updatedAt",s.getUpdatedAt().toString());out.put("status",stale ? "stale" : s.getStatus());out.put("summary",BLOCKED.equals(s.getStatus())
+                ? LangText.of("这个项目的摘要没有通过内容安全检查，所以没有显示，也没有保存。原文件不受影响，项目资料更新后会重新生成。","The summary of this project did not pass the safety check, so it is not shown and was not saved. Your files are not affected. A new summary is generated when the project materials change.")
+                : s.getSummary());
         out.put("sources",decode(s.getSourcesJson()));return out;
     }
     public List<Map<String,Object>> search(Long user,String query) {
@@ -259,7 +305,7 @@ public class MobileAssistantService {
     private Map<String,Object> summaryView(Long user,MobileProjectSummary summary) {
         var current=sourceFiles(user,summary.getDeviceId(),summary.getProjectKey());
         String fingerprint=backupHash(current);
-        var out=view(summary,Instant.parse(summary.getSourceUpdatedAt()).isBefore(Instant.now().minus(Duration.ofHours(24))) || !summary.getBackupHash().equals(fingerprint));
+        var out=view(summary,stale(summary,fingerprint));
         out.put("sourceFingerprint",fingerprint);
         var readHashes=new HashMap<Object,Object>();
         for(var source:decode(summary.getSourcesJson())) readHashes.put(source.get("id"),source.get("sha256"));
@@ -325,32 +371,37 @@ public class MobileAssistantService {
         long revision=requireEnabled(user);
         String request=uuid(input.requestId()), question=required(input.message(),8000);
         String conversation=input.conversationId()==null || input.conversationId().isBlank() ? UUID.randomUUID().toString() : uuid(input.conversationId());
-        contentSafety.checkInput(user,conversation,request,question,metadata);
+        if(!contentSafety.usesModel() || !alreadyAsked(user,request,question,input.conversationId()==null || input.conversationId().isBlank() ? null : conversation))
+            contentSafety.checkInput(user,conversation,request,question,metadata);
         var claimed=new java.util.concurrent.atomic.AtomicBoolean();
         MobileAssistantTurn turn=tx.execute(s -> {
             checkConsent(consents.lockByUserId(user).orElseThrow(),revision);
             var existing=turns.findByUserIdAndRequestId(user,request);
             if(existing.isPresent()) {
-                if(!question.equals(existing.get().getQuestion()) || (input.conversationId()!=null && !input.conversationId().isBlank() && !conversation.equals(existing.get().getConversationId()))) throw bad("请求编号已用于其他消息","This request ID has already been used for another message");
+                if(!question.equals(existing.get().getQuestion()) || (input.conversationId()!=null && !input.conversationId().isBlank() && !conversation.equals(existing.get().getConversationId()))) throw requestReused();
                 var row=existing.get();
                 if("running".equals(row.getStatus()) && row.getCreatedAt().isBefore(Instant.now().minus(Duration.ofMinutes(15)))) row.setStatus("failed");
                 if(!"failed".equals(row.getStatus())) return row;
-                if(turns.findByUserIdAndStatus(user,"running").stream().anyMatch(t -> !t.getId().equals(row.getId()))) throw bad("个人助理正在回复，请稍后再试","The personal assistant is replying; please retry later");
+                if(turns.findByUserIdAndStatus(user,"running").stream().anyMatch(t -> !t.getId().equals(row.getId()))) throw replying();
                 row.setStatus("running");row.setAttemptRevision(row.getAttemptRevision()+1);row.setCreatedAt(Instant.now());claimed.set(true);return turns.saveAndFlush(row);
             }
             for(var pending:turns.findByUserIdAndStatus(user,"running")) {
                 if(pending.getCreatedAt().isBefore(Instant.now().minus(Duration.ofMinutes(15)))) {pending.setStatus("failed");turns.saveAndFlush(pending);}
-                else throw bad("个人助理正在回复，请稍后再试","The personal assistant is replying; please retry later");
+                else throw replying();
             }
             if(turns.countByUserIdAndCreatedAtAfter(user,Instant.now().minusSeconds(60))>=6) throw bad("个人助理请求较多，请稍后重试","Too many personal assistant requests; please retry later");
             var row=new MobileAssistantTurn();row.setUserId(user);row.setConversationId(conversation);row.setRequestId(request);
             row.setQuestion(question);row.setStatus("running");row.setAttemptRevision(row.getAttemptRevision()+1);row.setCreatedAt(Instant.now());claimed.set(true);return turns.saveAndFlush(row);
         });
         if(!claimed.get()) {requireRevision(user,revision);if("completed".equals(turn.getStatus())) requireTurnSources(user,turn);return turnView(turn);}
+        // Mainland: the turn's calls carry one tag, so that they can be made free if the answer's check cannot be finished.
+        String turnTag=contentSafety.usesModel() && identity!=null ? identity.turnTag(turn.getConversationId(),request+"-"+turn.getAttemptRevision()) : null;
+        var spent=new ArrayList<Runnable>();
         try {
             var refs=new LinkedHashMap<Long,Map<String,Object>>();
-            String answer=PlatformAiUserScope.call(user,()->answer(user,revision,turn,refs));
-            contentSafety.checkOutput(user,turn.getConversationId(),request,answer,metadata);
+            String answer=bounded(PlatformAiUserScope.call(user,()->PlatformTurnScope.call(turnTag,()->answer(user,revision,turn,refs,turnTag==null ? Runnable::run : spent::add))),24000);
+            String producer=producer(), produceId=producer==null ? null : UUID.randomUUID().toString();
+            contentSafety.checkOutput(user,turn.getConversationId(),request,answer,produceId,metadata);
             requireRevision(user,revision);
             // Revalidate every source before delivery, not only when the model started reading it.
             for (var reference:refs.values()) requireReference(user,reference);
@@ -358,14 +409,47 @@ public class MobileAssistantService {
                 users.lockStorageOwner(user).orElseThrow();quota.requireCloudWrite(user);
                 checkConsent(consents.lockByUserId(user).orElseThrow(),revision);
                 var row=requireAttempt(turn);
-                row.setAnswer(bounded(answer,24000));row.setStatus("completed");row.setSourcesJson(encode(refs.values()));return turns.saveAndFlush(row);
+                row.setAnswer(answer);row.setStatus("completed");
+                row.setAigcProducer(producer);row.setAigcProduceId(produceId);
+                row.setSourcesJson(encode(refs.values()));return turns.saveAndFlush(row);
             });
             return turnView(completed);
         } catch(RuntimeException e) {
+            boolean free=e instanceof MobileAssistantContentSafetyService.Unfinished && turnTag!=null;
+            if(free) spent.clear();
             tx.executeWithoutResult(s -> consents.lockByUserId(user).ifPresent(c -> turns.findById(turn.getId()).ifPresent(row -> {
                 if(attemptActive(turn)) {row.setStatus("failed");turns.save(row);}
             })));
+            // The person can ask again at once; the refund does not keep them waiting.
+            if(free) java.util.concurrent.CompletableFuture.runAsync(()->waive(user,turnTag,0));
             throw e;
+        } finally {PlatformTurnScope.run(turnTag,()->spent.forEach(Runnable::run));}
+    }
+    /**
+     * Mainland, before the content check, which costs time and money: refuses a question that chat() would refuse anyway, and says
+     * whether this one is already running or done, so was checked before. chat() decides again under the lock.
+     */
+    private boolean alreadyAsked(Long user,String request,String question,String conversation) {
+        var same=turns.findByUserIdAndRequestId(user,request,MobileAssistantTurnRepository.Asked.class);
+        if(same.isPresent()) {
+            var row=same.get();
+            if(!question.equals(row.getQuestion()) || conversation!=null && !conversation.equals(row.getConversationId())) throw requestReused();
+            if(!"failed".equals(row.getStatus())) return true;
+        }
+        var stale=Instant.now().minus(Duration.ofMinutes(15));
+        if(turns.findByUserIdAndStatus(user,"running",MobileAssistantTurnRepository.Asked.class).stream().anyMatch(row -> !request.equals(row.getRequestId()) && !row.getCreatedAt().isBefore(stale))) throw replying();
+        return false;
+    }
+    private static RuntimeException requestReused() {return bad("请求编号已用于其他消息","This request ID has already been used for another message");}
+    private static RuntimeException replying() {return bad("个人助理正在回复，请稍后再试","The personal assistant is replying; please retry later");}
+    /** The person never saw this answer: what its model calls cost is ours. Tried again after 1, 5 and 30 minutes. */
+    private void waive(Long user,String turnTag,int tries) {
+        try {platform.cloudOperation(user,"waive-turn",Map.of("turnTag",turnTag));}
+        catch(RuntimeException failed) {
+            var log=org.slf4j.LoggerFactory.getLogger(MobileAssistantService.class);
+            if(tries==WAIVE_AGAIN.length) {log.error("内容检查没有完成的这一轮没能退费，需要人工处理：userId={} turnTag={}",user,turnTag);return;}
+            log.warn("内容检查没有完成的这一轮还没退费，稍后再试：userId={} {}",user,failed.getClass().getSimpleName());
+            java.util.concurrent.CompletableFuture.delayedExecutor(WAIVE_AGAIN[tries],java.util.concurrent.TimeUnit.MINUTES).execute(()->waive(user,turnTag,tries+1));
         }
     }
     private MobileAssistantTurn requireAttempt(MobileAssistantTurn attempt) {
@@ -375,7 +459,7 @@ public class MobileAssistantService {
     private boolean attemptActive(MobileAssistantTurn attempt) {
         return turns.attemptState(attempt.getId()).map(state -> "running".equals(state.getStatus()) && state.getAttemptRevision()==attempt.getAttemptRevision()).orElse(false);
     }
-    private String answer(Long user,long revision,MobileAssistantTurn turn,Map<Long,Map<String,Object>> refs) {
+    private String answer(Long user,long revision,MobileAssistantTurn turn,Map<Long,Map<String,Object>> refs,java.util.concurrent.Executor record) {
         List<ChatMessage> history=new ArrayList<>();
         var calendarZone=calendarZone(user);
         var now=ZonedDateTime.now(calendarZone);
@@ -402,27 +486,34 @@ public class MobileAssistantService {
                 .parameters(JsonObjectSchema.builder().addStringProperty("from").addStringProperty("to").build()).build());
         for(String name:EXTERNAL_TOOLS) tools.resolve(name).ifPresent(tool -> specs.add(tool.spec()));
         Set<String> offered=specs.stream().map(ToolSpecification::name).collect(java.util.stream.Collectors.toSet());
+        var lawSource=new com.checkba.service.ai.LawSourceDownPolicy();
+        lawSource.noteOfferedTools(offered);
+        var lawContent=new com.checkba.service.ai.LawArticleContentCheck();
         int count=0;
         for(int round=0;round<5;round++) {
             requireRevision(user,revision);requireAttempt(turn);
             for(var reference:refs.values()) requireReference(user,reference);
             var model=com.checkba.service.ai.ConsentExemption.call(() -> models.getPlatformAnswerModel(Duration.ofSeconds(45),3000,
-                    (name,spent) -> usage.recordPlatformUsage(null,user,name,spent,turn.getConversationId())));
+                    (name,spent) -> record.execute(()->usage.recordPlatformUsage(null,user,name,spent,turn.getConversationId()))));
             var response=round==4 ? model.model().generate(history) : model.model().generate(history,specs);
-            if(response.tokenUsage()!=null) usage.recordPlatformUsage(null,user,model.modelId(),response.tokenUsage(),turn.getConversationId());
+            if(response.tokenUsage()!=null) {String asked=model.modelId();record.execute(()->usage.recordPlatformUsage(null,user,asked,response.tokenUsage(),turn.getConversationId()));}
             var message=response.content();
             if(message==null) throw bad("个人助理未返回内容，请重试","The personal assistant returned no content; please retry");
             history.add(message);
             if(!message.hasToolExecutionRequests()) {
                 if(message.text()==null || message.text().isBlank()) throw bad("个人助理未返回内容，请重试","The personal assistant returned no content; please retry");
                 // 日期旁边的星期按日历核对（dev-board#2662）
-                return withLegalNote(com.checkba.service.ai.WeekdayFix.fix(message.text(),new com.checkba.service.ai.WeekdayFix.Sources(history)),history);
+                return withLegalNote(com.checkba.service.ai.WeekdayFix.fix(message.text(),new com.checkba.service.ai.WeekdayFix.Sources(history)),history,lawSource,lawContent);
             }
             for(var call:message.toolExecutionRequests()) {
                 requireRevision(user,revision);requireAttempt(turn);
                 String result;
-                if(++count>10 || !offered.contains(call.name())) result="Error: tool unavailable or request limit reached.";
-                else try {
+                if(++count>10 || !offered.contains(call.name())) {
+                    result="Error: tool unavailable or request limit reached.";
+                    if(com.checkba.service.ai.tools.LegalTools.pkulawToolNames().contains(call.name())) {
+                        lawSource.noteUnavailable(call.name(),call.arguments());
+                    }
+                } else try {
                     var args=json.readTree(call.arguments());
                     if("search_project_summaries".equals(call.name())) {
                         result=encode(searchPage(user,args.path("query").asText(""),offset(args.path("offset").asText("0")),refs));
@@ -436,32 +527,70 @@ public class MobileAssistantService {
                         var reference=reference(user,view(source,stale(user,source)));
                         result=encode(readSource(user,summaryId,args.path("sourceId").asText(),offset(args.path("offset").asText("0"))));
                         requireReference(user,reference);rememberReference(user,refs,source.getId(),reference);
-                    } else result=tools.execute(call.name(),call.arguments(),new ToolContext(null,turn.getConversationId(),user,model.modelId(),specs,offered)).output();
-                } catch(Exception failure) { result="Error: source or query unavailable. Do not invent its contents."; }
+                    } else {
+                        var executed=tools.execute(call.name(),call.arguments(),new ToolContext(null,turn.getConversationId(),user,model.modelId(),specs,offered));
+                        result=executed.output();
+                        lawSource.noteResult(call.name(),call.arguments(),executed.success(),result);
+                        lawContent.noteToolResult(call.name(),call.arguments(),executed.success(),result);
+                    }
+                } catch(Exception failure) {
+                    result="Error: source or query unavailable. Do not invent its contents.";
+                    if(com.checkba.service.ai.tools.LegalTools.pkulawToolNames().contains(call.name())) {
+                        lawSource.noteUnavailable(call.name(),call.arguments());
+                    }
+                }
                 history.add(ToolExecutionResultMessage.from(call,EXTERNAL_TOOLS.contains(call.name()) ? clip(result,24000) : result));
             }
         }
         throw bad("本次检索已达到上限，请缩小问题范围后重试","The search limit was reached; please narrow your question and retry");
     }
-    /** 法条、利率在这一轮读到的资料、法律数据库结果和用户的话里都没有的，最后加一段提醒（dev-board#2969）；模型写的字不改，以前的回答、模型写的项目摘要和搜索预览都不算出处。 */
+    /** 保留两参重载以兼容既有反射测试调用；按 history 回放工具结果构造法源状态。 */
     private static String withLegalNote(String answer,List<ChatMessage> history) {
-        var cited=new ArrayList<>(LegalSourceCheck.find(answer));
-        if(cited.isEmpty() || LegalSourceCheck.machineRead(answer)) return answer;
+        var policy=new com.checkba.service.ai.LawSourceDownPolicy();
+        var content=new com.checkba.service.ai.LawArticleContentCheck();
+        var arguments=new HashMap<String,String>();
+        if(history!=null) for(var m:history) {
+            if(m instanceof AiMessage a && a.hasToolExecutionRequests()) a.toolExecutionRequests().forEach(c -> arguments.put(c.id(),c.arguments()));
+            else if(m instanceof ToolExecutionResultMessage t) {
+                String out=t.text()==null ? "" : t.text();
+                boolean ok=!out.stripLeading().startsWith("Error:") && !out.stripLeading().startsWith("错误:");
+                policy.noteResult(t.toolName(),arguments.get(t.id()),ok,out);
+                content.noteToolResult(t.toolName(),arguments.get(t.id()),ok,out);
+            }
+        }
+        return withLegalNote(answer,history,policy,content);
+    }
+
+    /** 法条、利率在这一轮读到的资料、法律数据库结果和用户的话里都没有的，最后加一段提醒（dev-board#2969 / #3047 / #3071）；查到的条文与回答原话或数字/期限对不上的，一并提示（dev-board#3072）。 */
+    private static String withLegalNote(String answer,List<ChatMessage> history,com.checkba.service.ai.LawSourceDownPolicy policy,com.checkba.service.ai.LawArticleContentCheck content) {
+        if(answer==null || answer.isBlank() || LegalSourceCheck.machineRead(answer)) return answer;
         var given=new ArrayList<LegalSourceCheck.Doc>();
         var arguments=new HashMap<String,String>();
         for(var m:history) {
             if(m instanceof AiMessage a && a.hasToolExecutionRequests()) a.toolExecutionRequests().forEach(c -> arguments.put(c.id(),c.arguments()));
             else if(m instanceof UserMessage u) given.add(LegalSourceCheck.fromUser(u.singleText()));
             else if(m instanceof ToolExecutionResultMessage t) {
-                var doc=LegalSourceCheck.isLegalDatabase(t.toolName()) ? LegalSourceCheck.fromDatabase(t.toolName(),arguments.get(t.id()),t.text())
-                        : Set.of("read_project_source","read_calendar").contains(t.toolName()) ? LegalSourceCheck.collect(t.text(),false) : null;
+                String out=t.text()==null ? "" : t.text();
+                var doc=LegalSourceCheck.isLegalDatabase(t.toolName()) ? LegalSourceCheck.fromDatabase(t.toolName(),arguments.get(t.id()),out)
+                        : Set.of("read_project_source","read_calendar").contains(t.toolName()) ? LegalSourceCheck.collect(out,false) : null;
                 if(doc!=null) given.add(doc);
             }
         }
+        var cited=new ArrayList<>(LegalSourceCheck.find(answer));
         var basis=new LegalSourceCheck.Basis(given);
-        cited.removeIf(c -> LegalSourceCheck.known(c,basis,Map.of()));
-        if(cited.isEmpty()) return answer;
-        String all=answer.stripTrailing()+"\n\n"+com.checkba.service.assignment.AssignmentTexts.legalSourceNotice(answer,LegalSourceCheck.named(cited),List.of());
+        cited.removeIf(c -> !policy.isExplicitlyFailed(c) && LegalSourceCheck.known(c,basis,Map.of()));
+        var notes=new ArrayList<String>();
+        if(!cited.isEmpty()) {
+            notes.add(com.checkba.service.assignment.AssignmentTexts.legalSourceNotice(answer,LegalSourceCheck.named(cited),List.of()));
+        } else if(!policy.hasLawLookupSucceeded() && com.checkba.service.ai.LawSourceDownPolicy.hasUnverifiedLegalClaim(answer,policy.isStrictAmbiguous())) {
+            notes.add(policy.mobileClaimFallbackNotice(answer));
+        }
+        if(content!=null) {
+            String mismatch=content.notice(answer);
+            if(!mismatch.isEmpty()) notes.add(mismatch);
+        }
+        if(notes.isEmpty()) return answer;
+        String all=answer.stripTrailing()+"\n\n"+String.join("\n",notes);
         return all.length()>24000 ? answer : all;   // 回答那一列最多 24000 字
     }
     /** The existing calendar read path: calendar consent, read entitlement and account directory filter all apply. */
@@ -533,7 +662,7 @@ public class MobileAssistantService {
         var included=new ArrayList<MobileAssistantTurn>();
         for(var row:rows) {
             messages.add(Map.of("role","user","content",row.getQuestion(),"createdAt",row.getCreatedAt().toString(),"requestId",row.getRequestId()));
-            if("completed".equals(row.getStatus()) && turnSourcesAvailable(user,row)) {messages.add(Map.of("role","assistant","content",row.getAnswer(),"createdAt",row.getCreatedAt().toString(),"sources",decode(row.getSourcesJson())));included.add(row);}
+            if("completed".equals(row.getStatus()) && turnSourcesAvailable(user,row)) {messages.add(withLabel(row,Map.of("role","assistant","content",row.getAnswer(),"createdAt",row.getCreatedAt().toString(),"sources",decode(row.getSourcesJson()))));included.add(row);}
         }
         requireRevision(user,revision);
         for(var row:included) requireTurnSources(user,row);
@@ -588,7 +717,13 @@ public class MobileAssistantService {
         try {requireTurnSources(user,turn);return true;} catch(IllegalArgumentException unavailable) {return false;}
     }
     private Map<String,Object> turnView(MobileAssistantTurn row) {
-        return Map.of("conversationId",row.getConversationId(),"requestId",row.getRequestId(),"status",row.getStatus(),"answer",Objects.toString(row.getAnswer(),""),"sources",decode(row.getSourcesJson()));
+        return withLabel(row,Map.of("conversationId",row.getConversationId(),"requestId",row.getRequestId(),"status",row.getStatus(),"answer",Objects.toString(row.getAnswer(),""),"sources",decode(row.getSourcesJson())));
+    }
+    /** "aigc" only when the answer has a label; an answer without one gets no key and no invented number. */
+    private static Map<String,Object> withLabel(MobileAssistantTurn row,Map<String,Object> view) {
+        String label=AigcLabel.of(row.getAigcProducer(),row.getAigcProduceId());
+        if(label==null) return view;
+        var out=new LinkedHashMap<>(view);out.put("aigc",label);return out;
     }
     private static ToolSpecification spec(String name,String description,String... params) {
         var schema=JsonObjectSchema.builder();for(String param:params) schema.addStringProperty(param);

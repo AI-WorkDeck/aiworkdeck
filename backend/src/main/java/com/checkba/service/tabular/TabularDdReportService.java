@@ -77,6 +77,12 @@ public class TabularDdReportService {
     private final TokenUsageService tokenUsageService;
     private EditorBridgeService editorBridgeService;
 
+    /** dev-board#3049: the implicit label of files the AI makes. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcFileLabels aigcLabels;
+
+    public void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
+
     public TabularDdReportService(TabularTableReaderService reader,
                                   ProjectFileService projectFileService,
                                   ProjectFileRepository projectFileRepository,
@@ -166,6 +172,9 @@ public class TabularDdReportService {
             throw PluginBridgeException.invalid(LangText.of("生成 Word 报告失败：" + e.getMessage(),
                     "Failed to build Word report: " + e.getMessage()));
         }
+
+        // Only the summary is written by the AI now; the cells can be older and from another channel (dev-board#3049)
+        if (aigcLabels != null && aiNarrative != null && !aiNarrative.isBlank()) docxBytes = aigcLabels.stamp(docxBytes, "docx", "review-table-report", userId, null);
 
         String folderName = resolveSafeFolderName(opts.folderPath(), english);
         Long folderId = ensureFolder(projectId, folderName, userId);

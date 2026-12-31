@@ -225,6 +225,7 @@ function buildTestHarness(paragraphs) {
     lockModel: () => {},
     unlockModel: () => {},
     verifySnapshot: () => ({}),
+    tableCellOf: () => null,   // dev-board#3097: no table in this fixture
     currentTextTable: () => null,
     styleTableStandard: () => {},
     batchBreak: async () => false,

@@ -38,7 +38,7 @@ export default {
   noBalanceOtherNoTopUp: "Số dư tài khoản của người xuất bản {name} không đủ nên câu hỏi của khách hàng hiện được chuyển đến luật sư. Vui lòng liên hệ với đơn vị vận hành dịch vụ này.",
   updates: {
     count: 'Số ghi chú thay đổi sau khi xuất bản: {count}. Khách hàng vẫn thấy phiên bản xuất bản lúc {time}.',
-    blocked: 'Số ghi chú đã xuất bản nhưng nay không cho AI xem: {count}. Khách hàng vẫn có thể thấy nội dung cũ này. Sau khi cập nhật, trợ lý sẽ không dùng các ghi chú này nữa; bạn cũng có thể tạm dừng trợ lý trước.',
+    blocked: 'Số ghi chú đã xuất bản nhưng nay không cho AI đám mây xem: {count}. Khách hàng vẫn có thể thấy nội dung cũ này. Sau khi cập nhật, trợ lý sẽ không dùng các ghi chú này nữa; bạn cũng có thể tạm dừng trợ lý trước. Các thư mục đặt là “Chỉ dùng AI trên máy” phải được bỏ chọn trước khi cập nhật.',
     unknown: "Không thể xác định ghi chú có thay đổi hay không. Hãy cập nhật một lần từ máy tính này bằng kho kiến thức hiện tại, sau đó các thay đổi sẽ được so sánh.",
     unreadable: "Ghi chú hiện không đọc được: {count}. Không thể biết chúng có thay đổi hay không; khi đọc được, hệ thống sẽ tự động so sánh lại.",
     failed: "Lần này không kiểm tra được ghi chú có thay đổi hay không. Hệ thống sẽ sớm tự động thử lại.",
@@ -160,6 +160,7 @@ export default {
     you: "Bạn",
     failed: "Câu hỏi này chưa được trả lời; vui lòng hỏi lại",
     unavailable: "Trợ lý AI hiện không khả dụng",
+    caseClosed: 'Vụ án này đã đóng nên không thể dùng trợ lý AI nữa. Vui lòng liên hệ trực tiếp với luật sư của bạn.',
     tooLong: "Câu hỏi tối đa {count} ký tự",
   },
 }

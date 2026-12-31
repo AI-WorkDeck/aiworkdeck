@@ -78,6 +78,8 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
     // 固定条带锁：按 conversationId 哈希取槽位，避免为每个历史会话永久保留一个锁对象
     private static final int LOCK_STRIPES = 256;
     private final Object[] locks = createStripes();
+    /** Waiting messages that start only when asked for by id: {@link #hold}. In memory: a restart withdraws them anyway ({@link #unstartedPhoneRow}). */
+    private final Set<String> held = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private static Object[] createStripes() {
         Object[] stripes = new Object[LOCK_STRIPES];
@@ -338,9 +340,14 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
      * modelId：交办确认卡上写的模型（dev-board#2817）；别的工具、升级前出的卡为 null。
      * ownAccount: set only on an "ask before official AI makes an image" card, the own AI account it was shown for (dev-board#2863).
      * payer：价格卡是给哪个账户看的（dev-board#2827）；别的工具、升级前出的卡、没有价格的卡为 null。
-     * Three texts of the same type: there is no three- or four-argument form that could mix them up.
+     * tableSnapshot：删表格行、列的卡出卡时那几行（列）的指纹（dev-board#3111），执行前要对得上；没读到、别的工具、升级前出的卡为 null。
+     * Four texts of the same type: there is no three- or four-argument form that could mix them up.
      */
-    public record PendingCall(String tool, String argsJson, String modelId, String ownAccount, String payer) {
+    public record PendingCall(String tool, String argsJson, String modelId, String ownAccount, String payer, String tableSnapshot) {
+        public PendingCall(String tool, String argsJson, String modelId, String ownAccount, String payer) {
+            this(tool, argsJson, modelId, ownAccount, payer, null);
+        }
+
         public PendingCall(String tool, String argsJson) {
             this(tool, argsJson, null, null, null);
         }
@@ -502,9 +509,18 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
                 }
                 return null;
             });
+            held.remove(id);
             inlineBodies.remove(id);
             emitSnapshot(conversationId);
         }
+    }
+
+    /**
+     * 手机已经被告知「没发出去」、但还留着的一条（dev-board#3009）：前一轮结束时不接着跑它，手机用同一编号重发才起跑。
+     * 不写库：查不出来往往就是库读不了。
+     */
+    public void hold(String id) {
+        held.add(id);
     }
 
     private static void discard(AgentInboxItem row) {
@@ -542,6 +558,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
                 compactPendingPositions(conversationId);
                 return saved;
             });
+            held.remove(id);
             if (!claimedNow[0]) return row;
             // The snapshot establishes the new run id before input_applied is interpreted.
             emitSnapshot(conversationId);
@@ -556,7 +573,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
     }
 
     /** Re-read after clearing an OSIV persistence context; caller holds the conversation monitor. */
-    AgentInboxItem fresh(String id) {
+    public AgentInboxItem fresh(String id) {
         return inTransaction(() -> require(id));
     }
 
@@ -686,7 +703,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
 
     /** After success, every pending input is a normal follow-up; preserve durable position order. */
     public Optional<AgentInboxItem> nextPending(String conversationId) {
-        return pendingRows(conversationId).stream().findFirst();
+        return pendingRows(conversationId).stream().filter(i -> !held.contains(i.getId())).findFirst();
     }
 
     public ItemView edit(String conversationId, String id, String message, String submissionMode,
@@ -717,6 +734,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
                 row.setUpdatedAt(LocalDateTime.now());
                 return view(repository.saveAndFlush(row));
             });
+            held.remove(id); // the lawyer took it up on the computer
             emitSnapshot(conversationId);
             return result;
         }
@@ -735,6 +753,7 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
                 compactPendingPositions(conversationId);
                 return snapshot(conversationId);
             });
+            held.remove(id);
             inlineBodies.remove(id);
             emitSnapshot(snapshot, conversationId);
             return snapshot;

@@ -22,6 +22,7 @@ import { COMMAND_BY_ID, COMMANDS, buildMenuPayload, commandLabel, isEnabled } fr
 import { getAppLanguage, getAppLanguagePreference, setAppLanguage, APP_LANGUAGE_EVENT } from '@/utils/appLanguage.js'
 import { t, applyI18nLocale } from '@/i18n'
 import { runMenuUndoRedo } from '@/utils/undoRouting.js'
+import { restartForUpdate } from '@/utils/updateHold.js'
 
 /** 工作台命令的事件名。project-overview 侧监听，自带活跃实例守卫。 */
 export const COMMAND_EVENT = 'awd:command'
@@ -166,6 +167,14 @@ async function runAppCommand(verb, arg) {
       }
       uni.navigateTo({ url: '/pages/admin/admin?nav=account' })
       return
+    case 'openStorage':
+      // 「存储空间」分区（dev-board#3061）：工作台里开设置标签并定位，其余页面走薄壳页的 ?nav=storage
+      if (state.page === 'workbench') {
+        uni.$emit(COMMAND_EVENT, { verb: 'openSettings', arg: 'storage' })
+        return
+      }
+      uni.navigateTo({ url: '/pages/admin/admin?nav=storage' })
+      return
     case 'logout': {
       // 自带确认框；退出后停在当前页面、广播 awd:account-changed（见 utils/signOut.js）
       const { signOut } = await import('@/utils/signOut.js')
@@ -187,9 +196,10 @@ async function runAppCommand(verb, arg) {
           }),
           confirmText: t('admin.restartNowButton'),
           cancelText: t('common.close'),
-          success: (res) => {
+          success: async (res) => {
             if (res && res.confirm && host.update && host.update.restart) {
-              host.update.restart()
+              const result = await restartForUpdate()
+              if (result && result.held) toast(t('shell.updateWaitFiles'))
             }
           },
         })

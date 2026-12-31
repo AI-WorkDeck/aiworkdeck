@@ -9,7 +9,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 
 本文件只留每个任务都用得上的内容：启动零外部请求、CI 工作流、发版硬步骤、测试命令总表、端口、本地启动、部署、隔离实例、通用地雷与验证命令。单个机制的说明在 `.claude/agents/ref/eng-infra/` 下，**动手前先打开对应的那一份**（跨主题就开两三份，不必全读）。
 
-- 别处写「见 eng-infra.md 某一节」或发版链路的某一步而这里没有时，用小节名、步骤编号或卡号搜：`grep -rnE "^6\.5\. |关键词" .claude/agents/ref/eng-infra/`。发版链路的编号沿用原号，留在本文件的是 0、0.2、1-4、4.5-4.8、5；0.1、0.3 → `app-update.md`；4.1-4.3 → `signing.md`；4.3.1、4.3.2 → `build-scripts.md`；4.4、6、6.6 → `mac-dmg.md`；6.5-6.5.2、6.5.4-6.5.7 → `windows-installer.md`；6.5.3 → `frontend-build.md`；6.7 → `installer-slimming.md`；6.8 → `packs-and-models.md`。标「（节选）」的是同一节拆开的一部分。
+- 别处写「见 eng-infra.md 某一节」或发版链路的某一步而这里没有时，用小节名、步骤编号或卡号搜：`grep -rnE "^6\.5\. |关键词" .claude/agents/ref/eng-infra/`。发版链路的编号沿用原号，留在本文件的是 0、0.2、1-4、4.5-4.8、5；0.1、0.3 → `app-update.md`；4.1-4.3 → `signing.md`；4.3.1、4.3.2 → `build-scripts.md`；4.4、6、6.6 → `mac-dmg.md`；6.5-6.5.2、6.5.4-6.5.8 → `windows-installer.md`；6.5.3 → `frontend-build.md`；6.7 → `installer-slimming.md`；6.8 → `packs-and-models.md`。标「（节选）」的是同一节拆开的一部分。
 - **新功能的说明写进对应的参考文件**，不写进本文件；新增一条红线时，在下面那份文件的条目里用一句话点名。
 - 参考文件不带 frontmatter（带 `name:` 会被当成 agent 加载）。本文件的大小由 `scripts/check-readme-links.mjs` 限制。
 - `brand.md`：桌面壳、安装包美术、更新清单从品牌目录 `brand/` 取值。红线：`package.json` 的 `build` 里数组会整个替换被继承文件的数组；不加顶层 `productName`；用户内容不进 `t()`；别的品牌的更新清单一律拒绝；换标版本号只认 `X.Y.Z-<品牌>.<n>`。
@@ -18,6 +18,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 
 - `webrtc-ports.md`：启动不在网卡上开端口、macOS 防火墙弹窗、preload 与 WebRTC 策略。红线：两个 preload 在子框架里删完构造器就 `return`，桥只给主框架；两份主世界脚本一字不差；不许为此收紧插件 CSP 或 sandbox。
 - `backend-process.md`：启动令牌、绑定就绪、运行期自检与重启，`quickstart.sh` 与预编译后端。红线：预编译后端的提交、校验和或大小对不上就回落本地 Maven 构建，绝不启动未校验的 jar；主进程调本地后端必须带 `X-AWD-Local-Token`；被占用的监听端口绝不复用或关闭；绑定就绪前不做健康探测；端口分配后固定；只有本壳自己的 child 才由监督器恢复；503 或超时不能当健康。
+- `on-demand-services.md`：四个 Python 服务用到才启动、空闲 10 分钟停；低内存启动档。红线：后端先登记在用再请桌面端启动；问不到在用数一律按忙；`AWD_BACKEND_MEMORY_MODE` 默认 `standard`，8 GB Windows 验收通过前不许改默认。
 - `startup-path.md`：首屏关键路径、启动回调、JPA lazy bootstrap、健康就绪。红线：旧任务恢复与禁用状态先于插件 JAR 执行；`everyRepositoryInitializesUnderTheLazyDesktopBootstrap` 不许删或跳过；不提前置就绪位；不靠改线程池补接线。
 - `local-core.md`：默认未启用的轻量启动候选 `desktop.local-core.enabled`。红线：失败不得回 CORE 形成双写；数据准备语义变化必须提升 `BOOTSTRAP_EPOCH`；有 journal 时先恢复再做 legacy DDL；验收未过不切默认；内部 launch 不进 renderer IPC。
 - `electron-runtime.md`：Electron 45、最低 macOS、四格式源码验收、安装包云端回归。红线：`test:clipboard-compat` 与云端回归会改系统剪贴板，只在 GitHub 托管 runner 跑；不得用跳过安装脚本掩盖缺少运行时。
@@ -27,25 +28,25 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 **打包与更新**
 
 - `app-update.md`：补丁 overlay、完整版本退出安装、清单顺序、升级验收。红线：服务上下文必须传 `appVersion`；签名校验不能删；不得声称补丁能升级旧壳；带 `--updated` 的卸载不删更新目录；隔离实例不更新；`quitAndInstall` 后仍要监听安装错误；helper 握手超时先结束它再清理；完整安装器清单 URL 用发布资产名（空格换成点号）。
-- `signing.md`：macOS 签名公证、Windows 代码签名、安装器挑签名身份。红线：`APPLE_API_KEY` 是文件路径，三个变量全有或全无，解码必须包在非空判断里；普通 PR 与 fork PR 不签名；签名后必须回读 Valid 且有时间戳；不把 `InvalidConfigurationError` 误判成口令失效而轮换 secrets；ARM64 壳那一步必须在签名环境变量生效之后跑。
+- `signing.md`：macOS 签名公证、Windows 代码签名、安装器挑签名身份。红线：`APPLE_API_KEY` 是文件路径，三个变量全有或全无，解码必须包在非空判断里；普通 PR 与 fork PR 不签名；签名后必须回读 Valid 且有时间戳；不把 `InvalidConfigurationError` 误判成口令失效而轮换 secrets；ARM64 壳那一步必须在签名环境变量生效之后跑；启动随包 Python 必须带 `PYTHONDONTWRITEBYTECODE=1`，用 `-I` 时另加 `-B`。
 - `mac-dmg.md`：DMG 压缩、安装窗口视觉、`dmg-builder` 补丁。红线：换压缩格式后必须挂载逐文件核对并验签名公证；改图标落位要同步改 HTML；升级 electron-builder 后补丁报「结构已变」不许盲目跳过。
-- `windows-installer.md`：NSIS 一键安装界面、位图管线、磁盘空间闸、首装门、缺依赖验收。改 `build/win` 或 `installer.nsh` 前必读。红线：位图用 `magick` 出，不用 sips；nsDialogs 回调里不用 `Quit`；自己掌握页序的调用方用原子宏；用例必须复刻 electron-builder 的页序；透明热区带 `WS_EX_TRANSPARENT`；体积不手抄常量；取不到可用空间一律放行；未知模板结构必须失败。
+- `windows-installer.md`：NSIS 一键安装界面、位图管线、磁盘空间闸、首装门、缺依赖验收。改 `build/win` 或 `installer.nsh` 前必读。红线：位图用 `magick` 出，不用 sips；nsDialogs 回调里不用 `Quit`；自己掌握页序的调用方用原子宏；用例必须复刻 electron-builder 的页序；透明热区带 `WS_EX_TRANSPARENT`；体积不手抄常量；取不到可用空间一律放行；未知模板结构必须失败；软件开着时装或注销都先让后端关库（6.5.8），`session-end` 里只能同步等。
 - `installer-slimming.md`：安装包瘦身的各处裁剪。红线：不引回 `javacv-platform` 聚合体；`lzma` 不加 `/SOLID`；`testing/` 与 `dist-info/RECORD` 不能删。
-- `build-scripts.md`：`desktop/scripts/` 清单、CDS 归档、JRE 权限、FFmpeg 依赖、Spring Boot 与 BOM 覆盖。红线：app.jar 不得与 lib 有同名类；依赖变更随完整安装包发布；CVE 在 `backend/pom.xml` 属性里逐项覆盖；新实体不手设 `@GeneratedValue` 的 id；不从数据目录根递归删除或打包；拆 app.jar 要连 jar 根的 `META-INF/` 一起拷，否则国际站用户重启变回国内站。
+- `build-scripts.md`：`desktop/scripts/` 清单、CDS 归档、JRE 权限、FFmpeg 依赖、Spring Boot 与 BOM 覆盖。红线：app.jar 不得与 lib 有同名类；`org/h2` 两个改过的类写进 lib 的 h2 jar，升级 H2 先重做补丁；依赖变更随完整安装包发布；CVE 在 `backend/pom.xml` 属性里逐项覆盖；新实体不手设 `@GeneratedValue` 的 id；不从数据目录根递归删除或打包；拆 app.jar 要连 jar 根的 `META-INF/` 一起拷，否则国际站用户重启变回国内站。
 - `packs-and-models.md`：Python 运行时 pack、native pack 上架、可选组件面板、模型下载与校验。红线：发版先上 pack 再发壳；pptx 与 mineru 是主辅链，`return_middle_json=true` 必须显式传；真服务用例不许改成 mock；读空闲超时按标志判「中断」；安装失败后按任务对象区分占用，不退回按 packId 去重；总进度不许回退。
 - `frontend-build.md`：`uni-h5` 补丁、动态插槽兼容、语言包按需加载、业务插件包。红线：补丁锚点必须唯一匹配，对不上就让安装失败；业务代码不静态 import 非中英语言文件；不软链别的 checkout 的依赖；反代不得剥掉插件的 CORP 头；QA 先把 jar 复制到隔离目录再跑；运行时 `@vue/shared` 3.5.44 与编译器私有的 3.4.21 不许合并，升级时两类契约一起审。
 
 **测试与 CI**
 
-- `ci-details.md`：Maven 缓存与 Central 回退、字体来源、时序用例、drawio 跳过、Windows teardown。红线：不许把 `setup-java cache: maven` 或别的 `~/.m2` 保存加回来；不用固定等待或重跑碰绿代替完成信号；Windows 上删临时目录用异步 `fs.rm`；文字契约检查里的已知结果，故障修好时必须移除对应预期。
+- `ci-details.md`：外部 action 钉提交号与 Dependabot、Maven 缓存与 Central 回退、字体来源、时序用例、drawio 跳过、Windows teardown。红线：不许把 `setup-java cache: maven` 或别的 `~/.m2` 保存加回来；不用固定等待或重跑碰绿代替完成信号；Windows 上删临时目录用异步 `fs.rm`；文字契约检查里的已知结果，故障修好时必须移除对应预期；外部 action 只写 40 位提交号，不写 `@v4`。
 - `app-e2e.md`：冷启动全配方、J13 资源包、流式等待、陈旧断言。跑全应用测试前必读。红线：自起 dev server 必须同时指向同一个隔离后端；上传端点只用数字 `id`；发版前看 skip 清单有没有新面孔。
 - `electron-e2e.md`：桌面 e2e、CDP 输入、meeting-e2e、真机走查的环境地雷。红线：进程树整棵收，CDP 端口不写死；不退回页面内伪造点击；隔离一律用 `AWD_HOME`；断言中文的套件先写语言。
-- `backend-tests.md`：`@SpringBootTest`、H2 文件锁、常量内联、`@Table` 列名、`@ConditionalOnMissingBean`。红线：desktop profile 的测试必须覆盖 `spring.datasource.url`，不得指向真实库；H2 绝不退回 `AUTO_SERVER=TRUE`；`indexes` / `uniqueConstraints` 写 snake_case 物理列名；改跨类常量后 `mvn clean test`；删「零引用」的 bean 前先查条件装配。
+- `backend-tests.md`：`@SpringBootTest`、H2 文件锁、常量内联、`@Table` 列名、`@ConditionalOnMissingBean`。红线：desktop profile 的测试必须覆盖 `spring.datasource.url`，不得指向真实库；H2 绝不退回 `AUTO_SERVER=TRUE`；本机库只在打开之前复制（`DesktopDatabaseBackup`），绝不自动修复、替换或清空；`indexes` / `uniqueConstraints` 写 snake_case 物理列名；改跨类常量后 `mvn clean test`；删「零引用」的 bean 前先查条件装配。
 - `worktree-traps.md`：dev vite 变脏、`node_modules` 落后、`dist/zetaoffice` glue 过期。红线：只借兄弟 worktree 的 `lowa/` 与字体，glue 一律本树构建。
 
 **服务器**
 
-- `server-ops.md`：健康与指标端点、按用户限频与上传上限、`publish-lowa-engine.sh`。红线：桌面版零暴露、不采指标；换 LOWA 引擎必须走脚本，两台机都同步；限频文案不得含「登录/未授权/请先」；pom 加依赖只能随大版本。
+- `server-ops.md`：健康与指标端点、按用户限频与上传上限、`publish-lowa-engine.sh`、服务器增量备份 `deploy/backup/`。红线：备份的分片大小与天数写死，不许调；桌面版零暴露、不采指标；换 LOWA 引擎必须走脚本，两台机都同步；限频文案不得含「登录/未授权/请先」；pom 加依赖只能随大版本。
 
 职责边界：构建/发版/CI/测试/本地开发。各领域自己的业务测试内容见对应领域文档。
 

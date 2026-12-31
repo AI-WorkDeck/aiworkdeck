@@ -372,4 +372,25 @@ class VaultServiceTest {
         Thread.sleep(1500);
         verify(events, never()).changed(argThat(l -> l.stream().anyMatch(p -> p.startsWith(".obsidian"))));
     }
+
+    @Test
+    void rootTeamMemoryFolderCannotBeRenamedButNestedAndNotesInsideCan() throws Exception {
+        Path r = root();
+        service.create("AI Memory", null, true);
+        service.create("AI Memory/Rule.md", "# Rule", false);
+        service.create("Notes/AI Memory", null, true);
+
+        VaultService.VaultException e1 = assertThrows(VaultService.VaultException.class,
+                () -> service.rename("AI Memory", "Custom Rules", true));
+        assertEquals("system_folder", e1.code());
+        VaultService.VaultException e2 = assertThrows(VaultService.VaultException.class,
+                () -> service.rename("ai memory", "Custom Rules", true));
+        assertEquals("system_folder", e2.code());
+        assertTrue(Files.isDirectory(r.resolve("AI Memory")));
+
+        assertEquals("AI Memory/Renamed Rule.md",
+                service.rename("AI Memory/Rule.md", "AI Memory/Renamed Rule.md", true).path());
+        assertEquals("Notes/My Archive",
+                service.rename("Notes/AI Memory", "Notes/My Archive", true).path());
+    }
 }

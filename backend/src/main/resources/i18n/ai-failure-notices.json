@@ -372,5 +372,27 @@
     "tr-TR": "> Bu sunucuda henüz yapılandırılmış bir yapay zekâ modeli yok, bu yüzden yeniden denemek işe yaramaz. Sunucu yöneticisinden OPENROUTER_API_KEY ortam değişkenini (kendi OpenRouter API anahtarınız) ayarlayıp arka ucu yeniden başlatmasını isteyin, ardından bu mesajı yeniden gönderin.",
     "vi-VN": "> Máy chủ này chưa được cấu hình mô hình AI nào, nên thử lại cũng không có tác dụng. Hãy nhờ quản trị viên máy chủ đặt biến môi trường OPENROUTER_API_KEY (khóa API OpenRouter của riêng bạn) và khởi động lại backend, sau đó gửi lại tin nhắn này.",
     "zh-TW": "> 這台伺服器尚未設定 AI 模型，重試也不會成功。請伺服器管理員設定環境變數 OPENROUTER_API_KEY（自備的 OpenRouter API Key）並重新啟動後端服務，之後再傳送這則訊息。"
+  },
+  "localOnlyChat": {
+    "en-US": "> This chat used vault notes set to “Local AI only”, so it cannot continue with a cloud AI. Start a new chat, or switch back to the AI on this computer.",
+    "zh-CN": "> 这个对话用到了设为“只用本机 AI”的知识库笔记，不能改用云端 AI 继续。请新开对话，或换回本机 AI。",
+    "ar-SA": "> استخدمت هذه المحادثة ملاحظات من قاعدة المعرفة مضبوطة على «الذكاء الاصطناعي المحلي فقط»، لذلك لا يمكن متابعتها باستخدام ذكاء اصطناعي سحابي. ابدأ محادثة جديدة، أو عُد إلى الذكاء الاصطناعي على هذا الكمبيوتر.",
+    "de-DE": "> In diesem Chat wurden Notizen der Wissensdatenbank verwendet, die auf „Nur lokale KI“ gesetzt sind. Er kann daher nicht mit einer Cloud-KI fortgesetzt werden. Starten Sie einen neuen Chat oder wechseln Sie zurück zur KI auf diesem Computer.",
+    "el-GR": "> Αυτή η συνομιλία χρησιμοποίησε σημειώσεις της βάσης γνώσεων με τη ρύθμιση «Μόνο τοπική ΤΝ», οπότε δεν μπορεί να συνεχιστεί με ΤΝ στο cloud. Ξεκινήστε νέα συνομιλία ή επιστρέψτε στην ΤΝ αυτού του υπολογιστή.",
+    "es-ES": "> Este chat ha usado notas de la base de conocimientos configuradas como «Solo IA local», por lo que no puede continuar con una IA en la nube. Inicia un chat nuevo o vuelve a la IA de este ordenador.",
+    "fr-FR": "> Cette conversation a utilisé des notes de la base de connaissances réservées à « IA locale uniquement » ; elle ne peut pas continuer avec une IA dans le cloud. Ouvrez une nouvelle conversation ou revenez à l’IA de cet ordinateur.",
+    "hi-IN": "> इस चैट में ज्ञानकोष के ऐसे नोट इस्तेमाल हुए हैं जो “केवल स्थानीय AI” पर सेट हैं, इसलिए इसे क्लाउड AI के साथ जारी नहीं रखा जा सकता। नई चैट शुरू करें या इस कंप्यूटर के AI पर वापस जाएँ।",
+    "id-ID": "> Obrolan ini memakai catatan basis pengetahuan yang diatur “Hanya AI lokal”, jadi tidak dapat dilanjutkan dengan AI cloud. Mulai obrolan baru atau kembali ke AI di komputer ini.",
+    "it-IT": "> Questa chat ha usato note della knowledge base impostate su «Solo IA locale», quindi non può continuare con un’IA nel cloud. Avvia una nuova chat o torna all’IA su questo computer.",
+    "ja-JP": "> このチャットでは「ローカル AI のみ」に設定されたナレッジベースのノートを使用したため、クラウド AI では続けられません。新しいチャットを始めるか、このコンピューターの AI に戻してください。",
+    "ko-KR": "> 이 대화에는 ‘로컬 AI만’으로 설정된 지식 베이스 노트가 사용되어 클라우드 AI로 계속할 수 없습니다. 새 대화를 시작하거나 이 컴퓨터의 AI로 다시 전환하세요.",
+    "ms-MY": "> Sembang ini menggunakan nota pangkalan pengetahuan yang ditetapkan kepada “AI setempat sahaja”, jadi ia tidak boleh diteruskan dengan AI awan. Mulakan sembang baharu atau tukar kembali kepada AI pada komputer ini.",
+    "nl-NL": "> In deze chat zijn notities uit de kennisbank gebruikt die op ‘Alleen lokale AI’ staan. De chat kan daarom niet verder met een cloud-AI. Start een nieuwe chat of schakel terug naar de AI op deze computer.",
+    "pt-BR": "> Esta conversa usou notas da base de conhecimento definidas como “Somente IA local” e não pode continuar com uma IA na nuvem. Inicie uma nova conversa ou volte para a IA deste computador.",
+    "ru-RU": "> В этом чате использованы заметки базы знаний с настройкой «Только локальный ИИ», поэтому его нельзя продолжить с облачным ИИ. Начните новый чат или вернитесь к ИИ на этом компьютере.",
+    "th-TH": "> แชทนี้ใช้โน้ตในคลังความรู้ที่ตั้งเป็น “เฉพาะ AI ในเครื่อง” จึงใช้ AI บนคลาวด์คุยต่อไม่ได้ โปรดเริ่มแชทใหม่ หรือเปลี่ยนกลับไปใช้ AI ในคอมพิวเตอร์เครื่องนี้",
+    "tr-TR": "> Bu sohbette “Yalnızca yerel yapay zekâ” olarak ayarlanmış bilgi bankası notları kullanıldı; bu nedenle bulut yapay zekâsıyla devam edemez. Yeni bir sohbet başlatın veya bu bilgisayardaki yapay zekâya geri dönün.",
+    "vi-VN": "> Cuộc trò chuyện này đã dùng ghi chú trong kho kiến thức được đặt là “Chỉ dùng AI trên máy”, nên không thể tiếp tục với AI đám mây. Hãy mở cuộc trò chuyện mới hoặc chuyển lại sang AI trên máy tính này.",
+    "zh-TW": "> 這個對話用到了設為「只用本機 AI」的知識庫筆記，不能改用雲端 AI 繼續。請新開對話，或換回本機 AI。"
   }
 }

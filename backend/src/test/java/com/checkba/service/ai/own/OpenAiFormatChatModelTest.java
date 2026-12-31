@@ -257,6 +257,45 @@ class OpenAiFormatChatModelTest {
     }
 
     @Test
+    void unreachableLocalServiceSaysTheAddressMustEndWithV1() throws Exception {
+        // Ollama answers a path outside /v1 with a plain 404.
+        action.set((exchange, body) -> {
+            byte[] page = "404 page not found".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/plain");
+            exchange.sendResponseHeaders(404, page.length);
+            exchange.getResponseBody().write(page);
+            exchange.close();
+        });
+        int closedPort;
+        try (java.net.ServerSocket socket = new java.net.ServerSocket(0)) { closedPort = socket.getLocalPort(); }
+
+        for (String local : List.of(baseUrl, "http://127.0.0.1:" + closedPort)) {
+            OwnAiException own = failure(local);
+            assertEquals(OwnAiProvider.CUSTOM, own.provider());
+            assertEquals(OwnAiException.Reason.UNREACHABLE, own.reason());
+            assertTrue(own.taggedMessage().startsWith("AI_OWN_ACCOUNT:ollama:unreachable: "), own.taggedMessage());
+            assertTrue(own.userMessage().contains("/v1"), own.userMessage());
+        }
+        // Any other address keeps its own message.
+        IOException refused = new java.net.ConnectException("refused");
+        assertEquals(new OwnAiException(OwnAiProvider.CUSTOM, OwnAiException.Reason.UNREACHABLE).getMessage(),
+                OwnAiException.translate(OwnAiProvider.CUSTOM, "https://api.example.com", refused).getMessage());
+        assertEquals(new OwnAiException(OwnAiProvider.DEEPSEEK, OwnAiException.Reason.UNREACHABLE).getMessage(),
+                OwnAiException.translate(OwnAiProvider.DEEPSEEK, baseUrl, refused).getMessage());
+    }
+
+    private OwnAiException failure(String url) throws Exception {
+        CompletableFuture<Throwable> failed = new CompletableFuture<>();
+        new OpenAiFormatChatModel(OwnAiProvider.CUSTOM, "", url, "qwen3:8b", Duration.ofSeconds(5))
+                .generateWithCanceller(List.of(UserMessage.from("hi")), null, new StreamingResponseHandler<>() {
+                    @Override public void onNext(String token) { }
+                    @Override public void onComplete(Response<AiMessage> r) { failed.completeExceptionally(new AssertionError("answered")); }
+                    @Override public void onError(Throwable e) { failed.complete(e); }
+                });
+        return assertInstanceOf(OwnAiException.class, failed.get(20, TimeUnit.SECONDS));
+    }
+
+    @Test
     void truncatedOrMalformedToolArgumentsAreNeverExecuted() throws Exception {
         // Case A: finish_reason=length with a syntactically complete tool call
         action.set((exchange, body) -> sendSse(exchange, """

@@ -27,10 +27,17 @@ function Wait-ProcessChecked($Process, [int]$Seconds, [string]$Label, [int[]]$Al
     if ($Process.ExitCode -notin $Allowed) { throw "$Label exited $($Process.ExitCode)" }
     return $Process.ExitCode
 }
-function Download([string]$Url, [string]$Name, [string]$Hash) {
+# Every URL must serve the same file: the pinned hash and the signature are checked whichever one answered.
+function Download([string[]]$Urls, [string]$Name, [string]$Hash) {
     $path = Join-Path $root $Name
     Record-Stage "$Name download started"
-    Invoke-WebRequest -Uri $Url -OutFile $path -TimeoutSec 600
+    $Url = $null
+    $failures = @()
+    foreach ($candidate in $Urls) {
+        try { Invoke-WebRequest -Uri $candidate -OutFile $path -TimeoutSec 600; $Url = $candidate; break }
+        catch { $failures += "$candidate :: $($_.Exception.Message)"; Record-Stage "$Name source failed: $($failures[-1])" }
+    }
+    if (-not $Url) { throw "$Name could not be downloaded from any source: $($failures -join ' | ')" }
     Record-Stage "$Name download completed"
     $actual = (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actual -ne $Hash) { throw "SHA256 mismatch: $Name" }
@@ -159,7 +166,9 @@ Run-Native "$Resources\jre\bin\java.exe" @('-Dfile.encoding=UTF-8','-Dstdout.enc
     $stageFailures += "core: $_"
 }
 try {
-Run-Native "$Resources\python\python.exe" @('-I','-m','venv',"$Root\dpia-venv") 'dpia-venv'
+# The venv shares the installed app's standard library; -I ignores the variable, so -B too.
+$env:PYTHONDONTWRITEBYTECODE = '1'
+Run-Native "$Resources\python\python.exe" @('-I','-B','-m','venv',"$Root\dpia-venv") 'dpia-venv'
 $python = "$Root\dpia-venv\Scripts\python.exe"
 $env:PYTHONIOENCODING = 'utf-8'
 $env:DSH_DPIA_PDF_FONT = "$Resources\frontend\dist\zetaoffice\cjk-kai.ttf"
@@ -188,7 +197,12 @@ if ($stageFailures.Count) { throw ($stageFailures -join '; ') }
     # recovery. Finish both before starting the probe's unchanged 25-minute timer.
     # Downloading MSIs does not install them; absence is still checked below.
     $node = Download 'https://nodejs.org/dist/v22.23.3/node-v22.23.3-x64.msi' 'node.msi' '1c0efc8449987e7da5d184786a0a96da83ffa11d334421201e5c09b93017cb8d'
-    $lo = Download 'https://downloadarchive.documentfoundation.org/libreoffice/old/25.8.4.2/win/x86_64/LibreOffice_25.8.4.2_Win_x86-64.msi' 'libreoffice.msi' 'b2b23d91bda5ad6e97b38008b082060a55d2a3c7c269b2c0e78daca865133d48'
+    # The main site serves a release while it is current, the archive serves it for good; one outage must not fail
+    # the acceptance (the archive refused connections on 2026-12-29).
+    $lo = Download @(
+        'https://download.documentfoundation.org/libreoffice/stable/25.8.7/win/x86_64/LibreOffice_25.8.7_Win_x86-64.msi',
+        'https://downloadarchive.documentfoundation.org/libreoffice/old/25.8.7.3/win/x86_64/LibreOffice_25.8.7.3_Win_x86-64.msi'
+    ) 'libreoffice.msi' 'ecdb65e76f5e91dc198b8c8dce5b5d6e1eb12fea6023553e52b591afd10b619d'
     $powershell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
     $savedModulePath = $env:PSModulePath
     Record-Stage 'same-process probe starting'

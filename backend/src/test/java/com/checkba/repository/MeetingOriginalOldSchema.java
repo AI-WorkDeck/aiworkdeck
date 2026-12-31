@@ -8,11 +8,12 @@ import org.hibernate.boot.MetadataSources;
 import org.hibernate.boot.registry.StandardServiceRegistryBuilder;
 import java.util.Map;
 
-/** Reconstruct bfc1df2f2 schema: existing entities, without the new tables or row_version column.
+/** Reconstruct bfc1df2f2 schema: existing entities, without the tables and columns added since.
  * seed synthetic data, close the database, then let the new JPA application upgrade it. */
 final class MeetingOriginalOldSchema {
     private static final java.util.Set<String> NEW_TABLES = java.util.Set.of(
             "com.checkba.model.entity.MeetingTranscriptOriginal",
+            "com.checkba.model.entity.MeetingTranscriptAttempt",
             "com.checkba.model.entity.ProjectTranscriptVocabulary",
             "com.checkba.model.entity.ProjectTranscriptConsent");
     static void create(String url, String driver, String dialect, String user) throws Exception {
@@ -43,7 +44,10 @@ final class MeetingOriginalOldSchema {
             session.persist(m); tx.commit();
         } finally { StandardServiceRegistryBuilder.destroy(registry); }
         try (var connection = java.sql.DriverManager.getConnection(url, user, ""); var sql = connection.createStatement()) {
-            sql.execute("alter table meeting_recording drop column row_version");
+            for (String column : java.util.List.of("row_version", "attempt_id", "transcript_attempt_id", "audio_kept_from_ai"))
+                sql.execute("alter table meeting_recording drop column " + column);
+            for (String column : java.util.List.of("transcript_sources", "transcript_recordings"))
+                sql.execute("alter table project_file drop column " + column);
         }
     }
 }

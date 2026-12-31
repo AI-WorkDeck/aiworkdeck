@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "Berkas ini mungkin sedang digunakan dan tidak dapat dipindahkan",
   "filesMoveOccupiedCount": "{count} berkas mungkin sedang digunakan dan tidak dapat dipindahkan",
   "ocrProgress": "Mengenali {index}/{total}",
+  "ocrStartingEngine": "Memulai pengenalan lokal…",
   "ocrCancel": "Batal",
   "ocrCancelling": "Membatalkan…",
   "ocrBatchBusy": "Satu proses pengenalan sedang berjalan; tunggu atau batalkan",

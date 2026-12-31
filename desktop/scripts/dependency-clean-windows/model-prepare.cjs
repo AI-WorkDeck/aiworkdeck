@@ -35,7 +35,7 @@ async function main() {
     report.models.push(entry)
     for (const source of ['modelscope', 'hf']) {
       const log = path.join(root, name + '-' + source + '-download.log')
-      const env = { ...process.env, PYTHONPATH: lib, HF_HOME: dir, HF_HUB_OFFLINE: '0',
+      const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONPATH: lib, HF_HOME: dir, HF_HUB_OFFLINE: '0',
         HF_HUB_CACHE: path.join(dir, 'hub'), HUGGINGFACE_HUB_CACHE: path.join(dir, 'hub'),
         TRANSFORMERS_CACHE: path.join(dir, 'hub'), HF_ASSETS_CACHE: path.join(dir, 'assets'),
         MODELSCOPE_CACHE: path.join(dir, 'modelscope') }

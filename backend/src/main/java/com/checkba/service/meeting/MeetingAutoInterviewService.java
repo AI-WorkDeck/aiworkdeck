@@ -46,7 +46,7 @@ import java.util.Set;
 @Service
 public class MeetingAutoInterviewService {
 
-    static final String SETTING_PREFIX = "meeting.auto-interview.project.";
+    public static final String SETTING_PREFIX = "meeting.auto-interview.project.";
     /** 每段送给模型的转写稿上限（字符），长录音按段整理后顺序拼接，不截断。 */
     static final int CHUNK_CHARS = 12_000;
     private static final String SOURCE_ID = "meeting-auto-interview";
@@ -192,7 +192,8 @@ public class MeetingAutoInterviewService {
             if (chunks.isEmpty()) throw new IllegalStateException(LangText.of("暂无转写内容", "No transcript content"));
             StringBuilder body = new StringBuilder();
             for (int i = 0; i < chunks.size(); i++) {
-                String refusal = com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, m.getAudioFileId());
+                if (!meetings.existsById(m.getId())) return; // 录音或案卷已删：不再发给模型
+                String refusal = com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, m);
                 if (refusal != null) throw new IllegalStateException(refusal);
                 String text = drafter.draft(m.getProjectId(), m.getCreatedBy(), systemPrompt(),
                         LangText.of("转写稿第 " + (i + 1) + "/" + chunks.size() + " 段：\n", "Transcript part " + (i + 1) + "/" + chunks.size() + ":\n")
@@ -201,6 +202,7 @@ public class MeetingAutoInterviewService {
                 if (!body.isEmpty()) body.append('\n');
                 body.append(text.trim());
             }
+            if (!meetings.existsById(m.getId())) return;
             ProjectFile file = meetingService.saveInterviewDocx(m, m.getCreatedBy(), body.toString());
             MeetingRecording completed = meetings.updateAutoInterview(m, MeetingRecording.AUTO_DONE);
             if (completed == null) return;

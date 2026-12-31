@@ -4737,6 +4737,7 @@ $color-accent: var(--awd-mint); // Mint Green
   background: var(--awd-bg);
   border-top: 1px solid var(--awd-workbench-divider);
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   padding: 0 10px;
   gap: 2px;
@@ -4744,8 +4745,67 @@ $color-accent: var(--awd-mint); // Mint Green
   /* 状态栏是给律师看的状态句子，用界面无衬线体；等宽只留给路径/版本号等（POLISH X10） */
   font-family: var(--awd-font-sans);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: var(--awd-panel-fs-meta);
+  white-space: nowrap;
+  overflow: hidden;
   z-index: 150;
+}
+
+.status-more-btn {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--awd-radius-sm);
+  cursor: pointer;
+  color: var(--awd-text-2);
+  white-space: nowrap;
+  flex-shrink: 0;
+
+  &:hover,
+  &.active {
+    background: var(--awd-accent-soft);
+    color: var(--awd-accent-text);
+  }
+}
+
+.status-more-dots {
+  font-size: var(--awd-panel-fs);
+  line-height: 1;
+}
+
+.status-more-label {
+  font-size: var(--awd-panel-fs-meta);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.status-more-menu {
+  position: fixed;
+  top: auto;
+  inset-inline-start: 8px;
+  inset-inline-end: auto;
+  bottom: 30px;
+  z-index: 2000;
+  min-width: 168px;
+  max-width: calc(100vw - 16px);
+  max-height: 60vh;
+  overflow-y: auto;
+
+  .theme-menu-item {
+    gap: 6px;
+  }
+
+  .theme-menu-text {
+    white-space: normal;
+    line-height: 1.4;
+  }
+}
+
+.status-more-readonly {
+  cursor: default;
+  color: var(--awd-text-2);
 }
 
 .status-tool {
@@ -4754,9 +4814,11 @@ $color-accent: var(--awd-mint); // Mint Green
   gap: 5px;
   height: 20px;
   padding: 0 8px;
-  border-radius: 4px;
+  border-radius: var(--awd-radius-sm);
   cursor: pointer;
   color: var(--awd-text-2);
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.15s ease;
 
   &:hover {
@@ -4771,8 +4833,9 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 
 .status-tool-label {
-  font-size: 11px;
+  font-size: var(--awd-panel-fs-meta);
   line-height: 1;
+  white-space: nowrap;
 }
 
 .status-sep {
@@ -4794,10 +4857,15 @@ $color-accent: var(--awd-mint); // Mint Green
   padding: 0 8px;
   color: var(--awd-text-2);
   white-space: nowrap;
+  flex-shrink: 0;
+
+  text {
+    white-space: nowrap;
+  }
 
   &.status-clickable {
     cursor: pointer;
-    border-radius: 4px;
+    border-radius: var(--awd-radius-sm);
     height: 20px;
 
     &:hover {
@@ -4807,6 +4875,8 @@ $color-accent: var(--awd-mint); // Mint Green
   }
 
   &.status-file {
+    min-width: 0;
+    flex: 0 1 auto;
     max-width: 260px;
     overflow: hidden;
 
@@ -4819,6 +4889,33 @@ $color-accent: var(--awd-mint); // Mint Green
 
   &.status-brand {
     color: var(--awd-text);
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .status-bar {
+    padding: 0 var(--awd-space-2);
+    gap: 4px;
+  }
+
+  .status-more-btn {
+    display: inline-flex;
+  }
+
+  .status-bar > .status-tool,
+  .status-bar > .status-sep,
+  .status-bar > .status-item:not(.status-brand):not(.status-file) {
+    display: none;
+  }
+
+  .status-item.status-file {
+    max-width: none;
+    padding: 0 4px;
+  }
+
+  .status-item.status-brand {
+    padding: 0 4px;
   }
 }
 
@@ -5178,6 +5275,28 @@ $color-accent: var(--awd-mint); // Mint Green
   color: var(--awd-text-2);
   font-size: 12px;
 }
+// 转 PDF 的进度条贴在编辑区底边、只占编辑区的宽度，浮着不占位：编辑器高度全程不变（dev-board#2486）。
+.pdf-export-recovery-host {
+  position: absolute;
+  inset-inline: 12px;
+  bottom: 12px;
+  z-index: 40; // 高于编辑区内的批注侧栏（30），低于各类菜单与弹窗
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.pdf-export-recovery {
+  box-sizing: border-box;
+  flex-wrap: nowrap;
+  max-width: min(640px, 100%);
+  max-height: none;
+  border: 1px solid var(--awd-border);
+  border-radius: var(--awd-radius-lg);
+  box-shadow: var(--awd-shadow-md);
+  pointer-events: auto;
+}
+.pdf-export-recovery-text { min-width: 0; overflow-wrap: anywhere; }
+.pdf-export-recovery .restart-recovery-action { flex: none; cursor: pointer; }
 .restart-recovery-action {
   margin: 0;
   padding: 3px 8px;
@@ -5519,7 +5638,7 @@ $color-accent: var(--awd-mint); // Mint Green
 .project-header[data-fold~='theme'] .theme-btn:not(.active),
 .project-header[data-fold~='panels'] .side-panel-btn,
 .project-header[data-fold~='login-label'] :deep(.header-login-btn .account-entry-label) { display: none; }
-.project-header:is([data-fold~='copy'], [data-fold~='tools'], [data-fold~='settings']) .header-more-btn { display: flex; }
+.project-header:is([data-fold~='copy'], [data-fold~='promote'], [data-fold~='tools'], [data-fold~='settings'], [data-fold~='split'], [data-fold~='bottom'], [data-fold~='lang'], [data-fold~='theme'], [data-fold~='panels']) .header-more-btn { display: flex; }
 /* 协作状态只剩圆点：状态文字在 title / aria-label 里 */
 .project-header[data-fold~='collab-text'] .collab-chip {
   flex: 0 0 auto;

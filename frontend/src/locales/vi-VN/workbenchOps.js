@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "Tệp này có thể đang được sử dụng và không thể di chuyển",
   "filesMoveOccupiedCount": "{count} tệp có thể đang được sử dụng và không thể di chuyển",
   "ocrProgress": "Đang nhận dạng {index}/{total}",
+  "ocrStartingEngine": "Đang khởi động nhận dạng cục bộ…",
   "ocrCancel": "Hủy",
   "ocrCancelling": "Đang hủy…",
   "ocrBatchBusy": "Đang có một lượt nhận dạng chạy; hãy chờ hoặc hủy",

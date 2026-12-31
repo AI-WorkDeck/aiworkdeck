@@ -23,7 +23,7 @@ return 404 兜底，云后端从 127.0.0.1 直连 Next。云侧唯一出口
 | 口 | 官网 env | 本仓出口 | 本仓属性 | 回什么 |
 |---|---|---|---|---|
 | `POST /api/internal/transfer` | `AWD_TRANSFER_BILLING_SECRET` | `service/mobile/TransferBillingClient` | `mobile.transfer.billing.*` | 跨设备传输的报价/扣费/退费 |
-| `POST /api/internal/account` | `AWD_MOBILE_BILLING_SECRET` | `service/mobile/MobileBillingClient` | `mobile.billing.*` | 手机端账户解析/余额/充值/注销 |
+| `POST /api/internal/account` | `AWD_MOBILE_BILLING_SECRET` | `service/mobile/MobileBillingClient` | `mobile.billing.*` | 手机端账户解析/余额/充值/注销；国内站个人助理的内容检查 `content-check`（不带账户，平台付费）与检查失败时退掉一轮费用的 `waive-turn`（dev-board#3046） |
 | `POST /api/internal/collab-directory` | `AWD_COLLAB_DIRECTORY_SECRET` | `service/collab/AccountDirectoryClient` | `collab.directory.*` | 加同事时的账户是否存在 + 展示名/手机号 + 双方团队律所归属 |
 
 第三条**同样不违反**「per-user 平台 AI key」那条裁决（docs/dev-notes/desktop-contract.md）：它回的是名录事实，

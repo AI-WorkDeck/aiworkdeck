@@ -156,7 +156,7 @@ class ClientAgentMessageCenterSourceTest {
 
         outdated(3, 1, null, agent("ACTIVE", PUBLISHED));
         var blocked = source.list(1L, 50).items().get(0);
-        assertTrue(blocked.title().contains("不给 AI 看") && blocked.toString().contains("仍可能看到"), blocked.toString());
+        assertTrue(blocked.title().contains("不给云端 AI 看") && blocked.toString().contains("仍可能看到") && blocked.toString().contains("暂停"), blocked.toString());
     }
 
     @Test
@@ -178,6 +178,18 @@ class ClientAgentMessageCenterSourceTest {
         assertEquals(List.of(), source.list(1L, 50).items());
         verify(builder).reminderOver(10L);
         verify(cloud, never()).proxyClientAgent(anyLong(), any(), any(), any());
+    }
+
+    @Test
+    void anAnswerWithoutAReadablePublishingTimeNeverCountsAsReminded() throws Exception {
+        for (String time : List.of("", "yesterday")) {
+            outdated(3, 0, null, agent("ACTIVE", time));
+            clearInvocations(builder);
+            var snap = source.list(1L, 50);
+            assertEquals(List.of(), snap.items());
+            assertEquals(List.of("client-agent:3"), snap.unavailableSources());
+            verify(builder, never()).remind(any(), any());
+        }
     }
 
     @Test

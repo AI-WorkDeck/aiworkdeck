@@ -248,13 +248,13 @@ test('桌面端连着要登录的多用户后端（只有开发态）：localMod
 
 // ---- 直链薄壳页 ----
 /** 直链页的真脚本：组件换成记录 refresh 的假面板 */
-function homePage({ getMyProjects, me = async () => ({ data: { id: 5 } }), user = '', desktop = false, session = '' }) {
+function homePage({ getMyProjects, getProject = async () => ({}), me = async () => ({ data: { id: 5 } }), user = '', desktop = false, session = '' }) {
   const source = readFileSync(new URL('../../src/pages/project-home/project-home.vue', import.meta.url), 'utf8')
   const script = source.match(/<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/i)[1].replace(/^import.*$/gm, '').replace('export default', 'return')
   let onSession
   const names = ['ProjectHomePane', 'ProjectNextPane', 'TaskDialog', 'TabsPlusMenu', 'errorText', 'loadOverviewPart', 'overviewPart', 'importDroppedFiles', 'chooseAndImportFiles', 'createFile', 'recordProjectVisit']
-  const options = new Function(...names, 'getMyProjects', 'getCurrentUser', 'fetchCurrentUser', 'canEditProfile', 'SLOW_MS', 'getSessionId', 'isDesktopHost', 'onSessionChanged', 'uni', 'console', script)(
-    ...names.map(() => () => {}), getMyProjects, () => user, me, (role) => role === 'OWNER' || role === 'PARTICIPANT', 15000, () => session, () => desktop, (fn) => { onSession = fn; return () => { onSession = null } }, globalThis.uni, { warn() {} })
+  const options = new Function(...names, 'getMyProjects', 'getProject', 'getCurrentUser', 'fetchCurrentUser', 'canEditProfile', 'SLOW_MS', 'getSessionId', 'isDesktopHost', 'onSessionChanged', 'uni', 'console', script)(
+    ...names.map(() => () => {}), getMyProjects, getProject, () => user, me, (role) => role === 'OWNER' || role === 'PARTICIPANT', 15000, () => session, () => desktop, (fn) => { onSession = fn; return () => { onSession = null } }, globalThis.uni, { warn() {} })
   const refreshed = []
   const pane = (name) => ({ template: '<i></i>', methods: { refresh() { refreshed.push(name) } } })
   const el = document.createElement('div'); document.body.append(el)
@@ -264,6 +264,22 @@ function homePage({ getMyProjects, me = async () => ({ data: { id: 5 } }), user 
   unmount = () => { app.unmount(); el.remove() }
   return { vm, refreshed, options, session: (e) => onSession(e), who: () => [vm.isClient, vm.canEdit, vm.accessReady] }
 }
+
+test('直链页：无主项目把归属交给左栏，只读；归属没读到不影响身份（dev-board#2715）', async () => {
+  const card = [{ id: 3, name: '甲案', myRole: 'PARTICIPANT' }]
+  const detail = { id: 3, ownerState: 'OWNERLESS', ownerRevision: 4, canClaim: true }
+  const open = async (getProject, getMyProjects = async () => card) => {
+    const w = homePage({ getMyProjects, getProject, user: { id: 5, role: 'USER' } })
+    await w.vm.loadAccess()
+    const got = [w.vm.ownership, ...w.who()]; unmount()
+    return got
+  }
+  assert.deepEqual(await open(async () => detail), [detail, false, false, true])
+  assert.deepEqual(await open(async () => ({ id: 3, ownerState: 'ACTIVE' })), [{ id: 3, ownerState: 'ACTIVE' }, false, true, true])
+  assert.deepEqual(await open(async () => { throw new Error('x') }), [null, false, true, true])
+  assert.deepEqual(await open(async () => detail, async () => [{ id: 3, myRole: 'CLIENT' }]), [null, true, false, true], '客户不去读')
+  assert.match(readFileSync(new URL('../../src/pages/project-home/project-home.vue', import.meta.url), 'utf8'), /<ProjectHomePane[\s\S]{0,400}:ownership="ownership"[\s\S]{0,300}@ownership-changed="recheck"/)
+})
 
 test('直链页：项目清单读失败、超时、或没有这份案卷，都按客户处理；读到了照角色来', async () => {
   const access = async (getMyProjects, user) => {

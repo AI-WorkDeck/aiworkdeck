@@ -40,6 +40,8 @@ public interface ContextTurnSink {
     String UNREADABLE = "unreadable";
     /** The lawyer keeps this file from the AI (dev-board#2801); neither its text nor its name was sent. */
     String AI_BLOCKED = "ai_blocked";
+    /** The same for a restored file while that feature is switched off: the app says why in the words of the refusal. */
+    String AI_BLOCKED_RESTORED = "ai_blocked_restored";
     /** This conversation read an original before it was kept from the AI; a new one is the clean way on. Sent once. */
     String AI_BLOCKED_EARLIER = "ai_blocked_earlier";
     /**
@@ -60,6 +62,11 @@ public interface ContextTurnSink {
      * 而唯一的出路（去掉几份附件）没有任何东西指向它。
      */
     String OVERFLOW = "overflow";
+    /**
+     * Knowledge base notes that fit the question were left out: their folder is set to local AI only and this turn's
+     * model is not on this computer (dev-board#3009). detail is how many; the model is not told.
+     */
+    String LOCAL_ONLY_WITHHELD = "local_only_withheld";
 
     /**
      * 一个附件的最终处置。
@@ -90,6 +97,15 @@ public interface ContextTurnSink {
     /** 这个附件（或打开着的文档）的正文这一轮没有给模型：failed = 读不出来，否则是留着没读（超出份数或字数）。 */
     default void bodyMissing(String fileId, String name, boolean failed) {
     }
+
+    /** Whether this turn's model runs on this computer (dev-board#3009). Asked only when there is something to withhold. */
+    default boolean onThisComputer() { return false; }
+
+    /** Whether this conversation has already used notes set to local AI only: nothing may be made from it by another model. */
+    default boolean localOnly() { return false; }
+
+    /** Records that this turn uses such notes. False means it could not be recorded, and they must stay out. */
+    default boolean useLocalOnly() { return false; }
 
     /** Persistent cancellation gate; parsers may consume a thread interruption. */
     default boolean cancelled() { return false; }

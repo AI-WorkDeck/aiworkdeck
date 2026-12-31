@@ -154,6 +154,13 @@ public class VaultService {
         this.lockGuard = guard == null ? p -> null : guard;
     }
 
+    /** dev-board#3009: told of every move before it happens; what it returns runs once the move is done. */
+    private volatile java.util.function.BiFunction<String, String, Runnable> folderMoves = (from, to) -> () -> { };
+
+    void setFolderMoves(java.util.function.BiFunction<String, String, Runnable> moves) {
+        this.folderMoves = moves;
+    }
+
     private void checkLock(String rel) {
         String folder = lockGuard.apply(rel);
         if (folder != null) throw new VaultException("folder_locked", folder);
@@ -605,6 +612,9 @@ public class VaultService {
      */
     public RenameResult rename(String from0, String to0, boolean updateLinks) throws IOException {
         String from = VaultPaths.nfc(from0);
+        if (isTeamMemoryRoot(from)) {
+            throw new VaultException("system_folder", "system folder cannot be renamed");
+        }
         synchronized (lock) {
             treeCache = null;
             Path r = ensureOpen();
@@ -631,6 +641,7 @@ public class VaultService {
             List<String> affected = updateLinks ? index.notesLinkingTo(moves) : List.of();
             VaultLinkIndex after = index.withMoves(moves);
 
+            Runnable moved = folderMoves.apply(from, to);
             Files.createDirectories(dst.getParent());
             if (caseOnly) {
                 Path tmp = src.resolveSibling("." + src.getFileName() + ".awd-rename-" + UUID.randomUUID());
@@ -645,6 +656,7 @@ public class VaultService {
             } else {
                 Files.move(src, dst);
             }
+            moved.run();
 
             List<String> updated = new ArrayList<>();
             List<String> skipped = new ArrayList<>();
@@ -675,6 +687,14 @@ public class VaultService {
         }
     }
 
+    private static boolean isTeamMemoryRoot(String rel) {
+        if (rel == null) return false;
+        String clean = rel.replace('\\', '/');
+        while (clean.startsWith("/")) clean = clean.substring(1);
+        while (clean.endsWith("/")) clean = clean.substring(0, clean.length() - 1);
+        return "ai memory".equalsIgnoreCase(clean);
+    }
+
     /** 删除 = 移进 vault 的 .trash/（与 Obsidian「移到 Obsidian 回收站」同一位置），重名加序号。 */
     public String delete(String rel0) throws IOException {
         String rel = VaultPaths.nfc(rel0);
@@ -695,7 +715,9 @@ public class VaultService {
             for (int i = 1; Files.exists(target, LinkOption.NOFOLLOW_LINKS); i++) {
                 target = trash.resolve(stem + " " + i + ext);
             }
+            Runnable moved = folderMoves.apply(rel, null);
             Files.move(src, target);
+            moved.run();
             removeUnder(rel);
             return TRASH + "/" + target.getFileName();
         }
@@ -828,7 +850,7 @@ public class VaultService {
             w.watchAsync(watchExecutor);
         } catch (Exception e) {
             // 监听起不来只降级：外部改动在重新打开 vault 时全量重扫可见
-            log.warn("vault: watcher unavailable for {}: {}", LogSafe.chars(r), e.toString());
+            log.warn("vault: watcher unavailable for {}: {}", LogSafe.chars(r), LogSafe.why(e));
             watcher = null;
         }
     }
@@ -870,7 +892,7 @@ public class VaultService {
                 try {
                     rebuildIndex();
                 } catch (IOException e) {
-                    log.warn("vault: rebuild failed: {}", e.toString());
+                    log.warn("vault: rebuild failed: {}", LogSafe.why(e));
                 }
                 changed = List.of();
             } else {
@@ -960,7 +982,7 @@ public class VaultService {
         if (!VaultLinkIndex.isNote(rel)) throw new VaultException("not_note", "only .md notes can be written");
     }
 
-    private static void atomicWrite(Path abs, byte[] content) throws IOException {
+    static void atomicWrite(Path abs, byte[] content) throws IOException {
         Files.createDirectories(abs.getParent());
         // 临时文件以 . 开头：监听与列表都忽略它
         Path tmp = abs.resolveSibling("." + abs.getFileName() + ".awd-" + UUID.randomUUID() + ".tmp");

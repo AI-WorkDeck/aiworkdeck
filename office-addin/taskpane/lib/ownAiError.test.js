@@ -53,3 +53,15 @@ test('formatOwnAiError maps all 13 reasons to plain localized copy in zh-CN and 
 
   setLang('zh-CN')
 })
+
+test('an unreachable local Ollama names the /v1 ending; an unreachable remote service keeps its wording', () => {
+  const local = 'Stream Error: AI_OWN_ACCOUNT:ollama:unreachable: x'
+  const remote = 'Stream Error: AI_OWN_ACCOUNT:custom:unreachable: x'
+  setLang('zh-CN')
+  assert.match(formatOwnAiError(local, t), /地址结尾要有 \/v1/)
+  assert.equal(formatOwnAiError(remote, t), '连不上 其他服务 服务，请检查网络后重试，或换一个账户。')
+  setLang('en-US')
+  assert.match(formatOwnAiError(local, t), /address must end with \/v1/)
+  assert.ok(!formatOwnAiError(remote, t).includes('/v1'))
+  setLang('zh-CN')
+})

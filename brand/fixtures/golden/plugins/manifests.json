@@ -960,7 +960,7 @@
  "pitch-materials": {
   "author": "AI WorkDeck",
   "backendJars": [
-   "pitch-materials-0.3.0.jar"
+   "pitch-materials-0.3.2.jar"
   ],
   "contributes": {
    "views": [

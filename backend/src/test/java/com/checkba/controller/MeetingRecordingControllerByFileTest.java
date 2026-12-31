@@ -84,6 +84,7 @@ class MeetingRecordingControllerByFileTest {
         when(projectMemberService.hasReadPermission(eq(1L), anyLong())).thenReturn(true);
         when(projectMemberService.hasWritePermission(eq(1L), anyLong())).thenReturn(true);
         when(fileAccess.canRead(org.mockito.ArgumentMatchers.any(), anyLong())).thenReturn(true);
+        when(fileAccess.canReadTranscript(eq(1L), org.mockito.ArgumentMatchers.isNull(), anyLong())).thenReturn(true);
         when(fileAccess.transcriptRefusal(42L)).thenReturn("kept");
         for (String format : new String[]{null, "interview"})
             org.junit.jupiter.api.Assertions.assertEquals("kept",
@@ -92,6 +93,37 @@ class MeetingRecordingControllerByFileTest {
         when(fileAccess.transcriptRefusal(42L)).thenReturn(null);
         controller.minutesPrompt(9L, null, "sess");
         verify(meetingService).buildMinutesKickoffPrompt(m);
+    }
+
+    /** dev-board#2226: a click ends the wait after a failed start; the automatic submission after a recording keeps it. */
+    @Test
+    void onlyAClickEndsTheWaitAfterAFailedStart() {
+        var starter = mock(com.checkba.service.pack.LocalServiceStarter.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "starter", starter);
+        var m = new MeetingRecording();
+        m.setId(9L); m.setProjectId(1L); m.setAudioFileId(42L); m.setStatus(MeetingRecording.STATUS_RECORDED);
+        when(meetingService.get(9L)).thenReturn(m);
+        when(meetingService.getProjectId(9L)).thenReturn(1L);
+        when(meetingService.finish(9L, null)).thenReturn(m);
+        when(meetingService.registerExisting(1L, 42L, 7L)).thenReturn(m);
+        when(projectMemberService.hasReadPermission(eq(1L), anyLong())).thenReturn(true);
+        when(projectMemberService.hasWritePermission(eq(1L), anyLong())).thenReturn(true);
+        when(fileAccess.canRead(org.mockito.ArgumentMatchers.any(), anyLong())).thenReturn(true);
+        when(transcriptionService.isConfigured()).thenReturn(true);
+
+        controller.finish(9L, null, "sess");
+        verify(transcriptionService).startTranscription(9L);
+        org.mockito.Mockito.verifyNoInteractions(starter);
+
+        controller.transcribe(9L, "sess");
+        var dto = new MeetingRecordingController.RegisterFileDto();
+        dto.setFileId(42L);
+        controller.registerFile(1L, dto, "sess");
+        var order = org.mockito.Mockito.inOrder(starter, transcriptionService);
+        order.verify(starter).userAsked("asr-service");
+        order.verify(transcriptionService).startTranscription(9L);
+        order.verify(starter).userAsked("asr-service");
+        order.verify(transcriptionService).startTranscription(9L);
     }
 
     @Test
@@ -124,7 +156,10 @@ class MeetingRecordingControllerByFileTest {
         when(projectMemberService.hasReadPermission(eq(1L), anyLong())).thenReturn(true);
         MeetingRecording m = new MeetingRecording();
         m.setId(9L);
+        m.setProjectId(1L);
         m.setAudioFileId(42L);
+        when(fileAccess.canRead(org.mockito.ArgumentMatchers.any(), anyLong())).thenReturn(true);
+        when(fileAccess.canReadTranscript(eq(1L), org.mockito.ArgumentMatchers.isNull(), anyLong())).thenReturn(true);
         when(meetingService.findByAudioFile(1L, 42L)).thenReturn(Optional.of(m));
         when(transcriptionService.attachProgress(m)).thenReturn(m);
 

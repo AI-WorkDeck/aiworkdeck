@@ -25,6 +25,8 @@ import {
   OWN_AI_PROVIDERS,
   OWN_AI_ERROR_SPEC,
   OWN_AI_ERROR_KEYS,
+  DEFAULT_OLLAMA_BASE_URL,
+  completeOllamaBaseUrl,
   isLoopbackBaseUrl,
   normalizeBaseUrl,
   validateOwnAiDraft,
@@ -92,7 +94,7 @@ test('validateOwnAiDraft enforces key rules, allows blank key on loopback only, 
   assert.deepEqual(localOk, {
     ok: true,
     apiKey: '',
-    baseUrl: 'http://127.0.0.1:11434',
+    baseUrl: 'http://127.0.0.1:11434/v1',
     model: 'qwen3:8b',
     auxModel: '',
     askOnly: true,
@@ -116,6 +118,73 @@ test('validateOwnAiDraft enforces key rules, allows blank key on loopback only, 
   )
   assert.equal(changedUrl.ok, false)
   assert.equal(changedUrl.errorKey, 'admin.ownAi.errKeyRequired')
+})
+
+test('local Ollama addresses are saved with /v1; every other custom address is left alone', () => {
+  assert.equal(DEFAULT_OLLAMA_BASE_URL, 'http://127.0.0.1:11434/v1')
+  const saved = (baseUrl, options) => validateOwnAiDraft('custom', { baseUrl, apiKey: 'fake-key', model: 'm' }, options).baseUrl
+  const inOllamaTab = { ollama: true }
+  assert.equal(saved(DEFAULT_OLLAMA_BASE_URL, inOllamaTab), 'http://127.0.0.1:11434/v1')
+  assert.equal(saved('http://127.0.0.1:11434', inOllamaTab), 'http://127.0.0.1:11434/v1')
+  assert.equal(saved('http://127.0.0.1:11434/', inOllamaTab), 'http://127.0.0.1:11434/v1')
+  assert.equal(saved('http://127.0.0.1:11434/v1/', inOllamaTab), 'http://127.0.0.1:11434/v1')
+  assert.equal(saved('http://[::1]:11434/', inOllamaTab), 'http://[::1]:11434/v1')
+  assert.equal(saved('http://localhost:11500/', inOllamaTab), 'http://localhost:11500/v1', 'Ollama on another port')
+
+  assert.equal(saved('http://127.0.0.1:1234'), 'http://127.0.0.1:1234', 'another local service on the other tab')
+  assert.equal(saved('https://api.example.com'), 'https://api.example.com')
+  assert.equal(saved('https://api.example.com', inOllamaTab), 'https://api.example.com')
+  assert.equal(saved('http://127.0.0.1:11434/openai', inOllamaTab), 'http://127.0.0.1:11434/openai')
+  // dev-board#3113: saving on the Ollama tab adds /v1 to an older address too, edited or not. The other tab keeps it.
+  const savedBefore = { existingSaved: true, existingBaseUrl: 'http://127.0.0.1:1234' }
+  assert.equal(saved('http://127.0.0.1:1234', { ...savedBefore, ollama: true }), 'http://127.0.0.1:1234/v1')
+  assert.equal(saved('http://127.0.0.1:1234', { ...savedBefore, ollama: false }), 'http://127.0.0.1:1234')
+})
+
+test('an Ollama address saved without /v1 still counts as the same address, so its key is kept', () => {
+  const kept = validateOwnAiDraft('custom', { baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '', model: 'm' },
+    { ollama: true, existingSaved: true, existingBaseUrl: 'http://127.0.0.1:11434' })
+  assert.equal(kept.keyUnchanged, true)
+})
+
+test('the Ollama tab fills in, shows and saves the address with /v1', () => {
+  const RowComp = compileSfcComponent('components/admin/OwnAiAccountRow.vue', {
+    DEFAULT_OLLAMA_BASE_URL,
+    completeOllamaBaseUrl,
+    PROVIDER_FIXED_NAMES: {},
+    desktopCodeToErrorKey,
+    isLoopbackBaseUrl,
+    normalizeBaseUrl,
+    validateOwnAiDraft,
+  })
+  const open = (row) => {
+    const saves = []
+    const root = document.createElement('div')
+    document.body.appendChild(root)
+    const app = Vue.createApp({
+      render: () => Vue.h(RowComp, { ref: 'rowComp', row: { provider: 'custom', problem: '', baseUrl: '', model: '', ...row }, expanded: true, onSave: (p) => saves.push(p) }),
+    })
+    app.config.globalProperties.$t = (k) => k
+    app.config.warnHandler = () => {}
+    const vm = app.mount(root).$refs.rowComp
+    vm.initDraft()
+    return { vm, saves, close: () => { app.unmount(); root.remove() } }
+  }
+
+  const fresh = open({ saved: false })
+  fresh.vm.setCustomMode('ollama')
+  assert.equal(fresh.vm.draftBaseUrl, 'http://127.0.0.1:11434/v1')
+  fresh.vm.draftBaseUrl = 'http://localhost:11500/'
+  fresh.vm.draftModel = 'qwen3:8b'
+  fresh.vm.submitSave()
+  assert.equal(fresh.saves[0].baseUrl, 'http://localhost:11500/v1')
+  fresh.close()
+
+  const old = open({ saved: true, baseUrl: 'http://127.0.0.1:11434', model: 'qwen3:8b' })
+  assert.equal(old.vm.customMode, 'ollama')
+  assert.equal(old.vm.draftBaseUrl, 'http://127.0.0.1:11434/v1')
+  assert.equal(old.vm.canReuseCustomKey, true)
+  old.close()
 })
 
 test('buildOwnAiRows merges desktop and backend state without secrets and respects ready/problem flags', () => {
@@ -248,6 +317,21 @@ test('AI_OWN_ACCOUNT errors beat official balanceLow / 401 / 429 and never open 
   }
 })
 
+test('an unreachable local Ollama names the /v1 ending; an unreachable remote service keeps its wording', () => {
+  const load = (loc) => new Function(fs.readFileSync(path.join(SRC, 'locales', loc, 'errors.js'), 'utf8').replace(/^\s*export\s+default\s*/m, 'return '))()
+  const local = toUserMessage('Stream Error: AI_OWN_ACCOUNT:ollama:unreachable: x', { translate: (k) => k })
+  assert.equal(local.key, 'ownAiOllamaUnreachable')
+  assert.equal(local.params.provider, 'admin.ownAi.providerOllamaName')
+  assert.deepEqual([local.action, local.secondaryAction], ['retry', 'switchAccount'])
+  assert.match(load('zh-CN')[local.key], /地址结尾要有 \/v1/)
+  assert.match(load('en-US')[local.key], /address must end with \/v1/)
+  for (const loc of fs.readdirSync(path.join(SRC, 'locales')).filter((d) => /^[a-z]{2}-[A-Z]{2}$/.test(d))) {
+    assert.ok(load(loc)[local.key]?.includes('/v1'), loc)
+  }
+  assert.equal(toUserMessage('Stream Error: AI_OWN_ACCOUNT:custom:unreachable: x').key, 'ownAiNetworkError')
+  assert.equal(toUserMessage('Stream Error: AI_OWN_ACCOUNT:ollama:busy: x').key, 'ownAiBusy')
+})
+
 test('redactOwnAiSecrets strips sk-* keys, Bearer tokens, and awdk_ tokens', () => {
   const s = 'Authorization: Bearer secret-tok-123 failed for sk-proj-abcdef12345678 and awdk_987654321'
   const out = redactOwnAiSecrets(s)
@@ -329,7 +413,8 @@ test('OwnAiAccountRow clears draft key immediately on save/cancel/unmount and ne
   }
 
   const RowComp = compileSfcComponent('components/admin/OwnAiAccountRow.vue', {
-    DEFAULT_OLLAMA_BASE_URL: 'http://127.0.0.1:11434',
+    DEFAULT_OLLAMA_BASE_URL,
+    completeOllamaBaseUrl,
     PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
     desktopCodeToErrorKey,
     isLoopbackBaseUrl,
@@ -445,7 +530,8 @@ test('OwnAiAccountsSection: save never auto-switches; removing active switches f
   }
 
   const RowComp = compileSfcComponent('components/admin/OwnAiAccountRow.vue', {
-    DEFAULT_OLLAMA_BASE_URL: 'http://127.0.0.1:11434',
+    DEFAULT_OLLAMA_BASE_URL,
+    completeOllamaBaseUrl,
     PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
     desktopCodeToErrorKey,
     isLoopbackBaseUrl,
@@ -575,7 +661,8 @@ function mountOwnAiSection({ host, getOwnAiAccount, setOwnAiActive, saveOwnAiMod
   const root = dom.window.document.createElement('div')
   dom.window.document.body.appendChild(root)
   const RowComp = compileSfcComponent('components/admin/OwnAiAccountRow.vue', {
-    DEFAULT_OLLAMA_BASE_URL: 'http://127.0.0.1:11434',
+    DEFAULT_OLLAMA_BASE_URL,
+    completeOllamaBaseUrl,
     PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
     desktopCodeToErrorKey,
     isLoopbackBaseUrl,
@@ -843,7 +930,8 @@ test('Extra #1 & #2: non-active removal requires confirmation; active removal st
   const root = dom.window.document.createElement('div')
   dom.window.document.body.appendChild(root)
   const RowComp = compileSfcComponent('components/admin/OwnAiAccountRow.vue', {
-    DEFAULT_OLLAMA_BASE_URL: 'http://127.0.0.1:11434',
+    DEFAULT_OLLAMA_BASE_URL,
+    completeOllamaBaseUrl,
     PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
     desktopCodeToErrorKey,
     isLoopbackBaseUrl,

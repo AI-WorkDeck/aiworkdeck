@@ -64,7 +64,7 @@ class FeedbackServiceTest {
         when(resolver.globalRoot()).thenReturn(root);
 
         service = new FeedbackService(feedbackRepo, attachmentRepo, resolver,
-                new FeedbackContextCollector("9.9.9-test", ""),
+                new FeedbackContextCollector("9.9.9-test"),
                 new VoiceTranscriptionService(false, "", "", "whisper-1", null));
     }
 
@@ -193,7 +193,7 @@ class FeedbackServiceTest {
         ProjectStorageResolver resolver = mock(ProjectStorageResolver.class);
         when(resolver.globalRoot()).thenReturn(root);
         FeedbackService withAsr = new FeedbackService(feedbackRepo, attachmentRepo, resolver,
-                new FeedbackContextCollector("9.9.9-test", ""), asr);
+                new FeedbackContextCollector("9.9.9-test"), asr);
 
         UserFeedback fb = withAsr.submit(7L,
                 new FeedbackService.SubmitRequest("BUG", "", null, null, null), List.of(audio("v.webm")));
@@ -210,7 +210,7 @@ class FeedbackServiceTest {
         ProjectStorageResolver resolver = mock(ProjectStorageResolver.class);
         when(resolver.globalRoot()).thenReturn(root);
         FeedbackService withAsr = new FeedbackService(feedbackRepo, attachmentRepo, resolver,
-                new FeedbackContextCollector("9.9.9-test", ""), asr);
+                new FeedbackContextCollector("9.9.9-test"), asr);
 
         UserFeedback fb = withAsr.submit(7L,
                 new FeedbackService.SubmitRequest("BUG", "有声音", null, null, null), List.of(audio("v.webm")));
@@ -219,28 +219,28 @@ class FeedbackServiceTest {
         assertEquals(1, savedAttachments.size()); // 语音仍然存下来了
     }
 
+    /** 用户没有亲手写进反馈里的文件名、正文与令牌，整份上下文里一处都没有；写死的日志仍在。 */
     @Test
-    void backendLogTailIsAttachedWhenLogFileExists() throws Exception {
-        Path log = root.resolve("app.log");
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < 3000; i++) sb.append("line ").append(i).append('\n');
-        Files.writeString(log, sb.toString());
-
+    void theContextCarriesTheLogTailWithoutFileNamesUserTextOrTokens() throws Exception {
+        FeedbackContextCollector collector = new FeedbackContextCollector("9.9.9-test");
         ProjectStorageResolver resolver = mock(ProjectStorageResolver.class);
         when(resolver.globalRoot()).thenReturn(root);
-        FeedbackService withLog = new FeedbackService(feedbackRepo, attachmentRepo, resolver,
-                new FeedbackContextCollector("9.9.9-test", log.toString()),
+        FeedbackService withLog = new FeedbackService(feedbackRepo, attachmentRepo, resolver, collector,
                 new VoiceTranscriptionService(false, "", "", "", null));
+        List<String> secrets = List.of("张三离婚协议.docx", "请把违约金改成三十万", "awdt_S3CRETVALUE");
+        collector.startRecording();
+        try {
+            org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger("com.checkba.service.Demo");
+            for (String secret : secrets) log.warn("保存 {} 失败", secret, new IllegalStateException(secret));
 
-        UserFeedback fb = withLog.submit(7L,
-                new FeedbackService.SubmitRequest("BUG", "崩了", null, null, null), List.of());
+            UserFeedback fb = withLog.submit(7L, new FeedbackService.SubmitRequest("BUG", "崩了", null, null, Map.of("page", "p")), List.of());
 
-        Map<?, ?> ctx = mapper.readValue(fb.getContextJson(), Map.class);
-        String tail = String.valueOf(ctx.get("backendLogTail"));
-        assertFalse(tail.isEmpty());
-        assertTrue(tail.endsWith("line 2999\n"), "取的是尾部");
-        assertTrue(tail.length() <= 16 * 1024, "尾巴要截断，别把整份日志塞进库");
-        assertFalse(tail.startsWith("line 0\n"), "截断处的半行残句要丢掉");
+            for (String secret : secrets) assertFalse(fb.getContextJson().contains(secret), fb.getContextJson());
+            String tail = String.valueOf(mapper.readValue(fb.getContextJson(), Map.class).get("backendLogTail"));
+            assertTrue(tail.contains("WARN Demo : 保存 [11 chars] 失败\njava.lang.IllegalStateException\n\tat com.checkba."), tail);
+        } finally {
+            collector.stopRecording();
+        }
     }
 
     /**

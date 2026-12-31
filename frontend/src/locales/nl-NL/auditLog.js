@@ -54,15 +54,19 @@ export default {
     "ACCESS": "Toegang geweigerd"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Conflictonderzoek opnieuw toewijzen",
+    "FIRM_WORKFLOW_WITHDRAWN": "Conflictaanvraag intrekken",
     "LOGIN": "Aanmelden",
     "LOGIN_FAILED": "Aanmelden",
     "DEVICE_TOKEN_ISSUED": "Apparaat verbonden (apparaattoken uitgegeven)",
     "DEVICE_TOKEN_REVOKED": "Apparaattoken ingetrokken",
     "PROJECT_SHARED": "Project toegevoegd aan de zaakbibliotheek",
     "PROJECT_CHECKOUT": "Dossier voor het eerst naar een apparaat gedownload",
+    "PROJECT_DELETED": "Project verwijderd",
     "PROJECT_MEMBER_ADDED": "Projectlid toegevoegd",
     "PROJECT_MEMBER_REMOVED": "Projectlid verwijderd",
     "PROJECT_MEMBER_ROLE_CHANGED": "Rol van projectlid gewijzigd",
+    "PROJECT_OWNER_CHANGED": "Projecteigenaar gewijzigd",
     "CLIENT_INVITE_ISSUED": "Toegangscode voor cliënt uitgegeven",
     "CLIENT_PORTAL_LOGIN": "Aanmelding bij cliëntenportaal",
     "CLIENT_PORTAL_CHAT_JOINED": "Cliënt nam deel aan de projectchat in het portaal",
@@ -90,6 +94,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Accountsleutel ingetrokken"
   },
   "detail": {
+    "reviewerChanged": "Beoordelaar gewijzigd van {from} naar {to}",
+    "reviewWithdrawn": "Aanvraag ingetrokken; vorige beoordelaar: {from}",
     "sep": "; ",
     "roleChanged": "Gewijzigd van {from} naar {to}",
     "role": "Rol: {role}",

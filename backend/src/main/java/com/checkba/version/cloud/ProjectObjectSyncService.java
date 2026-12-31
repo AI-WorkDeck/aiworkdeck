@@ -24,6 +24,9 @@ import com.checkba.util.DeadlineInputStream;
 /** Transfers immutable objects before Git can publish or materialize their references. */
 @Service
 public class ProjectObjectSyncService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
+
     private final ProjectRepoService repos;
     private final ObjectProvider<MobileRelayClientService> relay;
     private final ObjectMapper json;
@@ -296,7 +299,8 @@ public class ProjectObjectSyncService {
                 // W note 5: on the case server (web workbench) the row has only the declaring user's id
                 if (sharedBy == null && users != null && row.getDeclaredBy() != null && row.getDeclaredBy() > 0) {
                     sharedBy = users.findById(row.getDeclaredBy()).map(u -> u.getDisplayName() != null
-                            && !u.getDisplayName().isBlank() ? u.getDisplayName() : u.getUsername()).orElse(null);
+                            && !u.getDisplayName().isBlank() ? u.getDisplayName() : u.getUsername())
+                            .orElseGet(() -> com.checkba.service.account.AccountNames.shown(accountNames, row.getDeclaredBy(), null));
                 }
                 if (sharedBy != null) entry.put("sharedBy", sharedBy);
                 out.add(entry);

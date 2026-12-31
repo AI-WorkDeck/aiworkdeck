@@ -103,11 +103,15 @@ class RemoteChatTurns {
 
     // ---------------------------------------------------------------- 对话
 
-    /** 须是本人在这个项目里的普通对话；刚由 {@link #prepare} 签发、第一条还没落库的，按签发登记认。 */
+    /**
+     * 须是本人在这个项目里的普通对话；刚由 {@link #prepare} 签发、第一条还没落库的，按签发登记认。
+     * 用过「只用本机 AI」笔记的对话不经远程（dev-board#3009），当作没有。
+     */
     void requireConversation(Long userId, Long projectId, String conversation) {
         boolean mine = messages.isConversationOwnedBy(conversation, userId)
                 || userId.equals(issuance.ownerOf(conversation)) && Objects.equals(projectId, issuance.projectOf(conversation));
-        if (!mine || messages.isConversationOfAnotherProject(conversation, projectId) || messages.conversationScopeOf(conversation) != null) {
+        if (!mine || messages.isConversationOfAnotherProject(conversation, projectId) || messages.conversationScopeOf(conversation) != null
+                || messages.localOnly(conversation)) {
             throw new RemoteAccessException(CONVERSATION_GONE);
         }
     }
@@ -172,6 +176,11 @@ class RemoteChatTurns {
         if (turn.earlier != null) {
             String conversation = turn.earlier.getConversationId();
             synchronized (inbox.conversationLock(conversation)) {
+                // 收下以后这段对话才用到「只用本机 AI」的笔记：不起跑，也不留着以后跑（已经跑过的不受影响）
+                if (messages.localOnly(conversation)) {
+                    inbox.discardUnstarted(turn.earlier.getId());
+                    throw new RemoteAccessException(CONVERSATION_GONE);
+                }
                 // 上次存下了、还没起跑电脑就关了
                 if (AgentInboxService.isPending(inbox.require(turn.earlier.getId())) && !orchestrator.hasActiveRun(conversation)) {
                     deadline.check();

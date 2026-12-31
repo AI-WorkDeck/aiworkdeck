@@ -95,15 +95,15 @@ class ContextAssemblerServiceTest {
     @Test
     void teamVaultExcerptsAreInjectedForTheTurnQuestion() {
         com.checkba.service.vault.VaultKnowledgeService vault = mock(com.checkba.service.vault.VaultKnowledgeService.class);
-        when(vault.contextBlock("律师函落款怎么写", false))
-                .thenReturn("\n\n# 团队知识库\n<vault_note path=\"范本/律师函模板.md\" cite=\"[[律师函模板]]\">x</vault_note>\n");
+        when(vault.context(eq("律师函落款怎么写"), eq(false), any()))
+                .thenReturn(new com.checkba.service.vault.VaultKnowledgeService.Context("\n\n# 团队知识库\n<vault_note path=\"范本/律师函模板.md\" cite=\"[[律师函模板]]\">x</vault_note>\n", false, 0));
         assembler.setVaultKnowledgeServiceForTest(vault);
         String system = ((SystemMessage) assembler.assemble("conv-1", "run-1", "律师函落款怎么写", null, null,
                 null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text();
         String sep = ContextAssemblerService.SYSTEM_VOLATILE_SEPARATOR;
         int at = system.indexOf("<vault_note path=\"范本/律师函模板.md\"");
         assertTrue(at > system.indexOf(sep), "vault excerpts change per question: volatile part only");
-        org.mockito.Mockito.verify(vault).contextBlock("律师函落款怎么写", false);
+        org.mockito.Mockito.verify(vault).context(eq("律师函落款怎么写"), eq(false), any());
     }
 
     @Test
@@ -2491,6 +2491,47 @@ class ContextAssemblerServiceTest {
         assertTrue(all.contains("<cursor_paragraph id=\"123\"") && all.contains("]]&gt;"), "原文进 CDATA 围栏且转义闭合符");
         assertFalse(all.contains("anchorId=__ai_anchor_3"), "非编辑器生成的锚点名一律丢弃");
         assertTrue(last.contains("doc_get_paragraph"), "锚点被丢弃时退回先回读该段");
+    }
+
+    @Test
+    @DisplayName("选区和光标段落：文件里有修订就附上清单，不判断命中没命中")
+    void selectionAndCursorParagraphCarryTheTrackedChangesOfTheFile() throws Exception {
+        String deleted = "第三条 违约金为合同总价的20%。";
+        String inserted = "第三条 违约金为合同总价的5%。";
+        com.checkba.model.entity.ProjectFile file = new com.checkba.model.entity.ProjectFile();
+        file.setId(123L);
+        file.setProjectId(88L);
+        file.setName("合同.docx");
+        when(projectFileService.getFile(123L)).thenReturn(file);
+        when(projectFileService.getFileBytes(org.mockito.ArgumentMatchers.eq(123L), org.mockito.ArgumentMatchers.anyInt())).thenReturn(com.checkba.service.ai.tools.TrackedDocx.of(
+                "<w:p>" + com.checkba.service.ai.tools.TrackedDocx.del(deleted) + "</w:p><w:p>"
+                        + com.checkba.service.ai.tools.TrackedDocx.ins(inserted) + "</w:p>"
+                        + "<w:p><w:r><w:t>第四条 本合同自双方盖章之日起生效。</w:t></w:r></w:p>"));
+        when(legalTools.read_document("123")).thenReturn("合同");
+        com.checkba.service.ai.context.ProjectContextHolder.setProjectId("88");
+        try {
+            AiAgentController.ContextItem item = new AiAgentController.ContextItem();
+            item.setId("123");
+            item.setName("合同.docx");
+            item.setFileType("docx");
+            item.setSelectionText(deleted);
+            assertTrue(allText(item).contains("正文：删「" + deleted + "」"), "选区");
+            item.setSelectionText(null);
+            item.setCursorParagraphText(inserted);
+            assertTrue(allText(item).contains("正文：加「" + inserted + "」"), "光标段落");
+            item.setCursorParagraphText("第四条 本合同自双方盖章之日起生效。");
+            assertTrue(allText(item).contains("<tracked_changes>"), "哪一段有修订不靠文字去猜，清单照附");
+            file.setProjectId(99L);
+            item.setCursorParagraphText(inserted);
+            assertFalse(allText(item).contains("<tracked_changes>"), "别的项目的文件不去读");
+        } finally {
+            com.checkba.service.ai.context.ProjectContextHolder.clear();
+        }
+    }
+
+    private String allText(AiAgentController.ContextItem item) {
+        return assembler.assemble("conv-tc", "run-tc", "违约金是多少", null, item, null, null, "88", AgentMode.AGENT, 1L, null)
+                .stream().map(com.checkba.service.ai.context.ChatMessageText::of).reduce("", String::concat);
     }
 
     // ==================== 工具协议变体（gap P2） ====================

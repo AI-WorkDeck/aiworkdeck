@@ -57,7 +57,7 @@ import { errorTextFor, isRawTechnicalText } from '@/utils/userMessage.js'
 const FAST_MS = 2000
 const SLOW_MS = 15000
 const MAX_CHARS = 1000
-const REFUSALS = new Set(['CODE_INACTIVE', 'ACCESS_REVOKED', 'GENERIC_CODE', 'OUT_OF_SCOPE', 'ACTION_NOT_ALLOWED'])
+const REFUSALS = new Set(['CODE_INACTIVE', 'ACCESS_REVOKED', 'GENERIC_CODE', 'OUT_OF_SCOPE', 'ACTION_NOT_ALLOWED', 'CASE_CLOSED'])
 
 export default {
   name: 'ClientAgentChat',
@@ -132,6 +132,7 @@ export default {
     },
     describe(e) {
       if (e?.reason === 'ACCESS_REVOKED') return this.$t('ddWorkflow.client.errors.accessRevoked')
+      if (e?.reason === 'CASE_CLOSED') return this.$t('clientAgent.portal.caseClosed')
       const msg = typeof e?.message === 'string' ? e.message.trim() : ''
       if (msg && !isRawTechnicalText(msg) && !/NetworkError|Load failed|net::/i.test(msg)) return msg
       return errorTextFor(e, this.$t('clientAgent.portal.unavailable'), (k, p) => this.$t(k, p))

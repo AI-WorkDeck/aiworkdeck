@@ -26,7 +26,9 @@ public class UserMcpStdioClient {
     static final int MAX_BYTES = 2 * 1024 * 1024;
     private static final Set<String> VERSIONS = Set.of("2025-11-25", "2025-06-18", "2025-03-26");
     private static final Set<String> INHERITED_ENV = Set.of("PATH", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
-            "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE");
+            "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE",
+            // Set by the desktop shell. A server run on the app's own Python would otherwise write .pyc files into the signed app.
+            "PYTHONDONTWRITEBYTECODE");
     private static final ObjectMapper JSON = new ObjectMapper().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
     private static final TypeReference<Map<String, Object>> MAP = new TypeReference<>() {};

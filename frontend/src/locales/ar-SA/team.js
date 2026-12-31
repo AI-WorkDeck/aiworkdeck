@@ -218,6 +218,7 @@ export default {
   "memoryNoFirm": "لم ينضم فريقك إلى مكتب بعد",
   "memoryReasonNoProject": "افتح مشروعًا أولًا",
   "memoryReasonProjectForbidden": "لا تملك صلاحية الوصول إلى هذا المشروع",
+  "memoryReasonProjectOwnerless": "لا يوجد مالك لهذا المشروع حاليًا",
   "memoryReasonTemporarilyUnavailable": "غير متوفر مؤقتًا",
   "memoryReasonNotConnected": "لم يتم تسجيل الدخول إلى حساب [[brand]]",
   "memoryReasonSharedUnconfigured": "غير مُعدّ على هذا الخادم",
