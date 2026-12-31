@@ -130,8 +130,16 @@ final class HistoryReplayShape {
             String status = hasOut ? status(out.group(1)) : null;
             tools.add(entry(name, status));
             if (hasOut && "SUCCESS".equals(status) && quoteResultOf.test(name)) {
-                String shown = "law_search".equals(name) && KEYWORD_MODE.matcher(code.group(1)).find() ? "law_search(keyword)" : name;
-                quote(shown, withheld.test(code.group(1), out.group(2)) ? EarlierReads.removed() : out.group(2), quotes);
+                String shown = name, args = null;
+                if ("law_search".equals(name)) {
+                    // 检索方式按这次调用的真实参数读（LegalSourceCheck.lawSearchMode），不按文字猜；语义检索把参数原样带上，
+                    // 重启后账本按同一个方法再判一次（FileReadLedger.noteEarlierLookups）。关键词检索、参数读不出来的都标上，不补记
+                    String given = callArguments(code.group(1));
+                    String mode = given == null ? null : LegalSourceCheck.lawSearchMode(given);
+                    args = "semantic".equals(mode) ? LegalSourceCheck.compactArgs(given) : null;
+                    if (args == null) shown = "keyword".equals(mode) ? "law_search(keyword)" : "law_search(mode unreadable)";
+                }
+                quote(shown, args, withheld.test(code.group(1), out.group(2)) ? EarlierReads.removed() : out.group(2), quotes);
             }
         }
         return "";
@@ -148,10 +156,19 @@ final class HistoryReplayShape {
 
     private static final String QUOTE_OPEN = "[Earlier result of ", QUOTE_CLOSE = "[End of earlier result]";
 
-    /** 法宝关键词检索（law_search mode=keyword）：给的是法规列表和片段，不是逐条记录；引回去时标上，账本不补记（#3050 第八轮复核 BLOCKING 1）。 */
-    private static final Pattern KEYWORD_MODE = Pattern.compile("\\bmode\\W{1,4}keyword\\b", Pattern.CASE_INSENSITIVE);
+    /** 调用记录「名字(参数)」里括号中的参数原文；不是这个形状（截断了、没有括号）返回 null。 */
+    static String callArguments(String code) {
+        if (code == null) return null;
+        String c = code.strip();
+        int open = c.indexOf('(');
+        if (open < 0 || !c.endsWith(")")) return null;
+        return c.substring(open + 1, c.length() - 1);
+    }
 
-    private static void quote(String name, String payload, StringBuilder quotes) {
+    /** 语义检索引回时带上的参数行，紧跟在「[Earlier result of law_search, …]」那一行后面。 */
+    static final String ARGS_LINE = "[Call arguments: ";
+
+    private static void quote(String name, String args, String payload, StringBuilder quotes) {
         String text = payload == null ? "" : payload.strip();
         if (PIPELINE_RESULT_TOOLS.contains(name)) {
             // only the data: the step's instructions to the model stay with the turn they were for
@@ -167,8 +184,9 @@ final class HistoryReplayShape {
                 .append(!cut ? ", as read then:]\n" : PIPELINE_RESULT_TOOLS.contains(name)
                         // re-running start would open a new chart and throw the user's answers away
                         ? ", excerpt (cut when it was saved):]\n"
-                        : ", excerpt; re-read the file for the rest:]\n")
-                .append(text).append("\n[End of earlier result]");
+                        : ", excerpt; re-read the file for the rest:]\n");
+        if (args != null) quotes.append(ARGS_LINE).append(args).append("]\n");
+        quotes.append(text).append("\n[End of earlier result]");
     }
 
     private static String entry(String name, String status) {

@@ -185,7 +185,7 @@ public final class LegalSourceCheck {
     private static final Pattern SENTENCE_END = Pattern.compile("[。！？!?\\n]|(?<!\\b(?:[Aa]rt|[Ss]ec|p\\.a|No))\\.(?=\\s)");
 
     /** 我们自己的那句提醒（{@code AssignmentTexts.legalSourceNotice}；繁体已换成简体），模型会照抄进回答：里面点着的不是要核对的内容。 */
-    private static final Pattern OWN_NOTICE = Pattern.compile("(?:未核实：下列法条或利率在能读到的文件|Not verified: no source was found in the files that could be read|请核对条文内容：回答中以下内容与本轮查到的条文原文对不上|Please check the statute text: the following details in the answer do not match)[^\\n]*");
+    private static final Pattern OWN_NOTICE = Pattern.compile("(?:未核实：下列法条或利率在能读到的文件|Not verified: no source was found in the files that could be read|请核对条文内容：回答中以下内容与本轮查到的条文|請核對條文內容：回答中以下內容與本輪查到的條文|Please check the statute text: the following details in the answer do not match)[^\\n]*");
 
     /** 文字里要核对的法条、利率和 LPR 倍数，按出现顺序；模型自己标了未核实的、合同条款、款项比例都不在内。 */
     public static List<Item> find(String text) {
@@ -523,17 +523,50 @@ public final class LegalSourceCheck {
         Doc all = collect(output, true);
         Doc records = "law_search".equals(tool) && semanticSearch(argsJson) ? fromArticleRecords(output) : null;
         if (records == null) return new Doc(Set.of(), all.laws(), Set.of(), Set.of(), all.rates(), all.lpr(), all.authority());
-        return new Doc(records.cites(), all.laws(), records.articles(), records.ranges(), all.rates(), all.lpr(), all.authority());
+        // 逐条记录只按「法名#条号」成对认：法名与条号分开记（laws + authority）的话，两条记录（《民法典》第585条、《公司法》第3条）
+        // 会让《公司法》第585条也算有出处（#2924 BLOCKING 1 裁定：条号与法名都要对上同一条记录）
+        return new Doc(records.cites(), Set.of(), records.articles(), records.ranges(), all.rates(), all.lpr(), false);
     }
 
     /** law_search 的语义检索（缺省）才给逐条记录；关键词检索（mode=keyword）给的是法规列表和片段。参数读不出来不算。 */
-    private static boolean semanticSearch(String argsJson) {
-        if (argsJson == null || argsJson.isBlank()) return true;
+    static boolean semanticSearch(String argsJson) {
+        return "semantic".equals(lawSearchMode(argsJson));
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper ARGS_JSON = new com.fasterxml.jackson.databind.ObjectMapper()
+            .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+
+    /** 调用参数的紧凑 JSON（一行，没有换行）；不是一个 JSON 对象时返回 null。没给参数是 "{}"。 */
+    static String compactArgs(String argsJson) {
+        if (argsJson == null || argsJson.isBlank()) return "{}";
         try {
-            String mode = cn.hutool.json.JSONUtil.parseObj(argsJson).getStr("mode", "").strip();
-            return mode.isEmpty() || "semantic".equalsIgnoreCase(mode);
-        } catch (RuntimeException e) {
-            return false;
+            com.fasterxml.jackson.databind.JsonNode args = ARGS_JSON.readTree(argsJson);
+            return args != null && args.isObject() ? ARGS_JSON.writeValueAsString(args) : null;
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * law_search 这次调用用的检索方式：参数按 JSON 读（空白、换行、键的先后、大小写、转义写法都不影响），口径同 {@code LegalTools.law_search}：
+     * 没给参数、没给 mode、mode 为 null 或空白都是缺省的 semantic；返回 "semantic" / "keyword"。
+     * 读不出来（不是一个 JSON 对象、同一个键给了两次、mode 不是字符串、别的取值）返回 null，当作不是语义检索（#3050 第九轮复核 BLOCKING 2）。
+     * 判断检索方式只用这一个方法，别处不按文字猜。
+     */
+    static String lawSearchMode(String argsJson) {
+        if (argsJson == null || argsJson.isBlank()) return "semantic";
+        try {
+            com.fasterxml.jackson.databind.JsonNode args = ARGS_JSON.readTree(argsJson);
+            if (args == null || !args.isObject()) return null;
+            com.fasterxml.jackson.databind.JsonNode mode = args.get("mode");
+            if (mode == null || mode.isNull()) return "semantic";
+            if (!mode.isTextual()) return null;
+            String m = mode.asText().strip().toLowerCase(Locale.ROOT);
+            if (m.isEmpty()) return "semantic";
+            return "semantic".equals(m) || "keyword".equals(m) ? m : null;
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
         }
     }
 

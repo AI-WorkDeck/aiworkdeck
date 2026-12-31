@@ -234,7 +234,11 @@ public class AgentOrchestrator {
         }
     }
 
-    /** 律师的话：利率都算出处，法条只有贴进来的一大段才算——拼在同一条消息里的短短一句先去掉。 */
+    /**
+     * 律师的话：利率都算出处；法条不论短句还是贴进来的一大段都不算出处（分不出是原文还是律师的概括、主张）——
+     * 回答引到律师贴的条文时注明「按您提供的文本」，仍标未核实（#3050 第八轮复核 BLOCKING 3，{@link LawSourceDownPolicy#userTextAttribution}）。
+     * 拼在同一条消息里的那一句先单独认一遍。
+     */
     private static void noteUserLegal(String conversationId, String text, String typed) {
         if (text != null && typed != null && !typed.isBlank() && typed.length() <= LegalSourceCheck.PASTED && !text.equals(typed)) {
             FileReadLedger.noteLegal(conversationId, null, LegalSourceCheck.fromUser(typed));

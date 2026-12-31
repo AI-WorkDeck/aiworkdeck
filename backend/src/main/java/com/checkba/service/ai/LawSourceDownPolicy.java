@@ -503,7 +503,7 @@ public final class LawSourceDownPolicy {
         return notOfferedNotSignedIn;
     }
 
-    /** 本轮用户自己打进来的话（原指令与插话）：贴了条文原文的，那几条按「按您提供的文本」处理（dev-board#3050）。 */
+    /** 本轮用户自己打进来的话（原指令与插话）：贴了条文原文的，那几条回答里注明「按您提供的文本」，但仍不算出处、照样标未核实（dev-board#3050 第八轮复核 BLOCKING 3）。 */
     public synchronized void noteUserText(String text) {
         if (text == null || text.isBlank()) return;
         // 不论多长，只认引文后面紧跟着条文正文的那几条：一大段案情加一句提问不算贴了条文（#3050 第五轮 B4）
@@ -554,7 +554,8 @@ public final class LawSourceDownPolicy {
     }
 
     /**
-     * 回答引了用户自己贴进来的条文、却没写明是按用户提供的文本：补一句出处说明，不标未核实（dev-board#3050）。
+     * 回答引了用户自己贴进来的条文、却没写明是按用户提供的文本：补一句「按您提供的文本引用」（dev-board#3050）。
+     * 这句只说明文本从哪来，不是出处：这几条照样按未核实提醒（第八轮复核 BLOCKING 3，律师贴的分不出原文还是概括）。
      * 没有就是 null。
      */
     public synchronized String userTextAttribution(String answer) {
@@ -742,28 +743,28 @@ public final class LawSourceDownPolicy {
                             "[系统提醒] 当前未登录账户，本轮未下发北大法宝法规检索工具，未能查询核实任何法条。你的回答引用了具体条文（" + namedZh + "），但没有标明这些条文内容未经权威来源核实"
                                     + (claimsV ? "，还写了「已核实 / 经核实」类说法" : "") + "。不要重写整段回答，也不要再调用工具："
                                     + "只用 <final> 补一段简短说明——说明因当前未登录账户未能查询权威法源，列出未核实条文（" + namedZh + "）并标注「未核实」（用户文件里写着的，注明文件即可，不标），"
-                                    + "前文若有「已核实 / 经核实 / 已核对」之类说法要明确更正；原文确实取自国家法律法规数据库等权威来源的，注明出处即可。",
-                            "[System reminder] The user is not signed in, so PKULaw statute lookup tools were not offered in this run and no statute could be verified against PKULaw. "
+                                    + "前文若有「已核实 / 经核实 / 已核对」之类说法要明确更正；内容取自北大法宝或国家法律法规数据库等权威来源返回的结果的，注明内容来自该结果即可，不要说已核对原文。",
+                            "[System reminder] The user is not signed in, so PKULaw statute lookup tools were not offered in this run and no statute could be looked up in PKULaw. "
                                     + "Your answer cites specific statute articles (" + namedEn + ") without saying which texts were not verified against an authoritative source"
                                     + (claimsV ? ", and it claims they were verified" : "") + ". Do not rewrite the answer "
                                     + "and do not call tools: reply only with a short <final> note explaining that statute lookup was unavailable because the user is not signed in, "
                                     + "listing the unverified articles (" + namedEn + ") and marking them \"unverified\" (what stands in the user's files is not marked; name the file), "
                                     + "and explicitly correcting any earlier claim of verification; for text actually taken from an authoritative "
-                                    + "source such as the national laws database, just name the source.");
+                                    + "source such as PKULaw or the national laws database, say the content comes from the result that source returned; do not say the original text was checked.");
                 }
                 if (down) {
                     return LangText.of(
                             "[系统提醒] 本轮北大法宝法源不可用，你的回答引用了具体条文（" + namedZh + "），但没有标明这些条文内容未经权威来源核实"
                                     + (claimsV ? "，还写了「已核实」类说法" : "") + "。不要重写整段回答，也不要再调用工具："
                                     + "只用 <final> 补一段简短说明——列出没有从权威来源取得原文的条文（" + namedZh + "）并标注「未核实」（用户文件里写着的，注明文件即可，不标），"
-                                    + "前文若有「已核实 / 已核对」之类说法要明确更正；已经查到原文的条文不要标未核实；原文确实取自国家法律法规数据库等权威来源的，注明出处即可。",
+                                    + "前文若有「已核实 / 已核对」之类说法要明确更正；在北大法宝返回的结果里查到的条文不要标未核实；内容取自北大法宝或国家法律法规数据库等权威来源返回的结果的，注明内容来自该结果即可，不要说已核对原文。",
                             "[System reminder] The PKULaw legal source was unavailable in this run and your answer cites specific "
                                     + "statute articles (" + namedEn + ") without saying which texts were not verified against an authoritative source"
                                     + (claimsV ? ", and it claims they were verified" : "") + ". Do not rewrite the answer "
                                     + "and do not call tools: reply only with a short <final> note that lists the unverified articles (" + namedEn + ") "
-                                    + "and marks them \"unverified\" (what stands in the user's files is not marked; name the file), leaving already-verified articles unmarked, and explicitly "
+                                    + "and marks them \"unverified\" (what stands in the user's files is not marked; name the file), leaving articles found in the results PKULaw returned unmarked, and explicitly "
                                     + "correct any earlier claim of verification; for text actually taken from an authoritative "
-                                    + "source such as the national laws database, just name the source.");
+                                    + "source such as PKULaw or the national laws database, say the content comes from the result that source returned; do not say the original text was checked.");
                 }
                 if (!capped.isEmpty()) {
                     List<String> others = unverified.stream().filter(d -> !capped.contains(d)).toList();
@@ -779,7 +780,7 @@ public final class LawSourceDownPolicy {
                                     + (others.isEmpty() ? "" : "; the following were not retrieved from an authoritative source (" + formatNamedArticles(others, false) + ")")
                                     + ", yet your answer does not mark them as unverified" + (claimsV ? " and claims they were verified" : "")
                                     + ". Do not rewrite the answer and do not call tools: reply only with a short <final> note saying the spending limit was reached "
-                                    + "and these articles were not looked up, marking them \"unverified\" (leave already-verified articles unmarked; what stands in "
+                                    + "and these articles were not looked up, marking them \"unverified\" (leave articles found in the results PKULaw returned unmarked; what stands in "
                                     + "the user's files is not marked; name the file); do not say they were looked up and not found, and explicitly correct any "
                                     + "earlier claim of verification.");
                 }
@@ -791,7 +792,7 @@ public final class LawSourceDownPolicy {
                         "[System reminder] The following cited articles were not retrieved or verified against an authoritative legal source in this run (" + namedEn + "), "
                                 + "yet your answer does not mark them as unverified" + (claimsV ? " and claims they were verified" : "")
                                 + ". Do not rewrite the answer and do not call tools: reply only with a short <final> note naming these unverified articles (" + namedEn + ") "
-                                + "and marking them \"unverified\" (leave already-verified articles unmarked; what stands in the user's files is not marked; name the file), "
+                                + "and marking them \"unverified\" (leave articles found in the results PKULaw returned unmarked; what stands in the user's files is not marked; name the file), "
                                 + "and explicitly correct any earlier claim of verification.");
             }
         }
@@ -808,7 +809,7 @@ public final class LawSourceDownPolicy {
                 pendingLanguageSample = answer;
                 return LangText.of(
                         "[系统提醒] 本轮有法条未能从权威法源查到，你的回答却不点明条文就写了「经核实 / 已查证」类说法。不要重写整段回答，也不要再调用工具："
-                                + "只用 <final> 补一段简短说明——更正前文已核实类说法，点明哪些法律依据已查到原文、哪些未能查到，未查到的标为「未核实」（用户文件里写着的，注明文件即可，不标）。",
+                                + "只用 <final> 补一段简短说明——更正前文已核实类说法，点明哪些法律依据在北大法宝返回的结果里查到了、哪些未能查到，未查到的标为「未核实」（用户文件里写着的，注明文件即可，不标）。",
                         "[System reminder] Some statute articles could not be retrieved from an authoritative source in this run, yet your answer claims verification without naming the articles. "
                                 + "Do not rewrite the answer and do not call tools: reply only with a short <final> note correcting the verification claim, stating which legal basis was retrieved and which was not, "
                                 + "and marking what was not retrieved as \"unverified\" (what stands in the user's files is not marked; name the file).");

@@ -1661,7 +1661,9 @@ class AgentOrchestratorInboxTest {
         AiMessage answer = AiMessage.from("按《民法典》第585条可以酌减。");
         String quoted = "查过了。\n\n[Earlier result of %s, as read then:]\n《民法典》第五百八十五条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。\n[End of earlier result]";
         // 历史里的 law_search 结果改成法宝检索真实回执的逐条记录形状：检索结果里的自由文本条文不算出处（#3050 第八轮 B2）
-        history("查过了。\n\n[Earlier result of law_search, as read then:]\n" + SEARCH_RECORD_585 + "\n[End of earlier result]");
+        // 第十轮起：语义检索引回时带当时的参数行（HistoryReplayShape），没有参数行的 law_search 引文不补记
+        history("查过了。\n\n[Earlier result of law_search, as read then:]\n[Call arguments: {\"query\":\"违约金\"}]\n"
+                + SEARCH_RECORD_585 + "\n[End of earlier result]");
         assertEquals("", lawTurn("law-earlier", "可以吗", matterWith(true), answer));
         int round = 0;
         for (String none : List.of(quoted.formatted("search_web"), quoted.formatted("extract_file_text"), "按《民法典》第五百八十五条可以。")) {
