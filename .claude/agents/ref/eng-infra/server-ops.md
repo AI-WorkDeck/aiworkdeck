@@ -53,6 +53,8 @@
   - 往桶里写过期规则要带 `x-oss-allow-same-action-overlap: true`，OSS 就不再拦写错的重叠规则；每次写之前先过 `check-rule-overlap.py`，不通过不写。
   - 先导数据库、后扫文件；Git 仓库先读引用（`refs/` 在前、`packed-refs` 在后）、后读对象。顺序反了，恢复出来会缺文件、缺分支或缺对象，缺分支 `git fsck` 查不出来。
   - 读三次都在变的文件算备份失败，只有 `allow_unstable` 写明的放行并每天告警；正在用的 SQLite 库必须排除，另走快照。
+  - 数据库只导 `PG_DATABASES` 点名的，不写就失败，不许改回整机全导：同机有其他项目的库。角色也只导这些库用到的，写进 `pg-roles.sql`，不带口令，不许用 `pg_dumpall`。应用登录账号必须写进 `PG_ROLES`；服务器上新增我们自己的库，要同时加进 `PG_DATABASES`，否则不会备份。
+    恢复顺序：建角色 → 设口令 → `pg_restore -C` → 用应用账号连、对行数，步骤在 README。
   - OSS 返回的 XML 带默认命名空间，一律走 `parse_xml`，不直接用 `ET.fromstring`。
   - 仓库公开：真实桶名、目录、IP 不写进配置样例和说明。
   - 改动后跑 `python3 -I deploy/backup/awd-inc-backup_test.py`；CI 是 `server-backup.yml`，另跑 PostgreSQL、超过 5 GB 的文件和 Python 3.6。
