@@ -175,8 +175,10 @@ public class DocumentFullReviewTools implements AgentToolComponent {
                 JsonNode parsed = parseJsonObject(r.result());
                 return new ChunkOutcome(i + 1, first, last, parsed, parsed == null ? head(r.result(), MAX_RAW_NOTES) : null, null);
             }
-            error = r == null ? "no result" : r.error();
+            error = r == null ? "no result" : (r.error() == null || r.error().isBlank() ? "empty result" : r.error());
             log.warn("doc_review_full_text chunk {}/{} attempt {} failed: {}", i + 1, total, attempt + 1, LogSafe.chars(error));
+            // 网站网关单次分块失败或空回不自动重派第二次付费请求（dev-board#3172），失败块照常落入 coverage.failed
+            if (r != null && r.websiteGateway()) break;
         }
         return new ChunkOutcome(i + 1, first, last, null, null, error);
     }
