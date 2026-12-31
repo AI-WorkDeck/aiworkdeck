@@ -2869,6 +2869,87 @@ class AgentOrchestratorInboxTest {
         assertTrue(saved.get(saved.size() - 1).contains(head + tail), "the last save holds the whole first round: " + saved);
     }
 
+    /**
+     * #3050 B5 复核：工具轮之后其余纠正轮（这里是算式复核）也要把流出的正文并进执行日志、作废先前的保存，
+     * 否则最后一轮为空时落库退回工具轮那次中间保存，纠正前那段正文丢失。
+     */
+    @Test
+    void textShownBeforeAFiguresReminderAfterAToolRoundIsSavedWhenTheLastRoundIsEmpty() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        String shown = "经初步核查，张三未持有甲公司股权（持股比例 0%）。";
+        plainTurn("b5-figures", "查询甲公司的股权穿透情况，张三是否持有甲公司股权？", scripted(
+                AiMessage.from(List.of(tool("read_file", "r1"))),
+                AiMessage.from(shown),
+                AiMessage.from(List.of(tool("final", "f")))));
+        assertEquals(3, modelRequests.size(), "the 0% answer drew one corrective round");
+        String last = savedTexts().get(savedTexts().size() - 1);
+        assertTrue(last.contains(shown), "the text shown before the correction is saved: " + last);
+        assertTrue(last.indexOf("<process") < last.indexOf(shown), "kept in the order it was shown: " + last);
+    }
+
+    /**
+     * #3050 B5 复核：纠正轮先说一句再调工具（原生调用），增量保存与最后保存都按实时顺序：
+     * 第一轮 → 纠正轮的话 → 过程卡，各出现一次。
+     */
+    @Test
+    void textBeforeANativeToolCallInACorrectiveRoundIsSavedInTheOrderItWasShown() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        String first = "已新建文件《催款函》。";
+        String second = "抱歉，刚才尚未落盘，现在为您实际创建文件。";
+        plainTurn("b5-order-native", "新建一份催款函文件", scripted(
+                AiMessage.from(first),
+                AiMessage.from(second, List.of(tool("create_file", "c1"))),
+                AiMessage.from(List.of(tool("final", "f")))));
+        assertSavedInShownOrder(first, second, "create_file(");
+    }
+
+    /** 同上，XML 文字调用的那一路：模型写在正文里的调用只留过程卡那一份。 */
+    @Test
+    void textBeforeAnXmlToolCallInACorrectiveRoundIsSavedInTheOrderItWasShown() {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        when(xml.containsToolCall(anyString())).thenAnswer(inv -> inv.getArgument(0, String.class).contains("<tool_code>"));
+        when(xml.extractProcessName(anyString())).thenReturn(Optional.empty());
+        when(xml.parse(anyString())).thenReturn(List.of(new XmlToolCallParser.ParsedCall("create_file", "{}", "create_file()")));
+        String first = "已新建文件《催款函》。";
+        String second = "抱歉，刚才尚未落盘，现在为您实际创建文件。";
+        plainTurn("b5-order-xml", "新建一份催款函文件", scripted(
+                AiMessage.from(first),
+                AiMessage.from(second + "<tool_code>create_file()</tool_code>"),
+                AiMessage.from(List.of(tool("final", "f")))));
+        assertSavedInShownOrder(first, second, "create_file(");
+    }
+
+    private void assertSavedInShownOrder(String first, String second, String call) {
+        StringBuilder streamed = new StringBuilder();
+        for (String e : sseEvents) if (e.startsWith("text_delta:")) streamed.append(cn.hutool.json.JSONUtil.parseObj(e.substring("text_delta:".length())).getStr("content", ""));
+        String live = streamed.toString();
+        assertTrue(live.indexOf(first) >= 0 && live.indexOf(first) < live.indexOf(second)
+                && live.indexOf(second) < live.indexOf(call), "shown live in this order: " + live);
+        List<String> saved = savedTexts();
+        assertFalse(saved.isEmpty());
+        boolean sawTool = false;
+        for (String s : saved) {
+            assertEquals(1, s.split(java.util.regex.Pattern.quote(first), -1).length - 1, "the first round once: " + saved);
+            if (!s.contains(call)) continue;
+            sawTool = true;
+            assertEquals(1, s.split(java.util.regex.Pattern.quote(second), -1).length - 1, "the corrective text once: " + saved);
+            assertEquals(1, s.split(java.util.regex.Pattern.quote(call), -1).length - 1, "the call once: " + saved);
+            assertTrue(s.indexOf(first) < s.indexOf(second) && s.indexOf(second) < s.indexOf(call),
+                    "saved in the order it was shown: " + s);
+        }
+        assertTrue(sawTool, "a save after the tool ran: " + saved);
+        String last = saved.get(saved.size() - 1);
+        assertTrue(last.contains(second) && last.contains(call), "the last save holds the corrective round: " + last);
+    }
+
+    private List<String> savedTexts() {
+        return mockingDetails(messageService).getInvocations().stream().filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(i -> i.getArgument(4, String.class)).toList();
+    }
+
     /** 一轮普通对话（不看收尾提醒），模型由调用方给。 */
     private void plainTurn(String key, String said, StreamingChatLanguageModel model) {
         if (FileReadLedger.given(CONV) != null) FileReadLedger.given(CONV).clear();

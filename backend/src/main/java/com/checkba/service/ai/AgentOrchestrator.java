@@ -3344,8 +3344,7 @@ public class AgentOrchestrator {
         String reminder = guard.writeCheck.verify(conversationId, guard.activeFileId,
                 this::harnessEditorRead);
         if (reminder == null) return false;
-        appendBoundedExecutionLog(executionLog, content + "\n");
-        guard.takeStreamSnapshot();
+        foldShownText(guard, executionLog, content + "\n");
         messages.add(dev.langchain4j.data.message.UserMessage.from(reminder));
         return true;
     }
@@ -5789,7 +5788,11 @@ public class AgentOrchestrator {
                 }
                 // 写成文字的另一步没有执行：过程卡先收掉（流里它排在原生调用前面），给模型的说明等原生结果配齐再入栈
                 java.util.List<dev.langchain4j.data.message.ChatMessage> textCallNotes = new java.util.ArrayList<>();
+                // 这一轮先说的话按发生顺序进执行日志，排在本轮过程卡前面（#3050 B5）
+                String nativeLead = toolRoundLead(aiContent);
+                if (!nativeLead.isEmpty()) appendBoundedExecutionLog(executionLog, nativeLead + "\n");
                 reportTextCallsBesideNative(textCallsBesideNative(aiContent, nativeRequests), textCallNotes, executionLog, guard);
+                foldShownText(guard, executionLog, null);   // 上面读的是流式缓冲，读完再清
                 boolean readInNativeBatch = false;
                 java.util.Set<String> writesInBatch = new java.util.HashSet<>();
                 ScheduleBatch scheduleBatch = new ScheduleBatch();
@@ -6022,7 +6025,7 @@ public class AgentOrchestrator {
                 }
 
                 // 增量保存：在工具执行后立即保存AI消息和工具输出，防止对话中断导致上下文丢失
-                String intermediateContent = (aiContent != null ? aiContent : "") + "\n" + executionLog.toString();
+                String intermediateContent = executionLog.toString();   // 本轮的话已在执行日志里（#3050 B5）
                 saveAssistantMessage(guard, projectId, userId, intermediateContent);
                 log.info("Intermediate save after native tool execution for conversation: {}", conversationId);
 
@@ -6076,6 +6079,12 @@ public class AgentOrchestrator {
                     content = sanitized;
                 } else {
                     xmlCalls = xmlToolCallParser.parse(content);
+                }
+                if (!xmlCalls.isEmpty()) {
+                    // 这一轮先说的话按发生顺序进执行日志，排在本轮过程卡前面（#3050 B5）；
+                    // 一个调用都没解析出来时这一轮按普通回答收尾，不在这里存
+                    String xmlLead = toolRoundLead(ModelAuthoredResultFilter.strip(content));
+                    foldShownText(guard, executionLog, xmlLead.isEmpty() ? null : xmlLead + "\n");
                 }
                 boolean readInXmlBatch = false;
                 ScheduleBatch scheduleBatch = new ScheduleBatch();
@@ -6313,7 +6322,7 @@ public class AgentOrchestrator {
                          messages.add(dev.langchain4j.data.message.UserMessage.from(budgetNudge));
                      }
                      // 增量保存：在XML工具执行后立即保存AI消息和工具输出，防止对话中断导致上下文丢失
-                     String intermediateXmlContent = content + "\n" + executionLog.toString();
+                     String intermediateXmlContent = executionLog.toString();   // 本轮的话已在执行日志里（#3050 B5）
                      saveAssistantMessage(guard, projectId, userId, intermediateXmlContent);
                      log.info("Intermediate save after XML tool execution for conversation: {}", conversationId);
 
@@ -6514,10 +6523,7 @@ public class AgentOrchestrator {
                         toolRegistry::hasTool, toolRegistry::isReadOnlyTool);
                 if (claimNudge != null) {
                     log.warn("Answer names tools that never ran in {}, injecting one corrective round", conversationId);
-                    // 这一段已经流给律师看过：并进执行日志，后面的保存不能丢了它（#3050 第七轮 B5）
-                    appendBoundedExecutionLog(executionLog, content + "\n");
-                    guard.takeStreamSnapshot();
-                    guard.savedContent = null;   // 先前存的不含这一段（#3050 B5）
+                    foldShownText(guard, executionLog, content + "\n");
                     messages.add(dev.langchain4j.data.message.UserMessage.from(claimNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6530,10 +6536,7 @@ public class AgentOrchestrator {
                 String relistNudge = relistNudgeIfNeeded(guard, agentMode);
                 if (relistNudge != null) {
                     log.warn("Task list answered without task_list in {}, injecting one corrective round", conversationId);
-                    // 这一段已经流给律师看过：并进执行日志，后面的保存不能丢了它（#3050 第七轮 B5）
-                    appendBoundedExecutionLog(executionLog, content + "\n");
-                    guard.takeStreamSnapshot();
-                    guard.savedContent = null;   // 先前存的不含这一段（#3050 B5）
+                    foldShownText(guard, executionLog, content + "\n");
                     messages.add(dev.langchain4j.data.message.UserMessage.from(relistNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6551,8 +6554,7 @@ public class AgentOrchestrator {
                         guard.expandedToolCategories.add(toolDisclosurePolicy.ruleCategoryOf(
                                 com.checkba.service.ai.tools.DocumentFullReviewTools.TOOL_NAME));
                     }
-                    appendBoundedExecutionLog(executionLog, content + "\n");
-                    guard.takeStreamSnapshot();
+                    foldShownText(guard, executionLog, content + "\n");
                     messages.add(dev.langchain4j.data.message.UserMessage.from(coverageNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6566,8 +6568,7 @@ public class AgentOrchestrator {
                 String fileCoverageNudge = guard.fileCoverage.nudgeIfNeeded(content);
                 if (fileCoverageNudge != null) {
                     log.warn("Batch-file answer without full file coverage in {}, injecting one corrective round", conversationId);
-                    appendBoundedExecutionLog(executionLog, content + "\n");
-                    guard.takeStreamSnapshot();
+                    foldShownText(guard, executionLog, content + "\n");
                     messages.add(dev.langchain4j.data.message.UserMessage.from(fileCoverageNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6580,10 +6581,7 @@ public class AgentOrchestrator {
                 String rememberNudge = rememberNudgeIfNeeded(guard, agentMode);
                 if (rememberNudge != null) {
                     log.warn("Remember request without save_memory in {}, injecting one corrective round", conversationId);
-                    // 这一段已经流给律师看过：并进执行日志，后面的保存不能丢了它（#3050 第七轮 B5）
-                    appendBoundedExecutionLog(executionLog, content + "\n");
-                    guard.takeStreamSnapshot();
-                    guard.savedContent = null;   // 先前存的不含这一段（#3050 B5）
+                    foldShownText(guard, executionLog, content + "\n");
                     messages.add(dev.langchain4j.data.message.UserMessage.from(rememberNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6599,8 +6597,7 @@ public class AgentOrchestrator {
                 if (lawSourceReminder != null) {
                     log.warn("[LawSourceDown] final answer cites statutes without an unverified marker in {}, "
                             + "injecting one corrective round", conversationId);
-                    appendBoundedExecutionLog(executionLog, content + "\n");
-                    guard.takeStreamSnapshot();
+                    foldShownText(guard, executionLog, content + "\n");
                     messages.add(dev.langchain4j.data.message.UserMessage.from(lawSourceReminder));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6615,8 +6612,7 @@ public class AgentOrchestrator {
                 if (figuresReminder != null) {
                     log.warn("[Figures] final answer failed the arithmetic/coverage check in {}, injecting one corrective round",
                             conversationId);
-                    appendBoundedExecutionLog(executionLog, content + "\n");
-                    guard.takeStreamSnapshot();
+                    foldShownText(guard, executionLog, content + "\n");
                     messages.add(dev.langchain4j.data.message.UserMessage.from(figuresReminder));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
@@ -6713,10 +6709,9 @@ public class AgentOrchestrator {
                     FileReadLedger.noteOwnWriting(conversationId, guard.activeFileId != null ? guard.activeFileId : FileReadLedger.NO_ID, content, null);
                 }
                 guard.documentSummaryOnly = true;
-                appendBoundedExecutionLog(executionLog, content + "\n");
                 // The body is now in the durable execution log; do not append it again on error/steering.
                 // The separate trace still retains the complete SSE recovery events.
-                guard.takeStreamSnapshot();
+                foldShownText(guard, executionLog, content + "\n");
                 messages.add(dev.langchain4j.data.message.UserMessage.from(summaryReminder(streamedWithoutReport)));
                 continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                         depth + 1, executionLog, agentMode, guard);
@@ -6730,8 +6725,7 @@ public class AgentOrchestrator {
                             conversationId);
                     guard.documentSummaryOnly = true;
                     guard.languageRewrite = true;
-                    appendBoundedExecutionLog(executionLog, content + streamWriteNote(guard) + "\n");
-                    guard.takeStreamSnapshot();
+                    foldShownText(guard, executionLog, content + streamWriteNote(guard) + "\n");
                     String requestedLanguage = ReplyLanguageCheck.requestLanguageName(said);
                     String languageInstruction = requestedLanguage == null
                             ? "Write the same note again in the language of the user's request, not the app language. "
@@ -9007,6 +9001,25 @@ public class AgentOrchestrator {
     static void appendBoundedExecutionLog(StringBuilder executionLog, String entry) {
         appendBoundedTail(executionLog, entry, EXECUTION_LOG_LIMIT,
                 EXECUTION_LOG_TRUNCATED_MARKER, true);
+    }
+
+    /**
+     * 已流给律师看过的一段并进执行日志（#3050 B5）：之后的增量保存、空末轮、取消与出错都从执行日志取，
+     * 按发生顺序、不丢也不重复。流式缓冲清空（已在执行日志里）；先前存的正文不含这一段，作废。
+     */
+    static void foldShownText(RunGuard guard, StringBuilder executionLog, String shown) {
+        if (shown != null && !shown.isEmpty()) appendBoundedExecutionLog(executionLog, shown);
+        guard.takeStreamSnapshot();
+        guard.savedContent = null;
+    }
+
+    /** 工具轮里模型自己说的话：调用本身由过程卡记录，去掉模型写的调用与结果，免得历史里出现两次。 */
+    static String toolRoundLead(String content) {
+        if (content == null) return "";
+        return content.replaceAll("(?s)<process\\b[^>]*>.*?</process>", "")
+                .replaceAll("(?s)<tool_code>.*?</tool_code>", "")
+                .replaceAll("(?s)<tool_output\\b[^>]*>.*?</tool_output>", "")
+                .strip();
     }
 
     private static void appendBoundedTail(StringBuilder buffer, String text, int limit,
