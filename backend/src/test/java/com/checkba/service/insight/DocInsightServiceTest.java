@@ -2149,4 +2149,46 @@ class DocInsightServiceTest {
         verifyNoInteractions(model);
         assertNotNull(svc.review(UID, PID, DOC, body, false, false));
     }
+
+    private interface FakeGatewayChatModel extends ChatLanguageModel, com.checkba.service.ai.WebsiteGatewayModel {}
+
+    @Test
+    @DisplayName("dev-board#3172 Item 3：深入审校走网站网关时 503 和空回答只发 1 次并可见报错；直连仍发 2 次")
+    void websiteGatewayDeepReviewNeverRetriesWhileDirectKeepsTwoAttempts() {
+        var body = List.of(new ParagraphInput(0, "第一条 甲方应当于十日内支付价款一百万元。"));
+
+        // 1) Website gateway + 503 -> 1 call, deepComplete=false, deepReason=DEEP_UPSTREAM
+        var gw503 = mock(FakeGatewayChatModel.class);
+        when(gw503.generate(anyList())).thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"error\":\"service_unavailable\"}"));
+        when(chatModelFactory.getAuxChatModel(any(java.time.Duration.class))).thenReturn(gw503);
+        var resGw503 = svc.review(UID, PID, DOC, body, true, false);
+        verify(gw503, org.mockito.Mockito.times(1)).generate(anyList());
+        assertEquals(Boolean.FALSE, resGw503.summary().get("deepComplete"));
+        assertEquals(DocInsightService.DEEP_REASON_UPSTREAM, resGw503.summary().get("deepReason"));
+
+        // 2) Website gateway + empty/unparseable -> 1 call, deepComplete=false, deepReason=DEEP_UNPARSEABLE
+        var gwEmpty = mock(FakeGatewayChatModel.class);
+        when(gwEmpty.generate(anyList())).thenReturn(Response.from(AiMessage.from("")));
+        when(chatModelFactory.getAuxChatModel(any(java.time.Duration.class))).thenReturn(gwEmpty);
+        var resGwEmpty = svc.review(UID, PID, DOC, body, true, false);
+        verify(gwEmpty, org.mockito.Mockito.times(1)).generate(anyList());
+        assertEquals(Boolean.FALSE, resGwEmpty.summary().get("deepComplete"));
+        assertEquals(DocInsightService.DEEP_REASON_UNPARSEABLE, resGwEmpty.summary().get("deepReason"));
+
+        // 3) Direct channel (non-gateway) + 503 -> still 2 calls
+        var direct503 = mock(ChatLanguageModel.class);
+        when(direct503.generate(anyList())).thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"error\":\"service_unavailable\"}"));
+        when(chatModelFactory.getAuxChatModel(any(java.time.Duration.class))).thenReturn(direct503);
+        var resDirect503 = svc.review(UID, PID, DOC, body, true, false);
+        verify(direct503, org.mockito.Mockito.times(2)).generate(anyList());
+        assertEquals(Boolean.FALSE, resDirect503.summary().get("deepComplete"));
+        assertEquals(Boolean.TRUE, resDirect503.summary().get("deepRetried"));
+
+        // 4) Direct channel + empty -> still 2 calls
+        var directEmpty = mock(ChatLanguageModel.class);
+        when(directEmpty.generate(anyList())).thenReturn(Response.from(AiMessage.from("")));
+        when(chatModelFactory.getAuxChatModel(any(java.time.Duration.class))).thenReturn(directEmpty);
+        svc.review(UID, PID, DOC, body, true, false);
+        verify(directEmpty, org.mockito.Mockito.times(2)).generate(anyList());
+    }
 }

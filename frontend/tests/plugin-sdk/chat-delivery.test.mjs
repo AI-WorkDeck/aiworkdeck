@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parse as parseSfc } from 'vue/compiler-sfc'
 import { parse as parseJs } from '@babel/parser'
+import { chatOpeningMethods } from '../../src/pages/project-overview/chatOpening.js'
 
 const script = path => parseSfc(readFileSync(new URL(path, import.meta.url), 'utf8')).descriptor.script.content
 const pluginSource = script('../../src/components/PluginPane.vue')
@@ -57,8 +58,8 @@ const setup = chatOptions.properties.find(node => node.key?.name === 'setup')
 const external = setup.body.body.flatMap(node => node.type === 'VariableDeclaration' ? node.declarations : []).find(node => node.id?.name === 'sendExternalPrompt').init
 function chat(sendMessage, streaming = false) {
   const conversation = { value: 'existing-conversation' }
-  const factory = new Function('isStreaming', 'uni', 't', 'activeDocChip', 'props', 'sendMessage', 'currentModelId', 'currentSkillIds', 'scrollToBottom', 'currentConversationId', `return (${chatSource.slice(external.start, external.end)})`)
-  return { conversation, send: factory({ value: streaming }, { showToast() {} }, key => key, { value: null }, { projectId: 7 }, sendMessage, { value: 'test-model' }, () => [], () => {}, conversation) }
+  const factory = new Function('isStreaming', 'uni', 't', 'isContextEligibleTab', 'props', 'sendMessage', 'currentModelId', 'currentSkillIds', 'scrollToBottom', 'currentConversationId', `let externalSending = false; return (${chatSource.slice(external.start, external.end)})`)
+  return { conversation, send: factory({ value: streaming }, { showToast() {} }, key => key, () => false, { projectId: 7 }, sendMessage, { value: 'test-model' }, () => [], () => {}, conversation) }
 }
 
 test('external prompt returns no conversation for a rejected submission or busy chat', async () => {
@@ -94,7 +95,7 @@ test('the real bridge, workbench action and chat receiver agree on acceptance', 
   for (const receipt of [null, { status: 'accepted', messageId: 'message-1' }]) {
     const receiver = chat(async () => receipt)
     const vm = {
-      ...workbench, projectId: 7, isActiveOverviewInstance: () => true,
+      ...chatOpeningMethods, $nextTick: async () => {}, $refs: {}, $t: key => key, ...workbench, projectId: 7, isActiveOverviewInstance: () => true,
       resolveChatInterface: async () => ({ sendExternalPrompt: receiver.send }),
     }
     const pane = host()
@@ -109,7 +110,7 @@ test('an invalidated plugin cannot submit after the chat panel becomes ready', a
   let ready, submitted = false
   const waiting = new Promise(resolve => { ready = resolve })
   const vm = {
-    ...workbench, projectId: 7, isActiveOverviewInstance: () => true,
+    ...chatOpeningMethods, $nextTick: async () => {}, $refs: {}, $t: key => key, ...workbench, projectId: 7, isActiveOverviewInstance: () => true,
     resolveChatInterface: () => waiting,
   }
   const pane = host()

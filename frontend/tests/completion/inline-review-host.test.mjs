@@ -452,3 +452,84 @@ test('numbering-only changes refresh free rules without repeating completed auto
   assert.deepEqual(f.calls.map(c => c.body.deep), [false, true, false])
   assert.equal(f.tasks.size, 0, 'native-only edits are absent from the model input and need no paid recheck')
 })
+
+test('dev-board#3172 Item 9：深入审校失败（deepComplete=false）后切标签不自动重发，改正文或手动点重试才再发', async (t) => {
+  const f = fixture(t)
+  let deepCalls = 0
+  let failDeep = true
+  f.dependencies.review = async (pid, body, opts) => {
+    f.calls.push({ pid, body, opts })
+    if (body.deep) {
+      deepCalls++
+      return {
+        code: 0,
+        data: {
+          findings: [],
+          summary: failDeep
+            ? { deepComplete: false, deepReason: 'DEEP_UPSTREAM', deepRetried: false }
+            : { deepComplete: true },
+        },
+      }
+    }
+    return { code: 0, data: { findings: [], summary: '' } }
+  }
+
+  f.host.start()
+  await f.tick() // local rule check
+  await f.tick() // auto deep -> fails with deepComplete=false
+  assert.equal(deepCalls, 1)
+  assert.equal(f.states.at(-1).deepStatus, 'error')
+
+  // Switching tabs away and back 3 times with unchanged text must NOT auto-retry deep review.
+  for (let i = 0; i < 3; i++) {
+    f.host.setActive(false)
+    f.host.setActive(true)
+    await f.tick()
+  }
+  assert.equal(deepCalls, 1, 'unchanged text must not auto-retry deep review across tab switches')
+
+  // Editing text -> auto deep runs normally.
+  failDeep = false
+  f.retype('第一条 价款改为两百万元。')
+  await f.tick() // local rule check
+  await f.tick() // auto deep for changed body
+  assert.equal(deepCalls, 2, 'edited text triggers auto deep review')
+  assert.equal(f.states.at(-1).deepStatus, 'ready')
+
+  // Explicit user click -> runs normally.
+  await f.host.runDeep()
+  assert.equal(deepCalls, 3, 'explicit user retry still runs')
+})
+
+test('dev-board#3172 Item 9：深入审校抛错后切标签不自动重发，手动点重试仍可触发', async (t) => {
+  const f = fixture(t)
+  let deepCalls = 0
+  let shouldThrow = true
+  f.dependencies.review = async (pid, body, opts) => {
+    f.calls.push({ pid, body, opts })
+    if (body.deep) {
+      deepCalls++
+      if (shouldThrow) throw new Error('HTTP 503 service_unavailable')
+      return { code: 0, data: { findings: [], summary: { deepComplete: true } } }
+    }
+    return { code: 0, data: { findings: [], summary: '' } }
+  }
+
+  f.host.start()
+  await f.tick()
+  await f.tick()
+  assert.equal(deepCalls, 1)
+  assert.equal(f.states.at(-1).deepStatus, 'error')
+
+  for (let i = 0; i < 3; i++) {
+    f.host.setActive(false)
+    f.host.setActive(true)
+    await f.tick()
+  }
+  assert.equal(deepCalls, 1, 'thrown deep review must not auto-retry on tab switch')
+
+  shouldThrow = false
+  await f.host.runDeep()
+  assert.equal(deepCalls, 2, 'explicit retry after thrown failure runs normally')
+  assert.equal(f.states.at(-1).deepStatus, 'ready')
+})
