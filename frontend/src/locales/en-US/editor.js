@@ -43,6 +43,8 @@ export default {
     title: "Saving would lose text you did not change",
     copySaved: "The original file was not changed. Your edits are in the copy \"{name}\" in the same folder, and later saves go to that copy. The copy is what the editor saved: it differs from the original in {count} place you did not edit. Check it before you use the copy: | The original file was not changed. Your edits are in the copy \"{name}\" in the same folder, and later saves go to that copy. The copy is what the editor saved: it differs from the original in {count} places you did not edit. Check them before you use the copy:",
     copySavedMore: "The original file was not changed. Your edits are in the copy \"{name}\" in the same folder, and later saves go to that copy. The copy is what the editor saved: it differs from the original in at least {count} places you did not edit. Check them before you use the copy:",
+    copySavedOpen: "The original file was not changed. Your edits are in the copy \"{name}\" in the same folder, and later saves go to that copy. This file has {kinds} the editor cannot keep, so the copy may differ from the original there. Check it before you use the copy.",
+    copySavedOpenUnnamed: "The original file was not changed. Your edits are in the copy \"{name}\" in the same folder, and later saves go to that copy. This file has content the editor cannot keep, so the copy may differ from the original. Check it before you use the copy.",
     excerpt: "{place}: \"{before}\" became \"{after}\"",
     excerptGone: "{place}: \"{before}\" is missing",
     excerptAdded: "{place}: \"{after}\" was added",

@@ -428,7 +428,10 @@ class SaveConflictCopyTest {
         @SuppressWarnings("unchecked") Map<String, Object> textLoss = (Map<String, Object>) first.getBody().get("textLoss");
         assertNotNull(textLoss, String.valueOf(first.getBody()));
         assertEquals(Boolean.TRUE, textLoss.get("first"));
-        assertEquals(List.of(), textLoss.get("differences"), "the editor already showed what the baseline found");
+        @SuppressWarnings("unchecked") List<Map<String, Object>> differences = (List<Map<String, Object>>) textLoss.get("differences");
+        assertEquals(1, differences.size(), "never an empty list: the editor would say it differs in 0 places");
+        assertEquals("open", differences.get(0).get("story"), "the loss is the opening itself; the editor names its kinds");
+        assertEquals("open", differences.get(0).get("kind"));
         var again = save(CONTRACT + "\nNew clause.\nAnother.", base, "editor-a", "2", "lossy", base);
         @SuppressWarnings("unchecked") Map<String, Object> second = (Map<String, Object>) again.getBody().get("textLoss");
         assertEquals(Boolean.FALSE, second.get("first"), "the notice is shown once");

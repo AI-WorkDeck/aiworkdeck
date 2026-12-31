@@ -42,6 +42,8 @@ export default {
     title: "Kaydetmek, değiştirmediğiniz metni kaybettirecekti",
     copySaved: "Özgün dosya değiştirilmedi. Düzenlemeleriniz aynı klasördeki \"{name}\" kopyasında; sonraki kaydetmeler de bu kopyaya yazılır. Kopya, düzenleyicinin kaydettiği sonuçtur: düzenlemediğiniz {count} yerde özgün dosyadan farklıdır. Kopyayı kullanmadan önce bunları kontrol edin:",
     copySavedMore: "Özgün dosya değiştirilmedi. Düzenlemeleriniz aynı klasördeki \"{name}\" kopyasında; sonraki kaydetmeler de bu kopyaya yazılır. Kopya, düzenleyicinin kaydettiği sonuçtur: düzenlemediğiniz en az {count} yerde özgün dosyadan farklıdır. Kopyayı kullanmadan önce bunları kontrol edin:",
+    copySavedOpen: "Özgün dosya değiştirilmedi. Düzenlemeleriniz aynı klasördeki \"{name}\" kopyasında; sonraki kaydetmeler de bu kopyaya yazılır. Bu dosyada düzenleyicinin koruyamadığı içerik var ({kinds}); kopya bu yerlerde özgün dosyadan farklı olabilir. Kopyayı kullanmadan önce kontrol edin.",
+    copySavedOpenUnnamed: "Özgün dosya değiştirilmedi. Düzenlemeleriniz aynı klasördeki \"{name}\" kopyasında; sonraki kaydetmeler de bu kopyaya yazılır. Bu dosyada düzenleyicinin koruyamadığı içerik var; kopya özgün dosyadan farklı olabilir. Kopyayı kullanmadan önce kontrol edin.",
     excerpt: "{place}: \"{before}\", \"{after}\" oldu",
     excerptGone: "{place}: \"{before}\" eksik",
     excerptAdded: "{place}: \"{after}\" eklendi",
