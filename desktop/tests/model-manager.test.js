@@ -499,11 +499,14 @@ function makePlanManager(dataDir, pick, events, opts = {}) {
   const logFile = path.join(dataDir, 'calls.log')
   const pidFile = path.join(dataDir, 'last.pid')
   const aliveFile = path.join(dataDir, 'alive.log')
+  // every process the fake starts (each downloader attempt and each grandchild) appends its PID here, for teardown
+  const pidsFile = path.join(dataDir, 'pids.log')
   // slowstop grandchild: ignores SIGTERM, records its PID once that handler is in place (readiness marker),
   // and leaves 500 ms after its parent (argv[1]) is gone
   const slowStopGrandchild = `
     const fs = require('fs');
     process.on('SIGTERM', () => {});
+    fs.appendFileSync(${JSON.stringify(pidsFile)}, process.pid + '\\n');
     fs.writeFileSync(${JSON.stringify(path.join(dataDir, 'slowstop.pid'))}, String(process.pid));
     const parent = Number(process.argv[1]);
     const poll = setInterval(() => { try { process.kill(parent, 0) } catch (e) { clearInterval(poll); setTimeout(() => process.exit(0), 500) } }, 20);
@@ -521,6 +524,7 @@ function makePlanManager(dataDir, pick, events, opts = {}) {
       args: ['-e', `
         const fs = require('fs'), path = require('path');
         const ipv4 = process.env.AWD_PREFER_IPV4 || '';
+        fs.appendFileSync(${JSON.stringify(pidsFile)}, process.pid + '\\n');
         fs.appendFileSync(${JSON.stringify(logFile)}, ${JSON.stringify(String(source))} + ':' + ipv4 + ':' + process.pid + '\\n');
         const modes = ${JSON.stringify(pick)};
         const mode = modes[${JSON.stringify(String(source))} + ':' + ipv4] || modes[${JSON.stringify(String(source))}] || 'hang';
@@ -545,14 +549,14 @@ function makePlanManager(dataDir, pick, events, opts = {}) {
           // "set up, you may stop me now" marker (a SIGTERM before the handler would simply kill it).
           const gcPidFile = ${JSON.stringify(path.join(dataDir, 'grandchild.pid'))};
           require('child_process').spawn(process.execPath, ['-e',
-            "process.on('SIGTERM', () => {}); require('fs').appendFileSync(" + JSON.stringify(gcPidFile) + ", process.pid + '\\\\n'); setTimeout(() => process.exit(0), 4000); setInterval(() => {}, 1000)"],
-            { stdio: ['ignore', 'inherit', 'inherit'], detached: ${OUTLIVE} });
+            "process.on('SIGTERM', () => {}); require('fs').appendFileSync(" + JSON.stringify(${JSON.stringify(pidsFile)}) + ", process.pid + '\\\\n'); require('fs').appendFileSync(" + JSON.stringify(gcPidFile) + ", process.pid + '\\\\n'); setTimeout(() => process.exit(0), 4000); setInterval(() => {}, 1000)"],
+            { stdio: ['ignore', 'inherit', 'inherit'], detached: ${OUTLIVE}, cwd: ${JSON.stringify(path.dirname(dataDir))} });
           process.removeAllListeners('SIGTERM');
           setInterval(() => {}, 1000);
         }
         else if (mode === 'slowstop') {
           require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(slowStopGrandchild)}, String(process.pid)],
-            { stdio: ['ignore', 'inherit', 'inherit'], detached: ${OUTLIVE} });
+            { stdio: ['ignore', 'inherit', 'inherit'], detached: ${OUTLIVE}, cwd: ${JSON.stringify(path.dirname(dataDir))} });
           process.removeAllListeners('SIGTERM');
           setInterval(() => {}, 1000);
         }
@@ -643,11 +647,11 @@ test('#3167 mineru: the IPv4-first retry is not given a third chance', async (t)
 })
 
 test('#3167 cancelling while a stalled source is being stopped never starts the next source', async (t) => {
-  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const root = tmpDataDir(); t.after(() => rmRoot(root))
   const events = []
   const { mm, calls } = makePlanManager(root, { modelscope: 'slowstop', hf: 'ok' }, events, { stallMs: 1e9 })
   const gcFile = path.join(root, 'slowstop.pid')
-  t.after(() => killRecordedAndWait(gcFile, path.join(root, 'last.pid')))
+  t.after(() => killRecordedAndWait(path.join(root, 'pids.log')))
   await mm.download('kokoro-models')
   await stallOnceReady(mm, gcFile)
   // The stall stops the downloader. It exits at once (on Windows SIGTERM is TerminateProcess, so it cannot delay
@@ -857,16 +861,22 @@ async function stallOnceReady(mm, readyFile, stallMs = 50) {
 }
 const linesOf = (file) => { try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) } catch (e) { return [] } }
 const killRecorded = (file) => { for (const pid of linesOf(file)) { try { process.kill(Number(pid), 'SIGKILL') } catch (e) { /* already gone */ } } }
-// Cleanup before the temp root is deleted: kill the recorded processes and wait (bounded) until each one has really
-// exited. A kill only starts the exit; on Windows a process still running keeps its working directory (the temp root)
-// open, so deleting the root right after the kill fails with EPERM. t.after hooks run in reverse order of
-// registration, so this hook (registered after the root's rmSync) finishes before the rmSync starts.
+// Cleanup before the temp root is deleted: kill every recorded process and wait (bounded) until each one has exited.
+// t.after hooks run in reverse order of registration, so this hook (registered after the root's rmSync) finishes
+// before the rmSync starts. If a process outlives the wait, fail and name it.
+// On Windows, process.kill(pid, 0) reports a process gone as soon as its exit code is set (libuv uv__kill:
+// GetExitCodeProcess != STILL_ACTIVE). TerminateProcess is asynchronous, so the process may still be tearing down
+// and holding its working directory open. That is why the grandchildren run outside the temp root and the root
+// is removed with rmRoot (bounded retries) rather than a single rmSync.
 const pidRunning = (pid) => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
 async function killRecordedAndWait(...files) {
-  const pids = files.flatMap(linesOf).map(Number).filter((pid) => pid > 0)
+  const pids = [...new Set(files.flatMap(linesOf).map(Number).filter((pid) => pid > 0))]
   for (const pid of pids) if (pidRunning(pid)) { try { process.kill(pid, 'SIGKILL') } catch (e) { /* already gone */ } }
-  await waitFor(() => !pids.some(pidRunning), 5000)
+  try { await waitFor(() => !pids.some(pidRunning), 5000) } catch (e) {
+    throw new Error(`recorded processes still running after kill: ${pids.filter(pidRunning).join(', ')}`)
+  }
 }
+const rmRoot = (root) => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 
 function orphanManager(t, root, events, extra = {}) {
   const taskkills = []
@@ -874,13 +884,13 @@ function orphanManager(t, root, events, extra = {}) {
   const made = makePlanManager(root, { modelscope: 'orphan', hf: 'ok' }, events,
     { stallMs: 1e9, killGraceMs: 200, platform: 'win32', execFile: fakeExecFile, ...extra })
   const gcFile = path.join(root, 'grandchild.pid')
-  // the stub taskkill kills nothing: the downloader (last.pid) and its grandchild must be stopped here
-  t.after(() => killRecordedAndWait(gcFile, path.join(root, 'last.pid')))
+  // the stub taskkill kills nothing: every downloader and grandchild it started must be stopped here
+  t.after(() => killRecordedAndWait(path.join(root, 'pids.log')))
   return { ...made, taskkills, gcFile }
 }
 
 test('#3167 on Windows, a source that will not close gets a taskkill /pid <pid> /T /F call (command only; the stub kills nothing)', async (t) => {
-  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const root = tmpDataDir(); t.after(() => rmRoot(root))
   const events = []
   const { mm, taskkills, gcFile } = orphanManager(t, root, events)
   await mm.download('kokoro-models')
@@ -895,7 +905,7 @@ test('#3167 on Windows, a source that will not close gets a taskkill /pid <pid> 
 
 test('#3167 when the old process never closes, the wait ends at the limit, no next source starts, and the error says so (zh and en)', async (t) => {
   for (const [lang, want] of [['zh-CN', /旧的下载进程无法停止/], ['en-US', /old download process could not be stopped/]]) {
-    const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const root = tmpDataDir(); t.after(() => rmRoot(root))
     withLanguage(t, lang)
     const events = []
     const { mm, calls, gcFile } = orphanManager(t, root, events)
