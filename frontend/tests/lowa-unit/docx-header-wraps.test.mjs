@@ -63,12 +63,29 @@ test('no save when a mark cannot be read or there is no place for the wrapping',
   }
 })
 
-test('the copy that comes with such a refusal has no mark: the wrapping is back where it can be', async () => {
-  const good = picture('P', none, { title: mark('a & b', 'Through', 'bothSides') })
-  for (const broken of [picture('P', none, { title: 'awdr:%%' }), picture('P', '<wp:wrapTopAndBottom/>', { title: mark('', 'Square', 'bothSides') })]) {
-    const { copy } = await saved({ header1: picture('P', through) }, { header1: good, header2: broken })
-    const zip = await JSZip.loadAsync(copy), read = name => zip.file(`word/${name}.xml`).async('string')
-    assert.equal(await read('header1'), `<w:hdr ${NS}>${picture('P', through, { title: 'a &amp; b' })}</w:hdr>`)
-    assert.equal(await read('header2'), `<w:hdr ${NS}>${broken.replace(/ title="[^"]*"/, '')}</w:hdr>`)
+const inHeader = xml => `<w:hdr ${NS}>${xml}</w:hdr>`
+const readCopy = async (copy, name) => (await JSZip.loadAsync(copy)).file(`word/${name}.xml`).async('string')
+
+test('the copy that comes with such a refusal: every picture by itself, in one header or in two', async () => {
+  const good = picture('P', none, { title: mark('a & b', 'Through', 'bothSides') }), back = picture('P', through, { title: 'a &amp; b' })
+  for (const [broken, left] of [
+    [picture('Q', none, { title: 'awdr:%%' }), picture('Q', none, { title: 'awdr:%%' })],
+    [picture('Q', '<wp:wrapTopAndBottom/>', { title: mark('公司徽标', 'Square', 'bothSides') }), picture('Q', '<wp:wrapTopAndBottom/>', { title: '公司徽标' })],
+    [picture('Q', '<wp:wrapTopAndBottom/>', { title: mark('', 'Square', 'bothSides') }), picture('Q', '<wp:wrapTopAndBottom/>').replace(' title=""', '')]
+  ]) {
+    const { copy } = await saved({ header1: picture('P', through) }, { header1: good + broken, header2: broken, header3: good })
+    assert.equal(await readCopy(copy, 'header1'), inHeader(back + left))
+    assert.equal(await readCopy(copy, 'header2'), inHeader(left))
+    assert.equal(await readCopy(copy, 'header3'), inHeader(back))
   }
+})
+
+test('a title or a name of the user that starts like our mark stays, and does not stop the save', async () => {
+  const inLine = title => `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1" cy="2"/><wp:docPr id="2" name="awdr:logo" title="${title}"/></wp:inline></w:drawing></w:r></w:p>`
+  const own = inLine('awdr:客户自定义标题') + picture('Q', none, { title: 'awdr:甲' }) + picture('R', none, { title: mark('', 'Square', 'left') })
+  const opened = { header1: own + picture('P', through, { title: 'awdr:合同专用章' }) }
+  const exported = own + picture('P', none, { title: mark('awdr:合同专用章', 'Through', 'bothSides') })
+  assert.equal(await (await saved(opened, { header1: exported })).xml('header1'), opened.header1)
+  const { copy } = await saved(opened, { header1: exported, header2: picture('S', none, { title: 'awdr:%%' }) })
+  assert.equal(await readCopy(copy, 'header1'), inHeader(opened.header1))
 })
