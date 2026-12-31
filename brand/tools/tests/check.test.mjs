@@ -312,7 +312,7 @@ test('our fonts may say who changed them, as their licence asks, and nothing els
   const utf16 = (text) => Buffer.from(text, 'utf16le').swap16()
   const places = (text) => Buffer.concat([Buffer.from('ttcf\0\0'), Buffer.from(text), Buffer.from('\0\0'), utf16(text)])
   const hits = (file, data) => check({ [`zetaoffice/${file}`]: data }).found.map((h) => h.text)
-  for (const file of ['cjk-sans-faces.ttc', 'cjk-serif-faces.ttc']) {
+  for (const file of ['cjk-sans-faces.ttc', 'cjk-serif-faces.ttc', 'cjk-sans-faces-a6365cb49407.ttc']) {
     assert.deepEqual(hits(file, places(record.replace('Sans', file.includes('serif') ? 'Serif' : 'Sans'))), [])
     for (const other of ['AI WorkDeck', 'Font of AI WorkDeck', 'made by AI WorkDeck', `${record.split(' by ')[0]} by https://www.aiworkdeck.com`]) assert.notEqual(hits(file, places(other)).length, 0, other)
     assert.notEqual(hits(file, places(`${record}. AI WorkDeck`)).length, 0, 'the record does not excuse a second name')
