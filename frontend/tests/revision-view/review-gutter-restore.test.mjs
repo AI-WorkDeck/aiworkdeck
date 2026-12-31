@@ -17,11 +17,22 @@ const slice = (from, to) => {
 const declaration = name => slice('\nfunction ' + name + '(', '\n}\n') + '\n}\n'
 
 function view() {
-  const state = { showChanges: true, inMargin: false, width: 0, writes: [], refreshes: 0 }
+  const state = { showChanges: true, inMargin: false, width: 0, writes: [], refreshes: 0, bookmarks: ['stays', 'moves'] }
   const realm = vm.createContext({
     xModel: {
       getPropertyValue(name) { assert.equal(name, 'ShowChanges'); return state.showChanges },
-      setPropertyValue(name, any) { assert.equal(name, 'RedlineDisplayType'); state.showChanges = any.val === 2 },
+      setPropertyValue(name, any) {
+        assert.equal(name, 'RedlineDisplayType')
+        // As the engine does with bookmarks in a deletion: hiding copies them, and some of the originals go.
+        if (state.showChanges && any.val !== 2) state.bookmarks = state.bookmarks.filter(n => !n.startsWith('moves')).concat(state.bookmarks.map(n => n + ' Copy 1'))
+        state.showChanges = any.val === 2
+      },
+      getBookmarks: () => ({
+        getElementNames: () => [...state.bookmarks], hasByName: n => state.bookmarks.includes(n),
+        getByName: n => ({ n, setName(to) { state.bookmarks[state.bookmarks.indexOf(n)] = to } }),
+      }),
+      getText: () => ({ removeTextContent({ n }) { state.bookmarks = state.bookmarks.filter(b => b !== n) } }),
+      getUndoManager: () => ({ isLocked: () => false, lock() {}, unlock() {} }),
       isSetModifiedEnabled: () => true, disableSetModified() {}, enableSetModified() {},
       refresh() { state.refreshes++ },
     },
@@ -33,7 +44,7 @@ function view() {
       getPropertyValue(name) { assert.equal(name, 'AwdReviewSidebarWidth'); return state.width },
       setPropertyValue(name, value) { assert.equal(name, 'AwdReviewSidebarWidth'); state.writes.push(value); state.width = value },
     },
-    shortAny: n => ({ val: n }), errStr: String, dispatchUno() { throw new Error('toggle not expected') },
+    shortAny: n => ({ val: n }), errStr: String, releaseUno() {}, log() {}, dispatchUno() { throw new Error('toggle not expected') },
     installReviewCommentInterceptor: () => true, supportsReviewGeometry: () => true, invalidateParaIndex() {}, retireParkedParaIndexes() { state.retired = (state.retired || 0) + 1 },
     isWriterDoc: () => true, isReviewWritable: () => true, viewChangeInFlight: 0,
     // These fixtures are all about documents that DO carry tracked changes; the
@@ -130,4 +141,20 @@ test('a user view switch refreshes the layout and drops every parked paragraph i
   const reads = { refreshes: v.state.refreshes, retired: v.state.retired }
   assert.equal(v.run('actions.set_revision_view({})').mode, 'all')
   assert.deepEqual({ refreshes: v.state.refreshes, retired: v.state.retired }, reads, 'a state read changes nothing')
+})
+
+test('bookmarks the engine copies each time it hides revisions keep their number and names', () => {
+  const v = view()
+  for (let i = 0; i < 5; i++) {
+    assert.equal(v.run('applyShowChanges(false)'), null)
+    assert.equal(v.run('applyShowChanges(true)'), null)
+    assert.deepEqual([...v.state.bookmarks].sort(), ['moves', 'stays'])
+  }
+})
+
+test('revisions still hide when the bookmarks cannot be read', () => {
+  const v = view()
+  v.run("xModel.getBookmarks = function () { throw new Error('no bookmarks') }")
+  assert.equal(v.run('applyShowChanges(false)'), null)
+  assert.equal(v.state.showChanges, false)
 })
