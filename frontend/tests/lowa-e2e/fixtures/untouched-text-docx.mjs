@@ -188,6 +188,12 @@ export async function doubled(bytes) {
   return (own.match(/<w:pPr>[^]*?<\/w:pPr>/g) || []).filter(part => part.split(/<w:rPr\/?>/).length > 2)
 }
 
+/** The bookmarks of ours left in a file. */
+export async function ours(bytes) {
+  const zip = await JSZip.loadAsync(bytes)
+  return (await Promise.all(zip.file(/^word\/[^/]*\.xml$/).map(part => part.async('string')))).flatMap(xml => xml.match(/_awd(?:sec|frame|end|row)_[^"]*/g) || [])
+}
+
 /** The file as text, for exact comparison; what is written differently but means the same reads the same. */
 export async function story(bytes) {
   const zip = await JSZip.loadAsync(bytes), read = async name => (await zip.file(name)?.async('string')) || ''
