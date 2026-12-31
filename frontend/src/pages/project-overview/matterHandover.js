@@ -51,6 +51,14 @@ export const matterHandoverMethods = {
     }))
   },
 
+  /** 刚按了发送、还没送到的先等一等：现在走，请求会断，发过的话还会再回到输入框里。没有就给 null */
+  waitForSends(limitMs = 3000) {
+    if (!this.isFirmMode) return null
+    const chats = [this.$refs.chatInterface, ...this.firmPanes.map(pane => this.firmPaneChat(pane))] // 别的案件的格也算
+    const sending = chats.map(chat => chat?.sendSettled?.()).filter(Boolean)
+    return sending.length ? Promise.race([Promise.all(sending), new Promise(resolve => setTimeout(resolve, limitMs))]) : null
+  },
+
   /** 离开前记下来。返回一个「没走成就还原」的函数 */
   saveHandover() {
     const before = read()

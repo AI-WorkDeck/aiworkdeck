@@ -77,6 +77,22 @@ test('主对话没发的话留给原来那条，别的对话、别的案件都�
   assert.equal(twice.$refs.chatInterface.text, '') // 放回去就不再留
 })
 
+test('刚按发送就换走：等它送到再走，送到的不带过去；一直没送到也不拦着', async () => {
+  const chat = { ...chatOf('a', '已经发了'), sendSettled() { return new Promise(resolve => setTimeout(() => { this.text = ''; resolve() }, 20)) } }
+  const page = pageOf({ id: 1, chat })
+  await page.waitForSends()
+  page.saveHandover()
+  const back = pageOf({ id: 1, chat: chatOf('a') })
+  await back.restoreMainDraft('a')
+  assert.equal(back.$refs.chatInterface.text, '')
+  const stuck = pageOf({ id: 1, chat: { ...chatOf('a', '没送到'), sendSettled: () => new Promise(() => {}) } })
+  await stuck.waitForSends(20)
+  stuck.saveHandover()
+  await back.restoreMainDraft('a')
+  assert.equal(back.$refs.chatInterface.text, '没送到')
+  assert.equal(pageOf({ id: 1, chat: chatOf('a') }).waitForSends(), null) // 没有在送的，一步都不等
+})
+
 test('框里已有字、只读、已经换了一条：不放，也不丢', async () => {
   const draft = { text: '旧话', files: [] }
   assert.equal(putDraftBack(chatOf('a', '新话'), 'a', draft), false)

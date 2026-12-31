@@ -181,6 +181,15 @@ test('删掉之后，删之前发出去的清单请求晚到也不会把那条�
   assert.deepEqual(vm.byMatter, { 7: { total: 1, list: [{ conversationId: 'b' }] } })
 })
 
+test('看过的案件换走后照旧展开；自己收起过的不再展开', () => {
+  const { data, methods, computed } = sidebar()({})
+  const vm = { ...data(), ...methods, projectId: 1 }
+  vm.visit(); vm.projectId = 2; vm.visit()
+  const opened = computed.matterRows.toString()
+  assert.deepEqual(vm.visited, { 1: true, 2: true })
+  assert.match(opened, /isMatterOpen\(project\.id, \{ \.\.\.this\.visited, \.\.\.this\.choices \}, this\.projectId\)/)
+})
+
 // ---- 另一个案件的对话并排开着 ----
 const overview = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
 const cut = (text, head, indent = '    ') => {

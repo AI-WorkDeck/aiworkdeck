@@ -6230,6 +6230,8 @@ export default {
       // 标签快照（dev-board#1049）：离开前同步写一次，不等节流
       if (this.flushTabSnapshot) this.flushTabSnapshot()
       if (!restartRecovery) {
+        const sending = this.waitForSends?.()
+        if (sending) await sending
         const going = this.confirmLeaveWhileEditing?.() ?? true
         if (going !== true && !(await going)) return false
       }

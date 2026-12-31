@@ -167,7 +167,7 @@ export default {
     projects: [], byMatter: {}, assistantsBefore: [], loaded: false, error: null, creating: false,
     assistantsOpen: true, mattersOpen: true, choices: {}, showAll: {}, query: '', assistantTalks: {},
     assistantHeight: 0, aiEntryShown: true, canSwitchAi: true, seen: { since: 0, ids: {} }, now: Date.now(),
-    menuFor: null, renaming: null,
+    menuFor: null, renaming: null, visited: {},
   }),
   computed: {
     assistants() { return this.assistantState.loaded ? this.assistantState.items : this.assistantsBefore },
@@ -183,7 +183,7 @@ export default {
         const shown = visibleConversations(conversations, { all, total, currentId: this.currentConversationId })
         return {
           id: project.id, name: project.projectType === 'SCRATCH' ? this.$t('workbench.chatMode.scratchTitle') : project.name, scratch: project.projectType === 'SCRATCH',
-          open: isMatterOpen(project.id, this.choices, this.projectId), ready: !!held, conversations, total, shown, all, hidden: total - shown.length,
+          open: isMatterOpen(project.id, { ...this.visited, ...this.choices }, this.projectId), ready: !!held, conversations, total, shown, all, hidden: total - shown.length,
           state: matterState(conversations.map(item => item.state)),
         }
       })
@@ -206,18 +206,19 @@ export default {
     assistantStyle() { return this.assistantsOpen && this.mattersOpen && this.assistantHeight ? { height: this.assistantHeight + 'px', maxHeight: 'none' } : null },
   },
   watch: {
-    projects: 'remember', byMatter: 'remember', assistantTalks: 'remember', assistants: 'remember',
+    projects: 'remember', byMatter: 'remember', assistantTalks: 'remember', assistants: 'remember', visited: 'remember',
     conversations(list) {
       if (this.projectId != null) this.keep(this.projectId, list.map(item => ({ ...item })))
     },
     shownConversationId: { immediate: true, handler() { this.markSeen() } },
     besideIds() { this.markSeen() },
-    projectId() { this.loadMatters() },
+    projectId() { this.visit(); this.loadMatters() },
     searching(on) { if (on) this.loadRecent() },
     assistantHomes: { immediate: true, handler(now, before) { if (String(now) !== String(before)) this.loadAssistantTalks() } },
   },
   created() {
     if (lastPage && lastPage.owner === owner()) Object.assign(this, lastPage.shown)
+    this.visit()
     this.choices = uni.getStorageSync(OPEN_MATTERS_KEY) || {}
     this.assistantHeight = Number(uni.getStorageSync(ASSISTANT_HEIGHT_KEY)) || 0
     this.aiEntryShown = !uni.getStorageSync(AI_ENTRY_HIDDEN_KEY)
@@ -233,8 +234,10 @@ export default {
   methods: {
     matterAvatar,
     remember() {
-      if (this.loaded) lastPage = { owner: owner(), shown: { loaded: true, projects: this.projects, byMatter: this.byMatter, assistantTalks: this.assistantTalks, assistantsBefore: this.assistants } }
+      if (this.loaded) lastPage = { owner: owner(), shown: { loaded: true, projects: this.projects, byMatter: this.byMatter, assistantTalks: this.assistantTalks, assistantsBefore: this.assistants, visited: this.visited } }
     },
+    /** 看过的案件换走后照旧展开，免得列表往上跳。只在这次打开软件期间算数，日子久了不会越展越长 */
+    visit() { if (this.projectId != null) this.visited = { ...this.visited, [this.projectId]: true } },
     same: (a, b) => a != null && b != null && String(a) === String(b),
     isCurrent(chat) { return this.same(chat.conversationId, this.shownConversationId || null) },
     isBeside(chat) { return this.activeAssistantId == null && this.besideIds.includes(String(chat.conversationId)) },

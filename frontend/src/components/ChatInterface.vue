@@ -5182,6 +5182,15 @@ export default {
     })
 
     // --- Handle Enter Key ---
+    // 用户自己按的发送都走这里：从按下到有了回执、框里清掉，都算「正在送」
+    const sendsUnderway = new Set()
+    const sendDraft = (mode) => {
+      const send = handleSubmit(mode).finally(() => sendsUnderway.delete(send))
+      sendsUnderway.add(send)
+      return send
+    }
+    const sendSettled = () => (sendsUnderway.size ? Promise.allSettled([...sendsUnderway]) : null)
+
     const handleEnterKey = (e) => {
       // 输入法组合中按下的 Enter 是「上屏候选词」，不是「发送」。
       // 中文/日文/韩文输入时浏览器照样派发 keydown（isComposing=true，部分浏览器 keyCode=229），
@@ -5192,7 +5201,7 @@ export default {
       if (!e.shiftKey) {
         // Plain Enter -> Send
         e.preventDefault()
-        handleSubmit(followUpMode.value)
+        sendDraft(followUpMode.value)
       } else {
         // Shift+Enter -> New line (default behavior, do not prevent)
       }
@@ -5486,7 +5495,7 @@ export default {
         if (e.metaKey || e.ctrlKey) {
           e.preventDefault()
           closeMention()
-          handleSubmit(followUpMode.value)
+          sendDraft(followUpMode.value)
           return
         }
         if (pickerItem) {
@@ -5498,7 +5507,7 @@ export default {
         return
       }
       if (key === 'Tab' && !mentionOpen.value) {
-        chatSuggestions.tab(e, () => handleSubmit(followUpMode.value), mentionOpen.value)
+        chatSuggestions.tab(e, () => sendDraft(followUpMode.value), mentionOpen.value)
         return
       }
       if (key === 'Tab' && pickerItem) {
@@ -6479,6 +6488,9 @@ export default {
     // 点开场句：输入框空着才发，已经写了字就不动它，只把光标放回去
     const sendOpener = (text) => (composerText() ? focusComposer() : sendQuickPrompt(text))
 
+    // 这一条里新加的附件；上一轮带过来的不算
+    const draftFiles = () => contextFiles.value.filter((f) => !carriedFileIds.value.includes(String(f.id))).map((f) => ({ ...f }))
+
     // Expose methods for parent ref access
     expose({
       fillComposer, clearComposer, keepUnsent, composerText, typedText,
@@ -6493,8 +6505,8 @@ export default {
       focusComposer,
       // 还没发出去的字：输入框里的，或停在同意卡那里的
       unsentText: () => blockedWords() || (richInput.value ? String(richInput.value.innerText || '').trim() : ''),
-      // 这一条里新加的附件；上一轮带过来的不算
-      draftFiles: () => contextFiles.value.filter((f) => !carriedFileIds.value.includes(String(f.id))).map((f) => ({ ...f })),
+      sendSettled,
+      draftFiles,
       addContextNotice: (notice, conversationId) => {
         if (!conversationId || conversationId === currentConversationId.value) addContextNotice(notice)
       },
@@ -6555,7 +6567,7 @@ export default {
        shownContextNotices,
        redactedCopyOf,
        isUploadingPasted,
-       handleSubmit,
+       handleSubmit: sendDraft,
        handleAbort,
        handlePause,
        pausePending,
