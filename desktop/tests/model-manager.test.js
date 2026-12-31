@@ -522,6 +522,16 @@ function makePlanManager(dataDir, pick, events, opts = {}) {
         const file = path.join(dir, 'partial-' + process.pid + '.incomplete');
         if (mode === 'crawl') setInterval(() => fs.appendFileSync(file, Buffer.alloc(100)), 20);
         else if (mode === 'fast') setInterval(() => fs.appendFileSync(file, Buffer.alloc(20 * 1024)), 20);
+        else if (mode === 'orphan') {
+          // a grandchild inherits our stdout, so 'close' cannot fire while it lives; it ignores SIGTERM
+          // and leaves on its own after 4 s (the test also stops it by its recorded PID)
+          const gc = require('child_process').spawn(process.execPath, ['-e',
+            "process.on('SIGTERM', () => {}); setTimeout(() => process.exit(0), 4000); setInterval(() => {}, 1000)"],
+            { stdio: ['ignore', 'inherit', 'inherit'] });
+          fs.writeFileSync(${JSON.stringify(path.join(dataDir, 'grandchild.pid'))}, String(gc.pid));
+          process.removeAllListeners('SIGTERM');
+          setInterval(() => {}, 1000);
+        }
         else setInterval(() => {}, 1000);
       `],
       env: process.env,
@@ -626,7 +636,7 @@ test('#3167 cancelling while a stalled source is being stopped never starts the 
 test('#3167 the total time limit spans all sources and the error names the sources tried', async (t) => {
   const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const events = []
-  const { mm, calls } = makePlanManager(root, { modelscope: 'hang', hf: 'fast' }, events, { stallMs: 150, totalMs: 900, ...FAST_JUDGE })
+  const { mm, calls } = makePlanManager(root, { modelscope: 'hang', hf: 'fast' }, events, { stallMs: 150, totalMs: 1500, ...FAST_JUDGE })
   await mm.download('kokoro-models')
   await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
   await new Promise((r) => setTimeout(r, 300))
@@ -682,4 +692,147 @@ test('#3167 the mineru launcher prefers IPv4 only when the retry asks for it', a
   }).trim()
   assert.equal(run({}), 'gai=getaddrinfo')
   assert.equal(run({ AWD_PREFER_IPV4: '1' }), 'gai=_ipv4_first')
+})
+
+// ---- dev-board#3167 review round 2 ----
+
+test('#3167 the next source starts only after the old process closes, even when a grandchild holding its output outlives it', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const order = path.join(root, 'order.log')
+  const events = []
+  const mm = createModelManager({
+    dataDir: root, resourcesPath: null, packaged: false,
+    onProgress: (e) => events.push(e), progressPollMs: 20, stallMs: 700,
+    spawnSpecOverride: (component, ctx, source) => {
+      const grandchild = `
+        const fs = require('fs'), path = require('path');
+        const log = (s) => fs.appendFileSync(${JSON.stringify(order)}, s + '\\n');
+        const dir = path.join(process.cwd(), 'models', 'kokoro');
+        const leave = () => { fs.appendFileSync(path.join(dir, 'late.incomplete'), 'x'); log('grandchild-exit'); process.exit(0) };
+        process.on('SIGTERM', () => setTimeout(leave, 300));
+        setTimeout(leave, 2500);
+        setInterval(() => {}, 1000);
+      `
+      const code = source === 'modelscope'
+        ? `
+          const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
+          fs.mkdirSync(path.join(process.cwd(), 'models', 'kokoro'), { recursive: true });
+          spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: ['ignore', 'inherit', 'inherit'] });
+          fs.appendFileSync(${JSON.stringify(order)}, 'child-exit\\n');
+          process.exit(0);
+        `
+        : `
+          require('fs').appendFileSync(${JSON.stringify(order)}, 'next-source-start\\n');
+          { ${fixtureCode(component.id)} }
+          process.exit(0);
+        `
+      return { cmd: process.execPath, args: ['-e', code], env: process.env, cwd: root }
+    }
+  })
+  await mm.download('kokoro-models')
+  await waitFor(() => events.some((e) => e.phase === 'done' || e.phase === 'error'), 8000)
+  const seen = fs.readFileSync(order, 'utf8').split('\n').filter(Boolean)
+  // the direct child is gone long before the stall limit (700 ms); only its grandchild still holds the output
+  assert.deepStrictEqual(seen, ['child-exit', 'grandchild-exit', 'next-source-start'],
+    'the next source must wait for the old one to close (all of its output holders gone)')
+  assert.ok(events.some((e) => e.phase === 'done'))
+})
+
+test('#3167 no data at all is left to the stall timer: no switch before it, and the reason says stalled', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  // the slow-source judge would have a full window after 400 ms; the stall limit is 1500 ms
+  const { mm, calls } = makePlanManager(root, { 'null:': 'hang', 'null:1': 'hang' }, events, { stallMs: 1500, ...FAST_JUDGE })
+  await mm.download('mineru-models')
+  await new Promise((r) => setTimeout(r, 1000))
+  assert.deepStrictEqual(calls(), ['null:'], 'a source sending nothing is not switched before the stall limit')
+  await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
+  assert.deepStrictEqual(calls(), ['null:', 'null:1'])
+  const msg = events.find((e) => e.phase === 'error').message
+  assert.match(msg, /no new data for/)
+  assert.doesNotMatch(msg, /too slow:|too slow to finish/)
+})
+
+function withLanguage(t, lang) {
+  const appLanguage = require('../main/app-language')
+  const prev = appLanguage.getAppLanguage()
+  appLanguage.setAppLanguage(lang)
+  t.after(() => appLanguage.setAppLanguage(prev))
+}
+
+test('#3167 stall reasons in the error are in the app language (zh and en)', async (t) => {
+  for (const [lang, want, unwanted] of [['zh-CN', /秒内没有收到新数据/, /no new data|too slow|stalled/], ['en-US', /no new data for \d+ s/, /秒/]]) {
+    const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    withLanguage(t, lang)
+    const events = []
+    const { mm } = makePlanManager(root, { 'null:': 'hang', 'null:1': 'hang' }, events, { stallMs: 150 })
+    await mm.download('mineru-models')
+    await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
+    const msg = events.find((e) => e.phase === 'error').message
+    assert.match(msg, want, `${lang}: ${msg}`)
+    assert.doesNotMatch(msg, unwanted, `${lang}: ${msg}`)
+  }
+})
+
+test('#3167 slow-source reasons in the error are in the app language (zh and en)', async (t) => {
+  const cases = [
+    ['zh-CN', [/速度过慢：最近 \d+ 秒平均 [\d.]+ KB\/s（下限 \d+ KB\/s）/, /按当前速度无法在时限内下完/], /too slow|KB\/s over/],
+    ['en-US', [/too slow: [\d.]+ KB\/s over the last \d+ s \(minimum \d+ KB\/s\)/, /too slow to finish in time/], /速度|秒/]
+  ]
+  for (const [lang, wants, unwanted] of cases) {
+    const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    withLanguage(t, lang)
+    const events = []
+    const { mm } = makePlanManager(root, { 'null:': 'crawl', 'null:1': 'crawl' }, events, { stallMs: 60000, totalMs: 60000, ...FAST_JUDGE })
+    await mm.download('mineru-models') // 3 GB at ~5 KB/s: first attempt too slow, IPv4 retry cannot finish in time
+    await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
+    const msg = events.find((e) => e.phase === 'error').message
+    for (const want of wants) assert.match(msg, want, `${lang}: ${msg}`)
+    assert.doesNotMatch(msg, unwanted, `${lang}: ${msg}`)
+  }
+})
+
+// ---- dev-board#3167 review round 3: Windows, and a process that never closes ----
+
+function orphanManager(t, root, events, extra = {}) {
+  const taskkills = []
+  const fakeExecFile = (cmd, args, options, cb) => { taskkills.push({ cmd, args, options }); if (cb) setImmediate(() => cb(new Error('stub'))) }
+  const made = makePlanManager(root, { modelscope: 'orphan', hf: 'ok' }, events,
+    { stallMs: 150, killGraceMs: 200, platform: 'win32', execFile: fakeExecFile, ...extra })
+  t.after(() => {
+    try { process.kill(Number(fs.readFileSync(path.join(root, 'grandchild.pid'), 'utf8')), 'SIGKILL') } catch (e) { /* already gone */ }
+  })
+  return { ...made, taskkills }
+}
+
+test('#3167 on Windows a source that will not close is ended with taskkill /T /F on the whole tree', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, taskkills } = orphanManager(t, root, events)
+  await mm.download('kokoro-models')
+  await waitFor(() => taskkills.length > 0, 8000)
+  const childPid = Number(fs.readFileSync(path.join(root, 'last.pid'), 'utf8'))
+  assert.equal(taskkills[0].cmd, 'taskkill')
+  assert.deepStrictEqual(taskkills[0].args, ['/pid', String(childPid), '/T', '/F'])
+  assert.equal(taskkills[0].options.windowsHide, true)
+  await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
+})
+
+test('#3167 when the old process never closes, the wait ends at the limit, no next source starts, and the error says so (zh and en)', async (t) => {
+  for (const [lang, want] of [['zh-CN', /旧的下载进程无法停止/], ['en-US', /old download process could not be stopped/]]) {
+    const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    withLanguage(t, lang)
+    const events = []
+    const { mm, calls } = orphanManager(t, root, events)
+    const begun = Date.now()
+    await mm.download('kokoro-models')
+    await waitFor(() => events.some((e) => e.phase === 'error'), 3000) // well before the grandchild leaves at 4 s
+    assert.ok(Date.now() - begun < 3000, 'the wait has an upper limit')
+    await new Promise((r) => setTimeout(r, 300))
+    assert.deepStrictEqual(calls(), ['modelscope:'], 'no second writer: the next source is not started')
+    const msg = events.find((e) => e.phase === 'error').message
+    assert.match(msg, want, `${lang}: ${msg}`)
+    assert.equal(events.filter((e) => e.phase === 'error').length, 1)
+    await assert.rejects(mm.download('kokoro-models'), want, 'a new download of the same model waits until the old process is gone')
+  }
 })

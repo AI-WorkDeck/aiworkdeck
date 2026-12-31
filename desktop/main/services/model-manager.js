@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const path = require('path')
 const fs = require('fs')
-const { spawn } = require('child_process')
+const { spawn, execFile: defaultExecFile } = require('child_process')
 
 /**
  * ModelManager：本地大模型组件的状态机（absent | downloading | installed | error）。
@@ -28,16 +28,52 @@ const SLOW_WINDOW_MS = 60 * 1000
 const MIN_BYTES_PER_SEC = 150 * 1024
 const KILL_GRACE_MS = 3000
 
-// 停掉一个下载进程并等它真的退出（close：进程已退出且 stdio 已关）。SIGTERM 后 3 秒仍未退出就 SIGKILL；
-// Windows 上 kill() 本身就是 TerminateProcess。下一个来源只能在这之后启动，不能两个进程同时写同一目录。
-function killAndWait(child) {
-  return new Promise((resolve) => {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return resolve()
-    let timer
-    child.once('close', () => { clearTimeout(timer); resolve() })
-    try { child.kill('SIGTERM') } catch (e) { /* already gone */ }
-    timer = setTimeout(() => { try { child.kill('SIGKILL') } catch (e) { /* already gone */ } }, KILL_GRACE_MS)
+// 停掉一个下载进程并等它真的结束（close：进程已退出且它的 stdout/stderr 已关闭）。只看 exit 不够：
+// 直接子进程退出后，继承了它输出管道的孙进程仍可能在写模型目录（dev-board#3167 复核）。
+// close 的监听在 spawn 时就挂上（trackClose），停的时候已经 close 过也能知道；每个进程只停一次，
+// 卡住换源与取消同时到达时共用同一个等待，不重复发信号。
+// 第一步：POSIX 上下载进程以独立进程组启动，SIGTERM 发给整个进程组（连同孙进程）；Windows 上 child.kill()。
+// graceMs（3 秒）后仍未 close：POSIX 对进程组 SIGKILL，Windows 用 `taskkill /pid <pid> /T /F` 结束整棵进程树。
+// 再等 2×graceMs 仍未 close 就不等了，结果为 false：调用方不得再起下一个来源（同一目录不能有两个写进程），
+// 而是以「旧的下载进程无法停止」结束这次下载。
+const closeState = new WeakMap()
+const stopping = new WeakMap()
+function trackClose(child) {
+  if (!closeState.has(child)) {
+    const state = { closed: false }
+    state.promise = new Promise((resolve) => child.once('close', () => { state.closed = true; resolve() }))
+    closeState.set(child, state)
+  }
+  return closeState.get(child)
+}
+function signalDownload(child, signal, platform) {
+  if (platform !== 'win32' && child.pid) {
+    try { process.kill(-child.pid, signal); return } catch (e) { /* no group: fall back to the child itself */ }
+  }
+  if (child.exitCode === null && child.signalCode === null) {
+    try { child.kill(signal) } catch (e) { /* already gone */ }
+  }
+}
+// 返回 Promise<boolean>：true = 已 close；false = 到上限仍未 close
+function killAndWait(child, { graceMs = KILL_GRACE_MS, platform = process.platform, execFile = defaultExecFile } = {}) {
+  if (!child) return Promise.resolve(true)
+  if (stopping.has(child)) return stopping.get(child)
+  const state = trackClose(child)
+  const done = state.closed ? Promise.resolve(true) : new Promise((resolve) => {
+    signalDownload(child, 'SIGTERM', platform)
+    const force = setTimeout(() => {
+      if (state.closed) return
+      if (platform !== 'win32') return signalDownload(child, 'SIGKILL', platform)
+      if (!child.pid) return
+      try {
+        execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => { /* errors ignored */ })
+      } catch (e) { /* errors ignored */ }
+    }, graceMs)
+    const giveUp = setTimeout(() => resolve(false), graceMs * 3)
+    state.promise.then(() => { clearTimeout(force); clearTimeout(giveUp); resolve(true) })
   })
+  stopping.set(child, done)
+  return done
 }
 
 // 目标目录累计字节数（含子目录）：整体进度 = 已落盘字节 / estBytes。
@@ -136,6 +172,29 @@ function triedLabels(attempts) {
 
 // 所有源都失败后给用户看的话：先说原因和该怎么办，再附各源的原始异常便于排障。
 // 前端会再套一层「下载失败：{msg}」（components.stateFailed），所以这里不重复「下载失败」。
+const STILL_RUNNING = () => t({
+  zh: '旧的下载进程无法停止，仍在运行。请重启应用后再下载。',
+  en: 'The old download process could not be stopped and is still running. Restart the app before downloading again.'
+})
+
+// 卡住/太慢的原因（数值在 download() 里量好），按界面语言渲染
+function reasonText(r) {
+  if (r.kind === 'unstoppable') {
+    return `${reasonText(r.cause)}${t({ zh: '；停止后下载进程仍未退出', en: '; the download process did not exit after it was stopped' })}`
+  }
+  if (r.kind === 'stalled') return t({ zh: `${r.seconds} 秒内没有收到新数据`, en: `no new data for ${r.seconds} s` })
+  if (r.kind === 'slow') {
+    return t({
+      zh: `速度过慢：最近 ${r.windowS} 秒平均 ${r.kbs} KB/s（下限 ${r.minKbs} KB/s）`,
+      en: `too slow: ${r.kbs} KB/s over the last ${r.windowS} s (minimum ${r.minKbs} KB/s)`
+    })
+  }
+  return t({
+    zh: `速度过慢，按当前速度无法在时限内下完：${r.kbs} KB/s，约剩 ${r.mb} MB，剩余时间约 ${r.min} 分钟`,
+    en: `too slow to finish in time: ${r.kbs} KB/s, about ${r.mb} MB left, ${r.min} min left`
+  })
+}
+
 function humanDownloadError(attempts) {
   const disk = attempts.some((a) => /error\[disk\]|No space left|Errno 28|ENOSPC/i.test(a.detail))
   const labels = triedLabels(attempts)
@@ -143,7 +202,13 @@ function humanDownloadError(attempts) {
   const runtime = attempts.some((a) => /ModuleNotFoundError|ImportError|DLL load failed|WinError 193/i.test(a.detail))
   const checksum = attempts.some((a) => /error\[checksum\]|ChecksumError/i.test(a.detail))
   const permission = attempts.some((a) => /PermissionError|EACCES|Errno 13/i.test(a.detail))
-  const head = runtime
+  const unstoppable = attempts.some((a) => a.reason && a.reason.kind === 'unstoppable')
+  const head = unstoppable
+    ? t({
+      zh: `旧的下载进程无法停止。为避免两个进程同时写入模型目录，没有再换其他下载源（已试：${labels}）。请重启应用后重试。`,
+      en: `The old download process could not be stopped. To keep two processes from writing the model folder at once, no other source was tried (tried: ${labels}). Restart the app and try again.`
+    })
+    : runtime
     ? t({ zh: '模型下载组件无法加载，请修复对应的运行时组件后重试。', en: 'The model downloader could not load. Repair its runtime component and retry.' })
     : checksum
       ? t({ zh: '模型下载内容校验失败，请重新下载。', en: 'Model download integrity verification failed. Please retry.' })
@@ -160,7 +225,7 @@ function humanDownloadError(attempts) {
       zh: `无法连接模型下载源（${labels}），请检查网络后重试。`,
       en: `Could not reach the model download sources (${labels}). Check your network and try again.`
     })
-  const details = attempts.map((a) => `${a.source || 'modelscope'}${a.preferIpv4 ? '+ipv4' : ''}: ${a.detail.slice(0, 220)}`).join('; ')
+  const details = attempts.map((a) => `${a.source || 'modelscope'}${a.preferIpv4 ? '+ipv4' : ''}: ${(a.reason ? reasonText(a.reason) : a.detail).slice(0, 220)}`).join('; ')
   return `${head}${t({ zh: '原始错误：', en: ' Details: ' })}${details}`
 }
 
@@ -264,6 +329,12 @@ class ModelManager {
     this.slowWarmupMs = opts.slowWarmupMs ?? SLOW_WARMUP_MS
     this.slowWindowMs = opts.slowWindowMs ?? SLOW_WINDOW_MS
     this.minBytesPerSec = opts.minBytesPerSec ?? MIN_BYTES_PER_SEC
+    this.killOpts = {
+      graceMs: opts.killGraceMs ?? KILL_GRACE_MS,
+      platform: opts.platform || process.platform,
+      execFile: opts.execFile || defaultExecFile
+    }
+    this.lingering = new Map() // id -> 停不掉的旧下载进程；它 close 之前不许再下载同一个模型
     this.active = new Map() // id -> download job (including cancellation/termination)
     this.errors = new Map() // id -> last error message
   }
@@ -316,6 +387,7 @@ class ModelManager {
       throw new Error(`${PACK_ID_BY_SERVICE[c.runtimeService]} 未安装：模型下载要用该组件的 Python 运行时`)
     }
     if (this.active.has(id)) throw new Error(`${id} already downloading`)
+    if (this.lingering.has(id)) throw new Error(STILL_RUNNING())
     if (!repair && this.isInstalled(id)) throw new Error(`${id} already installed`)
     this.errors.delete(id)
 
@@ -346,13 +418,21 @@ class ModelManager {
     // Wait for close before releasing the job: no new writer may race the old downloader.
     job.stop = (phase, message) => {
       if (job.stopPromise) return job.stopPromise
-      job.stopPromise = killAndWait(job.child).then(() => {
-        finish(phase, message)
-        return { ok: true }
+      const child = job.child
+      job.stopPromise = killAndWait(child, this.killOpts).then((closed) => {
+        if (closed) { finish(phase, message); return { ok: true } }
+        keepLingering(child)
+        finish('error', STILL_RUNNING())
+        return { ok: false, message: STILL_RUNNING() }
       })
       return job.stopPromise
     }
     const ended = () => job.stopped || !!job.stopPromise
+    // 停不掉的旧进程：记下来，它真的 close 之前同一个模型不能再开下载
+    const keepLingering = (child) => {
+      this.lingering.set(id, child)
+      trackClose(child).promise.then(() => { if (this.lingering.get(id) === child) this.lingering.delete(id) })
+    }
 
     // 最近 slowWindowMs 内本次尝试新落盘的字节速率（B/s）；样本不够一个完整窗口时返回 null
     const windowRate = (att, now) => {
@@ -362,21 +442,23 @@ class ModelManager {
       if (!base || now === base.t) return null
       return (att.gained - base.gained) / ((now - base.t) / 1000)
     }
-    // 本次尝试是否「太慢」：返回给排障看的原因，或 null
+    // 本次尝试是否「太慢」：返回结构化原因（humanDownloadError 按界面语言渲染），或 null。
+    // 整个窗口一个字节都没来不算「慢」，交给停滞计时（stallMs）判，原因才会是「没有新数据」；
+    // 这里只判「有数据但在涓流」（dev-board#3167 复核）。
     const tooSlow = (att, now, size) => {
       const rate = windowRate(att, now)
-      if (rate === null) return null
+      if (rate === null || rate <= 0) return null
       const kbs = (rate / 1024).toFixed(1)
       if (!plan[att.idx].preferIpv4) {
         return rate < this.minBytesPerSec
-          ? `too slow: ${kbs} KB/s over the last ${Math.round(this.slowWindowMs / 1000)} s (minimum ${Math.round(this.minBytesPerSec / 1024)} KB/s)`
+          ? { kind: 'slow', kbs, windowS: Math.round(this.slowWindowMs / 1000), minKbs: Math.round(this.minBytesPerSec / 1024) }
           : null
       }
       // 最后一次尝试：只在按当前速度注定赶不上总时限时才停
       const remaining = Math.max(0, (c.estBytes || 0) - size)
       const timeLeft = Math.max(0, this.totalMs - (now - started)) / 1000
       return rate * timeLeft < remaining
-        ? `too slow to finish in time: ${kbs} KB/s, about ${Math.round(remaining / 1048576)} MB left, ${Math.round(timeLeft / 60)} min left`
+        ? { kind: 'deadline', kbs, mb: Math.round(remaining / 1048576), min: Math.round(timeLeft / 60) }
         : null
     }
 
@@ -401,7 +483,7 @@ class ModelManager {
         current.samples.push({ t: now, gained: current.gained })
         while (current.samples.length > 2 && current.samples[1].t <= now - this.slowWindowMs) current.samples.shift()
         if (now - lastChange >= this.stallMs) {
-          abandon(current, `stalled: no new data for ${Math.round((now - lastChange) / 1000)} s`)
+          abandon(current, { kind: 'stalled', seconds: Math.round((now - lastChange) / 1000) })
           return
         }
         const slow = tooSlow(current, now, size)
@@ -412,10 +494,12 @@ class ModelManager {
     }, this.progressPollMs)
 
     // 一次尝试失败（进程自己退出，或被判卡住/太慢而停掉）之后：有下一次就接着试，没有才报错
-    const settleFailure = (idx, raw, line, slow = false) => {
+    // reason：被判卡住/太慢时的结构化原因（此时 raw/line 为空，展示时按界面语言渲染）
+    const settleFailure = (idx, raw, line, reason = null) => {
       if (ended()) return
       const { source, preferIpv4 } = plan[idx]
-      attempts.push({ source, preferIpv4, raw, detail: line || raw, slow })
+      const slow = !!reason
+      attempts.push({ source, preferIpv4, raw, detail: line || raw, slow, reason })
       if (slow && !ipv4RetryAdded) {
         ipv4RetryAdded = true
         const first = attempts.find((a) => a.slow)
@@ -428,9 +512,14 @@ class ModelManager {
     const abandon = (att, reason) => {
       att.abandoned = true
       const child = job.child
-      killAndWait(child).then(() => {
+      killAndWait(child, this.killOpts).then((closed) => {
         if (ended() || job.child !== child) return
-        settleFailure(att.idx, reason, reason, true)
+        if (closed) return settleFailure(att.idx, '', '', reason)
+        // 旧进程停不掉：不换下一个来源（同一目录不能有两个写进程），这次下载到此为止
+        keepLingering(child)
+        const { source, preferIpv4 } = plan[att.idx]
+        attempts.push({ source, preferIpv4, raw: '', detail: '', slow: true, reason: { kind: 'unstoppable', cause: reason } })
+        finish('error', humanDownloadError(attempts))
       })
     }
     const runAttempt = (idx) => {
@@ -441,7 +530,14 @@ class ModelManager {
         const { source, preferIpv4 } = plan[idx]
         const spec = this.spawnSpecOverride ? this.spawnSpecOverride(c, this.ctx, source) : c.spawnSpec(this.ctx, source)
         const env = preferIpv4 ? { ...spec.env, AWD_PREFER_IPV4: '1' } : spec.env
-        child = spawn(spec.cmd, spec.args, { cwd: spec.cwd, env: require('../awd-home').childEnv(env, this.ctx.awdHome), stdio: ['ignore', 'pipe', 'pipe'] })
+        child = spawn(spec.cmd, spec.args, {
+          cwd: spec.cwd,
+          env: require('../awd-home').childEnv(env, this.ctx.awdHome),
+          stdio: ['ignore', 'pipe', 'pipe'],
+          // POSIX：独立进程组，停的时候连孙进程一起停（killAndWait）；Windows 上 detached 会另开控制台窗口，不用
+          detached: this.killOpts.platform !== 'win32'
+        })
+        trackClose(child)
       } catch (e) { settleFailure(idx, String(e.message || e)); return }
       job.child = child
       const att = current
