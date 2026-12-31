@@ -3,16 +3,16 @@
 //
 // Downloads the pinned editor engine (+ fonts) into frontend/dist/zetaoffice with mirror fallback and
 // checksum verification. Wraps desktop/scripts/fetch-lowa-assets.js (which validates the bytes and the fonts).
-//   1. sources, in order: $LOWA_BASE_URL (if set), a Beijing OSS copy of the pinned engine in the public-read
-//      awd-gf-demo-image bucket (demo/lowa/<engine-version>/ and demo/fonts/; reachable from mainland China
-//      without ICP; dev-board#1940), the pinned host (www.aiworkdeck.com), the intl mirror www.workdeck.ai.
+//   1. engine sources, in order: $LOWA_BASE_URL (if set), the pinned host (www.aiworkdeck.com), the intl mirror
+//      www.workdeck.ai. Fonts come from their upstream URLs unless LOWA_FONT_BASE is set. The awd-gf-demo-image
+//      bucket holds neither the engine nor the fonts, so it is not a source (dev-board#2971).
 //      (Measured from a GitHub runner on 2026-12-04: pinned host ~8 s for engine + fonts, intl mirror 144 s.)
 //      A source is abandoned for the next one when the downloader gives up on it: no data for LOWA_FETCH_IDLE_MS
 //      (60 s) after its retries. There is no total time limit by default: on a mainland line (dev-board#1940,
 //      2026-12-10) the engine flowed at ~160 KB/s and a fixed 240 s limit killed both sources mid-download.
 //      DEMO_ENGINE_TIMEOUT=<seconds> sets a per-source cap if you want one. Validated fonts are kept across sources.
 //   2. the result is compared strictly with demo/lowa-engine.sha256.json in this repository (never trusting
-//      any .sha256 file in the bucket). A pin that is not listed warns, or fails when DEMO_STRICT_ENGINE=1,
+//      any .sha256 file next to the download). A pin that is not listed warns, or fails when DEMO_STRICT_ENGINE=1,
 //      so an engine bump cannot ship an unchecked engine into the demo or quickstart.
 // usage: node demo/tools/fetch-lowa.mjs [--print-pins]
 import { spawnSync } from 'node:child_process'
@@ -25,28 +25,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const LOWA_DIR = path.join(ROOT, 'frontend/dist/zetaoffice/lowa')
 export const ENGINE_FILES = ['soffice.js', 'soffice.wasm', 'soffice.data', 'soffice.data.js.metadata', '.encodings.json']
 
-// Public-read Beijing OSS bucket for quickstart & demo assets (dev-board#1940).
-// Every downloaded byte is still verified strictly against demo/lowa-engine.sha256.json and
-// desktop/scripts/fetch-lowa-assets.js FONT_PINS/METRIC_FONT_PINS — bucket .sha256 files are never trusted.
-export const DEFAULT_OSS_BASE = 'https://awd-gf-demo-image.oss-cn-beijing.aliyuncs.com/demo'
-
-export function ossFontBase(ossBase = DEFAULT_OSS_BASE) {
-  return `${ossBase.replace(/\/+$/, '')}/fonts/`
-}
-
-export function engineVersionFromPinPath(pinPath) {
-  const parts = String(pinPath || '').replace(/^\/+|\/+$/g, '').split('/').filter(Boolean)
-  const version = parts[parts.length - 1]
-  if (!version) throw new Error(`invalid engine pinPath: ${pinPath}`)
-  return version
-}
-
-export function buildEngineSources({ pin, pinPath, env = process.env, ossBase = DEFAULT_OSS_BASE }) {
-  const version = engineVersionFromPinPath(pinPath)
-  const cleanOss = ossBase.replace(/\/+$/, '')
+export function buildEngineSources({ pin, pinPath, env = process.env }) {
   const sources = [
     env.LOWA_BASE_URL,
-    `${cleanOss}/lowa/${version}/`,
     pin,
     `https://www.workdeck.ai/${pinPath}/`,
   ].filter(Boolean)
@@ -105,7 +86,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const r = spawnSync('node', [path.join(ROOT, 'desktop/scripts/fetch-lowa-assets.js')], {
       stdio: 'inherit',
       timeout: budget,
-      env: { LOWA_FONT_BASE: ossFontBase(), ...process.env, LOWA_BASE_URL: base },
+      env: { ...process.env, LOWA_BASE_URL: base },
     })
     const secs = ((Date.now() - t0) / 1000).toFixed(0)
     if (r.status === 0) {
