@@ -75,4 +75,5 @@ IME 光标定位优先用 `XController.getViewData()` 的实时分号数据与 V
 - 重放保留双击、三击、拖选、Shift＋点；分开的两次单击重放时至少隔 600 ms，否则引擎算成双击。扣住点击前先提交正在组的字（`onPressHeld`）。
 - **崩后光标**：`get_view_position` 另带 `place`（段落或单元格连同前后文字），`restore_view_position{crashed,hold}` 只在文字对得上时放回。放不回，worker 就拒收编辑类命令（`inputHeldRefuses`），直到用户点一下正文；滚动条、工具栏不算。宿主显示 `editor.engineClickToType`。PPT 崩后一律先点一下。
 - **载入期间存下的按键**：平常打开、切换照旧补写；只有崩后重装（`_engineLostKeys`）不补写，字列在恢复提示里。两者别合并。
+- **第一次打开时引擎就没了**（存基准把引擎弄坏后自动重开，或页面没了）仍算平常打开：以 `_documentOpened`（文档真正显示过才置真）为界，之前 `remountEditor` 走 `keepHandoffForFirstOpen` 留住已打的字，不要求先点。别用 `ready` 判断，打开失败时它也是真。守卫：`tab-switch-input-isolation.test.mjs`；真引擎走查 `LOAD_HANG_ONLY=E node tests/lowa-e2e/load-hang.mjs`。
 - 回归：`npm run test:lowa-click-then-type`（真引擎）、`tests/lowa-unit/input-order.test.mjs`、`tests/lowa-unit/evict-handoff-interaction.test.mjs`。PDF 不走本引擎的输入路径。
