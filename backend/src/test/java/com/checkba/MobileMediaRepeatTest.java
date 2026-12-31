@@ -219,6 +219,7 @@ class MobileMediaRepeatTest {
             assertEquals(1, inbox.findByUserId(user).size());
             assertEquals(1, json(get("/api/mobile/inbox").param("deviceId", device)).size());
             assertEquals(photo.length, json(get("/api/mobile/media/usage")).path("usedBytes").asLong(), "its size counts once");
+            assertEquals(photo.length, quota.usedBytes(user, true), "once as well for storage charged by use");
         }
     }
 
