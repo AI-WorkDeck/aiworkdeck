@@ -24,7 +24,7 @@ function view() {
       setPropertyValue(name, any) {
         assert.equal(name, 'RedlineDisplayType')
         // As the engine does with bookmarks in a deletion: hiding copies them, and some of the originals go.
-        if (state.showChanges && any.val !== 2) state.bookmarks = state.bookmarks.filter(n => !n.startsWith('moves')).concat(state.bookmarks.map(n => n + ' Copy 1'))
+        if (state.showChanges && any.val !== 2) state.bookmarks = state.bookmarks.filter(n => !n.startsWith('moves')).concat(state.bookmarks.map(n => n + ' Copy 1'), state.comment ? '__Annotation__12_34_____ Copy 1' : [])
         state.showChanges = any.val === 2
       },
       getBookmarks: () => ({
@@ -145,6 +145,16 @@ test('a user view switch refreshes the layout and drops every parked paragraph i
 
 test('bookmarks the engine copies each time it hides revisions keep their number and names', () => {
   const v = view()
+  for (let i = 0; i < 5; i++) {
+    assert.equal(v.run('applyShowChanges(false)'), null)
+    assert.equal(v.run('applyShowChanges(true)'), null)
+    assert.deepEqual([...v.state.bookmarks].sort(), ['moves', 'stays'])
+  }
+})
+
+test('the copy the engine makes of the range of a comment goes', () => {
+  const v = view()
+  v.state.comment = true
   for (let i = 0; i < 5; i++) {
     assert.equal(v.run('applyShowChanges(false)'), null)
     assert.equal(v.run('applyShowChanges(true)'), null)
