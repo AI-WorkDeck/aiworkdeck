@@ -12,6 +12,7 @@ const viewCode = between("const SHOW_TRACKED_CHANGES_URL = ", '// Writer\'s fina
 const resetCode = source.match(/^function resetRevisionView\(\) \{[\s\S]*?^\}/m)[0]
 const edits = between('function shownText(', '// ---- 最小修订比对')
 const minimal = source.match(/^const MINIMAL_EDITS_MAX_D = .*$/m)[0] + '\n' + between('function myersEdits(', '// —— 最小修订比对')
+const symbols = between('const SYMBOL_FONT = ', 'function setCellText(')
 const routing = between('const FINAL_TEXT_ACTIONS = ', 'const FINAL_TEXT_READ_ACTIONS') + between('const FINAL_VIEW_TEXT_ACTIONS = ', 'const AGENT_VIEW_EXEMPT')
 const resolution = between('function runRevisionResolution(', '\nfunction execCommand(')
 const contextMenu = between('function hostHandlesContextMenu(', '\nfunction installContextMenuInterceptor(')
@@ -160,7 +161,7 @@ function para(...runs) {
   const shown = (hide) => runs.filter((x) => !hide || x[0] !== 'del').map((x) => x[1]).join('')
   return { range: (hide = true) => ({ span: [0, model.length], getText: () => text, getStart: () => cursor(0, 0), getString: () => shown(hide) }), done }
 }
-const run = (hidden) => new Function('layoutHidesChanges', 'readShowChanges', 'releaseUno', 'log', 'errStr', `${minimal}\n${edits}\nreturn { applyMinimalRedline, shownText, shownString }`)(() => hidden, () => true, () => {}, () => {}, String)
+const run = (hidden) => new Function('layoutHidesChanges', 'readShowChanges', 'releaseUno', 'log', 'errStr', `${minimal}\n${edits}\n${symbols}\nreturn { applyMinimalRedline, shownText, shownString }`)(() => hidden, () => true, () => {}, () => {}, String)
 
 test('replacing a selection in Final edits the characters shown, not the ones a hidden deletion shifted', () => {
   const p = para(['live', '服'], ['del', '甲'], ['live', '务协议'])
