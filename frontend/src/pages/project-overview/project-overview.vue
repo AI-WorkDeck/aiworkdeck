@@ -4010,7 +4010,7 @@ export default {
       return versionEntryState((key, params, plural) => (plural === undefined ? this.$t(key, params) : this.$t(key, params, plural)), {
         status: this.versionWorkStatus, cloud: this.collabCloud,
         conflict: this.adoptConflictPending, unavailable: this.versionStatusError,
-        review: this.mergeNeighborUnseen, queued: this.collabRetryQueued,
+        review: this.mergeNeighborUnseen, queued: this.collabRetryQueued, unreachable: unreachableText,
       })
     },
     isClientView() {
@@ -4156,7 +4156,7 @@ export default {
       if (withoutOwner(c) && !c.remoteAhead) {
         return ownerlessText((k) => this.$t(k), c, c.pendingUpload || this.versionUnsaved)
       }
-      if (this.collabRetryQueued && c.pendingUpload) return this.$t('workbench.collabQueuedOffline')
+      if (this.collabRetryQueued && c.pendingUpload) return unreachableText(this.$t('workbench.collabQueuedOffline'))
       // 「同事交了新稿」四处同源（utils/collabWording.js）：后端给得出作者时说清楚是
       // 本人的另一台电脑还是哪位同事、几版；给不出（老服务端）才落回这句老文案。
       if (c.remoteAhead) {

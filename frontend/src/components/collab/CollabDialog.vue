@@ -485,7 +485,7 @@ export default {
       if (this.cloud.remoteAhead) {
         return remoteAheadText((k, p) => this.$t(k, p), this.cloud, { fallbackKey: 'version.colleagueSubmittedNew' })
       }
-      if (this.queued && this.cloud.pendingUpload) return this.$t('workbench.collabQueuedOffline')
+      if (this.queued && this.cloud.pendingUpload) return unreachableText(this.$t('workbench.collabQueuedOffline'))
       if (this.cloud.pendingUpload || this.working) return this.$t('version.hasUnsubmittedChanges')
       return this.$t('version.inSyncWithTeam')
     },

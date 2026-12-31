@@ -323,6 +323,9 @@ function welcomeHarness({ desktop = true, health = 'starting' } = {}) {
     loadTelemetryNoticeDismissed: () => true,
     FirstTasks: {},
     firstTasksOver: () => true,
+    onServerRecovered: () => () => {},
+    serverMaintenance: { active: false },
+    maintenanceText: () => '',
     modelsSignedOut: () => false,
     ACCOUNT_CHANGED_EVENT: 'account-changed',
     createLocalServiceRetry: (o) => createLocalServiceRetry({

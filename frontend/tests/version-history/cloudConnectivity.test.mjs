@@ -147,8 +147,8 @@ test('real API observation factory scopes by current backend and session', async
   const api = fs.readFileSync(new URL('../../src/services/api.js', import.meta.url), 'utf8')
   const match = api.match(/const observeCloudConnectivity = ([\s\S]*?)\n\n/)
   let backend = 'http://synthetic.invalid', session = 'synthetic-A'
-  const observe = new Function('createCloudConnectivity', 'getApiBaseUrl', 'getSessionId', 'getCloudAccountGeneration', `return ${match[1]}`)(
-    createCloudConnectivity, () => backend, () => session, () => 0)
+  const observe = new Function('createCloudConnectivity', 'getApiBaseUrl', 'getSessionId', 'getCloudAccountGeneration', 'checkRemoteMaintenance', `return ${match[1]}`)(
+    createCloudConnectivity, () => backend, () => session, () => 0, () => {})
   await observe(5, 'update', () => response({ status: 'OFFLINE' }))
   session = 'synthetic-B'
   assert.equal((await observe(5, 'status', () => Promise.resolve(cached))).data.offline, undefined)
@@ -166,10 +166,10 @@ function accountApiFixture(request, cloudEpochGate) {
   }).join('\n')
   const start = source.indexOf('let cloudAccountGeneration =')
   const lifecycle = source.slice(start, source.indexOf('\n\n/**', start)).replace('export function', 'function')
-  return new Function('createCloudConnectivity', 'getApiBaseUrl', 'getSessionId', 'request', 'unwrapEnvelope', 'cloudEpochGate',
+  return new Function('createCloudConnectivity', 'getApiBaseUrl', 'getSessionId', 'request', 'unwrapEnvelope', 'cloudEpochGate', 'checkRemoteMaintenance',
     `${lifecycle}\n${functions}\nreturn { ${names.join(',')}, observe: observeCloudConnectivity, generation: getCloudAccountGeneration }`)(
     createCloudConnectivity, () => 'http://synthetic.invalid', () => 'unchanged-local-session', request,
-    result => result?.data || result, cloudEpochGate)
+    result => result?.data || result, cloudEpochGate, () => {})
 }
 
 test('real desktop account mutation exits invalidate cloud observations even when local session is unchanged', async () => {

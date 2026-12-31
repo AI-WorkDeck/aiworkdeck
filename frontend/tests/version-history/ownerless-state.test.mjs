@@ -15,7 +15,7 @@ const fn = (src, name, deps = {}) => {
   const code = src.slice(start, src.indexOf('\n    },', start) + 6)
   return vm.runInNewContext(`({${code}}).${name}`, deps)
 }
-const deps = { remoteAheadText: () => 'ahead', ownerlessText, withoutOwner, collabAgeText: () => '' }
+const deps = { remoteAheadText: () => 'ahead', ownerlessText, withoutOwner, collabAgeText: () => '', unreachableText: (s) => s }
 const page = read('pages/project-overview/project-overview.vue')
 const surfaces = {
   顶栏: (cloud, o) => {
