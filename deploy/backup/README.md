@@ -71,7 +71,11 @@ $T verify  --config C --overdue-out 超期.tsv     # 在服务器之外跑，每
 
 `awd-inc-backup-alert.py` 装在 `/opt/aiworkdeck/ops/`，用服务器上已有的 `/usr/local/sbin/site-probe.py` 发送，收件人和密钥都沿用它的配置。
 每个通道的结果写进告警自己的日志（`journalctl -u awd-inc-backup-alert`），`FAILED` 就是没发出去；有一个没发出去，告警服务就显示失败。一个通道出错不影响另一个。
-启用备份之前先跑一次 `python3 -I /opt/aiworkdeck/ops/awd-inc-backup-alert.py --test`，它真发一封测试邮件，不发短信。
+
+**启用的前提：** 先在服务器上看过 `site-probe.py` 里 `send_mail`、`send_sms` 的函数体（不看配置和密钥），再把 `attempt()` 里的 `ok = bool(result)` 改成只认它明确的成功值。
+现在失败时若返回一段文字，会被当成发送成功；`deploy/ops/awd-health-check.py` 失败时返回的就是文字。没改之前，新告警和新备份都不启用。
+
+把 `awd-inc-backup-alert.service` 装到 `/etc/systemd/system/`，`systemctl daemon-reload`。启用备份之前先跑一次 `python3 -I /opt/aiworkdeck/ops/awd-inc-backup-alert.py --test`，它真发一封测试邮件，不发短信。
 
 服务器断电、定时器没启用时不会有这个告警，要靠站外每天的 `verify`。
 

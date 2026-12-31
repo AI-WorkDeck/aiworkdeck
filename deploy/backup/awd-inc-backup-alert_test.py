@@ -17,6 +17,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import unittest
 from unittest import mock
@@ -83,6 +84,8 @@ class NewAlertTest(Case):
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         self.assertEqual(m.SITE_PROBE, "/usr/local/sbin/site-probe.py")
+        self.addCleanup(socket.setdefaulttimeout, socket.getdefaulttimeout())
+        socket.setdefaulttimeout(None)
         m.SITE_PROBE = self.probe
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, PATH=self.tmp + ":" + os.environ["PATH"]), \
@@ -92,6 +95,7 @@ class NewAlertTest(Case):
 
     def test_message(self):
         self.assertEqual(self.run_alert(), (0, "mail: sent, True\nsms: sent, True\n", ""))
+        self.assertEqual(socket.getdefaulttimeout(), 30)  # a sender that hangs must end, so that the other one is tried
         self.check_message("7 (exit-code)")
         with open(os.path.join(self.tmp, "asked")) as f:
             self.assertEqual(f.read(), "show awd-inc-backup.service -p Result -p ExecMainStatus\n")
@@ -119,6 +123,12 @@ class NewAlertTest(Case):
         self.assertIn("测试", mail[2])
         self.sender(mail="return False")
         self.assertEqual(self.run_alert("--test")[0], 1)
+
+    def test_other_arguments_send_nothing(self):
+        for args in (["--help"], ["--tes"], ["--test", "x"], [""]):
+            with self.subTest(args):
+                self.assertEqual(self.run_alert(*args), (2, "", "usage: awd-inc-backup-alert.py [--test]\n"))
+                self.assertEqual(self.sent(), [])
 
     def test_backup_unit_starts_this_alert(self):
         def unit(name):
@@ -148,6 +158,32 @@ class OldAlertTest(Case):
         self.assertEqual(sms[2:], ["异地备份", ""])
         with open(os.path.join(HERE, "offsite-alert", "README.md"), encoding="utf-8") as f:  # the steps check for exactly this file
             self.assertIn(hashlib.sha256(code.encode()).hexdigest() + "  /root/awd-offsite-backup-alert.py.new", f.read())
+
+    def test_trial_run_in_the_steps_sends_nothing(self):
+        with open(os.path.join(HERE, "offsite-alert", "README.md"), encoding="utf-8") as f:
+            (trial,) = re.findall(r"<<'PY'\n(.*?)\n *PY\n", f.read(), re.S)
+        with open(OLD, encoding="utf-8") as f:
+            code = f.read()
+        script = os.path.join(self.tmp, "old.py")
+        self.write(script, code.replace("/usr/local/sbin/site-probe.py", self.probe))
+        trial = textwrap.dedent(trial).replace("/usr/local/sbin/awd-offsite-backup-alert.py", script)
+
+        def run():
+            p = subprocess.run([sys.executable, "-I", "-"], input=trial.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               env=dict(os.environ, LC_ALL="C"))
+            return p.returncode, p.stdout.decode(), p.stderr.decode()
+        rc, out, err = run()
+        self.assertEqual((rc, err), (0, ""))
+        self.assertIn("awd-offsite-backup.service 在 %s 上失败" % socket.gethostname(), out)
+        self.assertIn("异地备份", out)
+        self.assertNotIn("nobody", out)  # the settings
+        self.assertEqual(self.sent(), [])
+        self.write(self.probe, "CONF = %r\n" % os.path.join(self.tmp, "conf.json"))
+        self.assertNotEqual(run()[0], 0)  # the sender lost its functions
+        self.sender()
+        self.write(os.path.join(self.tmp, "conf.json"), "{")
+        self.assertNotEqual(run()[0], 0)  # the settings cannot be read
+        self.assertEqual(self.sent(), [])
 
 
 @unittest.skipUnless(os.environ.get("AWD_BACKUP_TEST_SYSTEMD"), "AWD_BACKUP_TEST_SYSTEMD=1 to run under systemd")

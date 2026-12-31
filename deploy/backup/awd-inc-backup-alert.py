@@ -41,6 +41,9 @@ def attempt(channel, send, *args):
 
 
 def main(argv):
+    if argv not in ([], ["--test"]):  # a typing error must not wake anybody
+        print("usage: awd-inc-backup-alert.py [--test]", file=sys.stderr)
+        return 2
     socket.setdefaulttimeout(30)
     spec = importlib.util.spec_from_file_location("site_probe", SITE_PROBE)
     sp = importlib.util.module_from_spec(spec)

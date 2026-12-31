@@ -29,12 +29,29 @@
    mv /usr/local/sbin/awd-offsite-backup-alert.py.tmp /usr/local/sbin/awd-offsite-backup-alert.py
    ```
 
-4. 核对换上的文件，并确认这台的 Python 能读懂它。这一步不发任何东西。
+4. 核对换上的文件，再试跑一遍。试跑**不发任何东西**：先把两个发送函数换成只打印的空函数，再跑完整个脚本，证明 `site-probe.py` 能加载、配置能读、正文能拼出来。它不打印配置。
 
    ```bash
-   sha256sum /usr/local/sbin/awd-offsite-backup-alert.py
-   python3 -I -c 'compile(open("/usr/local/sbin/awd-offsite-backup-alert.py", encoding="utf-8").read(), "alert", "exec"); print("ok")'
+   echo 'a5b6b320b93ecb1fa5e36ecbf36d627be6b73a780610fd6910cd4b0315eea425  /usr/local/sbin/awd-offsite-backup-alert.py' | sha256sum -c - &&
+   python3 -I - <<'PY'
+   import sys
+   path = "/usr/local/sbin/awd-offsite-backup-alert.py"
+   code = open(path, encoding="utf-8").read()
+   load = "spec.loader.exec_module(sp)\n"
+   assert code.count(load) == 1, "不是预期的脚本，没有试跑"
+   def show(*parts):
+       sys.stdout.buffer.write(("没有发送：" + " | ".join(parts) + "\n").encode("utf-8"))
+       sys.stdout.flush()
+       return True
+   code = code.replace(load, load + "assert callable(sp.send_mail) and callable(sp.send_sms)\n"
+                       "sp.send_mail = lambda conf, subject, text: show(subject, text)\n"
+                       "sp.send_sms = lambda conf, name, detail: show(name, detail)\n")
+   sys.argv = [path]
+   exec(compile(code, path, "exec"), {"__name__": "__main__", "show": show})
+   PY
    ```
+
+   应看到两行「没有发送」：第一行是邮件的标题和正文，正文里没有日志；第二行是短信的名称。末尾的 `mail: True`、`sms: True` 是空函数返回的，不代表发出过。命令报错，或没有这两行，就照下面还原，并把报错发给派单的人。
 
 5. 可选：`/usr/local/sbin/awd-offsite-backup-alert.py --test` 会**真发一封**测试邮件，不发短信。派单的人同意才跑。
 
@@ -42,8 +59,11 @@
 
 ## 还原
 
+先核对留下的原文件，对了才覆盖。
+
 ```bash
+echo '8e27a5ce1154b998936699bb5dcac3a0ff45510b0bdedcfe7fed0aa492ad1d3e  /root/awd-offsite-backup-alert.py.before-2940' | sha256sum -c - &&
 install -m 755 -o root -g root /root/awd-offsite-backup-alert.py.before-2940 /usr/local/sbin/awd-offsite-backup-alert.py.tmp &&
-mv /usr/local/sbin/awd-offsite-backup-alert.py.tmp /usr/local/sbin/awd-offsite-backup-alert.py
+mv /usr/local/sbin/awd-offsite-backup-alert.py.tmp /usr/local/sbin/awd-offsite-backup-alert.py &&
 echo '8e27a5ce1154b998936699bb5dcac3a0ff45510b0bdedcfe7fed0aa492ad1d3e  /usr/local/sbin/awd-offsite-backup-alert.py' | sha256sum -c -
 ```
