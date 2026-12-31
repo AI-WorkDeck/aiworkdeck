@@ -187,6 +187,9 @@ try {
     }, BACKEND)
   }
   await hardenPageInput(page)
+  // 全新存储会默认进「事务所」布局；这套走的是工作台，按用过的人起步（接上已开着的壳时，页面已经有存储，也要写）
+  await page.evaluateOnNewDocument(() => { try { localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1') } catch (e) { /* about:blank */ } })
+  await page.evaluate(() => { try { localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1'); localStorage.removeItem('awd_last_view_mode') } catch (e) { /* about:blank */ } })
   await page.goto(`${BASE}/#/pages/project-overview/project-overview?id=${project.id}`, { waitUntil: 'domcontentloaded', timeout: 120000 })
   await hardenPageInput(page)
   await page.waitForSelector('[title="AI 助手"], [title="AI Assistant"]', { timeout: 120000 })

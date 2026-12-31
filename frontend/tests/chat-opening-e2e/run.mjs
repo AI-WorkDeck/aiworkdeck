@@ -113,6 +113,7 @@ async function workbench({ layout = 'ide', start = A } = {}) {
     localStorage.setItem('checkba_session_id', 'test-session')
     localStorage.setItem('checkba_user', JSON.stringify({ id: 1001, username: 'lawyer', displayName: '测试律师', role: 'OWNER' }))
     localStorage.setItem('awd_workbench_view_mode', mode)
+    localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1') // 全新存储会默认进「事务所」布局；这套走的是工作台，按用过的人起步
     localStorage.setItem('app_language', 'zh-CN')
     // 不管包里写的后端地址是哪个，接口一律落到这个替身上
     const here = (url) => String(url).replace(/^https?:\/\/[^/]+(?=\/api\/)/, location.origin)

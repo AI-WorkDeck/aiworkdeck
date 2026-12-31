@@ -327,6 +327,7 @@ try {
   await page.evaluateOnNewDocument((backend) => {
     window.checkbaDesktop = { apiBaseUrl: backend, shell: { openExternal: async () => true } }
     localStorage.setItem('app_language', JSON.stringify({ type: 'string', data: 'zh-CN' }))
+    localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1') // 全新存储会默认进「事务所」布局；这套走的是工作台，按用过的人起步
     // 「工作日志默认开启」的一次性告知会盖住整个工作台，按已看过写入
     localStorage.setItem('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: true }))
     localStorage.setItem('awd_work_log_recording_notice', JSON.stringify({ type: 'string', data: 'shown' }))

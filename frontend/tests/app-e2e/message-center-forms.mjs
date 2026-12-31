@@ -43,7 +43,7 @@ let failed = false
 try {
   const page = await browser.newPage()
   const errors = []; page.on('pageerror', e => errors.push(String(e)))
-  await page.evaluateOnNewDocument(() => { localStorage.setItem('app_language', 'zh-CN'); window.checkbaDesktop = window.checkbaDesktop || { shell: { openExternal() {} } } })
+  await page.evaluateOnNewDocument(() => { localStorage.setItem('app_language', 'zh-CN'); localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1'); window.checkbaDesktop = window.checkbaDesktop || { shell: { openExternal() {} } } })
   await page.setRequestInterception(true)
   page.on('request', req => {
     if (!req.url().includes('/api/message-center/action')) return req.continue()

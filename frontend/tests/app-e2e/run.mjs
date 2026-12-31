@@ -493,6 +493,8 @@ try {
   // 同时视为用户亲手选过中文：登录卡选国际站时「从没选过语言就顺带切英文」（设计 2026-09-23 §2.4）
   // 会整页 reload 成英文；并钉住「首装按语言预选站点」已做过，套件全程不让页面替用户切站。
   const SEED_WORK_LOG = `
+    // 全新存储会默认进「事务所」布局；这套走的是工作台，按用过的人起步。旅程中途换布局不受影响。
+    try { if (localStorage.getItem('awd_layout_default') === null) { localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1') } } catch (e) {}
     // 工作记录默认开启（dev-board#1890）：从没选过的用户第一次进项目会弹一次告知，挡住整条旅程。
     // 这里按「默认开启、告知已看过」起步（保留新默认值，只去掉弹窗）。只在键不存在时写，不覆盖旅程中途的状态；
     // 布尔值要按 uni-h5 的存储格式写，裸 'true' / 'false' 读回来都是字符串。

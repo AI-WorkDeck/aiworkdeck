@@ -53,6 +53,7 @@ try {
     window.checkbaDesktop = { apiBaseUrl, shell: { openExternal: async () => {} }, menu: { onAction: () => {} } }
     if (canvasUrl) window.checkbaDesktop.zetaoffice = { getEditor: async () => ({ monacoUrl: canvasUrl }) }
     localStorage.setItem('app_language', 'zh-CN')
+    localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1') // 全新存储会默认进「事务所」布局；这套走的是工作台，按用过的人起步
   }, backend, process.env.COMPARISON_CANVAS)
   page.on('response', async response => {
     if (!response.url().includes('/file-text?') || response.request().method() !== 'GET') return

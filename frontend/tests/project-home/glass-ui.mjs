@@ -47,6 +47,7 @@ async function open({ theme = 'light', glass = 'off', window: see = true, wallpa
   await page.evaluateOnNewDocument((theme, glass, language, see) => {
     localStorage.setItem('checkba_user', JSON.stringify({ type: 'object', data: { id: 7, username: 'synthetic', role: 'USER' } }))
     localStorage.setItem('awd_app_language', language)
+    localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1')
     localStorage.setItem('awd_theme', theme)
     localStorage.setItem('awd_glass', glass)
     localStorage.setItem('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: true }))

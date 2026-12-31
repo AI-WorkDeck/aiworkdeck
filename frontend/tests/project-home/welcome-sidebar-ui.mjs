@@ -23,6 +23,7 @@ await page.evaluateOnNewDocument(() => {
   if (location.protocol !== 'about:' && !sessionStorage.getItem('welcome-sidebar-seeded')) {
     localStorage.clear()
     localStorage.setItem('awd_app_language', 'zh-CN')
+    localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1')
     localStorage.setItem('awd_theme', 'light')
     sessionStorage.setItem('welcome-sidebar-seeded', '1')
   }
