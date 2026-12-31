@@ -31,6 +31,8 @@ const END_STEPS = [
 const NAME_MIN = 160 // px the case name keeps before the buttons beside it give way (less if the name is shorter)
 const CHIP_TEXT_MIN = 60 // px of a cut-off team status still worth reading
 
+const NARROW = 768 // px: three layout names and a readable case name do not fit side by side below this
+
 const shown = (el) => !!el && el.getClientRects().length > 0
 
 export const headerFoldData = () => ({
@@ -56,6 +58,7 @@ export const headerFoldComputed = {
       add('projects', this.$t('workbench.allProjects'), () => this.goAllProjects())
       if (this.hasNamedProject) add('close', this.$t('workbench.closeProject'), () => this.closeProjectFromSwitcher())
     }
+    if (folded('firm')) add('firm', this.$t('workbench.firm.mode'), () => this.switchViewMode('firm'))
     if (folded('promote')) add('promote', this.$t('workbench.chatMode.promoteAction'), () => this.handlePromoteScratchWorkspace())
     if (folded('copy')) add('copy', this.$t('workbench.scratchCopyAction'), () => this.openScratchTransfer())
     if (folded('lang')) add('language', this.$t('common.languagePickerLabel'), () => this.$refs.headerLangPicker.openDropdown())
@@ -136,6 +139,8 @@ export const headerFoldMethods = {
     }
     // 事务所布局：少用的一律收进「⋯」，顶上只留左右两个开关、消息和账户
     if (this.isFirmMode && hasMenu) folded.push(...[...START_STEPS, ...END_STEPS].filter(({ sel, menu }) => menu && header.querySelector(sel)).map(({ key }) => key))
+    // 最窄时三个布局名和案件名放不下：不在事务所时，「事务所」先进「⋯」
+    else if (hasMenu && window.innerWidth <= NARROW) folded.push('firm')
     write()
     fold(START_STEPS, () => this.headerStartFits(start))
     fold(END_STEPS, () => {

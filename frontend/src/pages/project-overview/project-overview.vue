@@ -138,7 +138,7 @@
           <view class="mode-switch-item" :class="{ active: viewMode === 'ide' }" :title="$t('workbench.chatMode.modeIdeTitle')" role="tab" :aria-selected="viewMode === 'ide' ? 'true' : 'false'" @click="switchViewMode('ide')">
             <text class="mode-switch-label" :data-label="$t('workbench.chatMode.modeIde')">{{ $t('workbench.chatMode.modeIde') }}</text>
           </view>
-          <view class="mode-switch-item" :class="{ active: viewMode === 'firm' }" :title="`${$t('workbench.firm.mode')} · ${$t('workbench.firm.modeTitle')}`" role="tab" :aria-selected="viewMode === 'firm' ? 'true' : 'false'" @click="switchViewMode('firm')">
+          <view class="mode-switch-item is-firm" :class="{ active: viewMode === 'firm' }" :title="`${$t('workbench.firm.mode')} · ${$t('workbench.firm.modeTitle')}`" role="tab" :aria-selected="viewMode === 'firm' ? 'true' : 'false'" @click="switchViewMode('firm')">
             <text class="mode-switch-label" :data-label="$t('workbench.firm.mode')">{{ $t('workbench.firm.mode') }}</text>
           </view>
         </view>
