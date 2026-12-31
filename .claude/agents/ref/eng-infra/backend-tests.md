@@ -2,6 +2,19 @@
 
 从 `.claude/agents/eng-infra.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
 
+## 临时家目录与共用浏览器
+
+需要换掉 `HOME` 跑后端测试或后端时，用 `python3 scripts/testing/with-test-home.py -- <命令>`（macOS / Linux），不要自己写 `env -i HOME=<新目录>`。
+原因：`WebTools.init()` 在 `security.local-mode=false` 时会调 `Playwright.create()`，换了 `HOME` 就找不到已有浏览器，每次重新下载三套，跑完也没人删。
+只跑 `mvn test` 不换 `HOME`，不会重复下载，可以不用它。
+
+- 共用位置：环境变量 `AWD_TEST_BROWSERS_DIR`，或 `~/.config/aiworkdeck-test/browsers-dir` 里写一行绝对路径。都没有就不共用，行为同原来。
+  每个 Playwright 版本一个子目录；首次下载加锁，下到 `.partial`，完整后改名。只装后端用的 Chromium。脚本从不删除任何版本。
+- 临时家目录放在 `AWD_TEST_HOME_ROOT` 或 `~/.config/aiworkdeck-test/home-root`，默认系统临时目录。命令结束（成功、失败、Ctrl-C、SIGTERM）就删，要留的日志请写到别处。
+- 被 `kill -9` 的，下一次启动时清掉：只清带本脚本标记、标记路径与自身一致、且进程已不在的目录。
+- 命令里的子进程会随命令一起结束，不要指望用它留下后台服务。Maven 仍用本人的 `~/.m2`。
+- 测试：`node --test scripts/testing/with-test-home.test.mjs`（CI 的 frontend job 会跑，用假的 java，不下载）。
+
 ## 已知地雷（节选）
 
 - **`@ActiveProfiles("desktop")` 的 `@SpringBootTest` 必须同时把 `spring.datasource.url` 覆盖成
