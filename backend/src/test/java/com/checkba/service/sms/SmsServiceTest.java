@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -145,12 +146,21 @@ class SmsServiceTest {
     private static final String ACCEPTED = "{\"Code\":\"OK\",\"BizId\":\"biz-1\"}";
     private static final String REJECTED = "{\"Code\":\"isv.AMOUNT_NOT_ENOUGH\",\"Message\":\"" + PHONE + "\"}";
 
-    /** 假阿里云：按账号给发送结果，按序给回执（最后一条一直重复）；记下每次发送用的账号和请求体。 */
-    private static final class FakeAliyun implements SmsTransport {
+    private static final SmsService.Account A = new SmsService.Account("ak1", "s1", "SignA", "TPL_A");
+    private static final SmsService.Account B = new SmsService.Account("ak2", "s2", "SignB", "TPL_B");
+    private static final String QUERY_ALARM = "短信回执查不到，没有补发";
+    private static final String FULL_ALARM = "短信回执排队已满，没有查也没有补发";
+    private static final String RESEND_ALARM = "短信补发失败，用户可能收不到验证码";
+
+    /** 假阿里云：按账号给发送结果，按序给回执（最后一条一直重复）；记下每次请求的内容、线程和限时。 */
+    private static class FakeAliyun implements SmsTransport {
         final List<String> sends = new CopyOnWriteArrayList<>();
+        final List<Duration> sendLimits = new CopyOnWriteArrayList<>();
         final List<String> queries = new CopyOnWriteArrayList<>();
+        final Set<Thread> queryThreads = ConcurrentHashMap.newKeySet();
         final Map<String, String> sendReply = new ConcurrentHashMap<>(Map.of("ak1", ACCEPTED, "ak2", ACCEPTED));
         final List<String> receipts;
+        volatile int queryStatus = 200;
 
         FakeAliyun(String... receipts) {
             this.receipts = List.of(receipts);
@@ -158,17 +168,35 @@ class SmsServiceTest {
 
         @Override
         public Reply postForm(String url, String body, String authorization) {
+            throw new AssertionError("发送和查询都要限时");
+        }
+
+        @Override
+        public Reply postForm(String url, String body, String authorization, Duration timeout) {
             if (body.contains("Action=QuerySendDetails")) {
+                queryThreads.add(Thread.currentThread());
                 queries.add(body);
-                return new Reply(200, receipts.get(Math.min(queries.size(), receipts.size()) - 1));
+                return query(receipts.get(Math.min(queries.size(), receipts.size()) - 1));
             }
+            sendLimits.add(timeout);
             sends.add(body);
-            return new Reply(200, sendReply.get(body.contains("AccessKeyId=ak1") ? "ak1" : "ak2"));
+            return send(sendReply.get(body.contains("AccessKeyId=ak1") ? "ak1" : "ak2"), timeout);
+        }
+
+        Reply query(String body) {
+            return new Reply(queryStatus, body);
+        }
+
+        Reply send(String body, Duration timeout) {
+            return new Reply(200, body);
         }
 
         SmsService service() {
-            return new SmsService(this, true, new SmsService.Account("ak1", "s1", "SignA", "TPL_A"),
-                    new SmsService.Account("ak2", "s2", "SignB", "TPL_B"), Duration.ofMillis(100));
+            return service(Duration.ofMillis(100));
+        }
+
+        SmsService service(Duration receiptTimeout) {
+            return new SmsService(this, true, A, B, receiptTimeout, SmsService.SEND_LIMIT);
         }
     }
 
@@ -194,8 +222,8 @@ class SmsServiceTest {
             String[] b = {"ak2", "s2", "SignB", "TPL_B"};
             b[missing] = "";
             FakeAliyun aliyun = new FakeAliyun(receipt(2, "MK:0009"));
-            new SmsService(aliyun, true, new SmsService.Account("ak1", "s1", "SignA", "TPL_A"),
-                    new SmsService.Account(b[0], b[1], b[2], b[3]), Duration.ofMillis(20)).sendVerificationCode(PHONE, CODE);
+            new SmsService(aliyun, true, A, new SmsService.Account(b[0], b[1], b[2], b[3]),
+                    Duration.ofMillis(20), SmsService.SEND_LIMIT).sendVerificationCode(PHONE, CODE);
             Thread.sleep(60);
             assertEquals(1, aliyun.sends.size());
             assertEquals(0, aliyun.queries.size());
@@ -210,6 +238,7 @@ class SmsServiceTest {
         assertDoesNotThrow(() -> aliyun.service().sendVerificationCode(PHONE, CODE));
         assertEquals(2, aliyun.sends.size());
         assertBackupSentSameCode(aliyun.sends.get(1));
+        assertEquals(0, aliyun.queries.size());
     }
 
     @Test
@@ -243,18 +272,253 @@ class SmsServiceTest {
     }
 
     @Test
-    @DisplayName("到点没有送达回执（含查询被拒、回包不是 JSON）：补发一次")
-    void missingReceiptResends() throws Exception {
-        for (String reply : new String[]{receipt(1, ""), "{\"Code\":\"isv.DENIED\"}", "not json"}) {
-            FakeAliyun aliyun = new FakeAliyun(reply);
-            aliyun.service().sendVerificationCode(PHONE, CODE);
-            waitUntil(() -> aliyun.sends.size() == 2);
-            assertBackupSentSameCode(aliyun.sends.get(1));
+    @DisplayName("查得到、但到点仍没送达：补发一次")
+    void undeliveredByDeadlineResends() throws Exception {
+        FakeAliyun aliyun = new FakeAliyun(receipt(1, ""));
+        aliyun.service().sendVerificationCode(PHONE, CODE);
+        waitUntil(() -> aliyun.sends.size() == 2);
+        assertBackupSentSameCode(aliyun.sends.get(1));
+        Thread.sleep(150);
+        assertEquals(2, aliyun.sends.size());
+    }
+
+    @Test
+    @DisplayName("回执查询出错（没权限、接口报错、超时、不是 JSON、没有这一条、抛异常）：不补发，打告警字样")
+    void brokenQueryNeverResends() throws Exception {
+        String empty = "{\"Code\":\"OK\",\"SmsSendDetailDTOs\":{\"SmsSendDetailDTO\":[]}}";
+        String[][] cases = {{"200", "{\"Code\":\"isv.DENIED\"}"}, {"403", "{\"Code\":\"Forbidden.RAM\"}"},
+                {"500", receipt(2, "MK:0009")}, {"-1", "timed out"}, {"200", "not json"}, {"200", empty}, {"200", null}, {"0", "throw"}};
+        for (String[] c : cases) {
+            FakeAliyun aliyun = new FakeAliyun("") {
+                @Override
+                Reply query(String ignored) {
+                    if ("throw".equals(c[1])) throw new IllegalStateException(PHONE);
+                    return new Reply(Integer.parseInt(c[0]), c[1]);
+                }
+            };
+            try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+                aliyun.service().sendVerificationCode(PHONE, CODE);
+                waitUntil(() -> logs.text().contains("ERROR com.checkba.service.sms.SmsService " + QUERY_ALARM));
+                Thread.sleep(50);
+                assertFalse(logs.text().contains(PHONE), logs.text());
+            }
+            assertEquals(1, aliyun.sends.size(), c[0] + " " + c[1]);
         }
     }
 
     @Test
-    @DisplayName("已送达就停；码已用掉或已换新也不补发")
+    @DisplayName("查询偶尔出错一次不算：以最后一次为准")
+    void oneBrokenQueryIsRetried() throws Exception {
+        FakeAliyun aliyun = new FakeAliyun("not json", receipt(2, "MK:0009"));
+        aliyun.service().sendVerificationCode(PHONE, CODE);
+        waitUntil(() -> aliyun.sends.size() == 2);
+    }
+
+    @Test
+    @DisplayName("受理了但没给流水号：不查、不补发，打告警字样")
+    void missingBizIdNeverResends() throws Exception {
+        FakeAliyun aliyun = new FakeAliyun(receipt(2, "MK:0009"));
+        aliyun.sendReply.put("ak1", "{\"Code\":\"OK\"}");
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+            aliyun.service().sendVerificationCode(PHONE, CODE);
+            logs.assertClean(QUERY_ALARM);
+        }
+        Thread.sleep(150);
+        assertEquals(0, aliyun.queries.size());
+        assertEquals(1, aliyun.sends.size());
+    }
+
+    @Test
+    @DisplayName("发送太频繁、号码不合法：不换备用账号，照原来的提示返回")
+    void numberProblemsDoNotSwitchAccounts() {
+        for (String[] c : new String[][]{{"isv.BUSINESS_LIMIT_CONTROL", "短信发送过于频繁，请稍后再试"},
+                {"isv.MOBILE_NUMBER_ILLEGAL", "短信发送失败，请稍后重试"}}) {
+            FakeAliyun aliyun = new FakeAliyun(receipt(3, "DELIVERED"));
+            aliyun.sendReply.put("ak1", "{\"Code\":\"" + c[0] + "\"}");
+            var e = assertThrows(IllegalArgumentException.class, () -> aliyun.service().sendVerificationCode(PHONE, CODE));
+            assertTrue(e.getMessage().contains(c[1]), e.getMessage());
+            assertEquals(1, aliyun.sends.size());
+        }
+    }
+
+    @Test
+    @DisplayName("当日名额已满：首选没受理也不改走备用账号")
+    void noSwitchWithoutQuota() {
+        FakeAliyun aliyun = new FakeAliyun(receipt(3, "DELIVERED"));
+        aliyun.sendReply.put("ak1", REJECTED);
+        assertThrows(IllegalArgumentException.class, () -> aliyun.service().sendVerificationCode(PHONE, CODE, () -> false));
+        assertEquals(1, aliyun.sends.size());
+    }
+
+    @Test
+    @DisplayName("首选、备用都卡到超时：用户最多等一份发送时限，不是两份")
+    void bothAccountsShareOneTimeLimit() {
+        assertTrue(SmsService.SEND_LIMIT.compareTo(Duration.ofSeconds(10)) <= 0);
+        Duration limit = Duration.ofMillis(600);
+        FakeAliyun stuck = new FakeAliyun(receipt(1, "")) {
+            @Override
+            Reply send(String body, Duration timeout) {
+                sleep(timeout.toMillis());
+                return new Reply(-1, "timed out");
+            }
+        };
+        long start = System.nanoTime();
+        assertThrows(IllegalArgumentException.class, () ->
+                new SmsService(stuck, true, A, B, Duration.ofMillis(100), limit).sendVerificationCode(PHONE, CODE));
+        long tookMs = (System.nanoTime() - start) / 1_000_000;
+        assertEquals(2, stuck.sends.size());
+        assertTrue(stuck.sendLimits.get(0).multipliedBy(2).compareTo(limit) <= 0, "首选用掉太多，备用来不及发: " + stuck.sendLimits);
+        assertTrue(stuck.sendLimits.get(0).plus(stuck.sendLimits.get(1)).compareTo(limit) <= 0, stuck.sendLimits.toString());
+        assertTrue(tookMs < 1100, tookMs + " ms");
+    }
+
+    @Test
+    @DisplayName("发码请求不等回执：查询卡住时照样马上返回，查询不在请求线程里跑")
+    void requestDoesNotWaitForReceipts() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        FakeAliyun aliyun = blockedQueries(release);
+        SmsService svc = aliyun.service();
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(3), () -> svc.sendVerificationCode(PHONE, CODE));
+            waitUntil(() -> aliyun.queries.size() == 1);
+            assertTrue(aliyun.queryThreads.iterator().next().getName().startsWith("sms-receipt"));
+            assertEquals(1, aliyun.sends.size());
+        } finally {
+            release.countDown();
+            svc.stop();
+        }
+    }
+
+    @Test
+    @DisplayName("回执检查有上限：最多 4 个线程、100 条；满了照常发码，只打告警字样；停机时收掉")
+    void receiptChecksAreBounded() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        FakeAliyun aliyun = blockedQueries(release);
+        SmsService svc = aliyun.service();
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+            // 限时：查询要是跑到请求线程里会一直卡住，得报错，不能把整套测试挂死
+            assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+                for (int i = 0; i < SmsService.MAX_WATCHED; i++) svc.sendVerificationCode(PHONE, CODE);
+            });
+            assertFalse(logs.text().contains(FULL_ALARM));
+            assertDoesNotThrow(() -> svc.sendVerificationCode(PHONE, CODE));
+            logs.assertClean(FULL_ALARM);
+            assertEquals(SmsService.MAX_WATCHED + 1, aliyun.sends.size());
+            waitUntil(() -> aliyun.queries.size() == SmsService.RECEIPT_THREADS);
+            Thread.sleep(200);
+            assertEquals(SmsService.RECEIPT_THREADS, aliyun.queryThreads.size());
+            assertEquals(SmsService.RECEIPT_THREADS, aliyun.queries.size());
+            svc.stop();
+            waitUntil(() -> aliyun.queryThreads.stream().noneMatch(Thread::isAlive));
+            assertEquals(SmsService.MAX_WATCHED + 1, aliyun.sends.size(), "停机不触发补发");
+            assertFalse(logs.text().contains(QUERY_ALARM) || logs.text().contains(RESEND_ALARM), "停机不误报");
+            assertDoesNotThrow(() -> svc.sendVerificationCode(PHONE, CODE));
+        } finally {
+            release.countDown();
+            svc.stop();
+        }
+    }
+
+    @Test
+    @DisplayName("查完就让出名额：送达、补发、查询出错、抛异常之后都能再排满")
+    void slotsAreReleased() throws Exception {
+        for (String reply : new String[]{receipt(3, ""), receipt(2, ""), "not json", "throw"}) {
+            FakeAliyun aliyun = new FakeAliyun("throw".equals(reply) ? receipt(2, "") : reply);
+            BooleanSupplier claim = () -> {
+                if ("throw".equals(reply)) throw new IllegalStateException();
+                return true;
+            };
+            SmsService svc = aliyun.service(Duration.ofMillis(5));
+            try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+                for (int i = 0; i < 3 * SmsService.MAX_WATCHED; i++) {
+                    svc.sendVerificationCode(PHONE, CODE, claim);
+                    if (i % 50 == 49) waitUntil(() -> svc.watchedForTest() == 0);
+                }
+                assertFalse(logs.text().contains(FULL_ALARM), reply);
+            } finally {
+                svc.stop();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("后台检查里抛任何异常或错误都接住，打告警字样，不带原文")
+    void unexpectedFailureIsLogged() throws Exception {
+        for (Throwable t : new Throwable[]{new IllegalStateException(PHONE), new StackOverflowError(PHONE)}) {
+            FakeAliyun aliyun = new FakeAliyun(receipt(2, "MK:0009"));
+            try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+                aliyun.service().sendVerificationCode(PHONE, CODE, () -> {
+                    if (t instanceof Error e) throw e;
+                    throw (RuntimeException) t;
+                });
+                waitUntil(() -> logs.text().contains(RESEND_ALARM));
+                assertFalse(logs.text().contains(PHONE), logs.text());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("发送时网关抛异常：按没受理处理，照样走备用账号；都抛就打告警字样")
+    void transportExceptionCountsAsRejection() {
+        for (boolean backupWorks : new boolean[]{true, false}) {
+            FakeAliyun aliyun = new FakeAliyun(receipt(3, "")) {
+                @Override
+                Reply send(String body, Duration timeout) {
+                    if (backupWorks && sends.size() == 2) return new Reply(200, body);
+                    throw new IllegalStateException("boom");
+                }
+            };
+            try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+                if (backupWorks) {
+                    assertDoesNotThrow(() -> aliyun.service().sendVerificationCode(PHONE, CODE));
+                } else {
+                    assertThrows(IllegalArgumentException.class, () -> aliyun.service().sendVerificationCode(PHONE, CODE));
+                    logs.assertClean("短信两个账号都没有受理，用户收不到验证码");
+                }
+            }
+            assertEquals(2, aliyun.sends.size());
+        }
+    }
+
+    @Test
+    @DisplayName("备用账号只填了一部分：启动时提示缺哪几个变量，不写值；全空或全填不提示")
+    void partialBackupIsReportedAtStartup() {
+        SmsService.Account none = new SmsService.Account("", "", "", "");
+        SmsService.Account partial = new SmsService.Account("akPartial", "", " ", "TPL_PART");
+        for (SmsService.Account backup : new SmsService.Account[]{none, partial, B}) {
+            try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+                new SmsService(new FakeAliyun(""), true, A, backup, SmsService.RECEIPT_TIMEOUT, SmsService.SEND_LIMIT);
+                String out = logs.text();
+                assertEquals(backup == partial, out.contains("短信备用账号没有启用，还缺: SMS_BACKUP_ACCESS_KEY_SECRET, SMS_BACKUP_SIGN_NAME"), out);
+                assertFalse(out.contains("akPartial") || out.contains("TPL_PART"), out);
+            }
+        }
+    }
+
+    private static FakeAliyun blockedQueries(CountDownLatch release) {
+        return new FakeAliyun(receipt(1, "")) {
+            @Override
+            Reply query(String body) {
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    return new Reply(-1, "interrupted");
+                }
+                return new Reply(200, body);
+            }
+        };
+    }
+
+    private static void sleep(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Test
+    @DisplayName("已送达就停；占不到名额（码已用掉、换新或当日已满）也不补发")
     void noResendWhenDeliveredOrNoLongerNeeded() throws Exception {
         FakeAliyun delivered = new FakeAliyun(receipt(3, "DELIVERED"));
         delivered.service().sendVerificationCode(PHONE, CODE);

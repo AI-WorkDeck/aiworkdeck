@@ -22,10 +22,10 @@ public interface SmsGateway {
     void sendVerificationCode(String phone, String code);
 
     /**
-     * 同上；有备用线路的通道会在没送达时用同一个码补发，补发前先问 {@code stillNeeded}
-     * （这枚码是否还等着用户输入）。没有备用线路的通道忽略它。
+     * 同上；有备用线路的通道会在没送达时用同一个码补发。每次补发前调一次 {@code claimResend}：
+     * 码还等着用户输入、当日条数也没满才返回 true，并占掉一个名额。没有备用线路的通道忽略它。
      */
-    default void sendVerificationCode(String phone, String code, BooleanSupplier stillNeeded) {
+    default void sendVerificationCode(String phone, String code, BooleanSupplier claimResend) {
         sendVerificationCode(phone, code);
     }
 }

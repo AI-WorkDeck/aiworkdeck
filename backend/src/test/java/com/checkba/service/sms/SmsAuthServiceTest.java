@@ -86,24 +86,24 @@ class SmsAuthServiceTest {
     }
 
     @Test
-    @DisplayName("补发条件接到验证码仓：核销前为真，核销后为假")
+    @DisplayName("补发名额接到验证码仓：核销前给，核销后不给")
     void resendConditionFollowsTheCode() {
         AtomicReference<String> code = new AtomicReference<>();
-        AtomicReference<java.util.function.BooleanSupplier> stillNeeded = new AtomicReference<>();
+        AtomicReference<java.util.function.BooleanSupplier> claimResend = new AtomicReference<>();
         SmsService sms = new SmsService(OK_TRANSPORT, true, "ak", "sk", "sign", "tpl") {
             @Override
-            public void sendVerificationCode(String phone, String sent, java.util.function.BooleanSupplier needed) {
+            public void sendVerificationCode(String phone, String sent, java.util.function.BooleanSupplier claim) {
                 code.set(sent);
-                stillNeeded.set(needed);
+                claimResend.set(claim);
             }
         };
         SmsAuthService svc = new SmsAuthService(List.of(sms), new VerificationCodeStore(), mock(UserRepository.class),
                 false, ReviewAccountGate.disabled());
         User alice = user(1, "13800000000");
         svc.sendLoginCode(alice);
-        assertTrue(stillNeeded.get().getAsBoolean());
+        assertTrue(claimResend.get().getAsBoolean());
         svc.verifyLoginCode(alice, code.get());
-        assertFalse(stillNeeded.get().getAsBoolean());
+        assertFalse(claimResend.get().getAsBoolean());
     }
 
     @Test
