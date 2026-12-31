@@ -119,7 +119,7 @@ export default {
   "revisionsNotShown": "Sommige bijgehouden wijzigingen in dit bestand konden niet worden weergegeven. Een deel van de tekst op het scherm is mogelijk al verwijderd. Ga uit van wat u in Word of WPS ziet.",
   "openLoss": {
     "kinds": "Dit bestand bevat onderdelen die de editor niet kan behouden: {kinds}.",
-    "kind": { "text": "tekst", "revision": "bijgehouden wijzigingen", "comment": "opmerkingen", "link": "koppelingen", "picture": "afbeeldingen of tekeningen" },
+    "kind": { "text": "tekst", "revision": "bijgehouden wijzigingen", "comment": "opmerkingen", "link": "koppelingen", "picture": "afbeeldingen of tekeningen", "toc": "hoofdstuknummers in de inhoudsopgave" },
     "joiner": ", ",
     "deletedMayShow": "Een deel van de tekst op het scherm kan verwijderde inhoud zijn.",
     "originalKept": "Het originele bestand blijft ongewijzigd.",

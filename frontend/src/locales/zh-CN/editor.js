@@ -120,7 +120,7 @@ export default {
   revisionsNotShown: '这份文件里有修订没能显示出来，屏幕上的部分文字可能是已被删除的内容。请以 Word 或 WPS 里看到的为准。',
   openLoss: {
     kinds: "这份文件里有编辑器无法保留的{kinds}。",
-    kind: { text: "文字", revision: "修订", comment: "批注", link: "链接", picture: "图片或图形" },
+    kind: { text: "文字", revision: "修订", comment: "批注", link: "链接", picture: "图片或图形", toc: "目录里的章号" },
     joiner: "、",
     deletedMayShow: "屏幕上的部分文字可能是已被删除的内容。",
     originalKept: "原文件保持不变。",

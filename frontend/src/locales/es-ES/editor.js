@@ -119,7 +119,7 @@ export default {
   "revisionsNotShown": "No se han podido mostrar algunos cambios registrados de este archivo. Parte del texto en pantalla puede haber sido eliminado. Tome como referencia lo que se ve en Word o WPS.",
   "openLoss": {
     "kinds": "Este archivo contiene elementos que el editor no puede conservar: {kinds}.",
-    "kind": { "text": "texto", "revision": "cambios con seguimiento", "comment": "comentarios", "link": "vínculos", "picture": "imágenes o dibujos" },
+    "kind": { "text": "texto", "revision": "cambios con seguimiento", "comment": "comentarios", "link": "vínculos", "picture": "imágenes o dibujos", "toc": "números de capítulo del índice de contenido" },
     "joiner": ", ",
     "deletedMayShow": "Parte del texto en pantalla puede ser contenido eliminado.",
     "originalKept": "El archivo original se mantiene sin cambios.",

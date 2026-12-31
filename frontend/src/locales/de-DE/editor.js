@@ -119,7 +119,7 @@ export default {
   "revisionsNotShown": "Einige Änderungen aus der Änderungsverfolgung dieser Datei konnten nicht angezeigt werden. Ein Teil des Textes auf dem Bildschirm wurde möglicherweise bereits gelöscht. Maßgeblich ist die Anzeige in Word oder WPS.",
   "openLoss": {
     "kinds": "Diese Datei enthält {kinds}, die der Editor nicht beibehalten kann.",
-    "kind": { "text": "Text", "revision": "Nachverfolgte Änderungen", "comment": "Kommentare", "link": "Links", "picture": "Bilder oder Zeichnungen" },
+    "kind": { "text": "Text", "revision": "Nachverfolgte Änderungen", "comment": "Kommentare", "link": "Links", "picture": "Bilder oder Zeichnungen", "toc": "Kapitelnummern im Inhaltsverzeichnis" },
     "joiner": ", ",
     "deletedMayShow": "Ein Teil des Textes auf dem Bildschirm ist möglicherweise gelöschter Inhalt.",
     "originalKept": "Die Originaldatei bleibt unverändert.",

@@ -119,7 +119,7 @@ export default {
   "revisionsNotShown": "このファイルの変更履歴の一部を表示できませんでした。画面上の文字の一部は、すでに削除された内容の可能性があります。Word または WPS での表示を正としてください。",
   "openLoss": {
     "kinds": "このファイルには、エディターで保持できない{kinds}があります。",
-    "kind": { "text": "文字", "revision": "変更履歴", "comment": "コメント", "link": "リンク", "picture": "画像や図形" },
+    "kind": { "text": "文字", "revision": "変更履歴", "comment": "コメント", "link": "リンク", "picture": "画像や図形", "toc": "目次の章番号" },
     "joiner": "、",
     "deletedMayShow": "画面上の文字の一部は、削除された内容の可能性があります。",
     "originalKept": "元のファイルはそのまま残ります。",

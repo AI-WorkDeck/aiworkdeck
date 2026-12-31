@@ -119,7 +119,7 @@ export default {
   "revisionsNotShown": "이 파일의 변경 내용 중 일부를 표시하지 못했습니다. 화면에 보이는 텍스트 일부는 이미 삭제된 내용일 수 있습니다. Word 또는 WPS에 표시되는 내용을 기준으로 확인하세요.",
   "openLoss": {
     "kinds": "이 파일에는 편집기가 유지할 수 없는 {kinds}이(가) 있습니다.",
-    "kind": { "text": "텍스트", "revision": "변경 내용 추적", "comment": "메모", "link": "링크", "picture": "그림 또는 도형" },
+    "kind": { "text": "텍스트", "revision": "변경 내용 추적", "comment": "메모", "link": "링크", "picture": "그림 또는 도형", "toc": "목차의 장 번호" },
     "joiner": ", ",
     "deletedMayShow": "화면의 일부 텍스트는 삭제된 내용일 수 있습니다.",
     "originalKept": "원본 파일은 그대로 유지됩니다.",

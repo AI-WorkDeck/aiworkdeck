@@ -119,7 +119,7 @@ export default {
   "revisionsNotShown": "Não foi possível exibir algumas alterações controladas deste arquivo. Parte do texto na tela pode já ter sido excluída. Considere o que aparece no Word ou no WPS.",
   "openLoss": {
     "kinds": "Este arquivo contém itens que o editor não consegue manter: {kinds}.",
-    "kind": { "text": "texto", "revision": "alterações controladas", "comment": "comentários", "link": "links", "picture": "imagens ou desenhos" },
+    "kind": { "text": "texto", "revision": "alterações controladas", "comment": "comentários", "link": "links", "picture": "imagens ou desenhos", "toc": "números de capítulo do sumário" },
     "joiner": ", ",
     "deletedMayShow": "Parte do texto na tela pode ser conteúdo excluído.",
     "originalKept": "O arquivo original permanece como está.",

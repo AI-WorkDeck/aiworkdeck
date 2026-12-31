@@ -119,7 +119,7 @@ export default {
   "revisionsNotShown": "Sebahagian perubahan yang dijejak dalam fail ini tidak dapat dipaparkan. Sebahagian teks pada skrin mungkin telah dipadamkan. Rujuk paparan dalam Word atau WPS.",
   "openLoss": {
     "kinds": "Fail ini mengandungi elemen yang tidak dapat dikekalkan oleh editor: {kinds}.",
-    "kind": { "text": "teks", "revision": "perubahan dijejaki", "comment": "ulasan", "link": "pautan", "picture": "gambar atau lukisan" },
+    "kind": { "text": "teks", "revision": "perubahan dijejaki", "comment": "ulasan", "link": "pautan", "picture": "gambar atau lukisan", "toc": "nombor bab dalam isi kandungan" },
     "joiner": ", ",
     "deletedMayShow": "Sebahagian teks pada skrin mungkin kandungan yang telah dipadamkan.",
     "originalKept": "Fail asal kekal seperti sedia ada.",

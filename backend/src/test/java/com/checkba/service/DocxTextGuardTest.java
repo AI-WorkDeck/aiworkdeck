@@ -984,4 +984,87 @@ class DocxTextGuardTest {
         assertTrue(compare(p("x") + both + p("y"), p("x") + both + p("y"), "{}").isEmpty());
         assertEquals(java.util.Set.of("revision"), kinds(compare(p("x") + both + p("y"), p("x") + delOnly + p("y"), "{}")));
     }
+
+    // ---- a table of contents with chapter numbers before its page numbers ----
+
+    /** A complex field whose code is written in these pieces, around this result. */
+    private static String toc(String result, String... code) {
+        StringBuilder pieces = new StringBuilder();
+        for (String piece : code) pieces.append("<w:r><w:instrText xml:space=\"preserve\">").append(piece).append("</w:instrText></w:r>");
+        return "<w:p>" + field(pieces.toString(), result) + "</w:p>";
+    }
+
+    private static final String SEQ = field("<w:r><w:instrText> SEQ chapter \\* ARABIC </w:instrText></w:r>", run("1"));
+    private static final String WITH_CHAPTER = run("Ch 1") + SEQ + run("\"1"), NO_CHAPTER = run("Ch 1") + run("\"1");
+    private static final String ENGINE_CODE = " TOC \\z \\o \"1-3\" \\u \\p \"\"\" \\h";
+
+    @Test void tableOfContentsThatLosesItsChapterNumbersIsALoss() throws IOException {
+        // tdf154319-ToC_with_s_and_d: the engine drops \s and with it the chapter number before every page number.
+        String after = p("Title") + toc(NO_CHAPTER, ENGINE_CODE) + p("Body.");
+        String code = " TOC \\o \"1-3\" \\h \\z \\u \\s chapter \\d \"\\\"\" ";
+        List<String> before = List.of(
+                toc(WITH_CHAPTER, code),
+                toc(WITH_CHAPTER, " TOC \\o \"1-3\" \\", "s chap", "ter \\d \"\\\"\" "),
+                toc(WITH_CHAPTER, " toc \\O \"1-3\" \\S chapter "),
+                "<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val=\"Table of Contents\"/></w:docPartObj></w:sdtPr><w:sdtContent>"
+                        + toc(WITH_CHAPTER, code) + "</w:sdtContent></w:sdt>",
+                "<w:p><w:fldSimple w:instr=\"" + code.replace("\"", "&quot;") + "\">" + WITH_CHAPTER + "</w:fldSimple></w:p>");
+        for (String one : before) {
+            List<DocxTextGuard.Loss> losses = compare(p("Title") + one + p("Body."), after, "{\"touched\":[\"Body.\"]}");
+            assertEquals(java.util.Set.of("toc"), kinds(losses), one);
+            assertEquals("body", losses.get(0).story());
+            assertTrue(compare(p("Title") + one + p("Body."), p("Title") + one + p("Body, edited."), "{\"touched\":[\"Body, edited.\"]}").isEmpty(), one);
+        }
+    }
+
+    @Test void tableOfContentsWithoutChapterNumbersIsNotHeldBack() throws IOException {
+        String after = p("Title") + toc(NO_CHAPTER, ENGINE_CODE) + p("Body, edited.");
+        for (String code : List.of(" TOC \\o \"1-3\" \\h \\z \\u ", " TOC \\o \"1-3\" \\d \"-\" ", " TOC \\t \"A \\\\s style,1\" \\h ")) {
+            assertTrue(compare(p("Title") + toc(NO_CHAPTER, code) + p("Body."), after, "{\"touched\":[\"Body, edited.\"]}").isEmpty(), code);
+        }
+        // The user deleted the whole table.
+        assertTrue(compare(p("Title") + toc(WITH_CHAPTER, " TOC \\s chapter ") + p("Body."), p("Title") + p("Body."),
+                "{\"removed\":[\"Ch 11\\\"1\"]}").stream().noneMatch(l -> l.kind().equals("toc")));
+    }
+
+    // ---- headers and footers by type ----
+
+    /** A .docx with one header and one footer per type; texts[i] goes into both parts of types[i]. */
+    private Path sections(String[] types, String[] texts) throws IOException {
+        StringBuilder refs = new StringBuilder(), rels = new StringBuilder("<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">");
+        Path out = dir.resolve("s" + (files++) + ".docx");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(out))) {
+            for (int i = 0; i < types.length; i++) for (String part : List.of("header", "footer")) {
+                String id = part + i;
+                refs.append("<w:").append(part).append("Reference w:type=\"").append(types[i]).append("\" r:id=\"").append(id).append("\"/>");
+                rels.append("<Relationship Id=\"").append(id).append("\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/")
+                        .append(part).append("\" Target=\"").append(id).append(".xml\"/>");
+                String root = part.equals("header") ? "w:hdr" : "w:ftr";
+                put(zip, "word/" + id + ".xml", "<" + root + " " + W + ">" + p(texts[i] + " " + part) + "</" + root + ">");
+            }
+            put(zip, "word/_rels/document.xml.rels", rels + "</Relationships>");
+            put(zip, "word/settings.xml", "<w:settings " + W + "><w:evenAndOddHeaders/></w:settings>");
+            put(zip, "word/document.xml", "<w:document " + W + "><w:body>" + p("Body.") + "<w:sectPr>" + refs + "<w:titlePg/></w:sectPr></w:body></w:document>");
+        }
+        return out;
+    }
+
+    @Test void headerOfAnUnknownTypeCountsAsShown() throws IOException {
+        // 60293: w:type="odd" is not a type the format knows; the engine drops that header.
+        Path before = sections(new String[]{"first", "even", "odd"}, new String[]{"First", "Even", "Odd"});
+        Path after = sections(new String[]{"first", "even", "default"}, new String[]{"First", "Even", ""});
+        List<DocxTextGuard.Loss> losses = compare(before, after, "{}");
+        assertEquals(java.util.Set.of("header", "footer"), losses.stream().map(DocxTextGuard.Loss::story).collect(java.util.stream.Collectors.toSet()));
+        assertTrue(compare(before, sections(new String[]{"first", "even", "default"}, new String[]{"First", "Even", "Odd"}), "{}").isEmpty());
+    }
+
+    @Test void editedFirstOddAndEvenHeadersAndFootersAreNotHeldBack() throws IOException {
+        String[] types = {"first", "even", "default"}, texts = {"First", "Even", "Odd"};
+        Path before = sections(types, texts);
+        for (int i = 0; i < types.length; i++) {
+            String[] edited = texts.clone();
+            edited[i] += "x";
+            assertTrue(compare(before, sections(types, edited), "{\"touched\":[\"" + edited[i] + " header\",\"" + edited[i] + " footer\"]}").isEmpty(), types[i]);
+        }
+    }
 }

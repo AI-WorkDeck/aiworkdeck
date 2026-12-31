@@ -119,7 +119,7 @@ export default {
   "revisionsNotShown": "Certaines modifications suivies de ce fichier n’ont pas pu être affichées. Une partie du texte à l’écran a peut-être déjà été supprimée. Fiez-vous à ce qui s’affiche dans Word ou WPS.",
   "openLoss": {
     "kinds": "Ce fichier contient des éléments que l’éditeur ne peut pas conserver : {kinds}.",
-    "kind": { "text": "texte", "revision": "modifications suivies", "comment": "commentaires", "link": "liens", "picture": "images ou dessins" },
+    "kind": { "text": "texte", "revision": "modifications suivies", "comment": "commentaires", "link": "liens", "picture": "images ou dessins", "toc": "numéros de chapitre de la table des matières" },
     "joiner": ", ",
     "deletedMayShow": "Une partie du texte à l’écran peut être du contenu supprimé.",
     "originalKept": "Le fichier d’origine reste inchangé.",

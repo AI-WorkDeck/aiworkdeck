@@ -119,7 +119,7 @@ export default {
   "revisionsNotShown": "這份文件中有修訂未能顯示出來，畫面上的部分文字可能是已被刪除的內容。請以 Word 或 WPS 中看到的為準。",
   "openLoss": {
     "kinds": "這份檔案裡有編輯器無法保留的{kinds}。",
-    "kind": { "text": "文字", "revision": "修訂", "comment": "註解", "link": "連結", "picture": "圖片或圖形" },
+    "kind": { "text": "文字", "revision": "修訂", "comment": "註解", "link": "連結", "picture": "圖片或圖形", "toc": "目錄裡的章號" },
     "joiner": "、",
     "deletedMayShow": "螢幕上的部分文字可能是已被刪除的內容。",
     "originalKept": "原檔案保持不變。",
