@@ -72,5 +72,7 @@
 ## 存储写入与还原契约（隐藏缺陷 B1）
 
 - `LocalFileStorageService.save()` 托管文件改为同目录 `~$awd-save-*.tmp` + 原子替换，写入失败原文件不变。
-- 分块上传 `ProjectFileContentService.publishUpload`：offset>0 时 `当前大小==offset` 才追加；`==offset+len` 视为重试已落盘、幂等成功；否则 409 `UPLOAD_OFFSET_MISMATCH`。
+- 分块上传 `ProjectFileContentService.publishUpload`：offset>0 时 `当前大小==offset` 才追加；已经写过那一段的**比对内容**：相同视为重试、幂等成功，不同回 409 `UPLOAD_CONTENT_MISMATCH`；中间缺一截回 409 `UPLOAD_OFFSET_MISMATCH`。
+  显式 `offset=0` 的第一段晚到时，文件已够长且开头一致就当作已存过，**不截短**；不带位置的老写法照旧整份覆盖。
+  重复的那一段不再多一条版本记录、不重跑索引和自动打标签；最后一段（带 `X-File-Total-Size`）齐了才做一次收尾（dev-board#3198，`UploadRepeatTest`）。
 - `ProjectFileService.restore` 原位置有同名活行时抛 `IllegalArgumentException`（前端沿用通用还原失败提示），不做自动改名。

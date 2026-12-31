@@ -130,3 +130,14 @@ FileTree 移入回收站（单个/批量）前按 `allFiles` 的 parentId 链算
 
 
 页面销毁后丢失 reload/abort 时，恢复锁通过 `checkpoint-restore-state` 查询核对精确 conversationId/fileId/restoreId。服务端在 prepare 前登记“可能写存储”，仅在 prepare/storage.load/save 路径退出后移除，不以 run_state 或取消回执代替写入结束。新页面/普通重试确认 mayWrite=false 后失效旧实例、释放原操作并重新下载；查询失败或仍可能写入保持阻止。原 owner 正常 checkpoint reload 不走此对账；加载 seq 在首次 await 前捕获，迟到查询不能冒用后一次加载身份。该查询只用于已经收到 prepare 并持有本地精确锁的操作，不用于推断任意未知请求状态。同页残留的旧 pending entry 也走同一条对账：新 prepare 先用旧 barrier 自己的 conversationId/restoreId 查写入态，mayWrite=false 才 reconcile 旧操作（failCheckpointRestore 旧实例 + 清 pending）再走全新 prepare；同 restoreId 重复 prepare、查询失败/未知、mayWrite=true 或所有权已变一律保持阻止，不动旧 entry。对账成功不代表新 prepare 成功——旧实例被失效（ready=false/_checkpointInvalidated）后新 prepare 可能仍要在 `prepareCheckpointRestore` 处失败并给出重开指引。
+
+## 自动再存（dev-board#3198）
+
+保存没有得到确认（包括 502）时，Word / Excel / PPT（`LibreOfficeEditor`）和纯文本（`PlainTextEditor`）会自己再存，这是少数允许 502 后再发的写请求。四条都要守住：
+
+1. 旧的一笔晚到不能盖掉新的：每次保存带 `saveSession` + `saveSeq`，后端 `SaveOrder` 对较旧的序号回 409 `STALE_SAVE`。
+2. 间隔逐次拉长，次数有上限；到上限后明说还没存上，内容留在编辑器里，绝不显示已保存。
+3. 再存成功不多出文件、版本记录或扣费：字节相同的再存按重复处理（`UploadRepeatTest`）。
+4. 回 502 时不显示「正在维护」。
+
+PDF 预览只读，不保存；转 PDF、合并 PDF 由用户触发，失败不自动重发。测试 `tests/project-home/libre-save-recovery.test.mjs`、`plaintext-flush-save.test.mjs`。

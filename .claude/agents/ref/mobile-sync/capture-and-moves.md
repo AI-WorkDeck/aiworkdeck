@@ -24,3 +24,6 @@
 - `MobileCaptureMoveFiles` 共用于云端/桌面，通过项目存储解析器与版本写锁读取真实字节，核项目所有权、文件 UID/完整采集 ID、大小、SHA256；保留尽调原件保护。源清理先保存 `MobileCaptureRemoval` 本地日志，再无覆盖移到独立隐藏 `.mobile-moves/` 隔离位置（不属于关闭版本会删除的 `.awd/`，Git info/exclude 排除本目录），确认原路径没有新文件才清理原行，最后删隔离字节并提交 DONE 墓碑。回执丢失或进程重启只续原日志，不能重新解析同名文件并误删后来文件。失败允许目标副本保留；部分清理暂存隔离原件，重试接续。filewatcher 不持版本写锁，日志容忍它删去已失效元数据；原路径被后来文件占用时停止，不删除替代件。
 - 这是“目标本次真实核验后移除源”的流程，不承诺跨机文件系统原子事务。用户/Finder 在目标核验后主动删改目标、或多个旧进程共享同一桌面 deviceId 并同时收件，无法由本协议阻止；手机原件保留。任务未完成前不要清理本地删除日志。新服务上线与桌面升级另需发版授权，本次代码合并不等于部署。
 - 验证入口：`MobileApiContractTest.archiveMovesRequireVerifiedTargetThenOriginalAckAndFenceRetries`、`moveRegistrationSerializesSourcesAndRejectsUnknownOrAmbiguousLegacyReceipts`（真实 H2 并发与 API）、`MobileCaptureMoveFilesTest`（真实临时磁盘、丢 ACK/重启/替换同名）、`MobileRelayClientHttpTest.archiveMove*`（真实回环 HTTP、冻结账户）。
+
+**同一份发两遍（dev-board#3198）**：手机没收到回答就会再发，`MobileMediaRepeatTest` 守着：同一 `clientMediaId` 先后或同时发两遍，发到电脑和存到云端都只有一条记录、一个文件、用量只加一次，`organize=true` 只扣一次；
+同一 `requestId` 的移动登记两遍只有一条，`retry` 在任务没失败时不生效。改这几个接口先跑它。

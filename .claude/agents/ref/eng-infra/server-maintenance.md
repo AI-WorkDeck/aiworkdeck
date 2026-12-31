@@ -40,5 +40,26 @@
 - 很多前端测试从源码抽函数用 `new Function` 执行，组件新增上述引用后要在测试的依赖里补上。
 - `/api/health/ready` 只在带 `ops` 配置的服务器上有；没有时回 404，不影响判断恢复。前面的代理不能自己替它答 200。
 
+## 502：请求可能已经处理
+
+- 502 = 请求已经交给后端、处理到一半断开。不算维护、不带重试时间，也不结束维护状态。网页认 `MaybeProcessedError`（`errors.maybeProcessed`），
+  本机后端信封带 `reason:"maybe_processed"`，AI 气泡用 `AiFailureNotices` 的 `maybeProcessed`。后端自己带 `message` 的 502 照原句显示。
+- 会新建、改动或扣费的请求收到 502 **不自动重发，AI 也不换备用模型再问**，提示用户先刷新确认。只读请求照平常的出错提示；
+  只读却用 POST 的地址列在两处 `READ_ONLY_POST`（网页、插件），新增这类接口要补进去。
+- 只有下面两类例外，因为重复发一次结果仍只有一份：
+  1. **编辑器自动再存、录音分段补传**：见 ref/doc-editor/saving.md 与 ref/utility-tools/recording.md 的 #3198 条。
+  2. **后台补报**：靠编号、校验值或整份覆盖认重复。花费编号（官网按编号）、反馈（安装编号 + `clientRef`）、统计日汇总与团队用量（按日期覆盖）、
+     同意留痕（编号）、文件备份（先取回校验值，相同就跳过）、大文件版本与案件库大文件（按内容校验值）、知识库（编号落盘，另有 `baseRevision`）。
+     **统计事件流没有编号，认不出重复**：收到 502 就跳过那一批，不再发。
+- 新增后台补报前先写测试：第一遍处理完、只把回答改成 502，再报一遍，结果只有一份。认不出重复就不能自动再报。
+- 定时补报失败后用 `service/BackgroundRetry` 拉长间隔并随机错开（0.5–1.5 倍），免得恢复后所有电脑同时涌上来；用户点的同步不受它限制。
+
+## 云端停机：先答完手上的请求
+
+- `config/FinishRequestsOnShutdown` 只在带 `ops` 配置的云端打开（`awd.shutdown.finish-requests`），最多等 30 秒（Web 阶段 25 秒，其余 5 秒）。桌面后端不开。
+- 长连接：没有在回答的对话连接当场关；正在回答的继续出字，答完就关；约 24 秒还没答完的关掉，已出的字留在界面，不是出错回答。
+  前端自动重连，此时前面的代理答 503，状态栏显示「正在维护」；恢复后自动连上，没答完的那条显示为中断并给「继续」。停机中不开始排队的下一条提问。
+- 测试 `FinishRequestsOnShutdownTest`、`AgentRunStateServiceTest`。
+
 验证：`node --test shared/tests/maintenance.test.mjs`；`cd frontend && node --test tests/maintenance/*.test.mjs`；
-`cd office-addin && node --test taskpane/lib/maintenance.test.js`；`mvn test -Dtest='ServerMaintenanceTest,RestoreIsolationTest,LlmErrorClassifierTest'`。
+`cd office-addin && node --test taskpane/lib/maintenance.test.js`；`mvn test -Dtest='ServerMaintenanceTest,RestoreIsolationTest,LlmErrorClassifierTest,LostAnswer*Test,BackgroundRetryTest,FinishRequestsOnShutdownTest'`。
