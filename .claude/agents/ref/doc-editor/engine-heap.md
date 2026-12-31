@@ -15,3 +15,11 @@
 - 地雷：测试里强制 GC 只能发给 zetajs 所在的 `em-pthread_1`（按 target title 选）；对 `em-pthread_2` 发任何 CDP 调用（连 evaluate）渲染进程直接退出。强制 GC 后只能抓「仍被引用」的泄漏，未释放但已无引用的代理会被回收，那类靠上面的不强制 GC 守卫。
 - 代理的造价（dev-board#3159）：`zeta.js` 的 `proxy()` 按接口名记住成员表，每个接口只反射一次；没有它，文档模型每次约 1.6 ms、一个域或一处修订约 0.3～0.5 ms（有它是 0.2 与 0.1），事件监听的 `Source` 也照付，引用多的文件打开时累计约 0.3 s。量速度要用打包后的 `soffice.js`（未处理的原件带 Embind 句柄检查，同一步慢十几倍），`zetaoffice` 目录里的 `cjk*` 字体也要齐，缺了每次打开多约 0.3 s。升级 `zeta.js` 时确认 `readInterface` 还在；`npm run test:lowa-proxy-members` 逐项对照成员、顺序、可写性。
 - 回归：`npm run test:lowa-heap-cycles`（每轮至多一次整篇枚举、活代理不增长、高水位与探针一致）；真机 `tests/desktop-e2e/engine-renew.mjs`（三种格式换新 + Word 中止恢复 + 连续输入中撞硬上限一字不丢）；单测 `tests/lowa-unit/engine-heap-ceiling.test.mjs`。即时审校停笔重读 2.5 s → 5 s。
+
+## 引擎线程的栈：每次 UNO 异常都要把栈指针放回去（2027-01-01）
+- 现象：在 Word 表格里反复选字，几分钟后引擎中止（`memory access out of bounds` 或 `LOWA aborted`）。Excel、PPT 同一机制，漏得慢。
+- 根因：引擎线程（`em-pthread_1`）的栈只有 131,072 字节。UNO 异常从 wasm 直接抛到 JS 时，中间的帧没走收尾，栈指针停在低处，就算 JS 接住了异常，那一段也再没人还。每次至少 368 字节。被 wasm 自己接住的异常不漏。
+- 量到的（r17，修前，每条命令）：Word 光标在表格里 `get_ui_state` 736，表格里选了字 368；Excel、PPT 没东西可撤销、重做时 `undo` / `redo` 368；导出失败 368。r16 上表格里的 `get_ai_pointer`、`get_cursor_context`、`get_completion_context`、`capture_writing_context` 也有漏的时候。
+- 修法两层：`zeta.js` 的 `keepStack` 在每次代理调用出错时放回该调用进来时的位置；`office_thread.js` 的消息入口再兜一层，接代理之外抛出的异常。嵌套、监听器回调、`await` 之后、几条命令交错都安全：只放回到自己进来时的位置，还在用的外层帧都在它上面；引擎没有 Asyncify 也没有 JSPI，不会有 wasm 帧挂起后还占着栈。
+- 红线：升级 `zeta.js` 时确认 `keepStack` 还在；引擎若改用 Asyncify 或 JSPI，上面这条安全依据不再成立，要重新论证。直接调 `Module.xxx` 里会抛异常的函数、又在 `await` 之后或定时器里调，两层都管不到，要自己包。
+- 回归：`npm run test:lowa-engine-stack`（三种格式各 500 步，栈指针不低于开头；`LOWA_STACK_WITHOUT=calls|messages|both` 去掉修复，测试必须红）。PDF 预览不走这个引擎。
