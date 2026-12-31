@@ -1047,6 +1047,15 @@ export const agentClientActionMethods = {
     async handleCheckpointRestore(action) {
         const { requestId, conversationId, params = {} } = action
         const { fileId, restoreId, phase } = params
+        if (action.claim && !await action.claim()) return
+        if (phase === 'prepare') {
+            // 暂停编辑器会丢掉它没存的内容：先存一次，撤销万一没成功，用户刚打的字还在文件里。存不成不拦撤销。
+            for (const inst of checkpointEditorInstances(this._libreRefs, {}, fileId)) {
+                if (inst.dirty || inst.saving || inst.calcCellEditing) {
+                    try { await inst.flushSave({ timeoutMs: 30000, commitCell: true }) } catch (e) { console.warn('[ProjectOverview] save before undo failed', e) }
+                }
+            }
+        }
         const pending = this._checkpointRestores || (this._checkpointRestores = new Map())
         let entry = phase === 'prepare' ? pending.get(String(fileId))
             : findCheckpointSaveBarrier(fileId, restoreId, conversationId)?.entry
