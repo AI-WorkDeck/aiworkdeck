@@ -6,6 +6,7 @@ import { findStuckLink } from './docxStuckLink.js'
 import { rewriteEntry, showRevisionsInWord } from './docxAppProps.js'
 import { fieldCodeCheck, releaseFields, repairFieldStart, withoutFieldMarks } from './docxFieldText.js'
 import { numberingNames } from './docxFieldNames.js'
+import { isPageName, pageNames, pageRestorer, pageWatch } from './docxPageFormats.js'
 
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types'
@@ -128,7 +129,7 @@ function repairText(entry, deadline) {
 
 // SAX, not a DOM: a long document costs only the current inflate chunk and element stack.
 // No DTD/entity resolution or external reads. Unsupported checks fail open, with a log.
-function checkPart(entry, deadline, onTag, onText) {
+function checkPart(entry, deadline, onTag, onText, onClose) {
   return new Promise((resolve, reject) => {
     const parser = new SaxesParser({ xmlns: true, position: false })
     const stream = entry.internalStream('uint8array')
@@ -143,6 +144,7 @@ function checkPart(entry, deadline, onTag, onText) {
     parser.on('doctype', () => { throw Error('DTD is outside the save check') })
     if (onTag) parser.on('opentag', onTag)
     if (onText) parser.on('text', onText)
+    if (onClose) parser.on('closetag', onClose)
     stream.on('data', chunk => {
       if (finished) return
       try {
@@ -176,7 +178,7 @@ function checkPart(entry, deadline, onTag, onText) {
 
 // Capture only names, never retain the opened document's bytes: the parts whose XML
 // was already broken, the field codes that already had words in them, and the codes
-// of its index entries and numberings. null means the
+// of its index entries, numberings and page numbers. null means the
 // baseline could not be checked: a later save must not guess that damage is new.
 export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.warn } = {}) {
   const inherited = new Set(), deadline = Date.now() + budgetMs
@@ -185,18 +187,29 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
     if (header?.[0] !== 0x50 || header?.[1] !== 0x4b) return inherited // legacy/non-ZIP input
     const zip = await JSZip.loadAsync(bytes)
     if (!zip.file('word/document.xml')) return inherited
+    const paged = []
+    let sections = []
     for (const entry of Object.values(zip.files)) {
       if (entry.dir || !corePart.test(entry.name)) continue
-      const fields = fieldCodeCheck()
-      if (!await checkPart(entry, deadline, fields.onTag, fields.onText)) inherited.add(entry.name)
+      const fields = fieldCodeCheck(), pages = pageWatch()
+      if (!await checkPart(entry, deadline, tag => { fields.onTag(tag); pages.onTag(tag) }, text => { fields.onText(text); pages.onText(text) }, pages.onClose)) inherited.add(entry.name)
       for (const place of [...fields.found(), ...fields.entries(entry.name)]) inherited.add(place)
       if (fields.numbered()) for (const place of numberingNames(entry.name, await entry.async('string'))) inherited.add(place)
+      if (pages.paged()) paged.push(entry.name)
+      if (entry.name === 'word/document.xml') sections = pages.sections
     }
+    for (const place of await pageNames(zip, sections, paged)) inherited.add(place)
     return inherited
   } catch (error) {
     log('[docx-save-check] Opened-file baseline unavailable: ' + String(error?.message || error))
     return null
   }
+}
+
+/** One baseline for a comparison or merge of several files. Page number formats belong to one file: they count only if all had the same. */
+export function mergeBaselines(baselines) {
+  if (baselines.includes(null)) return null
+  return new Set(baselines.flatMap(names => [...names].filter(name => !isPageName(name) || baselines.every(other => other.has(name)))))
 }
 
 const refused = (link, copy) => ({ success: false, code: INVALID_DOCX, message: INVALID_DOCX, retryable: false, ...(link && { link }), ...(copy && { copy }) })
@@ -270,10 +283,20 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
   const mustReject = name => corePart.test(name) && baseline !== null && !baseline.has(name)
   const losesWords = fields => fields.found().some(place => !baseline?.has(place))
   const preserved = name => log('[docx-save-check] Keeping carried or previously unverified XML part: ' + name)
+  let restore = null
+  // Puts back what the opened file had in a part, if the part is then as sound as every part has to be.
+  const restored = async (name, text, limit) => {
+    const own = restore ? restore(name, text) : text, check = fieldCodeCheck()
+    if (own === text) return false
+    if (!await checkPart(new JSZip().file(name, own).file(name), limit, check.onTag, check.onText) || losesWords(check)) return false
+    bytes = await rewriteEntry(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), name, () => own)
+    return true
+  }
   // One part: the refusal, or null when it may go out, repaired or as it is.
   const refusal = async entry => {
     const fields = fieldCodeCheck(), core = corePart.test(entry.name)
     const own = rewritten.has(entry.name), limit = own ? Infinity : deadline
+    if (core && restore && await restored(entry.name, await entry.async('string'), limit)) return null
     const valid = await checkPart(entry, limit, core && fields.onTag, core && fields.onText)
     const lost = losesWords(fields) && !(own && valid && baseline === null && fields.found().length <= await explained(entry.name))
     if (!valid || lost) {
@@ -294,6 +317,8 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
       if (patched === patchInput || Date.now() >= until) return blocked()
       bytes = patched
       knownInvalid = false
+      // Only now, for the repairs know a page field by the code Writer gives it.
+      await restored(entry.name, repaired, limit)
     }
     return null
   }
@@ -305,6 +330,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     knownInvalid = false
     // Ours first, whatever becomes of the rest: none of them goes out unchecked.
     unchecked = rewritten.size > 0
+    restore = await pageRestorer(zip, baseline)
     for (const name of rewritten) {
       const refused = await refusal(zip.file(name))
       if (refused) return refused
