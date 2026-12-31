@@ -830,7 +830,7 @@ const STORIES = /\/(?:header|footer|footnotes|endnotes)$/
 const storiesOf = async (bytes, type) => [DOCUMENT, ...new Set((await targetsOf(bytes, DOCUMENT, type)).values())]
 /**
  * Whether an export holds tracked paragraph formatting, next to which the engine can leave out other changes, and whether it
- * holds something Word would show otherwise (docxBoxLook.js, placeOldFonts).
+ * holds something Word would show otherwise (docxBoxLook.js, placeOldFormats).
  */
 async function lookThrough(source) {
   const found = { formatted: false, looks: false }
@@ -849,13 +849,17 @@ async function lookThrough(source) {
 }
 
 /**
- * Of text given another font with changes recorded the engine writes both fonts in the run, the old one last, and none in
- * what it says the run had before: Word shows the old font, and the engine reads it again. The old one goes
- * where it belongs. Only a run with two is told apart from one that has no more than its own.
+ * Of text formatted with changes recorded the engine writes the old font next to the new one in the run, the old one last,
+ * and none in what it says the run had before: Word shows the old font, and the engine reads it again. So too the color,
+ * the language and the East Asian layout, all of which it writes last. The old ones go where they belong. Only a run with
+ * two is told apart from one that has no more than its own.
  */
-const TWO_FONTS = /(<w:rPr>(?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*<w:rFonts\s[^>]*\/>(?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*)(<w:rFonts\s[^>]*\/>)(<w:rPrChange\s[^>]*>)(?:<w:rPr>(<w:rStyle\s[^>]*\/>)?|(?:<w:rPr\/>)?(?=<\/w:rPrChange>))/g
-const placeOldFonts = xml => xml.replace(TWO_FONTS, (all, before, old, change, style = '') =>
-  before + change + '<w:rPr>' + style + old + (all.includes('<w:rPr>', before.length) ? '' : '</w:rPr>'))
+const RECORDED = /<w:rPr>((?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*)(<w:rPrChange\s[^>]*>)(?:<w:rPr>(<w:rStyle\s[^>]*\/>)?|(?:<w:rPr\/>)?(?=<\/w:rPrChange>))/g
+const placeOldFormats = xml => xml.replace(RECORDED, (all, own, change, style = '') => {
+  const seen = new Set(), old = []
+  const now = own.replace(/<w:(rFonts|color|lang|eastAsianLayout)\s[^>]*\/>/g, (format, name) => seen.has(name) ? (old.push(format), '') : (seen.add(name), format))
+  return old.length ? '<w:rPr>' + now + change + '<w:rPr>' + style + old.join('') + (all.includes('<w:rPr>', 1) ? '' : '</w:rPr>') : all
+})
 
 /**
  * The export of a document opened from shapeForEngine's bytes, with its own section starts and without added marks.
@@ -883,7 +887,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (state?.pictures) next = dropPictureMarks(next, state.known)
     if (state?.letters.size) next = restorePlace(restoreLetters(next, state.letters), state.letters)
     next = restoreDirections(restoreMargins(next), state?.letters)
-    next = placeOldFonts(next)
+    next = placeOldFormats(next)
     if (state?.signs) next = restoreSigns(dropDoubled(next))
     if (state?.frames.length) next = restoreFrames(next, state.frames)
     if (state?.ends.length) next = restoreEnds(next, state.ends, state.changes)

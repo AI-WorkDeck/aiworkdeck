@@ -47,12 +47,15 @@ async function looks(bytes) {
     return [...run.matchAll(/<w:sym w:font="([^"]+)" w:char="(\w+)"\/>|<w:t(?: [^>]*)?>([^<]+)/g)].map(([, f, c, text]) => text ? [...text].map(shown).join('') : `<${f} ${parseInt(c, 16).toString(16).toUpperCase()}>`).join('')
   }).join('')
   const xml = await part('document')
-  // Each run with its font, and in brackets the one it had before a recorded change; Word shows the last of two.
-  const fonts = [...xml.matchAll(/<w:r><w:rPr>((?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*)(?:<w:rPrChange[ >]((?:(?!<\/w:rPrChange>)[^])*)<\/w:rPrChange>)?<\/w:rPr><w:t(?: [^>]*)?>([^<]*)/g)].map(([, own, had = '', words]) => {
-    const named = inner => [...inner.matchAll(/<w:rFonts [^>]*w:eastAsia="([^"]*)"/g)].map(([, f]) => f).join('+')
-    return words + ':' + named(own) + (named(had) && `(${named(had)})`)
-  }).join(' ')
-  return { fonts, text: signs(xml.slice(xml.indexOf('<w:body>'))), notes: (await Promise.all(['footnotes', 'endnotes'].map(part))).map(signs).join('') }
+  // What each run is given of `tag`, and in brackets what it had before a recorded change; Word shows the last of two.
+  const all = (inner, tag, name) => [...inner.matchAll(new RegExp(`<w:${tag}(?: [^>]*)?/>`, 'g'))].map(([found]) => found.match(new RegExp(` w:${name}="([^"]*)"`))?.[1] ?? 'on').join('+')
+  const given = (tag, name = 'val') => [...xml.matchAll(/<w:r><w:rPr>((?:(?!<\/w:rPr>|<w:rPrChange[ >])[^])*)(?:<w:rPrChange[ >]((?:(?!<\/w:rPrChange>)[^])*)<\/w:rPrChange>)?<\/w:rPr><w:t(?: [^>]*)?>([^<]*)/g)].reduce((runs, [, own, had = '', words]) => {
+    const is = all(own, tag, name) + (all(had, tag, name) && `(${all(had, tag, name)})`), last = runs.at(-1)
+    if (last?.is === is) last.words += words; else runs.push({ words, is })
+    return runs
+  }, []).map(({ words, is }) => words + ':' + is).join(' ')
+  const [now, was = ''] = (xml.match(/<w:pPr>[^]*?<\/w:pPr>(?=<w:r>)/)?.[0] || '').split('<w:pPrChange')
+  return { fonts: given('rFonts', 'eastAsia'), size: given('sz'), color: given('color'), bold: given('b'), underline: given('u'), highlight: given('highlight'), align: all(now, 'jc', 'val') + (was && `(${all(was, 'jc', 'val')})`), text: signs(xml.slice(xml.indexOf('<w:body>'))), notes: (await Promise.all(['footnotes', 'endnotes'].map(part))).map(signs).join('') }
 }
 
 const NOTES = {
@@ -105,14 +108,34 @@ for (const [kind, [box, shown]] of Object.entries(BOXES)) {
   at('the next line', p(box), [select(1), type('\n'), ...keys], shown + typed)
 }
 const [wingdings, sign] = BOXES['w:sym of Wingdings'], pick = fontName => ['format_selection', { fontName, atCursor: true }]
+const ORDINARY = `<w:p><w:pPr><w:jc w:val="right"/></w:pPr>${w('<w:t>甲乙丙丁</w:t>', SONG.replaceAll('宋体', '黑体') + '<w:b/><w:color w:val="FF0000"/><w:sz w:val="24"/><w:highlight w:val="green"/><w:u w:val="single"/>')}</w:p>`
+const given = format => [select(1, 2), ['format_selection', format]], resolve = action => [['resolve_all_revisions', { action }]], REOPEN = [['reopen']], UNTRACKED = [['probe_js', { code: `xModel.setPropertyValue('RecordChanges', false)` }]]
 const replaceAll = (at, length, text) => [track, select(at, length), ['replace_selection', { text }]]
 Object.assign(TYPED, {
   'the user picks Wingdings to type in': [choice(wingdings), null, [select(3), pick('Wingdings'), type('a'), type('b')], { text: `${sign} 是<Wingdings a><Wingdings b> ${sign} 否` }],
   'the user picks Wingdings right behind a symbol': [choice(wingdings), null, [select(1), pick('Wingdings'), type('a'), type('b')], { text: `${sign}<Wingdings 61><Wingdings 62> 是 ${sign} 否` }],
   'the user picks another font right behind a symbol': [choice(wingdings), null, [select(1), pick('Arial'), type('ab')], { text: `${sign}ab 是 ${sign} 否` }],
   'the user gives text saved as symbols an ordinary font': [choice(wingdings + w('<w:sym w:font="Wingdings" w:char="0041"/><w:sym w:font="Wingdings" w:char="6539"/>', SONG)), null, [select(1, 2), ['format_selection', { fontName: '宋体' }]], { text: `${sign}A改 是 ${sign}<Wingdings 41><Wingdings 6539> 否` }],
-  'the user gives ordinary text another font': [p(w('<w:t>甲乙丙丁</w:t>', SONG.replaceAll('宋体', '黑体') + '<w:b/>')), null, [select(1, 2), ['format_selection', { fontName: '宋体' }]], { text: '甲乙丙丁', fonts: '甲:黑体 乙丙:宋体(黑体) 丁:黑体' }],
-  'the user gives ordinary text another size': [p(w('<w:t>甲乙丙丁</w:t>', SONG.replaceAll('宋体', '黑体'))), null, [select(1, 2), ['format_selection', { fontSize: 20 }]], { text: '甲乙丙丁', fonts: '甲:黑体 乙丙:黑体(黑体) 丁:黑体' }],
+  ...Object.fromEntries(Object.entries({
+    // As a user works: every document records changes from the start. What is given is new, what it was is kept to go back to.
+    'another font': [[given({ fontName: '宋体' })], { fonts: '甲:黑体 乙丙:宋体(黑体) 丁:黑体', color: '甲:FF0000 乙丙:FF0000(FF0000) 丁:FF0000' }],
+    'another size': [[given({ fontSize: 20 })], { size: '甲:24 乙丙:40(24) 丁:24', fonts: '甲:黑体 乙丙:黑体(黑体) 丁:黑体' }],
+    'another color': [[given({ color: '#0000FF' })], { color: '甲:FF0000 乙丙:0000FF(FF0000) 丁:FF0000' }],
+    'no bold': [[given({ bold: false })], { bold: '甲:on 乙丙:false(on) 丁:on' }],
+    'another underline': [[given({ underlineStyle: 'double' })], { underline: '甲:single 乙丙:double(single) 丁:single' }],
+    'another highlight': [[given({ highlight: 'yellow' })], { highlight: '甲:green 乙丙:yellow(green) 丁:green' }],
+    'another alignment': [[[select(1), ['set_paragraph_format', { alignment: 'center' }]]], { align: 'center(right)' }],
+    'another font, size and color at once': [[given({ fontName: '宋体', fontSize: 20, color: '#0000FF' })], { fonts: '甲:黑体 乙丙:宋体(黑体) 丁:黑体', size: '甲:24 乙丙:40(24) 丁:24', color: '甲:FF0000 乙丙:0000FF(FF0000) 丁:FF0000' }],
+    'another font, then a third': [[given({ fontName: '宋体' }), given({ fontName: '楷体' })], { fonts: '甲:黑体 乙丙:楷体(黑体) 丁:黑体' }],
+    'another font, saved, then a third': [[given({ fontName: '宋体' }), REOPEN, given({ fontName: '楷体' })], { fonts: '甲:黑体 乙丙:楷体(黑体) 丁:黑体' }],
+    'another font, without a record': [[UNTRACKED, given({ fontName: '宋体' })], { fonts: '甲:黑体 乙丙:宋体 丁:黑体' }],
+    'another font, accepted': [[given({ fontName: '宋体' }), resolve('accept')], { fonts: '甲:黑体 乙丙:宋体 丁:黑体' }],
+    'another font, rejected': [[given({ fontName: '宋体' }), resolve('reject')], { fonts: '甲乙丙丁:黑体' }],
+    'another font, saved, accepted': [[given({ fontName: '宋体' }), REOPEN, resolve('accept')], { fonts: '甲:黑体 乙丙:宋体 丁:黑体' }],
+    'another font, saved, rejected': [[given({ fontName: '宋体' }), REOPEN, resolve('reject')], { fonts: '甲乙丙丁:黑体' }],
+    'another color, accepted': [[given({ color: '#0000FF' }), resolve('accept')], { color: '甲:FF0000 乙丙:0000FF 丁:FF0000' }],
+    'another color, saved, rejected': [[given({ color: '#0000FF' }), REOPEN, resolve('reject')], { color: '甲乙丙丁:FF0000' }],
+  }).map(([name, [steps, expected]]) => ['the user gives ordinary text ' + name, [ORDINARY, null, steps.flat(), { text: '甲乙丙丁', ...expected }]])),
   'a symbol of the font typed beside one': [choice(wingdings), null, [select(1), type('\uf0fe')], { text: `${sign}<Wingdings F0FE> 是 ${sign} 否` }],
   'one undo takes the typed text away': [choice(wingdings), null, [select(1), type('改c'), undo], { text: `${sign} 是 ${sign} 否` }],
   'bold text in Markdown behind a symbol': [choice(wingdings), null, [select(1), type('**粗A**后')], { text: `${sign}粗A后 是 ${sign} 否` }],
@@ -159,7 +182,10 @@ try {
       let bytes = await docx(body, parts || undefined)
       for (let round = 1; round <= 3; round++) {
         await run('load_document', { name: 'a.docx', bytes })
-        if (round === 1) for (const [action, params] of steps) await run(action, params)
+        if (round === 1) for (const [action, params] of steps) {
+          if (action === 'reopen') await run('load_document', { name: 'a.docx', bytes: (await run('export_document', { name: 'a.docx' })).bytes })
+          else await run(action, params)
+        }
         bytes = (await run('export_document', { name: 'a.docx' })).bytes
         if (keep) fs.writeFileSync(path.join(keep, `${name.replace(/\W+/g, '-')}-${round}.docx`), bytes)
         const got = await looks(bytes)
