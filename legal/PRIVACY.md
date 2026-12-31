@@ -1,6 +1,6 @@
 # AI WorkDeck 隐私说明
 
-更新日期：2026-12-29
+更新日期：2026-12-30
 
 本说明描述 AI WorkDeck 桌面应用及 Office/WPS 插件的两件事：
 
@@ -170,6 +170,10 @@ AI 在案件里记住的习惯和事项，存在你的电脑上；项目在团�
 
 你在桌面端同意或撤回同意「AI 内容可能涉及境外处理」时，桌面端会把这次回答发给国内站官网（www.aiworkdeck.com），作为你是否同意过的证明；断网时先存在本机，连上后补发，升级前已在本机同意过的补发一次并注明是补记。只记账户编号、同意或撤回、回答的时间、收到的时间、告知版本、来自桌面端、是否补发，以及一个只用来避免重复的随机编号，不含电脑名称、IP 地址、邮箱和你的任何文件或对话。这次发送和其他访问一样，会在官网访问日志中留下 IP 地址和时间，按访问日志的保存期限处理。记录在账户存续期间保留，注销后再保留 3 年，之后删除；遇到投诉、监管问询或争议时，留到处理完。
 
+## 三之四、会留下的记录：不加 AI 可见标识的申请（国内站账户）
+
+国内版桌面端把 AI 的回答复制出去或导出为 Word 时，默认在开头加「AI生成内容」。你申请不加，或之后撤回申请时，桌面端会把这次申请或撤回发给国内站官网（www.aiworkdeck.com）；断网时先存在本机，连上后补发。只记账户编号、申请或撤回、发生的时间、收到的时间、当时的条款版本，以及一个只用来避免重复的随机编号，不含你复制或导出了什么、什么时候复制或导出，也不含文件名和对话；复制和导出的时间只记在你的电脑上。桌面端还会定时向官网查询现行的条款版本，查询不带账户信息。这些发送和查询和其他访问一样，会在官网访问日志中留下 IP 地址和时间，按访问日志的保存期限处理。申请有效期间一直保留，撤回或账户注销后再保留 184 天，之后删除；遇到投诉、监管问询或争议时，留到处理完。
+
 ## 四、怎么让它不经过我们
 
 「系统管理 → 平台服务」里每一项都可以改档，改完立即生效：
@@ -289,7 +293,7 @@ CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址�
 
 # AI WorkDeck Privacy Note
 
-Last updated: 2026-12-29
+Last updated: 2026-12-30
 
 ## Part 1 — Platform services
 
@@ -399,6 +403,8 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 **What is kept: firm audit log (firm accounts).** When your account belongs to a law firm in the account directory, the official collaboration service (or your firm's team server) keeps an audit log for that firm: sign-ins and wrong passwords (including website password sign-in failures), device connections and revocations, account key issuance and revocation, joining or leaving the firm and firm role changes (the website forwards those to the case service over an internal channel), denied access to firm-restricted resources (one record per person and resource every 10 minutes), projects added to the Case Library and first downloaded to a device, project member changes, project deletion (the project number only, not its name), client access codes and client portal sign-ins, conversation invitations (including the "can see earlier messages" choice) and removals, file downloads through the server, firm cloud switches and conflict committee appointments. Each record has the time, actor, target (such as a file, project or device name), source IP and client identifier. It contains no document content, file content, conversations or prompts, passwords, codes or tokens. Only the firm's administrators can view and export it under Settings → Audit Log. Records are append-only, hash-chained per firm, and removed automatically after 3 years by default. Personal accounts without a firm and the stand-alone desktop record nothing.
 
 **What is kept: your answers on AI processing outside mainland China (China-site accounts).** When you agree in the desktop app that AI content may be processed outside mainland China, or withdraw that, the desktop app sends this answer to the China website (www.aiworkdeck.com) as proof of whether you agreed. Without a connection it is kept on your computer and sent later; a consent you gave on this computer before the upgrade is sent once and marked as added later. The record holds only the account ID, whether you agreed or withdrew, when you answered, when we received it, the notice version, that it came from the desktop app, whether it was sent later, and a random number used only to avoid duplicates. It holds no computer name, IP address or email, and none of your files or conversations. Like any other visit, the request leaves your IP address and the time in our website access logs, which are kept for the access-log retention period. The record is kept while the account exists and for 3 years after the account is closed, then deleted; if there is a complaint, a regulator's inquiry or a dispute, it is kept until that is resolved.
+
+**What is kept: your request to leave out the visible AI label (China-site accounts).** When you copy an AI answer or export it to Word, the China edition of the desktop app puts "AI生成内容" (AI-generated content) at the top by default. When you ask for no label, or later withdraw that request, the desktop app sends the request or withdrawal to the China website (www.aiworkdeck.com). Without a connection it is kept on your computer and sent later. The record holds only the account ID, whether it is a request or a withdrawal, when it was made, when we received it, the version of the terms at that time, and a random number used only to avoid duplicates. It does not hold what you copied or exported, when you did so, file names or conversations; the times of copies and exports are recorded on your computer only. The desktop app also asks the website from time to time which version of the terms is in force, without any account information. Like any other visit, these requests leave your IP address and the time in our website access logs, which are kept for the access-log retention period. The record is kept while the request is in effect and for 184 days after it is withdrawn or the account is closed, then deleted; if there is a complaint, a regulator's inquiry or a dispute, it is kept until that is resolved.
 
 **How to keep it off our servers.** Under Settings → Platform Services each item can be switched to your own key (the desktop app then connects to that vendor directly), to an on-device tier where one exists (on-device meeting transcription ships in a later version), or disabled entirely. Existing installs that already have a vendor key configured stay on their own key and are not moved. Team-hosted server deployments and the Office add-in are always own-key; the platform-sourced tier is not offered to them.
 

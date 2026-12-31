@@ -15,7 +15,8 @@ public final class AccountDeletionCountPlan {
             "memory_embedding_store", "project_doc_embedding", "telemetry_daily_rollup", // physical tables without an entity
             "system_setting:plugin.credentials.*", "system_setting:mcp.user.*",
             "system_setting:connector.courtlistener.*", "system_setting:user.*.ocr.fallback*", "system_setting:price.agreed.*",
-            "system_setting:ai.cloudConsent.pendingNo.*", "system_setting:ai.crossBorder.*", "system_setting:account.lastAccountId",
+            "system_setting:ai.cloudConsent.pendingNo.*", "system_setting:ai.crossBorder.*", "system_setting:ai.visibleLabel.*",
+            "system_setting:account.lastAccountId",
             "system_setting:remote_access.enabled_for", "system_setting:remote_access.keep_awake",
             "system_setting:plugin-background.registrations",
             "system_setting:clientAgent.*", "system_setting:meeting.auto-interview.project.*",
