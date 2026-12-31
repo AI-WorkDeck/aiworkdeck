@@ -123,7 +123,7 @@ export default {
   "revisionsNotShown": "Não foi possível exibir algumas alterações controladas deste arquivo. O texto excluído ou adicionado pode aparecer na tela como texto comum. Considere o que aparece no Word ou no WPS.",
   "openLoss": {
     "kinds": "Este arquivo contém itens que o editor não consegue manter: {kinds}.",
-    "kind": { "text": "texto", "revision": "alterações controladas", "comment": "comentários", "link": "links", "picture": "imagens ou desenhos" },
+    "kind": { "text": "texto", "revision": "alterações controladas", "comment": "comentários", "link": "links", "picture": "imagens ou desenhos", "toc": "números de capítulo do sumário" },
     "joiner": ", ",
     "deletedMayShow": "Exclusões e inserções controladas podem aparecer na tela como texto comum.",
     "originalKept": "O arquivo original permanece como está.",

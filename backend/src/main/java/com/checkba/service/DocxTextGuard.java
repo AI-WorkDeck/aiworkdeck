@@ -88,19 +88,21 @@ public final class DocxTextGuard {
      * decided by the editor's own XML check before upload (#2732, docxSaveGuard.js), not here.
      * noteRefs: footnote and endnote references in the body; orphanNotes: notes nobody refers to; heldFields:
      * fields left held by the editor; formatRevisions: tracked formatting changes (only logged); drawings: per story
-     * (body, header, footer, footnotes, endnotes, comments), {pictures + charts + SmartArt, drawing shapes}.
+     * (body, header, footer, footnotes, endnotes, comments), {pictures + charts + SmartArt, drawing shapes};
+     * tocs: tables of contents that show something, chapterTocs: those with chapter numbers before the page numbers.
      */
     public record Snapshot(Map<String, List<Para>> stories, String broken, int noteRefs, int orphanNotes, int heldFields,
-                           int formatRevisions, Map<String, int[]> drawings) {
-        Snapshot(Map<String, List<Para>> stories) { this(stories, null, 0, 0, 0, 0, Map.of()); }
-        Snapshot(Map<String, List<Para>> stories, String broken) { this(stories, broken, 0, 0, 0, 0, Map.of()); }
+                           int formatRevisions, Map<String, int[]> drawings, int tocs, int chapterTocs) {
+        Snapshot(Map<String, List<Para>> stories) { this(stories, null, 0, 0, 0, 0, Map.of(), 0, 0); }
+        Snapshot(Map<String, List<Para>> stories, String broken) { this(stories, broken, 0, 0, 0, 0, Map.of(), 0, 0); }
     }
 
     /** One place where text of the original is gone or different. before/after are readable excerpts. */
     /**
      * One place where text of the original is gone or different. before/after are readable excerpts. kind: what
      * went: "text" (words, plain text, notes, fields), "revision" (tracked changes), "comment" (comment ranges),
-     * "link" (a link address), "picture" (a picture, chart, SmartArt or drawing shape fewer in a story).
+     * "link" (a link address), "picture" (a picture, chart, SmartArt or drawing shape fewer in a story),
+     * "toc" (the chapter numbers before the page numbers of a table of contents).
      */
     public record Loss(String story, String before, String after, String kind) {
         public Loss(String story, String before, String after) { this(story, before, after, "text"); }
@@ -255,7 +257,7 @@ public final class DocxTextGuard {
                     try (InputStream in = zip.getInputStream(entry)) { wellFormed(in); }
                     catch (XMLStreamException bad) { return new Snapshot(Map.of(), name + ": " + where(bad)); }
                 }
-                return new Snapshot(stories, null, noteRefs, orphanNotes, held, formatRevisions, drawings);
+                return new Snapshot(stories, null, noteRefs, orphanNotes, held, formatRevisions, drawings, body.tocs, body.chapterTocs);
             }
         } catch (XMLStreamException bad) {
             return new Snapshot(Map.of(), reading[0] + ": " + where(bad));
@@ -399,6 +401,8 @@ public final class DocxTextGuard {
         /** Body only: write comment range starts and ends into rev. */
         boolean anchors;
         int held, formatRevisions;
+        /** Tables of contents that show something, and those of them with chapter numbers before the page numbers. */
+        int tocs, chapterTocs;
         /** Pictures, charts and SmartArt whose parts exist; drawing shapes (text box shapes, canvas leaves). */
         int pictures, shapes;
         private String currentItem;
@@ -475,6 +479,9 @@ public final class DocxTextGuard {
             /** A link field's tokens: counted once its result shows something (an empty link shows nothing). */
             final List<String> links = new ArrayList<>();
             final java.util.Set<String> instrRevs = new java.util.HashSet<>(); }
+
+        private static final java.util.regex.Pattern QUOTED = java.util.regex.Pattern.compile("\"(?:\\\\.|[^\"\\\\])*\"");
+        private static final java.util.regex.Pattern CHAPTER_SWITCH = java.util.regex.Pattern.compile("\\\\s", java.util.regex.Pattern.CASE_INSENSITIVE);
 
         private static String revKind(String name) {
             return switch (name) {
@@ -565,7 +572,8 @@ public final class DocxTextGuard {
         private void sectEnd() {
             for (String[] ref : sectRefs) {
                 String type = ref[1] == null ? "default" : ref[1];
-                boolean shown = type.equals("default") || type.equals("first") && titlePg || type.equals("even") && evenAndOdd;
+                // A type the format does not know (60293 has "odd") counts as shown: the engine drops that header.
+                boolean shown = type.equals("first") ? titlePg : !type.equals("even") || evenAndOdd;
                 if (!shown || ref[2] == null) continue;
                 (ref[0].equals("headerReference") ? headerRefs : footerRefs).add(ref[2]);
             }
@@ -778,6 +786,11 @@ public final class DocxTextGuard {
             p.all.append(token); p.base.append(token); p.rev.append(token);
         }
 
+        /** The TOC code has the \s switch (chapter numbers before page numbers); text in quotes is not a switch. */
+        private static boolean chapterNumbers(CharSequence instr) {
+            return CHAPTER_SWITCH.matcher(QUOTED.matcher(instr).replaceAll("\"\"")).find();
+        }
+
         private void closeResult(Field field) {
             if (field.showed && !stack.isEmpty()) for (String token : field.links) addLink(token, field.at);
             if (!field.marked || stack.isEmpty()) return;
@@ -797,6 +810,7 @@ public final class DocxTextGuard {
                 if (f.pending != null) {
                     p.all.append(f.pending); p.base.append(f.pending); p.rev.append(f.pending);
                     f.pending = null;
+                    if (f.kind.equals("TOC")) { tocs++; if (chapterNumbers(f.instr)) chapterTocs++; }
                 }
             }
             for (Field f : fields) if (VOLATILE.contains(f.kind)) return false;
@@ -1044,6 +1058,12 @@ public final class DocxTextGuard {
         }
         if (after.heldFields() > before.heldFields()) {
             losses.add(new Loss("fields", "held " + before.heldFields(), "held " + after.heldFields()));
+        }
+        // A table of contents is still there but no longer has its \s switch: the engine drops the switch and the
+        // chapter number before every page number (tdf154319-ToC_with_s_and_d). A deleted table is not this.
+        if (after.chapterTocs() < before.chapterTocs()
+                && after.tocs() - after.chapterTocs() > before.tocs() - before.chapterTocs()) {
+            losses.add(new Loss("body", "TOC \\s", "", "toc"));
         }
         // A picture, chart, SmartArt or drawing shape fewer in a story is gone (fdo76249, tdf143476, testComment).
         for (Map.Entry<String, int[]> d : before.drawings().entrySet()) {

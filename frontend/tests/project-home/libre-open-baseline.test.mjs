@@ -381,3 +381,12 @@ test('the open notice closed, then a save goes to a copy: one message naming the
   assert.equal(compared.textLossMessage(), 'editor.textLoss.copySaved{"name":"c.docx","count":1}')
   assert.match(source, /<text class="libre-not-applied-reason" user-select>\{\{ textLossMessage\(\) \}\}<\/text>/, 'the banner shows this message')
 })
+
+test('a table of contents that loses its chapter numbers: the open notice and the copy message both say so', async () => {
+  const { vm } = makeVm({ upload: () => JSON.stringify({ code: 0, textLoss: { first: true, copy: { fileId: 8, name: 'c.docx' },
+    differences: [{ story: 'body', before: 'TOC \\s', after: '', kind: 'toc' }] } }) })
+  vm.openNotice = { kinds: ['toc'], copyName: '' }
+  assert.equal(lines(vm)[0], 'editor.openLoss.kinds{"kinds":"editor.openLoss.kind.toc"}')
+  assert.equal(await vm.saveDocument(), false)
+  assert.deepEqual(vm.textLossLines(), ['editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.toc"}'])
+})

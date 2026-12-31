@@ -414,7 +414,7 @@ const FORCE_SAVE_DIRTY_AGE_MS = 10000
 // dev-board#2775: the open-time text check. The backend compares the engine's export of the file just opened (nothing
 // edited yet) with the file on disk and answers what a save would lose. A save waits for that answer; anything other
 // than a definite answer is 'none' (the backend then checks the save itself), never 'clean'.
-const OPEN_LOSS_KINDS = ['text', 'revision', 'comment', 'link', 'picture']
+const OPEN_LOSS_KINDS = ['text', 'revision', 'comment', 'link', 'picture', 'toc']
 const BASELINE_TIMEOUT_MS = 60000
 const BASELINE_GATE_MS = 65000 // the save never waits longer than this, whatever the check does
 // Files the engine hung on, died on or broke on in the open-time check (its export runs out of stack on some files, e.g.
@@ -5172,6 +5172,7 @@ export default {
         if (d.story === 'noteCount') return this.$t('editor.textLoss.notesChanged')
         if (d.story === 'fields') return this.$t('editor.textLoss.fieldsHeld')
         const place = this.$t('editor.textLoss.place.' + (places.includes(d.story) ? d.story : 'other'))
+        if (d.kind === 'toc') return this.$t('editor.textLoss.excerptGone', { place, before: this.$t('editor.openLoss.kind.toc') })
         const before = String(d.before || ''), after = String(d.after || '')
         if (!after) return this.$t('editor.textLoss.excerptGone', { place, before })
         if (!before) return this.$t('editor.textLoss.excerptAdded', { place, after })
