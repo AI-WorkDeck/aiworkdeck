@@ -1165,6 +1165,59 @@ class AgentOrchestratorInboxTest {
                 "empty last round: shown=" + shown + " saved=" + lastSavedAnswer());
     }
 
+    private static final String CIVIL_47_TEXT = "《中华人民共和国民法典》第四十七条　对同一自然人，有的利害关系人申请宣告死亡，"
+            + "有的利害关系人申请宣告失踪，符合本法规定的宣告死亡条件的，人民法院应当宣告死亡。";
+
+    /** 先查到《民法典》第47条，回答里的 {@code answer} 停在反问或最后一轮为空时存下的正文（#3050 r13 必改 1）。 */
+    private String savedAfterCivil47Lookup(String key, String answer, boolean emptyLastRound) {
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        when(tools.execute(eq("get_law_article"), any(), any())).thenReturn(new ToolRegistry.ToolResult(CIVIL_47_TEXT, null, true));
+        AiMessage call = AiMessage.from(List.of(ToolExecutionRequest.builder().id("g").name("get_law_article")
+                .arguments("{\"title\":\"民法典\",\"number\":\"47\"}").build()));
+        if (emptyLastRound) {
+            lawTurn(key, "Is the director liable?", matterWith(true), call,
+                    AiMessage.from(answer + " Let me check once more.", List.of(tool("calculate", "c"))),
+                    AiMessage.from(List.of(tool("final", "f"))));
+        } else {
+            lawTurn(key, "Is the director liable?", matterWith(true), call,
+                    AiMessage.from(answer + "<question>Shall I draft the notice?</question>"));
+        }
+        return lastSavedAnswer();
+    }
+
+    private static boolean marksUnverified(String saved) {
+        return saved.contains("未核实") || saved.contains("Unverified");
+    }
+
+    /** #3050 r13 必改 1：查到的是《民法典》第47条，回答引的是没收录的英文法名「Companies Act」第47条，停在反问时照样补「未核实」。 */
+    @Test
+    void anUnlistedEnglishLawAfterAChineseLookupIsMarkedWhenStoppingOnAQuestion() {
+        String saved = savedAfterCivil47Lookup("r13-q", "Under Article 47 of the Companies Act, the director is liable.", false);
+        assertTrue(marksUnverified(saved), "question stop: " + saved);
+    }
+
+    /** #3050 r13 必改 1：同上，最后一轮没有正文。 */
+    @Test
+    void anUnlistedEnglishLawAfterAChineseLookupIsMarkedWhenTheLastRoundIsEmpty() {
+        String saved = savedAfterCivil47Lookup("r13-empty", "Under Article 47 of the Companies Act, the director is liable.", true);
+        assertTrue(marksUnverified(saved), "empty last round: " + saved);
+    }
+
+    /** #3050 r13 反向：收录了的中英文名（Civil Code / 中华人民共和国民法典）对上的就是同一部，不误标。 */
+    @Test
+    void listedNamesOfTheLookedUpLawAreStillTheSameLaw() {
+        assertTrue(LegalSourceCheck.sameLaw(LegalSourceCheck.norm("Civil Code"), LegalSourceCheck.norm("民法典")));
+        assertTrue(LegalSourceCheck.sameLaw(LegalSourceCheck.norm("中华人民共和国民法典"), LegalSourceCheck.norm("民法典")));
+        assertFalse(LegalSourceCheck.sameLaw(LegalSourceCheck.norm("Companies Act"), LegalSourceCheck.norm("民法典")));
+        for (boolean empty : List.of(false, true)) {
+            String en = savedAfterCivil47Lookup("r13-civil-en-" + empty, "Under Article 47 of the Civil Code, the court shall declare death.", empty);
+            assertFalse(marksUnverified(en), "Civil Code is the looked-up law (empty=" + empty + "): " + en);
+            String zh = savedAfterCivil47Lookup("r13-civil-zh-" + empty, "按《中华人民共和国民法典》第47条，法院应当宣告死亡。", empty);
+            assertFalse(marksUnverified(zh), "民法典 is the looked-up law (empty=" + empty + "): " + zh);
+        }
+    }
+
     /**
      * #3050：最后一轮没有正文，文档逐字写入又没写完整（只补了写入说明）：前面一段的金额、法条照样要查，
      * 写入说明、「未核实」、出处提醒三样都在，各只出现一次。

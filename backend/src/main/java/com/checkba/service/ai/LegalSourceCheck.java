@@ -1157,14 +1157,17 @@ public final class LegalSourceCheck {
         return t + "*";
     }
 
-    /** 说不准是不是同一部时当作是：条号已经一样了，宁可不提醒。 */
+    /**
+     * 是不是同一部法。同一种文字的名字说不准时当作是：条号已经一样了，宁可不提醒。
+     * 一边是没收录对应中文的英文名（「Companies Act」）、另一边是中文名：认不准，不算同一部（#2924 r12 BLOCKING 3、r13 必改 1）；
+     * 收录了的英文名（「Civil Code」）在 {@link #norm} 里已换成中文名。
+     */
     static boolean sameLaw(String a, String b) {
         if (a.equals(b)) return true;
+        if (english(a) != english(b)) return false;
         boolean ia = a.endsWith("*"), ib = b.endsWith("*");
         if (ia != ib) return !ia && ascii(a) || !ib && ascii(b);
         if (ia) return mayBeSame(a.substring(0, a.length() - 1), b.substring(0, b.length() - 1));
-        // 英文名没有对应中文、另一份是中文：对不上名字，认不准就当有
-        if (ascii(a) != ascii(b)) return true;
         // 《劳动合同法实施条例》不是《劳动合同法》
         return a.matches(LOWER_RANK) == b.matches(LOWER_RANK) && mayBeSame(a, b);
     }
@@ -1205,15 +1208,10 @@ public final class LegalSourceCheck {
         if (i.article() == null) return i.lpr() ? d.lpr().contains(i.value()) : d.rates().stream().anyMatch(r -> sameRate(i.value(), i.slack(), r));
         List<Range> around = d.ranges().stream().filter(r -> r.covers(i.article())).toList();
         if (around.isEmpty() && !d.articles().contains(i.article())) return false;
-        if (i.law() == null || around.stream().anyMatch(r -> r.law() != null && sourceSameLaw(i.law(), r.law()))) return true;
+        if (i.law() == null || around.stream().anyMatch(r -> r.law() != null && sameLaw(i.law(), r.law()))) return true;
         String no = "#" + i.article();
-        if (d.cites().stream().anyMatch(c -> c.endsWith(no) && sourceSameLaw(i.law(), c.substring(0, c.length() - no.length())))) return true;
-        return (d.authority() || new BigDecimal(i.article()).intValue() >= STATUTE_SIZED) && d.laws().stream().anyMatch(l -> sourceSameLaw(i.law(), l));
-    }
-
-    /** 核对出处时的同一部法：一边是对不上中文的英文名（「Companies Act」）、另一边是中文名，认不准，不算（#2924 r12 BLOCKING 3）。 */
-    private static boolean sourceSameLaw(String a, String b) {
-        return english(a) == english(b) && sameLaw(a, b);
+        if (d.cites().stream().anyMatch(c -> c.endsWith(no) && sameLaw(i.law(), c.substring(0, c.length() - no.length())))) return true;
+        return (d.authority() || new BigDecimal(i.article()).intValue() >= STATUTE_SIZED) && d.laws().stream().anyMatch(l -> sameLaw(i.law(), l));
     }
 
     /** 英文法名（只有「*」的「解释」不算）。 */
