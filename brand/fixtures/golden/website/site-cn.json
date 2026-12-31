@@ -344,6 +344,45 @@
   {
    "headers": [
     {
+     "key": "Content-Encoding",
+     "value": "br"
+    },
+    {
+     "key": "Content-Type",
+     "value": "font/ttf"
+    }
+   ],
+   "source": "/web/editor/compressed/:version/:font([\\w-]+\\.ttf)"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Encoding",
+     "value": "br"
+    },
+    {
+     "key": "Content-Type",
+     "value": "font/otf"
+    }
+   ],
+   "source": "/web/editor/compressed/:version/:font([\\w-]+\\.otf)"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Encoding",
+     "value": "br"
+    },
+    {
+     "key": "Content-Type",
+     "value": "font/collection"
+    }
+   ],
+   "source": "/web/editor/compressed/:version/:font([\\w-]+\\.ttc)"
+  },
+  {
+   "headers": [
+    {
      "key": "Cross-Origin-Resource-Policy",
      "value": "cross-origin"
     }
