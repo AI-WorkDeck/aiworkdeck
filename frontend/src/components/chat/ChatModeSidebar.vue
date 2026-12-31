@@ -57,7 +57,7 @@
               </svg>
             </view>
           </view>
-          <text v-if="!filteredConversations.length" class="chat-sidebar-empty">{{ $t('workbench.chatMode.noConversations') }}</text>
+          <text v-if="!filteredConversations.length" class="chat-sidebar-empty">{{ unreadText || $t('workbench.chatMode.noConversations') }}</text>
         </view>
 
         <view class="chat-sidebar-section">
@@ -143,6 +143,7 @@
 import { getMyProjects, getProjectFiles } from '@/services/api'
 import { flattenProjectFileTree } from '@/pages/project-overview/chatMode'
 import { ICONS } from '@/config/icons.js'
+import { onServerRecovered } from '@/services/maintenance.js'
 
 export default {
   name: 'ChatModeSidebar',
@@ -151,6 +152,8 @@ export default {
     project: { type: Object, default: null },
     isScratch: { type: Boolean, default: false },
     conversations: { type: Array, default: () => [] },
+    // Set when the list could not be read: said instead of "no conversations"
+    unreadText: { type: String, default: '' },
     currentConversationId: { type: String, default: '' },
     workspaceFiles: { type: Array, default: () => [] },
     activeFileId: { type: [Number, String], default: null },
@@ -200,7 +203,9 @@ export default {
   },
   mounted() {
     this.loadProjects()
+    this._stopServerWatch = onServerRecovered(() => { if (this.projectsError) this.loadProjects() })
   },
+  beforeUnmount() { this._stopServerWatch?.() },
   methods: {
     async loadProjects() {
       this.projectsLoading = true

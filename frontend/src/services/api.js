@@ -17,11 +17,15 @@ import { noticeLocalOnly } from '@/utils/localOnlyNotice.js'
 import { isPackageIconPath } from '@/config/pluginIcons.js'
 import { subscribeProjectFileChanges } from '@/utils/projectFileChanges.js'
 
+import { checkRemoteMaintenance, noteAnswer, noteResponse, noteXhr } from '@/services/maintenance.js'
 import { createCloudEpochGate, needsCloudEpoch } from '../../../shared/cloud-epoch.mjs'
 
 const cloudEpochGate = createCloudEpochGate((origin, header) => new Promise((resolve, reject) => {
-  uni.request({ url: origin + '/api/mobile/billing/cloud-state', method: 'GET', header,
+  const url = origin + '/api/mobile/billing/cloud-state'
+  uni.request({ url, method: 'GET', header,
     success(res) {
+      const down = noteAnswer(url, res.statusCode, res.data, res.header)
+      if (down) { reject(down); return }
       if (res.statusCode === 404) { resolve(null); return }
       if (res.statusCode !== 200 || (res.data?.code != null && res.data.code !== 0)) { reject(new Error(t('common.networkError'))); return }
       resolve(res.data?.data || res.data)
@@ -35,7 +39,7 @@ export async function getCloudWriteHeaders(url, method = 'POST', auth = getAuthH
   const base = getApiBaseUrl()
   let epoch
   try { epoch = await cloudEpochGate.headers(url, method, auth) }
-  catch { throw new Error(t('common.cloudAccessRefresh')) }
+  catch (e) { throw e?.maintenance ? e : new Error(t('common.cloudAccessRefresh')) }
   if (session !== getSessionId() || generation !== getCloudAccountGeneration() || base !== getApiBaseUrl()) throw new Error(t('common.cloudAccessRefresh'))
   return { ...auth, ...epoch }
 }
@@ -53,7 +57,7 @@ function cloudAccountChanged(result) {
 }
 // Only in-memory identity scoping; never persist or log the session value.
 const observeCloudConnectivity = createCloudConnectivity(() =>
-  JSON.stringify([getApiBaseUrl(), getSessionId(), getCloudAccountGeneration()]))
+  JSON.stringify([getApiBaseUrl(), getSessionId(), getCloudAccountGeneration()]), () => checkRemoteMaintenance())
 
 /**
  * 功能未配置时的统一引导（#18 T7）。
@@ -297,6 +301,10 @@ async function request(options) {
             }
           }
         }
+
+        // Server maintenance comes first: it is neither an expired sign-in nor an ordinary error.
+        const down = noteAnswer(url, status, res.data, res.header);
+        if (down) { reject(down); return; }
 
         // A stale browser/device session must not poison the independent desktop account.
         const sessionRejected = res.data?.code === 4010 || (status === 401 && !accountAuthAttempt);
@@ -1401,6 +1409,8 @@ export async function importSkillMdZip(file, options = {}) {
     headers,
     body: form,
   });
+  const down = await noteResponse(resp.url, resp);
+  if (down) throw down;
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || (data && data.code !== undefined && data.code !== 0)) {
     const err = new Error((data && data.message) || t('common.serviceErrorRetryLater'));
@@ -2010,7 +2020,7 @@ export function uploadAccountAvatar(filePath) {
             reject(new Error(t('common.parseResponseFailed')))
           }
         } else {
-          reject(new Error('HTTP Error ' + uploadFileRes.statusCode))
+          reject(noteAnswer(url, uploadFileRes.statusCode, uploadFileRes.data) || new Error('HTTP Error ' + uploadFileRes.statusCode))
         }
       },
       fail: (err) => {
@@ -2425,7 +2435,7 @@ export function uploadAvatar(filePath) {
             reject(new Error(t('common.parseResponseFailed')))
           }
         } else {
-          reject(new Error('HTTP Error ' + uploadFileRes.statusCode))
+          reject(noteAnswer(url, uploadFileRes.statusCode, uploadFileRes.data) || new Error('HTTP Error ' + uploadFileRes.statusCode))
         }
       },
       fail: (err) => {
@@ -2793,6 +2803,8 @@ export async function fetchPrintablePdf(projectId, fileId) {
     headers: getAuthHeaders() || {},
   })
   if (!res.ok) {
+    const down = await noteResponse(res.url, res)
+    if (down) throw down
     let message = ''
     try { message = (await res.json()).message || '' } catch (e) { /* 非 JSON 报错体 */ }
     throw new Error(message || `HTTP ${res.status}`)
@@ -2934,7 +2946,7 @@ export function listOfficeRecoveryDrafts(projectId, fileId) {
 export async function readOfficeRecoveryDraft(projectId, fileId, draft) {
   const url = `${getApiBaseUrl().replace(/\/$/, '')}/api/files/${fileId}/office-drafts/${encodeURIComponent(draft.id)}?projectId=${encodeURIComponent(projectId)}&documentSession=${encodeURIComponent(draft.context.documentSession)}&sha256=${encodeURIComponent(draft.sha256)}`
   const response = await fetch(url, { headers: getAuthHeaders(), cache: 'no-store' })
-  if (!response.ok) throw new Error('OFFICE_DRAFT_UNAVAILABLE')
+  if (!response.ok) throw (await noteResponse(url, response)) || new Error('OFFICE_DRAFT_UNAVAILABLE')
   const bytes = new Uint8Array(await response.arrayBuffer())
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('')
   if (bytes.length !== draft.size || hash !== draft.sha256) throw new Error('OFFICE_DRAFT_DAMAGED')
@@ -3376,7 +3388,7 @@ export async function saveClipboardFile(fileObj, type = 'FILE') {
           reject(new Error(t('common.parseResponseFailed')))
         }
       } else {
-        reject(new Error('HTTP Error ' + xhr.status))
+        reject(noteXhr(url, xhr) || new Error('HTTP Error ' + xhr.status))
       }
     }
 
@@ -3421,7 +3433,7 @@ export function submitFeedback(payload, files = []) {
     if (sessionId) xhr.setRequestHeader('X-Session-Id', sessionId)
     xhr.onload = () => {
       if (xhr.status !== 200) {
-        reject(new Error(t('common.submitFailedWithStatus', { status: xhr.status })))
+        reject(noteXhr(xhr.responseURL, xhr) || new Error(t('common.submitFailedWithStatus', { status: xhr.status })))
         return
       }
       try {
@@ -4232,7 +4244,7 @@ export async function continueProjectVersionMergeFile({ operationId, conversatio
       try {
         const data = JSON.parse(xhr.responseText)
         if (xhr.status === 200 && data.code === 0) resolve(data)
-        else reject(new Error(data.message || t('common.submitFailed')))
+        else reject(noteXhr(url, xhr) || new Error(data.message || t('common.submitFailed')))
       } catch { reject(new Error(t('common.parseResponseFailed'))) }
     }
     xhr.onerror = xhr.ontimeout = () => reject(new Error(t('common.networkError')))
@@ -4814,6 +4826,8 @@ export async function fetchVersionFileBytes(projectId, ref, path) {
   const baseUrl = getApiBaseUrl();
   const url = `${baseUrl.replace(/\/$/, '')}/api/projects/${projectId}/version/versions/${encodeURIComponent(ref)}/file-bytes?path=${encodeURIComponent(path)}`;
   const resp = await fetch(url, { headers: getAuthHeaders() });
+  const down = await noteResponse(url, resp);
+  if (down) throw down;
   const ct = resp.headers.get('content-type') || '';
   if (ct.includes('application/json')) {
     const j = await resp.json();
@@ -4925,7 +4939,7 @@ export async function postMergeResolveFile(projectId, { path, mode, decisions, b
     Object.entries(writeHeaders).forEach(([key, value]) => xhr.setRequestHeader(key, value))
     xhr.onload = () => {
       if (xhr.status !== 200) {
-        reject(new Error(t('common.submitFailedWithStatus', { status: xhr.status })))
+        reject(noteXhr(xhr.responseURL, xhr) || new Error(t('common.submitFailedWithStatus', { status: xhr.status })))
         return
       }
       try {
@@ -4971,6 +4985,8 @@ export async function createComparisonFile(projectId, { bytes, name, baseFileId,
         resolve(data)
         return
       }
+      const down = noteXhr(xhr.responseURL, xhr)
+      if (down) { reject(down); return }
       const error = new Error((data && data.message) || t('common.submitFailed'))
       if (data && data.reason) error.reason = data.reason
       reject(error)
@@ -5814,6 +5830,8 @@ export async function exportMatterArchive(projectId, { sign } = {}) {
   });
   const contentType = resp.headers.get('content-type') || '';
   if (!resp.ok || contentType.includes('application/json')) {
+    const down = await noteResponse(url, resp);
+    if (down) throw down;
     let msg = t('version.archiveExportFailed');
     try {
       const json = await resp.json();
@@ -5861,6 +5879,8 @@ export async function verifyMatterArchive(file, { projectId = null, publicKeyPem
     headers,
     body: form,
   });
+  const down = await noteResponse(endpoint, resp);
+  if (down) throw down;
   let payload = null;
   try {
     payload = await resp.json();

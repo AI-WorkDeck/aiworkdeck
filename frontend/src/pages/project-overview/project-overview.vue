@@ -1044,6 +1044,7 @@
         :project="project"
         :is-scratch="isScratchWorkspace"
         :conversations="chatHistoryList"
+        :unread-text="chatHistoryUnread"
         :current-conversation-id="currentConversationId || ''"
         :workspace-files="chatWorkspaceFiles"
         :active-file-id="activeFileIdLeft"
@@ -2199,7 +2200,7 @@
                 </view>
                 <scroll-view scroll-y class="drawer-list" style="max-height: 350px;">
                     <view v-if="loadingHistory" class="menu-item" style="color:var(--awd-text-3);">{{ $t('workbench.loadingText') }}</view>
-                    <view v-else-if="chatHistoryList.length === 0" class="menu-item" style="color:var(--awd-text-3);">{{ $t('workbench.noHistory') }}</view>
+                    <view v-else-if="chatHistoryList.length === 0" class="menu-item" style="color:var(--awd-text-3);">{{ chatHistoryUnread || $t('workbench.noHistory') }}</view>
                     <view v-else-if="filteredChatHistoryList.length === 0" class="menu-item" style="color:var(--awd-text-3);">{{ $t('workbench.historyFilterEmpty') }}</view>
                     <view v-else v-for="chat in filteredChatHistoryList" :key="chat.id" class="menu-item conv-row" @tap="loadHistoryChat(chat)">
                         <view v-if="convDotClass(chat)" class="conv-dot" :class="convDotClass(chat)"></view>
@@ -2737,6 +2738,7 @@
       </view>
       <CloudTransferStatus v-if="collabLinked" :project-id="projectId" />
       <BackendHealthStatus />
+      <MaintenanceStatus />
       <MobileBackupConsent v-if="isDesktopApp" />
       <CloudAiConsentDialog v-if="isDesktopApp" />
       <MobileReceiveStatus v-if="isDesktopApp" :project-id="hasNamedProject ? projectId : null" @received="$refs.fileTree && $refs.fileTree.loadFiles()" />
@@ -3068,6 +3070,8 @@ import OptionalComponentsDialog from '@/components/OptionalComponentsDialog.vue'
 import MobileReceiveStatus from '@/components/MobileReceiveStatus.vue'
 import CloudTransferStatus from '@/components/collab/CloudTransferStatus.vue'
 import BackendHealthStatus from '@/components/BackendHealthStatus.vue'
+import MaintenanceStatus from '@/components/MaintenanceStatus.vue'
+import { maintenanceText, onServerRecovered, unreachableText } from '@/services/maintenance.js'
 import MobileBackupConsent from '@/components/MobileBackupConsent.vue'
 import { HAS_PACKS, IS_DEFAULT_BRAND } from '@/config/brand.js'
 import CloudAiConsentDialog from '@/components/account/CloudAiConsentDialog.vue'
@@ -3176,6 +3180,7 @@ export default {
     CrossBorderConsentCard,
     ScratchTransferDialog,
     BackendHealthStatus,
+    MaintenanceStatus,
     MobileReceiveStatus,
     CloudTransferStatus,
     MobileBackupConsent,
@@ -3448,6 +3453,7 @@ export default {
       convMenu: { visible: false, chat: null, x: 0, y: 0 },
       loadingHistory: false,
       chatHistoryList: [],
+      chatHistoryUnread: '', // dev-board#3198: why the list could not be read during maintenance; never shown as "no conversations"
       // 历史下拉的过滤（dev-board#796）：标题/预览在前端匹配；正文由后端检索，
       // 命中的会话 id 放在 historyContentMatches（patrol 20261202-0450）
       historyFilter: '',
@@ -4142,7 +4148,7 @@ export default {
       if (this.adoptConflictPending) return this.$t('workbench.adoptPendingText')
       const c = this.collabCloud || {}
       if (c.removed) return this.$t('workbench.collabRemoved')
-      if (c.offline) return this.$t(this.collabRetryQueued ? 'workbench.collabQueuedOffline' : 'workbench.collabOffline')
+      if (c.offline) return unreachableText(this.$t(this.collabRetryQueued ? 'workbench.collabQueuedOffline' : 'workbench.collabOffline'))
       // C50 (above): a 交稿 queued while offline lands by itself on reconnect; say so for as long as it waits, instead
       // of switching to 「暂时连不上案件库」 once the offline check comes back (the lawyer thought it was lost)
       // C8 gate：只读成员的待上传记录永远交不上去——身份排在「有改动还没交稿」之前，与协作弹窗同序
@@ -4605,6 +4611,7 @@ export default {
     clearInterval(this._mergeElapsedTimer)
     clearInterval(this._relativeTimeTimer)
     this._relativeTimeTimer = null
+    this._stopServerWatch?.()
     this.stopVersionStatusUpdates()
     this.stopMessageCenterBadge()
     this.unregisterOverviewTree?.()
@@ -5079,6 +5086,7 @@ export default {
   mounted() {
     // 先把项目清单取回来，第一次打开切换器也不用等
     this._switcherWarmTimer = setTimeout(() => { if (!this.switcherProjects.length) this.loadSwitcherProjects() }, 1500)
+    this._stopServerWatch = onServerRecovered(() => this.reloadAfterMaintenance())
     this._onMergeNeighbors = () => this.refreshMergeNeighborUnseen()
     uni.$on(MERGE_NEIGHBORS_EVENT, this._onMergeNeighbors)
     this.refreshMergeNeighborUnseen()
@@ -9973,6 +9981,14 @@ export default {
     handleSyncVariable() {
       if (this.$refs.variablePanel) this.$refs.variablePanel.syncDocument()
     },
+    // dev-board#3198: the server is back; read again what maintenance kept from loading, without touching what is open
+    reloadAfterMaintenance() {
+      if (this._collabDisposed) return
+      if (this.overviewUnread) this.onOverviewRetry()
+      if (this.switcherLoadFailed) this.loadSwitcherProjects()
+      this.fetchChatHistory(true)
+      if (this.collabLinked) this.fetchCollabState({ online: true })
+    },
     async fetchChatHistory(quiet = false) {
       if (!this.projectId) return
       if (!quiet) this.loadingHistory = true
@@ -9980,6 +9996,7 @@ export default {
       // The drawer should only open when user clicks the toggle button (toggleHistoryDrawer)
       try {
           const res = await getAiConversations(this.projectId)
+          this.chatHistoryUnread = ''
           // 后台任务「跑完未读」检测：上次快照 RUNNING → 本次终态，且不是当前正看的
           // 会话 → 记为未读（蓝点），点开该会话时清除
           const prevStatuses = this.convStatusSnapshot || {}
@@ -10030,7 +10047,8 @@ export default {
           }
       } catch (e) {
         console.error('Fetch history failed', e)
-        if (!quiet) uni.showToast({ title: this.$t('workbench.loadHistoryFailed'), icon: 'none' })
+        if (e?.maintenance) this.chatHistoryUnread = maintenanceText()
+        else if (!quiet) uni.showToast({ title: this.$t('workbench.loadHistoryFailed'), icon: 'none' })
       } finally {
         if (!quiet) this.loadingHistory = false
       }
@@ -10083,7 +10101,7 @@ export default {
             return true
         } catch (e) {
             console.error('Load chat failed', e)
-            uni.showToast({ title: this.$t('workbench.loadConversationFailed'), icon: 'none' })
+            uni.showToast({ title: e?.maintenance ? maintenanceText() : this.$t('workbench.loadConversationFailed'), icon: 'none' })
             return false
         } finally {
             this.loadingHistory = false

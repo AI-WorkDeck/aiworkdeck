@@ -52,6 +52,7 @@
 
 <script>
 import { getMobileReceiveStatus, checkMobileReceive } from '@/services/api.js'
+import { unreachableText } from '@/services/maintenance.js'
 import { requireCloudConsent } from '@/services/cloudAiConsent.js'
 import CloudAiConsentCard from '@/components/account/CloudAiConsentCard.vue'
 export default {
@@ -72,7 +73,7 @@ export default {
     // 公司网络挡在中间不会自己好：说清是哪一种、该请网管放行哪个地址（dev-board#1918）
     connectionText() {
       const reason = this.loadError ? '' : this.status.connectionReason
-      if (!['proxyPassword', 'inspected'].includes(reason)) return this.$t('workbench.mobileReceive.error_connection')
+      if (!['proxyPassword', 'inspected'].includes(reason)) return unreachableText(this.$t('workbench.mobileReceive.error_connection'))
       return this.$t('workbench.mobileReceive.error_' + reason, { host: this.status.connectionHost })
     },
     // 下载失败、下一轮自动重试的件
@@ -95,7 +96,7 @@ export default {
     summary() {
       if (this.hasFailure) return this.$t('workbench.mobileReceive.needsAttention')
       if (this.receivingCount) return this.$t('workbench.mobileReceive.receivingCount', { count: this.receivingCount })
-      if (this.connectionLost) return this.$t('workbench.mobileReceive.connectionLost')
+      if (this.connectionLost) return unreachableText(this.$t('workbench.mobileReceive.connectionLost'))
       if (this.retrying) return this.$t('workbench.mobileReceive.retryingCount', { count: this.retrying }, this.retrying)
       const saved = this.items.filter(i => ['saved', 'savedPendingAck'].includes(i.phase)).length
       if (saved) return this.$t('workbench.mobileReceive.savedCount', { count: saved })

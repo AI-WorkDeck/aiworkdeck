@@ -51,6 +51,16 @@ class RestoreIsolationTest {
         web.perform(get("/git/1/info/refs")).andExpect(status().isServiceUnavailable());
     }
 
+    /** The answer clients recognise as maintenance, never as an expired sign-in (dev-board#3198). */
+    @Test
+    void theAnswerSaysMaintenance() throws Exception {
+        var reply = web.perform(get("/api/auth/me")).andExpect(status().isServiceUnavailable()).andReturn().getResponse();
+        assertTrue(com.checkba.service.ServerMaintenance.in(reply.getStatus(), reply.getContentAsString(java.nio.charset.StandardCharsets.UTF_8)));
+        assertTrue(reply.getContentType().startsWith("application/json"));
+        assertEquals("60", reply.getHeader("Retry-After"));
+        assertEquals("no-store", reply.getHeader("Cache-Control"));
+    }
+
     @Test
     void nothingRunsOnASchedule() {
         assertTrue(context.getBeansOfType(ScheduledTaskHolder.class).values().stream().allMatch(holder -> holder.getScheduledTasks().isEmpty()));

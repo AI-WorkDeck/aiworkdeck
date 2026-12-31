@@ -394,5 +394,27 @@
     "tr-TR": "> Bu sohbette “Yalnızca yerel yapay zekâ” olarak ayarlanmış bilgi bankası notları kullanıldı; bu nedenle bulut yapay zekâsıyla devam edemez. Yeni bir sohbet başlatın veya bu bilgisayardaki yapay zekâya geri dönün.",
     "vi-VN": "> Cuộc trò chuyện này đã dùng ghi chú trong kho kiến thức được đặt là “Chỉ dùng AI trên máy”, nên không thể tiếp tục với AI đám mây. Hãy mở cuộc trò chuyện mới hoặc chuyển lại sang AI trên máy tính này.",
     "zh-TW": "> 這個對話用到了設為「只用本機 AI」的知識庫筆記，不能改用雲端 AI 繼續。請新開對話，或換回本機 AI。"
+  },
+  "maintenance": {
+    "en-US": "> Under maintenance. Please try again later.",
+    "zh-CN": "> 正在维护，稍后恢复",
+    "ar-SA": "> الخدمة قيد الصيانة. يُرجى المحاولة لاحقًا.",
+    "de-DE": "> Wartungsarbeiten. Bitte versuchen Sie es später erneut.",
+    "el-GR": "> Γίνεται συντήρηση. Δοκιμάστε ξανά αργότερα.",
+    "es-ES": "> En mantenimiento. Inténtalo de nuevo más tarde.",
+    "fr-FR": "> Maintenance en cours. Veuillez réessayer plus tard.",
+    "hi-IN": "> रखरखाव चल रहा है। कृपया बाद में फिर कोशिश करें।",
+    "id-ID": "> Sedang dalam pemeliharaan. Silakan coba lagi nanti.",
+    "it-IT": "> Manutenzione in corso. Riprova più tardi.",
+    "ja-JP": "> メンテナンス中です。しばらくしてからもう一度お試しください。",
+    "ko-KR": "> 점검 중입니다. 잠시 후 다시 시도하세요.",
+    "ms-MY": "> Sedang diselenggara. Sila cuba lagi kemudian.",
+    "nl-NL": "> Er is onderhoud bezig. Probeer het later opnieuw.",
+    "pt-BR": "> Em manutenção. Tente novamente mais tarde.",
+    "ru-RU": "> Идёт техническое обслуживание. Повторите попытку позже.",
+    "th-TH": "> อยู่ระหว่างการบำรุงรักษา โปรดลองอีกครั้งภายหลัง",
+    "tr-TR": "> Bakım yapılıyor. Lütfen daha sonra tekrar deneyin.",
+    "vi-VN": "> Đang bảo trì. Vui lòng thử lại sau.",
+    "zh-TW": "> 正在維護，稍後恢復"
   }
 }

@@ -387,8 +387,7 @@ public class AwdkLoginService {
                     LangText.of("账户 Key 无效或已被撤销，请到官网账户页重新生成", "Account key is invalid or has been revoked; please generate a new one on the website account page"));
         }
         if (status >= 500) {
-            throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.branded("[[brand]] 服务器暂时不可用，请稍后重试", "The [[brand]] server is temporarily unavailable, please retry shortly"));
+            throw AccountException.serverDown(reply);
         }
         if (status < 200 || status >= 300) {
             throw new AccountException(AccountException.Kind.MALFORMED,

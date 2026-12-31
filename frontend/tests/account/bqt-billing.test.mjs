@@ -156,8 +156,8 @@ test('API business errors with a bqt reason use the localized notice and never o
     .replaceAll("import('@/utils/requireAccount.js')", 'loadAccountUi()')
   const run = async backend => {
     const prompts = []
-    const request = new Function('needsCloudEpoch', 'uni', 'getApiBaseUrl', 'getAuthHeaders', 't', 'accountRequiredError', 'isCreditsRequired', 'isAccountRequired', 'loadAccountUi', 'getCloudAccountGeneration', 'isDesktopHost', 'console',
-      source + '\nreturn request')(needsCloudEpoch,
+    const request = new Function('noteAnswer', 'needsCloudEpoch', 'uni', 'getApiBaseUrl', 'getAuthHeaders', 't', 'accountRequiredError', 'isCreditsRequired', 'isAccountRequired', 'loadAccountUi', 'getCloudAccountGeneration', 'isDesktopHost', 'console',
+      source + '\nreturn request')(() => null, needsCloudEpoch,
       { request: options => { options.success({ statusCode: 200, data: backend }); return {} } },
       () => 'https://synthetic.invalid', () => ({}), key => key, accountRequiredError, isCreditsRequired, isAccountRequired,
       async () => ({ requireAccountFor4011: async () => { prompts.push('login') }, requireRecharge: async () => { prompts.push('recharge') } }),

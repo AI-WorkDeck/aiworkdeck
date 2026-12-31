@@ -18,8 +18,8 @@ function harness(response, status = 200) {
     return source.slice(match.index, source.indexOf(end, match.index)).replace('export ', '')
   }
   const code = block('fetchProjectFileBytes', '// Web 插件面板') + block('createComparisonFile', '// xlsx / pptx：')
-  const api = new Function('XMLHttpRequest', 'getApiBaseUrl', 'getAuthHeaders', 'getSessionId', 't', 'getCloudWriteHeaders', code + ';return {fetchProjectFileBytes,createComparisonFile}')(
-    XHR, () => 'http://localhost:9696', () => ({ 'Content-Type': 'application/json', 'X-Session-Id': 'test-session' }), () => 'test-session', (k) => k, async (_url, _method, headers) => headers)
+  const api = new Function('noteXhr', 'XMLHttpRequest', 'getApiBaseUrl', 'getAuthHeaders', 'getSessionId', 't', 'getCloudWriteHeaders', code + ';return {fetchProjectFileBytes,createComparisonFile}')(
+    () => null, XHR, () => 'http://localhost:9696', () => ({ 'Content-Type': 'application/json', 'X-Session-Id': 'test-session' }), () => 'test-session', (k) => k, async (_url, _method, headers) => headers)
   return { api, calls }
 }
 const payload = { bytes: new Uint8Array([80, 75, 3, 4]), name: 'comparison.docx', baseFileId: 1, revisedFileId: 2, baseSha256: 'a'.repeat(64), revisedSha256: 'b'.repeat(64) }

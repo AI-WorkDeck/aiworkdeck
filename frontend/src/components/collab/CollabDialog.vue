@@ -343,6 +343,7 @@
 </template>
 
 <script>
+import { unreachableText } from '@/services/maintenance.js'
 import { personalName } from '@/utils/editorAuthor.js'
 import { showLargeFileBackupBlock } from '@/utils/largeFileBackup.js'
 const isClientRole = (role) => typeof role === 'string' && role.startsWith('CLIENT')
@@ -475,7 +476,7 @@ export default {
           : this.$t('version.removedFromCaseFileSelf')
       }
       // C50: same wording as the header chip while a queued 交稿 waits for the network
-      if (this.cloud.offline) return this.$t(this.queued ? 'workbench.collabQueuedOffline' : 'version.libraryUnreachable')
+      if (this.cloud.offline) return unreachableText(this.$t(this.queued ? 'workbench.collabQueuedOffline' : 'version.libraryUnreachable'))
       if (this.cloud.myRole === 'READ_ONLY' && !this.cloud.remoteAhead) return this.$t('version.readOnlyMemberState')
       if (withoutOwner(this.cloud) && !this.cloud.remoteAhead) {
         return ownerlessText((k) => this.$t(k), this.cloud, this.cloud.pendingUpload || this.working)

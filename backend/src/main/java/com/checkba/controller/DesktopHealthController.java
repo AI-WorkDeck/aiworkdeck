@@ -53,6 +53,14 @@ public class DesktopHealthController {
                 || (localRootWatchService != null && localRootWatchService.isRegistering()));
     }
 
+    /** Remote servers this backend found under maintenance (dev-board#3198): {@code {maintenance: {until} | null}}. */
+    @GetMapping("/api/desktop/maintenance")
+    public Map<String, Object> maintenance() {
+        var body = new java.util.HashMap<String, Object>();
+        body.put("maintenance", com.checkba.service.ServerMaintenance.current());
+        return body;
+    }
+
     @GetMapping("/api/desktop/health")
     public ResponseEntity<Map<String, String>> health() {
         // A listening server/database can precede repository validation, runners and ready listeners.

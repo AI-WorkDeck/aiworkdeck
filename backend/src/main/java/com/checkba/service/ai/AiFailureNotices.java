@@ -45,6 +45,7 @@ public final class AiFailureNotices {
     /** 与 userMessage.js 的 KEY_INVALID / TIMEOUT 同一判据：上游只给文本、没有分类时靠它。 */
     private static final Pattern KEY_INVALID = Pattern.compile(
             "(invalid|incorrect|bad)[ _-]?api[ _-]?key|api key[^.]{0,20}(invalid|rejected)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MAINTENANCE = Pattern.compile("\"maintenance\"\\s*:\\s*\\{");
     private static final Pattern TIMEOUT = Pattern.compile("time(?:d)?[ -]?out|超时", Pattern.CASE_INSENSITIVE);
 
     /**
@@ -70,6 +71,9 @@ public final class AiFailureNotices {
         // 没配模型（dev-board#2611）先认：重试不会好，不能落到「操作没有完成，请重试」
         for (Throwable t = err; t != null; t = t.getCause() == t ? null : t.getCause()) {
             if (t instanceof ChatModelFactory.ModelNotConfiguredException) return MODEL_NOT_CONFIGURED;
+            // The AI service answered with its maintenance body (dev-board#3198)
+            if (t.getMessage() != null && MAINTENANCE.matcher(t.getMessage()).find()) return "maintenance";
+            if (t instanceof com.checkba.service.account.AccountException a && com.checkba.service.ServerMaintenance.REASON.equals(a.getReason())) return "maintenance";
         }
         LlmErrorClassifier.Kind k = kind != null ? kind : LlmErrorClassifier.classify(err);
         String raw = err == null || err.getMessage() == null ? "" : err.getMessage();

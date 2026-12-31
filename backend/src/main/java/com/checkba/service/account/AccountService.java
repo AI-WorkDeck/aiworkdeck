@@ -517,6 +517,7 @@ public class AccountService {
                             + LangText.of("），请到官网账户页查看", "), please check the website account page"));
         }
         if (reply.status() == 503) {
+            if (com.checkba.service.ServerMaintenance.in(reply.status(), reply.body())) throw AccountException.serverDown(reply);
             throw new AccountException(AccountException.Kind.NETWORK,
                     LangText.of("官网 AI 账户服务暂不可用，请稍后重试", "The website's AI account service is temporarily unavailable, please retry shortly"));
         }
@@ -1697,8 +1698,7 @@ public class AccountService {
             }
         }
         if (status >= 500) {
-            throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.branded("[[brand]] 服务器暂时不可用，请稍后重试", "The [[brand]] server is temporarily unavailable, please retry shortly"));
+            throw AccountException.serverDown(reply);
         }
         if (status < 200 || status >= 300) {
             throw new AccountException(AccountException.Kind.MALFORMED,

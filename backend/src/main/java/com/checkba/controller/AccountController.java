@@ -1044,6 +1044,10 @@ public class AccountController {
         result.put("message", e.getMessage());
         if (e.getReason() != null) {
             result.put("reason", e.getReason());
+            // The page shows the expected time when there is one (dev-board#3198)
+            Map<String, Object> down = com.checkba.service.ServerMaintenance.REASON.equals(e.getReason())
+                    ? com.checkba.service.ServerMaintenance.current() : null;
+            if (down != null && down.get("until") != null) result.put("maintenanceUntil", down.get("until"));
         }
         return ResponseEntity.ok(result);
     }

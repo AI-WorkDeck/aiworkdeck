@@ -915,6 +915,7 @@
 </template>
 
 <script>
+import { onServerRecovered } from '@/services/maintenance.js'
 import { errorText } from '@/utils/errorToast.js'
 import { subscribeLocalProjectFileChanges, getProjectFiles, createFolder, createFile, renameFile, deleteFile, deleteFilePerm, getFilePermDiskPaths, restoreFile as restoreFileApi, getRecycleBinFiles, moveFile, batchDeleteFiles, batchMoveFiles, batchCopyFiles, getContributedTemplates, createFileFromContributedTemplate, importLocalFile, getProjectFileAccess, updateProjectFileAccess, convertFileToPdf, mergeFilesToPdf, getMergePdfProgress, fetchPrintablePdf, compressFilesToZip, extractArchive, getFileLocalPath, getApiBaseUrl } from '@/services/api.js'
 import { getAuthHeaders } from '@/utils/auth.js'
@@ -1477,6 +1478,7 @@ export default {
     }
   },
   mounted() {
+    this._stopServerWatch = onServerRecovered(() => { if (this.loadError?.maintenance) this.loadFiles() })
     this._fileChangesMounted = true
     loadAiBlockedFeature()
     this.subscribeLocalFileChanges()
@@ -1507,6 +1509,7 @@ export default {
   },
   beforeUnmount() {
     this.stopMergeProgress()
+    this._stopServerWatch?.()
     if (this._stopRevisionRefresh) this._stopRevisionRefresh()
     this._fileChangesMounted = false
     this.tagsRequest++

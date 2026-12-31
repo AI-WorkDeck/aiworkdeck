@@ -55,9 +55,7 @@ final class AccountLoginExchange {
         }
         int status = reply.status();
         if (status >= 500) {
-            throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.branded("[[brand]] 服务器暂时不可用，请稍后重试",
-                            "The [[brand]] server is temporarily unavailable, please retry shortly"));
+            throw AccountException.serverDown(reply);
         }
         Map<String, Object> parsed = parse(objectMapper, reply.body());
         if (status >= 200 && status < 300) {
@@ -97,9 +95,7 @@ final class AccountLoginExchange {
         }
         int status = reply.status();
         if (status >= 500) {
-            throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.branded("[[brand]] 服务器暂时不可用，请稍后重试",
-                            "The [[brand]] server is temporarily unavailable, please retry shortly"));
+            throw AccountException.serverDown(reply);
         }
         Map<String, Object> parsed = parse(objectMapper, reply.body());
         if (status >= 200 && status < 300) {

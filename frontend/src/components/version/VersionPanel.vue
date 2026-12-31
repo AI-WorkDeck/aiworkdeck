@@ -253,13 +253,13 @@ export default {
   },
   created() {
     // dev-board#1869: the local service came back (desktop health, see utils/localServiceRecovery.js)
-    if (typeof window !== 'undefined') window.addEventListener('awd:local-service-recovered', this.onLocalServiceRecovered)
+    if (typeof window !== 'undefined') { window.addEventListener('awd:local-service-recovered', this.onLocalServiceRecovered); window.addEventListener('awd:server-recovered', this.onLocalServiceRecovered) }
   },
   beforeUnmount() {
     this.refreshSeq += 1
     if (this.checkingTimer) clearTimeout(this.checkingTimer)
     this.checkingTimer = null
-    if (typeof window !== 'undefined') window.removeEventListener('awd:local-service-recovered', this.onLocalServiceRecovered)
+    if (typeof window !== 'undefined') { window.removeEventListener('awd:local-service-recovered', this.onLocalServiceRecovered); window.removeEventListener('awd:server-recovered', this.onLocalServiceRecovered) }
   },
   methods: {
     // dev-board#2536: while the backend is still checking (CHECKING), ask again about once a second for the first 30

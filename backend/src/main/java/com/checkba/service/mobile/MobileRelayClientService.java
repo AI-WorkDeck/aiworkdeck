@@ -12,6 +12,7 @@ import com.checkba.repository.ProjectRepository;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.CompanyNetworkBlock;
+import com.checkba.service.ServerMaintenance;
 import com.checkba.service.LangText;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.storage.StorageService;
@@ -3329,6 +3330,7 @@ public class MobileRelayClientService {
                 resp = send(method, path, jsonBody, token);
             }
             networkBlock = CompanyNetworkBlock.of(resp.statusCode());
+            ServerMaintenance.note(String.valueOf(resp.uri()), resp.statusCode(), resp.body());
             return resp;
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
@@ -3486,6 +3488,7 @@ public class MobileRelayClientService {
                     .build();
             HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
             networkBlock = CompanyNetworkBlock.of(resp.statusCode());
+            ServerMaintenance.note(String.valueOf(resp.uri()), resp.statusCode(), resp.body());
             if (networkBlock != null) {
                 log.warn("手机同步：桥接失败，代理要密码");
                 return null;

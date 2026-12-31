@@ -20,7 +20,7 @@ import {
 export const ERROR_KEYS = Object.freeze([
   'offline', 'timeout', 'localServiceDown', 'signInRequired', 'sessionExpired', 'forbidden',
   'balanceLow', 'balanceLowTurn', 'balanceTooLowForRequest', 'platformCreditsUnavailable', 'rateLimited', 'modelUnavailable', 'modelKeyInvalid', 'streamInterrupted',
-  'serverError', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
+  'serverError', 'maintenance', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
   'marketplaceUnavailable', 'pluginInstallFailed', 'accountReconnect', 'modelNotConfigured', 'localOnlyChat', 'unknown',
   ...OWN_AI_ERROR_KEYS,
 ])
@@ -31,7 +31,7 @@ const ACTION = {
   localOnlyChat: '',
   offline: 'retry', timeout: 'retry', localServiceDown: 'retry', signInRequired: 'signIn',
   sessionExpired: 'signIn', modelKeyInvalid: 'signIn', rateLimited: 'retry', modelUnavailable: 'retry',
-  streamInterrupted: 'retry', serverError: 'retry', conflict: 'refresh', notFound: 'refresh',
+  streamInterrupted: 'retry', serverError: 'retry', maintenance: 'retry', conflict: 'refresh', notFound: 'refresh',
   marketplaceUnavailable: 'refresh', pluginInstallFailed: 'retry', accountReconnect: 'reconnect', unknown: 'retry',
   // Q29: retrying with an empty wallet fails the same way; the button opens top-up instead.
   balanceLow: 'topUp',
@@ -129,6 +129,9 @@ export function toUserMessage(err, ctx = {}) {
   const done = (key) => ({ key, params: { ...(ctx.params || {}) }, action: key in ACTION ? ACTION[key] : 'retry', detail })
   const fallback = ERROR_KEYS.includes(ctx.fallbackKey) ? ctx.fallbackKey : 'unknown'
 
+  // dev-board#3198: a server under maintenance is neither an expired sign-in nor "something went wrong".
+  // The sentence has no time: it stays in the conversation, the status bar has the current estimate.
+  if (err && (err.maintenance || err.reason === 'maintenance')) return done('maintenance')
   // Account and billing first: they carry their own codes regardless of HTTP status.
   if (RECONNECT_KINDS.has(String(ctx.accountKind || (err && err.kind) || ''))) return done('accountReconnect')
   if (chosen && (!ctx.partial || chosen === 'localOnlyChat') && ERROR_KEYS.includes(chosen)) return done(chosen)

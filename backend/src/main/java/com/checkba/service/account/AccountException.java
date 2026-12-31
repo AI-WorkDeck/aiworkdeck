@@ -3,6 +3,9 @@
 
 package com.checkba.service.account;
 
+import com.checkba.service.LangText;
+import com.checkba.service.ServerMaintenance;
+
 /**
  * 与官网账户通信的失败分类。
  *
@@ -45,6 +48,15 @@ public class AccountException extends RuntimeException {
         super(message);
         this.kind = kind;
         this.reason = reason;
+    }
+
+    /** A 5xx from the website: under maintenance when it says so, otherwise temporarily unavailable. The connection stays. */
+    static AccountException serverDown(AccountTransport.Reply reply) {
+        if (ServerMaintenance.in(reply.status(), reply.body())) {
+            return new AccountException(Kind.NETWORK, ServerMaintenance.text(), ServerMaintenance.REASON);
+        }
+        return new AccountException(Kind.NETWORK, LangText.branded("[[brand]] 服务器暂时不可用，请稍后重试",
+                "The [[brand]] server is temporarily unavailable, please retry shortly"));
     }
 
     public Kind getKind() {

@@ -12,8 +12,8 @@ const requestSource = api.slice(api.indexOf('async function request(options)'), 
   .replaceAll("import('@/utils/requireAccount.js')", 'loadAccountUi()')
 function harness(backend, loggedIn = false) {
   const prompts = []
-  const request = new Function('needsCloudEpoch', 'uni', 'getApiBaseUrl', 'getAuthHeaders', 't', 'accountRequiredError', 'isCreditsRequired', 'isAccountRequired', 'loadAccountUi', 'getCloudAccountGeneration', 'isDesktopHost', 'console',
-    requestSource + '\nreturn request')(needsCloudEpoch,
+  const request = new Function('noteAnswer', 'needsCloudEpoch', 'uni', 'getApiBaseUrl', 'getAuthHeaders', 't', 'accountRequiredError', 'isCreditsRequired', 'isAccountRequired', 'loadAccountUi', 'getCloudAccountGeneration', 'isDesktopHost', 'console',
+    requestSource + '\nreturn request')(() => null, needsCloudEpoch,
     { request: options => { options.success({ statusCode: 200, data: backend }); return {} } },
     () => 'https://synthetic.invalid', () => ({}), key => key, accountRequiredError, isCreditsRequired, isAccountRequired,
     async () => ({ handleAccountExpired() {}, requireAccountFor4011: async () => { prompts.push('login'); return loggedIn }, requireRecharge: async () => { prompts.push('recharge') } }),

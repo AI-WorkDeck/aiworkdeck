@@ -1303,6 +1303,7 @@ public class CloudSyncService {
                 return m;
             }
             log.warn("云端状态检查 fetch 失败，仅回退为离线态: project={}", projectId, e);
+            com.checkba.service.ServerMaintenance.check(conn.getServerUrl());
             m.put("offline", true);
             return m;
         }
@@ -1941,6 +1942,7 @@ public class CloudSyncService {
             ProjectRemote binding = remoteRepository.findByProjectId(projectId).orElseThrow();
             downloadObjects(projectId, conn, binding.getRemoteProjectId(), ORIGIN_MASTER);
         } catch (VersionException e) {
+            com.checkba.service.ServerMaintenance.check(conn.getServerUrl());
             return new UpdateResult(UpdateStatus.OFFLINE, List.of(), null);
         }
         if (remoteSha == null

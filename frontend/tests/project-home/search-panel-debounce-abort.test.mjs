@@ -167,6 +167,7 @@ function loadRequest(uniStub) {
   const end = API.indexOf('\n}\n', start)
   const src = API.slice(start, end + 2)
   const deps = {
+    noteAnswer: () => null,
     getApiBaseUrl: () => 'http://127.0.0.1:1',
     getCloudAccountGeneration: () => 0,
     needsCloudEpoch: () => false,

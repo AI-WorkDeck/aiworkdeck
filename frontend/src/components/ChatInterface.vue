@@ -1192,6 +1192,7 @@ import { ownAiProviderDisplayName } from '@/utils/ownAiAccounts.js'
 import { audioNeedingTranscription, isTranscribableMedia, transcribedAudioFileIds } from '@/utils/audioAttachment.js'
 import { getAuthHeaders, getCurrentUser, getSessionId } from '@/utils/auth.js'
 import { host } from '@/services/host.js'
+import { noteXhr } from '@/services/maintenance.js'
 import { watchLocalServiceRecovery } from '@/utils/localServiceRecovery.js'
 import { captureDroppedFiles, importDroppedFile, isPreImportReadError, savedUnderAnotherName } from '@/utils/fileTreeExternalDrop.js'
 import ChatSuggestionControl from './ChatSuggestionControl.vue'
@@ -5973,8 +5974,11 @@ export default {
         xhr.setRequestHeader('X-File-Total-Size', String(totalSize))
 
         xhr.onload = () => {
+          let down = null
           if (xhr.status >= 200 && xhr.status < 300) {
             resolve()
+          } else if ((down = noteXhr(url, xhr))) {
+            reject(down) // dev-board#3198: kept as a failed item, Retry works once the server is back
           } else if (xhr.status === 429) {
             // 服务器按用户限频：该项标为失败、可重试（建好的文件行会被复用）
             reject(Object.assign(new Error(t('common.tooManyRequests')), { status: 429 }))

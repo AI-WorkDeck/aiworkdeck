@@ -4,6 +4,7 @@
 package com.checkba.service.account;
 
 import com.checkba.service.CompanyNetworkBlock;
+import com.checkba.service.ServerMaintenance;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -128,6 +129,7 @@ public class HttpAccountTransport implements AccountTransport {
     /** 代理的 407 不是官网的答复：当成连不上，别落进 4xx 被说成验证码或口令不对（dev-board#1918）。 */
     private static Reply reply(HttpResponse<String> response) {
         CompanyNetworkBlock block = CompanyNetworkBlock.of(response.statusCode());
+        if (block == null) ServerMaintenance.note(String.valueOf(response.uri()), response.statusCode(), response.body());
         return block == null ? new Reply(response.statusCode(), response.body()) : new Reply(Reply.networkStatus(block), null);
     }
 

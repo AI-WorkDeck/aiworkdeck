@@ -14,6 +14,7 @@ function harness({ desktop = true, session = null, recover = async () => false }
   const calls = [], pending = []
   let generation = 0
   const deps = {
+    noteAnswer: () => null,
     needsCloudEpoch,
     uni: { request: options => { pending.push(options); return {} }, showToast: () => calls.push('toast'), reLaunch: () => calls.push('navigate') },
     getApiBaseUrl: () => 'http://127.0.0.1:19999', getAuthHeaders: () => session ? { 'X-Session-Id': session } : ({}), getSessionId: () => session, t: key => key,

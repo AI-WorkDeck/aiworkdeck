@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.config;
 
+import com.checkba.service.ServerMaintenance;
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -11,6 +12,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+
+import java.nio.charset.StandardCharsets;
 
 /**
  * A server started on a restored copy of its database (dev-board#2715): with {@code account.restore.isolated=true} it turns
@@ -37,8 +40,13 @@ public class RestoreIsolation {
         @Bean
         FilterRegistrationBean<Filter> turnEveryoneAway() {
             var filter = new FilterRegistrationBean<Filter>((request, response, chain) -> {
-                ((HttpServletResponse) response).setHeader("Retry-After", "300");
-                ((HttpServletResponse) response).setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                // The same answer the proxy gives during maintenance, so no client takes it for an expired sign-in (dev-board#3198)
+                var reply = (HttpServletResponse) response;
+                reply.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                reply.setHeader("Retry-After", String.valueOf(ServerMaintenance.RETRY_AFTER_SECONDS));
+                reply.setHeader("Cache-Control", "no-store");
+                reply.setContentType("application/json; charset=utf-8");
+                reply.getOutputStream().write(ServerMaintenance.BODY.getBytes(StandardCharsets.UTF_8));
             });
             filter.setOrder(Ordered.HIGHEST_PRECEDENCE);
             return filter;

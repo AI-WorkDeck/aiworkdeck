@@ -561,9 +561,9 @@ test('R1: both PPT endpoints suppress request/response body logs (including firs
     },
   }
   const { performPptGeneration, retryMissingPptPages } = new Function(
-    'uni', 'console', 'getCloudAccountGeneration', 'getApiBaseUrl', 'getAuthHeaders', 'needsCloudEpoch', 't',
+    'noteAnswer', 'uni', 'console', 'getCloudAccountGeneration', 'getApiBaseUrl', 'getAuthHeaders', 'needsCloudEpoch', 't',
     `${requestBlock}\n${functions}\nreturn { performPptGeneration, retryMissingPptPages }`
-  )(uni, consoleStub, () => 1, () => 'http://localhost:9999', () => ({}), () => false, (k) => k)
+  )(() => null, uni, consoleStub, () => 1, () => 'http://localhost:9999', () => ({}), () => false, (k) => k)
 
   // 1) First retryMissingPptPages (NO officialPermit in request) gets 409 carrying issued permit
   nextResponse = {

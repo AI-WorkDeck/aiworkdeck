@@ -345,4 +345,13 @@ class LlmErrorClassifierTest {
         }
         assertEquals("没有给出回答", LlmErrorClassifier.Kind.EMPTY_ANSWER.userFacingReason());
     }
+
+    /** dev-board#3198: the AI service answered with its maintenance body; the notice says so instead of "something went wrong". */
+    @Test
+    void maintenanceHasItsOwnNotice() {
+        var err = new RuntimeException("stream failed", new RuntimeException("{\"code\":503,\"maintenance\":{\"until\":null},\"message\":\"x\"}"));
+        assertEquals("maintenance", AiFailureNotices.keyFor(null, err));
+        assertNotEquals("maintenance", AiFailureNotices.keyFor(null, new RuntimeException("503 Service Unavailable")));
+        assertTrue(AiFailureNotices.text("maintenance").contains("正在维护"));
+    }
 }
