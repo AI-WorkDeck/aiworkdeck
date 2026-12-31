@@ -79,6 +79,7 @@ import { deleteMissingMobileBackups, getMissingMobileBackups, getMobileBackupCon
 import { ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { accountPageUrl } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
+import { errorText } from '@/utils/errorToast.js'
 // Per account: the list of missing files the user chose to keep. A different list is mentioned again.
 const KEPT_KEY = 'awd_missing_backups_kept:'
 export default {
@@ -199,7 +200,7 @@ export default {
         if (this.stopped || epoch !== this.epoch) return
         this.missingFiles = files; this.confirmingDelete = false
         this.state = { ...this.state, missingBackups: files.length }
-      } catch (_) { if (epoch === this.epoch) this.error = this.$t('workbench.mobileBackup.error') }
+      } catch (e) { if (epoch === this.epoch) this.error = errorText(e, this.$t('workbench.mobileBackup.error')) }
       finally { if (epoch === this.epoch) this.saving = false }
       // The poll that ran into `saving` stopped its own timer; a full space may have room again.
       if (!this.stopped && epoch === this.epoch) { clearTimeout(this.timer); this.timer = setTimeout(() => this.refresh(), 5000) }
@@ -217,7 +218,7 @@ export default {
         if (this.stopped || epoch !== this.epoch) return
         this.state = { ...result, available: true, accountScope: scope }
         this.open = false
-      } catch (_) { if (epoch === this.epoch) this.error = this.$t('workbench.mobileBackup.error') }
+      } catch (e) { if (epoch === this.epoch) this.error = errorText(e, this.$t('workbench.mobileBackup.error')) }
       finally { if (epoch === this.epoch) this.saving = false }
     },
   },

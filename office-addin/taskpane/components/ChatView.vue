@@ -864,7 +864,7 @@ async function startSample() {
     await runSample(() => (props.defaultProject ? props.projectId : ''),
       () => insertSampleContract(currentLang === 'zh'), () => sendQuick(t('sampleContractText')))
   } catch (e) {
-    notice.value = t('sampleContractFailed')
+    notice.value = errorText(e, t('sampleContractFailed'))
     blankDocument.value = await wordDocumentIsBlank()
   } finally {
     sampleBusy.value = false

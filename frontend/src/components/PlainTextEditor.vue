@@ -99,6 +99,7 @@ import { reanchorComment, buildPlanReviewPrompt } from '@/utils/planReview.js'
 import { createReviewExtensions } from '@/utils/planReviewExtensions.js'
 import PlanReviewBar from './PlanReviewBar.vue'
 import PlanReviewComments from './PlanReviewComments.vue'
+import { errorText } from '@/utils/errorToast.js'
 
 const AUTOSAVE_DELAY = 3000
 // 保存失败后的自动再存：间隔逐次拉长。502 = 请求交给了服务器、回答没收到，可能已经存上（dev-board#3198）：
@@ -690,7 +691,7 @@ export default {
         this.applyReviewSnapshot(snap)
       } catch (e) {
         console.warn('[PlainTextEditor] load review failed:', e)
-        if (req) uni.showToast({ title: this.$t('editor.planReview.openFailed'), icon: 'none' })
+        if (req) uni.showToast({ title: errorText(e, this.$t('editor.planReview.openFailed')), icon: 'none' })
       }
     },
 
@@ -750,7 +751,7 @@ export default {
         this.refreshReviewStats()
       } catch (e) {
         console.warn('[PlainTextEditor] add comment failed:', e)
-        uni.showToast({ title: this.$t('editor.planReview.commentFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('editor.planReview.commentFailed')), icon: 'none' })
       } finally {
         this.reviewCommentSaving = false
       }
@@ -765,7 +766,7 @@ export default {
         this.refreshReviewStats()
       } catch (e) {
         console.warn('[PlainTextEditor] delete comment failed:', e)
-        uni.showToast({ title: this.$t('editor.planReview.commentFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('editor.planReview.commentFailed')), icon: 'none' })
       }
     },
 
@@ -853,7 +854,7 @@ export default {
         this.exitReviewMode('submitted')
       } catch (e) {
         console.warn('[PlainTextEditor] submit review failed:', e)
-        uni.showToast({ title: this.$t('editor.planReview.submitFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('editor.planReview.submitFailed')), icon: 'none' })
       } finally {
         this.reviewSubmitting = false
       }
@@ -892,7 +893,7 @@ export default {
         this._discarding = false
         // 没放弃成功：本地修订仍是用户的内容，照常存
         if (this.dirty) this.scheduleSave()
-        uni.showToast({ title: this.$t('editor.planReview.discardFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('editor.planReview.discardFailed')), icon: 'none' })
       } finally {
         this._discarding = false
         this.reviewSubmitting = false

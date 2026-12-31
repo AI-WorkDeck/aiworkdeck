@@ -5,6 +5,7 @@
 import { t } from '@/i18n'
 import { getLabelledFiles, getVisibleLabel, removeVisibleLabel, setVisibleLabelOff } from '@/services/api.js'
 import { showDialog } from '@/utils/dialog.js'
+import { errorText } from './errorToast.js'
 
 /** 用户刚选了「不加」：工作台接着问要不要把刚才那批文件里的也去掉 */
 export const VISIBLE_LABEL_OFF_EVENT = 'awd:visible-label-off'
@@ -40,7 +41,7 @@ export async function requestNoLabel({ termsVersion, text }) {
     }
     return state
   } catch (e) {
-    uni.showToast({ title: t('account.visibleLabelSaveFailed'), icon: 'none' })
+    uni.showToast({ title: errorText(e, t('account.visibleLabelSaveFailed')), icon: 'none' })
     return { off: false }
   }
 }

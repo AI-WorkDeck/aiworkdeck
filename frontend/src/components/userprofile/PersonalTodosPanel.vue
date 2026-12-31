@@ -113,6 +113,7 @@ import { writableProjects } from '@/utils/personalCollections.js'
 import { taskStore, loadGlobal, updateTask, deleteTask } from '@/utils/taskStore.js'
 import TaskDialog from '@/components/calendar/TaskDialog.vue'
 import TaskRow from '@/components/calendar/TaskRow.vue'
+import { errorText } from '@/utils/errorToast.js'
 
 export default {
   name: 'PersonalTodosPanel',
@@ -232,7 +233,7 @@ export default {
         await updateTask(task.id, { status: nextStatus })
       } catch (e) {
         console.error('更新待办状态失败:', e)
-        uni.showToast({ title: this.$t('account.todoUpdateFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('account.todoUpdateFailed')), icon: 'none' })
       }
     },
     requestDelete(task) {
@@ -250,7 +251,7 @@ export default {
             uni.showToast({ title: this.$t('account.deleteSuccessToast'), icon: 'success' })
           } catch (e) {
             console.error('删除待办失败:', e)
-            uni.showToast({ title: this.$t('account.deleteFailedToast'), icon: 'none' })
+            uni.showToast({ title: errorText(e, this.$t('account.deleteFailedToast')), icon: 'none' })
           }
         },
       })

@@ -42,6 +42,7 @@ import { resetDocumentStampCache } from '@/utils/documentGeneratorSetting.js'
 import AwdSwitch from '@/components/AwdSwitch.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import SettingsRow from '@/components/settings/SettingsRow.vue'
+import { errorText } from '@/utils/errorToast.js'
 
 export default {
   name: 'DocGeneratorSetting',
@@ -83,7 +84,7 @@ export default {
         if (keep) await setVisibleLabelOff(false, this.visibleLabel.termsVersion)
         else await requestNoLabel(this.visibleLabel)
       } catch (e) {
-        uni.showToast({ title: this.$t('account.visibleLabelSaveFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('account.visibleLabelSaveFailed')), icon: 'none' })
       } finally {
         await this.loadVisibleLabel()
         this.visibleLabelBusy = false
@@ -115,7 +116,7 @@ export default {
         resetDocumentStampCache()
       } catch (e) {
         this.docGeneratorEnabled = prev
-        uni.showToast({ title: this.$t('account.docGeneratorSaveFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('account.docGeneratorSaveFailed')), icon: 'none' })
       } finally {
         this.docGeneratorBusy = false
       }

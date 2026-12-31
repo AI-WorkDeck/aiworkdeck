@@ -6697,7 +6697,7 @@ export default {
             })
             if (changed) await this.$refs.fileTree?.loadFiles?.()
         } catch (error) {
-            uni.showToast({ title: this.$t('fileTree.aiAccessFailed'), icon: 'none' })
+            uni.showToast({ title: errorText(error, this.$t('fileTree.aiAccessFailed')), icon: 'none' })
         }
     },
     // 第二个参数是给面板的同步回执：没回执，面板就把「选择器打不开」显示出来，
@@ -7229,7 +7229,7 @@ export default {
       } catch (e) {
         if (String(this.projectId) !== String(projectId)) return
         // Keep the failed draft editable; Enter can retry without opening another dialog.
-        uni.showToast({ title: this.$t('workbench.renameFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('workbench.renameFailed')), icon: 'none' })
       } finally {
         this.renameProjectSaving = false
         if (String(this.projectId) !== String(projectId)) this.cancelRenameProject()
@@ -8548,7 +8548,7 @@ export default {
           if (f.id === activeFile.id) f.name = oldName
         })
         this.$forceUpdate()
-        uni.showToast({ title: this.$t('workbench.renameSyncFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('workbench.renameSyncFailed')), icon: 'none' })
       }
     },
 

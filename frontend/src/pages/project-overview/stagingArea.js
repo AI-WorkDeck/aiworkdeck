@@ -5,6 +5,7 @@
 // 经展开进组件 methods（纯搬移，Phase 2 外置），`this` 即 project-overview 页面实例。
 
 import { getProjectFiles, createFolder, batchMoveFiles } from '@/services/api.js'
+import { errorText } from '@/utils/errorToast.js'
 
 export const stagingAreaMethods = {
     async ensureStagingFolder() {
@@ -130,7 +131,7 @@ export const stagingAreaMethods = {
         uni.showToast({ title: this.$t('workbenchOps.addedToStaging'), icon: 'success' })
       } catch (e) {
         console.error('Failed to move files to staging:', e)
-        uni.showToast({ title: this.$t('workbenchOps.addToStagingFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('workbenchOps.addToStagingFailed')), icon: 'none' })
       }
     },
     // 真实 OS 文件拖拽（Finder/Explorer/桌面）落进暂存区（FileStagingArea.onDrop 的
@@ -187,7 +188,8 @@ export const stagingAreaMethods = {
        } catch (e) {
          console.error('Failed to remove from staging:', e)
          // 如果恢复失败（可能原目录已删除），尝试移动到根目录
-         if (targetParentId !== null) {
+         // 没得到明确回答时不再移：第一次可能已经移好了
+         if (targetParentId !== null && !e?.maybeProcessed && !e?.maintenance) {
            try {
              await batchMoveFiles(this.projectId, [id], null)
              delete this.stagingOriginalParents[id]
@@ -199,7 +201,7 @@ export const stagingAreaMethods = {
              console.error('Fallback to root also failed:', e2)
            }
          }
-         uni.showToast({ title: this.$t('workbenchOps.removeFromStagingFailed'), icon: 'none' })
+         uni.showToast({ title: errorText(e, this.$t('workbenchOps.removeFromStagingFailed')), icon: 'none' })
        }
     },
     handleStagingCompare(files) {
