@@ -6,6 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { withEngineShape } from '../../src/utils/docxEngineShape.js'
+import { readZipEntryText } from '../../src/utils/docxAppProps.js'
 import { docx } from '../lowa-e2e/fixtures/untouched-text-docx.mjs'
 
 const NS = 'xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"'
@@ -38,16 +39,27 @@ async function save(file, opened, saved = opened, { baseline = true } = {}) {
 const kept = result => { assert.deepEqual([result.success, result.code, result.retryable], [false, 'DOCX_INVALID_XML', false]); assert.ok(result.copy?.length > 1000) }
 const saved = result => { assert.equal(result.success, true); assert.ok(result.bytes.length > 1000) }
 
-test('a label that opening put under the picture is kept as a copy', async () => {
+const bodyOf = async result => { saved(result); return readZipEntryText(result.bytes, 'word/document.xml') }
+const behind = xml => [...xml.matchAll(/ behindDoc="(\d)"/g)].map(m => m[1]).join('')
+
+test('a label that opening put under the picture is saved in front of it again', async () => {
   const file = p(LABEL('选择文件'), PICTURE), opened = p(SAVED_LABEL('选择文件'), PICTURE)
-  kept(await save(file, opened))
-  kept(await save(file, opened, opened + p(t('加一段'))))
+  assert.equal(behind(await bodyOf(await save(file, opened))), '0')
+  assert.equal(behind(await bodyOf(await save(file, opened, p(t('加一段')) + opened))), '0')
+  // One that was behind the text in the file stays there.
+  assert.equal(behind(await bodyOf(await save(p(LABEL('选择文件'), PICTURE, LABEL('底图', -5)), p(SAVED_LABEL('选择文件'), PICTURE, SAVED_LABEL('底图'))))), '01')
+})
+
+test('a label under the picture that cannot be told for sure is kept as a copy', async () => {
+  const file = p(LABEL('选择文件'), PICTURE), opened = p(SAVED_LABEL('选择文件'), PICTURE)
   kept(await save(file, opened, p(SAVED_LABEL('选好文件'), PICTURE)))
+  // Two alike, one of them behind in the file, and one of the two deleted: nobody knows which is left.
+  kept(await save(p(LABEL('图'), PICTURE, LABEL('图', -5)), p(SAVED_LABEL('图'), PICTURE, SAVED_LABEL('图')), p(PICTURE, SAVED_LABEL('图'))))
 })
 
 test('a label that stays where it was saves', async () => {
   saved(await save(p(LABEL('选择文件'), PICTURE), p(SAVED_LABEL('选择文件', 0), PICTURE)))
-  saved(await save(p(LABEL('选择文件', -5), PICTURE), p(SAVED_LABEL('选择文件'), PICTURE)))
+  assert.equal(behind(await bodyOf(await save(p(LABEL('选择文件', -5), PICTURE), p(SAVED_LABEL('选择文件'), PICTURE)))), '1')
   saved(await save(p(LABEL('选择文件')), p(SAVED_LABEL('选择文件'))))
   saved(await save(p(LABEL(''), PICTURE), p(SAVED_LABEL(''), PICTURE)))
 })
@@ -57,7 +69,18 @@ test('what somebody did to a label is theirs', async () => {
   saved(await save(file, opened, p(SAVED_LABEL('选择文件', 0), PICTURE)))
   saved(await save(file, opened, p(PICTURE)))
   saved(await save(file, opened, p(SAVED_LABEL('选择文件'))))
-  saved(await save(file, p(SAVED_LABEL('选择文件', 0), PICTURE), opened))
+  assert.equal(behind(await bodyOf(await save(file, p(SAVED_LABEL('选择文件', 0), PICTURE), opened))), '1')
+})
+
+test('a label somebody brought to the front and later sent behind is no longer put back', async () => {
+  const parts = await Promise.all([p(LABEL('选择文件'), PICTURE), p(SAVED_LABEL('选择文件'), PICTURE), p(SAVED_LABEL('选择文件', 0), PICTURE)].map(x => docx(x)))
+  let now = parts[1]
+  const relay = withEngineShape({ dispose() {}, async executeCommand(action) { return action === 'load_document' ? { success: true, baselineBytes: parts[1] } : { success: true, bytes: now } } })
+  await relay.executeCommand('load_document', { bytes: parts[0] })
+  const saves = async bytes => { now = bytes; return behind(await bodyOf(await relay.executeCommand('export_document'))) }
+  assert.equal(await saves(parts[1]), '0')
+  assert.equal(await saves(parts[2]), '0')
+  assert.equal(await saves(parts[1]), '1')
 })
 
 test('a gradient that opening turned round is kept as a copy, in a header and without words too', async () => {
@@ -74,15 +97,42 @@ test('a gradient that runs as before, or that somebody changed, saves', async ()
 })
 
 test('WordArt that opening made plain text is kept as a copy', async () => {
-  for (const file of [p(ART('Annual &amp; Report&#xA;')), p(DRAWN_ART('Annual &amp; Report', 'textArchUp'))]) {
-    const opened = p(DRAWN_ART('Annual &amp; Report'))
-    kept(await save(file, opened))
-    kept(await save(file, opened, opened + p(t('加一段'))))
-    kept(await save(file, opened, p(DRAWN_ART('Annual Report'))))
-    kept(await save(file, p(DRAWN_ART('Annual &amp; Report', 'textNoShape'))))
-    kept(await save(file, p(DRAWN_ART(''))))
-    saved(await save(file, opened, p(t('字'))))
+  const file = p(ART('Annual &amp; Report&#xA;')), opened = p(DRAWN_ART('Annual &amp; Report'))
+  kept(await save(file, opened))
+  kept(await save(file, opened, opened + p(t('加一段'))))
+  kept(await save(file, opened, p(DRAWN_ART('Annual Report'))))
+  kept(await save(file, p(DRAWN_ART('Annual &amp; Report', 'textNoShape'))))
+  kept(await save(file, p(DRAWN_ART(''))))
+  saved(await save(file, opened, p(t('字'))))
+})
+
+test('bent words the engine wrote straight are bent again, and save', async () => {
+  const file = p(DRAWN_ART('Annual &amp; Report', 'textArchUp')), opened = p(DRAWN_ART('Annual &amp; Report')), more = p(DRAWN_ART('另一框')) + p(t('加一段'))
+  for (const [was, now] of [[opened, opened + more], [p(DRAWN_ART('Annual &amp; Report', 'textNoShape')), undefined], [opened, undefined]]) {
+    const xml = await bodyOf(await save(file, was, now))
+    assert.match(xml, /<wps:bodyPr fromWordArt="1"><a:prstTxWarp prst="textArchUp"\/><\/wps:bodyPr>/)
+    assert.equal(xml.match(/prstTxWarp/g).length, 1)
   }
+  // Words that also stand in a plain box cannot be told apart: a copy, as before.
+  kept(await save(file + p(DRAWN_ART('Annual &amp; Report')), opened + opened))
+  // Words somebody rewrote are not those of the file, and a bend that opening kept is somebody's to take out.
+  kept(await save(file, opened, p(DRAWN_ART('Annual Report'))))
+  assert.doesNotMatch(await bodyOf(await save(file, file, opened)), /prstTxWarp/)
+})
+
+test('the engine is given a gradient with the positive angle that means the same', async () => {
+  const given = async file => {
+    let bytes
+    const relay = withEngineShape({ dispose() {}, async executeCommand(action, params) { bytes = params.bytes; return { success: true } } })
+    await relay.executeCommand('load_document', { bytes: file })
+    return bytes
+  }
+  const angles = async (bytes, part) => [...(await readZipEntryText(bytes, part)).matchAll(/\sangle="([^"]*)"/g)].map(m => m[1])
+  const file = await given(await docx(p(BAND(-90), BAND(-45.5), BAND(-180), BAND(30)), { headers: { header1: p(BAND(-90)) } }))
+  assert.deepEqual(await angles(file, 'word/document.xml'), ['90', '134.5', '0', '30'])
+  assert.deepEqual(await angles(file, 'word/header1.xml'), ['90'])
+  const plain = await docx(p(BAND(90), BAND(0)))
+  assert.equal(await given(plain), plain)
 })
 
 test('WordArt that is still WordArt, or a watermark in a header no page shows, saves', async () => {
@@ -110,7 +160,7 @@ test('comparing keeps what is known of the open file, and the next file starts a
   } })
   await relay.executeCommand('load_document', { bytes: file })
   await relay.executeCommand('compare_document', { baseBytes: other })
-  kept(await relay.executeCommand('export_document'))
+  assert.equal(behind(await bodyOf(await relay.executeCommand('export_document'))), '0')
   await relay.executeCommand('load_document', { bytes: other })
   saved(await relay.executeCommand('export_document'))
 })
