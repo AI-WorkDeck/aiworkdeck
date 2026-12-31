@@ -20,6 +20,7 @@ public final class OfficePackageLoss {
     private static final int MAX_PART = 64 * 1024 * 1024;
     private static final long MAX_TOTAL = 256L * 1024 * 1024;
     private static final Pattern INFRASTRUCTURE = Pattern.compile("/(?:officeDocument|styles|stylesWithEffects|tableStyles|printerSettings|viewProps|settings|webSettings|fontTable|numbering|theme|themeOverride|sharedStrings|calcChain|worksheet|slide|slideLayout|slideMaster|notesMaster|notesSlide|header|footer|footnotes|endnotes|extended-properties|custom-properties|core-properties|thumbnail|hyperlink)$");
+    private static final Set<String> SHOWN_BY_REFERENCE = Set.of("images", "charts", "media");
     public record Finding(String kind, int count, String fingerprint) {}
     private record Owner(PackagePart part, String role) {}
 
@@ -58,15 +59,20 @@ public final class OfficePackageLoss {
                 Owner owner = queue.remove();
                 String name = owner.part() == null ? "" : owner.part().getPartName().getName();
                 if (!seen.add(name)) continue;
+                var relationships = owner.part() == null ? pkg.getRelationships() : owner.part().getRelationships();
+                // Relationship ids this part names somewhere; null when it cannot be read for them, which counts as named.
+                Set<String> named = null;
                 if (owner.part() != null && owner.part().getContentType().endsWith("+xml")
                         && !owner.role().endsWith("-properties")) {
                     byte[] xml;
                     try (var input = owner.part().getInputStream()) { xml = input.readNBytes(MAX_PART + 1); }
                     total += xml.length;
                     if (xml.length > MAX_PART || total > MAX_TOTAL) throw new IOException("OFFICE_INSPECTION_LIMIT");
-                    inspectXml(xml, owner.role(), inventory);
+                    named = new HashSet<>();
+                    var ids = new HashSet<String>();
+                    for (var relationship : relationships) ids.add(relationship.getId());
+                    inspectXml(xml, owner.role(), inventory, ids, named);
                 }
-                var relationships = owner.part() == null ? pkg.getRelationships() : owner.part().getRelationships();
                 for (var relationship : relationships) {
                     if (relationship.getTargetMode() == TargetMode.EXTERNAL) continue;
                     PackagePart target = owner.part() == null ? pkg.getPart(relationship) : owner.part().getRelatedPart(relationship);
@@ -75,10 +81,12 @@ public final class OfficePackageLoss {
                     if (relation.endsWith("/officeDocument")) documentFound = true;
                     String kind = feature(type, relation);
                     if (kind == null && !INFRASTRUCTURE.matcher(relation).find()) ignored++;
+                    // Word and others leave pictures registered that nothing shows any more; the editor does not write those back.
+                    if (kind != null && SHOWN_BY_REFERENCE.contains(kind) && named != null && !named.contains(relationship.getId())) kind = null;
                     if ("charts".equals(kind) && !counted.add(kind + ":" + target.getPartName().getName())) kind = null;
                     if (kind != null) {
                         String content = type, normalizedRelation = relation;
-                        if (Set.of("images", "charts", "media").contains(kind)) { content = kind; normalizedRelation = kind; }
+                        if (SHOWN_BY_REFERENCE.contains(kind)) { content = kind; normalizedRelation = kind; }
                         if (kind.equals("embeddedFiles")) {
                             String targetName = target.getPartName().getName();
                             content = hashes.get(targetName);
@@ -105,7 +113,7 @@ public final class OfficePackageLoss {
         catch (Exception error) { throw new IOException("OFFICE_INSPECTION_FAILED", error); }
     }
 
-    private static void inspectXml(byte[] xml, String role, Map<String, Integer> inventory) throws Exception {
+    private static void inspectXml(byte[] xml, String role, Map<String, Integer> inventory, Set<String> ids, Set<String> named) throws Exception {
         var factory = javax.xml.parsers.SAXParserFactory.newInstance();
         factory.setNamespaceAware(true);
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
@@ -115,6 +123,11 @@ public final class OfficePackageLoss {
         reader.setContentHandler(new org.xml.sax.helpers.DefaultHandler() {
             final java.util.ArrayList<String> previous = new java.util.ArrayList<>(java.util.List.of(""));
             @Override public void startElement(String uri, String local, String qualified, org.xml.sax.Attributes attrs) throws org.xml.sax.SAXException {
+                if (!ids.isEmpty()) for (int i = 0; i < attrs.getLength(); i++)
+                    for (var words = new StringTokenizer(attrs.getValue(i), " \t\r\n,"); words.hasMoreTokens();) {
+                        String word = words.nextToken();
+                        if (ids.contains(word)) named.add(word);
+                    }
                 String kind = null, signature = "";
                 if ((uri.equals("http://schemas.openxmlformats.org/officeDocument/2006/math") || uri.equals("http://purl.oclc.org/ooxml/officeDocument/math")) && local.equals("oMath")) kind = "equations";
                 if (uri.equals("http://schemas.openxmlformats.org/wordprocessingml/2006/main") || uri.equals("http://purl.oclc.org/ooxml/wordprocessingml/main")) {
