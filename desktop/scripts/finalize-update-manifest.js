@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Called only after both platform artifacts exist. The only step that signs: the manifest from the build is unsigned,
 // is checked here against the previous manifest and the files about to be published, and is signed after that.
-// Usage: node scripts/finalize-update-manifest.js <artifacts dir> <version> [previous manifest, with its .sig next to it]
+// Usage: node scripts/finalize-update-manifest.js <artifacts dir> <version> <previous manifest, with its .sig next to it>
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
@@ -71,5 +71,9 @@ function githubFirst(value) {
   }
   return out
 }
-if (require.main === module) loadPrevManifest(process.argv[4]).then((prev) => finalize(process.argv[2], process.argv[3], process.env.UPDATE_SIGNING_KEY, { prev })).catch((e) => { console.error(e.message); process.exitCode = 1 })
+if (require.main === module) (async () => {
+  if (!process.argv[4]) throw new Error('The previous manifest is missing')
+  const prev = await loadPrevManifest(process.argv[4])
+  await finalize(process.argv[2], process.argv[3], process.env.UPDATE_SIGNING_KEY, { prev })
+})().catch((e) => { console.error(e.message); process.exitCode = 1 })
 module.exports = { finalize, githubFirst }

@@ -209,6 +209,9 @@ test('核对来历：本版对本次产出，旧版对上一版，三个组件�
   refused((c) => { c['0.97'] = c['0.98'] }, /0\.97 通道和上一版不一致/)
   refused((c) => { delete c['0.98'] }, /0\.98 通道和上一版不一致/)
   assert.throws(() => check(undefined, null), /0\.98 通道和上一版不一致/)
+  for (const [key, latest] of [['0.99', '0.99.1'], ['0.99', '0.99.2'], ['0.98', '0.99.1'], ['0.100', '0.100.0']]) {
+    assert.throws(() => check(undefined, { channels: { ...prev.channels, [key]: { ...prev.channels[key], latest } } }), /0\.99\.1 必须更高/)
+  }
 })
 
 test('组件以外的内容只由版本号和上一版决定；latestMajor 不降', () => {

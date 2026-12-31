@@ -30,7 +30,7 @@ const https = require('https')
 const http = require('http')
 
 const { brand } = require('../main/brand')
-const { parseVersion } = require('../main/services/overlay')
+const { parseVersion, compareVersions } = require('../main/services/overlay')
 
 /**
  * Where a release file is published, one address per manifest address of the brand: a GitHub release asset, or
@@ -176,6 +176,8 @@ const COMPONENTS = ['backend-app', 'frontend-h5', 'zetaoffice-wrapper']
 function checkOrigins(manifest, { version, major, dir, prev }) {
   const { [major]: channel, ...others } = manifest.channels
   const { [major]: channelBefore, ...othersBefore } = (prev && prev.channels) || {}
+  const newer = Object.values((prev && prev.channels) || {}).map((c) => c.latest).find((v) => compareVersions(v, version) >= 0)
+  if (newer) throw new Error(`上一版清单里已经有 ${newer}，${version} 必须更高`)
   for (const key of new Set([...Object.keys(others), ...Object.keys(othersBefore)])) {
     if (!isDeepStrictEqual(others[key], othersBefore[key])) throw new Error(`清单里 ${key} 通道和上一版不一致`)
   }

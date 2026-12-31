@@ -126,6 +126,16 @@ test('发布汇总：缺任一平台拒绝，齐套后绑定真实字节哈希�
   assert.ok(mac.urls.every(url => url.endsWith('/AI.WorkDeck-0.12.1-arm64.dmg')))
 })
 
+test('发布汇总：命令行没给上一版清单就停，不签名', (t) => {
+  const { dir } = releaseDir(t)
+  writeInstallers(dir)
+  const key = crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' })
+  const result = require('child_process').spawnSync(process.execPath, [path.join(__dirname, '../scripts/finalize-update-manifest.js'), dir, '0.12.1'], { encoding: 'utf8', env: { ...process.env, UPDATE_SIGNING_KEY: key } })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /previous manifest is missing/)
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'patch')).sort(), ['manifest.json', 'patch-backend-app-0.12.1.tar.gz'])
+})
+
 test('发布汇总：签名前逐个核对补丁，多一个、少一个、不一致都停', async (t) => {
   const { dir, prev, component, write, run, refused } = releaseDir(t)
   writeInstallers(dir)
