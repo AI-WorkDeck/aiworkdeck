@@ -906,7 +906,7 @@ class ChatModelFactoryTest {
         when(platformAiChannel.apiKey()).thenReturn("sk-or-intl-runtime");
         factory.clearCache();
         assertEquals(OpenRouterStreamingChatModel.ProviderRouting.intl(zdrOnly, java.util.List.of("DeepInfra", "Azure"),
-                        java.util.List.of("DeepSeek", "Moonshot AI", "Alibaba", "Baidu", "SiliconFlow", "StreamLake")),
+                        java.util.List.of("DeepSeek", "Moonshot AI", "Alibaba", "Baidu", "SiliconFlow", "StreamLake", "GMICloud")),
                 PlatformAiUserScope.call(72L, () -> routeOf.apply(factory.getChatModel(flash))),
                 "国际平台通道（OpenRouter 运行时 key）带完整国际站策略");
         when(platformAiChannel.apiKey()).thenReturn("awdai_account-a");

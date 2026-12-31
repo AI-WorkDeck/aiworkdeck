@@ -45,9 +45,14 @@ public class PlatformIntlProperties {
      * with a ZDR endpoint. cn (Bailian) and BYOK keep their own models.
      */
     private String pptImageModel = "microsoft/mai-image-2.7-flash";
-    /** Providers never used on intl (mainland-China hosts, including the model makers' own APIs). */
-    private List<String> ignoreProviders = new ArrayList<>(List.of(
-            "DeepSeek", "Moonshot AI", "Alibaba", "Baidu", "SiliconFlow", "StreamLake"));
+    /**
+     * Providers never used on intl (mainland-China hosts, including the model makers' own APIs, and an excluded provider).
+     * This is a floor: outside config ({@code platform.intl.ignore-providers}) can add names to it, never drop one.
+     */
+    public static final List<String> SHIPPED_IGNORE_PROVIDERS = List.of(
+            "DeepSeek", "Moonshot AI", "Alibaba", "Baidu", "SiliconFlow", "StreamLake", "GMICloud");
+    /** Names from config; {@link #ignore()} puts them after {@link #SHIPPED_IGNORE_PROVIDERS}. */
+    private List<String> ignoreProviders = new ArrayList<>(SHIPPED_IGNORE_PROVIDERS);
     /** Per-model {@code provider.only} allow-list (keys are model ids; yml keys need "[...]"). */
     private Map<String, List<String>> onlyProviders = new LinkedHashMap<>();
     /**
@@ -113,8 +118,17 @@ public class PlatformIntlProperties {
                 .findFirst().orElse(List.of());
     }
 
+    /** {@link #SHIPPED_IGNORE_PROVIDERS} first, then configured names not already in it (case-insensitive), order kept. */
     public List<String> ignore() {
-        return ignoreProviders == null ? List.of() : List.copyOf(ignoreProviders);
+        List<String> out = new ArrayList<>(SHIPPED_IGNORE_PROVIDERS);
+        if (ignoreProviders != null) {
+            for (String name : ignoreProviders) {
+                if (name == null || name.isBlank()) continue;
+                String n = name.trim();
+                if (out.stream().noneMatch(n::equalsIgnoreCase)) out.add(n);
+            }
+        }
+        return List.copyOf(out);
     }
 
     /** Defaults as approved by the GM (used by tests and when no Spring context binds the yml). */
