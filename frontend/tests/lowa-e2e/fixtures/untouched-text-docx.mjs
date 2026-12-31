@@ -116,6 +116,12 @@ const settled = async (action, left) => {
   return [[`paragraph deleted before a table: ${action}`, await file(DELETED('删掉的一段')), true, [['resolve', { text: '删掉的一段', action }]], await file(p(left))]]
 }
 
+/** Deleted at both its ends: with the last one rejected, what the end of the paragraph belonged to is gone, the first one stays. */
+const twoStretches = async () => {
+  const file = (last, end) => { ids = 700; return beforeTable(p(tracked('del', d('第一删')) + r('中间留着') + last, end), DELETED('删掉的又一段')) }
+  return [['paragraph deleted at both ends before a table: the last one rejected', await file(tracked('del', d('第二删')), DEL_END()), true, [['resolve', { text: '第二删', action: 'reject' }]], await file(r('第二删'))]]
+}
+
 /** Words one person added and another (or the same one) deleted again, with nothing after them in the paragraph. */
 const again = (words, author = '李四') => tracked('ins', tracked('del', d(words), author))
 const BOTH = (author = '李四') => `<w:rPr><w:ins ${by()}/><w:del ${by(author)}/></w:rPr>`
@@ -151,10 +157,29 @@ const everywhere = inner => docx(p(r('正文') + cite(1) + r('后文') + cite(1,
 
 /**
  * Known, and not mended here: reading for the AI hides the changes for a moment, and the engine then drops a floating picture
- * next to deleted words, the changes inside a note that is deleted whole, and a section with nothing in it but what is deleted.
+ * next to deleted words, and the changes inside a note that is deleted whole.
  */
 const UNREAD = ['deleted text around a floating picture', 'deleted text left outside its deletion', 'floating picture after a deletion', 'floating picture between deletions',
-  'footnotes deleted whole', 'endnotes deleted whole', 'insertion with a note number, a tab and a break deleted again', 'empty deleted paragraphs that end sections one after the other']
+  'footnotes deleted whole', 'endnotes deleted whole', 'insertion with a note number, a tab and a break deleted again']
+
+/** Changes next to each other that one person made within a minute, where the engine loses the marks: they are not to become one. */
+const closeTimes = async () => {
+  const made = []
+  for (const kind of ['ins', 'del']) for (const minutes of [[40, 41, 42], [42, 41, 40]]) for (const says of ['words', 'nothing']) {
+    const change = minute => `<w:${kind} w:id="${ids++}" w:author="张三" w:date="2026-12-01T12:${minute}:00Z"`
+    const run = (minute, words) => `${change(minute)}>${(kind === 'ins' ? r : d)(words)}</w:${kind}>`
+    const whole = (nth, own = '') => p(says === 'words' ? run(minutes[nth], '第' + nth + '句') : '', `<w:rPr>${change(minutes[nth])}/></w:rPr>${own}`)
+    const three = own => whole(0) + whole(1) + whole(2, own), table = inner => `<w:tbl><w:tblPr><w:tblW w:w="4500" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/></w:tblGrid>${inner}</w:tbl>`
+    const parts = [three() + table(`<w:tr>${cell(p(r('格')))}</w:tr>`), table(`<w:tr>${cell(three())}</w:tr>`) + whole(0), three(sect())]
+    if (says === 'nothing') parts.push(whole(0, CONTINUOUS()) + whole(1, CONTINUOUS()))
+    else {
+      parts.push(table([0, 1, 2].map(nth => `<w:tr><w:trPr>${change(minutes[nth])}/></w:trPr>${cell(whole(nth))}</w:tr>`).join('')))
+      parts.push(p(run(minutes[0], '前半') + run(minutes[1], '后半'), `<w:rPr>${change(minutes[1])}/></w:rPr>`) + table(`<w:tr>${cell(p(r('格')))}</w:tr>`))
+    }
+    made.push([`changes a minute apart, ${kind} ${minutes[0]} first, ${says}`, await docx(parts.map((part, nth) => p(r('隔开的一段' + nth)) + part).join('') + p(r('最后一段')) + sect()), true])
+  }
+  return made
+}
 
 /**
  * [name, file, whether the engine loses something of it when it is opened as it is, and for a file changed on the way:
@@ -237,24 +262,50 @@ const all = async () => [
   ['row deleted whole with a table in it', await withRows(markedRow(DEL, DELETED('外层') + gridOf(markedRow(DEL, PIECES('内甲', '粗内'), DELETED('内乙'))) + p(''), DELETED('删乙方'))), true],
   ['empty rows added or deleted', await withRows(markedRow(INS, p(''), p('')), markedRow(DEL, p('', DEL_END()), p('', DEL_END()))), true],
   ['row deleted by one person, words in it by another', await withRows(markedRow(DEL, p(tracked('del', d('他人删的'), '李四')), DELETED('删乙方'))), true],
-  ['rows added or deleted with nothing beside it', await withRows(markedRow(INS, INSERTED('加甲方'), INSERTED('加乙方')), markedRow(DEL, DELETED('删甲方'), DELETED('删乙方'))), false],
+  ['rows added or deleted with nothing beside it', await withRows(markedRow(INS, INSERTED('加甲方'), INSERTED('加乙方')), markedRow(DEL, DELETED('删甲方'), DELETED('删乙方'))), true],
   await settledRow('another change accepted', [['resolve', { text: '别处加的', action: 'accept' }]], [markedRow(DEL, PIECES('删甲', '粗甲'), DELETED('删乙')), r('别处加的')]),
   await settledRow('one cell rejected', [['resolve', { text: '删乙', action: 'reject' }]], [markedRow([], PIECES('删甲', '粗甲'), p(r('删乙'))), tracked('ins', r('别处加的'))], undefined, true, { unplaced: 1 }),
-  await settledRow('all accepted', [['resolve_all_revisions', { action: 'accept' }]], ['', r('别处加的')], [DELETED('删甲'), DELETED('删乙')], false),
+  await settledRow('all accepted', [['resolve_all_revisions', { action: 'accept' }]], ['', r('别处加的')], [DELETED('删甲'), DELETED('删乙')], true),
   ['paragraph ends added or deleted, last in a cell', await one(table([[INSERTED('加的一格'), DELETED('删的一格')], [p('', INS_END()), p(r('留下的') + tracked('del', d('删掉的')), DEL_END())]]) + p(r('最后一段'))), true],
   ['paragraph deleted whole, the last one of the file', await one(p(r('前文')) + DELETED('删的末段')), true],
   ['paragraphs before a table, in cells and rows, in a header, a footer and notes', await everywhere((said, number) => p(number + r(said)) + DELETED(said + '删的一段')
     + gridOf(markedRow(DEL, PIECES('删甲', '粗甲'), DELETED('删乙')), markedRow(INS, INSERTED('加甲'), INSERTED('加乙'))) + INSERTED(said + '加的一段') + GRID() + p(r(said + '最后一段'))), true, [], undefined, { floats: true }],
+  ['paragraphs changed before a table in a content control that says nothing of itself', await one(['<w:sdtPr/>', '<w:sdtPr><w:alias w:val="表"/></w:sdtPr>'].map(own => INSERTED('加上的一段') + `<w:sdt>${own}<w:sdtContent>${GRID()}</w:sdtContent></w:sdt>` + DELETED('删掉的一段') + `<w:sdt>${own}<w:sdtContent>${GRID()}</w:sdtContent></w:sdt>`).join(p(r('隔开'))) + p(r('最后一段'))), true],
+  ...await twoStretches(),
+  ['paragraph deleted before a table, another one put between them', await beforeTable(DELETED('删掉的一段')), true,
+    [['new paragraph after', { text: '删掉的一段', words: '新的一段' }]], await beforeTable(DELETED('删掉的一段') + p(r('新的一段')))],
   ['last paragraph deleted or added whole in a header, a footer and notes', await everywhere((said, number) => p(number + r(said)) + (said.startsWith('页') ? DELETED : INSERTED)(said + '的末段')), true],
   ['former formatting of a deleted paragraph end, the deletion in it', await one(p(tracked('del', d('删的一段')), FORMER()) + p(r('最后一段'))), true],
   ['empty deleted paragraph that ends a section before a table', await one(p('', DEL_END() + sect()) + GRID() + p(r('最后一段'))), true],
   ['empty deleted paragraphs that end sections one after the other', await one(p('', DEL_END() + sect()) + p('', DEL_END() + CONTINUOUS()) + p(r('隔开')) + p('', DEL_END() + CONTINUOUS()) + p('', DEL_END() + CONTINUOUS()) + p(r('最后一段'))), true],
+  ['sections with nothing but deleted text', await one([sect(), CONTINUOUS()].map(own => p(tracked('del', d('删的一节')), DEL_END() + own) + p(tracked('del', d('又删的一节')), DEL_END() + own)
+    + p(r('隔开')) + p(tracked('del', d('删的末段')), DEL_END() + own)).join('') + p(r('最后一段'))), true],
   ['empty deleted paragraph between a table and the one that ends the section', await one(GRID() + p('', DEL_END()) + p('', DEL_END() + sect()) + DELETED('删的一段') + p(r('最后一段'))), true],
+  ['empty paragraphs added or deleted that end sections, words after them', await one(['ins', 'del'].map(kind => [sect(), CONTINUOUS()].map(own =>
+    p('', (kind === 'ins' ? INS_END() : DEL_END()) + own) + p(r('隔开')) + p('', (kind === 'ins' ? INS_END() : DEL_END()) + own) + (kind === 'ins' ? INSERTED : DELETED)('整段') + p(r('又隔开'))).join('')).join('') + p(r('最后一段'))), true],
+  ...await closeTimes(),
   ['empty cells added or deleted', await one(emptyCells('Ins', 'Del') + p(r('最后一段'))), true],
   ['blanks to sign on, Word 2007 layout', await signature(12), true],
   ['blanks to sign on, Word 2010 layout', await signature(14), true],
   ['blanks to sign on, current layout', await signature(15), false],
 ]
+
+/** Files with one paragraph changed as a whole, to be accepted or rejected alone: its words, and how many marks go with it. */
+export const changedWhole = async () => {
+  const made = [], front = `<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid><w:tr>${cell(p(r('格一')))}${cell(p(r('格二')))}</w:tr></w:tbl>`
+  for (const kind of ['ins', 'del']) {
+    const words = kind === 'ins' ? r : d, whole = t => p(tracked(kind, words(t)), `<w:rPr><w:${kind} ${by()}/></w:rPr>`), said = kind === 'ins' ? 'added' : 'deleted'
+    // Another one elsewhere, by the same person at the same time, stays.
+    const file = (...parts) => docx(p(r('开头的一段')) + parts.join('') + p(r('中间')) + whole('别处的整段') + p(r('末尾的一段')) + sect())
+    made.push([`a paragraph ${said} in the text`, await file(whole('这一整段')), '这一整段', 2])
+    made.push([`a paragraph ${said} before a table`, await file(whole('这一整段'), front), '这一整段', 2])
+    made.push([`two paragraphs ${said} in the text`, await file(whole('这一整段'), whole('下一整段')), '这一整段', 4])
+    made.push([`two paragraphs ${said} before a table`, await file(whole('这一整段'), whole('下一整段'), front), '这一整段', 4])
+    for (const [where, own] of [['a section', sect()], ['a continuous section', CONTINUOUS()]]) made.push([`a paragraph ${said} that ends ${where}`, await file(whole('这一整段').replace('</w:pPr>', () => own + '</w:pPr>')), '这一整段', 2])
+    made.push([`words ${said} with a line break`, await file(p(r('前') + tracked(kind, words('这一整段') + '<w:r><w:br/></w:r>' + words('后半')) + r('后'))), '这一整段', 1])
+  }
+  return made
+}
 
 const decode = t => t.replace(/&(lt|gt|quot|apos|amp);/g, (_, n) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[n])
 const attr = (tag, name) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1]

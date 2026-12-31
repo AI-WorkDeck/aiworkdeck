@@ -6,6 +6,7 @@
 // and saved again, opened again, read three times, saved, and compared.
 //   node tests/lowa-e2e/docx-untouched-text.mjs            all must stay the same
 //   node tests/lowa-e2e/docx-untouched-text.mjs picture    only the files whose name matches
+//   PART=1/3 node tests/lowa-e2e/docx-untouched-text.mjs   every third file, so that three can run side by side (own LOWA_E2E_PORT each)
 //   DOCX_SHAPE=off node tests/lowa-e2e/docx-untouched-text.mjs   without the rewording: the marked ones must NOT
 // Env: LOWA_DIST_DIR, LOWA_ENGINE_DIR, LOWA_E2E_PORT, PUPPETEER_EXECUTABLE_PATH (see _boot.mjs); LOWA_E2E_OUT keeps the files.
 import assert from 'node:assert/strict'
@@ -18,11 +19,9 @@ import { cases, doubled, story } from './fixtures/untouched-text-docx.mjs'
 const TYPED = 'ZQX改动处', off = process.env.DOCX_SHAPE === 'off', keep = process.env.LOWA_E2E_OUT
 preflight()
 if (keep) fs.mkdirSync(keep, { recursive: true })
-const server = await startServer(), browser = await launchBrowser(await loadPuppeteer())
-const failures = []
-let count = 0
+const server = await startServer(), puppeteer = await loadPuppeteer(), failures = [], [part, parts] = (process.env.PART || '1/1').split('/').map(Number)
+let browser = null, page = null, count = 0
 try {
-  const page = await openEditor(browser, { clipboard: false })
   const inPage = async (action, { bytes, ...params }) => {
     const answer = await page.evaluate(async (a, p, b64) => {
       if (b64) p.bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
@@ -45,9 +44,10 @@ try {
   }
   // Reading for the AI switches how changes are shown, and in a Chinese interface that renames hidden bookmarks.
   const read = async times => { for (let i = 0; i < times; i++) await run('get_document_text', { __agent: true }) }
-  for (const [name, source, loses, edits = [], result, { unplaced = 0, unread, floats } = {}] of await cases()) {
-    if (!name.includes(process.argv[2] || '')) continue
-    count++
+  for (const [i, [name, source, loses, edits = [], result, { unplaced = 0, unread, floats } = {}]] of (await cases()).entries()) {
+    if (!name.includes(process.argv[2] || '') || i % parts !== part - 1) continue
+    // The engine never gives back all the memory of a file, with or without the rewording: a long run needs a new one now and then.
+    if (count++ % 40 === 0) { await browser?.close(); page = await openEditor(browser = await launchBrowser(puppeteer), { clipboard: false }) }
     const save = async (step, left = 0) => {
       const { bytes, unplacedRevisions = 0 } = await run('export_document', { name: 'a.docx' })
       if (keep) fs.writeFileSync(path.join(keep, `${name}-${step}.docx`), bytes)
@@ -83,6 +83,13 @@ try {
       for (const [action, { text, ...params }] of edits) {
         const found = async () => (await run('list_revisions', { limit: 500 })).revisions.find(v => v.text === text)?.index
         if (action === 'resolve') await run('resolve_revision', { ...params, index: await found() })
+        else if (action === 'new paragraph after') {
+          await run('set_track_changes', { on: false })
+          await run('goto_revision', { index: await found() })
+          await run('collapse_selection', { to: 'end' })
+          await run('insert_paragraph', {})
+          await run('insert_at_cursor', { text: params.words })
+        }
         else if (action === 'resolve at the end') {   // the caret at the paragraph's end, behind the character put in there
           const index = await found()
           await run('goto_revision', { index: off ? index : index + 1 })
@@ -105,6 +112,6 @@ try {
     if (!right) console.log(problem.slice(0, 300))
     if (!right) failures.push(name + ': ' + (problem.slice(0, 3000) || 'nothing was lost without the rewording: this file proves nothing'))
   }
-} finally { await browser.close(); server.close() }
+} finally { await browser?.close(); server.close() }
 console.log(`${count - failures.length} of ${count} passed`)
 if (failures.length) { console.error('\n' + failures.join('\n\n')); process.exit(1) }

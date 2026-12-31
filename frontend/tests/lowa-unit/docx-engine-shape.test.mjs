@@ -116,6 +116,67 @@ test('the names that keep two changes apart are for the engine only', async () =
   assert.equal(await read(await restoreFromEngine(bytes, state)), await read(file))
 })
 
+test('changes one author made next to each other within a minute go to the engine under two names', async () => {
+  const at = (kind, minute, author = '甲') => `<w:${kind} w:id="1" w:author="${author}" w:date="2026-12-01T12:${minute}:00Z"`
+  const para = (kind, minute, words, author) => p(words ? `${at(kind, minute, author)}>${kind === 'ins' ? t(words) : dt(words)}</w:${kind}>` : '', `<w:rPr>${at(kind, minute, author)}/></w:rPr>`)
+  const names = async body => {
+    const file = await docx(body), { bytes, state } = await shapeForEngine(file)
+    assert.equal(await read(await restoreFromEngine(bytes, state)), await read(file), 'and back')
+    return [...(await read(bytes)).matchAll(/w:author="([^"]*)"/g)].map(m => m[1].replace(/\u2062/g, '+')).join(' ')
+  }
+  for (const kind of ['ins', 'del']) {
+    assert.equal(await names(para(kind, 40, '一') + para(kind, 41, '二') + para(kind, 42, '三')), '甲 甲 甲++ 甲++ 甲 甲', 'every other one')
+    assert.equal(await names(para(kind, 42, '一') + para(kind, 41, '二')), '甲 甲 甲++ 甲++', 'the later one first')
+    assert.equal(await names(para(kind, 40, '') + para(kind, 41, '')), '甲 甲++', 'without words')
+    assert.equal(await names(para(kind, 40, '一') + '<w:tbl><w:tblPr/><w:tr><w:tc>' + para(kind, 41, '二') + '</w:tc></w:tr></w:tbl>'), '甲 甲 甲++ 甲++', 'in a table')
+    assert.equal(await names(para(kind, 40, '一') + para(kind, 40, '二')), '甲 甲 甲 甲', 'at the same time: one change')
+    assert.equal(await names(para(kind, 40, '一') + para(kind, 42, '二')), '甲 甲 甲 甲', 'further apart')
+    assert.equal(await names(para(kind, 40, '一') + p(t('原文')) + para(kind, 41, '二')), '甲 甲 甲 甲', 'words between them')
+    assert.equal(await names(para(kind, 40, '一') + para(kind, 41, '二', '乙')), '甲 甲 乙 乙', 'by two people')
+  }
+  assert.equal(await names(para('ins', 40, '一') + para('del', 41, '二')), '甲 甲 甲 甲', 'one added, one deleted')
+  assert.equal(await names(p(`${at('ins', 40)}>${t('加')}${at('del', 41)}>${dt('删')}</w:del></w:ins>${at('ins', 41)}>${at('del', 42)}>${dt('再删')}</w:del></w:ins>`)), '甲 甲+ 甲++ 甲+++ 甲+++', 'deleted again, with our character at the end')
+})
+
+test('a section with nothing but deleted text keeps something when the changes are hidden, and its end is put back', async () => {
+  const mark = '<w:del ' + by('甲', 5) + '/>', former = `<w:rPrChange ${by('甲', 7)}><w:rPr>${mark}<w:b/></w:rPr></w:rPrChange>`
+  for (const [words, why] of [[wrapped('del', dt('删的一节')), 'with words'], ['', 'empty']]) for (const more of ['', former]) {
+    const file = await docx(p(t('前')) + p(words, `<w:rPr>${mark}${more}</w:rPr><w:sectPr/>`) + p(t('后'))), { bytes, state } = await shapeForEngine(file)
+    const opened = await read(bytes), its = opened.slice(opened.indexOf('</w:p>') + 6, opened.lastIndexOf('<w:p>'))
+    assert.doesNotMatch(its.slice(0, its.indexOf('</w:pPr>')), /<w:del /, why + ': the engine takes no mark from it, nor from its former formatting')
+    assert.match(its, /<\/w:del><w:r><w:t>\u2063<\/w:t><\/w:r><\/w:p>$/, why + ': one character stays')
+    const named = xml => xml.replace(/ w:id="\d+"/g, '')
+    assert.equal(named(await read(await restoreFromEngine(bytes, state))), named(await read(file)), why + ': and back')
+  }
+})
+
+test('a section the engine ends in a paragraph of its own is given back to the one before', async () => {
+  const end = type => `<w:sectPr><w:type w:val="${type}"/></w:sectPr>`, gone = type => p(wrapped('del', dt('删的一节')), `<w:rPr><w:del ${by('甲', 5)}/></w:rPr>${end(type)}`)
+  const apart = x => x.replace(/(<w:sectPr>.*?<\/w:sectPr>)<\/w:pPr>(.*?<\/w:p>)/g, (_, own, rest) => '</w:pPr>' + rest + `<w:p><w:pPr>${own}</w:pPr></w:p>`)
+  const back = async (body, change) => {
+    const file = await docx(body), { bytes, state } = await shapeForEngine(file)
+    let left = 0
+    const said = await read(await restoreFromEngine(await write(bytes, change), state, [], undefined, n => { left = n }))
+    return { said: said.replaceAll('<w:pPr></w:pPr>', ''), file: await read(file), left }
+  }
+  const twice = gone('continuous') + gone('continuous') + p(t('中')) + gone('continuous') + p(t('后'))
+  const whole = await back(twice, apart)
+  assert.equal(whole.said.replace(/ w:id="\d+"/g, ''), whole.file.replace(/ w:id="\d+"/g, ''), 'the same words each time')
+  assert.equal(whole.left, 0)
+  // An empty paragraph typed at the end of a section on a page of its own is the writer's.
+  const typed = await back(p(t('前')) + gone('nextPage') + p(t('后')), apart)
+  assert.equal(typed.said.match(/<w:p>/g).length, 4, 'typed there')
+})
+
+test('a mark whose change the engine gave another time is told of, not taken for settled', async () => {
+  const table = '<w:tbl><w:tblPr/><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>'
+  const file = await docx(p(`<w:del ${by()}>${dt('删掉的一段')}</w:del>`, `<w:rPr><w:del ${by('甲', 5)}/></w:rPr>`) + table), { bytes, state } = await shapeForEngine(file)
+  const told = async change => { let said = [0, 0]; await restoreFromEngine(await write(bytes, x => change(x.replace(/<w:rPr><w:del [^>]*\/><\/w:rPr>/, ''))), state, [], new Set(), (...n) => { said = n }); return said }
+  assert.deepEqual(await told(x => x.replace(/T00:00:00Z/g, 'T00:01:00Z')), [1, 0])
+  assert.deepEqual(await told(x => x.replace(/<w:del .*?<\/w:del>/, '')), [0, 1], 'accepted')
+  assert.deepEqual(await told(x => x.replace(/<w:del [^>]*>|<\/w:del>/g, '')), [0, 1], 'rejected')
+})
+
 test('two insertions with an inserted paragraph break between them stay one', async () => {
   const file = await docx(p(`<w:ins ${by()}>${t('末')}</w:ins>`, `<w:rPr><w:ins ${by('甲', 5)}/></w:rPr>`) + p(`<w:ins ${by('甲', 2)}>${t('首')}</w:ins>`))
   assert.equal((await shapeForEngine(file)).bytes, file)
@@ -317,6 +378,8 @@ test('an empty tracked paragraph that ends a section stays with its change, and 
   assert.doesNotMatch(back.xml, /\u2063/)
   await same(kept(body, x => x.replace(/<w:del [^>]*><w:r><w:delText>\u2063.*?<\/w:del>/, '')), [], [], 0, 'accepted')
   await same(kept(body, x => x.replace(/<w:del [^>]*>(<w:r><w:)delText>\u2063<\/w:delText>(.*?)<\/w:del>/, '$1t>\u2063</w:t>$2')), [], [], 0, 'rejected')
+  // Whatever follows it: before words, too, the engine drops an empty one, and the mark went without a word.
+  for (const after of [TAIL, removed('删') + TAIL]) assert.match(await read((await shapeForEngine(await docx(p(t('前')) + p('', ends('ins')) + after))).bytes), /<w:ins [^>]*><w:r><w:t>\u2063<\/w:t><\/w:r><\/w:ins><\/w:p>/)
   // One the engine writes for the section alone, after the paragraph that ended it.
   const plain = p(t('前')) + p('', section) + removed('删') + front + TAIL
   const joined = await kept(plain, x => x.replace(/<w:p><w:pPr>(<w:sectPr>.*?<\/w:sectPr>)<\/w:pPr>/, (all, own) => `<w:p></w:p><w:p><w:pPr>${own}</w:pPr>`))
