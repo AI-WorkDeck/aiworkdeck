@@ -4,6 +4,7 @@
 package com.checkba.service.account;
 
 import com.checkba.service.CompanyNetworkBlock;
+import com.checkba.util.ProductIdentity;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -54,6 +55,7 @@ public class HttpAccountTransport implements AccountTransport {
             HttpRequest.Builder builder = HttpRequest.newBuilder()
                     .uri(URI.create(url))
                     .timeout(TIMEOUT)
+                    .header("User-Agent", ProductIdentity.userAgent("account"))
                     .method(method, body);
             String path = URI.create(url).getPath();
             // 发 AI 前的余额确认也放宽（QA N1, rc-0.94.0）：官网偶发慢于 5 秒，整条消息就失败了
@@ -109,6 +111,7 @@ public class HttpAccountTransport implements AccountTransport {
             HttpRequest.Builder builder = HttpRequest.newBuilder()
                     .uri(URI.create(url))
                     .timeout(TIMEOUT)
+                    .header("User-Agent", ProductIdentity.userAgent("account"))
                     .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                     .method(method, HttpRequest.BodyPublishers.ofByteArray(body));
             if (bearerKey != null) {
