@@ -187,4 +187,41 @@ class LocalRootWatchNotificationTest {
             service.shutdown();
         }
     }
+
+    /** The reconcile right after a request can leave rows that only the next one clears away and registers again. */
+    @Test
+    void registeringLastsUntilAReconcileFindsNothingMoreToDo(@TempDir Path root) throws Exception {
+        var projects = mock(LocalProjectService.class);
+        var service = new LocalRootWatchService(mock(ProjectRepository.class), projects, mock(LocalProjectFileChangeService.class));
+        var changed = new java.util.concurrent.LinkedBlockingQueue<Integer>();
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        when(projects.reconcileProject(7L)).thenAnswer(call -> {
+            calls.incrementAndGet();
+            Integer next = changed.poll();
+            return new LocalProjectService.ReconcileResult(next == null ? 0 : next, false, false, 0, false);
+        });
+        try {
+            assertTrue(service.ensureWatch(7L, root.toString()));
+            changed.addAll(java.util.List.of(25, 4917));
+            service.reconcileSoon(7L);
+            awaitRegistered(service);
+            assertEquals(3, calls.get(), "held until the reconcile that changed nothing");
+
+            for (int i = 0; i < 50; i++) changed.add(1);
+            calls.set(0);
+            service.reconcileSoon(7L);
+            awaitRegistered(service);
+            assertEquals(6, calls.get(), "a file that keeps changing must not hold updates back for good");
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    private static void awaitRegistered(LocalRootWatchService service) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (service.isRegistering()) {
+            assertTrue(System.nanoTime() < deadline, "still registering");
+            Thread.sleep(1);
+        }
+    }
 }
