@@ -42,7 +42,7 @@ export default {
         this.$emit('renamed', { id, name })
         if (this.renamingId === id) this.cancelRename()
         uni.showToast({ title: this.$t('projects.renameSuccess'), icon: 'success' })
-      } catch (e) { uni.showToast({ title: errorText(e, this.$t('projects.renameFailed')), icon: 'none' }) }
+      } catch (e) { uni.showToast({ title: errorText(e, this.$t('projects.renameFailed'), { fixed: true }), icon: 'none' }) }
       finally { this.busy = false }
     },
     async remove(project) {

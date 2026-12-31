@@ -2895,7 +2895,7 @@ export default {
         }
       } catch (e) {
         console.warn('[review-task] start failed', e)
-        if (!cancelled()) reviewTask.error = errorText(e, t('chat.reviewStartFailed', { output: reviewTask.outputName }))
+        if (!cancelled()) reviewTask.error = errorText(e, t('chat.reviewStartFailed', { output: reviewTask.outputName }), { fixed: true })
       } finally {
         pendingTaskMessage.value = null
         if (run === reviewRunSeq) reviewTask.busy = false
@@ -3061,7 +3061,7 @@ export default {
         reviewExport.open = false
       } catch (e) {
         console.warn('[review-export] failed', e)
-        reviewExport.error = errorText(e, t('chat.reviewExportFailed'))
+        reviewExport.error = errorText(e, t('chat.reviewExportFailed'), { fixed: true })
       } finally {
         reviewExport.busy = false
       }

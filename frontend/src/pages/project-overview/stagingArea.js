@@ -131,7 +131,7 @@ export const stagingAreaMethods = {
         uni.showToast({ title: this.$t('workbenchOps.addedToStaging'), icon: 'success' })
       } catch (e) {
         console.error('Failed to move files to staging:', e)
-        uni.showToast({ title: errorText(e, this.$t('workbenchOps.addToStagingFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('workbenchOps.addToStagingFailed'), { fixed: true }), icon: 'none' })
       }
     },
     // 真实 OS 文件拖拽（Finder/Explorer/桌面）落进暂存区（FileStagingArea.onDrop 的
@@ -201,7 +201,7 @@ export const stagingAreaMethods = {
              console.error('Fallback to root also failed:', e2)
            }
          }
-         uni.showToast({ title: errorText(e, this.$t('workbenchOps.removeFromStagingFailed')), icon: 'none' })
+         uni.showToast({ title: errorText(e, this.$t('workbenchOps.removeFromStagingFailed'), { fixed: true }), icon: 'none' })
        }
     },
     handleStagingCompare(files) {

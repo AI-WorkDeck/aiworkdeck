@@ -309,7 +309,7 @@ export default {
           }
         }
       } catch (e) {
-        this.loadError = errorText(e, this.$t('tmeet.connectFailed'))
+        this.loadError = errorText(e, this.$t('tmeet.connectFailed'), { fixed: true })
       } finally {
         this.loggingIn = false
       }
@@ -368,7 +368,7 @@ export default {
         this.authStatus = { ...this.authStatus, authorized: false, accountName: '', authorizeUrl: '' }
         uni.showToast({ title: this.$t('tmeet.notConnected'), icon: 'none' })
       } catch (e) {
-        uni.showToast({ title: errorText(e, this.$t('tmeet.disconnectFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('tmeet.disconnectFailed'), { fixed: true }), icon: 'none' })
       }
     },
 
@@ -397,7 +397,7 @@ export default {
       try {
         await updateTmeetSyncConfig(this.syncConfig)
       } catch (e) {
-        this.loadError = errorText(e, this.$t('tmeet.configFailed'))
+        this.loadError = errorText(e, this.$t('tmeet.configFailed'), { fixed: true })
         await this.fetchSyncConfig()
       }
     },
@@ -430,7 +430,7 @@ export default {
         }
         await this.fetchMeetings()
       } catch (e) {
-        uni.showToast({ title: errorText(e, this.$t('tmeet.syncFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('tmeet.syncFailed'), { fixed: true }), icon: 'none' })
       } finally {
         this.syncing = false
       }
@@ -482,7 +482,7 @@ export default {
           icon: 'success'
         })
       } catch (e) {
-        uni.showToast({ title: errorText(e, this.$t('tmeet.exportDocFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('tmeet.exportDocFailed'), { fixed: true }), icon: 'none' })
       } finally {
         this.exportingId = null
       }

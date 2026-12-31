@@ -4,6 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { errorText } from '../_lib/error-text.mjs'
 
 const read = p => readFileSync(new URL('../../src/' + p, import.meta.url), 'utf8')
 const source = read('utils/visibleLabel.js').replace(/^import .*$/gm, '').replace(/^export /gm, '')
@@ -12,7 +13,7 @@ function load(state, { confirm = false, saveFails = false, made = {}, focused = 
   const log = { dialogs: [], saved: [], toasts: [], emitted: [], removed: [], looked: 0 }
   const waiting = []
   let current = state
-  const api = new Function('t', 'getVisibleLabel', 'setVisibleLabelOff', 'showDialog', 'uni', 'getLabelledFiles', 'removeVisibleLabel', 'document', 'window',
+  const api = new Function('t', 'getVisibleLabel', 'setVisibleLabelOff', 'showDialog', 'uni', 'getLabelledFiles', 'removeVisibleLabel', 'document', 'window', 'errorText',
     `${source}\nreturn { visibleLabelFor, withVisibleLabel, requestNoLabel, askAfterFiles, offerLabelRemoval, takeRemovalDue }`)(
     (k, p) => (p ? `${k}:${p.label}` : k),
     async () => { if (current instanceof Error) throw current; return { ...current } },
@@ -26,7 +27,7 @@ function load(state, { confirm = false, saveFails = false, made = {}, focused = 
     { showToast: o => log.toasts.push(o.title), $emit: e => log.emitted.push(e) },
     async () => { log.looked++; if (made instanceof Error) throw made; return { ...made } },
     async (projectId, ids) => { log.removed.push([projectId, ids]); return { files: removes(ids) } },
-    { hasFocus: () => focused }, { addEventListener: (type, fn) => { assert.equal(type, 'focus'); waiting.push(fn) } })
+    { hasFocus: () => focused }, { addEventListener: (type, fn) => { assert.equal(type, 'focus'); waiting.push(fn) } }, errorText)
   return { ...api, log, set: s => { current = s }, setMade: m => { made = m }, comeBack: () => waiting.splice(0).forEach(fn => fn()) }
 }
 const asked = { enabled: true, applies: true, label: true, ask: true, canTurnOff: true, off: false, termsVersion: 'v1', text: 'AI生成内容' }

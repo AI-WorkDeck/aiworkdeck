@@ -73,3 +73,11 @@ test('writes hand their error to errorText, the fixed sentence is only the fallb
     }
   }
 })
+
+test('a place with its own failure sentence keeps it, except for maintenance and a lost answer', async () => {
+  const { errorTextFor } = await import('../../src/utils/userMessage.js')
+  const say = (err) => errorTextFor(err, 'Rename failed', (k) => k, { fixed: true })
+  for (const err of [new Error('文件夹已存在'), new TypeError('Failed to fetch'), Object.assign(new Error('x'), { status: 500 }), null]) assert.equal(say(err), 'Rename failed')
+  assert.equal(say(Object.assign(new Error('Under maintenance'), { name: 'MaintenanceError' })), 'Under maintenance')
+  assert.equal(say(Object.assign(new Error('May have been processed'), { name: 'MaybeProcessedError' })), 'May have been processed')
+})

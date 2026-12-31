@@ -6,6 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { errorText } from '../_lib/error-text.mjs'
 
 const tree = readFileSync(new URL('../../src/components/FileTree.vue', import.meta.url), 'utf8')
 function treeMethod(name, deps) {
@@ -20,7 +21,7 @@ function binTree(bin) {
   const emitted = []
   const deps = {
     restoreFileApi: async () => ({}),
-    findTopmostDeletedAncestor: () => null, noteLinkedFilesChanged: () => {},
+    findTopmostDeletedAncestor: () => null, noteLinkedFilesChanged: () => {}, errorText,
     uni: { showToast() {}, showModal() {} },
   }
   const v = {
@@ -56,7 +57,7 @@ test('a failed restore announces nothing', async () => {
   const { v, emitted } = binTree([{ id: 7, name: 'a.docx' }])
   const failing = treeMethod('restoreFile', {
     restoreFileApi: async () => { throw new Error('boom') },
-    findTopmostDeletedAncestor: () => null, noteLinkedFilesChanged: () => {}, uni: { showToast() {}, showModal() {} },
+    findTopmostDeletedAncestor: () => null, noteLinkedFilesChanged: () => {}, uni: { showToast() {}, showModal() {} }, errorText,
   }).bind(v)
   const quiet = console.error; console.error = () => {}
   try { await failing(v.recycleBin[0]) } finally { console.error = quiet }

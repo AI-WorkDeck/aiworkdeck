@@ -265,7 +265,7 @@ export default {
         uni.showToast({ title: this.$t('panels.pfDeleteSuccess'), icon: 'success' })
       } catch (e) {
         console.error('删除收藏失败:', e)
-        uni.showToast({ title: errorText(e, this.$t('panels.pfDeleteFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('panels.pfDeleteFailed'), { fixed: true }), icon: 'none' })
       }
     }
   }

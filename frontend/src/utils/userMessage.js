@@ -197,11 +197,13 @@ function isTechnical(msg) {
  * @param {unknown} err
  * @param {string} fallbackText already-translated, context-specific text (may be '')
  * @param {(key: string, params?: object) => string} translate
- * @param {object} [ctx] toUserMessage context
+ * @param {object} [ctx] toUserMessage context; `fixed: true` = the caller's own sentence for every other
+ *   failure, only a server under maintenance and a lost answer replace it (dev-board#3198)
  */
 export function errorTextFor(err, fallbackText, translate, ctx = {}) {
   // the sentence with the expected time, or "may already have been processed" (dev-board#3198)
   if (err?.name === 'MaintenanceError' || err?.name === 'MaybeProcessedError') return err.message
+  if (ctx.fixed) return fallbackText
   const m = toUserMessage(err, ctx)
   const msg = typeof err === 'string' ? err.trim() : (err && typeof err.message === 'string' ? err.message.trim() : '')
   const o = err && typeof err === 'object' ? err : {}

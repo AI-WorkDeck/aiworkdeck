@@ -172,7 +172,7 @@ export default {
           await saveDrawioDiagram(projectId, file.id, { xml, svg: '' })
         } catch (e) {
           console.warn('[DrawioEditor] unmount save failed:', e)
-          uni.showToast({ title: errorText(e, this.$t('editor.drawio.unmountSaveFailed', { name: file.name || '' })), icon: 'none', duration: 4000 })
+          uni.showToast({ title: errorText(e, this.$t('editor.drawio.unmountSaveFailed', { name: file.name || '' }), { fixed: true }), icon: 'none', duration: 4000 })
         }
       })
     }

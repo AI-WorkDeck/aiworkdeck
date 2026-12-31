@@ -522,7 +522,7 @@ export default {
         await updateTask(task.id, { dueDate: newDate, dueTime: newTime })
       } catch (e) {
         console.error('[calendar] 拖拽改期失败', e)
-        uni.showToast({ title: errorText(e, this.$t('calendar.saveFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('calendar.saveFailed'), { fixed: true }), icon: 'none' })
         info.revert()
       }
     },
@@ -533,7 +533,7 @@ export default {
         await updateTask(task.id, { status: isDone(task) ? 'OPEN' : 'DONE' })
       } catch (e) {
         console.error('[calendar] 切换完成状态失败', e)
-        uni.showToast({ title: errorText(e, this.$t('calendar.saveFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('calendar.saveFailed'), { fixed: true }), icon: 'none' })
       }
     },
 
@@ -552,7 +552,7 @@ export default {
             uni.showToast({ title: this.$t('calendar.deleted'), icon: 'success' })
           } catch (e) {
             console.error('[calendar] 删除事项失败', e)
-            uni.showToast({ title: errorText(e, this.$t('calendar.deleteFailed')), icon: 'none' })
+            uni.showToast({ title: errorText(e, this.$t('calendar.deleteFailed'), { fixed: true }), icon: 'none' })
           }
         },
       })

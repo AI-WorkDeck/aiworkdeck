@@ -3,11 +3,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { errorText } from '../_lib/error-text.mjs'
 const source = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
 function vm(renameProject = async () => {}) {
   const code = source.slice(source.indexOf('    startRenameProject() {'), source.indexOf('    toggleFileMoreMenu()'))
   const toasts = []
-  const methods = new Function('renameProject', 'uni', `return {${code}}`)(renameProject, {showToast: v => toasts.push(v)})
+  const methods = new Function('renameProject', 'uni', 'errorText', `return {${code}}`)(renameProject, {showToast: v => toasts.push(v)}, errorText)
   return Object.assign({projectId:7,project:{name:'旧名'},isClientView:false,canRenameProject:true,
     renameProjectName:'',renameProjectTargetId:null,renameProjectSaving:false,renameProjectComposing:false,renameProjectSkipConfirm:false,renameProjectFocused:false,
     isRenamingProject:false,$nextTick:async()=>{},$t:k=>k,toasts}, methods)

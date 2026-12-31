@@ -328,7 +328,7 @@ const { builtinWorkflowStates, builtinQuickWorkflows, loadBuiltinWorkflowStates 
         console.error('[ChatInterface] 保存内置工作流版本失败:', e)
         notifyBuiltinWorkflowsChanged()
         if (typeof uni !== 'undefined' && uni.showToast) {
-          uni.showToast({ title: errorText(e, t('chat.builtinWorkflowSaveFailed')), icon: 'none' })
+          uni.showToast({ title: errorText(e, t('chat.builtinWorkflowSaveFailed'), { fixed: true }), icon: 'none' })
         }
       } finally {
         bwEditorSaving.value = false

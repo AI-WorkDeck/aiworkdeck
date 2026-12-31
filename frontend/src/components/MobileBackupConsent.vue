@@ -200,7 +200,7 @@ export default {
         if (this.stopped || epoch !== this.epoch) return
         this.missingFiles = files; this.confirmingDelete = false
         this.state = { ...this.state, missingBackups: files.length }
-      } catch (e) { if (epoch === this.epoch) this.error = errorText(e, this.$t('workbench.mobileBackup.error')) }
+      } catch (e) { if (epoch === this.epoch) this.error = errorText(e, this.$t('workbench.mobileBackup.error'), { fixed: true }) }
       finally { if (epoch === this.epoch) this.saving = false }
       // The poll that ran into `saving` stopped its own timer; a full space may have room again.
       if (!this.stopped && epoch === this.epoch) { clearTimeout(this.timer); this.timer = setTimeout(() => this.refresh(), 5000) }
@@ -218,7 +218,7 @@ export default {
         if (this.stopped || epoch !== this.epoch) return
         this.state = { ...result, available: true, accountScope: scope }
         this.open = false
-      } catch (e) { if (epoch === this.epoch) this.error = errorText(e, this.$t('workbench.mobileBackup.error')) }
+      } catch (e) { if (epoch === this.epoch) this.error = errorText(e, this.$t('workbench.mobileBackup.error'), { fixed: true }) }
       finally { if (epoch === this.epoch) this.saving = false }
     },
   },

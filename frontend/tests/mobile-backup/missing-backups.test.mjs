@@ -8,6 +8,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { errorText } from '../_lib/error-text.mjs'
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom'), { parse } = require('@vue/compiler-sfc')
 const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost' })
@@ -28,10 +29,10 @@ async function mount(t, initial, { list = async () => ({ accountScope: 'acct-a',
   const deletes = [], handlers = new Map()
   const uni = { $on(name, fn) { handlers.set(name, fn) }, $off() {} }
   const options = new Function('getMobileBackupConsent', 'setMobileBackupConsent', 'getMissingMobileBackups', 'deleteMissingMobileBackups',
-    'ACCOUNT_CHANGED_EVENT', 'accountPageUrl', 'openExternalUrl', 'uni', 'OPEN_BACKUP_CONSENT_EVENT', script)(
+    'ACCOUNT_CHANGED_EVENT', 'accountPageUrl', 'openExternalUrl', 'uni', 'OPEN_BACKUP_CONSENT_EVENT', 'errorText', script)(
     async () => ({ ...state }), async () => ({ decided: true }), list,
     async (body) => { deletes.push(body); return remove ? remove(body) : (state = on, { accountScope: 'acct-a', files: [] }) },
-    'awd:account-changed', () => '', () => {}, uni, 'awd:open-backup-consent')
+    'awd:account-changed', () => '', () => {}, uni, 'awd:open-backup-consent', errorText)
   const host = document.createElement('div'); document.body.append(host)
   let vm
   const app = Vue.createApp({ render: () => Vue.h({ ...options, template: sfc.template.content }, { ref: (v) => { vm = v } }) })

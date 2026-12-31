@@ -251,7 +251,7 @@ export default {
           icon: 'success'
         })
       } catch (e) {
-        uni.showToast({ title: errorText(e, this.$t('tmeet.exportDocFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('tmeet.exportDocFailed'), { fixed: true }), icon: 'none' })
       } finally {
         this.exporting = false
       }

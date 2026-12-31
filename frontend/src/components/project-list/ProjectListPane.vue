@@ -762,7 +762,7 @@ export default {
         uni.showToast({ title: this.$t('projects.renameSuccess'), icon: 'success' })
       } catch (e) {
         console.error('重命名失败', e)
-        uni.showToast({ title: errorText(e, this.$t('projects.renameFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('projects.renameFailed'), { fixed: true }), icon: 'none' })
       }
     },
     cancelRename() {

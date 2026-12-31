@@ -216,7 +216,7 @@ export default {
         uni.showToast({ title: this.$t('account.deleteSuccessToast'), icon: 'success' })
       } catch (e) {
         console.error('删除收藏失败:', e)
-        uni.showToast({ title: errorText(e, this.$t('account.deleteFailedToast')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('account.deleteFailedToast'), { fixed: true }), icon: 'none' })
       }
     },
     formatTime(timeStr) {

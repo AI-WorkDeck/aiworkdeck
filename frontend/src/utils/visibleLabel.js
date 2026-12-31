@@ -41,7 +41,7 @@ export async function requestNoLabel({ termsVersion, text }) {
     }
     return state
   } catch (e) {
-    uni.showToast({ title: errorText(e, t('account.visibleLabelSaveFailed')), icon: 'none' })
+    uni.showToast({ title: errorText(e, t('account.visibleLabelSaveFailed'), { fixed: true }), icon: 'none' })
     return { off: false }
   }
 }

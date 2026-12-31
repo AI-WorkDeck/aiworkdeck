@@ -9,6 +9,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { errorText } from '../_lib/error-text.mjs'
 
 const SRC = readFileSync(new URL('../../src/pages/project-overview/clipboardBridge.js', import.meta.url), 'utf8')
 
@@ -41,6 +42,7 @@ function makeEnv(over = {}) {
     atob: globalThis.atob,
     Blob: globalThis.Blob,
     File: globalThis.File,
+    errorText,
   }
   // onClipboardSaved 放在最后覆盖桥自带的那个（后者只做 uni.$emit 广播），好直接数入库回调
   const vm = Object.assign({ isDesktopApp: true, $t: (k) => k }, makeBridge(deps), {

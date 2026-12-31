@@ -2330,7 +2330,7 @@ export default {
                this.$emit('file-deleted', { ids: [item.id] })
                noteLinkedFilesChanged(this.projectId, [item.id])
              } else {
-               uni.showToast({ title: e && e.trashFailed ? this.$t('fileTree.systemTrashFailed') : errorText(e, this.$t('fileTree.deleteFailed')), icon: 'none' })
+               uni.showToast({ title: e && e.trashFailed ? this.$t('fileTree.systemTrashFailed') : errorText(e, this.$t('fileTree.deleteFailed'), { fixed: true }), icon: 'none' })
              }
         }
     },
@@ -2454,7 +2454,7 @@ export default {
             }
         } catch (e) {
             console.error('还原失败:', e)
-            uni.showToast({ title: errorText(e, this.$t('fileTree.restoreFailed')), icon: 'none' })
+            uni.showToast({ title: errorText(e, this.$t('fileTree.restoreFailed'), { fixed: true }), icon: 'none' })
         }
     },
 
@@ -2621,7 +2621,7 @@ export default {
 
       } catch (error) {
         console.error('新建文件夹失败:', error)
-        uni.showToast({ title: errorText(error, this.$t('fileTree.newFolderFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(error, this.$t('fileTree.newFolderFailed'), { fixed: true }), icon: 'none' })
       }
     },
     // 切换选择器中某个文件夹的展开/收起

@@ -309,7 +309,7 @@ export default {
       } catch (e) {
         console.error('删除变量失败:', e)
         uni.showToast({
-          title: errorText(e, this.$t('panels.vlDeleteFailed')),
+          title: errorText(e, this.$t('panels.vlDeleteFailed'), { fixed: true }),
           icon: 'none'
         })
       } finally {

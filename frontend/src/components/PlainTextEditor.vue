@@ -563,7 +563,7 @@ export default {
       if (!id) return Promise.reject(new Error('no file id'))
       const mime = this.isMarkdown ? 'text/markdown' : 'text/plain'
       const blob = new Blob([content], { type: mime + ';charset=utf-8' })
-      if (!this._saveSessionId) this._saveSessionId = globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random()
+      if (!this._saveSessionId) this._saveSessionId = globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-')
       this._saveSeq = (this._saveSeq || 0) + 1
       const target = getFileWriteUrl(id)
       const url = target + (target.includes('?') ? '&' : '?') + 'saveSession=' + encodeURIComponent(this._saveSessionId) + '&saveSeq=' + this._saveSeq
@@ -691,7 +691,7 @@ export default {
         this.applyReviewSnapshot(snap)
       } catch (e) {
         console.warn('[PlainTextEditor] load review failed:', e)
-        if (req) uni.showToast({ title: errorText(e, this.$t('editor.planReview.openFailed')), icon: 'none' })
+        if (req) uni.showToast({ title: errorText(e, this.$t('editor.planReview.openFailed'), { fixed: true }), icon: 'none' })
       }
     },
 
@@ -751,7 +751,7 @@ export default {
         this.refreshReviewStats()
       } catch (e) {
         console.warn('[PlainTextEditor] add comment failed:', e)
-        uni.showToast({ title: errorText(e, this.$t('editor.planReview.commentFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('editor.planReview.commentFailed'), { fixed: true }), icon: 'none' })
       } finally {
         this.reviewCommentSaving = false
       }
@@ -766,7 +766,7 @@ export default {
         this.refreshReviewStats()
       } catch (e) {
         console.warn('[PlainTextEditor] delete comment failed:', e)
-        uni.showToast({ title: errorText(e, this.$t('editor.planReview.commentFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('editor.planReview.commentFailed'), { fixed: true }), icon: 'none' })
       }
     },
 
@@ -854,7 +854,7 @@ export default {
         this.exitReviewMode('submitted')
       } catch (e) {
         console.warn('[PlainTextEditor] submit review failed:', e)
-        uni.showToast({ title: errorText(e, this.$t('editor.planReview.submitFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('editor.planReview.submitFailed'), { fixed: true }), icon: 'none' })
       } finally {
         this.reviewSubmitting = false
       }
@@ -893,7 +893,7 @@ export default {
         this._discarding = false
         // 没放弃成功：本地修订仍是用户的内容，照常存
         if (this.dirty) this.scheduleSave()
-        uni.showToast({ title: errorText(e, this.$t('editor.planReview.discardFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('editor.planReview.discardFailed'), { fixed: true }), icon: 'none' })
       } finally {
         this._discarding = false
         this.reviewSubmitting = false

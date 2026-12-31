@@ -4,6 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
+import { errorText } from '../_lib/error-text.mjs'
 
 const read = p => readFileSync(new URL('../../src/' + p, import.meta.url), 'utf8')
 const admin = read('components/admin/AdminPane.vue')
@@ -18,8 +19,8 @@ function pane(at, api) {
   const vm = { crossBorderConsentAt: at, get crossBorderConsented() { return !!this.crossBorderConsentAt }, $t: (k, p) => (p ? `${k}:${p.page}` : k) }
   // 与 api.js 一致：写成功后广播，设置页收到广播才换状态
   const broadcast = fn => fn && (async () => { const r = await fn(); vm._consentSeq = (vm._consentSeq || 0) + 1; vm.crossBorderConsentAt = r.consentAt; return r })
-  const toggle = new Function('acceptCrossBorderConsent', 'withdrawCrossBorderConsent', 'uni',
-    `return async function () ${method('async toggleCrossBorderConsent()')}`)(broadcast(api.accept), broadcast(api.withdraw), { showToast: o => toasts.push(o.title) })
+  const toggle = new Function('acceptCrossBorderConsent', 'withdrawCrossBorderConsent', 'uni', 'errorText',
+    `return async function () ${method('async toggleCrossBorderConsent()')}`)(broadcast(api.accept), broadcast(api.withdraw), { showToast: o => toasts.push(o.title) }, errorText)
   return { vm, toasts, toggle: () => toggle.call(vm) }
 }
 

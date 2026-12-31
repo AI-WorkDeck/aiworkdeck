@@ -239,7 +239,7 @@ export default {
               await api.deleteTag(this.projectId, tag.id);
               this.refreshTags();
             } catch (e) {
-              uni.showToast({ title: errorText(e, this.$t('files.deleteFailed')), icon: 'none' });
+              uni.showToast({ title: errorText(e, this.$t('files.deleteFailed'), { fixed: true }), icon: 'none' });
             }
           }
         }
