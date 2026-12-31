@@ -149,3 +149,18 @@ test('继续输入立即清除手动词库候选，不自动重弹旧匹配', as
   assert.equal(h.input.getAttribute('aria-activedescendant'), null)
   assert.equal(h.expanded(), 'false')
 })
+
+test('F9 在输入框里转成「更新域」；落在画布上归引擎，带修饰键的不接（dev-board#3118）', async t => {
+  const h = harness(t)
+  const typed = h.press(h.input, 'F9')
+  await tick()
+  assert.deepEqual(h.commands, [{ action: 'ui_command', params: { name: 'update_fields' } }])
+  assert.equal(typed.defaultPrevented, true)
+  h.commands.length = 0; h.leaked.length = 0
+  const onCanvas = h.press(h.canvas, 'F9')
+  for (const props of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) h.press(h.input, 'F9', props)
+  await tick()
+  assert.deepEqual(h.commands, [], '画布上的 F9 引擎自己会做，不能做两遍')
+  assert.equal(onCanvas.defaultPrevented, false)
+  assert.equal(h.leaked[0], 'F9')
+})

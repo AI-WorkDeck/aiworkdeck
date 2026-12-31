@@ -2119,7 +2119,7 @@
                 @message-action="handleChatInterfaceAction"
                 @client-action="handleClientAction"
                 @refresh-history="fetchChatHistory"
-                @menu-state="pushMenuState(); noteFirstTaskProgress()"
+                @menu-state="pushMenuState(); noteFirstTaskProgress(); noteAiFilesDone()"
                 @artifact-open-tab="handleArtifactOpenTab"
                 @open-file="handleOpenFileFromChat"
                 @files-imported="onChatFilesImported"
@@ -3019,6 +3019,7 @@ import { panelSwitchingMethods } from './panelSwitching.js'
 import explorerRecordingMixin from './explorerRecording.js'
 import explorerOcrMixin from './explorerOcr.js'
 import firstTaskRunnerMixin from './firstTaskRunner.js'
+import aiMadeFilesMixin from './aiMadeFiles.js'
 import { menuCommandsMethods } from './menuCommands.js'
 import { agentClientActionMethods } from './agentClientActions.js'
 import { librePoolMethods } from './librePool.js'
@@ -3093,7 +3094,7 @@ const WEB_KEEPALIVE_MAX = 5
 let consentCheckedThisRun = false
 
 export default {
-  mixins: [explorerRecordingMixin, explorerOcrMixin, firstTaskRunnerMixin],
+  mixins: [explorerRecordingMixin, explorerOcrMixin, firstTaskRunnerMixin, aiMadeFilesMixin],
   setup() {
     return { requestLitigationGeneration: useLitigationGeneration() }
   },
@@ -6090,8 +6091,10 @@ export default {
         const result = await flushDirtyEditors(
           this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
-            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),
+          const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
+          if (refused) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'),
+              content: refused.invalidDocxLink ? this.$t('editor.invalidDocxLink', refused.invalidDocxLink) : this.$t('editor.invalidDocxSave'),
               showCancel: false, confirmText: this.$t('editor.keepEditing') })
           } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -8139,8 +8142,10 @@ export default {
         const result = await flushDirtyEditors(
           this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
-            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),
+          const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
+          if (refused) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'),
+              content: refused.invalidDocxLink ? this.$t('editor.invalidDocxLink', refused.invalidDocxLink) : this.$t('editor.invalidDocxSave'),
               showCancel: false, confirmText: this.$t('editor.keepEditing') })
           } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
