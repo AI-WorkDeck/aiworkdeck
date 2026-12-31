@@ -331,7 +331,7 @@
   "panel.rfp.dropRfpHint": "公告本文から初稿を作成しました。正式な入札説明書をドロップすると配点項目を補完します。",
   "panel.rfp.dropRfpNoDraft": "正式な入札説明書をこのプロジェクトに追加すると、配点項目を自動で補完します。",
   "panel.leads.searchOnce": "1回検索 {price}",
-  "panel.leads.autoRefresh": "1日1回自動更新",
+  "panel.leads.autoRefresh": "1日1回自動更新、1回 {price}",
   "panel.leads.detailPrice": "本文を取得 {price}",
   "panel.leads.noBody": "公告に本文なし",
   "panel.leads.updatedAt": "更新：{time}",

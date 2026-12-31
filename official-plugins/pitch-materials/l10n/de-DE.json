@@ -331,7 +331,7 @@
   "panel.rfp.dropRfpHint": "Entwurf aus dem Bekanntmachungstext erstellt. Legen Sie die formellen Vergabeunterlagen ab, um Bewertungskriterien zu ergänzen.",
   "panel.rfp.dropRfpNoDraft": "Legen Sie die offiziellen Vergabeunterlagen in diesem Projekt ab, um die Bewertungskriterien automatisch zu ergänzen.",
   "panel.leads.searchOnce": "Einmal suchen {price}",
-  "panel.leads.autoRefresh": "Einmal täglich automatisch aktualisieren",
+  "panel.leads.autoRefresh": "Einmal täglich automatisch aktualisieren, {price} pro Aktualisierung",
   "panel.leads.detailPrice": "Text abrufen {price}",
   "panel.leads.noBody": "Bekanntmachung ohne Text",
   "panel.leads.updatedAt": "Aktualisiert: {time}",

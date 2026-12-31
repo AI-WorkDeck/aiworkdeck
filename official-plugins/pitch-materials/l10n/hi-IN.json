@@ -331,7 +331,7 @@
   "panel.rfp.dropRfpHint": "सूचना के पाठ से मसौदा तैयार है। मूल्यांकन मानदंड पूरे करने के लिए आधिकारिक निविदा दस्तावेज़ छोड़ें।",
   "panel.rfp.dropRfpNoDraft": "मूल्यांकन मानदंड अपने आप पूरे करने के लिए आधिकारिक निविदा दस्तावेज़ इस प्रोजेक्ट में जोड़ें।",
   "panel.leads.searchOnce": "एक बार खोजें {price}",
-  "panel.leads.autoRefresh": "दिन में एक बार अपने-आप अपडेट करें",
+  "panel.leads.autoRefresh": "दिन में एक बार अपने-आप अपडेट करें, हर बार {price}",
   "panel.leads.detailPrice": "सूचना पढ़ें {price}",
   "panel.leads.noBody": "सूचना में पाठ नहीं है",
   "panel.leads.updatedAt": "अपडेट: {time}",
