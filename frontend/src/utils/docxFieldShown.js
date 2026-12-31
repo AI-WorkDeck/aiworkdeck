@@ -108,9 +108,10 @@ export function revisionsAt(xml, at) {
 const RUN_FORMAT = String.raw`(?:<w:rPr/>|<w:rPr>(?:(?!<w:rPrChange|</w:rPr>)[\s\S])*(?:<w:rPrChange\s(?:(?!</w:rPrChange>)[\s\S])*</w:rPrChange>)?</w:rPr>)?`
 const aRun = content => String.raw`<w:r(?:\s[^>]*)?>${RUN_FORMAT}${content}</w:r>`
 const aMark = kind => String.raw`<w:fldChar\b[^>]*?w:fldCharType="${kind}"[^>]*?(?:/>|></w:fldChar>)`
+const ANY_CODE = aRun(String.raw`<w:(?:instrText|delInstrText)\b[^>]*>[^<]*</w:(?:instrText|delInstrText)>`)
 const heldCode = kinds => aRun(String.raw`<w:(?:instrText|delInstrText)\b[^>]*>\s*ADDIN awd${kinds} [^<]*</w:(?:instrText|delInstrText)>`)
 const BEGUN = aRun(aMark('begin')), PLACES = String.raw`(?:<w:(?:bookmarkStart|bookmarkEnd|commentRangeStart|commentRangeEnd)\s[^>]*/>)*`
-const BEFORE_LINK = new RegExp(String.raw`(${BEGUN}${PLACES}${heldCode('[xwq]?')}${PLACES})(<w:hyperlink\b[^>]*>)`, 'g')
+const BEFORE_LINK = new RegExp(String.raw`(${BEGUN}${PLACES}${ANY_CODE}${PLACES})(<w:hyperlink\b[^>]*>)`, 'g')
 const NO_WORDS = `(?:${aRun('')})*`
 const EMPTIED = new RegExp(BEGUN + heldCode('q') + NO_WORDS + aRun(aMark('separate')) + NO_WORDS + aRun(aMark('end')), 'g')
 const AROUND_REVISION = new RegExp(String.raw`(${BEGUN}${heldCode('q')}${NO_WORDS}${aRun(aMark('separate'))}${NO_WORDS})((?:<w:(?:ins|del)\s[^>]*>)+)((?:(?!<w:fldChar\b|</?w:(?:ins|del)[\s>])[\s\S])*)((?:</w:(?:ins|del)>)+)(${NO_WORDS}${aRun(aMark('end'))})`, 'g')
@@ -126,12 +127,11 @@ function endsInLink(xml, at) {
   return false
 }
 
-/** Fields of ours as one piece again. Writer begins a field that opens a link before the link,
-    and of a field in an insertion or deletion only the words are inside it; a result of ours
+/** Fields as one piece again. Writer begins a field that opens a link before the link, which no
+    later opening or saving survives, and of a field of ours in an insertion or deletion only the words are inside it; a result of ours
     that is gone was deleted by the user, or its revision was resolved: so is the field. */
 export function gathered(xml) {
-  if (!xml.includes('ADDIN awd')) return xml
-  if (xml.includes('<w:hyperlink')) xml = xml.replace(BEFORE_LINK, (all, field, link, at) => endsInLink(xml, at + all.length) ? link + field : all)
+  if (xml.includes('<w:hyperlink') && xml.includes('<w:fldChar')) xml = xml.replace(BEFORE_LINK, (all, field, link, at) => endsInLink(xml, at + all.length) ? link + field : all)
   if (!xml.includes('ADDIN awdq')) return xml
   return xml.replace(EMPTIED, '').replace(AROUND_REVISION, (all, before, open, words, close, end) => {
     const kinds = text => [...text.matchAll(/w:(ins|del)\b/g)].map(m => m[1])

@@ -268,6 +268,11 @@ test('a field without a result that opens a link goes back into the link', () =>
   assert.equal(tidy(releaseFieldText(asWriterLinks(holdFieldText(dated, 'word/document.xml')))), dated)
 })
 
+test('a field that is not held and opens a link goes back into the link too', () => {
+  const rest = mark('separate') + text('1') + mark('end') + text('条') + '</w:hyperlink>', link = '<w:hyperlink w:anchor="_R5">'
+  for (const c of ['SECTION', 'ADDIN EN.CITE']) assert.equal(releaseFieldText(part(mark('begin') + code(c) + link + rest)), part(link + mark('begin') + code(c) + rest))
+})
+
 test('a field that ends behind the link it is written around stays where it is', () => {
   const xml = part(mark('begin') + code('DATE') + '<w:hyperlink w:anchor="_R5">' + mark('separate') + text('2019') + '</w:hyperlink>' + mark('end'))
   assert.equal(roundtrip(xml), xml)

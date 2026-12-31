@@ -541,7 +541,7 @@ try {
   const link = xml => `<w:hyperlink w:anchor="_R5">${xml}</w:hyperlink>`, simple = (c, rest = '/>') => `<w:fldSimple w:instr="${c}"${rest}`
   const target = p(named(90, '_R5', text('链接目标')))
   const twice = async (body, step) => {
-    const bytes = await docx(target + body + other), before = await read(bytes), expected = shape(before.xml).map(line => line.replace('别的', '改过的'))
+    const bytes = await docx(target + body + other), before = await read(bytes), expected = shape(before.xml).map(line => line.replace('别的', '<ins>改过</ins><del>别</del>的'))
     await open(bytes)
     await change('别的段落', '改过的段落')
     let saved = await save()
@@ -551,6 +551,7 @@ try {
     saved = await save()
     same(shape(saved.xml), expected, step + ' after a second save')
   }
+  await check('a section number that opens a link is saved twice', () => twice(p(link(field(' SECTION ', '1') + text('条'))), 'section'))
   const groups = {
     'in a link': [link(empty(EQ) + text('条')), link(bare(EQ) + text('条')), link(text('第') + empty(EQ) + text('条')), link(text('第') + empty(EQ)), link(empty(EQ)), link(empty(SYMBOL) + text('条')), link(empty(EQ) + empty(EQ) + text('条'))],
     'in a link, with other codes': [link(bare(' AUTONUM ') + text('条')), link(text('第') + bare(' MERGEREC ') + text('条'))],
