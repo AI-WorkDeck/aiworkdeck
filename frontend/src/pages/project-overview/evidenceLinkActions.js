@@ -206,6 +206,7 @@ export const evidenceLinkMethods = {
       this.focusedPane = side === 'right' && this.splitMode ? 'right' : 'left'
       this.openFile(file, { locator: target.locator || null })
       this.focusedPane = old
+      if (target.takeKeyboard) this.giveKeyboardToShownEditor(file)
     } catch (e) {
       if (preview) {
         if (this.isDocumentLinkPreviewCurrent(preview)) preview.error = e.message || this.$t('workbench.openFailed')

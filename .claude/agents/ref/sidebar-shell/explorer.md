@@ -79,7 +79,7 @@
 ## Finder 式图片快览（dev-board#1359，2026-10-19）
 
 图片单击只选中；已有普通图片预览标签时单击/上下键安全替换当前图片，不增加标签、不覆盖编辑文档。
-空格打开 `QuickLookDialog`，上下键沿树的可见文件切换，空格/Esc关闭并恢复树焦点；双击打开正式标签。
+空格打开 `QuickLookDialog`，上下键沿树的可见文件切换，空格/Esc关闭并恢复树焦点；双击打开正式标签。树的外框用 `@click.capture` 拿键盘，别改回冒泡：点中文档时行会把键盘交给编辑器，冒泡会再抢回来，打的字就丢了（dev-board#3089，见 `doc-editor.md`）。
 其他文档原单击打开习惯保留。FileTree 新事件 `file-navigate` / `quick-look` / `file-open` 接至
 `fileOpenTabs` 方法组；双击在真实DOM根委托，避免uni的事件包装。输入框、重命名、回收站和选择模式有守卫。
 弹窗复用 FilePreview、独立 overlay holder，`quick-look-open` 只以 visibility 隐藏后台 pane-content 原生画布；

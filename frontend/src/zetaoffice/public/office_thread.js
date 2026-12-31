@@ -776,11 +776,139 @@ function dropAiAnchors() {
   }
   return n;
 }
+// dev-board#3164: text wraps around a picture in a header or footer, and a picture or shape in line with the words of the
+// body fits neither beside it nor in what it leaves of the page: Writer moves the line to the next page, where the header
+// is the same, and never ends the export. Without the wrapping it does end. So the wrapping goes off for the export. In a
+// DOCX the title of the picture says what it was and the host puts it back (utils/docxHeaderWraps.js), so there we rather
+// do it once too often; a PDF keeps the text as it runs without the wrapping, so there only for headerPicturesInTheWay.
+// Returns what undoes it here, or null when the file is not like that.
+// The line goes on for ever only when no page it can come to has room for it. So each picture or shape of the body is held
+// against the headers and footers of its own page style and of those that follow it, not against every one in the file: a
+// right page and a left page have their own, and the one of a first page comes once and stops nothing. What cannot be
+// told (the style, or whose header a picture is in) counts as in the way: a PDF without the wrapping beats none at all.
+// Returns the pictures in the way, and what to look at once the wrapping is off: a line that is on the first page then.
+function headerPicturesInTheWay(wrapped, inLine) {
+  const styles = xModel.getStyleFamilies().getByName('PageStyles'), names = Array.from(styles.getElementNames());
+  const same = function (a, b) { try { return zetajs.sameUnoObject(a, b); } catch (e) { return false; } };
+  const known = new Map();
+  const read = function (name) {
+    if (known.has(name)) return known.get(name);
+    const style = styles.getByName(name), get = function (key) { return style.getPropertyValue(key); }, of = function (key) { return Number(get(key)); };
+    const right = [], left = [], first = [];
+    for (const part of ['Header', 'Footer']) {
+      if (!get(part + 'IsOn')) continue;
+      right.push(get(part + 'Text'));
+      left.push(get(part + (get(part + 'IsShared') ? 'Text' : 'TextLeft')));
+      first.push(get(part + (get('FirstIsShared') ? 'Text' : 'TextFirst')));
+    }
+    const page = { right, left, first, ownFirst: !get('FirstIsShared'), next: String(get('FollowStyle') || name), body: of('Height') - of('TopMargin') - of('BottomMargin'), width: of('Width') - of('LeftMargin') - of('RightMargin') };
+    known.set(name, page);
+    return page;
+  };
+  for (const h of wrapped) {
+    const text = h.object.getAnchor().getText();
+    h.on = names.map(read).flatMap(function (page) { return page.right.concat(page.left, page.first); }).filter(function (slot) { return same(slot, text); });
+  }
+  const inTheWay = function (b, page, slots) {
+    return !slots.length ? [] : wrapped.filter(function (h) {
+      return (!h.on.length || h.on.some(function (on) { return slots.some(function (slot) { return same(slot, on); }); })) && h.size.Height + b.size.Height > page.body && h.size.Width + b.size.Width > page.width;
+    });
+  };
+  const found = new Set(), firsts = [];
+  for (const b of inLine) {
+    let own = '';
+    try { own = String(b.object.getAnchor().getPropertyValue('PageStyleName') || ''); } catch (e) { /* not known */ }
+    for (const from of names.includes(own) ? [own] : names) {
+      const path = [];
+      let name = from;
+      while (!path.includes(name)) { path.push(name); name = names.includes(read(name).next) ? read(name).next : name; }
+      const pages = path.slice(path.indexOf(name)).map(read), each = pages.flatMap(function (page) { return [inTheWay(b, page, page.right), inTheWay(b, page, page.left)]; });
+      if (each.some(function (pictures) { return !pictures.length; })) continue;
+      each.flat().forEach(function (h) { found.add(h); });
+      const page = read(from);
+      firsts.push(from === own && page.ownFirst && !inTheWay(b, page, page.first).length ? b.object : null);
+    }
+  }
+  return { tight: [...found], firsts };
+}
+// Whether each of these is on the first page of its page style. Moves the view cursor and puts it back.
+function allOnFirstPage(objects) {
+  const view = ctrl.getViewCursor(), selected = ctrl.getSelection();
+  try {
+    return objects.every(function (object) {
+      view.gotoRange(object.getAnchor(), false);
+      if (view.getPage() === 1) return true;
+      const own = view.getPropertyValue('PageStyleName');
+      return view.jumpToPreviousPage() && view.getPropertyValue('PageStyleName') !== own;
+    });
+  } catch (e) { return false; } finally { try { ctrl.select(selected); } catch (e) { log('selection after the page check: ' + errStr(e)); } }
+}
+function unwrapHeaderPictures(forPdf) {
+  if (!isWriterDoc()) return null;
+  const W = css.text.WrapTextMode, SIDES = [[W.PARALLEL, 'bothSides'], [W.DYNAMIC, 'largest'], [W.LEFT, 'left'], [W.RIGHT, 'right']];
+  const wrapped = [], inLine = [];
+  const look = function (object) {
+    try {
+      const inHeader = /HeadFoot/.test(String(object.getAnchor().getText().getImplementationName())), size = object.getSize();
+      if (object.getPropertyValue('AnchorType') === css.text.TextContentAnchorType.AS_CHARACTER) {
+        if (!inHeader) inLine.push({ object, size });
+        return;
+      }
+      const wrap = object.getPropertyValue('Surround'), side = inHeader && SIDES.find(function (s) { return s[0] === wrap; });
+      if (side) wrapped.push({ object, wrap, side: side[1], size, title: String(object.getPropertyValue('Title') || '') });
+    } catch (e) { /* no anchor: part of a group */ }
+  };
+  for (const objects of [xModel.getGraphicObjects(), xModel.getEmbeddedObjects()]) for (const all = objects.createEnumeration(); all.hasMoreElements();) look(all.nextElement());
+  const page = xModel.getDrawPage();
+  for (let i = 0; i < page.getCount(); i++) { const shape = page.getByIndex(i); if (!shape.supportsService('com.sun.star.text.BaseFrame')) look(shape); }
+  if (!wrapped.length || !inLine.length) return null;
+  let tight, firsts = [null];
+  if (forPdf) ({ tight, firsts } = headerPicturesInTheWay(wrapped, inLine));
+  else {
+    const styles = xModel.getStyleFamilies().getByName('PageStyles'), heights = [];
+    for (const name of styles.getElementNames()) {
+      const style = styles.getByName(name);
+      if (style.getPropertyValue('HeaderIsOn') || style.getPropertyValue('FooterIsOn')) heights.push(Number(style.getPropertyValue('Height')));
+    }
+    tight = wrapped.filter(function (h) { return heights.some(function (height) { return inLine.some(function (b) { return h.size.Height + b.size.Height > height * 0.4; }); }); });
+  }
+  if (!tight.length) return null;
+  const undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked(), held = [];
+  if (ownsUndoLock) undo.lock();
+  // Writer hands out the shape of a header once for every page. Those of pages that are gone by then take any value without
+  // a word, so each is asked whether it is done.
+  const put = function (object, key, value) { if (object.getPropertyValue(key) !== value) object.setPropertyValue(key, value); };
+  const back = function () {
+    for (const { object, wrap, title } of held) {
+      try { put(object, 'Surround', wrap); } catch (e) { log('header picture not wrapped again: ' + errStr(e)); }
+      try { put(object, 'Title', title); } catch (e) { log('header picture title: ' + errStr(e)); }
+    }
+    if (ownsUndoLock) undo.unlock();
+  };
+  try {
+    for (const picture of tight) {
+      const { object, wrap, side, title } = picture;
+      held.push(picture);
+      if (object.getPropertyValue('Surround') !== wrap) continue; // done, by way of another page
+      const kind = !object.getPropertyValue('SurroundContour') ? 'Square' : object.getPropertyValue('ContourOutside') ? 'Tight' : 'Through';
+      if (!forPdf) object.setPropertyValue('Title', 'awdr:' + btoa(Array.from(new TextEncoder().encode(JSON.stringify([title, kind, side, object.getPropertyValue('IsFollowingTextFlow') ? 1 : 0])), function (b) { return String.fromCharCode(b); }).join('')));
+      object.setPropertyValue('Surround', W.THROUGH);
+    }
+  } catch (e) { back(); throw e; }
+  // All of them on a first page that has room: they never leave it, and the engine ends by itself.
+  if (firsts.every(Boolean) && allOnFirstPage(firsts)) { back(); return null; }
+  return back;
+}
 // 导出期间把 __ai_anchor_* 书签摘下、存完按原名原区间挂回（dev-board#2194）：用户的文件
 // （自动保存、另存副本、比对导出都走 export_document）里一个都不留，活文档照旧有，同一会话后续回合的锚点仍然有效。
 // 区间靠摘前建的文字光标记住（光标不依附书签）；不进撤销栈、不记修订，modified 由导出方复原。
-function withoutAiAnchors(fn) {
-  if (!isWriterDoc()) return fn();
+// A DOCX also gets the wrapping of its header pictures off for the export.
+function withoutAiAnchors(store) {
+  if (!isWriterDoc()) return store();
+  const fn = exportInFlight !== 'docx' ? store : function () {
+    const wrapAgain = unwrapHeaderPictures(false);
+    try { return store(); } finally { if (wrapAgain) wrapAgain(); }
+  };
   settleFieldTexts();
   const bms = xModel.getBookmarks();
   const names = ((bms.getElementNames && bms.getElementNames()) || []).filter(n => String(n).indexOf(ANCHOR_PREFIX) === 0);
@@ -2399,6 +2527,14 @@ function commentAt(ref) {
   } catch (e) {}
   return null;
 }
+function annotationFields() {
+  const fields = [], en = xModel.getTextFields().createEnumeration();
+  while (en.hasMoreElements()) {
+    const f = en.nextElement();
+    if (f.supportsService && f.supportsService('com.sun.star.text.textfield.Annotation')) fields.push(f);
+  }
+  return fields;
+}
 function commentIdOf(f) {
   try { const name = String(f.getPropertyValue('Name') || ''); if (name) return name; } catch (e) {}
   // Writer ParaId is the native PostItId in hex, including freshly inserted
@@ -2408,6 +2544,49 @@ function commentIdOf(f) {
     if (/^[0-9a-f]+$/i.test(id)) return 'postit:' + parseInt(id, 16);
   } catch (e) {}
   return '';
+}
+// A comment's line breaks must become paragraphs (dev-board#3173). The Text argument of
+// InsertAnnotation and the Content property only store a plain string: reading Content back
+// still shows '\n', but the docx writer puts that string in one paragraph and drops the
+// breaks. EditAnnotation goes through Writer's own comment window, which stores paragraphs.
+// The window is built by the comment layout, so a comment just inserted may not have one yet:
+// switching ShowAnnotations off and on asks for that layout. ShowAnnotations ends as it was.
+function commentLines(text) { return String(text).replace(/\r\n?/g, '\n'); }
+function putCommentLines(field, content) {
+  const edit = function () {
+    css.frame.DispatchHelper.create(context).executeDispatch(
+      ctrl.getFrame(), '.uno:EditAnnotation', '', 0,
+      [mkProp('Id', String(parseInt(field.getPropertyValue('ParaId'), 16))), mkProp('Text', content)]);
+    return field.getPropertyValue('Content') === content;
+  };
+  if (edit()) return true;
+  const view = ctrl.getViewSettings(), shown = !!view.getPropertyValue('ShowAnnotations');
+  const show = function (on) { withViewOnlyChange(function () { view.setPropertyValue('ShowAnnotations', on); }); };
+  try {
+    show(false); show(true);
+    return edit();
+  } finally { show(false); show(shown); }
+}
+// A comment with line breaks is inserted with spaces instead, so that Content equal to the
+// wanted text proves the paragraphs were stored. Both steps are one undo step; the second one
+// must be recorded, because redo inserts the comment as it was when it was first inserted.
+function insertComment(text, author) {
+  const insert = function (t) {
+    css.frame.DispatchHelper.create(context).executeDispatch(
+      ctrl.getFrame(), '.uno:InsertAnnotation', '', 0,
+      [mkProp('Text', t), mkProp('Author', author)]);
+  };
+  if (!text.includes('\n')) { insert(text); return; }
+  const known = new Set(annotationFields().map(commentIdOf)), um = xModel.getUndoManager();
+  um.enterUndoContext('插入批注');
+  try {
+    insert(text.replace(/\n/g, ' '));
+    annotationFields().filter(function (f) { return !known.has(commentIdOf(f)); }).forEach(function (f) {
+      try { if (putCommentLines(f, text)) return; } catch (e) { log('insertComment: ' + errStr(e)); }
+      log('insertComment: the lines of this comment will be saved as one');
+      f.setPropertyValue('Content', text);
+    });
+  } finally { um.leaveUndoContext(); }
 }
 // Insert text at the view cursor, honoring '\n' as a PARAGRAPH BREAK.
 // XText.insertString does NOT split paragraphs on '\n' (verified against the
@@ -12296,7 +12475,7 @@ const EXEC = {
     // synchronous: later input can only modify the model after this snapshot.
     if (drained && Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0)
       post('save-snapshot', { saveSnapshotId: p.saveSnapshotId });
-    exportInFlight = true;
+    exportInFlight = ext === 'docx' ? 'docx' : true; // which one: withoutAiAnchors
     noteAiAuthor();
     // dev-board#2237: in the user's Final view the docx body is the All Markup one, but word/settings.xml says
     // <w:revisionView w:insDel="0"/> (Word would open with every revision hidden). The executor client takes that element
@@ -12424,11 +12603,14 @@ const EXEC = {
         return { success: false, error: 'PDF 导出失败：无法按最终稿排版', message: 'PDF 导出失败：无法按最终稿排版' };
       }
     }
+    let wrapAgain = null;
     try {
+      wrapAgain = unwrapHeaderPictures(true);
       xModel.storeToURL('private:stream', [mkProp('OutputStream', sink), mkProp('Overwrite', true), mkProp('FilterName', filter)]);
     } catch (e) {
       return { success: false, error: 'PDF 导出失败：' + errStr(e), message: 'PDF 导出失败：' + errStr(e) };
     } finally {
+      if (wrapAgain) wrapAgain();
       if (hideMarkup) {
         const st = applyRevisionView(viewBefore);
         try { xModel.refresh(); } catch (e) {}
@@ -12447,7 +12629,7 @@ const EXEC = {
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
     log('export_pdf: 已导出 PDF / exported (' + u8.length + ' bytes, filter=' + filter + (revisionsHidden ? ', final view, ' + revisionsHidden + ' revisions hidden' : '') + ')');
-    return { success: true, size: u8.length, bytes: u8, revisionsHidden: revisionsHidden };
+    return Object.assign({ success: true, size: u8.length, bytes: u8, revisionsHidden: revisionsHidden }, wrapAgain ? { headerPicturesUnwrapped: true } : {});
   },
   // [diagnostic #66] report the resolved UI locale (ooLocale) so the host/verify
   // panel can confirm whether the injected zh-CN langpack took effect.
@@ -14112,22 +14294,14 @@ const EXEC = {
   // Date is stamped by the engine; author comes from the dispatch arg.
   add_comment(p) {
     const anchorId = String(p.anchor || '');
-    const comment = String(p.comment || '');
+    const comment = commentLines(p.comment || '');
     if (!anchorId) return { success: false, message: 'add_comment requires {anchor} (anchorId from find_text_locations)' };
     if (!comment) return { success: false, message: 'add_comment requires {comment}' };
     const range = anchorRange(anchorId);
     if (!range) return { success: false, message: 'anchor not found: ' + anchorId };
     const targetText = String(range.getString() || '');
     if (!targetText) return tableFail('批注目标文本已为空，请重新定位后重试');
-    const annotations = function () {
-      const fields = [], en = xModel.getTextFields().createEnumeration();
-      while (en.hasMoreElements()) {
-        const f = en.nextElement();
-        if (f.supportsService && f.supportsService('com.sun.star.text.textfield.Annotation')) fields.push(f);
-      }
-      return fields;
-    };
-    const before = new Set(annotations().map(commentIdOf));
+    const before = new Set(annotationFields().map(commentIdOf));
     const view = ctrl.getViewSettings();
     const showAnnotations = !!view.getPropertyValue('ShowAnnotations');
     // dev-board#1105: a focused native annotation shell can consume the next
@@ -14136,11 +14310,7 @@ const EXEC = {
     try {
       withViewOnlyChange(function () { view.setPropertyValue('ShowAnnotations', false); });
       if (!selectVisibly(range)) return { success: false, message: 'could not select anchor: ' + anchorId };
-      withRecordChangesOff(function () {
-        css.frame.DispatchHelper.create(context).executeDispatch(
-          ctrl.getFrame(), '.uno:InsertAnnotation', '', 0,
-          [mkProp('Text', comment), mkProp('Author', AI_AUTHOR)]);
-      });
+      withRecordChangesOff(function () { insertComment(comment, AI_AUTHOR); });
     } finally {
       // InsertAnnotation enables annotations itself. Close its editor before
       // restoring the user's setting, including an originally hidden sidebar.
@@ -14149,7 +14319,7 @@ const EXEC = {
         view.setPropertyValue('ShowAnnotations', showAnnotations);
       });
     }
-    const added = annotations().filter(function (f) { return !before.has(commentIdOf(f)); });
+    const added = annotationFields().filter(function (f) { return !before.has(commentIdOf(f)); });
     if (added.length !== 1) return tableFail('批注写入未通过核验，请检查审阅列表后重试');
     const field = added[0], actualRange = field.getAnchor(), text = range.getText();
     const content = String(field.getPropertyValue('Content') || '');
@@ -14173,18 +14343,14 @@ const EXEC = {
   // `.uno:InsertAnnotation`——API 路线（addAnnotation）会抛虚假异常且只批注锚点。
   add_comment_at_selection(p) {
     if (!isWriterDoc()) return tableFail(NOT_TEXT_DOC_MSG);
-    const comment = String((p && p.comment) || '');
+    const comment = commentLines((p && p.comment) || '');
     if (!comment) return tableFail('add_comment_at_selection requires {comment}');
     const vc = ctrl.getViewCursor();
     const annotatedText = String(vc.getString() || '');
     if (!annotatedText.length) return tableFail('请先选中要批注的文字');
     const author = humanAuthor || '';
     const before = countComments();
-    withRecordChangesOff(function () {
-      css.frame.DispatchHelper.create(context).executeDispatch(
-        ctrl.getFrame(), '.uno:InsertAnnotation', '', 0,
-        [mkProp('Text', comment), mkProp('Author', author)]);
-    });
+    withRecordChangesOff(function () { insertComment(comment, author); });
     closeCommentEditor();
     // 派发不报错也可能没命中——用批注条数变化确认，别对用户谎报成功
     const after = countComments();
@@ -14947,8 +15113,11 @@ const EXEC = {
     const f = commentAt(p && (p.id || p.index));
     if (!f || typeof p.content !== 'string' || !p.content.trim()) return tableFail('批注内容不能为空');
     if (p.expectedContent != null && f.getPropertyValue('Content') !== p.expectedContent) return tableFail('批注已变化，请刷新后重试');
-    f.setPropertyValue('Content', p.content);
-    return { success: f.getPropertyValue('Content') === p.content, id: commentIdOf(f) };
+    const content = commentLines(p.content);
+    // Setting Content also flattens a comment that already has paragraphs, for undo too.
+    const lines = content.includes('\n') || String(f.getPropertyValue('Content')).includes('\n');
+    if (!lines || !putCommentLines(f, content)) f.setPropertyValue('Content', content);
+    return { success: f.getPropertyValue('Content') === content, id: commentIdOf(f) };
   },
   // AI 工具面（doc_resolve_comment）与 ReviewPanel（{index}）共用本原语：ref 优先
   // 取 id（commentAt 按 Name 定位，跨调用稳定），没有 id 才退回 index。
@@ -14992,7 +15161,7 @@ const EXEC = {
     const ref = p && (p.id != null && p.id !== '' ? p.id : p.index);
     const parent = commentAt(ref);
     if (!parent) return tableFail('未找到要回复的批注: ' + ref);
-    const text = String((p && p.text) || '');
+    const text = commentLines((p && p.text) || '');
     if (!text) return tableFail('reply_comment requires {text}');
     let parentAuthor = '';
     const parentId = commentIdOf(parent);
@@ -15010,11 +15179,7 @@ const EXEC = {
     } catch (e) {}
     const replyContent = (parentAuthor ? ('回复 ' + parentAuthor + '：') : '') + text;
     const author = replyCommentAuthor(p, humanAuthor, AI_AUTHOR);
-    withRecordChangesOff(function () {
-      css.frame.DispatchHelper.create(context).executeDispatch(
-        ctrl.getFrame(), '.uno:InsertAnnotation', '', 0,
-        [mkProp('Text', replyContent), mkProp('Author', author)]);
-    });
+    withRecordChangesOff(function () { insertComment(replyContent, author); });
     closeCommentEditor();
     let newField = null, newName = '';
     try {
@@ -19158,7 +19323,7 @@ function markSlideWriteModified(action, result) {
 Module.zetajs.then(function (pZetajs) {
   zetajs = pZetajs;
   css = zetajs.uno.com.sun.star;
-  zetajs.mainPort.onmessage = function (e) {
+  const handle = function (e) {
     if (formatReadOnlyModel && formatReadOnlyModel === xModel && ['redline', 'perf', 'inserttext'].includes(e.data.cmd)) {
       log('Read-only document: diagnostic write skipped');
       return;
@@ -19171,6 +19336,15 @@ Module.zetajs.then(function (pZetajs) {
       case 'inserttext': testInsertText(e.data.text); break;
       default: log('unknown cmd: ' + e.data.cmd);
     }
+  };
+  // Second line behind keepStack in zeta.js, for exceptions that reach JS outside a UNO proxy call. A message starts from
+  // the event loop with no JS or wasm frame above it, and a wasm frame cannot stay suspended (the engine has neither
+  // Asyncify nor JSPI), so whatever the handler leaves below its entry point belongs to nobody. What runs after an await
+  // or from a timer is covered by keepStack.
+  zetajs.mainPort.onmessage = function (e) {
+    const sp = stackSave();
+    try { handle(e); }
+    finally { if (stackSave() < sp) stackRestore(sp); }
   };
   bootDoc(self.__awdInitialDocument === true);
   post('thr_running');
