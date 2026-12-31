@@ -801,6 +801,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       onAssistanceKey: (event) => writingAssistance?.keydown(event) || false,
       onCommentRequested: () => relayCommentRequest(),
       onSaveRequested: () => hostTransport.send({ __lo: 'lo-relay', type: 'save-request' }),
+      onTabCycleRequested: (step) => hostTransport.send({ __lo: 'lo-relay', type: 'tab-cycle', step }),
       getRecoveryContext: () => inputRecoveryContext,
       onRecovery: event => hostTransport.send({ __lo: 'lo-relay', type: 'input-recovery', event }),
       onError: (message, code, refused, text) => hostTransport.send({ __lo: 'lo-relay', type: 'input-error', message, code, refused, text }),
