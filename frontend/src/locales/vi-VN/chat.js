@@ -407,6 +407,7 @@ export default {
   "memorySaving": "Đang lưu…",
   "memorySelectFile": "Chọn tệp Markdown",
   "memoryLoadFailed": "Không thể tải bộ nhớ",
+  "memorySharedNotice": "Mọi thành viên của dự án này đều xem được nội dung ở đây, và AI của họ cũng dùng nó. AI tự động lưu các tình tiết vụ việc từ cuộc trò chuyện của bạn vào đây.",
   "memorySaveFailed": "Không thể lưu bộ nhớ",
   "memorySaved": "Đã lưu bộ nhớ",
   "memoryUnsaved": "Chưa lưu",

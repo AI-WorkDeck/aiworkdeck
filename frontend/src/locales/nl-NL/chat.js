@@ -407,6 +407,7 @@ export default {
   "memorySaving": "Opslaan…",
   "memorySelectFile": "Selecteer een Markdown-bestand",
   "memoryLoadFailed": "Kan geheugen niet laden",
+  "memorySharedNotice": "Alle leden van dit project zien wat hier staat, en hun AI gebruikt het ook. De AI slaat feiten over de zaak uit uw gesprekken hier automatisch op.",
   "memorySaveFailed": "Kan geheugen niet opslaan",
   "memorySaved": "Geheugen opgeslagen",
   "memoryUnsaved": "Niet opgeslagen",

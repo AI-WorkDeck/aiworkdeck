@@ -426,6 +426,7 @@ export default {
   memorySaving: 'Saving…',
   memorySelectFile: 'Select a Markdown file',
   memoryLoadFailed: 'Could not load memory',
+  memorySharedNotice: 'Everyone on this matter can see what is here, and their AI uses it too. AI automatically saves case facts from your conversations here.',
   memorySaveFailed: 'Could not save memory',
   memorySaved: 'Memory saved',
   memoryUnsaved: 'Unsaved',

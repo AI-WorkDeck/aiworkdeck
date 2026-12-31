@@ -428,6 +428,7 @@ export default {
   memorySaving: '保存中…',
   memorySelectFile: '请选择一个 Markdown 文件',
   memoryLoadFailed: '记忆加载失败',
+  memorySharedNotice: '项目成员都能看到这里的内容，他们的 AI 也会用到。AI 会自动把对话里的案件事实存到这里。',
   memorySaveFailed: '记忆保存失败',
   memorySaved: '记忆已保存',
   memoryUnsaved: '未保存',

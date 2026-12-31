@@ -407,6 +407,7 @@ export default {
   "memorySaving": "저장 중…",
   "memorySelectFile": "Markdown 파일 선택",
   "memoryLoadFailed": "메모리를 불러올 수 없습니다",
+  "memorySharedNotice": "이 프로젝트의 모든 멤버가 이곳의 내용을 볼 수 있으며, 그들의 AI도 이를 사용합니다. AI는 대화에서 나온 사건 사실을 자동으로 이곳에 저장합니다.",
   "memorySaveFailed": "메모리를 저장할 수 없습니다",
   "memorySaved": "메모리가 저장되었습니다",
   "memoryUnsaved": "저장되지 않음",

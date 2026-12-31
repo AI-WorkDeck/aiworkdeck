@@ -407,6 +407,7 @@ export default {
   "memorySaving": "Kaydediliyor…",
   "memorySelectFile": "Bir Markdown dosyası seçin",
   "memoryLoadFailed": "Bellek yüklenemedi",
+  "memorySharedNotice": "Bu projenin tüm üyeleri buradakileri görebilir ve onların yapay zekâsı da bunları kullanır. Yapay zekâ, konuşmalarınızdaki dava olgularını buraya otomatik olarak kaydeder.",
   "memorySaveFailed": "Bellek kaydedilemedi",
   "memorySaved": "Bellek kaydedildi",
   "memoryUnsaved": "Kaydedilmedi",

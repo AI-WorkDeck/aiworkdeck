@@ -407,6 +407,7 @@ export default {
   "memorySaving": "Guardando…",
   "memorySelectFile": "Seleccionar un archivo Markdown",
   "memoryLoadFailed": "No se pudo cargar la memoria",
+  "memorySharedNotice": "Todos los miembros de este proyecto pueden ver lo que hay aquí, y su IA también lo usa. La IA guarda aquí automáticamente los hechos del caso de sus conversaciones.",
   "memorySaveFailed": "No se pudo guardar la memoria",
   "memorySaved": "Memoria guardada",
   "memoryUnsaved": "Sin guardar",
