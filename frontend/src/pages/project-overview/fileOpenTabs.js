@@ -662,14 +662,16 @@ export const fileOpenTabsMethods = {
             // 交互关闭等真实保存结果，不沿用后台 LRU 的十秒预算把慢保存报成失败。
             try { saved = (await inst.flushSave({ final: true })) !== false } catch (e) { failed = true; console.warn('[ProjectOverview] close flush-save failed:', e) }
             if (!saved || inst.dirty || inst.saving) {
-              if (!failed && !inst.isError && !inst._savePaused && (inst.dirty || inst.saving)) {
+              // dev-board#2775: everything is in a copy; the file itself was not written, so still ask, and say so
+              const copy = !failed && inst.savedCopyName
+              if (!copy && !failed && !inst.isError && !inst._savePaused && (inst.dirty || inst.saving)) {
                 uni.showToast({ title: this.$t('editor.closeNewChanges'), icon: 'none' })
                 return
               }
               const discard = await new Promise((resolve) => uni.showModal({
-                title: this.$t('editor.unsavedCloseTitle'),
-                content: this.$t('editor.unsavedCloseBody'),
-                confirmText: this.$t('editor.discardAndClose'),
+                title: this.$t(copy ? 'editor.copyCloseTitle' : 'editor.unsavedCloseTitle'),
+                content: copy ? this.$t('editor.copyCloseBody', { name: copy }) : this.$t('editor.unsavedCloseBody'),
+                confirmText: this.$t(copy ? 'common.close' : 'editor.discardAndClose'),
                 cancelText: this.$t('editor.keepEditing'),
                 success: (res) => resolve(!!res.confirm),
                 fail: () => resolve(false),

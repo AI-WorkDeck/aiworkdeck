@@ -383,6 +383,13 @@ export function createLibreOfficeExecutor(opts = {}) {
         if (bytes === result.bytes) result = await request(action, { ...params, showChanges: true }, callOpts)
         else result = { ...result, bytes, size: bytes.length }
       }
+      // The open-time baseline (dev-board#2775) is an export too. Not patchable: no baseline (the host checks at save).
+      if (result && result.baselineRevisionsHiddenInSettings) {
+        const { baselineRevisionsHiddenInSettings, ...rest } = result
+        const bytes = rest.baselineBytes ? await showRevisionsInWord(rest.baselineBytes) : null
+        if (bytes && bytes !== rest.baselineBytes) result = { ...rest, baselineBytes: bytes }
+        else { delete rest.baselineBytes; delete rest.baselineRevisionMarks; result = { ...rest, baselineError: 'revision view not patchable' } }
+      }
       trackEditorAction(action, params, !!(result && result.success), Date.now() - startMs, false)
       return result
     } catch (e) {
