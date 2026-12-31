@@ -105,6 +105,7 @@ export default {
   "engineOptimizing": "Optimizando la memoria para que la edición siga fluida. Primero se guarda su trabajo; tarda unos segundos.",
   "engineOptimizingHint": "Siga escribiendo aquí; el texto se insertará en el documento al terminar.",
   "engineTypedNotInserted": "El texto escrito mientras se optimizaba la memoria no se pudo insertar en el documento. Cópielo desde aquí: {text}",
+  "revisionsNotShown": "No se han podido mostrar algunos cambios registrados de este archivo. Parte del texto en pantalla puede haber sido eliminado. Tome como referencia lo que se ve en Word o WPS.",
   "linkPreviewTitle": "Vista previa del enlace",
   "linkPreviewUnavailable": "No se puede previsualizar esta referencia. Tu posición de lectura no ha cambiado.",
   "linkPreviewTruncated": "Extracto truncado",

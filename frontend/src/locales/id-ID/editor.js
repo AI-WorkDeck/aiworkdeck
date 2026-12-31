@@ -105,6 +105,7 @@ export default {
   "engineOptimizing": "Mengoptimalkan memori agar penyuntingan tetap lancar. Pekerjaan Anda disimpan dulu; perlu beberapa detik.",
   "engineOptimizingHint": "Lanjutkan mengetik di sini; teks akan dimasukkan ke dokumen setelah selesai.",
   "engineTypedNotInserted": "Teks yang diketik saat memori dioptimalkan tidak dapat dimasukkan ke dokumen. Salin dari sini: {text}",
+  "revisionsNotShown": "Sebagian perubahan terlacak dalam file ini tidak dapat ditampilkan. Sebagian teks di layar mungkin sudah dihapus. Jadikan tampilan di Word atau WPS sebagai acuan.",
   "linkPreviewTitle": "Pratinjau Tautan",
   "linkPreviewUnavailable": "Referensi ini tidak dapat dipratinjau. Posisi baca Anda tidak berubah.",
   "linkPreviewTruncated": "Kutipan dipotong",

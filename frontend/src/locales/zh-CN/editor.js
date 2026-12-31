@@ -106,6 +106,7 @@ export default {
   engineOptimizing: '正在优化内存，保持编辑流畅：先保存，再刷新文档引擎，约需几秒。',
   engineOptimizingHint: '可以在这里继续输入，完成后会放回文档。',
   engineTypedNotInserted: '优化内存期间输入的文字未能放回文档，请从这里复制：{text}',
+  revisionsNotShown: '这份文件里有修订没能显示出来，屏幕上的部分文字可能是已被删除的内容。请以 Word 或 WPS 里看到的为准。',
   linkPreviewTitle: "链接预览",
   linkPreviewUnavailable: "暂不能预览此引用，已保留原文位置。",
   linkPreviewTruncated: "摘录已截断",
