@@ -686,6 +686,13 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       forward('ui_command', { name: 'escape' }, 'Esc 取消选区 / deselect')
       return
     }
+    // F9 = 更新域（dev-board#3118）。落在画布上的引擎自己会做，这里再转一次就做了两遍。
+    if (e.key === 'F9' && !e.shiftKey && !e.altKey) {
+      if (e.target !== input) return
+      e.preventDefault()
+      forward('ui_command', { name: 'update_fields' }, 'F9 更新域 / update fields')
+      return
+    }
     if (e.key === 'Tab') {
       // 浏览器默认的焦点切换在画布上无意义，一律吃掉。Word/Writer 语义下 Tab 是
       // 两件事：表格里跳下一格（Shift+Tab 上一格）、正文里插制表符。光标属于哪个
