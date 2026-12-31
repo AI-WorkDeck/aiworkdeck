@@ -44,10 +44,15 @@ class LawReviewRound10Of3050Test {
 
     /** 存下来的回答（调用 + 回执）经历史回放、再从回放文字补记账本：第585条有没有出处。 */
     private static boolean recordedFromHistory(String conversation, String storedAnswer) {
+        return recordedFromHistory(conversation, storedAnswer, A585);
+    }
+
+    /** 同上，看的是 {@code answer} 里那一处引用。 */
+    private static boolean recordedFromHistory(String conversation, String storedAnswer, String answer) {
         FileReadLedger.forget(conversation);
         try {
             FileReadLedger.noteEarlierLookups(conversation, HistoryReplayShape.forModel(storedAnswer, name -> true, (call, out) -> false));
-            return backed(A585, FileReadLedger.legal(conversation));
+            return backed(answer, FileReadLedger.legal(conversation));
         } finally {
             FileReadLedger.forget(conversation);
         }
@@ -109,10 +114,12 @@ class LawReviewRound10Of3050Test {
     }
 
     @Test
-    @DisplayName("参数不是 JSON（XML 兜底的写法）或被截断，读不出检索方式，不补记")
+    @DisplayName("XML 兜底写法的关键词检索、被截断的参数，不补记")
     void unreadableArguments() {
         assertFalse(recordedFromHistory("r10-xml", searched("query=\"违约金\", mode=\"keyword\"")));
-        assertFalse(recordedFromHistory("r10-xml-semantic", searched("query=\"违约金\"")));
+        // XML 兜底写法的语义检索（query="违约金"）原来在这里断言「不补记」，那是 r11 BLOCKING 2 要修的缺陷：
+        // 生产回放按执行时同一个 XmlToolCallParser 读参数，语义检索照样补记，见 ContextAssemblerServiceTest
+        // 的 xmlFallbackLawSearchKeepsItsSourceAfterARestart（#2924 r11）
         assertFalse(recordedFromHistory("r10-truncated", "<process><tool_code>law_search({\"query\":\"违约</tool_code>"
                 + "<tool_output status=\"SUCCESS\">" + RECORD_585 + "</tool_output></process>\n查过了。"));
     }
@@ -188,9 +195,70 @@ class LawReviewRound10Of3050Test {
     @DisplayName("单条记录、单条查询：法名对不上不算出处")
     void lawNameMustMatchForASingleRecordAndForGetLawArticle() {
         assertFalse(backed(COMPANY_585, LegalSourceCheck.fromDatabase("law_search", "{\"query\":\"违约金\"}", RECORD_585)));
-        String article = "第五百八十五条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。";
-        var doc = LegalSourceCheck.fromDatabase("get_law_article", "{\"title\":\"民法典\",\"number\":\"585\"}", article);
+        // r11 BLOCKING 1：回执里这一条要带法名抬头（录下的真实回执 pkulaw get_article.raw 就带「《中华人民共和国民法典》第一千零八十二条」），
+        // 原来这里拿没写法名的正文断言「算出处」，那是按请求参数补的法名，改正
+        var doc = LegalSourceCheck.fromDatabase("get_law_article", "{\"title\":\"民法典\",\"number\":\"585\"}", HEADED_CIVIL_585);
         assertTrue(backed(A585, doc), String.valueOf(doc));
         assertFalse(backed(COMPANY_585, doc), String.valueOf(doc));
+        var unnamed = LegalSourceCheck.fromDatabase("get_law_article", "{\"title\":\"民法典\",\"number\":\"585\"}", ARTICLE_585);
+        assertFalse(backed(A585, unnamed), String.valueOf(unnamed));
+    }
+
+    // ---- r11 BLOCKING 1：单条查询的法名取自回执里这一条，与所查的法名对上才算 ----
+
+    private static final String ARTICLE_585 = "第五百八十五条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。";
+    private static final String HEADED_CIVIL_585 = "《中华人民共和国民法典》第五百八十五条（现行有效）\n" + ARTICLE_585;
+    private static final String HEADED_COMPANY_585 = "《中华人民共和国公司法》第五百八十五条（现行有效）\n" + ARTICLE_585;
+    private static final String GET_CIVIL_585 = "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}";
+
+    private static void assertMarkedUnverified(String answer, String tool, String args, String output) {
+        LawSourceDownPolicy p = new LawSourceDownPolicy();
+        p.noteRoundOffered(OFFERED);
+        p.noteResult(tool, args, true, output);
+        String reminder = p.finalAnswerReminder(answer);
+        String notice = p.finalNotice(answer);
+        assertTrue((reminder != null && reminder.contains("585")) || (notice != null && notice.contains("585") && notice.contains("未核实")),
+                "reminder=" + reminder + " notice=" + notice);
+    }
+
+    @Test
+    @DisplayName("单条查询回的是另一部法（《公司法》第五百八十五条），查的是民法典：不算出处，回答标未核实")
+    void getLawArticleReturningAnotherLawIsNotASource() {
+        var doc = LegalSourceCheck.fromDatabase("get_law_article", GET_CIVIL_585, HEADED_COMPANY_585);
+        assertFalse(backed(A585, doc), String.valueOf(doc));
+        assertFalse(backed(COMPANY_585, doc), String.valueOf(doc));
+        assertMarkedUnverified(A585, "get_law_article", GET_CIVIL_585, HEADED_COMPANY_585);
+        // 抬头里两处都写了这一条、其中一处是别的法：同样不算
+        var mixed = LegalSourceCheck.fromDatabase("get_law_article", GET_CIVIL_585, HEADED_CIVIL_585 + "\n" + HEADED_COMPANY_585);
+        assertFalse(backed(A585, mixed), String.valueOf(mixed));
+    }
+
+    @Test
+    @DisplayName("单条查询的回执没写法名：不算出处（不拿请求参数补法名），回答标未核实")
+    void getLawArticleWithoutLawNameIsNotASource() {
+        var doc = LegalSourceCheck.fromDatabase("get_law_article", GET_CIVIL_585, ARTICLE_585);
+        assertFalse(backed(A585, doc), String.valueOf(doc));
+        assertMarkedUnverified(A585, "get_law_article", GET_CIVIL_585, ARTICLE_585);
+        // 对照：带上同一部法的抬头（简称与全称都算同一部），算出处
+        assertTrue(backed(A585, LegalSourceCheck.fromDatabase("get_law_article", GET_CIVIL_585, HEADED_CIVIL_585)));
+        assertTrue(backed(A585, LegalSourceCheck.fromDatabase("get_law_article", "{\"title\":\"民法典\",\"number\":\"第五百八十五条\"}",
+                "《民法典》第585条\n" + ARTICLE_585)));
+    }
+
+    @Test
+    @DisplayName("历史回放：单条查询带着所查的法名与条号补记，回执的法名对上才算；law_search 两条记录拼不出《公司法》第585条")
+    void replayPairsLawNameAndArticleWithinOneRecord() {
+        String call = "<process><tool_code>get_law_article(" + GET_CIVIL_585 + ")</tool_code><tool_output status=\"SUCCESS\">";
+        String tail = "</tool_output></process>\n查过了。";
+        assertTrue(recordedFromHistory("r11-replay-civil", call + HEADED_CIVIL_585 + tail));
+        assertFalse(recordedFromHistory("r11-replay-company", call + HEADED_COMPANY_585 + tail));
+        assertFalse(recordedFromHistory("r11-replay-company-cite", call + HEADED_COMPANY_585 + tail, COMPANY_585));
+        assertFalse(recordedFromHistory("r11-replay-unnamed", call + ARTICLE_585 + tail));
+        // 参数读不出来（截断）：不补记
+        assertFalse(recordedFromHistory("r11-replay-truncated", "<process><tool_code>get_law_article({\"title\":\"中华人民共和国民</tool_code>"
+                + "<tool_output status=\"SUCCESS\">" + HEADED_CIVIL_585 + tail));
+        String two = "[" + RECORD_585 + "," + RECORD_COMPANY_3 + "]";
+        assertFalse(recordedFromHistory("r11-replay-two-company585", searched("{\"query\":\"违约金\"}", two), COMPANY_585));
+        assertTrue(recordedFromHistory("r11-replay-two-civil585", searched("{\"query\":\"违约金\"}", two)));
     }
 }

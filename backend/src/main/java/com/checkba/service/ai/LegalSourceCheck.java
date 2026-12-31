@@ -510,6 +510,9 @@ public final class LegalSourceCheck {
             if (!title.isEmpty() && !number.isEmpty()) {
                 // 只把本次实际查到的这一条记成法条出处，不把正文里偶然交叉引用的别条当成已查到（#2881）；正文里的利率/LPR仍保留
                 Doc queried = collect("《" + title + "》第" + number + "条", true);
+                // 法名取回执里这一条自己的抬头（「《中华人民共和国民法典》第一千零八十二条」，录下的真实回执就这样写），
+                // 要与所查的法名对上；没写法名、写的是别的法，都不算出处，不拿请求参数补（#2924 r11 BLOCKING 1）
+                if (!queried.cites().isEmpty() && !returnedLawMatches(queried, number, output)) return null;
                 Doc body = collect(output, true);
                 return new Doc(queried.cites(), queried.laws(), queried.articles(), queried.ranges(), body.rates(), body.lpr(), true);
             }
@@ -526,6 +529,29 @@ public final class LegalSourceCheck {
         // 逐条记录只按「法名#条号」成对认：法名与条号分开记（laws + authority）的话，两条记录（《民法典》第585条、《公司法》第3条）
         // 会让《公司法》第585条也算有出处（#2924 BLOCKING 1 裁定：条号与法名都要对上同一条记录）
         return new Doc(records.cites(), Set.of(), records.articles(), records.ranges(), all.rates(), all.lpr(), false);
+    }
+
+    /** 回执里「《法名》第N条」的抬头（N 为所查条号）。 */
+    private static final Pattern HEADED_LAW_ARTICLE = Pattern.compile(
+            "《([^《》\\n]{1,60})》[\\s　]*第\\s*([零〇一二三四五六七八九十百千万两0-9０-９]{1,8})\\s*条");
+
+    /**
+     * 单条查询的回执里，所查那一条前面写着的法名都与所查的法名是同一部（按 {@link #collect} 的归一）；一处都没写不算。
+     * {@code queried} 是按请求参数拼出的「《法名》第N条」。
+     */
+    static boolean returnedLawMatches(Doc queried, String number, String output) {
+        if (queried == null || queried.cites().isEmpty() || output == null) return false;
+        Long n = ChineseNumerals.parse(fullWidthDigits(number));
+        if (n == null) return false;
+        boolean named = false;
+        for (Matcher m = HEADED_LAW_ARTICLE.matcher(output); m.find(); ) {
+            Long k = ChineseNumerals.parse(fullWidthDigits(m.group(2)));
+            if (k == null || k.longValue() != n.longValue()) continue;
+            Doc returned = collect("《" + m.group(1) + "》第" + n + "条", true);
+            if (!returned.cites().equals(queried.cites())) return false;
+            named = true;
+        }
+        return named;
     }
 
     /** law_search 的语义检索（缺省）才给逐条记录；关键词检索（mode=keyword）给的是法规列表和片段。参数读不出来不算。 */

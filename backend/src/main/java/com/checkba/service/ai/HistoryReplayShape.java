@@ -73,11 +73,22 @@ final class HistoryReplayShape {
     /** {@code withheld} (call, result): results from files now kept from the AI, replaced by one line (dev-board#2801). */
     static String forModel(String content, java.util.function.Predicate<String> quoteResultOf,
                            java.util.function.BiPredicate<String, String> withheld) {
+        return forModel(content, quoteResultOf, withheld, HistoryReplayShape::jsonCallArguments);
+    }
+
+    /**
+     * {@code callArgs} (tool name, stored call text): the arguments the call ran with, as a JSON object, or null when
+     * they cannot be read. With a {@link XmlToolCallParser} ({@link #parsedCallArguments}) calls the model wrote as
+     * {@code <tool_code>} text are read the same way the executor read them; without one only JSON arguments are read.
+     */
+    static String forModel(String content, java.util.function.Predicate<String> quoteResultOf,
+                           java.util.function.BiPredicate<String, String> withheld,
+                           java.util.function.BiFunction<String, String, String> callArgs) {
         content = neutralizeQuoteMarkers(content);
         if (content == null || content.indexOf('<') < 0) return content;
         List<String> tools = new ArrayList<>();
         StringBuilder quotes = new StringBuilder();
-        String rest = replace(PROCESS, content, m -> describe(m.group(1), tools, quotes, quoteResultOf, withheld));
+        String rest = replace(PROCESS, content, m -> describe(m.group(1), tools, quotes, quoteResultOf, withheld, callArgs));
         // Calls and results streamed outside a process block (stream snapshot after the log).
         // When the log already named the tools, these are the same calls again: drop them silently.
         boolean logged = !tools.isEmpty();
@@ -121,7 +132,8 @@ final class HistoryReplayShape {
 
     private static String describe(String body, List<String> tools, StringBuilder quotes,
                                    java.util.function.Predicate<String> quoteResultOf,
-                                   java.util.function.BiPredicate<String, String> withheld) {
+                                   java.util.function.BiPredicate<String, String> withheld,
+                                   java.util.function.BiFunction<String, String, String> callArgs) {
         Matcher code = TOOL_CODE.matcher(body);
         if (code.find()) {
             String name = name(code.group(1));
@@ -134,10 +146,14 @@ final class HistoryReplayShape {
                 if ("law_search".equals(name)) {
                     // 检索方式按这次调用的真实参数读（LegalSourceCheck.lawSearchMode），不按文字猜；语义检索把参数原样带上，
                     // 重启后账本按同一个方法再判一次（FileReadLedger.noteEarlierLookups）。关键词检索、参数读不出来的都标上，不补记
-                    String given = callArguments(code.group(1));
+                    String given = callArgs.apply(name, code.group(1));
                     String mode = given == null ? null : LegalSourceCheck.lawSearchMode(given);
-                    args = "semantic".equals(mode) ? LegalSourceCheck.compactArgs(given) : null;
+                    args = "semantic".equals(mode) ? given : null;
                     if (args == null) shown = "keyword".equals(mode) ? "law_search(keyword)" : "law_search(mode unreadable)";
+                } else if ("get_law_article".equals(name)) {
+                    // 单条查询带上所查的法名与条号，补记时与回执里那一条的法名、条号对上才算（#2924 r11 BLOCKING 1）
+                    args = callArgs.apply(name, code.group(1));
+                    if (args == null) shown = "get_law_article(arguments unreadable)";
                 }
                 quote(shown, args, withheld.test(code.group(1), out.group(2)) ? EarlierReads.removed() : out.group(2), quotes);
             }
@@ -156,6 +172,34 @@ final class HistoryReplayShape {
 
     private static final String QUOTE_OPEN = "[Earlier result of ", QUOTE_CLOSE = "[End of earlier result]";
 
+    /** 只读 JSON 参数（原生调用的记录「名字({…})」）：紧凑一行的 JSON，读不出来返回 null。 */
+    static String jsonCallArguments(String name, String code) {
+        String given = callArguments(code);
+        return given == null ? null : LegalSourceCheck.compactArgs(given);
+    }
+
+    /**
+     * 用执行时同一个 {@link XmlToolCallParser} 读调用参数：原生调用记的是 JSON，XML 兜底记的是模型写的原文
+     * （{@code law_search(query="违约金")}），两种都按执行时的读法得出参数（#2924 r11 BLOCKING 2）。
+     * 截断了的、括号里像 JSON 却读不出来的、解析出别的工具或报错的，都返回 null，不猜。
+     */
+    static java.util.function.BiFunction<String, String, String> parsedCallArguments(XmlToolCallParser parser) {
+        return (name, code) -> {
+            String given = callArguments(code);
+            if (given == null) return null;
+            if (given.strip().startsWith("{")) return LegalSourceCheck.compactArgs(given);
+            try {
+                var calls = parser.parse("<tool_code>" + code.strip() + "</tool_code>");
+                if (calls.size() != 1) return null;
+                var call = calls.get(0);
+                if (!name.equals(call.toolName()) || call.parseError() != null || call.argsJson() == null) return null;
+                return LegalSourceCheck.compactArgs(call.argsJson());
+            } catch (RuntimeException e) {
+                return null;
+            }
+        };
+    }
+
     /** 调用记录「名字(参数)」里括号中的参数原文；不是这个形状（截断了、没有括号）返回 null。 */
     static String callArguments(String code) {
         if (code == null) return null;
@@ -165,7 +209,7 @@ final class HistoryReplayShape {
         return c.substring(open + 1, c.length() - 1);
     }
 
-    /** 语义检索引回时带上的参数行，紧跟在「[Earlier result of law_search, …]」那一行后面。 */
+    /** 语义检索与单条查询引回时带上的参数行，紧跟在「[Earlier result of law_search / get_law_article, …]」那一行后面。 */
     static final String ARGS_LINE = "[Call arguments: ";
 
     private static void quote(String name, String args, String payload, StringBuilder quotes) {

@@ -31,7 +31,8 @@ class LawReviewRound4Of3050Test {
 
     private static final Set<String> OFFERED = Set.of("get_law_article", "law_search", "search_web");
     private static final String ARGS_1082 = "{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}";
-    private static final String TEXT_1082 = "第一千零八十二条 女方在怀孕期间、分娩后一年内或者终止妊娠后六个月内，男方不得提出离婚；"
+    // #2924 r11 BLOCKING 1：单条查询的法名取自回执里这一条的抬头（真实回执 get_article.raw 就带），输入补上抬头，断言不变
+    private static final String TEXT_1082 = "《中华人民共和国民法典》第一千零八十二条 女方在怀孕期间、分娩后一年内或者终止妊娠后六个月内，男方不得提出离婚；"
             + "但是，女方提出离婚或者人民法院认为确有必要受理男方离婚请求的除外。";
     private static final String PASTED_584 = "请根据下面这条分析：《民法典》第584条 当事人一方不履行合同义务或者履行合同义务不符合约定，"
             + "造成对方损失的，损失赔偿额应当相当于因违约所造成的损失，包括合同履行后可以获得的利益。";

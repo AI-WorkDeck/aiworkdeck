@@ -1241,7 +1241,7 @@ class AgentOrchestratorInboxTest {
 
         // 对照：正常查到时不补一轮、不误标
         when(tools.execute(eq("get_law_article"), any(), any()))
-                .thenReturn(new ToolRegistry.ToolResult("当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。", null, true));
+                .thenReturn(new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十五条　当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。", null, true)); // #2924 r11 BLOCKING 1：回执带法名才算出处
         int reqBefore = modelRequests.size();
         String okNote = lawTurn("blocked-normal", "违约金会不会被调低", matterWith(true),
                 call, AiMessage.from("按《民法典》第585条可以酌减。"));
@@ -1332,7 +1332,7 @@ class AgentOrchestratorInboxTest {
         // 6. 边界：已登录且正常查到 -> 不触发补标轮、不误标
         when(tools.unusableToolNames()).thenReturn(java.util.Set.of());
         when(tools.execute(eq("get_law_article"), any(), any()))
-                .thenReturn(new ToolRegistry.ToolResult("当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。", null, true));
+                .thenReturn(new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十五条　当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。", null, true)); // #2924 r11 BLOCKING 1：回执带法名才算出处
         AiMessage call = AiMessage.from(List.of(ToolExecutionRequest.builder().id("g").name("get_law_article")
                 .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build()));
         reqBefore = modelRequests.size();
@@ -1510,7 +1510,8 @@ class AgentOrchestratorInboxTest {
         // 3d. #2881 检查 B：584 正文里偶然提到第五百八十五条，但查 585 失败 -> 585 必须标未核实，584 不标
         when(tools.execute(eq("get_law_article"), any(), any())).thenAnswer(inv -> {
             String a = inv.getArgument(1, String.class);
-            if (a.contains("584")) return new ToolRegistry.ToolResult("第五百八十四条 损失赔偿额应当相当于因违约所造成的损失（参见第五百八十五条）。", null, true);
+            // #2924 r11 BLOCKING 1：输入补上回执里这一条的法名抬头（真实回执 get_article.raw 就带），断言不变
+            if (a.contains("584")) return new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十四条 损失赔偿额应当相当于因违约所造成的损失（参见第五百八十五条）。", null, true);
             return new ToolRegistry.ToolResult("Error: " + com.checkba.service.ai.tools.LegalTools.VENDOR_UNAVAILABLE_MARKER + " 暂不可用", null, false);
         });
         AiMessage call585 = AiMessage.from(List.of(ToolExecutionRequest.builder().id("fail585").name("get_law_article")

@@ -63,7 +63,8 @@ class LawReviewRound8Of3050Test {
     @Test
     @DisplayName("B1 对照：没有行首条号，584 自己后面跟着条文正文的照样算")
     void noHeadingWithTheRequestedTextCounts() {
-        String output = "查询结果：第五百八十四条 当事人一方不履行合同义务或者履行合同义务不符合约定，造成对方损失的，损失赔偿额应当相当于因违约所造成的损失。";
+        // #2924 r11 BLOCKING 1：输入补上回执里这一条的法名抬头（真实回执 get_article.raw 就带），断言不变
+        String output = "查询结果：《中华人民共和国民法典》第五百八十四条 当事人一方不履行合同义务或者履行合同义务不符合约定，造成对方损失的，损失赔偿额应当相当于因违约所造成的损失。";
         var doc = LegalSourceCheck.fromDatabase("get_law_article", ARGS_584, output);
         assertNotNull(doc);
         assertTrue(backed(A584, doc));

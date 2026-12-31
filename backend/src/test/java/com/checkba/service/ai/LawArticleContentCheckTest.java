@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** dev-board#3072：查到的条文和 AI 回答写的内容对不上时提示用户（先红后绿，宁可少报绝不误报）。 */
 class LawArticleContentCheckTest {
+    // #2924 r11 BLOCKING 1：get_law_article 回执要写明「《法名》第N条」才算查到，下列桩回执补上了法名抬头，断言不变。
 
     private static String recorded1082() throws Exception {
         String raw = Files.readString(Path.of("src/test/resources/pkulaw/2026-11/get_article.raw"));
@@ -90,7 +91,7 @@ class LawArticleContentCheckTest {
         // 天数写错（民诉法第171条原文十五日 -> 写成30日）
         LawArticleContentCheck cpl = new LawArticleContentCheck();
         cpl.noteToolResult("get_law_article", "{\"title\":\"中华人民共和国民事诉讼法\",\"number\":\"171\"}", true,
-                "第一百七十一条 当事人不服地方人民法院第一审判决的，有权在判决书送达之日起十五日内向上一级人民法院提起上诉。");
+                "《中华人民共和国民事诉讼法》第一百七十一条 当事人不服地方人民法院第一审判决的，有权在判决书送达之日起十五日内向上一级人民法院提起上诉。");
         String wrongDays = "《民事诉讼法》第171条规定，不服一审判决的上诉期限为30日。";
         assertFalse(cpl.findMismatches(wrongDays).isEmpty(), "天数写错必须提示");
         String dn = cpl.notice(wrongDays);
@@ -99,7 +100,7 @@ class LawArticleContentCheckTest {
         // 比例写错（合同编通则解释第65条原文百分之三十 -> 写成50%）
         LawArticleContentCheck interp = new LawArticleContentCheck();
         interp.noteToolResult("get_law_article", "{\"title\":\"最高人民法院关于适用〈中华人民共和国民法典〉合同编通则若干问题的解释\",\"number\":\"65\"}", true,
-                "第六十五条 当事人主张约定的违约金过分高于违约造成的损失，请求予以适当减少的……约定的违约金超过造成损失的百分之三十的，一般可以认定为民法典第五百八十五条第二款规定的“过分高于造成的损失”。");
+                "《最高人民法院关于适用〈中华人民共和国民法典〉合同编通则若干问题的解释》第六十五条 当事人主张约定的违约金过分高于违约造成的损失，请求予以适当减少的……约定的违约金超过造成损失的百分之三十的，一般可以认定为民法典第五百八十五条第二款规定的“过分高于造成的损失”。");
         String wrongPct = "《合同编通则解释》第65条规定，约定的违约金超过造成损失的50%的，一般可认定为过分高于。";
         assertFalse(interp.findMismatches(wrongPct).isEmpty(), "比例写错必须提示");
         String pn = interp.notice(wrongPct);
@@ -108,7 +109,7 @@ class LawArticleContentCheckTest {
         // 倍数写错（劳动合同法第82条原文二倍 -> 写成三倍）
         LawArticleContentCheck labor = new LawArticleContentCheck();
         labor.noteToolResult("get_law_article", "{\"title\":\"中华人民共和国劳动合同法\",\"number\":\"82\"}", true,
-                "第八十二条 用人单位自用工之日起超过一个月不满一年未与劳动者订立书面劳动合同的，应当向劳动者每月支付二倍的工资。");
+                "《中华人民共和国劳动合同法》第八十二条 用人单位自用工之日起超过一个月不满一年未与劳动者订立书面劳动合同的，应当向劳动者每月支付二倍的工资。");
         String wrongMult = "《劳动合同法》第82条规定，超过一个月未订立书面劳动合同的，应当每月支付三倍工资。";
         assertFalse(labor.findMismatches(wrongMult).isEmpty(), "倍数写错必须提示");
         String mn = labor.notice(wrongMult);
@@ -117,7 +118,7 @@ class LawArticleContentCheckTest {
         // 编造原文根本没有的金额上限（民法典第585条）
         LawArticleContentCheck art585 = new LawArticleContentCheck();
         art585.noteToolResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", true,
-                "第五百八十五条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金，也可以约定因违约产生的损失赔偿额的计算方法。");
+                "《中华人民共和国民法典》第五百八十五条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金，也可以约定因违约产生的损失赔偿额的计算方法。");
         String fabricatedCap = "《民法典》第585条规定，违约金最高不得超过50万元。";
         assertFalse(art585.findMismatches(fabricatedCap).isEmpty(), "编造法条金额上限必须提示");
         String an = art585.notice(fabricatedCap);
@@ -155,24 +156,24 @@ class LawArticleContentCheckTest {
         // 2. 中文数字 vs 阿拉伯数字 + 单位同义（15天=十五日，30%=百分之三十，2倍/两倍=二倍）
         LawArticleContentCheck cpl = new LawArticleContentCheck();
         cpl.noteToolResult("get_law_article", "{\"title\":\"中华人民共和国民事诉讼法\",\"number\":\"171\"}", true,
-                "第一百七十一条 当事人不服地方人民法院第一审判决的，有权在判决书送达之日起十五日内向上一级人民法院提起上诉。");
+                "《中华人民共和国民事诉讼法》第一百七十一条 当事人不服地方人民法院第一审判决的，有权在判决书送达之日起十五日内向上一级人民法院提起上诉。");
         assertEquals(List.of(), cpl.findMismatches("《民事诉讼法》第171条规定，判决的上诉期为15天。"));
 
         LawArticleContentCheck interp = new LawArticleContentCheck();
         interp.noteToolResult("get_law_article", "{\"title\":\"最高人民法院关于适用〈中华人民共和国民法典〉合同编通则若干问题的解释\",\"number\":\"65\"}", true,
-                "第六十五条 约定的违约金超过造成损失的百分之三十的，一般可以认定为过分高于造成的损失。");
+                "《最高人民法院关于适用〈中华人民共和国民法典〉合同编通则若干问题的解释》第六十五条 约定的违约金超过造成损失的百分之三十的，一般可以认定为过分高于造成的损失。");
         assertEquals(List.of(), interp.findMismatches("《合同编通则解释》第65条规定，违约金超过造成损失的30%即可认定为过分高于。"));
 
         LawArticleContentCheck labor = new LawArticleContentCheck();
         labor.noteToolResult("get_law_article", "{\"title\":\"中华人民共和国劳动合同法\",\"number\":\"82\"}", true,
-                "第八十二条 超过一个月不满一年未与劳动者订立书面劳动合同的，应当向劳动者每月支付二倍的工资。");
+                "《中华人民共和国劳动合同法》第八十二条 超过一个月不满一年未与劳动者订立书面劳动合同的，应当向劳动者每月支付二倍的工资。");
         assertEquals(List.of(), labor.findMismatches("《劳动合同法》第82条规定，超过1个月不满1年未签书面劳动合同的，应当每月支付2倍工资。"));
         assertEquals(List.of(), labor.findMismatches("《劳动合同法》第82条规定，应当每月支付两倍工资。"));
 
         // 3. 本案合同金额/利率与法条同句出现，不能把案情金额误当成法条规定
         LawArticleContentCheck art585 = new LawArticleContentCheck();
         art585.noteToolResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", true,
-                "第五百八十五条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。");
+                "《中华人民共和国民法典》第五百八十五条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。");
         for (String caseFact : List.of(
                 "本案合同约定违约金50万元，按《民法典》第585条可以请求法院酌减。",
                 "按《民法典》第585条，本案合同约定的每日千分之三（年利率109.5%）和50万元违约金可能过高。",
@@ -199,21 +200,21 @@ class LawArticleContentCheckTest {
         // 5. 同句引用两条，其中一条未查到（或数字在另一条里）：宁可少报
         LawArticleContentCheck both = new LawArticleContentCheck();
         both.noteToolResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", true,
-                "第五百八十五条 当事人可以约定违约金。");
+                "《中华人民共和国民法典》第五百八十五条 当事人可以约定违约金。");
         both.noteToolResult("get_law_article", "{\"title\":\"最高人民法院关于适用〈中华人民共和国民法典〉合同编通则若干问题的解释\",\"number\":\"65\"}", true,
-                "第六十五条 约定的违约金超过造成损失的百分之三十的，一般可以认定为过分高于造成的损失。");
+                "《最高人民法院关于适用〈中华人民共和国民法典〉合同编通则若干问题的解释》第六十五条 约定的违约金超过造成损失的百分之三十的，一般可以认定为过分高于造成的损失。");
         assertEquals(List.of(), both.findMismatches("根据《民法典》第585条及《合同编通则解释》第65条，违约金超过造成损失的30%一般可认定为过分高于。"));
 
         LawArticleContentCheck only585 = new LawArticleContentCheck();
         only585.noteToolResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", true,
-                "第五百八十五条 当事人可以约定违约金。");
+                "《中华人民共和国民法典》第五百八十五条 当事人可以约定违约金。");
         assertEquals(List.of(), only585.findMismatches("根据《民法典》第585条及《合同编通则解释》第65条，违约金超过造成损失的30%一般可认定为过分高于。"),
                 "同句含未查到的另一条时不能把它的数字算成已查条文的错误");
 
         // 6. 被截断的工具输出：原文不全，保守不报
         LawArticleContentCheck truncated = new LawArticleContentCheck();
         truncated.noteToolResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}", true,
-                "第一千零八十二条 女方在怀孕期间……\n[内容截断，未读取后续部分]");
+                "《中华人民共和国民法典》第一千零八十二条 女方在怀孕期间……\n[内容截断，未读取后续部分]");
         assertEquals(List.of(), truncated.findMismatches("《民法典》第1082条规定，分娩后两年内男方不得提出离婚。"));
 
         // 7. 纠偏否定句（「并非两年」「不是30日」「not 2 years」）：不能把纠偏里否定的错数误报成回答写错

@@ -218,6 +218,51 @@ class ContextAssemblerServiceTest {
     }
 
     /**
+     * #2924 r11 BLOCKING 2：XML 兜底的调用（{@code <tool_code>law_search(query="违约金")</tool_code>}，AgentOrchestrator 原样存下）
+     * 应用重启后从历史回放：按执行时同一个 XmlToolCallParser 读参数，语义检索照样算出处；关键词检索不算。
+     * 真实注册表 + 真实解析器 + 生产组装器 + 账本补记，整条走一遍。
+     */
+    @Test
+    void xmlFallbackLawSearchKeepsItsSourceAfterARestart() {
+        ToolRegistry registry = new ToolRegistry(List.of(new LegalTools(null, null, null)),
+                new PluginService(), new ClientCapabilityService());
+        registry.init();
+        org.springframework.test.util.ReflectionTestUtils.setField(assembler, "toolRegistry", registry);
+        String record = "{\"law_title\":\"中华人民共和国民法典\",\"article_number\":\"585.0\","
+                + "\"article_content\":\"第五百八十五条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。\"}";
+        String answer = "按《民法典》第585条可以请求酌减。";
+        var cases = new java.util.LinkedHashMap<String, Boolean>();
+        cases.put("query=\"违约金\"", true);
+        cases.put("query=\"违约金\", mode=\"semantic\"", true);
+        cases.put("{\"query\":\"违约金\"}", true);
+        cases.put("fulltext=\"违约金\", mode=\"keyword\"", false);
+        cases.put("mode=\"keyword\", fulltext=\"违约金\"", false);
+        int i = 0;
+        for (var c : cases.entrySet()) {
+            String conv = "conv-r11-xml-" + (i++);
+            when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(
+                    new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(1L, "USER", "违约金能不能调低", 0L),
+                    new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(2L, "ASSISTANT",
+                            "<process name=\"检索\"><tool_code>law_search(" + c.getKey() + ")</tool_code>"
+                                    + "<tool_output status=\"SUCCESS\">" + record + "</tool_output></process>\n查过了。", 0L)));
+            var replies = assembler.assemble(conv, "run-1", "那违约金怎么调", null, null,
+                            null, null, "88", AgentMode.AGENT, 1L, null).stream()
+                    .filter(m -> m instanceof dev.langchain4j.data.message.AiMessage)
+                    .map(m -> ((dev.langchain4j.data.message.AiMessage) m).text()).toList();
+            assertEquals(1, replies.size(), c.getKey());
+            FileReadLedger.forget(conv);
+            try {
+                FileReadLedger.noteEarlierLookups(conv, replies.get(0));
+                var basis = FileReadLedger.legal(conv);
+                boolean backed = basis != null && LegalSourceCheck.known(LegalSourceCheck.find(answer).get(0), basis, java.util.Map.of());
+                assertEquals(c.getValue(), backed, c.getKey() + " -> " + replies.get(0));
+            } finally {
+                FileReadLedger.forget(conv);
+            }
+        }
+    }
+
+    /**
      * QA N19 (dev-board#2114): Charts › Fact Timeline asks the user at every stage, so each answer is a new turn.
      * litigation_timeline_start is not a read tool, so after #1995/#2036 its numbered sentence list was gone from
      * the next turn: the model went looking for scope.txt and the chart never finished. v0.93.1 replayed it raw.

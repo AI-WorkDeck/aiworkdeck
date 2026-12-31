@@ -154,6 +154,35 @@ class SubAgentServiceTest {
         }
     }
 
+    /**
+     * #2924 r11 BLOCKING 1：子 Agent 单条查询的法条，回执里这一条的法名要与所查的法名对上才算出处；
+     * 回的是别的法（《公司法》第五百八十五条）或没写法名，都不算。
+     */
+    @Test void anArticleASubAgentLookedUpCountsOnlyWhenTheReturnedLawMatches() {
+        when(registry.getAllSpecifications(any())).thenReturn(List.of(ToolSpecification.builder().name("get_law_article").description("test").build()));
+        String body = "第五百八十五条　当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。";
+        var cases = new java.util.LinkedHashMap<String, Boolean>();
+        cases.put("《中华人民共和国民法典》第五百八十五条（现行有效）\n" + body, true);
+        cases.put("《中华人民共和国公司法》第五百八十五条（现行有效）\n" + body, false);
+        cases.put(body, false);
+        int i = 0;
+        for (var c : cases.entrySet()) {
+            String conv = "conv-sub-article-" + (i++);
+            com.checkba.service.ai.FileReadLedger.forget(conv);
+            when(registry.execute(eq("get_law_article"), any(), any())).thenReturn(new ToolRegistry.ToolResult(c.getKey(), null, true));
+            when(model.generate(anyList(), anyList())).thenReturn(toolCallTurn("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}"))
+                    .thenReturn(textTurn("查完"));
+            newService().dispatch("查法条", "摘要", List.of("get_law_article"),
+                    new ToolContext(42L, conv, 7L, AUX_MODEL, List.of(), null, "parent-run", null));
+            var basis = com.checkba.service.ai.FileReadLedger.legal(conv);
+            String answer = "按《民法典》第585条可以请求酌减。";
+            boolean backed = basis != null && com.checkba.service.ai.LegalSourceCheck.known(
+                    com.checkba.service.ai.LegalSourceCheck.find(answer).get(0), basis, java.util.Map.of());
+            assertEquals(c.getValue(), backed, c.getKey());
+            com.checkba.service.ai.FileReadLedger.forget(conv);
+        }
+    }
+
     @Test void implicitDocumentEditUsesInheritedIdentityAndSuccessfulOpenUpdatesIt() {
         when(registry.getAllSpecifications(any())).thenReturn(List.of(ToolSpecification.builder().name("doc_open_file").description("test").build(), ToolSpecification.builder().name("doc_find_replace").description("test").build()));
         var meta = mock(com.checkba.service.ai.tools.ToolMeta.class);

@@ -27,7 +27,8 @@ class LawReviewRound3Of3050Test {
     private static final Set<String> OFFERED = Set.of("get_law_article", "law_search", "search_web");
     private static final String ARGS_9999 = "{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}";
     private static final String ARGS_1082 = "{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}";
-    private static final String TEXT_1082 = "第一千零八十二条 女方在怀孕期间、分娩后一年内或者终止妊娠后六个月内，男方不得提出离婚；"
+    // #2924 r11 BLOCKING 1：单条查询的法名取自回执里这一条的抬头（真实回执 get_article.raw 就带），输入补上抬头，断言不变
+    private static final String TEXT_1082 = "《中华人民共和国民法典》第一千零八十二条 女方在怀孕期间、分娩后一年内或者终止妊娠后六个月内，男方不得提出离婚；"
             + "但是，女方提出离婚或者人民法院认为确有必要受理男方离婚请求的除外。";
 
     @AfterEach
@@ -56,8 +57,9 @@ class LawReviewRound3Of3050Test {
     @DisplayName("发现 1 反例：条文正文里偶然出现「未找到」，查到的条文不误判为查无")
     void articleBodyMentioningNotFoundStillCountsAsFound() {
         String args = "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}";
-        String oneLine = "第五百八十五条 当事人一方违约后，对方在合理期限内未找到替代交易对手的，可以请求违约方赔偿因此增加的费用。";
-        String twoLines = "第五百八十五条\n当事人一方违约后，对方在合理期限内未找到替代交易对手的，可以请求违约方赔偿因此增加的费用。";
+        // #2924 r11 BLOCKING 1：输入补上回执里这一条的法名抬头，断言不变
+        String oneLine = "《中华人民共和国民法典》第五百八十五条 当事人一方违约后，对方在合理期限内未找到替代交易对手的，可以请求违约方赔偿因此增加的费用。";
+        String twoLines = "《中华人民共和国民法典》第五百八十五条\n当事人一方违约后，对方在合理期限内未找到替代交易对手的，可以请求违约方赔偿因此增加的费用。";
         assertNotNull(LegalSourceCheck.fromDatabase("get_law_article", args, oneLine), oneLine);
         assertNotNull(LegalSourceCheck.fromDatabase("get_law_article", args, twoLines), twoLines);
     }

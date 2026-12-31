@@ -1431,6 +1431,8 @@ public class ContextAssemblerService {
             if ("ASSISTANT".equalsIgnoreCase(entity.role()) && !entity.modelText().isBlank()) assistantLeft++;
         }
         ToolRegistry registry = this.toolRegistry;
+        // 历史里 XML 兜底的调用按执行时同一个解析器读参数（#2924 r11 BLOCKING 2）
+        XmlToolCallParser callParser = registry == null ? null : new XmlToolCallParser(registry);
         EarlierReads earlier = earlierReads(projectIdLong, conversationId, historyEntities, ledger);
         for (com.checkba.repository.ProjectAiMessageRepository.HistoryLine entity : historyEntities) {
             String content = entity.content();
@@ -1466,7 +1468,8 @@ public class ContextAssemblerService {
                 historyMessages.add(dev.langchain4j.data.message.AiMessage.from(quote
                         ? HistoryReplayShape.forModel(content, name -> registry.isReadOnlyTool(name)
                                 || HistoryReplayShape.PIPELINE_RESULT_TOOLS.contains(name),
-                                (call, result) -> earlier.withholds(entity, call, result))
+                                (call, result) -> earlier.withholds(entity, call, result),
+                                HistoryReplayShape.parsedCallArguments(callParser))
                         : HistoryReplayShape.forModel(content)));
             }
         }

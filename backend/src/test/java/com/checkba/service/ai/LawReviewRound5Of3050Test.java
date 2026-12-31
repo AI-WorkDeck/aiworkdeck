@@ -130,7 +130,7 @@ class LawReviewRound5Of3050Test {
     }
 
     @Test
-    @DisplayName("B1 对照：录下来的真实 1082 回执仍算查到；不带标题、只有条文正文的也算；检索结果里的自由文本条文不算出处")
+    @DisplayName("B1 对照：录下来的真实 1082 回执仍算查到；回执带法名抬头的单条结果也算；检索结果里的自由文本条文不算出处")
     void realRecordedArticleVerifiesButFreeTextSearchResultIsNotASource() throws Exception {
         String raw;
         try (var in = getClass().getResourceAsStream("/pkulaw/2026-11/get_article.raw")) {
@@ -144,7 +144,8 @@ class LawReviewRound5Of3050Test {
         assertNull(p.finalNotice(answer));
 
         LawSourceDownPolicy q = offeredNeverCalled();
-        q.noteResult("get_law_article", ARGS_585, true, "当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。");
+        // #2924 r11 BLOCKING 1：回执带法名才算出处，输入补上法名抬头，断言不变
+        q.noteResult("get_law_article", ARGS_585, true, "《中华人民共和国民法典》第五百八十五条 当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。");
         String a585 = "按《民法典》第585条可以请求酌减。";
         assertNull(q.finalAnswerReminder(a585));
         assertNull(q.finalNotice(a585));

@@ -249,15 +249,19 @@ public final class FileReadLedger {
     /**
      * 应用重启后账本是空的：前几轮查法律数据库的结果还引在历史回答后面（{@link HistoryReplayShape}），从那里补记；别的工具不补，那里认不出哪份是助理自己写的。
      * law_search 只认紧跟标题行的「[Call arguments: …]」参数行，按 {@link LegalSourceCheck#lawSearchMode} 再判一次检索方式（#3050 第九轮复核 BLOCKING 2）。
+     * get_law_article 也只凭参数行补记，法名与条号按 {@link LegalSourceCheck#fromDatabase} 与回执里那一条比对（#2924 r11）。
      */
     static void noteEarlierLookups(String conversationId, String answer) {
         if (answer == null || !answer.contains("[Earlier result of ")) return;
         for (var m = EARLIER_RESULT.matcher(answer); m.find(); ) {
             if (!LegalSourceCheck.isLegalDatabase(m.group(1))) continue;
             // law_search 带着当时的真实参数（HistoryReplayShape 引回语义检索时写的那一行），按同一个方法再判检索方式；
-            // 没有参数行的 law_search 不补记。其余工具仍按无参数补记
+            // 没有参数行的 law_search 不补记。get_law_article 同样只凭参数行补记，所查法名与条号要和回执里那一条对上
+            // （#2924 r11 BLOCKING 1）；没有参数行时照旧按无参数补记（记不出条文出处）。其余工具仍按无参数补记
             if ("law_search".equals(m.group(1))) {
                 if (m.group(2) != null) noteLookup(conversationId, m.group(1), m.group(2), m.group(3));
+            } else if ("get_law_article".equals(m.group(1)) && m.group(2) != null) {
+                noteLookup(conversationId, m.group(1), m.group(2), m.group(3));
             } else {
                 noteLookup(conversationId, m.group(1), "{}", m.group(2) == null ? m.group(3) : m.group(2) + "\n" + m.group(3));
             }
