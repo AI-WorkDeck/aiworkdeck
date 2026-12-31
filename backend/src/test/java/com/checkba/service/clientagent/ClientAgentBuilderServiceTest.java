@@ -117,6 +117,20 @@ class ClientAgentBuilderServiceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void anOuterFolderBringsOnlyTheChosenNotes() throws Exception {
+        vault.create("团队空间/公开/a.md", "公开条目", false);
+        vault.create("团队空间/AI Memory/b.md", "其他条目", false);
+        vault.create("团队空间/AI Memory 1/c.md", "其他条目", false);
+        vault.create("团队空间/AI_Memory/d.md", "选定条目", false);
+        List<Map<String, Object>> folders = (List<Map<String, Object>>) builder.folders().get("folders");
+        assertEquals(List.of(Map.of("path", "团队空间", "notes", 2), Map.of("path", "团队空间/AI_Memory", "notes", 1), Map.of("path", "团队空间/公开", "notes", 1)),
+                folders.stream().filter(f -> f.get("path").toString().startsWith("团队空间")).toList());
+        assertEquals(List.of("团队空间/AI_Memory/d.md", "团队空间/公开/a.md"), builder.snapshot(ClientAgentDefinition.from(Map.of("folders", List.of("团队空间"))))
+                .docs().stream().map(ClientAgentKnowledge.Doc::path).toList());
+    }
+
+    @Test
     void onlyNotesInTheSelectedFoldersArePublished() throws Exception {
         ClientAgentDefinition def = ClientAgentDefinition.from(Map.of("folders", List.of("客户须知")));
         var snap = builder.snapshot(def);
