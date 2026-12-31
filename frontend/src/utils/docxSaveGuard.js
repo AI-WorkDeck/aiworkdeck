@@ -6,6 +6,7 @@ import { findStuckLink } from './docxStuckLink.js'
 import { rewriteEntry } from './docxAppProps.js'
 import { fieldCodeCheck, releaseFields, repairFieldStart } from './docxFieldText.js'
 import { numberingNames } from './docxFieldNames.js'
+import { contentsNames, restoreContents } from './docxContents.js'
 
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types'
@@ -176,7 +177,7 @@ function checkPart(entry, deadline, onTag, onText) {
 
 // Capture only names, never retain the opened document's bytes: the parts whose XML
 // was already broken, the field codes that already had words in them, and the codes
-// of its index entries and numberings. null means the
+// of its index entries, numberings and tables of contents. null means the
 // baseline could not be checked: a later save must not guess that damage is new.
 export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.warn } = {}) {
   const inherited = new Set(), deadline = Date.now() + budgetMs
@@ -191,6 +192,7 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
       if (!await checkPart(entry, deadline, fields.onTag, fields.onText)) inherited.add(entry.name)
       for (const place of [...fields.found(), ...fields.entries(entry.name)]) inherited.add(place)
       if (fields.numbered()) for (const place of numberingNames(entry.name, await entry.async('string'))) inherited.add(place)
+      if (fields.contents() && entry.name === 'word/document.xml') for (const place of contentsNames(await entry.async('string'))) inherited.add(place)
     }
     return inherited
   } catch (error) {
@@ -258,6 +260,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
         knownInvalid = false
       }
     }
+    bytes = await restoreContents(zip, bytes, baseline)
     return output()
   } catch (error) {
     if (knownInvalid) return blocked()

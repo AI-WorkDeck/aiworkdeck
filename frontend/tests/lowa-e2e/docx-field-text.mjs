@@ -56,7 +56,10 @@ async function read(bytes) {
   return out
 }
 
-const server = await startServer(), browser = await launchBrowser(await loadPuppeteer())
+// The product has no command of its own that updates a table of contents: the native menu does it. A test asks the engine.
+const updateIndex = `update_index(q) { const index = xModel.getDocumentIndexes().getByIndex(0); if (q.level) index.setPropertyValue('Level', shortAny(q.level)); index.update(); return { success: true, text: index.getAnchor().getString() }; },`
+const server = await startServer({ patchServed: (url, body) => url.endsWith('/office_thread.js') ? Buffer.from(body.toString().replace('const EXEC = {', 'const EXEC = {\n' + updateIndex))
+  : /^\/assets\/editor-.*\.js$/.test(url) ? Buffer.from(body.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"update_index"')) : body }), browser = await launchBrowser(await loadPuppeteer())
 let failed = 0
 try {
   let page = await openEditor(browser, { clipboard: false })
@@ -477,6 +480,51 @@ try {
     const again = await save()
     same(codes(again), codes(before), 'codes after a second save')
     same(again.words, words, 'words after a second save')
+  })
+
+  // ---- tables of contents: the codes and fields around words that stay ----
+  // A document as its words with every field where it stands: {code|result}, <target:link>.
+  const shape = async bytes => (await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')).split('</w:p>').map(paragraph => {
+    let out = '', inside = false
+    for (const [, kind, code, words, tab, link, close] of paragraph.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/g, '').matchAll(/<w:fldChar\b[^>]*?w:fldCharType="(\w+)"|<w:instrText\b[^>]*>([^<]*)|<w:t(?: [^>]*)?>([^<]*)|<w:(tab)\/>|<w:hyperlink\b[^>]*?w:anchor="([^"]*)"|(<\/w:hyperlink>)/g)) {
+      if (kind) { inside = kind === 'begin'; out += { begin: '{', separate: '|', end: '}' }[kind] }
+      else if (link !== undefined) out += '<' + link + ':'
+      else out += close ? '>' : tab ? '\t' : inside ? code?.replaceAll('&quot;', '"') ?? '' : words ?? ''
+    }
+    return out.replace(/ *([{|}]) */g, '$1')
+  }).filter(Boolean)
+  const tab = run('<w:tab/>'), styled = (level, xml) => `<w:p><w:pPr><w:outlineLvl w:val="${level}"/></w:pPr>${xml}</w:p>`
+  const link = (target, xml) => `<w:hyperlink w:anchor="${target}" w:history="1">${xml}</w:hyperlink>`, page9 = target => field(` PAGEREF ${target} \\h `, '9')
+  const list = (code, entries) => entries.map((entry, i) => p((i ? '' : mark('begin') + code_(code) + mark('separate')) + entry)).join('') + p(mark('end'))
+  const code_ = code
+  // The paragraph with nothing but the end of the field is gone once the engine has read the file, unless it is in a content control.
+  const ended = shapes => shapes.join('\n').replace(/\n}/g, '}').split('\n')
+  const headings = styled(0, named(1, '_Toc1', text('第一章 总则'))) + styled(1, named(2, '_Toc2', text('第一条 定义'))) + styled(1, named(3, '_Toc3', text('第二条 价款'))) + other
+  const contents = {
+    'as Word writes it': list(' TOC \\o &quot;1-3&quot; \\h \\z \\u ', [link('_Toc1', text('第一章 总则') + tab + page9('_Toc1')), link('_Toc2', text('第一条 定义') + tab + page9('_Toc2')), link('_Toc3', text('第二条 价款') + tab + page9('_Toc3'))]),
+    'without links': list(' TOC \\o &quot;1-3&quot; ', [text('第一章 总则') + tab + page9('_Toc1'), text('第一条 定义') + tab + page9('_Toc2')]),
+    'other levels, some entries without a page': list(' TOC \\o &quot;2-3&quot; \\n &quot;2-2&quot; \\h \\z ', [link('_Toc2', text('第一条 定义')), link('_Toc3', text('第二条 价款') + tab + page9('_Toc3'))]),
+    'numbers of chapters': list(' TOC \\o &quot;1-3&quot; \\h \\s chapter \\d &quot;-&quot; ', [link('_Toc1', text('第一章 总则') + tab + field(' SEQ chapter _Toc1 \\* ARABIC ', '1') + text('-') + page9('_Toc1')), link('_Toc2', text('第一条 定义') + tab + field(' SEQ chapter _Toc2 \\* ARABIC ', '1') + text('-') + page9('_Toc2'))]),
+    'figures': list(' TOC \\h \\z \\c &quot;图&quot; ', [link('_Toc1', text('图 1 流程') + tab + page9('_Toc1')), link('_Toc2', text('图 2 架构') + tab + page9('_Toc2'))]),
+    'index': list(' INDEX \\e &quot; &quot; \\c &quot;2&quot; \\z &quot;2052&quot; ', [text('保密, 3'), text('违约, 5')]),
+  }
+  await page.close()
+  page = await openEditor(browser, { clipboard: false })
+  for (const [name, body] of Object.entries(contents)) await check('a table of contents stays as it is: ' + name, async () => {
+    const bytes = await docx(body + headings), before = ended(await shape(bytes)).map(w => w.replace('别的', '改过的'))
+    await open(bytes)
+    await change('别的段落', '改过的段落')
+    const saved = await save()
+    same(await shape(saved.bytes), before, 'document')
+    await open(saved.bytes)
+    same(await shape((await save()).bytes), before, 'after a second save')
+  })
+  await check('a table of contents the user updates shows and keeps the new entries', async () => {
+    await open(await docx(contents['as Word writes it'] + headings))
+    await change('第二条 价款', '第二条 价款')
+    must((await call('update_index', { level: 1 })).success, 'not updated')
+    const saved = await shape((await save()).bytes)
+    must(saved[0].startsWith('{TOC \\z \\o "1-1"') && /^[^\n]*:第一章 总则\t1>}$/.test(saved[0]) && !saved[1].includes('{'), 'saved ' + saved)
   })
 } finally { await browser.close(); server.close() }
 console.log(failed ? failed + ' failed' : 'all passed')

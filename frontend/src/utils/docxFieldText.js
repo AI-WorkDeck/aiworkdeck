@@ -3,6 +3,7 @@
 import JSZip from 'jszip'
 import { REPEATED } from './docxStuckLink.js'
 import { nameMarkAt, readableSequence, releaseNames, hasNameMark, entryNames, restoreEntries, isNumbering, restoreNumberings, uncountedNames } from './docxFieldNames.js'
+import { isContents } from './docxContents.js'
 
 // Word fields the user has not touched keep the words of the file, on screen and
 // in the saved file (dev-board#3118).
@@ -47,10 +48,13 @@ export function holdFieldText(xml, name, sequences) {
   if (!/<w:(?:fldChar|fldSimple)\b/.test(xml)) return xml
   const comment = name === 'word/comments.xml', open = [], edits = []
   // Text between `from` and `to` is a field's result; `where` is just inside its first code element with more than spaces.
-  const decide = ({ code, where, start, inner, separate, pieces }, end) => {
+  const decide = ({ code, where, start, inner, separate, pieces, tags }, end) => {
     if (where < 0) return
     const type = (code.trim().match(/^(?:=|[^\s\\"=]+)/)?.[0] || '').toUpperCase()
     if (type === 'SEQ') sequences?.push(code)
+    // The chapter number of an entry in a table of contents: Writer would drop it. Its words alone stay, and a save
+    // puts the field back (docxContents.js).
+    if (type === 'SEQ' && separate >= 0 && !inner && open.some(outer => outer.separate >= 0 && isContents(outer.code)) && tags.every(([from, to]) => /^<w:(?:fldChar\b[^>]*\/>|instrText\b[^>]*>[^<]*<\/w:instrText>)$/.test(xml.slice(from, to)))) return edits.push(...tags.map(([from, to]) => [from, to, '']))
     const deleted = xml.startsWith('<w:delInstrText', start.at)
     const carry = (to, kind) => {
       const data = xml.slice(start.at, to)
@@ -75,16 +79,17 @@ export function holdFieldText(xml, name, sequences) {
       if (empty) continue
       const simple = attributes !== undefined
       // A field inside another one's code belongs to that code.
-      open.push({ code: simple ? instruction.replaceAll('&quot;', '"') : '', where: simple ? m.index + '<w:fldSimple'.length + attributes.length : -1, start: {}, pieces: simple ? [{ at: m.index + '<w:fldSimple'.length + attributes.length, text: instruction }] : [], inner: false, separate: simple ? tokens.lastIndex : -1, within: field ? field.within || field.separate < 0 : false })
+      open.push({ code: simple ? instruction.replaceAll('&quot;', '"') : '', where: simple ? m.index + '<w:fldSimple'.length + attributes.length : -1, start: {}, tags: [[m.index, tokens.lastIndex]], pieces: simple ? [{ at: m.index + '<w:fldSimple'.length + attributes.length, text: instruction }] : [], inner: false, separate: simple ? tokens.lastIndex : -1, within: field ? field.within || field.separate < 0 : false })
     } else if (code !== undefined) {
       if (!field || field.separate >= 0) continue
+      field.tags.push([m.index, xml.indexOf('>', tokens.lastIndex) + 1])
       field.start.at ??= m.index
       if (field.where < 0 && code.trim()) field.where = m.index + token.indexOf('>') + 1
       field.code += code.replaceAll('&quot;', '"')
       field.pieces.push({ at: m.index + token.indexOf('>') + 1, text: code })
-    } else if (kind === 'separate') { if (field) field.separate = m.index }
+    } else if (kind === 'separate') { if (field) { field.separate = m.index; field.tags.push([m.index, tokens.lastIndex]) } }
     else if (kind === 'end' || token === '</w:fldSimple>') {
-      if (field) { open.pop(); if (!field.within) decide(field, m.index) }
+      if (field) { open.pop(); field.tags.push([m.index, tokens.lastIndex]); if (!field.within) decide(field, m.index) }
     }
   }
   if (!edits.length) return xml
@@ -253,7 +258,7 @@ const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 const CONTENT = new Set(['t', 'delText', 'sym', 'cr', 'noBreakHyphen', 'softHyphen', 'ptab', 'drawing', 'pict', 'object', 'footnoteReference', 'endnoteReference', 'commentReference'])
 export function fieldCodeCheck() {
   const entries = []
-  let numbered = false // is there a SEQ
+  let numbered = false, contents = false // is there a SEQ, a table of contents
   let open = [], reading = '', link = false // link: nothing but its tag has been read
   const lost = new Set()
   const lose = (field, what) => { if (what) field.lost += '<' + what + '>'; lost.add(field) }
@@ -261,6 +266,7 @@ export function fieldCodeCheck() {
     // Index and contents entries, by their codes, for restoreEntries.
     entries: part => entryNames(part, entries),
     numbered: () => numbered,
+    contents: () => contents,
     found() {
       const seen = new Map()
       return [...lost].map(({ lost, code }) => {
@@ -285,7 +291,10 @@ export function fieldCodeCheck() {
       }
       const name = tag.local
       if (name === 'hyperlink') link = true
-      if (name === 'fldSimple' && Object.values(tag.attributes).some(a => a.local === 'instr' && isNumbering(a.value))) numbered = true
+      if (name === 'fldSimple') for (const { local, value } of Object.values(tag.attributes)) if (local === 'instr') {
+        if (isNumbering(value)) numbered = true
+        if (isContents(value)) contents = true
+      }
       if (name === 'fldChar') {
         const kind = Object.values(tag.attributes).find(a => a.local === 'fldCharType')?.value
         if (kind === 'begin') {
@@ -298,6 +307,7 @@ export function fieldCodeCheck() {
           const done = open.pop()
           if (done && !done.outer) entries.push(done.code)
           if (done && isNumbering(done.code)) numbered = true
+          if (done && isContents(done.code)) contents = true
         }
       } else if (name === 'footnote' || name === 'endnote' || name === 'comment') open = [] // a field never spans two notes
       else if (name === 'instrText' || name === 'delInstrText') {
