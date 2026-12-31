@@ -33,7 +33,7 @@ test('every sample says the same once reworded and put back', async () => {
     const { bytes, state } = await shapeForEngine(file), back = await restoreFromEngine(bytes, state)
     // The compatibility mode is put back into the one the engine writes itself, see below.
     assert.deepEqual({ ...await story(back), mode: '' }, { ...await story(file), mode: '' }, name)
-    assert.doesNotMatch(await read(back), /_awd(?:sec|frame|rev|end)_|[\u2062\u2064\u0001]/, name)
+    assert.doesNotMatch(await read(back), /_awd(?:sec|frame|rev|end)_|[\u2062\u2063\u2064\u0001]/, name)
   }
 })
 
@@ -109,7 +109,7 @@ test('the two marks the engine puts beside a tracked floating picture go, those 
 })
 
 test('the names that keep two changes apart are for the engine only', async () => {
-  const nested = p(`<w:ins ${by()}>${t('加')}<w:del ${by('甲', 2)}>${dt('删')}</w:del></w:ins>`)
+  const nested = p(`<w:ins ${by()}>${t('加')}<w:del ${by('甲', 2)}>${dt('删')}</w:del></w:ins>` + t('后'))
   const neighbours = p(t('一') + `<w:ins ${by('乙', 3)}>${t('末')}</w:ins>`) + p(`<w:ins ${by('乙', 4)}>${t('首')}</w:ins>` + t('二'))
   const file = await docx(nested + neighbours), { bytes, state } = await shapeForEngine(file), opened = await read(bytes)
   assert.deepEqual([...opened.matchAll(/w:author="([^"]*)"/g)].map(m => m[1]), ['甲', '甲\u2062', '乙', '乙\u2062'])
@@ -180,6 +180,32 @@ test('a paragraph end before a table is a change again only while its own change
   assert.equal(marks(await through(empty, engine)), 1)
   assert.equal(marks(await through(empty, x => engine(x).replace(/<\/?w:ins[^>]*>/g, ''))), 0, 'all of them accepted')
   assert.equal(marks(await through(p('', end('ins')) + table, engine)), 1, 'none but this one')
+})
+
+test('an insertion deleted again at the end of a paragraph gets a character after it, for the engine only', async () => {
+  const again = `<w:ins ${by()}><w:del ${by('乙', 2)}>${dt('字')}</w:del></w:ins>`, opened = async body => read((await shapeForEngine(await docx(body))).bytes)
+  assert.match(await opened(p(t('前') + again)), /<\/w:del><\/w:ins><w:del [^>]*w:author="乙" w:date="2026-12-01T00:00:00Z"><w:r><w:delText>\u2063<\/w:delText><\/w:r><\/w:del><\/w:p>/)
+  assert.doesNotMatch(await opened(p(again + t('后')) + p(`<w:ins ${by()}>${t('加')}</w:ins>`) + p(`<w:del ${by()}>${dt('删')}</w:del>`)), /\u2063/, 'where nothing is lost')
+  assert.doesNotMatch(await opened(p(t('自\u2063己')) + p(again)), /<w:delText>\u2063/, 'a file with such characters of its own')
+  // Joined to the deletion before it, turned into plain text by a rejection, or typed after.
+  const plain = p(t('前') + again)
+  assert.equal(await through(plain, x => x.replace('字</w:delText></w:r></w:del></w:ins>', '字</w:delText></w:r></w:del></w:ins><w:bookmarkEnd w:id="9"/>').replace(/<w:del [^>]*><w:r><w:delText>(\u2063)<\/w:delText><\/w:r><\/w:del>/, t('$1后打的'))), (await read(await docx(p(t('前') + again + '<w:bookmarkEnd w:id="9"/>' + t('后打的'))))))
+  assert.equal(await through(plain, x => x.replace(again, '')), await read(await docx(p(t('前')))), 'accepted: nothing is left of it')
+})
+
+test('a paragraph end that was added and deleted again gets back the half the engine drops', async () => {
+  const both = `<w:rPr><w:ins ${by('甲', 5)}/><w:del ${by('乙', 6)}/></w:rPr>`, body = p('', both) + p(t('后') + `<w:ins ${by()}>${t('加')}</w:ins>`)
+  const dropped = x => x.replace(/<w:ins w:id="5"[^>]*\/>/, '')
+  assert.match(await through(body, dropped), /<w:rPr><w:ins [^>]*"甲"[^>]*\/><w:del w:id="6" [^>]*\/><\/w:rPr>/)
+  assert.doesNotMatch(await through(body, x => dropped(x).replace(/<w:del w:id="6"[^>]*\/>/, '')), /<w:rPr><w:ins/, 'its deletion rejected')
+})
+
+test('the end of a paragraph goes before section properties, empty ones too', async () => {
+  const table = '<w:tbl><w:tblPr/><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>'
+  for (const sect of ['<w:sectPr/>', '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>']) {
+    const body = p(`<w:del ${by()}>${dt('删')}</w:del>`, `<w:rPr><w:del ${by('甲', 5)}/></w:rPr>` + sect) + table + p('')
+    assert.match(await through(body, x => x.replace(/<w:rPr><w:del [^>]*\/><\/w:rPr>/, '')), /<w:pPr><w:rPr><w:del [^>]*\/><\/w:rPr><w:sectPr/)
+  }
 })
 
 test('a section keeps its odd-page start when it is copied, and loses it with its text', async () => {

@@ -22,6 +22,8 @@
 //              those places with bookmarks (markRevisions in office_thread.js) and the change is written back there.
 //              A deletion by the author of the insertion around it comes back as text. Opened under a slightly
 //              different author name.
+//              Text one person inserted and another deleted loses the insertion where it ends a paragraph, so rejecting the
+//              deletion makes it plain text. An invisible character (U+2063) goes after it, inside the same deletion.
 //              A floating object or a note's own number that stands right beside a change is saved as part of it, so
 //              accepting a deletion would delete the picture. Taken out of the change again.
 //   mode       A file in an older Word's compatibility mode (11-14) loses the spaces and tabs that end a paragraph in
@@ -33,7 +35,8 @@
 //              text box the paragraph itself is lost, in a cell its position. Opened without the position where that
 //              matters; a hidden bookmark keeps its place.
 //   ends       The end of a paragraph right before a table loses that it was added or deleted: a paragraph deleted
-//              whole would leave an empty line behind. A hidden bookmark at that end keeps it for the export.
+//              whole would leave an empty line behind. Any other end that was both added and deleted keeps the deletion
+//              only. A hidden bookmark at that end keeps it for the export.
 //
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
 import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
@@ -267,17 +270,18 @@ function tableNext(xml, at) {
   }
   return true
 }
-/** The paragraphs a table follows, as [start, position of the end tag]. */
-function beforeTables(xml) {
+/** The paragraphs of a part, as [start, position of the end tag, whether a table follows]. */
+function paragraphs(xml) {
   const open = [], found = []
   for (const m of xml.matchAll(/<w:p(?: [^>]*)?>|<\/w:p>/g)) {
     if (m[0].endsWith('/>')) continue
     if (m[0][1] !== '/') { open.push(m.index); continue }
     const start = open.pop()
-    if (start >= 0 && tableNext(xml, m.index + m[0].length)) found.push([start, m.index])
+    if (start >= 0) found.push([start, m.index, tableNext(xml, m.index + m[0].length)])
   }
   return found
 }
+const kindOf = tag => changeOf(tag).split('|')[0]
 /** A change as it reads in the file and in its export alike: a move is a deletion or an insertion, and a missing date is written as zero. */
 const sameChange = tag => changeOf(tag).replace(/\|(?:undefined|(?:1970|0000)-[^|]*)$/, '|').replace(/(T\d\d:\d\d:\d\d)[^|]*$/, '$1')
 /** How many separate stretches of a paragraph stand in `change`. */
@@ -288,15 +292,14 @@ function stretches(paragraph, change) {
 const OWN_CHANGES = /<w:pPrChange [^]*<\/w:pPrChange>/
 const endMarks = properties => properties.replace(OWN_CHANGES, '').match(/<w:rPr>(?:\s*<w:(?:ins|del|moveFrom|moveTo) [^>]*(?:\/>|><\/w:(?:ins|del|moveFrom|moveTo)>))+/)?.[0].match(/<w:(?:ins|del|moveFrom|moveTo) [^>]*>/g) || []
 
-/** Adds what the paragraph ends say to `taken`, as [bookmark, [[change tag, stretches of it in the paragraph], ...]]. */
+/** Adds what the paragraph ends say to `taken`, as [bookmark, [whether a table follows, [change tag, stretches of it in the paragraph], ...]]. */
 function markEnds(xml, token, taken) {
-  if (!xml.includes('<w:tbl>')) return xml
   const edits = []
-  for (const [start, end] of beforeTables(xml)) {
+  for (const [start, end, table] of paragraphs(xml)) {
     const tags = endMarks(xml.slice(tagEnd(xml, start), propertiesEnd(xml, start, 'w:pPr')))
-    if (!tags.length) continue
+    if (!tags.length || !table && new Set(tags.map(kindOf)).size < 2) continue
     const name = END + token + '_' + taken.length + '_is', id = END_ID + taken.length
-    taken.push([name, tags.map(tag => [tag, stretches(xml.slice(start, end), sameChange(tag))])])
+    taken.push([name, [table, ...tags.map(tag => [tag, stretches(xml.slice(start, end), sameChange(tag))])]])
     edits.push([end, end, '<w:bookmarkStart w:id="' + id + '" w:name="' + name + '"/><w:bookmarkEnd w:id="' + id + '"/>'])
   }
   return applied(xml, edits)
@@ -318,11 +321,13 @@ function restoreEnds(xml, taken, changes) {
   }
   if (!ends.size) return applied(xml, edits)
   const left = changesIn(xml), open = !changes.size || [...changes].some(change => left.has(change))
-  for (const [start, end] of beforeTables(xml)) {
-    if (!ends.has(end)) continue
+  for (const [start, end, table] of paragraphs(xml)) {
+    const [before, ...said] = ends.get(end) || []
+    if (!said.length || before && !table) continue
     const inside = tagEnd(xml, start), after = propertiesEnd(xml, start, 'w:pPr'), properties = after > inside ? xml.slice(inside, after) : ''
-    const there = endMarks(properties).map(tag => sameChange(tag).split('|')[0]), paragraph = xml.slice(start, end)
-    const back = ends.get(end).filter(([tag, count]) => !there.includes(sameChange(tag).split('|')[0]) && (count ? stretches(paragraph, sameChange(tag)) >= count : open))
+    const there = endMarks(properties).map(kindOf), paragraph = xml.slice(start, end)
+    // Elsewhere than before a table the engine keeps the deletion, so an empty paragraph without it has had it rejected.
+    const back = said.filter(([tag, count]) => !there.includes(kindOf(tag)) && (count ? stretches(paragraph, sameChange(tag)) >= count : open && (before || there.includes('del'))))
       .map(([tag]) => tag.replace(/ w:id="[^"]*"/, () => ' w:id="' + id++ + '"').replace(/\/?>$/, '/>')).join('')
     if (!back) continue
     // Schema order: in the paragraph's properties rPr, sectPr, pPrChange; in rPr an insertion, a deletion, the rest.
@@ -333,12 +338,35 @@ function restoreEnds(xml, taken, changes) {
       const first = inside + rPr + 7, at = first + (/^<w:ins /.test(back) ? 0 : (own.slice(rPr + 7).match(/^\s*<w:ins [^>]*(?:\/>|><\/w:ins>)/)?.[0].length || 0))
       edits.push([at, at, back])
     } else {
-      const at = inside + (none >= 0 ? none : own.search(new RegExp('<w:sectPr[ >]|' + GONE + '|</w:pPr>$')))
+      const at = inside + (none >= 0 ? none : own.search(new RegExp('<w:sectPr[\\s/>]|' + GONE + '|</w:pPr>$')))
       edits.push([at, at + (none >= 0 ? 8 : 0), '<w:rPr>' + back + '</w:rPr>'])
     }
   }
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }
+
+// ---- insertions deleted again, at the end of a paragraph
+
+const FILL = '\u2063'
+/** Puts an invisible character after such text, deleted by the same change: with nothing after it the insertion is lost. */
+function fillEnds(xml) {
+  if (xml.includes(FILL)) return xml
+  const open = [], paragraphs = [], edits = []
+  let id = REVISION_ID + 11000000
+  for (const m of xml.matchAll(new RegExp(TRACKED_TAG.source + '|<w:p(?: [^>]*)?>|</w:p>|<w:(?:t|delText|tab|br|cr|sym|noBreakHyphen|softHyphen|fldChar|footnoteReference|endnoteReference)(?=[ />])|<wp:inline(?=[ >])', 'g'))) {
+    const [tag] = m
+    if (/^<w:p[ >]/.test(tag)) { if (!tag.endsWith('/>')) paragraphs.push({ from: open.length, last: [] }) }
+    else if (tag === '</w:p>') {
+      const last = paragraphs.pop()?.last || [], deletion = last.findLast(change => kindOf(change) === 'del')
+      if (!deletion || last.every(change => kindOf(change) === 'del')) continue
+      const name = deletion.slice(1, deletion.indexOf(' '))
+      edits.push([m.index, m.index, deletion.replace(/ w:id="[^"]*"/, () => ' w:id="' + id++ + '"') + '<w:r><w:delText>' + FILL + '</w:delText></w:r></' + name + '>'])
+    } else if (new RegExp('^</?w:' + TRACKED + '[ >]').test(tag)) { if (tag[1] === '/') open.pop(); else open.push(tag) }
+    else if (paragraphs.length) paragraphs.at(-1).last = open.slice(paragraphs.at(-1).from)
+  }
+  return applied(xml, edits)
+}
+const dropFill = xml => withoutEmptied(withoutEmptyRuns(xml.replaceAll(FILL, GONE)))
 
 // ---- notes
 
@@ -412,6 +440,7 @@ function withoutEmptied(xml) {
   for (let next; (next = xml.replace(empty, GONE)) !== xml;) xml = next
   return xml.replaceAll(GONE, '')
 }
+const withoutEmptyRuns = xml => xml.replace(new RegExp('<w:r(?: [^>]*)?>(?:<w:rPr/>|<w:rPr>(?:(?!</w:rPr>)[^])*</w:rPr>)?<w:(t|delText)(?: [^>]*)?>' + GONE + '+</w:\\1></w:r>', 'g'), GONE)
 const escaped = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 /** A run's own text as deleted text; the text of a box it holds stays. */
 const asDeleted = run => run.split(/(<mc:AlternateContent>[^]*<\/mc:AlternateContent>|<w:pict[ >][^]*<\/w:pict>)/)
@@ -556,8 +585,13 @@ function freeNumbers(xml) {
     edits.push([run, end, GONE + part(before) + close + part(m[0]) + open.map(([tag]) => tag.replace(/( w:author="[^"]*)"/, '$1' + OF_NUMBER + '"')).join('') + part(after) + GONE])
   }
   if (!edits.length) return xml
-  // A number tracked on its own, right before a change of the same kind and author, is told by that one.
-  return withoutEmptied(applied(xml, edits).replace(new RegExp('<w:(ins|del) [^>]*w:author="([^"]*)' + OF_NUMBER + '"[^>]*>' + GONE + '</w:\\1>(<w:\\1 [^>]*w:author="\\2)"', 'g'), '$3' + OF_NUMBER + '"'))
+  // A number tracked on its own, right before the same changes by the same authors, is told by those.
+  const tag = '<w:' + TRACKED + ' [^>]*[^/]>', who = tag => tag.slice(0, tag.indexOf(' ')) + attr(tag, 'w:author')
+  return withoutEmptied(applied(xml, edits).replace(new RegExp('((?:' + tag + ')+)' + GONE + '(?:</w:' + TRACKED + '>)+((?:' + tag + ')+)', 'g'), (all, own, next) => {
+    const from = own.match(/<[^>]*>/g), to = next.match(/<[^>]*>/g)
+    if (from.length > to.length || from.some((tag, k) => who(tag) !== who(to[k]) + OF_NUMBER)) return all
+    return to.map((tag, k) => k < from.length ? tag.replace(/( w:author="[^"]*)"/, '$1' + OF_NUMBER + '"') : tag).join('')
+  }))
 }
 /** Puts the numbers back into those changes, where they are still there. */
 function returnNumbers(xml) {
@@ -603,8 +637,7 @@ function dropPictureMarks(xml, known) {
     if (right >= 0) at.add(right)
   }
   if (!at.size) return xml
-  return withoutEmptied(applied(xml, [...at].sort((a, b) => a - b).map(i => [i, i + 1, GONE]))
-    .replace(new RegExp('<w:r(?: [^>]*)?>(?:<w:rPr/>|<w:rPr>(?:(?!</w:rPr>)[^])*</w:rPr>)?<w:(t|delText)(?: [^>]*)?>' + GONE + '+</w:\\1></w:r>', 'g'), GONE)
+  return withoutEmptied(withoutEmptyRuns(applied(xml, [...at].sort((a, b) => a - b).map(i => [i, i + 1, GONE])))
     .replace(new RegExp('<w:(t|delText)(?: [^>]*)?>([^<]*' + GONE + '[^<]*)', 'g'), '<w:$1 xml:space="preserve">$2'))
 }
 
@@ -662,7 +695,7 @@ export async function shapeForEngine(source) {
     const headers = await targetsOf(bytes, DOCUMENT, HEADERS), text = new Map(), done = new Map()
     const sections = [], frames = [], ends = []
     let changes = new Set()
-    let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false
+    let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
     const beside = noneBeside()
     const count = part => {
       for (const p of floatingPictures(part)) { if (p.tracked) pictures++; if (p.left >= 0 || p.right >= 0) known = true }
@@ -671,7 +704,9 @@ export async function shapeForEngine(source) {
     const named = part => {
       const next = part.includes(OTHER_AUTHOR) ? part : nameNestedAuthors(nameNeighbourAuthors(part))
       if (next !== part) nested = true
-      return next
+      const full = fillEnds(next)
+      if (full !== next) filled = true
+      return full
     }
     for (const [id, name] of headers) {
       if (!done.has(name)) {
@@ -714,7 +749,7 @@ export async function shapeForEngine(source) {
     bytes = await rewritten(bytes, DOCUMENT, xml, () => next)
     const [name, settings] = tables ? await settingsOf(bytes) : []
     if (name && (mode = olderMode(settings))) bytes = await rewritten(bytes, name, settings, s => s.replace(MODE, ''))
-    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || pictures || formatted || mode || nested || numbers || beside.outside.size ? { sections, frames, ends, changes, pictures, known, formatted, mode, nested, numbers, beside } : null }
+    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || pictures || formatted || mode || nested || numbers || filled || beside.outside.size ? { sections, frames, ends, changes, pictures, known, formatted, mode, nested, numbers, filled, beside } : null }
   } catch (error) {
     console.warn('[docx-shape] opened as is:', error)
     return { bytes: source, state: null }
@@ -741,7 +776,7 @@ async function hasParagraphChanges(source) {
  * `revisions`: the places the export marked where it may have left a tracked change out.
  */
 export async function restoreFromEngine(exported, state, revisions = []) {
-  const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.beside.outside.size
+  const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size
   if (!all && !state?.sections.length && !state?.frames.length && !state?.ends.length && !state?.mode) return exported
   try {
     let bytes = asBytes(exported)
@@ -749,6 +784,7 @@ export async function restoreFromEngine(exported, state, revisions = []) {
     const change = xml => {
       let next = revisions.length ? restoreRevisions(xml, revisions) : xml
       if (state?.nested) next = next.replace(new RegExp('( w:author="[^"]*)' + OTHER_AUTHOR + '"', 'g'), '$1"')
+      if (state?.filled && next.includes(FILL)) next = dropFill(next)
       if (state?.beside.outside.size && next.includes(' w:author="')) next = releaseNeighbours(next, state.beside)
       if (state?.numbers && next.includes(OF_NUMBER)) next = returnNumbers(next)
       if (state?.pictures) next = dropPictureMarks(next, state.known)
@@ -774,7 +810,7 @@ export async function restoreFromEngine(exported, state, revisions = []) {
 const FILES = { load_document: ['bytes'], compare_document: ['baseBytes'],
   build_comparison_document: ['baseBytes', 'revisedBytes'], build_merge_draft: ['baseBytes', 'otherBytes', 'mainBytes'] }
 
-const NOTHING = () => ({ sections: [], frames: [], ends: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, beside: noneBeside() })
+const NOTHING = () => ({ sections: [], frames: [], ends: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, beside: noneBeside() })
 
 /** The host's executor with both directions applied. Commands sent while a file is being reworded go after it, in order. */
 export function withEngineShape({ executeCommand, dispose }) {
@@ -813,7 +849,7 @@ export function withEngineShape({ executeCommand, dispose }) {
         if (action === 'compare_document') states.push(state)
         result = run(action, files.length ? next : params, callOpts, files.length ? {
           sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), ends: states.flatMap(s => s.ends), changes: new Set(states.flatMap(s => [...s.changes])), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
-          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), beside: noneBeside(states.map(s => s.beside)),
+          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), beside: noneBeside(states.map(s => s.beside)),
           mode: action === 'compare_document' ? state.mode : states[0]?.mode || '',
         } : blank)
       })

@@ -7820,7 +7820,24 @@ function revisionIndexAtCursor() {
     const start = vc.getStart(), end = vc.getEnd(), range = !!cells || !vc.isCollapsed();
     const en = xModel.getRedlines().createEnumeration();
     let index = 0;
+    // A deletion of the one character docxEngineShape.js puts at a paragraph's end stands for the change right before it.
+    const inPlaceOf = function (r) {
+      const ends = function (x) {
+        const a = x.getPropertyValue('RedlineStart'), b = x.getPropertyValue('RedlineEnd');
+        return a.getText().compareRegionStarts(a, b) < 0 ? [b, a] : [a, b];
+      };
+      try {
+        const own = ends(r), hidden = r.getPropertyValue('RedlineText'), at = own[0].getText().createTextCursorByRange(own[0]);
+        at.gotoRange(own[1], true);
+        if (String((hidden || at).getString() || '') !== '\u2063') return r;
+        const before = redlineAt(index - 1);
+        return before && own[0].getText().compareRegionStarts(ends(before)[1], own[0]) === 0 ? before : null;
+      } catch (e) { return r; }
+    };
     const entry = function (r) {
+      const shown = inPlaceOf(r);
+      if (!shown) return null;
+      if (shown !== r) { index--; try { return entry(shown); } finally { index++; } }
       const e = { index: index, identifier: '', type: '', author: '' };
       try { e.identifier = String(r.getPropertyValue('RedlineIdentifier') || ''); } catch (ignored) {}
       try { e.type = String(r.getPropertyValue('RedlineType') || ''); e.author = String(r.getPropertyValue('RedlineAuthor') || '').replace(/[\u2062\u2064]+$/, ''); } catch (ignored) {}
@@ -13763,6 +13780,10 @@ const EXEC = {
         if (sliced) releaseUno(prevEnd);
         prevEnd = curEnd;
         it.text = String(it.text || '');
+        // docxEngineShape.js puts this character, deleted, at the end of some paragraphs while the file is open; a row of
+        // nothing else is left out below.
+        if (it.text !== '\u2063') it.text = it.text.replace(/\u2063/g, '');
+        if (it.paragraph) it.paragraph = it.paragraph.replace(/\u2063/g, '');
         return it;
     };
     const finishList = function () {
@@ -13806,7 +13827,7 @@ const EXEC = {
               sliceStart = Date.now();
             }
             const r = redlines.getByIndex(i);
-            try { out.push(readOne(r, i)); } finally {
+            try { const row = readOne(r, i); if (row.text !== '\u2063') out.push(row); } finally {
               if (locatorCache.currentStart === lastStart) locatorCache.currentStart = null;
               releaseUno(lastStart, r); lastStart = null;
             }
@@ -13822,7 +13843,8 @@ const EXEC = {
       let position = 0;
       while (index != null ? !out.length && index < redlines.getCount() : en.hasMoreElements() && out.length < limit) {
         const r = index != null ? redlines.getByIndex(index) : en.nextElement();
-        out.push(readOne(r, index != null ? index : position++));
+        const row = readOne(r, index != null ? index : position++);
+        if (index != null || row.text !== '\u2063') out.push(row);
       }
     } catch (e) { return tableFail(errStr(e)); }
     finally { releaseLocatorCache(locatorCache); }
@@ -13862,6 +13884,7 @@ const EXEC = {
     const action = String((p && p.action) || 'accept').toLowerCase();
     if (action !== 'accept' && action !== 'reject') return tableFail("action must be accept|reject");
     const at = revisionIndexAtCursor();
+    ['hits', 'touches'].forEach(function (k) { if (at[k]) at[k] = at[k].filter(function (e, i, all) { return e && !(i && all[i - 1] && all[i - 1].index === e.index); }); });
     const confirmedToken = p && typeof p.__atCursorConfirmed === 'string' ? p.__atCursorConfirmed : null;
     const want = p && typeof p.expectedIdentifier === 'string' && p.expectedIdentifier ? p.expectedIdentifier : null;
     const confirmed = confirmedToken && (!want || want === confirmedToken)

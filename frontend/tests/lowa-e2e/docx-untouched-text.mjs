@@ -37,8 +37,9 @@ try {
     subscribe: handler => { receive = handler; return () => {} },
     send: ({ __lo, reqId, action, params }) => { inPage(action, params).then(result => receive({ __lo, type: 'result', reqId, result })) },
   })
+  const send = (action, params) => off ? inPage(action, params) : relay.executeCommand(action, params)
   const run = async (action, params) => {
-    const result = off ? await inPage(action, params) : await relay.executeCommand(action, params)
+    const result = await send(action, params)
     assert.equal(result.success, true, action + ': ' + JSON.stringify(result).slice(0, 300))
     return result
   }
@@ -66,14 +67,23 @@ try {
       }
       await run('load_document', { name: 'a.docx', bytes: source })
       const { revisions } = await run('list_revisions', { limit: 500 })
+      assert.ok(!revisions.some(v => /\u2063/.test(v.text + v.paragraph)), 'the character put in for the engine is not listed')
       for (const [, kind, author, words] of given.body.matchAll(/(?:^|[^{}]*?)(ins|del) ([^{} ]*) [^{} ]*\{([^{}]*)\}/g)) {
-        for (const word of words.split(/\[picture\]|[#¶§\[\]]/)) assert.ok(!word || revisions.some(v => v.type === (kind === 'del' ? 'Delete' : 'Insert') && v.author === author && v.text.includes(word)), `listed as opened: ${kind} ${author} ${word}`)
+        for (const word of words.split(/\[picture\]|[#¶§\v\[\]]/)) assert.ok(!word || revisions.some(v => v.type === (kind === 'del' ? 'Delete' : 'Insert') && v.author === author && v.text.includes(word)), `listed as opened: ${kind} ${author} ${word}`)
       }
       assert.deepEqual(await story(await save('untouched')), given, 'saved as it is')
       await run('insert_at_cursor', { text: TYPED })
       for (const [action, { text, ...params }] of edits) {
-        if (action !== 'resolve') await run(action, { text, ...params })
-        else await run('resolve_revision', { ...params, index: (await run('list_revisions', { limit: 500 })).revisions.find(v => v.text === text)?.index })
+        const found = async () => (await run('list_revisions', { limit: 500 })).revisions.find(v => v.text === text)?.index
+        if (action === 'resolve') await run('resolve_revision', { ...params, index: await found() })
+        else if (action === 'resolve at the end') {   // the caret at the paragraph's end, behind the character put in there
+          const index = await found()
+          await run('goto_revision', { index: off ? index : index + 1 })
+          await run('collapse_selection', { to: 'end' })
+          const first = await send('resolve_revision_at_cursor', params)   // someone else's: selected first
+          assert.deepEqual([first.code, first.index], ['MOVED_TO_NEXT_REVISION', index], 'the change found at the end of the paragraph')
+          await run('resolve_revision_at_cursor', params)
+        } else await run(action, { text, ...params })
       }
       const saved = await save('saved')
       await check(saved, 'saved')
