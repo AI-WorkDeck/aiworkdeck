@@ -32,7 +32,7 @@ def exit_code():
 def attempt(channel, send, *args):
     try:
         result = send(*args)
-        ok = bool(result)
+        ok = result is True  # site-probe.py returns True or False; anything else is not a success we know
         detail = ascii(result)
     except (Exception, SystemExit) as e:  # the other channel still has to be tried
         ok, detail = False, type(e).__name__  # not str(e): a request URL in it may carry a signature

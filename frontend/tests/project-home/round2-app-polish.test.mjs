@@ -101,8 +101,8 @@ test('#4 chat thinking UX: single stop button, conditional follow-up & 0-count b
 
   assert.equal((ci.match(/class="pause-btn"/g) || []).length, 0, 'no duplicate-looking pause button next to stop button')
   assert.equal((ci.match(/class="stop-btn"/g) || []).length, 2, 'exactly one stop button in empty and regular composers')
-  assert.match(ci, /v-if="isStreaming && inputPrompt\.trim\(\)"[^>]*class="follow-mode"/, 'follow-up mode toggle hidden until user composes')
-  assert.match(ci, /v-if="isStreaming && inputPrompt\.trim\(\)"[^>]*class="alternate-send"/, 'alternate send hidden until user composes')
+  assert.match(ci, /v-if="isStreaming && inputPrompt\.trim\(\)[^">]*"[^>]*class="follow-mode"/, 'follow-up mode toggle hidden until user composes')
+  assert.match(ci, /v-if="isStreaming && inputPrompt\.trim\(\)[^">]*"[^>]*class="alternate-send"/, 'alternate send hidden until user composes')
   assert.match(ci, /v-if="modifiedFiles\.length > 0 \|\| createdFiles\.length > 0 \|\| legacyFileChanges\.length > 0 \|\| \(tokenUsage && tokenUsage\.totalTokens > 0\)"[^>]*class="status-bar-row"/, 'hide empty 0-count status bar')
   assert.match(ci, /v-if="modifiedFiles\.length > 0"[^>]*class="status-btn-wrapper"/, 'hide 0 modified count')
   assert.match(ci, /v-if="createdFiles\.length > 0"[^>]*class="status-btn-wrapper"/, 'hide 0 created count')

@@ -680,6 +680,8 @@ public class AgentOrchestrator {
         private volatile boolean restartUnsafe;
         /** 对话用到了「只用本机 AI」的笔记（dev-board#3009）：只能发给本机的模型，不带工具，也不拿它生成别的东西。 */
         private volatile boolean localOnly;
+        /** 本次发送实际使用的是否为网站 AI 网关连接（dev-board#3172）：发请求时绑定，出错后不再重查账户。 */
+        volatile boolean websiteGateway;
         private AiAgentController.AgentChatRequest originalRequest;
         private FileChangeTurn fileChangeTurn = new FileChangeTurn();
         /** 本轮的取消标志。只有 {@link AgentOrchestrator#setCancelled} 解析到的那一轮会被置位。 */
@@ -5378,7 +5380,7 @@ public class AgentOrchestrator {
         } catch (Throwable e) {
             try {
                 log.error("Agent Loop Error for conversation: " + conversationId, LogSafe.trace(e));
-                String notice = AiFailureNotices.keyFor(null, e);
+                String notice = AiFailureNotices.keyFor(null, e, guard.websiteGateway);
                 noteAssignmentFailure(guard, notice);
                 markRunState(guard, AgentRunStateService.RunStatus.ERROR);
                 com.checkba.service.ai.own.OwnAiException own = LlmErrorClassifier.findOwnAi(e);
@@ -5398,6 +5400,12 @@ public class AgentOrchestrator {
                          java.util.List<dev.langchain4j.data.message.ChatMessage> messages,
                          String conversationId, String projectId, Long userId, String modelId, int depth,
                          StringBuilder executionLog, AgentMode agentMode, RunGuard guard) {
+        // Bind gateway status to the connection used to send this round (dev-board#3172), never re-querying on error.
+        guard.websiteGateway = ChatModelFactory.isWebsiteGateway(model)
+                || (!(model instanceof OpenRouterStreamingChatModel)
+                        && !(model instanceof dev.langchain4j.model.ollama.OllamaStreamingChatModel)
+                        && !(model instanceof MockChatModel)
+                        && (chatModelFactory.isDomesticPlatform() || chatModelFactory.usesWebsiteGateway()));
 
         // 检查是否被取消
         if (guard.isCancelled()) {
@@ -6970,8 +6978,10 @@ public class AgentOrchestrator {
                 finishWithError(guard, projectId, userId, summaryFailed, executionLog, summaryFailed);
                 return;
             }
-            // 空回答里只有空白也会算「已流出」，画面上其实什么都没有，不挡换模型
-            boolean replayable = !chatModelFactory.isDomesticPlatform() && (emptyAnswer || !handler.hasStreamedTokens());
+            // 空回答里只有空白也会算「已流出」，画面上其实什么都没有，不挡换模型；
+            // 走官网网关的通道（国内站或国际站律所网关）不自动重放也不自动换模型（dev-board#3172）
+            boolean replayable = !guard.websiteGateway
+                    && (emptyAnswer || !handler.hasStreamedTokens());
             // 没有给出回答（dev-board#2894）：一轮只为它换一次模型，换过之后不论什么错误都不再换；
             // 本轮已经改动过东西时不换——另一个模型可能把同样的改动再做一遍
             boolean mayChangeModel = !guard.emptyAnswerSwitched && !(emptyAnswer && changedSomething(guard));
@@ -8349,12 +8359,17 @@ public class AgentOrchestrator {
                                            StringBuilder executionLog) {
         if (kind == null) kind = LlmErrorClassifier.classify(err);
         // 当场显示与落库用同一次判定（dev-board#2320）：键随载荷下发，前端照用，不再各猜一遍
-        String notice = AiFailureNotices.keyFor(kind, err);
+        String notice = AiFailureNotices.keyFor(kind, err, guard.websiteGateway);
         if (AiFailureNotices.EMPTY_ANSWER.equals(notice) && changedSomething(guard)) {
             notice = AiFailureNotices.EMPTY_ANSWER_AFTER_CHANGE;
         }
         noteAssignmentFailure(guard, notice);
-        finishWithError(guard, projectId, userId, "Stream Error: " + LlmErrorClassifier.taggedErrorMessage(kind, err)
+        // 网站网关不确定结果（超时/断线/半截断/502/usage_pending 503/409/405）不叠 AI_NETWORK_UNREACHABLE 前缀，
+        // 否则前端 useAgentStream.js 会在 [AI_NOTICE:requestOutcomeUncertain] 之前先命中「检查网络」（dev-board#3172）。
+        String payload = AiFailureNotices.REQUEST_OUTCOME_UNCERTAIN.equals(notice)
+                ? LlmErrorClassifier.taggedErrorMessage(kind, err == null || err.getMessage() == null ? "" : err.getMessage())
+                : LlmErrorClassifier.taggedErrorMessage(kind, err);
+        finishWithError(guard, projectId, userId, "Stream Error: " + payload
                 + AiFailureNotices.tag(notice), executionLog, AiFailureNotices.text(notice),
                 AiFailureNotices.isEmptyAnswerKey(notice));
     }
@@ -8763,7 +8778,8 @@ public class AgentOrchestrator {
         LlmErrorClassifier.Kind kind = LlmErrorClassifier.Kind.TRANSIENT;
         // 已改动过东西、或已为空回答换过一次模型（dev-board#2894）：不再付费多问一次
         if (!guard.emptyAnswerSwitched && !changedSomething(guard)
-                && !chatModelFactory.isDomesticPlatform() && !chatModelFactory.usesOwnAccount() && guard.llmRetries < kind.maxRetries()) {
+                && !guard.websiteGateway
+                && !chatModelFactory.usesOwnAccount() && guard.llmRetries < kind.maxRetries()) {
             int attempt = ++guard.llmRetries;
             long delaySec = kind.retryDelaySeconds(attempt);
             log.warn("Empty LLM response for {} (attempt {}/{}), retrying in {}s",

@@ -279,7 +279,7 @@ test('ChatInterface PPT config dialog carries officialPermit verbatim, sends it 
   let nextPerformErr = null
   const bubbles = Vue.ref([])
   const h = new Function(
-    'ref', 'bubbles', 'currentConversationId', 'performPptGeneration', 'pptResultSeq', 't', 'uni', 'console', 'isOfficialPermitInvalid',
+    'ref', 'bubbles', 'currentConversationId', 'performPptGeneration', 'pptResultSeq', 't', 'uni', 'console', 'isOfficialPermitInvalid', 'props',
     `${blockSrc}\nreturn { showPptConfigDialog, pptConfigData, pptExportEditable, cancelPptConfig, confirmPptGeneration }`
   )(
     Vue.ref, bubbles, Vue.ref('conv-ppt'),
@@ -289,7 +289,7 @@ test('ChatInterface PPT config dialog carries officialPermit verbatim, sends it 
       return { status: 'started' }
     },
     0, (k) => k, { showToast: (o) => toasts.push(o.title) }, { error() {}, log() {} },
-    isOfficialPermitInvalid
+    isOfficialPermitInvalid, {}
   )
 
   // Rapid double-click on confirmPptGeneration -> permit sent ONLY ONCE
