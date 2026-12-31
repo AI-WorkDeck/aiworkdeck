@@ -29,14 +29,15 @@ const p = xml => `<w:p>${xml}</w:p>`
 const cell = xml => `<w:tc><w:tcPr><w:tcW w:w="2800" w:type="dxa"/></w:tcPr>${p(xml)}</w:tc>`
 const table = rows => `<w:tbl><w:tblPr><w:tblW w:w="5600" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2800"/><w:gridCol w:w="2800"/></w:tblGrid>${rows.map(r => `<w:tr>${r.map(cell).join('')}</w:tr>`).join('')}</w:tbl>`
 
-async function docx(body, { header, footer } = {}) {
-  const zip = new JSZip(), parts = [['header1', 'header', header], ['footer1', 'footer', footer]].filter(part => part[2])
+async function docx(body, { header, footer, comments } = {}) {
+  const zip = new JSZip(), parts = [['header1', 'header', header], ['footer1', 'footer', footer], ['comments', 'comments', comments]].filter(part => part[2])
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${MIME}document.main+xml"/>${parts.map(([name, kind]) => `<Override PartName="/word/${name}.xml" ContentType="${MIME}${kind}+xml"/>`).join('')}</Types>`)
   const relations = items => `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${items.map(([id, type, target]) => `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/>`).join('')}</Relationships>`
   zip.file('_rels/.rels', relations([['rId1', 'officeDocument', 'word/document.xml']]))
   zip.file('word/_rels/document.xml.rels', relations(parts.map(([name, kind]) => [name, kind, name + '.xml'])))
-  for (const [name, kind, xml] of parts) zip.file(`word/${name}.xml`, `<?xml version="1.0" encoding="UTF-8"?><w:${kind === 'header' ? 'hdr' : 'ftr'} ${NS}>${xml}</w:${kind === 'header' ? 'hdr' : 'ftr'}>`)
-  zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8"?><w:document ${NS}><w:body>${body}<w:sectPr>${parts.map(([name, kind]) => `<w:${kind}Reference w:type="default" r:id="${name}"/>`).join('')}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`)
+  const root = { header: 'hdr', footer: 'ftr', comments: 'comments' }
+  for (const [name, kind, xml] of parts) zip.file(`word/${name}.xml`, `<?xml version="1.0" encoding="UTF-8"?><w:${root[kind]} ${NS}>${xml}</w:${root[kind]}>`)
+  zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8"?><w:document ${NS}><w:body>${body}<w:sectPr>${parts.filter(([, kind]) => kind !== 'comments').map(([name, kind]) => `<w:${kind}Reference w:type="default" r:id="${name}"/>`).join('')}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`)
   return zip.generateAsync({ type: 'uint8array' })
 }
 
@@ -518,6 +519,28 @@ try {
     same(await shape(saved.bytes), before, 'document')
     await open(saved.bytes)
     same(await shape((await save()).bytes), before, 'after a second save')
+  })
+  // Writer opens these comments without their words.
+  const remark = (id, ...lines) => `<w:comment ${who(id)} w:initials="J">${lines.map(line => p(text(line))).join('')}</w:comment>`
+  const on = (id, xml) => `<w:commentRangeStart w:id="${id}"/>${xml}<w:commentRangeEnd w:id="${id}"/>${run(`<w:commentReference w:id="${id}"/>`)}`
+  const remarks = async bytes => (await (await JSZip.loadAsync(bytes)).file('word/comments.xml').async('string')).split('</w:comment>').slice(0, -1)
+    .map(one => [one.match(/w:initials="([^"]*)"/)?.[1], ...one.split('</w:p>').slice(0, -1).map(line => [...line.matchAll(/<w:t(?: [^>]*)?>([^<]*)/g)].map(m => m[1]).join(''))].join('\n')).sort()
+  const commented = {
+    'in a table of contents': list(' TOC \\o &quot;1-3&quot; \\h \\z ', [link('_Toc1', on(0, text('第一章 总则')) + tab + page9('_Toc1')), on(1, link('_Toc2', text('第一条 定义') + tab + page9('_Toc2')))]),
+    'in one without links': list(' TOC \\o &quot;1-3&quot; ', [on(0, text('第一章 总则')) + tab + page9('_Toc1'), text('第一条 定义') + tab + page9('_Toc2') + on(1, '')]),
+    'in an index': list(' INDEX \\e &quot; &quot; ', [on(0, text('保密, 3')), on(1, text('违约, 5'))]),
+  }
+  for (const [name, body] of Object.entries(commented)) await check('comments keep their words: ' + name, async () => {
+    const bytes = await docx(body + headings + p(on(2, text('正文'))), { comments: remark(0, '甲说：<改>'.replace('<', '&lt;').replace('>', '&gt;'), '第二行') + remark(1, '批注乙') + remark(2, '目录外') }), before = await remarks(bytes)
+    await open(bytes)
+    const shown = async () => (await call('list_comments')).comments.map(one => one.content.replace(/\r?\n/g, '\n')).sort()
+    same(await shown(), ['甲说：<改>\n第二行', '批注乙', '目录外'].sort(), 'on screen')
+    await change('别的段落', '改过的段落')
+    const saved = await save()
+    same(await remarks(saved.bytes), before, 'saved')
+    await open(saved.bytes)
+    same(await shown(), ['甲说：<改>\n第二行', '批注乙', '目录外'].sort(), 'opened again')
+    same(await remarks((await save()).bytes), before, 'after a second save')
   })
   await check('a table of contents the user updates shows and keeps the new entries', async () => {
     await open(await docx(contents['as Word writes it'] + headings))

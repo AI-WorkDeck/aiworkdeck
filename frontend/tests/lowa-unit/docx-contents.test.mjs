@@ -5,7 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import JSZip from 'jszip'
-import { holdFieldText } from '../../src/utils/docxFieldText.js'
+import { holdFieldText, holdFields, releaseFields } from '../../src/utils/docxFieldText.js'
 import { guardDocxExport, readDocxBaseline } from '../../src/utils/docxSaveGuard.js'
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -20,10 +20,11 @@ const p = xml => `<w:p>${xml}</w:p>`
 const list = (instruction, ...entries) => entries.map((entry, i) => p((i ? '' : mark('begin') + code(instruction) + mark('separate')) + entry)).join('') + p(mark('end'))
 const TOC = ' TOC \\o &quot;2-3&quot; \\h \\z ', WRITER = ' TOC \\z \\o &quot;1-3&quot; \\h'
 
-async function docx(body) {
+async function docx(body, comments) {
   const zip = new JSZip()
   zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>')
   zip.file('word/document.xml', `<w:document xmlns:w="${W}"><w:body>${body}</w:body></w:document>`)
+  if (comments) zip.file('word/comments.xml', `<w:comments xmlns:w="${W}">${comments}</w:comments>`)
   return zip.generateAsync({ type: 'uint8array' })
 }
 // The words with every field where it stands, runs put aside.
@@ -103,3 +104,31 @@ test('the paragraphs a list starts and ends in are no entries when they show not
     p(text('前文')) + p(mark('begin') + code(CODE) + mark('separate') + text('保密, 3')) + p(text('违约, 5') + mark('end')) + p(text('后文')))
 })
 test('a file without a table of contents is byte for byte the export', () => untouched(p(text('正文') + page('_Toc1', text('1'))), p(text('正文') + page('_Toc1', text('1')))))
+
+// ---- comments on words of a list: Writer opens them without their words ----
+const remark = (id, ...lines) => `<w:comment w:id="${id}" w:author="甲" w:initials="J&amp;">${lines.map(line => p(text(line))).join('')}</w:comment>`
+const on = id => run(`<w:commentReference w:id="${id}"/>`)
+const commentsOf = async bytes => (await JSZip.loadAsync(bytes)).file('word/comments.xml').async('string')
+const words = xml => xml.split('</w:p>').slice(0, -1).map(line => [...line.matchAll(/<w:t(?: [^>]*)?>([^<]*)/g)].map(m => m[1]).join(''))
+const commented = docx(p(text('before') + on(0)) + list(TOC, link('_Toc1', text('one') + on(1) + tab + page('_Toc1', text('3')))), remark(0, 'outside') + remark(1, 'first &lt;line&gt; 第一', 'second'))
+
+test('a comment on an entry travels with its words, any other stays as it is', async () => {
+  const held = await commentsOf(await holdFields(await commented))
+  assert.ok(held.includes(remark(0, 'outside')))
+  const [, data] = held.match(/w:id="1"[^>]* w:initials="awd:([^"]*)"/)
+  assert.deepEqual(JSON.parse(Buffer.from(data, 'base64').toString()), ['J&', 'first <line> 第一\nsecond'])
+})
+test('a comment in a document without a list is not touched', async () => {
+  const bytes = await docx(p(text('one') + on(0)), remark(0, 'words'))
+  assert.equal(await holdFields(bytes), bytes)
+})
+test('no mark stays in a saved comment, and one the editor left empty has its words', async () => {
+  for (const empty of [false, true]) {
+    let bytes = await holdFields(await commented)
+    const zip = await JSZip.loadAsync(bytes)
+    if (empty) { zip.file('word/comments.xml', (await commentsOf(bytes)).replace(/<w:t .*?<\/w:t>/g, '')); bytes = await zip.generateAsync({ type: 'uint8array' }) }
+    const saved = await commentsOf(await releaseFields(await JSZip.loadAsync(bytes), bytes, new Set()))
+    assert.ok(!saved.includes('awd:') && saved.includes('w:initials="J&amp;"'))
+    assert.deepEqual(words(saved), [empty ? '' : 'outside', 'first &lt;line&gt; 第一', 'second'])
+  }
+})

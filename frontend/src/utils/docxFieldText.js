@@ -3,6 +3,7 @@
 import JSZip from 'jszip'
 import { REPEATED } from './docxStuckLink.js'
 import { nameMarkAt, readableSequence, releaseNames, hasNameMark, entryNames, restoreEntries, isNumbering, restoreNumberings, uncountedNames } from './docxFieldNames.js'
+import { holdComments, releaseComments } from './docxListComments.js'
 import { isContents } from './docxContents.js'
 
 // Word fields the user has not touched keep the words of the file, on screen and
@@ -26,6 +27,7 @@ import { isContents } from './docxContents.js'
 const LIVE = new Set(['PAGE', 'NUMPAGES', 'SECTION', 'SECTIONPAGES', 'REF', 'PAGEREF', 'NOTEREF', 'SEQ', 'HYPERLINK', 'TOC', 'TOA', 'INDEX', 'XE', 'TC', 'BIBLIOGRAPHY', 'FORMTEXT', 'FORMCHECKBOX', 'FORMDROPDOWN', 'ADDIN'])
 const REFERENCES = new Set(['REF', 'PAGEREF', 'NOTEREF'])
 const SILENT = new Set(['SET', 'ASK', 'GOTOBUTTON'])
+const COMMENTS = 'word/comments.xml'
 const PARTS = /^word\/(?:document|footnotes|endnotes|comments|header\d*|footer\d*)\.xml$/
 const encode = text => btoa(Array.from(new TextEncoder().encode(text), byte => String.fromCharCode(byte)).join(''))
 const decode = data => new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(data), c => c.charCodeAt(0)))
@@ -46,7 +48,7 @@ function portable(xml) {
 /** `sequences`, when given, receives the code of every numbering (SEQ). */
 export function holdFieldText(xml, name, sequences) {
   if (!/<w:(?:fldChar|fldSimple)\b/.test(xml)) return xml
-  const comment = name === 'word/comments.xml', open = [], edits = []
+  const comment = name === COMMENTS, open = [], edits = []
   // Text between `from` and `to` is a field's result; `where` is just inside its first code element with more than spaces.
   const decide = ({ code, where, start, inner, separate, pieces, tags }, end) => {
     if (where < 0) return
@@ -138,7 +140,8 @@ export async function holdFields(bytes, opening = {}) {
   try {
     const zip = await JSZip.loadAsync(bytes)
     if (!zip.file('word/document.xml')) return bytes
-    const sequences = [], held = await rewriteParts(zip, bytes, (xml, name) => holdFieldText(xml, name, sequences))
+    const sequences = [], comments = zip.file(COMMENTS) && await zip.file('word/document.xml').async('string')
+    const held = await rewriteParts(zip, bytes, (xml, name) => holdFieldText(comments && name === COMMENTS ? holdComments(xml, comments) : xml, name, sequences))
     opening.fixedNumbers = uncountedNames(sequences)
     return held
   } catch (error) {
@@ -150,7 +153,7 @@ export async function holdFields(bytes, opening = {}) {
 /** The exported bytes without our marks, `opened` being what readDocxBaseline knows of the opened file; `zip` is their opened package and is brought along. Throws when a code cannot be read back or a mark is left. */
 export function releaseFields(zip, bytes, opened) {
   return rewriteParts(zip, bytes, (xml, name) => {
-    const own = restoreNumberings(restoreEntries(releaseFieldText(xml), name, opened), name, opened)
+    const fields = restoreNumberings(restoreEntries(releaseFieldText(xml), name, opened), name, opened), own = name === COMMENTS ? releaseComments(fields) : fields
     if (hasNameMark(own) && [...own.matchAll(CODES)].some(([code]) => hasNameMark(code))) throw Error('A name mark is left')
     if (/<w:(?:instrText|delInstrText)\b[^>]*>[^<]*ADDIN\s+awd|\sw:instr="[^"]*ADDIN\s+awd/.test(own)) throw Error('A field mark is left')
     return own
