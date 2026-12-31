@@ -631,10 +631,10 @@ function reportFieldUpdates(changed) {
 function fieldUpdateDispatch(native, url) {
   return zetajs.unoObject([css.frame.XDispatch], {
     dispatch(command, args) {
+      if (!isReviewWritable()) return;
+      const changed = [];
       if (url.Complete === '.uno:UpdateFields') {
-        if (!isReviewWritable()) return;
         const selected = selectionTest();
-        const changed = [];
         inUndoStep('更新域', function () { updateReferences(native, command, selected, changed); updateHeldFields(selected, changed); });
         reportFieldUpdates(changed);
         return;
@@ -642,7 +642,8 @@ function fieldUpdateDispatch(native, url) {
       native.dispatch(command, [mkProp('SynchronMode', true)]);
       if (url.Complete === '.uno:UpdateAll') {
         fieldTexts().splice(0, Infinity, ...heldFields(xModel));
-        inUndoStep('更新域', function () { updateHeldFields(function () { return true; }, []); });
+        inUndoStep('更新域', function () { updateHeldFields(function () { return true; }, changed); });
+        reportFieldUpdates(changed);
       }
       restoreFieldTexts();
     },

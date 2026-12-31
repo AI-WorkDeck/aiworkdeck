@@ -201,9 +201,10 @@ test('the relay hands the editor held bytes for opening, comparing and merging',
   const relay = createRelayExecutor({ send: m => { sent.push(m) }, subscribe: cb => { listeners.push(cb); return () => {} } })
   const calls = [relay.executeCommand('load_document', { name: 'a.docx', bytes }),
     relay.executeCommand('build_comparison_document', { baseBytes: bytes, revisedBytes: bytes }),
-    relay.executeCommand('build_merge_draft', { baseBytes: bytes, otherBytes: bytes, mainBytes: bytes }), relay.executeCommand('insert_at_cursor', { text: '字' })]
-  for (let i = 0; i < 100 && sent.length < 4; i++) await new Promise(r => setTimeout(r, 10))
-  assert.deepEqual(sent.map(m => m.action), ['load_document', 'build_comparison_document', 'build_merge_draft', 'insert_at_cursor'], 'in the order they were asked for')
+    relay.executeCommand('build_merge_draft', { baseBytes: bytes, otherBytes: bytes, mainBytes: bytes }), relay.executeCommand('compare_document', { baseBytes: bytes }),
+    relay.executeCommand('insert_at_cursor', { text: '字' })]
+  for (let i = 0; i < 100 && sent.length < 5; i++) await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual(sent.map(m => m.action), ['load_document', 'build_comparison_document', 'build_merge_draft', 'compare_document', 'insert_at_cursor'], 'in the order they were asked for')
   for (const { params } of sent) for (const [key, value] of Object.entries(params)) if (/bytes$/i.test(key)) assert.match(await read(value), /ADDIN awd DATE/, key)
   assert.match(await read(bytes), /> DATE </, 'the caller keeps its own bytes')
   relay.dispose()

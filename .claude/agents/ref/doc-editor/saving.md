@@ -33,8 +33,10 @@
 - 点进正文后几十毫秒，焦点就在输入法的隐藏输入框里，F9 由 `zetaOfficeImeOverlay.js` 转成 `ui_command update_fields`；焦点还在画布上时归引擎自己做，两处不能都做。测试按 F9 前要等焦点到输入框，否则测不出真人的情形。
 - F9 只更新光标处或选中的域（`selectionTest`），与 Word 一致：引用和题注编号引擎只能整份重算，算完把没选中的写回；表格公式、日期和文档属性由 `updateHeldFields` 更新；算不准的保留原文字。一次 F9 只占一步撤销。写回文字时必须锁住撤销管理器（`eachFieldQuietly`），否则每次存盘都多一步撤销，并清掉「重做」。F9 改了哪几段由 `reportFieldUpdates` 在撤销步结束后报给存盘总保护（`noteSessionText`），不报就会被当成「没碰过的内容变了」而拦下。四个「更新」命令由 `watchFieldUpdates` 自己的派发拦截器接，不要并进批注那条拦截器。全部接受/拒绝修订后，指向修订书签的引用取新结果，其余引用保留原文字。
 - 域代码区里出现普通文字（`w:t`）一律算坏文件（`fieldCodeCheck`），但原件打开时就有的（`readDocxBaseline` 按位置记下）不拦，只拦这次存盘新弄丢的。链接以域开头、后面的字被写进域代码区时由 `repairFieldStart` 移回；认不准的（例如两位作者的修订叠在同一处）拒存；页码后面紧跟浮动图片或图形的，引擎只写一份，移回即可；紧跟脚注号、嵌入式图片或公式的链接拒存，因为引擎会把它们重复写出，撤销也没用：`stuckLink` 把段落和链接随拒存结果带出（`link` 字段），提示改用 `editor.invalidDocxLink`，叫用户在页码后面加一个空格（真引擎逐种试过，开着修订且页码是别人插入的要先关修订）。紧跟浮动文本框的只有通用提示。
+- 合计没跟着改要提示：表格里的公式（`=SUM(ABOVE)` 等）存盘不重算，用户改了表里的数，合计就是旧的。`export_document` 带 `saveSnapshotId`（宿主存盘）时由 `totalsLeftBehind` 按现在的数算一遍，返回 `staleTotals:[{table, shown, value}]`；打开时就对不上的由 `noteOpenedTotals` 记下，不算用户改出来的；算不准的公式只在同表别的数字变了时报，`value` 为空。只提示，不改文件里的字。编辑器每次打开只提示一次（`noteStaleTotals`，`editor.staleTotals`），另存、导出、比对不带。
+- 两份文件比对（`compare_document`）时，基准文件也要过 `holdFields`，否则只有当前文件换了域名，每个这样的域都会被比成一处修订。它不更换存盘比对用的底稿。
 - 目录、图表目录里的条目还没有保护，目录域的开关次序也会被引擎改写。
-- 验证：`tests/lowa-unit/docx-field-text.test.mjs`、`docx-field-start.test.mjs`、`docx-field-float.test.mjs`、`docx-field-names.test.mjs`；真引擎 `npm run test:lowa-field-text`（每个候选包都跑）；真引擎逐字比对 `node tests/lowa-e2e/docx-roundtrip.mjs <文件夹> --out <文件夹>`，只比两个文件用 `python3 tests/lowa-e2e/docx-full-text.py 改前.docx 改后.docx`。
+- 验证：`tests/lowa-unit/docx-field-text.test.mjs`、`docx-field-start.test.mjs`、`docx-field-float.test.mjs`、`docx-field-names.test.mjs`、`docx-stale-totals.test.mjs`；真引擎 `npm run test:lowa-field-text`（每个候选包都跑）；真引擎逐字比对 `node tests/lowa-e2e/docx-roundtrip.mjs <文件夹> --out <文件夹>`，只比两个文件用 `python3 tests/lowa-e2e/docx-full-text.py 改前.docx 改后.docx`。
 
 ## 移入回收站的已打开文件（dev-board#2024，2026-12-07）
 

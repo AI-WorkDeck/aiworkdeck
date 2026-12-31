@@ -210,6 +210,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
   }
   const output = () => bytes === result.bytes ? result : { ...result, bytes, size: bytes.length }
   const mustReject = name => corePart.test(name) && baseline !== null && !baseline.has(name)
+  // Words inside a field code that the opened file did not have there; all of them when its baseline is not known.
   const losesWords = fields => fields.found().some(place => !baseline?.has(place))
   const preserved = name => log('[docx-save-check] Keeping carried or previously unverified XML part: ' + name)
   try {

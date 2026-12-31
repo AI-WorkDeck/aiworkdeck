@@ -62,8 +62,10 @@ try {
   let page = await openEditor(browser, { clipboard: false })
   const call = async (action, params = {}) => {
     const { bytes, ...rest } = params
+    if (rest.baseBytes) rest.baseBytes = Buffer.from(rest.baseBytes).toString('base64')
     const answer = await page.evaluate(async (a, q, data) => {
       if (data) q.bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0))
+      if (q.baseBytes) q.baseBytes = Uint8Array.from(atob(q.baseBytes), c => c.charCodeAt(0))
       const r = await window.__loExecutor.executeCommand(a, q)
       if (!r?.bytes) return { ...r }
       let s = ''
@@ -333,6 +335,11 @@ try {
     await open(await docx(gone + numbered('图1-', code, '2', '乙') + numbered('图2-', code, '1', '丙') + other))
     must((await call('resolve_all_revisions', { action: 'accept' })).success, 'not accepted')
     same((await save()).words, ['删', '图1-2乙', '图2-1丙', '别的段落'], 'words')
+  })
+  await check('a version compared with itself shows no revision at its fields', async () => {
+    const held = await holdFields(await mixed())
+    must((await call('load_document', { name: 't.docx', bytes: held })).success, 'not opened')
+    same((await call('compare_document', { baseBytes: held })).redlineCount, 0, 'revisions')
   })
   await check('F9 in a document that is only for reading changes nothing', async () => {
     const bytes = await mixed()
