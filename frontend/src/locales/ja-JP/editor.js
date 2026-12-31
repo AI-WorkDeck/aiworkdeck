@@ -96,6 +96,7 @@ export default {
   "engineOptimizing": "編集をなめらかに保つため、メモリを最適化しています。先に保存してから文書エンジンを更新します（数秒）。",
   "engineOptimizingHint": "ここで入力を続けられます。完了後に文書へ戻ります。",
   "engineTypedNotInserted": "メモリ最適化中に入力したテキストを文書に戻せませんでした。ここからコピーしてください：{text}",
+  "revisionsNotShown": "このファイルの変更履歴の一部を表示できませんでした。画面上の文字の一部は、すでに削除された内容の可能性があります。Word または WPS での表示を正としてください。",
   "linkPreviewTitle": "リンクのプレビュー",
   "linkPreviewUnavailable": "この参照はプレビューできません。読んでいた位置はそのままです。",
   "linkPreviewTruncated": "抜粋は途中までです",
