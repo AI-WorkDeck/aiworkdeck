@@ -37,6 +37,18 @@
 - **没修的**：绑定文档属性的控件。AI 读全文会隐藏再显示修订，引擎因此丢掉紧挨删除的浮动图片、整条被删的注里的修订（`docx-untouched-text.mjs` 的 `UNREAD` 列着，图片与修订由存盘总保护拦）。同一处若「连续」分节引擎写成「下一页」（LibreOffice 按页面设置不同合并不了时），也不在总保护里。
 - 回归：`tests/lowa-unit/docx-engine-shape.test.mjs`；真引擎 `node tests/lowa-e2e/docx-untouched-text.mjs [名字里的字]`，每个样本测只存盘和改别处一个字再存，`DOCX_SHAPE=off` 应当失败，用来证明样本确实会丢；接受、拒绝后的处数测 `node tests/lowa-e2e/docx-settled-changes.mjs`。引擎不归还开过的文件占的内存，关掉改写也一样，连开几十份会崩（内存越界），所以两个测试每 40 份换一个新页面；`PART=1/3` 可分片并行。还原出错与误拦测 `npm run test:lowa-restore-check`：20 份普通合同一份都不能拦，两种弄坏的导出都要拒存并给出能打开的副本。新增写法先加会丢的样本。
 
+## 读取不许改动文档（dev-board#3162）
+
+AI 读正文、自动补全、切到页边/气泡视图、终稿 PDF 都会先收起修订再展开（`applyRevisionView`）。引擎收起时把删除的内容整段搬出正文，展开再搬回来，这一趟会丢三样东西：删除里的浮动图片没了；紧跟在删除后面的图片跑到删除前面；被删的脚注、尾注回来了，但注文里的修订标记没了。以前读过一次再存，就把丢的结果写进文件。用户的「终稿」视图走版面隐藏，不搬正文，不受影响。
+
+- `office_thread.js` 在收起前 `holdHiddenContent`、展开后 `showHiddenContent`：图片先挪到所在删除的起点（那里能活过收起；起点若是段首就挪到前一段末尾，整段删除会把段首的图一起带走），展开后按字符偏移放回；注里的修订先记下，展开后用 `makeRedline` 补回，作者和时间不变。注只按编号认（`noteNumbers`，类别 + `ReferenceId`），不按文字：收起时少掉的编号就是被删的注，展开后多出来的是它们的副本，按次序一一对应，类别和文字再核一遍，对不上就不写。逐条接住错误，一条失败不影响其余，计划作废下次重看。全程锁撤销、不算修改，不插书签。字符偏移由 `portionWidth` 数：批注起点、浮动图占 0，批注终点、行内图、注号占 1。
+- 有风险的图和注按正文版本缓存在 `hiddenPlan`。单段内打字、退格、回车只重看光标那一段（`carryHiddenPlan`、`replanEdited`）；别的改动整份重看。文件里没有删除时直接跳过。
+- 向引擎取新对象每次要几毫秒，读属性便宜；改这一段先量「打一个字再补全」的耗时，它在每次停顿时都会跑。
+- 一条命令里异常不能成串：引擎每抛一次都留点东西，150 条被删的注各抛一次，第三次打开文件时引擎就中止。查修订位置前先用 `sameUnoObject` 核对是不是正文，图片按名字找回，别去碰已经没了的那个。
+- 新增会收起修订的入口，必须经 `applyRevisionView`，不要直接写 `RedlineDisplayType`。
+- 收起状态下，删除里的图片在气泡/页边视图里显示为带叉的占位图。
+- 回归：`node tests/lowa-e2e/docx-read-keeps-content.mjs [名字里的字]`，样本在 `fixtures/read-keeps-content-docx.mjs`；注的对应与出错续做在 `tests/lowa-unit/hidden-note-changes.test.mjs`。
+
 ## Word 自动内容（域）不自行重算（dev-board#3118）
 
 - 规则：文件里原来显示什么，打开、排版、存盘后仍是什么；只有用户按 F9 才重算。PAGE、NUMPAGES、SECTION、SECTIONPAGES 仍随版面变。新插入的引用、题注、目录由引擎照常显示。

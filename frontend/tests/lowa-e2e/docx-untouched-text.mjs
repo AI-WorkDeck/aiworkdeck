@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Words nobody touched stay as they are (dev-board#3141): each made-up file goes through the host's own relay into the
-// real engine, its changes are listed, it is saved as it is, one word is typed elsewhere, it is saved, read as the AI does
-// and saved again, opened again, read three times, saved, and compared.
+// real engine, its changes are listed, it is saved as it is, one word is typed elsewhere, it is saved twice, read as the
+// assistant, the automatic completion and the writing help do and saved, twice over, opened again, saved, read, typed in,
+// saved, and compared each time.
 //   node tests/lowa-e2e/docx-untouched-text.mjs            all must stay the same
 //   node tests/lowa-e2e/docx-untouched-text.mjs picture    only the files whose name matches
 //   PART=1/3 node tests/lowa-e2e/docx-untouched-text.mjs   every third file, so that three can run side by side (own LOWA_E2E_PORT each)
@@ -14,7 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
-import { cases, doubled, story } from './fixtures/untouched-text-docx.mjs'
+import { cases, doubled, ours, story } from './fixtures/untouched-text-docx.mjs'
 
 const TYPED = 'ZQX改动处', off = process.env.DOCX_SHAPE === 'off', keep = process.env.LOWA_E2E_OUT
 preflight()
@@ -42,9 +43,14 @@ try {
     assert.equal(result.success, true, action + ': ' + JSON.stringify(result).slice(0, 300))
     return result
   }
-  // Reading for the AI switches how changes are shown, and in a Chinese interface that renames hidden bookmarks.
-  const read = async times => { for (let i = 0; i < times; i++) await run('get_document_text', { __agent: true }) }
-  for (const [i, [name, source, loses, edits = [], result, { unplaced = 0, unread, floats } = {}]] of (await cases()).entries()) {
+  // For each of these the engine shows the final text, and then the changes again; in a Chinese interface that renames hidden bookmarks.
+  const read = async times => {
+    for (let i = 0; i < times; i++) {
+      await run('get_document_text', { __agent: true })
+      for (const action of ['get_completion_context', 'capture_writing_context']) await send(action, {})   // they may have nothing to say here
+    }
+  }
+  for (const [i, [name, source, loses, edits = [], result, { unplaced = 0, floats } = {}]] of (await cases()).entries()) {
     if (!name.includes(process.argv[2] || '') || i % parts !== part - 1) continue
     // The engine never gives back all the memory of a file, with or without the rewording: a long run needs a new one now and then.
     if (count++ % 40 === 0) { await browser?.close(); page = await openEditor(browser = await launchBrowser(puppeteer), { clipboard: false }) }
@@ -53,6 +59,7 @@ try {
       if (keep) fs.writeFileSync(path.join(keep, `${name}-${step}.docx`), bytes)
       assert.equal(unplacedRevisions, off ? 0 : left, step + ': marks without a place')
       assert.deepEqual(await doubled(bytes), [], step + ': no paragraph with its properties written twice')
+      assert.deepEqual(await ours(bytes), [], step + ': no bookmark of ours in the file')
       return bytes
     }
     let problem = ''
@@ -68,7 +75,7 @@ try {
       const check = async (bytes, step) => {
         const after = await story(bytes)
         assert.ok(after.body.includes(TYPED), step + ': the typed word is saved')
-        after.body = after.body.replace(new RegExp('ins [^{}]*\\{' + TYPED + '\\}|' + TYPED), '')
+        after.body = after.body.replace(new RegExp('ins [^{}]*\\{(?:' + TYPED + ')+\\}|(?:' + TYPED + ')+'), '')
         anyone(after)
         assert.deepEqual(after, before, step)
       }
@@ -101,11 +108,16 @@ try {
       }
       const saved = await save('saved', unplaced)
       await check(saved, 'saved')
-      if (!unread) await read(1)
       await check(await save('again', unplaced), 'saved a second time')
+      await read(1)
+      await check(await save('read-1', unplaced), 'read by the assistant once and saved')
+      await read(3)
+      await check(await save('read-3', unplaced), 'read by the assistant three times more and saved')
       await run('load_document', { name: 'a.docx', bytes: saved })
-      if (!unread) await read(3)
       await check(await save('reopened'), 'opened again and saved')
+      await read(2)
+      await run('insert_at_cursor', { text: TYPED })
+      await check(await save('read-typed'), 'read by the assistant, typed in and saved')
     } catch (error) { problem = error.message }
     const right = off && loses ? !!problem : !problem
     console.log(right ? 'PASS' : 'FAIL', name + (off && problem ? ' (changes without the rewording)' : ''))

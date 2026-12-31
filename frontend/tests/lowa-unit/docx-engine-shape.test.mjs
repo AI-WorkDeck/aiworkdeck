@@ -556,11 +556,64 @@ test('a paragraph end that was added and deleted again gets back the half the en
   assert.doesNotMatch(await through(body, x => dropped(x).replace(/<w:del w:id="6"[^>]*\/>/, '')), /<w:rPr><w:ins/, 'its deletion rejected')
 })
 
+{
+  // The engine drops the insertion half of such an end, on an AI read as well as without one. It is put back by what the
+  // paragraph says: no bookmark goes in, so none can be renamed, dropped or slide into the next paragraph on a read.
+  const at = (author, id, day) => `w:id="${id}" w:author="${author}" w:date="2026-12-0${day}T01:00:00Z"`
+  const end = id => `<w:rPr><w:ins ${at('甲', id, 1)}/><w:del ${at('甲', id + 1, 2)}/></w:rPr>`
+  const again = (id, text) => `<w:ins ${at('甲', id, 1)}><w:del ${at('甲', id + 1, 2)}>${dt(text)}</w:del></w:ins>`
+  const dropped = x => { assert.doesNotMatch(x, /_awd/, 'no bookmark goes in'); return x.replace(/<w:ins w:id="5\d"[^>]*\/>/g, '') }
+  const endOf = (xml, i) => xml.match(/<w:p>(?:(?!<\/w:p>)[^])*<\/w:p>/g)[i].match(/^<w:p>(?:<w:pPr>((?:(?!<\/w:pPr>)[^])*)<\/w:pPr>)?/)[1] || ''
+  const whole = /^<w:rPr><w:ins [^>]*"甲"[^>]*\/><w:del [^>]*\/><\/w:rPr>$/
+  const nexts = {
+    'plain text': t('隔开'),
+    'the same insertion': `<w:ins ${at('甲', 70, 1)}>${t('新加')}</w:ins>${t('原有')}`,
+    'another author’s insertion': `<w:ins ${at('乙', 70, 3)}>${t('新加')}</w:ins>${t('原有')}`,
+    'a deletion': `<w:del ${at('乙', 70, 3)}>${dt('删掉')}</w:del>${t('原有')}`,
+  }
+  for (const [name, next] of Object.entries(nexts)) test('a paragraph end added and deleted again before a paragraph opening with ' + name, async () => {
+    const back = await through(p(again(1, '先加后删'), end(51)) + p(next), dropped)
+    assert.match(endOf(back, 0), whole, 'the paragraph keeps its end')
+    assert.doesNotMatch(endOf(back, 1), /<w:ins|<w:del/, 'the next paragraph gets none')
+  })
+  test('the ends of several paragraphs in a row added and deleted again', async () => {
+    const back = await through(p(again(1, '一'), end(51)) + p(again(3, '二'), end(53)) + p(again(5, '三'), end(55)) + p(t('隔开')), dropped)
+    for (const i of [0, 1, 2]) assert.match(endOf(back, i), whole, 'paragraph ' + i)
+    assert.equal(endOf(back, 3), '')
+  })
+  test('whitespace beside such a paragraph costs no time', async () => {
+    const started = Date.now()
+    await through(p(again(1, '先加后删'), end(51)) + p(' '.repeat(5000) + t('原有')), dropped)
+    assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`)
+  })
+}
+
 test('the end of a paragraph goes before section properties, empty ones too', async () => {
   const table = '<w:tbl><w:tblPr/><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>'
   for (const sect of ['<w:sectPr/>', '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>']) {
     const body = p(`<w:del ${by()}>${dt('删')}</w:del>`, `<w:rPr><w:del ${by('甲', 5)}/></w:rPr>` + sect) + table + p('')
     assert.match(await through(body, x => x.replace(/<w:rPr><w:del [^>]*\/><\/w:rPr>/, '')), /<w:pPr><w:rPr><w:del [^>]*\/><\/w:rPr><w:sectPr/)
+  }
+})
+
+test('a mark in deleted text is still ours under the name the engine gives it, in one place only', async () => {
+  // The engine renames bookmarks in deleted text each time the final text is shown, as an AI read does.
+  const renamed = (x, times = '_副本_1') => x.replace(/_is"/g, `_is${times}"`).replace(/(_awdsec_\w+_(?:odd|even|cont))"/g, `$1${times}"`)
+  const gone = `<w:del ${by()}>${dt('删')}</w:del>`
+  const table = `<w:tbl><w:tblPr/><w:tr><w:tc>${p(gone)}</w:tc></w:tr></w:tbl>`
+  const bodies = [
+    [p(gone, FRAME) + table + p(''), /<w:framePr [^>]*>/g],
+    [p(t('一'), '<w:sectPr/>') + p(gone) + '<w:sectPr><w:type w:val="oddPage"/></w:sectPr>', /w:val="oddPage"/g],
+  ]
+  for (const [body, lost] of bodies) {
+    const count = async change => {
+      const back = await through(body, change)
+      assert.doesNotMatch(back, /_awd/, 'none stays in the file')
+      return (back.match(lost) || []).length
+    }
+    for (const times of ['_副本_1', '_副本_1_副本_1', '_Copy_1']) assert.equal(await count(x => renamed(x, times)), 1, times)
+    const second = (x, name) => x.replace('<w:body>', `<w:body><w:p><w:bookmarkStart w:id="77" w:name="${x.match(/_awd[^"]*/)[0]}${name}"/><w:bookmarkEnd w:id="77"/></w:p>`)
+    assert.equal(await count(x => renamed(second(x, ''))), 0, 'the same name in two places')
   }
 })
 

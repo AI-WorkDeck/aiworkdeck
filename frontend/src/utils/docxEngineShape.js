@@ -198,9 +198,15 @@ function marksIn(xml, pattern) {
   })
   return { marks: marks.sort((a, b) => a[0] - b[0]), edits }
 }
+/** The same for bookmarks something was kept under: [position, what was kept]. */
+function keptMarks(xml, prefix, taken) {
+  const kept = new Map(taken), { marks, edits } = marksIn(xml, prefix + '(?:' + [...new Set(taken.map(([name]) => name.slice(prefix.length).split('_')[0]))].join('|') + ')_\\d+_is')
+  return { marks: marks.filter(([, name]) => kept.has(name)).map(([at, name]) => [at, kept.get(name)]), edits }
+}
 
+const sectionMarks = (xml, tokens) => marksIn(xml, MARK + '(?:' + tokens.join('|') + ')_\\d+_(?:odd|even|cont)')
 function restoreSections(xml, tokens) {
-  const { marks, edits } = marksIn(xml, MARK + '(?:' + tokens.join('|') + ')_\\d+_(?:odd|even|cont)')
+  const { marks, edits } = sectionMarks(xml, tokens)
   if (!edits.length) return xml
   let from = 0, unplaced = marks
   for (const { start, end } of sectionsOf(xml)) {
@@ -261,16 +267,16 @@ function shapeFrames(xml, elsewhere, token, taken) {
 }
 
 function restoreFrames(xml, taken) {
-  const kept = new Map(taken), { marks, edits } = marksIn(xml, '(?:' + taken.map(([name]) => name).join('|') + ')')
-  for (const [mark, name] of marks) {
+  const { marks, edits } = keptMarks(xml, FRAME, taken)
+  for (const [mark, position] of marks) {
     const start = lastStart(xml, mark, 'w:p'), inside = tagEnd(xml, start), end = propertiesEnd(xml, start, 'w:pPr')
     // A paragraph since joined to the end of another one is not the one that had the position.
     if (start < 0 || end > mark || /<w:r[ >]/.test(xml.slice(end, mark))) continue
     const properties = end > inside ? xml.slice(inside, end) : '<w:pPr/>'
     const [head] = properties.match(/^<w:pPr>(?:\s*<w:(?:pStyle|keepNext|keepLines|pageBreakBefore)(?: [^>]*)?\/>)*/) || ['']
     // A paragraph given a position of its own since then keeps that one.
-    if (!head) edits.push([inside, end, '<w:pPr>' + kept.get(name) + '</w:pPr>'])
-    else if (!properties.startsWith('<w:framePr', head.length)) edits.push([inside + head.length, inside + head.length, kept.get(name)])
+    if (!head) edits.push([inside, end, '<w:pPr>' + position + '</w:pPr>'])
+    else if (!properties.startsWith('<w:framePr', head.length)) edits.push([inside + head.length, inside + head.length, position])
   }
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }
