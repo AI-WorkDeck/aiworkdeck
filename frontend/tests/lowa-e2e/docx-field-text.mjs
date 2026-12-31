@@ -102,6 +102,7 @@ try {
   const select = words => async () => must((await call('set_selection', { anchor: await find(words) })).success, 'not selected: ' + words)
   // A mouse click right behind the words. The caret the engine reports can be some pixels off the screen (its own
   // toolbars): the click is repeated by as much as it missed.
+  let clicked = null
   const behind = words => async () => {
     let x = 0, y = 0, before = ''
     for (let i = 0; i < 6; i++) {
@@ -113,6 +114,7 @@ try {
         return { x: r.left + x * s, y: r.top + Math.max(0, r.height - c.frameHeight * s) + y * s }
       }, goal, goal.x + x, goal.y + goal.height / 2 + y)
       await page.mouse.click(at.x, at.y)
+      clicked = at
       await wait(300)
       const caret = (await call('get_cursor_rect')).nativeCaret, dx = goal.x - caret.x, dy = goal.y - caret.y
       before = (await call('get_cursor_context', { radius: 20 })).before
@@ -299,6 +301,28 @@ try {
     must((await save()).words.includes('100'), 'not undone')
     must((await call('redo')).success, 'nothing to redo')
     must((await save()).words.includes('500'), 'not redone')
+  })
+
+  // Finding words leaves bookmarks, and a save with those in the file locks the undo list anyway: so the place is
+  // clicked in a file opened anew.
+  for (const [what, words, old] of [['table formula', '301', '301'], ['date', '签订日期：', '签订日期：2019'], ['reference', '手打编号：', '手打编号：6.2']]) await check(`a save after undoing F9 leaves the update ready for redo: ${what}`, async () => {
+    const bytes = await docx(table([[text('甲'), text('100')], [text('乙'), text('200')], [text('合计'), field(' =SUM(ABOVE) ', '301')]]) +
+      p(text('签订日期：') + field(' DATE \\@ &quot;yyyy&quot; ', '2019')) + p(named(2, '_Ref200', text('第六条'))) + p(text('手打编号：') + field(' REF _Ref200 \\h ', '6.2')) + other)
+    await open(bytes)
+    await behind(words)()
+    const at = clicked
+    await open(bytes)
+    await wait(1000)
+    await f9(() => page.mouse.click(at.x + (what === 'table formula' ? 15 : 0), at.y)) // in the number, not on the edge of its cell
+    const updated = (await save()).words
+    must(!updated.includes(old), 'not updated')
+    await call('undo')
+    for (let i = 0; i < 3; i++) must((await save()).words.includes(old), 'not undone')
+    must((await call('redo')).success, 'nothing to redo')
+    same((await save()).words, updated, 'after redo')
+    await call('undo')
+    must((await save()).words.includes(old), 'not undone again')
+    must(!(await call('undo')).success, 'a save has added an undo step')
   })
 
   // ---- M3: references when all revisions are resolved ----
