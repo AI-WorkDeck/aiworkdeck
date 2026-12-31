@@ -12,7 +12,8 @@
 #     残留——build-pack.js 打包时已 -h 物化过软链，出现说明产物不对劲）。
 #
 #   bash deploy/publish-pack.sh sign <本地产物目录>
-#     ssh 到北京官网机，在服务器上用官网应用 env 里的 AWD_PLUGIN_SIGNING_KEY 对
+#     ssh 到北京官网机，在服务器上用官网应用的插件签名私钥（env 里
+#     AWD_PLUGIN_SIGNING_KEY_FILE 指向的文件，或旧的 AWD_PLUGIN_SIGNING_KEY）对
 #     manifest.json 的原始字节做 Ed25519 签名，取回 manifest.json.sig 写进本地
 #     产物目录。私钥全程只在服务器内存里过一次：不落本机、不进任何本地/远端日志、
 #     远端临时文件签完即删。
@@ -47,7 +48,7 @@ SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
 SG_TO_BJ_KEY="${SG_TO_BJ_KEY:-/root/.ssh/sg_to_bj_release}"      # 存放在**新加坡**机器上
 PACKS_ROOT="${PACKS_ROOT:-/www/wwwroot/plugin-packs}"
 STAGE_ROOT="${STAGE_ROOT:-/root/pack-staging}"           # web root 之外
-# 官网 Next.js 应用的 env 文件（AWD_PLUGIN_SIGNING_KEY 就存在这里，见
+# 官网 Next.js 应用的 env 文件（AWD_PLUGIN_SIGNING_KEY_FILE 或旧的 AWD_PLUGIN_SIGNING_KEY 在这里，见
 # .agent/ACCOUNTS.md「官网服务器密钥」与 OPERATIONS.md 的官网部署路径）。
 WEBSITE_ENV_FILE="${WEBSITE_ENV_FILE:-/www/wwwroot/www.aiworkdeck.com/new/.env.local}"
 SYNC_TIMEOUT="${SYNC_TIMEOUT:-600}"
@@ -171,15 +172,28 @@ remote_tmp="$1"; env_file="$2"
 [ -f "$env_file" ] || { echo "官网 env 文件不存在：$env_file" >&2; exit 1; }
 # 私钥绝不经过 shell 变量/argv（多行 PEM 会被拆参、还可能进 ps 输出）：
 # node 自己读 env 文件，跨行解析三种常见形态——双引号多行块 / 单引号多行块 /
-# 单行 \n 转义。北京官网机实测是「双引号 + 真换行 PEM」（2026-08-19）。
+# 单行 \n 转义。取哪把与官网 lib/plugin-signing.ts 的 readSigningPem() 一致：
+# 先认 AWD_PLUGIN_SIGNING_KEY_FILE 指向的文件，读不到就报错，不退回内联变量，
+# 免得以为在用新钥、实际还在用旧钥。
 node -e '
   const crypto = require("crypto");
   const fs = require("fs");
   const envText = fs.readFileSync(process.argv[1], "utf8");
-  const m = envText.match(/^AWD_PLUGIN_SIGNING_KEY=("([\s\S]*?)"|\x27([\s\S]*?)\x27|(.*))$/m);
-  if (!m) { console.error("env 文件里没有 AWD_PLUGIN_SIGNING_KEY"); process.exit(1); }
-  const raw = m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : m[4]);
-  const keyPem = raw.replace(/\\n/g, "\n").trim();
+  const envValue = (name) => {
+    const m = envText.match(new RegExp("^" + name + "=(\"([\\s\\S]*?)\"|\\x27([\\s\\S]*?)\\x27|(.*))$", "m"));
+    if (!m) return "";
+    return (m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : m[4])).trim();
+  };
+  const keyFile = envValue("AWD_PLUGIN_SIGNING_KEY_FILE");
+  let keyPem;
+  if (keyFile) {
+    try { keyPem = fs.readFileSync(keyFile, "utf8").trim(); }
+    catch (e) { console.error("AWD_PLUGIN_SIGNING_KEY_FILE 指向的文件读不到：" + e.code); process.exit(1); }
+    if (!keyPem) { console.error("AWD_PLUGIN_SIGNING_KEY_FILE 指向的文件是空的"); process.exit(1); }
+  } else {
+    keyPem = envValue("AWD_PLUGIN_SIGNING_KEY").replace(/\\n/g, "\n").trim();
+    if (!keyPem) { console.error("env 文件里没有 AWD_PLUGIN_SIGNING_KEY_FILE，也没有 AWD_PLUGIN_SIGNING_KEY"); process.exit(1); }
+  }
   const privateKey = crypto.createPrivateKey(keyPem);
   const bytes = fs.readFileSync(process.argv[2]);
   const sig = crypto.sign(null, bytes, privateKey);
