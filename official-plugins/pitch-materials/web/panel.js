@@ -544,7 +544,7 @@
 
   /**
    * 每天自动更新的设置：onPrice 是律师亲手勾上时看到的价格，空的就是没勾；lastDate 是今天不再自动搜的日期。
-   * 0.3.1 发布前的记录只有 seenPrice / off，是搜索成功后自动写的，不算律师勾过，一律当没勾。
+   * 0.3.2 发布前的记录只有 seenPrice / off，是搜索成功后自动写的，不算律师勾过，一律当没勾。
    */
   const readAuto = async (key) => {
     const saved = await autoBid.readStorageJson(awd, key || sKey('bidLeadAuto'), {});

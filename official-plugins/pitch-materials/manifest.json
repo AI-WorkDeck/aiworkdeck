@@ -1,7 +1,7 @@
 {
   "id": "pitch-materials",
   "name": "案源与投标",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "minHostVersion": "0.99.2",
   "description": "发现匹配本所执业领域的招投标案源，一键创建投标项目、归档招标公告、对照资格与评分要求，并按所里的 Word / PPT 模板自动生成对外脱敏投标初稿与报价。",
   "author": "[[brand]]",
@@ -17,7 +17,7 @@
   ],
   "frontendEntry": "web/index.html",
   "backendJars": [
-    "pitch-materials-0.3.1.jar"
+    "pitch-materials-0.3.2.jar"
   ],
   "skills": [
     "skill"
