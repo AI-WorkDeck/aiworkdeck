@@ -613,6 +613,31 @@ class SaveConflictCopyTest {
         assertEquals(EDITED, read());
     }
 
+    // dev-board#3186: the project has version history and the opened file is already committed there (prepare stubs
+    // recordVersionedOriginalBeforeSave to true), so until now no original was kept. A save the open-time check could not
+    // judge is written over the file; "恢复原件" must bring back the bytes as opened, also after a second save.
+    @Test void uncheckedFirstSaveKeepsTheOpenedFileForRestoreEvenWithVersionHistory() throws Exception {
+        Files.write(document, doc(CONTRACT));
+        assertNull(save(EDITED, sha(CONTRACT), "editor-a", "1", "unchecked", sha(CONTRACT)).getBody().get("textLoss"));
+        assertEquals(EDITED, read());
+        String second = EDITED + "\n4. Second save.";
+        assertNull(save(second, sha(EDITED), "editor-a", "2", "unchecked", sha(CONTRACT)).getBody().get("textLoss"));
+        assertEquals(second, read());
+        var state = content.originalState(11, 7, 3L);
+        assertNotNull(state.original(), "the opened bytes are kept");
+        assertEquals(sha(CONTRACT), state.original().sha256(), "the kept original is the file as opened, not a save's output");
+        content.restoreOriginal(11, 7, 3L, state.currentSha256());
+        assertArrayEquals(doc(CONTRACT), Files.readAllBytes(document), "restore brings back the bytes as opened");
+    }
+
+    @Test void aCheckedFirstSaveWithVersionHistoryStillKeepsNoExtraOriginal() throws Exception {
+        // Only UNCHECKED adds the kept original; a clean save relies on the version history as before.
+        Files.write(document, doc(CONTRACT));
+        save(EDITED, sha(CONTRACT), "editor-a", "1", "clean", sha(CONTRACT));
+        assertEquals(EDITED, read());
+        assertNull(content.originalState(11, 7, 3L).original());
+    }
+
     @Test void theBaselineAlsoComesInHeaders() throws Exception {
         Files.write(document, doc(CONTRACT));
         MockHttpServletRequest request = request(CONTRACT + "\nNew clause.", sha(CONTRACT), "editor-a", "1");
