@@ -117,7 +117,7 @@ const UNSAFE_SHIM_PATH = /[%^&|<>":\r\n]/
 
 const WINDOWS_BATCH_UNSAFE_CHARACTERS = ['&', '|', '<', '>', '^', '"', '%', '!']
 const UNSAFE_WINDOWS_BATCH_SYNTAX = new RegExp(
-  `[${WINDOWS_BATCH_UNSAFE_CHARACTERS.map((c) => c.replace(/[\\^\]-]/, '\\$&')).join('')}\\r\\n]`
+  `[${WINDOWS_BATCH_UNSAFE_CHARACTERS.map((c) => c.replace(/[\\^\]-]/g, '\\$&')).join('')}\\r\\n]`
 )
 const WINDOWS_BATCH_UNSAFE_ARGUMENTS_ERROR = 'UNSAFE_WINDOWS_BATCH_ARGUMENTS'
 

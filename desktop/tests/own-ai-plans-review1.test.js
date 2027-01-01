@@ -18,12 +18,12 @@ const {
 } = require('../main/own-ai/plan-sign-in')
 const { PLANS_ROUTE, createOwnAiPlansBridge } = require('../main/own-ai/plans-bridge')
 
-const SCRATCH_ROOT = path.join(require('os').tmpdir(), 'awd-own-ai-plan-tests')
+const { SCRATCH_ROOT, WINDOWS, writeFakeProgram, removeDir } = require('./_lib/fake-program')
 
 function makeTempDir(t, prefix = 'plan-r1-') {
   fs.mkdirSync(SCRATCH_ROOT, { recursive: true })
   const dir = fs.mkdtempSync(path.join(SCRATCH_ROOT, prefix))
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  t.after(() => removeDir(dir))
   return dir
 }
 
@@ -56,7 +56,7 @@ function waitForFile(filePath, timeoutMs = 3000) {
 
 // ---- Review #1: Reject relative PATH entries (POSIX & Windows, codex/claude/node) ----
 
-test('R1-1: relative PATH entries (., ./node_modules/.bin, Windows . and C:foo) are ignored for CLI and Node', async (t) => {
+test('R1-1: relative PATH entries (., ./node_modules/.bin) are ignored for CLI and Node', { skip: WINDOWS && 'PATH 用冒号分隔、脚本带 #!，只在类 Unix 系统上成立；Windows 那一半见下一条' }, async (t) => {
   const root = makeTempDir(t)
   const fakeCwd = path.join(root, 'project')
   const relModBin = path.join(fakeCwd, 'node_modules', '.bin')
@@ -95,7 +95,9 @@ test('R1-1: relative PATH entries (., ./node_modules/.bin, Windows . and C:foo) 
     codexAppDirs: [],
   })
   assert.strictEqual(rNode.brokenReason, 'missing-node', 'must not resolve node from . in PATH')
+})
 
+test('R1-1: Windows relative and drive-relative PATH entries (., C:foo, \\foo) are ignored', async () => {
   // Windows virtual FS: reject ".", "./node_modules/.bin", "C:foo", and drive-relative "\foo"
   const files = new Map([
     ['./codex.exe', Buffer.from([0x4d, 0x5a])],
@@ -140,10 +142,9 @@ test('R1-2: --version, status, login, logout all run with cwd and env set to iso
   fs.mkdirSync(emptyHome, { recursive: true })
   const logFile = path.join(root, 'codex-invocations.jsonl')
 
-  writeScript(
+  writeFakeProgram(
     path.join(binDir, 'codex'),
-    `#!${process.execPath}
-const fs = require('node:fs');
+    `const fs = require('node:fs');
 const readline = require('node:readline');
 fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({
   args: process.argv.slice(2),
@@ -195,7 +196,7 @@ rl.on('line', (line) => {
   fs.mkdirSync(targetDir, { mode: 0o755 })
   fs.chmodSync(targetDir, 0o755)
   fs.mkdirSync(path.join(symlinkDataDir, 'ai-plans'), { recursive: true })
-  fs.symlinkSync(targetDir, path.join(symlinkDataDir, 'ai-plans', 'codex'))
+  fs.symlinkSync(targetDir, path.join(symlinkDataDir, 'ai-plans', 'codex'), WINDOWS ? 'junction' : 'dir')
 
   const probeOnSymlink = await probePlanProgram('chatgpt-plan', {
     homePath: emptyHome,
@@ -206,7 +207,7 @@ rl.on('line', (line) => {
     env: { PATH: binDir },
   })
   assert.strictEqual(probeOnSymlink.program, 'broken', 'symlink isolated home must be rejected')
-  assert.strictEqual(fs.statSync(targetDir).mode & 0o777, 0o755, 'symlink target permissions must not be modified')
+  if (!WINDOWS) assert.strictEqual(fs.statSync(targetDir).mode & 0o777, 0o755, 'symlink target permissions must not be modified')
 })
 
 // ---- Review #3: Real subprocess teardown (SIGTERM-ignoring child, leader-exits-first, dispose during --version) ----
@@ -219,10 +220,9 @@ test('R1-3a: child ignoring SIGTERM is still killed when leader exits on SIGTERM
   fs.mkdirSync(emptyHome, { recursive: true })
   const childPidFile = path.join(root, 'stubborn-child.pid')
 
-  writeScript(
+  writeFakeProgram(
     path.join(binDir, 'claude'),
-    `#!${process.execPath}
-const fs = require('node:fs');
+    `const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 if (process.argv.includes('--version')) { process.stdout.write('2.1.355\\n'); process.exit(0); }
 if (process.argv[2] === 'auth' && process.argv[3] === 'status') { process.stdout.write('{"loggedIn":false}\\n'); process.exit(1); }
@@ -248,7 +248,8 @@ setInterval(() => {}, 1000);
   assert.strictEqual(isPidAlive(stubbornPid), false, 'SIGTERM-ignoring child must be SIGKILLed with its process group')
 })
 
-test('R1-3b: grandchild left behind after leader exits on its own is still killed', async (t) => {
+// Windows 没有进程组：头进程已经自己退了，再按号停就可能停到别人的进程，产品有意不停，留下的子进程收不掉
+test('R1-3b: grandchild left behind after leader exits on its own is still killed', { skip: WINDOWS && 'Windows 没有进程组，头进程自己先退后留下的子进程收不掉' }, async (t) => {
   const root = makeTempDir(t)
   const binDir = path.join(root, 'bin')
   const dataDir = path.join(root, 'data')
@@ -256,10 +257,9 @@ test('R1-3b: grandchild left behind after leader exits on its own is still kille
   fs.mkdirSync(emptyHome, { recursive: true })
   const orphanPidFile = path.join(root, 'orphan-grandchild.pid')
 
-  writeScript(
+  writeFakeProgram(
     path.join(binDir, 'claude'),
-    `#!${process.execPath}
-const fs = require('node:fs');
+    `const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 if (process.argv.includes('--version')) { process.stdout.write('2.1.355\\n'); process.exit(0); }
 if (process.argv[2] === 'auth' && process.argv[3] === 'status') { process.stdout.write('{"loggedIn":false}\\n'); process.exit(1); }
@@ -293,10 +293,9 @@ test('R1-3c: dispose() while --version probe is running kills the probe immediat
   fs.mkdirSync(emptyHome, { recursive: true })
   const probePidFile = path.join(root, 'slow-probe.pid')
 
-  writeScript(
+  writeFakeProgram(
     path.join(binDir, 'codex'),
-    `#!${process.execPath}
-const fs = require('node:fs');
+    `const fs = require('node:fs');
 fs.writeFileSync(${JSON.stringify(probePidFile)}, String(process.pid));
 setInterval(() => {}, 1000);
 `
@@ -331,10 +330,9 @@ test('R1-4: auth status timeout or crash is treated as unknown, preserves signed
   const modeFile = path.join(root, 'claude-mode.txt')
   fs.writeFileSync(modeFile, 'signed_in')
 
-  writeScript(
+  writeFakeProgram(
     path.join(binDir, 'claude'),
-    `#!${process.execPath}
-const fs = require('node:fs');
+    `const fs = require('node:fs');
 if (process.argv.includes('--version')) { process.stdout.write('2.1.355\\n'); process.exit(0); }
 const mode = fs.readFileSync(${JSON.stringify(modeFile)}, 'utf8').trim();
 if (mode === 'signed_in') {
@@ -377,10 +375,9 @@ test('R1-5: signing in again while already signedIn still delivers PUT /api/desk
   const emptyHome = path.join(root, 'home')
   fs.mkdirSync(emptyHome, { recursive: true })
 
-  writeScript(
+  writeFakeProgram(
     path.join(binDir, 'codex'),
-    `#!${process.execPath}
-const readline = require('node:readline');
+    `const readline = require('node:readline');
 if (process.argv.includes('--version')) { process.stdout.write('codex-cli 0.177.4\\n'); process.exit(0); }
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', (line) => {
@@ -470,10 +467,9 @@ test('R1-6: cancelSignIn during initial --version probe stops login before openi
   const emptyHome = path.join(root, 'home')
   fs.mkdirSync(emptyHome, { recursive: true })
 
-  writeScript(
+  writeFakeProgram(
     path.join(binDir, 'codex'),
-    `#!${process.execPath}
-const readline = require('node:readline');
+    `const readline = require('node:readline');
 if (process.argv.includes('--version')) {
   setTimeout(() => { process.stdout.write('codex-cli 0.177.4\\n'); process.exit(0); }, 200);
   return;
@@ -521,10 +517,9 @@ test('R1-7: Codex app-server exiting mid-login settles immediately with sign_in_
   const emptyHome = path.join(root, 'home')
   fs.mkdirSync(emptyHome, { recursive: true })
 
-  writeScript(
+  writeFakeProgram(
     path.join(binDir, 'codex'),
-    `#!${process.execPath}
-const readline = require('node:readline');
+    `const readline = require('node:readline');
 if (process.argv.includes('--version')) { process.stdout.write('codex-cli 0.177.4\\n'); process.exit(0); }
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', (line) => {
@@ -567,12 +562,10 @@ test('R1-8: signOut executes logout when outdated, and refuses with error when n
   const emptyHome = path.join(root, 'home')
   fs.mkdirSync(emptyHome, { recursive: true })
   const logoutMarker = path.join(root, 'logout-called.txt')
-  const claudePath = path.join(binDir, 'claude')
 
-  writeScript(
-    claudePath,
-    `#!${process.execPath}
-const fs = require('node:fs');
+  const claudePath = writeFakeProgram(
+    path.join(binDir, 'claude'),
+    `const fs = require('node:fs');
 if (process.argv.includes('--version')) { process.stdout.write('2.1.355\\n'); process.exit(0); }
 if (process.argv[2] === 'auth' && process.argv[3] === 'status') {
   process.stdout.write(JSON.stringify({ loggedIn: true, authMethod: 'claudeai', apiProvider: 'firstParty', email: 'a@b.example' }) + '\\n');
@@ -597,10 +590,9 @@ if (process.argv[2] === 'auth' && process.argv[3] === 'logout') {
   assert.strictEqual(mgr.getPlansStatus()['claude-plan'].signedIn, true)
 
   // Downgrade binary to outdated -> signOut must STILL call official logout!
-  writeScript(
-    claudePath,
-    `#!${process.execPath}
-const fs = require('node:fs');
+  writeFakeProgram(
+    path.join(binDir, 'claude'),
+    `const fs = require('node:fs');
 if (process.argv.includes('--version')) { process.stdout.write('2.1.100\\n'); process.exit(0); }
 if (process.argv[2] === 'auth' && process.argv[3] === 'logout') {
   fs.writeFileSync(${JSON.stringify(logoutMarker)}, 'outdated-logout');
@@ -675,11 +667,9 @@ test('R1-9 & Optional #2/#3/#6: env filtering, strict authMethod/type, no path l
   const dataDir = path.join(root, 'data')
   const emptyHome = path.join(root, 'home')
   fs.mkdirSync(emptyHome, { recursive: true })
-  const codexBin = path.join(binDir, 'codex')
-  writeScript(
-    codexBin,
-    `#!${process.execPath}
-const readline = require('node:readline');
+  const codexBin = writeFakeProgram(
+    path.join(binDir, 'codex'),
+    `const readline = require('node:readline');
 if (process.argv.includes('--version')) { process.stdout.write('codex-cli 0.177.4\\n'); process.exit(0); }
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', (line) => {

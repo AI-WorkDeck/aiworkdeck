@@ -12,13 +12,12 @@ const { createPlanSignInManager, parseCodexAccountReply } = require('../main/own
 const { PLANS_ROUTE, createOwnAiPlansBridge } = require('../main/own-ai/plans-bridge')
 const { createOwnAiAccounts } = require('../main/own-ai/accounts')
 
-const SCRATCH_ROOT = path.join(require('os').tmpdir(), 'awd-own-ai-plan-tests')
+const { SCRATCH_ROOT, writeFakeProgram, removeDir } = require('./_lib/fake-program')
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // One fake for both programs. `mode.json` is re-read on every start, so a test can change its behaviour.
-const FAKE = (dir) => `#!${process.execPath}
-const fs = require('node:fs');
+const FAKE = (dir) => `const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const name = require('node:path').basename(process.argv[1]);
 const args = process.argv.slice(2);
@@ -66,14 +65,14 @@ if (args.includes('--version')) {
 function setup(t, modes = {}) {
   fs.mkdirSync(SCRATCH_ROOT, { recursive: true })
   const dir = fs.mkdtempSync(path.join(SCRATCH_ROOT, 'r2-'))
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  t.after(() => removeDir(dir))
   const bin = path.join(dir, 'bin')
   const home = path.join(dir, 'home')
   fs.mkdirSync(bin)
   fs.mkdirSync(home)
   const setModes = (m) => fs.writeFileSync(path.join(dir, 'mode.json'), JSON.stringify(m))
   setModes(modes)
-  for (const name of ['codex', 'claude']) fs.writeFileSync(path.join(bin, name), FAKE(dir), { mode: 0o755 })
+  for (const name of ['codex', 'claude']) writeFakeProgram(path.join(bin, name), FAKE(dir))
   const starts = () => {
     try { return fs.readFileSync(path.join(dir, 'starts.log'), 'utf8').trim().split('\n') } catch { return [] }
   }

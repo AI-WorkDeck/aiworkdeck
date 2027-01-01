@@ -16,12 +16,12 @@ const {
   resolvePlanExecutable,
 } = require('../main/own-ai/plan-programs')
 
-const SCRATCH_ROOT = path.join(require('os').tmpdir(), 'awd-own-ai-plan-tests')
+const { SCRATCH_ROOT, WINDOWS, writeFakeProgram, removeDir } = require('./_lib/fake-program')
 
 function makeTempDir(t, prefix = 'plan-programs-') {
   fs.mkdirSync(SCRATCH_ROOT, { recursive: true })
   const dir = fs.mkdtempSync(path.join(SCRATCH_ROOT, prefix))
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  t.after(() => removeDir(dir))
   return dir
 }
 
@@ -486,7 +486,48 @@ test('Windows .cmd shims: npm node shim, pnpm NODE_PATH shim, direct exe shim, f
   assert.strictEqual(unsafeProbe.program, 'broken')
 })
 
-test('real spawn tests: spaces & Chinese paths, outdated, ok, broken, missing Node on POSIX', async (t) => {
+test('real spawn on every platform: spaces & Chinese paths, ok, outdated, broken, not installed', async (t) => {
+  const root = makeTempDir(t, 'plan-probe-')
+  const binDir = path.join(root, '我的 工具 目录')
+  const dataDir = path.join(root, '数据 目录')
+  const emptyHome = path.join(root, '空用户')
+  fs.mkdirSync(emptyHome, { recursive: true })
+  const probe = () => probeAllPlanPrograms({
+    homePath: emptyHome, dataDir, pathEnv: binDir, systemDirs: [], codexAppDirs: [], env: { PATH: binDir },
+  })
+  const fakes = (codex, claude) => ({
+    codex: writeFakeProgram(path.join(binDir, 'codex'), codex),
+    claude: writeFakeProgram(path.join(binDir, 'claude'), claude),
+  })
+
+  const bins = fakes("console.log('codex-cli 0.177.4')", "console.log('2.1.355 (Claude Code)')")
+  const ok = await probe()
+  for (const [provider, name] of [['chatgpt-plan', 'codex'], ['claude-plan', 'claude']]) {
+    assert.strictEqual(ok[provider].program, 'ok')
+    // Windows 上认出 npm 的外壳后直接启动里面的脚本，不经过 cmd
+    assert.deepStrictEqual(ok[provider].command, WINDOWS
+      ? [path.join(binDir, 'node.exe'), path.join(binDir, 'lib', name)]
+      : [bins[name]])
+  }
+
+  fakes("console.log('codex-cli 0.177.3')", "console.log('2.1.354 (Claude Code)')")
+  const old = await probe()
+  assert.deepStrictEqual([old['chatgpt-plan'].program, old['chatgpt-plan'].version], ['outdated', '0.177.3'])
+  assert.deepStrictEqual([old['claude-plan'].program, old['claude-plan'].version], ['outdated', '2.1.354'])
+
+  fakes('process.exit(127)', 'process.exit(1)')
+  const broken = await probe()
+  assert.strictEqual(broken['chatgpt-plan'].program, 'broken')
+  assert.strictEqual(broken['claude-plan'].program, 'broken')
+
+  fs.rmSync(bins.codex)
+  fs.rmSync(bins.claude)
+  const gone = await probe()
+  assert.strictEqual(gone['chatgpt-plan'].program, 'not_installed')
+  assert.strictEqual(gone['claude-plan'].program, 'not_installed')
+})
+
+test('real spawn tests: spaces & Chinese paths, outdated, ok, broken, missing Node on POSIX', { skip: WINDOWS && '假程序是带 #! 的脚本，只在类 Unix 系统上成立；两边都跑的见上一条' }, async (t) => {
   const root = makeTempDir(t, 'plan-probe-')
   const binDir = path.join(root, '我的 工具 目录')
   const dataDir = path.join(root, '数据 目录')

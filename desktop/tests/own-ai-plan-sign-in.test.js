@@ -14,19 +14,13 @@ const {
 } = require('../main/own-ai/plan-sign-in')
 const { brand } = require('../main/brand')
 
-const SCRATCH_ROOT = path.join(require('os').tmpdir(), 'awd-own-ai-plan-tests')
+const { SCRATCH_ROOT, writeFakeProgram, removeDir } = require('./_lib/fake-program')
 
 function makeTempDir(t, prefix = 'plan-signin-') {
   fs.mkdirSync(SCRATCH_ROOT, { recursive: true })
   const dir = fs.mkdtempSync(path.join(SCRATCH_ROOT, prefix))
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  t.after(() => removeDir(dir))
   return dir
-}
-
-function writeFakeScript(filePath, jsBody) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true })
-  fs.writeFileSync(filePath, `#!${process.execPath}\n${jsBody}\n`, { mode: 0o755 })
-  fs.chmodSync(filePath, 0o755)
 }
 
 /** Fake `codex` binary supporting `--version` and JSON-RPC `app-server` (`initialize`, `account/*`). */
@@ -221,8 +215,8 @@ function createHarness(t, opts = {}) {
   const dataDir = path.join(root, 'awd-data')
   const emptyHome = path.join(root, 'empty-home')
   fs.mkdirSync(emptyHome, { recursive: true })
-  writeFakeScript(path.join(binDir, 'codex'), makeFakeCodexScript())
-  writeFakeScript(path.join(binDir, 'claude'), makeFakeClaudeScript())
+  writeFakeProgram(path.join(binDir, 'codex'), makeFakeCodexScript())
+  writeFakeProgram(path.join(binDir, 'claude'), makeFakeClaudeScript())
 
   const openedUrls = []
   const stateChanges = []
