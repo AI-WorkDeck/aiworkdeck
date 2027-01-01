@@ -16,6 +16,7 @@ const INSTALLERS = { 'mac-arm64': ['darwin-arm64', '-arm64.dmg'], 'win-x64': ['w
 // profile and the installed parts that it gave the build.
 async function finalize(dir, version, signingKey, { prev = null, signingKeyNext = null, platforms = Object.keys(INSTALLERS), profile, installed } = {}) {
   if (!parseVersion(version)) throw new Error('Invalid release version')
+  if (!signingKey) throw new Error('The signing key is missing')
   // With a second key every manifest also gets a .sig2, which apps read when .sig fits none of their keys.
   const keys = [signingKey, signingKeyNext].filter(Boolean).map((pem) => crypto.createPrivateKey(pem))
   const patchDir = path.join(dir, 'patch')

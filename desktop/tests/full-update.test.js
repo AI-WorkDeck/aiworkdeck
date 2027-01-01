@@ -141,6 +141,20 @@ test('发布汇总：有第二把钥匙时两份清单各多一份 .sig2；没�
   }
 })
 
+test('发布汇总：没有主私钥就停，不拿第二把顶替，也不留未签名的成品', async (t) => {
+  const { dir, file, prev } = releaseDir(t)
+  writeInstallers(dir)
+  const signingKeyNext = crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' })
+  const bytes = fs.readFileSync(file)
+  for (const key of ['', undefined]) {
+    for (const options of [{ prev }, { prev, signingKeyNext }]) {
+      await assert.rejects(finalize(dir, '0.12.1', key, options), /signing key is missing/)
+      assert.deepEqual(fs.readFileSync(file), bytes)
+      assert.deepEqual(fs.readdirSync(path.join(dir, 'patch')).sort(), ['manifest.json', 'patch-backend-app-0.12.1.tar.gz'])
+    }
+  }
+})
+
 test('发布汇总：命令行没给上一版清单就停，不签名', (t) => {
   const { dir } = releaseDir(t)
   writeInstallers(dir)
