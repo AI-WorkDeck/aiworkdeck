@@ -214,14 +214,14 @@ class MemoryReceiveGuardTest {
     // ---- large files: checked without loading them whole, and not turned away for their size ----
 
     private static final String LARGE = "x".repeat((int) (5L * 1024 * 1024));
+    private static final String LARGE_TEXT = "---\nscope: project\n---\n" + LARGE + "\n";
 
     /**
-     * The guard reads only the start of a large note: it never asks for the whole bytes, and what it reads through
-     * the stream stays within {@link MemoryReceiveGuard#FRONT_MATTER_BYTES}. (Whether JGit itself inflates a loose
+     * The guard never asks for the whole bytes of a large note: it reads it through the stream, once. (Whether JGit itself inflates a loose
      * object into memory below its stream threshold is JGit's business and not checked here.)
      */
     @Test
-    void aLargeProjectNoteIsTakenAndOnlyItsStartIsRead() throws Exception {
+    void aLargeProjectNoteIsTakenAndNeverLoadedWhole() throws Exception {
         ObjectId library = libraryWithAConversationNote();
         write("project/" + OTHER + ".md", note(OTHER, "project", LARGE));
         ObjectId tip = commit();
@@ -265,7 +265,7 @@ class MemoryReceiveGuardTest {
         assertNull(MemoryReceiveGuard.privateChange(watched, tip, List.of(library)), "a large project note is taken");
         assertFalse(opened.isEmpty(), "the large note was looked at");
         for (ObjectLoader loader : opened) verify(loader, never()).getBytes();
-        assertTrue(streamed[0] <= 64 * 1024, "read through the stream: " + streamed[0]);
+        assertTrue(streamed[0] > LARGE.length() && streamed[0] < LARGE.length() + 1024, "read through the stream once: " + streamed[0]);
         taken(push(library, tip));
     }
 
@@ -410,6 +410,127 @@ class MemoryReceiveGuardTest {
         assertTrue(warnings.stream().anyMatch(w -> w.contains("path=project/evil" + OTHER + ".md")), warnings.toString());
         assertTrue(warnings.stream().noneMatch(w -> w.matches("(?s).*[\u200E\u200F\u202A-\u202E\u2066-\u2069\u061C].*")),
                 warnings.toString());
+    }
+
+    // ---- a conversation note taken out of the library is not brought back by a merge ----
+
+    /** The library without the note, and the merge an old version makes of it and its own older state. */
+    private ObjectId[] removedThenMergedByAnOldVersion(boolean bringBack) throws Exception {
+        ObjectId first = libraryWithAConversationNote();
+        remove("conversation/" + NOTE + ".md");
+        ObjectId library = commit();
+        git.checkout().setName(first.name()).call();
+        write("project/" + OTHER + ".md", note(OTHER, "project", "新的一条"));
+        commit();
+        git.merge().include(library).setCommit(false).setFastForward(org.eclipse.jgit.api.MergeCommand.FastForwardMode.NO_FF).call();
+        if (bringBack) write("conversation/" + NOTE + ".md", note(NOTE, "conversation", PRIVATE_TEXT));
+        return new ObjectId[] {library, commit()};
+    }
+
+    @Test
+    void aMergeThatBringsBackARemovedConversationNoteIsTurnedAway() throws Exception {
+        ObjectId[] c = removedThenMergedByAnOldVersion(true);
+        turnedAway(push(c[0], c[1]));
+    }
+
+    @Test
+    void aMergeThatLeavesTheNoteRemovedIsTaken() throws Exception {
+        ObjectId[] c = removedThenMergedByAnOldVersion(false);
+        taken(push(c[0], c[1]));
+    }
+
+    @Test
+    void goingBackToAVersionThatStillHadTheNoteIsTurnedAway() throws Exception {
+        ObjectId first = libraryWithAConversationNote();
+        remove("conversation/" + NOTE + ".md");
+        ObjectId library = commit();
+        turnedAway(push(library, first));
+    }
+
+    // ---- the topic list is checked whole ----
+
+    private static final String PRIVATE_LINE = "- [底价](legacy/" + NOTE + ".md) — " + PRIVATE_TEXT;
+
+    @Test
+    void aPrivateLinkInALargeFileIsTurnedAway() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + INDEX + ".md", index(TOPIC_LINE, PRIVATE_LINE) + LARGE);
+        turnedAway(push(library, commit()));
+        write("project/" + INDEX + ".md", LARGE_TEXT + index(TOPIC_LINE, PRIVATE_LINE).substring(4));
+        turnedAway(push(library, commit()));
+    }
+
+    /** An index that was large and named the note before the library was upgraded can still change elsewhere. */
+    @Test
+    void aPrivateLineALargeFileAlreadyHadIsLeftAlone() throws Exception {
+        libraryWithAConversationNote();
+        write("project/" + INDEX + ".md", index(TOPIC_LINE, PRIVATE_LINE) + LARGE);
+        ObjectId library = commit();
+        write("project/" + INDEX + ".md", index(PRIVATE_LINE, TOPIC_LINE) + LARGE + "改过了");
+        taken(push(library, commit()));
+    }
+
+    @Test
+    void aPrivateLinkInASecondTopicListIsTurnedAway() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + INDEX + ".md", index() + "\n<!-- memory-topics:start -->\n" + PRIVATE_LINE + "\n<!-- memory-topics:end -->\n");
+        turnedAway(push(library, commit()));
+    }
+
+    @Test
+    void aPrivateLinkInATopicListThatIsNotClosedIsTurnedAway() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + INDEX + ".md", index() + "\n<!-- memory-topics:start -->\n" + PRIVATE_LINE + "\n");
+        turnedAway(push(library, commit()));
+    }
+
+    @Test
+    void aPrivateLinkAfterAnotherOnTheSameLineIsTurnedAway() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + INDEX + ".md", index(TOPIC_LINE + " [底价](legacy/" + NOTE + ".md)"));
+        turnedAway(push(library, commit()));
+    }
+
+    /** A marker is a marker wherever it stands, also where the address of a link would be. */
+    @Test
+    void aTopicListThatOpensInsideALinkIsStillLookedAt() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        for (String opening : List.of("[x](legacy/<!-- memory-topics:start -->.md)", "[x](legacy/a\n<!-- memory-topics:start -->.md)")) {
+            write("project/" + INDEX + ".md", index() + opening + "\n" + PRIVATE_LINE + "\n<!-- memory-topics:end -->\n");
+            turnedAway(push(library, commit()));
+        }
+    }
+
+    @Test
+    void whatAPersonWroteOutsideTheTopicListIsTaken() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        write("project/" + INDEX + ".md", index(TOPIC_LINE) + "\n" + PRIVATE_LINE + "\n" + LARGE);
+        taken(push(library, commit()));
+    }
+
+    // ---- ids are the same whatever their case ----
+
+    @Test
+    void theIdOfAConversationNoteInCapitalsIsTurnedAway() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        String capitals = NOTE.toUpperCase(java.util.Locale.ROOT);
+        write("project/" + capitals + ".md", note(OTHER, "project", PRIVATE_TEXT + "（整理过）"));
+        turnedAway(push(library, commit()));
+        remove("project/" + capitals + ".md");
+        write("project/" + OTHER + ".md", note(capitals, "project", PRIVATE_TEXT + "（整理过）"));
+        turnedAway(push(library, commit()));
+        remove("project/" + OTHER + ".md");
+        write("project/" + INDEX + ".md", index(TOPIC_LINE, PRIVATE_LINE.replace(NOTE, capitals)));
+        turnedAway(push(library, commit()));
+    }
+
+    @Test
+    void anIdTheServerKnowsInCapitalsIsTheSameId() throws Exception {
+        write("project/" + INDEX + ".md", index());
+        ObjectId library = commit();
+        write("project/" + NOTE + ".md", note(NOTE, "project", "新的一条"));
+        assertNotNull(MemoryReceiveGuard.privateChange(repo, commit(), List.of(library),
+                java.util.Set.of(NOTE.toUpperCase(java.util.Locale.ROOT))));
     }
 
     // ---- S4: the reason is in the language of the app ----

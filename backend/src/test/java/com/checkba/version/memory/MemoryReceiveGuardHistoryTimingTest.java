@@ -3,11 +3,13 @@
 package com.checkba.version.memory;
 
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
@@ -23,21 +25,23 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.spy;
 
 /**
  * Checking a push does not read the whole history again each time: after the first check of a repository, a push
- * of one new version only reads that version. Counted, not timed: every version whose tree the check reads opens one
- * object reader on the repository, so the readers a check opens are a count of the versions it read plus a few.
+ * of one new version only reads that version. Counted, not timed: the check opens the objects of every version it
+ * reads, so the objects a check opens are a count of the versions it read plus a few.
  */
 class MemoryReceiveGuardHistoryTimingTest {
 
     private static final int VERSIONS = 1000;
     private static final int PROJECT_FILES = 50;
     private static final int PUSHES = 9;
-    /** Readers a check opens that are not one per version read. */
-    private static final int FIXED_READERS = 10;
+    /** Objects a check of one new version opens: the commits, trees and files of that version and the one before. */
+    private static final int FEW = 30;
 
     @TempDir Path dir;
 
@@ -45,11 +49,15 @@ class MemoryReceiveGuardHistoryTimingTest {
     void aPushOfOneVersionDoesNotReadTheWholeHistoryAgain() throws Exception {
         try (Git git = Git.init().setDirectory(dir.toFile()).setInitialBranch("master").call()) {
             Repository repo = git.getRepository();
-            AtomicInteger readers = new AtomicInteger();
+            AtomicInteger opened = new AtomicInteger();
             Repository counted = spy(repo);
             doAnswer(inv -> {
-                readers.incrementAndGet();
-                return inv.callRealMethod();
+                ObjectReader reader = spy((ObjectReader) inv.callRealMethod());
+                doAnswer(open -> {
+                    opened.incrementAndGet();
+                    return open.callRealMethod();
+                }).when(reader).open(any(AnyObjectId.class), anyInt());
+                return reader;
             }).when(counted).newObjectReader();
             History h = new History(repo);
             ObjectId base = null, tip = null;
@@ -58,14 +66,14 @@ class MemoryReceiveGuardHistoryTimingTest {
                 if (i == VERSIONS - 2) base = tip;
             }
             assertNull(MemoryReceiveGuard.privateChange(counted, tip, List.of(base)));
-            int first = readers.getAndSet(0);
+            int first = opened.getAndSet(0);
             assertTrue(first >= VERSIONS, "the first check reads the whole history: " + first);
             for (int p = 1; p <= PUSHES; p++) {
                 ObjectId known = tip;
                 tip = h.next();
                 assertNull(MemoryReceiveGuard.privateChange(counted, tip, List.of(known)));
-                int later = readers.getAndSet(0);
-                assertTrue(later <= FIXED_READERS, "push " + p + " reads only what is new: " + later);
+                int later = opened.getAndSet(0);
+                assertTrue(later <= FEW, "push " + p + " reads only what is new: " + later);
             }
         }
     }

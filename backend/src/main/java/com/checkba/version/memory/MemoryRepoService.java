@@ -356,7 +356,8 @@ public class MemoryRepoService {
                         default -> {
                             rejected = true;
                             msg.append(u.getRemoteName()).append(':').append(u.getStatus());
-                            if (u.getMessage() != null && !u.getMessage().isBlank()) msg.append(" (").append(oneLine(u.getMessage())).append(')');
+                            String said = u.getMessage() == null ? "" : oneLine(u.getMessage());
+                            if (!said.isEmpty()) msg.append(" (").append(said).append(')');
                             msg.append(' ');
                         }
                     }
