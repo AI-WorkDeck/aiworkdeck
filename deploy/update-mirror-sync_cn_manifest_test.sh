@@ -17,11 +17,14 @@ if ! command -v flock >/dev/null 2>&1; then printf '#!/usr/bin/env bash\nexit 0\
 cleanup() { [ -n "${SRV:-}" ] && kill "$SRV" 2>/dev/null; rm -rf "$ROOT"; }
 trap cleanup EXIT
 
-make_release() { # $1 = with cn manifest (1/0)
+make_release() { # $1 = with cn manifest (1/0), $2 = manifests that also have a .sig2, $3 = asset left out
   rm -rf "$ROOT/srv" "$ROOT/web"; mkdir -p "$ROOT/srv" "$ROOT/web/assets" "$ROOT/web/installers"
   printf 'patch' > "$ROOT/srv/patch-frontend-h5-0.91.2.tar.gz"
   printf '{"order":"github-first"}' > "$ROOT/srv/manifest.json"; printf 'sig-gh\n' > "$ROOT/srv/manifest.json.sig"
   [ "$1" = 1 ] && { printf '{"order":"mirror-first"}' > "$ROOT/srv/manifest-cn.json"; printf 'sig-cn\n' > "$ROOT/srv/manifest-cn.json.sig"; }
+  for f in ${2:-}; do printf 'sig2-%s\n' "$f" > "$ROOT/srv/$f.sig2"; done
+  [ -z "${3:-}" ] || rm "$ROOT/srv/$3"
+  printf 'old\n' > "$ROOT/web/manifest.json.sig2"
   python3 - "$ROOT/srv" "$PORT" > "$ROOT/srv/releases.json" <<'PY'
 import json, os, sys
 d, port = sys.argv[1], sys.argv[2]
@@ -48,6 +51,19 @@ make_release 0; run
 if grep -q '"github-first"' "$ROOT/web/manifest.json" 2>/dev/null && grep -q 'sig-gh' "$ROOT/web/manifest.json.sig" 2>/dev/null; then
   ok "older release (manifest.json only): mirrored as before"
 else bad "old-style release not mirrored; log: $(tail -5 "$ROOT/out.log")"; fi
+
+# The optional second signature: the mirror has the one of the manifest that it serves, or none.
+sig2() { cat "$ROOT/web/manifest.json.sig2" 2>/dev/null || echo none; }
+check_sig2() { # $1 = expected, $2 = what
+  local got; got="$(sig2)"
+  [ "$got" = "$1" ] && ok "$2" || bad "$2: got $got; log: $(tail -5 "$ROOT/out.log")"
+}
+make_release 1 "manifest.json manifest-cn.json"; run; check_sig2 sig2-manifest-cn.json "both manifests have a .sig2: the cn one is served"
+make_release 1 "manifest.json"; run; check_sig2 none "only the GitHub manifest has a .sig2: none is served with the cn manifest"
+make_release 1; run; check_sig2 none "no .sig2 in the release: the old one is removed"
+make_release 0 "manifest.json"; run; check_sig2 sig2-manifest.json "older release (manifest.json only) with a .sig2"
+make_release 0 "manifest.json" manifest.json.sig; run; check_sig2 old "without .sig nothing is replaced"
+[ ! -e "$ROOT/web/manifest.json" ] && ok "without .sig the manifest is not installed" || bad "manifest installed without .sig"
 
 [ "$FAIL" = 0 ] && printf '\033[32m[cn-manifest] 全部通过\033[0m\n'
 exit "$FAIL"

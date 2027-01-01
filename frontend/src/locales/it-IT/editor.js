@@ -3,6 +3,9 @@
 
 export default {
   invalidDocxSave: "Il salvataggio non è riuscito. Il file precedente è invariato. Tenga aperto il documento. Annulli le ultime modifiche una alla volta e riprovi a salvare dopo ogni passaggio, finché non riesce.",
+  invalidDocxNoCopy: "{reason} Il testo appena digitato non è ancora nel file. Lo copi prima e lo conservi altrove.",
+  invalidDocxCopied: "{reason} Con “{action}” può salvare un file separato che contiene il testo appena digitato.",
+  invalidDocxLink: "Il salvataggio non è riuscito: il file precedente è invariato e le Sue modifiche non sono ancora salvate. La causa è il collegamento «{link}» nel paragrafo «{paragraph}». Inizia con un numero di pagina (o altro testo automatico) seguito direttamente da un rimando di nota, un’immagine o una formula. Inserisca uno spazio dopo il numero di pagina all’interno del collegamento e salvi di nuovo. Se non basta, disattivi «Registra modifiche» prima di inserire lo spazio.",
   officeToolNames: {
     "deadline_compute": "Calcola scadenza",
     "listAttachedFiles": "Elenca allegati del turno",
@@ -96,6 +99,7 @@ export default {
   "engineOptimizing": "Ottimizzazione della memoria per mantenere fluida la modifica. Prima viene salvato il lavoro; richiede alcuni secondi.",
   "engineOptimizingHint": "Continua a scrivere qui; il testo verrà inserito nel documento al termine.",
   "engineTypedNotInserted": "Il testo digitato durante l'ottimizzazione della memoria non è stato inserito nel documento. Copialo da qui: {text}",
+  "revisionsNotShown": "Alcune revisioni di questo file non sono state visualizzate. Parte del testo sullo schermo potrebbe essere già stata eliminata. Fare riferimento a quanto visualizzato in Word o WPS.",
   "linkPreviewTitle": "Anteprima del collegamento",
   "linkPreviewUnavailable": "Impossibile visualizzare l’anteprima di questo riferimento. La posizione di lettura non è cambiata.",
   "linkPreviewTruncated": "Estratto troncato",
@@ -115,6 +119,7 @@ export default {
   "keepEditing": "Continua a modificare",
   "pdfExporting": "Esportazione PDF in corso…",
   "pdfExported": "PDF esportato: {name}",
+  "pdfHeaderPicturesNote": "(un’immagine nell’intestazione o nel piè di pagina può coprire del testo, controllare il PDF)",
   "pdfExportFailed": "Esportazione PDF non riuscita: {reason}",
   "saveCopyAs": "Salva con nome…",
   "savedCopyAs": "Copia salvata: {name} (il file del progetto non è ancora aggiornato)",

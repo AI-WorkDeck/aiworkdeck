@@ -84,7 +84,7 @@
               </view>
             </view>
             <view v-if="isScratchWorkspace" class="scratch-promote-btn" :title="$t('workbench.chatMode.promoteAction')" @click="handlePromoteScratchWorkspace">{{ $t('workbench.chatMode.promoteAction') }}</view>
-            <view v-if="isScratchWorkspace" class="scratch-promote-btn" :title="$t('workbench.scratchCopyTitle')" @click="openScratchTransfer">{{ $t('workbench.scratchCopyTitle') }}</view>
+            <view v-if="isScratchWorkspace" class="scratch-promote-btn scratch-copy-btn" :title="$t('workbench.scratchCopyAction')" @click="openScratchTransfer">{{ $t('workbench.scratchCopyAction') }}</view>
             <!-- 协作状态 chip：只在这份案卷真的放进过团队案件库时才渲染。
                  没连案件库的律师（绝大多数）在界面上看不到任何协作元素——
                  「以自己工作为主」的产品定位要求协作 UI 零打扰。 -->
@@ -96,7 +96,8 @@
               class="collab-chip"
               :class="'collab-chip-' + collabTone"
               @tap.stop="openCommitHistoryTab({ focus: collabCloud && collabCloud.remoteAhead ? 'remote' : '' })"
-              :title="$t('version.historyTabName')"
+              :title="collabStateText + ' · ' + $t('version.historyTabName')"
+              :aria-label="collabStateText + ' · ' + $t('version.historyTabName')"
             >
               <view class="collab-chip-dot"></view>
               <text class="collab-chip-text">{{ collabStateText }}</text>
@@ -127,10 +128,10 @@
       <view class="header-center">
         <view v-if="!isClientView" class="mode-switch-capsule" role="tablist" :aria-label="$t('workbench.chatMode.modeSwitchLabel')">
           <view class="mode-switch-item" :class="{ active: viewMode === 'chat' }" :title="$t('workbench.chatMode.modeChatTitle')" role="tab" :aria-selected="viewMode === 'chat' ? 'true' : 'false'" @click="switchViewMode('chat')">
-            <text class="mode-switch-label">{{ $t('workbench.chatMode.modeChat') }}</text>
+            <text class="mode-switch-label" :data-label="$t('workbench.chatMode.modeChat')">{{ $t('workbench.chatMode.modeChat') }}</text>
           </view>
           <view class="mode-switch-item" :class="{ active: viewMode === 'ide' }" :title="$t('workbench.chatMode.modeIdeTitle')" role="tab" :aria-selected="viewMode === 'ide' ? 'true' : 'false'" @click="switchViewMode('ide')">
-            <text class="mode-switch-label">{{ $t('workbench.chatMode.modeIde') }}</text>
+            <text class="mode-switch-label" :data-label="$t('workbench.chatMode.modeIde')">{{ $t('workbench.chatMode.modeIde') }}</text>
           </view>
         </view>
       </view>
@@ -141,7 +142,7 @@
              （dev-board#1047 起不再单独占顶栏，spec 2026-09-29 §5.3；入口位置见 dev-board#1062）。 -->
         <!-- 顶部工具区（IDE 风格）：整理 / 分屏 / 浏览器 / 摘录 / AI / 工具 -->
         <view class="header-tools" v-if="!isClientView">
-          <LanguagePicker compact align="end" class="header-lang-picker" />
+          <LanguagePicker ref="headerLangPicker" compact align="end" class="header-lang-picker" @close="onHeaderLangClose" />
           <!-- 外观主题（dev-board#223）：浅色/深色/跟随系统三选一。
                图标显示的是**当前生效**的外观（跟随系统时也显示解析后的那个）。 -->
           <!-- 键盘/辅助技术可达（v0.49.0 BUG-53）：角色 + tabindex + 上下/Enter/Esc，见 themeSwitch.js -->
@@ -210,7 +211,7 @@
           <view v-if="themeMenuOpen" class="theme-menu-mask" @tap="themeMenuOpen = false"></view>
           <!-- 1. Left Sidebar -->
           <view
-            class="top-bar-btn"
+            class="top-bar-btn side-panel-btn"
             :class="{ active: !sidebarCollapsed }"
             @tap="toggleSidebar"
             :title="topBarTip(sidebarCollapsed ? $t('workbench.expandSidebar') : $t('workbench.collapseSidebar'), 'view.sidebar')" :aria-label="topBarTip(sidebarCollapsed ? $t('workbench.expandSidebar') : $t('workbench.collapseSidebar'), 'view.sidebar')" role="button"
@@ -224,7 +225,7 @@
                三个工具面板都被搬到左/右之后底栏没东西可显示，开关一并收起（dev-board#180） -->
           <view
             v-if="bottomToolsList.length"
-            class="top-bar-btn"
+            class="top-bar-btn bottom-panel-btn"
             :class="{ active: showToolsPanel }"
             @tap="toggleToolsPanel"
             :title="topBarTip($t('workbench.toolsPanel'), 'view.toolsPanel')" :aria-label="topBarTip($t('workbench.toolsPanel'), 'view.toolsPanel')" role="button"
@@ -237,7 +238,7 @@
           <!-- 3. Right Sidebar (AI Panel)：无项目态右栏 AI 不渲染（会话按项目隔离） -->
           <view
             v-if="hasProject"
-            class="top-bar-btn"
+            class="top-bar-btn side-panel-btn"
             :class="{ active: showAiPanel }"
             @tap="toggleAiPanel"
             :title="topBarTip($t('workbench.aiAssistant'), 'view.aiPanel')" :aria-label="topBarTip($t('workbench.aiAssistant'), 'view.aiPanel')" role="button"
@@ -250,7 +251,7 @@
           <!-- 3b. 对话模式的画布开关：收起画布后从这里展开（patrol 1203-0150：收起后没有回来的路） -->
           <view
             v-if="isChatMode && chatHasCanvasTabs"
-            class="top-bar-btn chat-canvas-toggle"
+            class="top-bar-btn side-panel-btn chat-canvas-toggle"
             :class="{ active: chatCanvasVisible }"
             @tap="toggleChatCanvas"
             :title="chatCanvasVisible ? $t('workbench.chatMode.closeCanvas') : $t('workbench.chatMode.showCanvas')" :aria-label="chatCanvasVisible ? $t('workbench.chatMode.closeCanvas') : $t('workbench.chatMode.showCanvas')" role="button"
@@ -275,8 +276,7 @@
           <!-- D16：版面开关（左/底/右栏、分屏）与工具（截图、网页、录制）分两组 -->
           <view class="top-bar-divider" aria-hidden="true"></view>
 
-          <!-- Q28 / X-S10：窄于 880px 时截图 / 新网页 / 工作记录三个按钮收进「⋯」菜单（header-more），
-               主题与布局开关留在顶栏。 -->
+          <!-- 右段放不下的按钮按序收进「⋯」（headerFold.js 实测宽度；先是语言名，再是这一组三个） -->
           <view class="header-tools-optional">
           <!-- 5. Screenshot (OCR)：摘录落在项目收藏里，无项目态不给 -->
           <view
@@ -316,17 +316,11 @@
             </svg>
           </view>
           </view>
-          <view class="top-bar-btn header-more-btn" :class="{ active: headerMoreOpen }" role="button" tabindex="0" aria-haspopup="menu" :aria-expanded="headerMoreOpen ? 'true' : 'false'" :aria-label="$t('workbench.moreTools')" :title="$t('workbench.moreTools')" @tap.stop="headerMoreOpen = !headerMoreOpen">
+          <view class="top-bar-btn header-more-btn" :class="{ active: headerMoreOpen }" role="button" tabindex="0" aria-haspopup="menu" :aria-expanded="headerMoreOpen ? 'true' : 'false'" :aria-label="$t('workbench.moreTools')" :title="$t('workbench.moreTools')" @tap.stop="headerMoreOpen = !headerMoreOpen" @keydown="onHeaderMoreKey">
             <text class="header-more-dots" aria-hidden="true">⋯</text>
             <view v-if="headerMoreOpen" class="theme-menu header-more-menu" role="menu" :aria-label="$t('workbench.moreTools')" @tap.stop>
-              <view v-if="hasProject" class="theme-menu-item" role="menuitem" tabindex="-1" @tap="headerMoreOpen = false; startOcrCapture()">
-                <text class="theme-menu-text">{{ $t('workbench.ocrCapture') }}</text>
-              </view>
-              <view class="theme-menu-item" role="menuitem" tabindex="-1" @tap="headerMoreOpen = false; openBrowserTab()">
-                <text class="theme-menu-text">{{ $t('workbench.browserNewTabHint') }}</text>
-              </view>
-              <view v-if="hasNamedProject" class="theme-menu-item" :class="{ on: isRecording }" role="menuitem" tabindex="-1" @tap="headerMoreOpen = false; toggleRecording()">
-                <text class="theme-menu-text">{{ recordingToggleLabel }}</text>
+              <view v-for="item in headerMoreItems" :key="item.key" class="theme-menu-item" :class="{ on: item.on }" :data-item="item.key" role="menuitem" tabindex="-1" @tap="runHeaderMoreItem(item)">
+                <text class="theme-menu-text">{{ item.label }}</text>
               </view>
             </view>
           </view>
@@ -368,11 +362,6 @@
       </view>
     </view>
 
-    <view v-if="pdfRecovery" class="restart-recovery pdf-export-recovery" role="status" aria-live="polite">
-      <text>{{ $t(pdfRecovery.phase === 'failed' ? 'fileTree.pdfResumeFailed' : (pdfRecovery.phase === 'exporting' ? 'fileTree.pdfResumeExporting' : 'fileTree.pdfResumeOpening'), { name: pdfRecovery.name }) }}</text>
-      <button v-if="pdfRecovery.phase === 'failed'" class="restart-recovery-action" @click="retryFileTreePdfExport">{{ $t('common.retry') }}</button>
-      <button class="restart-recovery-action" @click="cancelFileTreePdfExport">{{ $t('common.cancel') }}</button>
-    </view>
     <view v-if="restartPendingTasks.length" class="restart-recovery" role="status" aria-live="polite">
       <text>{{ restartRestoring ? $t('workbench.restartRestoring') : (restartRecoveryFailed ? $t('workbench.restartRestoreFailed') : $t('workbench.restartPending', { count: restartPendingTasks.length })) }}</text>
       <button v-if="restartRestoring" class="restart-recovery-action" @click="cancelRestartRecovery">{{ $t('workbench.restartCancel') }}</button>
@@ -896,6 +885,9 @@
             ref="projectHome"
             :project-id="Number(projectId)"
             :shared-member-count="overviewSharedMemberCount"
+            :project-name="(project && project.name) || ''"
+            :ownership="overviewOwnership"
+            :cloud="collabLinked"
             compact
             :can-edit="overviewCanEdit"
             :is-client="overviewIsClient"
@@ -903,6 +895,7 @@
             :identity-failed="overviewIdentityFailed && !showProjectNext"
             @access-refused="onOverviewAccessRefused"
             @retry="onOverviewRetry"
+            @ownership-changed="onOwnershipChanged"
             @open-conversation="openConversationInPanel"
             @view-versions="toggleLeftPane('version')"
           />
@@ -1927,6 +1920,15 @@
                 </view>
               </view>
 
+              <!-- 转 PDF 的进度条（dev-board#2486）：在编辑区内贴底，不占位。外壳常驻，读屏才会念出里面后来出现的文字；
+                   按钮用原生 button，uni 的 <button> 编译成 <uni-button>，键盘到不了。 -->
+              <view class="pdf-export-recovery-host" role="status" aria-live="polite" aria-atomic="true">
+                <view v-if="pdfRecovery" class="restart-recovery pdf-export-recovery">
+                  <text class="pdf-export-recovery-text">{{ $t(pdfRecovery.phase === 'failed' ? 'fileTree.pdfResumeFailed' : 'fileTree.pdfConverting', { name: pdfRecovery.name }) }}</text>
+                  <component :is="'button'" v-if="pdfRecovery.phase === 'failed'" type="button" class="restart-recovery-action" @click="retryFileTreePdfExport">{{ $t('common.retry') }}</component>
+                  <component :is="'button'" type="button" class="restart-recovery-action" @click="cancelFileTreePdfExport">{{ $t('common.cancel') }}</component>
+                </view>
+              </view>
             </view>
 
             <!-- 底部常用工具面板（仅占中间工作区宽度；右侧 AI 面板优先完整显示） -->
@@ -2113,11 +2115,12 @@
                 @toggle-assignments="toggleAssignmentsDrawer"
                 @conversation-changed="onChatConversationChanged"
                 @new-chat="startNewChat"
+                :conversation-opening="chatOpening"
                 @load-history="loadHistoryChat"
                 @message-action="handleChatInterfaceAction"
                 @client-action="handleClientAction"
                 @refresh-history="fetchChatHistory"
-                @menu-state="pushMenuState(); noteFirstTaskProgress()"
+                @menu-state="pushMenuState(); noteFirstTaskProgress(); noteAiFilesDone()"
                 @artifact-open-tab="handleArtifactOpenTab"
                 @open-file="handleOpenFileFromChat"
                 @files-imported="onChatFilesImported"
@@ -2674,6 +2677,43 @@
     <!-- 底部状态条（IDE 化：常驻工具入口 + 真实状态信号，等宽字体） -->
     <view class="status-bar" v-if="!isClientView">
       <view
+        class="status-more-btn"
+        :class="{ active: statusMoreOpen }"
+        role="button"
+        tabindex="0"
+        aria-haspopup="menu"
+        :aria-expanded="statusMoreOpen ? 'true' : 'false'"
+        :aria-label="statusMoreAriaLabel"
+        :title="statusMoreAriaLabel"
+        @tap.stop="statusMoreOpen = !statusMoreOpen"
+        @keydown="onStatusMoreKey"
+      >
+        <view v-if="isRecording" class="status-dot recording"></view>
+        <view v-else-if="hasNamedProject && versionWorkStatus.enabled && (versionWorkStatus.working || versionWorkStatus.onDraft)" class="status-dot amber"></view>
+        <text class="status-more-dots" aria-hidden="true">⋯</text>
+        <text class="status-more-label">{{ $t('workbench.moreTools') }}</text>
+      </view>
+      <view v-if="statusMoreOpen" class="theme-menu status-more-menu" role="menu" :aria-label="statusMoreAriaLabel" @tap.stop @keydown="onStatusMoreKey">
+        <view
+          v-for="item in statusMoreItems"
+          :key="'sbm-' + item.key"
+          class="theme-menu-item"
+          :class="{ on: item.on }"
+          :data-item="item.key"
+          role="menuitem"
+          tabindex="-1"
+          @tap="runStatusMoreItem(item)"
+        >
+          <view v-if="item.dot" class="status-dot" :class="item.dot"></view>
+          <text class="theme-menu-text">{{ item.label }}</text>
+        </view>
+        <view v-if="dailyDigest" class="theme-menu-item status-more-readonly" role="status">
+          <view class="status-dot amber"></view>
+          <text class="theme-menu-text">{{ dailyDigest }}</text>
+        </view>
+      </view>
+      <view v-if="statusMoreOpen" class="theme-menu-mask" @tap="statusMoreOpen = false"></view>
+      <view
         v-for="t in bottomToolsList"
         :key="'sb-' + t.key"
         class="status-tool"
@@ -2722,7 +2762,7 @@
     <MatterArchiveDialog v-if="matterArchiveDialog.visible" :project-id="hasNamedProject ? projectId : null" :matter-name="hasNamedProject ? (project.name || '') : ''" :initial-mode="matterArchiveDialog.mode" :before-export="prepareMatterArchiveExport" @close="matterArchiveDialog.visible = false" />
     <!-- 资源管理器「识别文字」批量进度（tutorial-series#155）：非模态，可取消；贴左下，不压编辑区里的原生网页 -->
     <view v-if="explorerOcr.running" class="explorer-ocr-progress" role="status" aria-live="polite">
-      <text class="explorer-ocr-progress-title">{{ $t('workbenchOps.ocrProgress', { index: explorerOcr.index + 1, total: explorerOcr.total }) }}</text>
+      <text class="explorer-ocr-progress-title">{{ explorerOcr.starting ? $t('workbenchOps.ocrStartingEngine') : $t('workbenchOps.ocrProgress', { index: explorerOcr.index + 1, total: explorerOcr.total }) }}</text>
       <text class="explorer-ocr-progress-name">{{ explorerOcr.name }}</text>
       <view class="explorer-ocr-progress-bar"><view class="explorer-ocr-progress-fill" :style="{ width: (explorerOcr.total ? Math.round(explorerOcr.index / explorerOcr.total * 100) : 0) + '%' }"></view></view>
       <component :is="'button'" type="button" class="explorer-ocr-progress-cancel" :disabled="explorerOcr.cancelling" @click="cancelExplorerOcr">{{ explorerOcr.cancelling ? $t('workbenchOps.ocrCancelling') : $t('workbenchOps.ocrCancel') }}</component>
@@ -2897,10 +2937,12 @@ import { confirmPaidTranscription } from '@/utils/paidTranscribeGate.js'
 import { getCurrentUser, getSessionId } from '@/utils/auth.js'
 import { mergeMembers } from '@/utils/mergeMembers.js'
 import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabWording.js'
+import { ownerlessText, withoutOwner } from '@/utils/projectHandover.js'
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet, showDialog } from '@/utils/dialog.js'
-import { changeAiAccess } from '@/utils/aiAccess.js'
+import { deleteProjectAndTell } from '@/utils/caseLibraryDelete.js'
+import { aiBlockedFeatureOn, changeAiAccess } from '@/utils/aiAccess.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
 import { markdownToPlainText } from '@/utils/markdownPlain.js'
@@ -2948,7 +2990,7 @@ import VaultWorkspace from '@/components/vault/VaultWorkspace.vue'
 import VaultSaveDialog from '@/components/vault/VaultSaveDialog.vue'
 import AssignmentsPanel from '@/components/assignments/AssignmentsPanel.vue'
 import { vaultTabMethods } from './vaultTab.js'
-import { vaultNoteNameFromMarkdown } from '@/components/vault/vaultTree.js'
+import { vaultNoteNameFromMarkdown, stripLeadingBlankLines } from '@/components/vault/vaultTree.js'
 import MessageCenterPane from '@/components/messages/MessageCenterPane.vue'
 import { messageCenterTabMethods } from './messageCenterTab.js'
 import AssistantsPane from '@/components/assistants/AssistantsPane.vue'
@@ -2978,6 +3020,7 @@ import { panelSwitchingMethods } from './panelSwitching.js'
 import explorerRecordingMixin from './explorerRecording.js'
 import explorerOcrMixin from './explorerOcr.js'
 import firstTaskRunnerMixin from './firstTaskRunner.js'
+import aiMadeFilesMixin from './aiMadeFiles.js'
 import { menuCommandsMethods } from './menuCommands.js'
 import { agentClientActionMethods } from './agentClientActions.js'
 import { librePoolMethods } from './librePool.js'
@@ -2995,6 +3038,8 @@ import { loadLastConversation } from '@/utils/lastConversation.js'
 import { uniStorage } from '@/utils/uniStorage.js'
 import { HIDDEN_SYSTEM_FOLDER_NAMES } from '@/utils/fileTreeBuild.js'
 import { themeSwitchData, themeSwitchMethods, themeSwitchComputed } from './themeSwitch.js'
+import { chatOpeningData, chatOpeningMethods } from './chatOpening.js'
+import { headerFoldData, headerFoldComputed, headerFoldMethods } from './headerFold.js'
 import { fileOpenTabsMethods } from './fileOpenTabs.js'
 import { useDocumentMerge } from '@/composables/useDocumentMerge.js'
 import { fetchMergeInputs, buildMergeDraft } from '@/services/mergeDraft.js'
@@ -3039,6 +3084,7 @@ import { documentLinkPreviewMethods } from './documentLinkPreview.js'
 import DocumentLinkPreview from '@/components/DocumentLinkPreview.vue'
 import { useLitigationGeneration } from '@/composables/useLitigationGeneration.js'
 import { companyLabelKey } from '@/config/projectTypes.js'
+import { visibleLabelFor } from '@/utils/visibleLabel.js'
 
 // 网页标签保活上限（只在 Web/H5 生效，桌面端保活是 BrowserView 的活，见 leftWebTabs）。
 // 为什么要有上限、而桌面端可以不要：从窗口摘下的 BrowserView 会被 Chromium 冻住渲染进程，
@@ -3050,7 +3096,7 @@ const WEB_KEEPALIVE_MAX = 5
 let consentCheckedThisRun = false
 
 export default {
-  mixins: [explorerRecordingMixin, explorerOcrMixin, firstTaskRunnerMixin],
+  mixins: [explorerRecordingMixin, explorerOcrMixin, firstTaskRunnerMixin, aiMadeFilesMixin],
   setup() {
     return { requestLitigationGeneration: useLitigationGeneration() }
   },
@@ -3114,10 +3160,7 @@ export default {
         chatChanged: () => { this.pushMenuState(); this.scheduleTabSnapshotSave() },
         recentProjectIds: () => [...(this.hasNamedProject ? [Number(this.projectId)] : []), ...getRecentProjectIds()],
       },
-      askVaultAi: async (prompt) => {
-        const chat = await this.resolveChatInterface()
-        return chat ? chat.sendExternalPrompt(prompt) : null
-      },
+      askVaultAi: (prompt) => this.sendToChat(prompt),
       leaveWorkbench: (url, options) => this.leaveWorkbench(url, options),
       deleteWorkspaceProject: (id) => this.deleteWorkspaceProject(id),
       openSettingsTab: (opts) => this.openSettingsTab(opts || {}),
@@ -3287,7 +3330,6 @@ export default {
       showScratchTransfer: false,
       chatWorkspaceFiles: [],
       sidebarWidth: 260, // 侧边栏宽度
-      headerMoreOpen: false, // 窄顶栏的「⋯」菜单（Q28 / X-S10）
       // rail 一屏放得下几个插件图标（ResizeObserver 量 .rail-tools；Infinity = 都放得下）
       railFitCount: Infinity,
       railMoreOpen: false,
@@ -3501,6 +3543,8 @@ export default {
       ...panelDockingData(),
       ...railSortData(),
       ...themeSwitchData(),
+      ...headerFoldData(),
+      ...chatOpeningData(),
       // Desensitize Callback
       desensitizeFileSelectCallback: null,
       // 诉讼可视化面板的材料范围选择回调（复用同一个 FilePickerDialog）
@@ -3728,6 +3772,7 @@ export default {
     libreVisibleSpares() { return this.libreSpares.filter((sp) => !sp.hidden) },
     libreHiddenSpares() { return this.libreSpares.filter((sp) => sp.hidden) },
     ...themeSwitchComputed,
+    ...headerFoldComputed,
     GLYPHS() {
       return GLYPHS
     },
@@ -3926,6 +3971,9 @@ export default {
           || this.projectId == null || this.projectId === '' || !this.project || this.project.id == null
           || !['USER', 'ADMIN'].includes(role)
           || String(this.project.id) !== String(this.projectId)) return false
+      // 负责人注销后，有人接手之前服务器不收任何改动（dev-board#2715）。只看这个项目自己：
+      // 案件库那边没有负责人时本机副本照常能改，只是暂时交不上去
+      if (this.project.ownerState === 'OWNERLESS') return false
       // C8：案件库说我是只读成员（或已被移出）时只**收紧**不放宽：本机副本照样能读，但不让改——
       // 改了也交不上去，律师会以为改动到了团队。云端角色从不用来授予写权限。
       if (this.collabMemberBlocked) return false
@@ -4099,6 +4147,9 @@ export default {
       // of switching to 「暂时连不上案件库」 once the offline check comes back (the lawyer thought it was lost)
       // C8 gate：只读成员的待上传记录永远交不上去——身份排在「有改动还没交稿」之前，与协作弹窗同序
       if (c.myRole === 'READ_ONLY' && !c.remoteAhead) return this.$t('version.readOnlyMemberState')
+      if (withoutOwner(c) && !c.remoteAhead) {
+        return ownerlessText((k) => this.$t(k), c, c.pendingUpload || this.versionUnsaved)
+      }
       if (this.collabRetryQueued && c.pendingUpload) return this.$t('workbench.collabQueuedOffline')
       // 「同事交了新稿」四处同源（utils/collabWording.js）：后端给得出作者时说清楚是
       // 本人的另一台电脑还是哪位同事、几版；给不出（老服务端）才落回这句老文案。
@@ -4124,6 +4175,7 @@ export default {
       if (this.documentMergeState.running) return 'blue'
       if (this.adoptConflictPending) return 'amber'
       const c = this.collabCloud || {}
+      if (withoutOwner(c) && !c.offline && !c.remoteAhead) return 'amber'
       if (!c.removed && this.collabRetryQueued && (c.offline || c.pendingUpload)) return 'blue' // C50: queued, not a warning
       if (c.removed || c.offline) return 'amber'
       if (c.remoteAhead || c.pendingUpload || this.versionUnsaved) return 'blue'
@@ -4547,6 +4599,7 @@ export default {
     this._pdfPreviewRefs = {}
     this._openWorkbenchMounted = false
     unregisterOpenWorkbench(this)
+    this.leaveChat()
     this.cancelFileTreePdfExport()
     this.unbindTabsWheel()
     this._comparisonDisposed = true
@@ -4793,14 +4846,13 @@ export default {
       this._restartProjectReady = this.loadProjectInfo()
 
       // 概览页的 AI 对话列表点进来时带着 conversationId：把那条历史会话真打开。
-      // 深链先开面板、再等它挂载完调 loadHistoryChat（它要 $refs.chatInterface）——
-      // 与上面 openFileId 同一手法，不另造一套时序。
+      // 面板还没挂上也直接调：loadHistoryChat 自己会等，这期间按「正在打开」处理。
       if (query.conversationId) {
         const pendingConversationId = String(query.conversationId)
         // 深链指定了会话：它赢过「恢复上次」，否则两条路会同时调 loadHistoryChat
         this.restoredLastConversation = true
         if (!this.showAiPanel) this.toggleAiPanel()
-        setTimeout(() => this.loadHistoryChat({ conversationId: pendingConversationId }), 600)
+        this.loadHistoryChat({ conversationId: pendingConversationId })
       }
       // 每次进入项目默认展示 AI（dev-board#1419）；只在 onLoad 打开一次，
       // 不在 onShow 或账户刷新中重开，尊重本次访问中的手动关闭。
@@ -5004,6 +5056,7 @@ export default {
     }
   },
   onUnload() {
+    this.leaveChat()
     this.stopVersionStatusUpdates()
     this.cancelFileTreePdfExport()
     this.disposeRestartRecovery()
@@ -5038,9 +5091,10 @@ export default {
     this.pollDdClientInbox()
     registerQuitSave(this, async () => {
       if (this._projectVersionBusy) return { failed: 1 }
-      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true })
+      const unsaved = new Set()
+      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true, unsaved })
       this.flushTabSnapshot()
-      return result
+      return { ...result, unsaved: [...unsaved] }
     })
     // 多实例守卫：本页经 navigateTo 反复进入时页面栈里会有多个存活实例，每个都在
     // mounted 绑定了全局（ipcRenderer/window 级）监听；全局事件只让最近展示的实例
@@ -5755,6 +5809,8 @@ export default {
     ...railSortMethods,
     ...reviewsEntryMethods,
     ...themeSwitchMethods,
+    ...headerFoldMethods,
+    ...chatOpeningMethods,
     // Phase 3a 外置的方法组
     ...clipboardBridgeMethods,
     // Phase 3b 外置的方法组
@@ -6008,14 +6064,8 @@ export default {
     openConversationInPanel(conversationId) {
       if (!conversationId) return
       this.restoredLastConversation = true // 指定了要开哪一条，别让恢复再抢一次
-      const wasOpen = this.showAiPanel
-      if (!wasOpen) this.toggleAiPanel()
-      // loadHistoryChat 要 $refs.chatInterface；面板刚打开时它还没挂上，
-      // 等一拍（与 onLoad 里消费 query.conversationId 那处同一个口径）
-      this.$nextTick(() => {
-        if (wasOpen) this.loadHistoryChat({ conversationId })
-        else setTimeout(() => this.loadHistoryChat({ conversationId }), 600)
-      })
+      if (!this.showAiPanel) this.toggleAiPanel()
+      this.loadHistoryChat({ conversationId }) // 面板还没挂上时它自己会等
     },
     // 离开工作台的唯一出口。
     //
@@ -6037,8 +6087,10 @@ export default {
         const result = await flushDirtyEditors(
           this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
-            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),
+          const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
+          if (refused) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'),
+              content: refused.localContentSaveText || (refused.invalidDocxLink ? this.$t('editor.invalidDocxLink', refused.invalidDocxLink) : this.$t('editor.invalidDocxSave')),
               showCancel: false, confirmText: this.$t('editor.keepEditing') })
           } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -6054,7 +6106,13 @@ export default {
       if (!restartRecovery && !(await confirmLeaveWithDrafts(this.projectId, attempt))) return false
       if (!canNavigate()) return false
       if (beforeNavigate) await beforeNavigate()
-      await new Promise((resolve, reject) => uni.reLaunch({ url, success: resolve, fail: reject }))
+      this.leaveChat()
+      try {
+        await new Promise((resolve, reject) => uni.reLaunch({ url, success: resolve, fail: reject }))
+      } catch (e) {
+        this.stayInChat()
+        throw e
+      }
       return true
     },
     // 「全部项目…」打开欢迎页完整目录，不离开工作台。
@@ -6619,6 +6677,7 @@ export default {
     },
     /** 脱敏副本刚生成（dev-board#2801）：问一次原件还给不给 AI 看，默认不给。 */
     async askAiAccessAfterRedaction(fileId, copy, exposedNames = []) {
+        if (!aiBlockedFeatureOn()) return
         const projectId = this.projectId
         const isCurrent = () => String(this.projectId) === String(projectId)
         try {
@@ -6928,9 +6987,7 @@ export default {
     // 股东大会核查「开始核查」：把 kick-off prompt 交给 AI 面板以 AGENT 模式发送，
     // 并把返回的会话 ID 绑定回核查会话（面板据此展示 RUNNING 状态）
     async handleShareholderMeetingStart({ check, prompt }) {
-      const chat = await this.resolveChatInterface()
-      if (!chat) return
-      const conversationId = await chat.sendExternalPrompt(prompt)
+      const conversationId = await this.sendToChat(prompt)
       if (conversationId && check && check.id) {
         try {
           await bindShareholderMeetingConversation(check.id, conversationId, 'RUNNING')
@@ -6943,9 +7000,7 @@ export default {
     // 会议录音「生成纪要」：prompt 由服务端拼好（触发词「会议纪要」开头才命中 skill 注入），
     // 这里只负责以 AGENT 模式发出去——与股东大会核查同一条路。
     async handleMeetingMinutesStart({ prompt }) {
-      const chat = await this.resolveChatInterface()
-      if (!chat) return
-      await chat.sendExternalPrompt(prompt)
+      await this.sendToChat(prompt)
     },
 
     // 腾讯会议逐字稿与 AI 纪要/待办
@@ -6954,15 +7009,11 @@ export default {
     },
 
     async handleTmeetMinutesStart({ prompt }) {
-      const chat = await this.resolveChatInterface()
-      if (!chat) return
-      await chat.sendExternalPrompt(prompt)
+      await this.sendToChat(prompt)
     },
 
     async handleTmeetTodosStart({ prompt }) {
-      const chat = await this.resolveChatInterface()
-      if (!chat) return
-      await chat.sendExternalPrompt(prompt)
+      await this.sendToChat(prompt)
     },
 
     // ==================== 诉讼可视化面板 ====================
@@ -6970,19 +7021,14 @@ export default {
     // 出图那句话由服务端拼好（触发词必须原样在正文里才命中 skill 注入），
     // 这里只负责以 AGENT 模式发出去——与股东大会核查同一条路。
     async handleLitigationStart({ prompt }) {
-      const chat = await this.resolveChatInterface()
-      if (!chat) return
-      await chat.sendExternalPrompt(prompt)
+      await this.sendToChat(prompt)
     },
 
     // 插件开发面板「让 AI 开发」：kick-off prompt 必须以触发词「插件开发」开头才能
     // 命中 skill 注入，与股东大会核查同一条路——resolveChatInterface 负责在 AI
     // 面板收起时先打开它。
     async onPluginDevAiDevelop({ id, name, folderId }) {
-      const chat = await this.resolveChatInterface()
-      if (!chat) return
-      const prompt = this.$t('workbench.pluginDevAiPrompt', { id, name, folderId })
-      await chat.sendExternalPrompt(prompt)
+      await this.sendToChat(this.$t('workbench.pluginDevAiPrompt', { id, name, folderId }))
     },
 
     // 插件启动面板（PluginGuidePane）的一键动作：把 manifest.guide.quickActions 里那句
@@ -7036,9 +7082,7 @@ export default {
       if (payload && payload.selectionText && payload.fileId != null) {
         this.activeSelection = { fileId: payload.fileId, text: String(payload.selectionText) }
       }
-      const chat = await this.resolveChatInterface()
-      if (!chat) return
-      await chat.sendExternalPrompt(prompt, {
+      await this.sendToChat(prompt, {
         fileId: payload && payload.fileId,
         selectionText: payload && payload.selectionText,
       })
@@ -7046,9 +7090,7 @@ export default {
 
     async onPluginChatPrompt({ prompt, projectId = this.projectId, isCurrent = () => true }) {
       if (!prompt || String(projectId) !== String(this.projectId) || !isCurrent()) return null
-      const chat = await this.resolveChatInterface()
-      if (!projectId || !chat || String(projectId) !== String(this.projectId) || !isCurrent() || !this.isActiveOverviewInstance()) return null
-      return chat.sendExternalPrompt(prompt)
+      return this.sendToChat(prompt, {}, () => projectId && String(projectId) === String(this.projectId) && isCurrent() && this.isActiveOverviewInstance())
     },
 
     async handleLitigationOpenFile({ fileId }) {
@@ -7375,10 +7417,11 @@ export default {
       }
       this._windowResizeHandler = () => this.handleResponsiveResize()
       window.addEventListener('resize', this._windowResizeHandler, { passive: true })
-      this.$nextTick(() => this.handleResponsiveResize())
+      this.$nextTick(() => { this.handleResponsiveResize(); this.setupHeaderFold() })
     },
     teardownResponsiveListener() {
       if (typeof window === 'undefined') return
+      this.teardownHeaderFold()
       if (this._railFitObserver) { this._railFitObserver.disconnect(); this._railFitObserver = null }
       if (this._windowResizeHandler) {
         window.removeEventListener('resize', this._windowResizeHandler)
@@ -7435,6 +7478,7 @@ export default {
       if (!dropped()) return
       others.forEach((e) => { e.style.display = 'none' })
       if (!dropped() || !chip) return
+      if (chip.offsetWidth <= 22) return // already a dot (headerFold.js): nothing left to give, it would only slide over the lead
       chip.style.minWidth = '0px'
       if (row) row.style.minWidth = ''
       meta.style.flexShrink = '0'
@@ -8030,6 +8074,7 @@ export default {
           }
           this[pane === 'left' ? 'activeFileIdLeft' : 'activeFileIdRight'] = existing.id
           this.focusedPane = pane
+          if (typeof uni !== 'undefined' && uni.$emit) uni.$emit('awd:settings-activated')
           this.$nextTick(() => this.triggerWorkbenchResize())
           return
         }
@@ -8082,8 +8127,10 @@ export default {
         const result = await flushDirtyEditors(
           this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
         if (result.failed > 0) {
-          if (Object.values(this._libreRefs || {}).some(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')) {
-            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'), content: this.$t('editor.invalidDocxSave'),
+          const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
+          if (refused) {
+            uni.showModal({ title: this.$t('editor.unsavedCloseTitle'),
+              content: refused.localContentSaveText || (refused.invalidDocxLink ? this.$t('editor.invalidDocxLink', refused.invalidDocxLink) : this.$t('editor.invalidDocxSave')),
               showCancel: false, confirmText: this.$t('editor.keepEditing') })
           } else uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -8098,13 +8145,13 @@ export default {
     // 当前目录删除前完成保存与版本确认，删除后不再重复可取消的离开检查。
     async deleteWorkspaceProject(id) {
       if (this.isClientView) return false
+      const remove = () => deleteProjectAndTell(id, { deleteProject, dialog: showDialog, t: (k, p) => this.$t(k, p) })
       if (Number(id) === Number(this.projectId)) {
         return this.leaveWorkbench('/pages/project-overview/project-overview', {
-          beforeNavigate: () => deleteProject(id),
+          beforeNavigate: remove,
         })
       }
-      await deleteProject(id)
-      return true
+      return remove()
     },
     // ---------- 欢迎标签与旧项目入口兼容 ----------
     /** 旧项目入口统一打开欢迎标签中的完整目录。 */
@@ -8332,7 +8379,8 @@ export default {
         await new Promise((r) => setTimeout(r, 100))
       }
       if (!this.$refs.chatInterface || !this.$refs.chatInterface.loadMessages) return
-      if (this.currentConversationId) return
+      // 已经开了一段，或正有一句话要发进眼前这段：都不再换
+      if (this.currentConversationId || this._chatSending) return
       await this.loadHistoryChat({ conversationId })
     },
 
@@ -8416,6 +8464,7 @@ export default {
             changed = true
           }
           if (!!f.aiBlocked !== !!src.aiBlocked) f.aiBlocked = src.aiBlocked === true
+          if (!!f.aiBlockRestored !== !!src.aiBlockRestored) f.aiBlockRestored = src.aiBlockRestored === true
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'fileSize')) f.fileSize = src.fileSize
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'wpsFileId') && src.wpsFileId !== f.wpsFileId) {
             this.evictPdfKeepAlive(pane, f.id, { includeActive: false })
@@ -8721,15 +8770,16 @@ export default {
         this.aiContextLoading = false
       }
     },
-    handleChatInterfaceAction({ type, msg }) {
+    handleChatInterfaceAction({ type, msg, conversationId }) {
       if (type === 'insert') {
         this.insertAiMessageToDoc(msg)
       } else if (type === 'replace') {
         this.applyAiMessageToSelection(msg)
       } else if (type === 'export') {
-        this.openExportDialog(msg)
+        this.openExportDialog(msg, conversationId)
       } else if (type === 'save-vault') {
-        this.openVaultSave({ markdown: (msg && msg.content) || '' }, vaultNoteNameFromMarkdown(msg && msg.content))
+        const md = stripLeadingBlankLines((msg && msg.content) || '')
+        this.openVaultSave({ markdown: md }, vaultNoteNameFromMarkdown(md))
       }
     },
 
@@ -8806,6 +8856,7 @@ export default {
       return {
         fileId: Number(fileId),
         aiBlocked: this.editorHoldsAiBlockedFile(),
+        aiBlockRestored: this.aiBlockedEditorTab()?.aiBlockRestored === true,
         executor: (action, params) => ex.executeCommand(action, params || {})
       }
     },
@@ -8884,14 +8935,18 @@ export default {
     async onPlanReviewSubmit(payload) {
       const ack = (payload && typeof payload.ack === 'function') ? payload.ack : () => {}
       try {
+        const ticket = this.chatTicket()
         const chat = await this.resolveChatInterface()
         if (!chat || typeof chat.handleReviewSubmit !== 'function') { ack(false); return }
         // 修订版必须回到开审阅的那个会话：用户中途切到别的会话（或新对话）时先切回去，
         // 否则回喂落进错的会话，原会话的计划还停在等审批。切不回去就不发。
         const target = payload && payload.conversationId
-        if (target && chat.currentConversationId !== target) {
-          const ok = await this.loadHistoryChat({ conversationId: target })
-          if (ok !== true) {
+        if (!target) {
+          if (!(await this.chatTicketReady(ticket))) { ack(false); return }
+        } else if (this._chatOpening || chat.currentConversationId !== target) {
+          const opened = await this.loadHistoryChat({ conversationId: target })
+          await this.$nextTick()
+          if (opened !== true || this._chatOpening || chat.currentConversationId !== target) {
             uni.showToast({ title: this.$t('chat.reviewConversationSwitchFailed'), icon: 'none' })
             ack(false)
             return
@@ -9684,7 +9739,7 @@ export default {
     },
 
     // --- AI 导出为 Word ---
-    async openExportDialog(message) {
+    async openExportDialog(message, conversationId) {
       if (!this.projectId) {
         uni.showToast({ title: this.$t('workbench.projectNotReady'), icon: 'none' })
         return
@@ -9693,7 +9748,7 @@ export default {
         uni.showToast({ title: this.$t('workbench.noExportContent'), icon: 'none' })
         return
       }
-      this.exportSourceMessage = message
+      this.exportSourceMessage = { content: message.content, conversationId }
       // 默认文件名：项目名 + 时间
       const baseName = this.project.name || this.$t('workbench.aiReplyBaseName')
       const ts = new Date()
@@ -9817,11 +9872,14 @@ export default {
 
       this.exportLoading = true
       try {
+        // 第一次先问要不要带「AI生成内容」（dev-board#3062）；加不加由后端按记下的回答决定
+        await visibleLabelFor(this.exportSourceMessage.conversationId)
         const createdFile = await exportAiDocx({
           projectId,
           parentId,
           fileName: name,
-          markdown: this.exportSourceMessage.content
+          markdown: this.exportSourceMessage.content,
+          conversationId: this.exportSourceMessage.conversationId
         })
 
         this.showExportDialog = false
@@ -9886,10 +9944,14 @@ export default {
       })
     },
     onChatConversationChanged(id) {
+      // 正在打开某一条：对话框刚挂上时报的「没有对话」不能把它冲掉
+      if (this._chatOpening) return
       this.currentConversationId = id || null
     },
     startNewChat() {
       this.cancelRestartRecovery()
+      this.cancelChatOpening()
+      this.loadingHistory = false
       this.aiMessages = []
       this.currentConversationId = null
       this.pluginReadOnlySource = null // 新对话必然可写，清掉插件只读态
@@ -9971,6 +10033,11 @@ export default {
     async loadHistoryChat(chat) {
         if (!chat?.restartRecovery) this.cancelRestartRecovery()
         if (!chat || !chat.conversationId) return
+        if (this._chatLeft) return false
+        // 正在打开的就是它（连点了两下）：还是那一次
+        if (this._chatOpening?.id === chat.conversationId) return this._chatOpening.done
+        const opening = this.beginChatOpening(chat.conversationId)
+        let opened = false
         this.currentConversationId = chat.conversationId
         // 插件镜像会话只读态（dev-board#298）：跟着会话走。深链只带 conversationId
         // 时从历史列表补查；两处都查不到按可写处理，fetchChatHistory 回来会再对齐。
@@ -9986,39 +10053,34 @@ export default {
             // 会话，整条正文可以是几 MB，全量拉一次既慢又白费——更早的那些由
             // ChatInterface 向上滚动时按游标补。后端不认 limit（旧版本）时仍回裸数组，
             // loadMessages 两种形状都吃。
-            const msgs = await getAiHistory({
+            const msgs = await this.withinOpeningLimit(getAiHistory({
                 projectId: this.projectId,
                 conversationId: chat.conversationId,
                 limit: 60
-            })
-            // 竞态防护：快速切换会话时，丢弃已不是当前选中会话的旧响应，避免旧数据覆盖新会话
-            if (this.currentConversationId !== chat.conversationId) return false
-            // Pass conversationId and messages to ChatInterface via $refs
-            if (this.$refs.chatInterface && typeof this.$refs.chatInterface.loadMessages === 'function') {
-                this.$refs.chatInterface.loadMessages(chat.conversationId, msgs)
-                // Load metadata (file changes + token usage) for historical display
-                if (typeof this.$refs.chatInterface.loadConversationMetadata === 'function') {
-                    this.$refs.chatInterface.loadConversationMetadata(chat.conversationId)
-                }
-            } else {
-                // Fallback for legacy - populate aiMessages directly
-                // 契约 D：用户看 displayContent、为空回退 content（模型永远只看 content）
-                this.aiMessages = ((Array.isArray(msgs) ? msgs : (msgs && msgs.messages)) || []).map(m => ({
-                    id: m.id,
-                    role: m.role ? m.role.toLowerCase() : 'user',
-                    // 助手行的 displayContent 是失败提示标记或 PPT 那句人话，正文以 content 为准
-                    content: (m.role === 'USER' && m.displayContent) || m.content
-                }))
+            }, { signal: opening.request.signal }))
+            const chatUi = await this.chatForOpening(opening)
+            // 竞态防护：等的时候又点了别的（或点了新对话），丢弃这份旧响应
+            if (this._chatOpening !== opening) return false
+            if (!chatUi) throw new Error('chat panel not ready')
+            chatUi.loadMessages(chat.conversationId, msgs)
+            opened = true
+            // Load metadata (file changes + token usage) for historical display
+            if (typeof chatUi.loadConversationMetadata === 'function') {
+                chatUi.loadConversationMetadata(chat.conversationId)
             }
             this.showHistoryDrawer = false
             // 计划审阅提交前要确认切会话成功了（onPlanReviewSubmit）；其余调用方不看返回值
             return true
         } catch (e) {
+            if (this._chatOpening !== opening) return false
             console.error('Load chat failed', e)
+            // 没换成：标题和列表退回对话框里真正开着的那条，再点一次就是重试
+            this.showOpenConversation()
             uni.showToast({ title: this.$t('workbench.loadConversationFailed'), icon: 'none' })
             return false
         } finally {
-            this.loadingHistory = false
+            this.endChatOpening(opening, opened)
+            if (!this._chatOpening) this.loadingHistory = false
         }
     },
     /** 历史抽屉里的来源角标文案（映射唯一出处：utils/conversationSource.js）。 */
@@ -10305,11 +10367,21 @@ export default {
     },
 
     async handleWelcomeStartChat(payload = {}) {
+      if (this._welcomeStarting) return // 连点两次只算一次
+      this._welcomeStarting = true
+      try {
+        await this.startChatFromWelcome(payload)
+      } finally {
+        this._welcomeStarting = false
+      }
+    },
+    async startChatFromWelcome(payload) {
       const prompt = (payload && payload.prompt ? String(payload.prompt) : '').trim()
       // 问题 13：项目已打开时，欢迎页提问 =「在本项目新建对话」，不能续到项目里正在进行的那段对话
       const newChatInProject = this.hasNamedProject
       const switched = await this.switchViewMode('chat', { openCanvas: false })
       if (!switched) return
+      const ticket = this.chatTicket()
       await this.$nextTick()
       for (let i = 0; i < 30 && !this.$refs.chatInterface?.sendQuickPrompt; i++) {
         await new Promise((resolve) => setTimeout(resolve, 100))
@@ -10318,12 +10390,16 @@ export default {
         // 「恢复上次那段对话」也别在这之后再把旧会话拉回来
         this.restoredLastConversation = true
         this.handleChatSidebarNewChat()
+      } else if (!(await this.chatTicketReady(ticket))) {
+        if (prompt) this.keepUnsentPrompt(prompt)
+        return
       }
       if (payload.model) this.$refs.chatInterface?.selectModel?.(payload.model)
       if (prompt) {
         this.pendingQuickChatPrompt = prompt
-        this.$refs.chatInterface?.sendQuickPrompt?.(prompt)
+        const sent = this.$refs.chatInterface?.sendQuickPrompt?.(prompt)
         this.pendingQuickChatPrompt = ''
+        await sent
       }
     },
 

@@ -15,7 +15,7 @@
     onUnload()    → beforeUnmount()
 -->
 <template>
-  <view class="page-admin" :class="{ 'is-embedded': embedded, 'mcp-settings': activeNav === 'mcp' }">
+  <view class="page-admin" :class="{ 'is-embedded': embedded, 'mcp-settings': activeNav === 'mcp', 'narrow-show-content': narrowShowContent }">
     <view class="admin-container">
       <!-- Sidebar -->
       <view class="admin-sidebar">
@@ -90,6 +90,10 @@
 
       <!-- 右侧内容 -->
       <view class="admin-main awd-set-container">
+        <view class="narrow-back-bar" role="button" tabindex="0" @tap="narrowShowContent = false" @keydown.enter.stop.prevent="narrowShowContent = false" @keydown.space.stop.prevent="narrowShowContent = false">
+          <text class="narrow-back-btn">‹ {{ $t('shell.back') }}</text>
+          <text class="narrow-back-title">{{ activeNavLabel }}</text>
+        </view>
         <!-- 配置管理 -->
         <!-- 「系统配置」这个分区已整体撤掉（2026-08-18）。它到最后只剩两样东西，
              各自都有更该待的地方：
@@ -295,6 +299,11 @@
               </view>
           </SettingsSection>
 
+          <!-- 检查连接（dev-board#1918）：没登录、账户状态读不出来时也要在，那时最需要它 -->
+          <SettingsSection v-if="isDesktop" :title="$t('connectionCheck.title')">
+              <ConnectionCheck />
+          </SettingsSection>
+
           <!-- 已连接：账户信息 + 余额 + 本地用量明细 -->
           <template v-if="accountLoadState === 'ready' && account.connected">
             <!-- 会员钱包卡（dev-board#183）：余额 + 充值 + 等级/成长值/升档进度。
@@ -331,15 +340,15 @@
                     </view>
                   </view>
                   <!-- Circle 联盟所徽章与包晴天晴天币月度额度（dev-board#1665） -->
-                  <view v-if="walletCircleFirm" style="margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: rgba(46, 90, 80, 0.08);">
-                    <text style="font-size: 13px; font-weight: 600; color: #256F46;">
+                  <view v-if="walletCircleFirm" class="wallet-circle-badge">
+                    <text class="wallet-circle-badge-text">
                       {{ $t('admin.walletCircleBadge', { firm: walletCircleFirm.name || walletCircleFirm.code, suffix: walletCircleFirm.suffix }) }}
                     </text>
                   </view>
-                  <view v-if="walletBqtQingtian" style="margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: rgba(184, 110, 20, 0.08); display: flex; flex-direction: column; gap: 4px;">
-                    <text style="font-size: 13px; font-weight: 600; color: #B86E14;">{{ $t('admin.walletQingtianTitle') }}</text>
-                    <text style="font-size: 13px;">{{ $t('admin.walletQingtianBalance', { remaining: walletBqtQingtian.remainingCoins, monthly: walletBqtQingtian.monthlyCoins }) }}</text>
-                    <text style="font-size: 12px; opacity: 0.75;">{{ $t('admin.walletQingtianRatio', { creditsPerCoin: walletBqtQingtian.creditsPerCoin }) }}</text>
+                  <view v-if="walletBqtQingtian" class="wallet-qingtian-card">
+                    <text class="wallet-qingtian-title">{{ $t('admin.walletQingtianTitle') }}</text>
+                    <text class="wallet-qingtian-balance">{{ $t('admin.walletQingtianBalance', { remaining: walletBqtQingtian.remainingCoins, monthly: walletBqtQingtian.monthlyCoins }) }}</text>
+                    <text class="wallet-qingtian-ratio">{{ $t('admin.walletQingtianRatio', { creditsPerCoin: walletBqtQingtian.creditsPerCoin }) }}</text>
                   </view>
                   <!-- 包晴天会员：等级、状态、到期、积分与折算 Credits（DeepSeek 用量优先扣积分）；取代上面的晴天币月度额度 -->
                   <view v-if="walletBqtMember" class="bqt-member-card">
@@ -358,8 +367,8 @@
                     <text v-else class="account-note">{{ $t('admin.bqtPriorityNote') }}</text>
                   </view>
                   <!-- 兑换码 / Circle 联盟所邀请码绑定入口（储值入口，包晴天积分通道不显示） -->
-                  <view v-if="codesOffered && !isBqtBilling" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(0,0,0,0.06);">
-                    <text style="font-size: 12px; opacity: 0.75; display: block; margin-bottom: 6px;">{{ $t('admin.walletRedeemTitle') }}</text>
+                  <view v-if="codesOffered && !isBqtBilling" class="wallet-redeem-box">
+                    <text class="wallet-redeem-label">{{ $t('admin.walletRedeemTitle') }}</text>
                     <view style="display: flex; gap: 8px; align-items: center;">
                       <input
                         class="form-input"
@@ -498,41 +507,6 @@
             </SettingsSection>
           </template>
 
-          <!-- 文件缓存区存储位置。「当前位置」永远显示：自选目录不可访问时，
-               下面那句「该目录当前不可访问」是文件突然打不开时唯一的指路牌。 -->
-          <SettingsSection v-if="storageLocation.path" :title="$t('admin.storageSectionTitle')" :description="$t('admin.storageSectionSubtitle')">
-              <SettingsRow :label="$t('admin.storageCurrentLabel')">
-                <text class="storage-path">{{ storageLocation.path }}</text>
-              </SettingsRow>
-              <text v-if="!storageLocation.available" class="storage-warn">
-                {{ $t('admin.storageUnavailableWarn') }}
-              </text>
-              <text v-else-if="!storageLocation.custom" class="account-note">
-                {{ $t('admin.storageDefaultNote') }}
-              </text>
-              <VersionUsageRow v-if="storageLocation.available" />
-              <view class="account-connect-actions">
-                <button
-                  class="comp-btn"
-                  :disabled="storageBusy"
-                  @tap="onChangeStorageLocation"
-                >
-                  {{ storageBusy ? $t('admin.migrating') : $t('admin.changeLocationButton') }}
-                </button>
-                <button
-                  v-if="storageLocation.custom"
-                  class="comp-btn"
-                  :disabled="storageBusy"
-                  @tap="onResetStorageLocation"
-                >
-                  {{ $t('admin.resetLocationButton') }}
-                </button>
-              </view>
-              <text class="account-note">
-                {{ $t('admin.storageMoveNotePrefix') }}<text class="storage-emph">{{ $t('admin.storageMoveNoteEm') }}</text>{{ $t('admin.storageMoveNoteSuffix') }}
-              </text>
-          </SettingsSection>
-
           <!-- 团队 vault 位置（dev-board#1895，仅桌面端） -->
           <VaultLocationSetting />
 
@@ -654,7 +628,7 @@
                   </text>
                   <text v-else-if="update.phase === 'preparing'" class="comp-sub">{{ $t(updatePreparingKey) }}</text>
                   <text v-else-if="update.phase === 'ready'" class="comp-sub">
-                    {{ $t('admin.updateReady', { version: update.available && update.available.version }) }}
+                    {{ updateHold.busy ? $t('shell.updateWaitFiles') : $t('admin.updateReady', { version: update.available && update.available.version }) }}
                   </text>
                   <text v-else-if="update.phase === 'error'" class="comp-error">{{ $t('admin.updateCheckFailedMsg', { error: update.error }) }}</text>
                   <text v-else-if="update.verifyBlocked" class="comp-sub">{{ $t('admin.updateVerifyBlocked') }}</text>
@@ -670,6 +644,7 @@
                   <button
                     v-if="update.phase === 'ready'"
                     class="comp-btn primary"
+                    :disabled="updateHold.busy"
                     @tap="handleUpdateRestart"
                   >
                     {{ $t('admin.restartNowButton') }}
@@ -1062,8 +1037,8 @@
                   </text>
                   <text class="telemetry-switch-desc">{{ perm.description }}</text>
                 </view>
-                <view class="awd-set-row-spread-actions" style="align-items: center; gap: 10px;">
-                  <text :style="{ fontSize: '12px', fontWeight: '600', color: perm.status === 'granted' ? '#256F46' : '#B86E14' }">
+                <view class="awd-set-row-spread-actions perm-status-actions">
+                  <text class="perm-status-text" :class="perm.status === 'granted' ? 'is-granted' : 'is-missing'">
                     {{ perm.status === 'granted' ? '✓ ' + $t('admin.permissionsStatusGranted') : $t('admin.permissionsStatusMissing') }}
                   </text>
                   <button class="comp-btn" @tap="onRequestPermissionRow(perm)">
@@ -1080,6 +1055,50 @@
         <!-- 律所审计日志（S20）：只有服务端确认是律所管理员时这一栏才出现（firmAuditAvailable） -->
         <scroll-view v-else-if="activeNav === 'audit_log'" scroll-y class="config-scroll">
           <FirmAuditLogPanel />
+        </scroll-view>
+        <!-- 存储空间（dev-board#3060 / #3061）：从「账户与余额」独立出来，
+             「更改位置」紧跟「当前位置」及迁移说明，下方以分隔线承接版本记录占用与重复占用空间。 -->
+        <scroll-view v-else-if="activeNav === 'storage'" scroll-y class="config-scroll">
+          <SettingsSection v-if="storageLocation.path" :title="$t('admin.storageSectionTitle')" :description="$t('admin.storageSectionSubtitle')">
+              <SettingsRow :label="$t('admin.storageCurrentLabel')">
+                <view class="storage-location-control">
+                  <text class="storage-path">{{ storageLocation.path }}</text>
+                  <view class="storage-location-actions">
+                    <button
+                      class="comp-btn"
+                      :disabled="storageBusy"
+                      @tap="onChangeStorageLocation"
+                    >
+                      {{ storageBusy ? $t('admin.migrating') : $t('admin.changeLocationButton') }}
+                    </button>
+                    <button
+                      v-if="storageLocation.custom"
+                      class="comp-btn"
+                      :disabled="storageBusy"
+                      @tap="onResetStorageLocation"
+                    >
+                      {{ $t('admin.resetLocationButton') }}
+                    </button>
+                  </view>
+                </view>
+              </SettingsRow>
+              <text v-if="!storageLocation.available" class="storage-warn">
+                {{ $t('admin.storageUnavailableWarn') }}
+              </text>
+              <text v-else-if="!storageLocation.custom" class="account-note storage-location-note">
+                {{ $t('admin.storageDefaultNote') }}
+              </text>
+              <text class="account-note storage-location-note">
+                {{ $t('admin.storageMoveNotePrefix') }}<text class="storage-emph">{{ $t('admin.storageMoveNoteEm') }}</text>{{ $t('admin.storageMoveNoteSuffix') }}
+              </text>
+              <VersionUsageRow v-if="storageLocation.available" />
+          </SettingsSection>
+          <SettingsSection v-else-if="storageLocationError" :title="$t('admin.storageSectionTitle')" :description="$t('admin.storageSectionSubtitle')">
+            <view class="storage-load-error">
+              <text class="account-note">{{ $t('admin.storageLoadFailed') }}</text>
+              <button class="comp-btn" @tap="loadStorageLocation">{{ $t('common.retry') }}</button>
+            </view>
+          </SettingsSection>
         </scroll-view>
         <!-- 团队（dev-board#496）。接在链尾：这条 v-if/v-else-if 长链的链头是
              activeNav === 'ai'，动链头会拿到「v-else 没有相邻 v-if」的编译错。 -->
@@ -1125,6 +1144,7 @@ import { effectiveModelSetting, modelFieldsToSave } from '@/utils/modelSettings.
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { accountPageUrl, siteBaseUrl, activeSite, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
 import { host } from '@/services/host.js'
+import { checkUpdateHold, restartForUpdate, updateHold } from '@/utils/updateHold.js'
 import { signOut } from '@/utils/signOut.js'
 import { requireAccount, requireSubscription, broadcastAccountChanged, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { recordAccountConsents } from '@/utils/accountConsent.js'
@@ -1157,6 +1177,7 @@ import BuiltinWorkflowEditor from '@/components/BuiltinWorkflowEditor.vue'
 import LanguagePicker from '@/components/LanguagePicker.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import DocGeneratorSetting from '@/components/settings/DocGeneratorSetting.vue'
+import ConnectionCheck from '@/components/settings/ConnectionCheck.vue'
 import RemoteAccessSetting from '@/components/settings/RemoteAccessSetting.vue'
 import VaultLocationSetting from '@/components/settings/VaultLocationSetting.vue'
 import SettingsRow from '@/components/settings/SettingsRow.vue'
@@ -1182,6 +1203,7 @@ const NAV_LABEL_KEYS = {
   workflows: 'chat.builtinWorkflowsFoldEntry',
   mcp: 'mcp.title',
   account: 'admin.navAccount',
+  storage: 'admin.navStorage',
   ai: 'admin.navAi',
   updates: 'admin.navUpdates',
   components: 'admin.navComponents',
@@ -1204,6 +1226,10 @@ export function resolveAdminNavKey(key) {
     workflow: 'workflows',
     workflows: 'workflows',
     'builtin-workflows': 'workflows',
+    storage: 'storage',
+    'storage-space': 'storage',
+    'version-space': 'storage',
+    'version-usage': 'storage',
   }
   return map[k] || k
 }
@@ -1213,6 +1239,7 @@ export default {
   components: {
     AvatarInitial,
     DocGeneratorSetting,
+    ConnectionCheck,
     RemoteAccessSetting,
     VaultLocationSetting,
     VersionUsageRow,
@@ -1266,6 +1293,8 @@ export default {
       remoteAccessAvailable: false,
       // 非管理员进来时默认落「个人资料与登录」——落在一个自己看不见的面板上等于空白页
       activeNav: cachedIsAdmin() ? 'ai' : 'personal_settings',
+      // 窄屏（<=768px）两步导航：先显示侧栏导航列表，点进去后占满宽显示内容并可返回
+      narrowShowContent: false,
       /** 服务端记录的同意时间戳；空 = 未同意或告知文本已改版需重新征求 */
       crossBorderConsentAt: '',
       crossBorderConsentShared: false,
@@ -1303,6 +1332,7 @@ export default {
         // 'platform'（平台服务）2026-08-27 已撤——官方版外部服务统一平台代采，档位
         // 下拉全是单选项，分区已无实际作用（花费闸门/预扣提醒搬进了 'account' 末尾）。
         { key: 'account', label: this.$t('admin.navAccount'), group: 'system', desktopOnly: true },
+        { key: 'storage', label: this.$t('admin.navStorage'), group: 'system', desktopOnly: true },
         { key: 'ai', label: this.$t('admin.navAi'), group: 'system' },
         { key: 'updates', label: this.$t('admin.navUpdates'), group: 'system', desktopOnly: true },
         { key: 'components', label: this.$t('admin.navComponents'), group: 'system', desktopOnly: true },
@@ -1345,6 +1375,7 @@ export default {
       // 组件管理与首次登录面板共用同一张卡片，下载走应用级单例（dev-board#581）：
       // 别的入口转入后台的下载，进这一页就能看到同一份实时进度。
       optional: componentDownloads,
+      updateHold,
       // 软件更新状态（主进程 update-service 快照；事件推送增量刷新）
       update: {
         phase: 'idle',
@@ -1440,6 +1471,7 @@ export default {
       // { path, defaultPath, custom, available, movedAt }
       // path 为空 = 后端没给（非单机模式/旧后端），整块不显示
       storageLocation: { path: '', defaultPath: '', custom: false, available: true },
+      storageLocationError: false,
       storageBusy: false,
       // 数据统计（匿名使用统计开关 + 本地统计）
       telemetrySettings: { rollupEnabled: true, eventsEnabled: false },
@@ -1533,6 +1565,10 @@ export default {
       return groups
         .map((g) => ({ ...g, items: this.visibleNavItems.filter((n) => n.group === g.key) }))
         .filter((g) => g.items.length > 0)
+    },
+    activeNavLabel() {
+      const hit = this.visibleNavItems.find((n) => n.key === this.activeNav)
+      return (hit && hit.label) || this.$t('admin.navCardTitle')
     },
     /**
      * 「有 ¥N 正被转写占用」的提示。
@@ -1772,7 +1808,8 @@ export default {
     this.loadUserInfo()
     this.probeFirmAudit()
     this.probeRemoteAccess()
-    // 深链定位面板（顶栏「已连接账户」chip → ?nav=account）；只认当前可见的本页面板
+    // 深链定位面板（顶栏「已连接账户」chip → ?nav=account）；只认当前可见的本页面板。
+    // 明确带深链进来时窄屏也直接进目标项（与 initialNav 监听保持一致）；无深链时保持停在栏目列表。
     const nav = resolveAdminNavKey(this.initialNav)
     if (nav && this.visibleNavItems.some((n) => n.key === nav)) {
       this.onNavTap({ key: nav })
@@ -1800,7 +1837,6 @@ export default {
       this.loadWallet(!!(payload && payload.fresh))
       if (this.account.connected) {
         this.loadAccountUsage()
-        this.loadStorageLocation()
       }
     }
     uni.$on('awd:wallet-refresh', this._onWalletRefresh)
@@ -1826,6 +1862,7 @@ export default {
     uni.$on('awd:consent-changed', this._onConsentChanged)
     uni.$on(CLOUD_CONSENT_CHANGED_EVENT, this.showCloudConsent)
     if (this.isDesktop) {
+      this.loadStorageLocation()
       // AI 面板的「产品云端」选项是否可选，取决于是否已连接账户。
       // status 是后端纯本地读盘，不打官网，可以随页面加载
       this.loadPlatformAiAvailability()
@@ -2063,14 +2100,15 @@ export default {
         uni.showToast({ title: this.$t('admin.updateCheckToastFailed'), icon: 'none' })
       }
     },
-    handleUpdateRestart() {
+    async handleUpdateRestart() {
+      if (await checkUpdateHold()) return
       uni.showModal({
         title: this.$t('admin.restartAppTitle'),
         content: this.$t('admin.restartAppContent', {
           version: this.update.available ? this.update.available.version : this.$t('admin.newVersionFallback'),
         }),
         success: (r) => {
-          if (r.confirm) host.update.restart()
+          if (r.confirm) restartForUpdate()
         },
       })
     },
@@ -2256,17 +2294,21 @@ export default {
       this.$nextTick(() => uni.$emit('awd:focus-display-name'))
     },
     onNavTap(nav) {
+      if (!nav || !nav.key) return
       this.activeNav = nav.key
+      this.narrowShowContent = true
       if (nav.key === 'account') {
         this.loadSite()
         this.loadAccount()
         this.loadWallet(true) // 会员钱包卡：余额 + 等级/成长值
-        // 当前位置和「更改位置」对谁都显示，不看权益
-        this.loadStorageLocation()
         this.loadIdentityCandidates()
         refreshEntitlements()
         // 花费闸门 + 预扣/低余额提醒（原「平台服务」分区搬来的部分）
         this.loadPlatformServices()
+      }
+      if (nav.key === 'storage') {
+        this.loadStorageLocation()
+        if (typeof uni !== 'undefined' && uni.$emit) uni.$emit('awd:settings-activated')
       }
       if (nav.key === 'feedback') {
         this.reloadFeedbackPanel()
@@ -2980,11 +3022,16 @@ export default {
     },
     // ---------- 文件缓存区存储位置 ----------
     async loadStorageLocation() {
+      this.storageLocationError = false
       try {
         const loc = await getStorageLocation()
-        if (loc && typeof loc === 'object') this.storageLocation = loc
+        if (loc && typeof loc === 'object' && loc.path) {
+          this.storageLocation = loc
+        } else {
+          this.storageLocationError = true
+        }
       } catch (e) {
-        // 旧后端 / 非单机模式：拿不到 path，整块不显示，静默即可
+        this.storageLocationError = true
       }
     },
     // 恢复默认位置：只换指针，不搬也不删文件。自选目录里的东西原样留在那里，
@@ -3092,7 +3139,6 @@ export default {
       // 目录可能正因为没登录而拉不到（Q3）：账户一变就重拉
       if (this.modelCatalogError || this.modelCatalogNeedsSignIn) this.loadModelCatalog()
       if (this.account.connected) {
-        this.loadStorageLocation()
         this.maybePromptNameNudge()
       }
     },
@@ -3440,6 +3486,7 @@ $brand-accent: $brand-mint;
     width: 100%;
     height: 100%;
     background: var(--awd-accent);
+    color: var(--awd-text-on-accent);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -3993,6 +4040,7 @@ $brand-accent: $brand-mint;
   height: 40px;
   border-radius: 50%;
   background: var(--awd-accent);
+  color: var(--awd-text-on-accent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4098,7 +4146,76 @@ $brand-accent: $brand-mint;
   font-size: var(--awd-font-size-balance);
   font-weight: 700;
   color: var(--awd-accent-text);
+  font-family: system-ui, var(--awd-font-sans);
   font-variant-numeric: tabular-nums;
+}
+
+.wallet-circle-badge {
+  margin-top: var(--awd-space-3);
+  padding: 10px 12px;
+  border-radius: var(--awd-radius-md);
+  background: var(--awd-accent-soft);
+}
+
+.wallet-circle-badge-text {
+  font-size: var(--awd-font-size-body);
+  font-weight: 600;
+  color: var(--awd-accent-text);
+}
+
+.wallet-qingtian-card {
+  margin-top: var(--awd-space-3);
+  padding: 10px 12px;
+  border-radius: var(--awd-radius-md);
+  background: var(--awd-warning-soft);
+  display: flex;
+  flex-direction: column;
+  gap: var(--awd-space-1);
+}
+
+.wallet-qingtian-title {
+  font-size: var(--awd-font-size-body);
+  font-weight: 600;
+  color: var(--awd-warning-text);
+}
+
+.wallet-qingtian-balance {
+  font-size: var(--awd-font-size-body);
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.wallet-qingtian-ratio {
+  font-size: var(--awd-panel-fs);
+  color: var(--awd-text-2);
+}
+
+.wallet-redeem-box {
+  margin-top: 14px;
+  padding-top: var(--awd-space-3);
+  border-top: 1px solid var(--awd-border-subtle);
+}
+
+.wallet-redeem-label {
+  font-size: var(--awd-panel-fs);
+  color: var(--awd-text-2);
+  display: block;
+  margin-bottom: 6px;
+}
+
+.perm-status-actions {
+  align-items: center;
+  gap: 10px;
+}
+
+.perm-status-text {
+  font-size: var(--awd-panel-fs);
+  font-weight: 600;
+  color: var(--awd-warning-text);
+
+  &.is-granted {
+    color: var(--awd-accent-text);
+  }
 }
 
 .bqt-member-card {
@@ -4231,6 +4348,12 @@ $brand-accent: $brand-mint;
   padding: 6px 10px;
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
+
+  &:not(:first-child) {
+    text-align: right;
+  }
 }
 
 .account-note {
@@ -4247,14 +4370,47 @@ $brand-accent: $brand-mint;
   margin-top: 10px;
 }
 
-/* 存储位置：路径要能整段看清，故等宽字体 + 允许换行 */
+/* 存储位置：路径要能整段看清，故等宽字体 + 允许换行；「更改位置」紧跟当前路径同行或折行（dev-board#3060） */
+.storage-location-control {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.storage-location-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.storage-location-note {
+  display: block;
+  margin-top: 8px;
+}
+
 .storage-path {
-  flex: 1;
+  flex: 1 1 220px;
+  min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--awd-panel-fs);
   line-height: 18px;
   color: var(--awd-text);
   word-break: break-all;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.storage-load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
 }
 
 .storage-warn {
@@ -4313,11 +4469,17 @@ $brand-accent: $brand-mint;
 .usage-tokens {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .usage-cost {
   font-size: var(--awd-font-size-body);
   font-weight: 600;
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 /* 平台服务（P5 配置面收敛） */
@@ -4363,6 +4525,8 @@ $brand-accent: $brand-mint;
   font-size: var(--awd-panel-fs-sec);
   color: var(--awd-text-2);
   white-space: nowrap;
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .platform-budget-actions {
@@ -4459,6 +4623,8 @@ $brand-accent: $brand-mint;
   font-size: var(--awd-font-size-kpi);
   font-weight: 700;
   color: var(--awd-accent-text);
+  font-family: system-ui, var(--awd-font-sans);
+  font-variant-numeric: tabular-nums;
 }
 
 .telemetry-kpi-label {
@@ -4788,6 +4954,76 @@ $brand-accent: $brand-mint;
   height: 620px;
   display: flex;
   flex-direction: column;
+}
+
+.narrow-back-bar {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .page-admin {
+    padding: var(--awd-space-4) var(--awd-space-3);
+  }
+
+  .page-admin.is-embedded {
+    padding: var(--awd-space-3);
+  }
+
+  .admin-container {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .admin-sidebar {
+    width: 100%;
+  }
+
+  .admin-main {
+    display: none;
+    width: 100%;
+    min-width: 0;
+    flex-basis: auto;
+  }
+
+  .page-admin.narrow-show-content .admin-sidebar {
+    display: none;
+  }
+
+  .page-admin.narrow-show-content .admin-main {
+    display: block;
+  }
+
+  .narrow-back-bar {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--awd-bg);
+    align-items: center;
+    gap: var(--awd-space-2);
+    padding: var(--awd-space-2) 0 var(--awd-space-3);
+    margin-bottom: var(--awd-space-3);
+    border-bottom: 1px solid var(--awd-border);
+    cursor: pointer;
+  }
+
+  .narrow-back-btn {
+    font-size: var(--awd-font-size-body);
+    font-weight: 500;
+    color: var(--awd-accent-text);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .narrow-back-title {
+    font-size: var(--awd-font-size-body);
+    font-weight: 600;
+    color: var(--awd-text);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 </style>

@@ -10,6 +10,7 @@ import { assistantTabMethods, assistantTabData, assistantTabComputed } from '../
 import { serialize, serializeTab, restore, snapshotFileIds, snapshotHasAssistants, tabSnapshotMethods, SINGLETON_TAB_TYPES } from '../../src/pages/project-overview/tabSnapshot.js'
 import { NON_FILE_TAB_TYPES, fileKindClass } from '../../src/pages/project-overview/fileKind.js'
 import { isContextEligibleTab, isAssistantFileInFront } from '../../src/pages/project-overview/activeTabContext.js'
+import { chatOpeningMethods } from '../../src/pages/project-overview/chatOpening.js'
 import { isPaneAllowedWithoutProject } from '../../src/pages/project-overview/noProjectShell.js'
 import { AVATAR_TONES, parseAvatar, formatAvatar } from '../../src/utils/assistantAvatar.js'
 import { COMMANDS, isEnabled } from '../../src/config/commands/index.js'
@@ -422,6 +423,8 @@ function agent(fileId, tabs) {
     libreOfficeExecutor: { executeCommand: async action => { ran.push(action); return { success: true, text: '正文', bytes: new Uint8Array(1) } } },
     resolveLibreExecutorFileId: executor => (executor ? String(fileId) : null) }
   vm.$refs = { chatInterface: { addContextNotice: (...args) => notices.push(args) } }
+  // 用户点发送时开着的就是这一份
+  vm.noteAgentTurnFile({ action: 'agent_turn_sent', conversationId: 'c', requestId: 'sent', fileId })
   return { vm, ran, replies, notices }
 }
 for (const [name, actions] of Object.entries({
@@ -510,7 +513,7 @@ function chatSender(props) {
     formatAskUserAnswer: option => ({ prompt: 'answer', displayText: option.selected[0] }), console: { log() {}, warn() {} },
   }
   const names = ['handleContinue', 'handleArtifactApprove', 'handleQuestionAnswer', 'sendExternalPrompt', 'continueAnswer']
-  const run = new Function(...Object.keys(scope), `let lastRunMode = null
+  const run = new Function(...Object.keys(scope), `let lastRunMode = null, externalSending = false
     const continuationMode = ${chatFunction('continuationMode')}
     const sendMessage = ${chatFunction('sendMessage')}
     return { sendMessage, ${names.map(name => `${name}: ${chatFunction(name)}`).join(', ')} }`)(...Object.values(scope))
@@ -570,7 +573,7 @@ test('B1 那一行提示：挂在最后一条用户消息下面，连着被拦�
 test('B1 右键「AI 修订」、段落面板「交给 AI」：助理的文件先要存到案件，不发进案件对话', async () => {
   const toasts = [], sent = []
   const run = pageMethod('onEditorAiPrompt', { uni: { showToast: options => toasts.push(options.title) } })
-  const wb = { leftFiles: [{ id: 5 }], rightFiles: [{ id: 88, workspaceProjectId: 900 }], $t: key => key, resolveChatInterface: async () => ({ sendExternalPrompt: async (...args) => sent.push(args) }) }
+  const wb = { ...chatOpeningMethods, $nextTick: async () => {}, $refs: {}, leftFiles: [{ id: 5 }], rightFiles: [{ id: 88, workspaceProjectId: 900 }], $t: key => key, resolveChatInterface: async () => ({ sendExternalPrompt: async (...args) => sent.push(args) }) }
   await run.call(wb, { prompt: '改短', fileId: 88, selectionText: '第二段' })
   assert.deepEqual([sent, toasts, wb.activeSelection], [[], ['assistants.file.saveFirst'], undefined])
   await run.call(wb, { prompt: '改短', fileId: 5, selectionText: '第二段' })

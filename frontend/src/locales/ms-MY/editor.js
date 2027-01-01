@@ -3,6 +3,9 @@
 
 export default {
   invalidDocxSave: "Penyimpanan gagal. Fail terdahulu tidak berubah. Biarkan dokumen terbuka. Buat asal beberapa suntingan terakhir satu demi satu dan cuba simpan selepas setiap langkah sehingga berjaya.",
+  invalidDocxNoCopy: "{reason} Teks yang baru anda taip belum disimpan dalam fail. Salin dahulu dan simpan di tempat lain.",
+  invalidDocxCopied: "{reason} Pilih “{action}” untuk menyimpan fail berasingan yang mengandungi teks yang baru anda taip.",
+  invalidDocxLink: "Penyimpanan gagal: fail terdahulu tidak berubah dan suntingan anda belum disimpan. Puncanya ialah pautan “{link}” dalam perenggan “{paragraph}”. Pautan itu bermula dengan nombor halaman (atau teks automatik lain) yang terus diikuti tanda nota, gambar atau formula. Taip satu ruang selepas nombor halaman di dalam pautan, kemudian simpan semula. Jika masih gagal, matikan “Rakam perubahan” sebelum menaip ruang itu.",
   officeToolNames: {
     "deadline_compute": "Kira tarikh akhir",
     "listAttachedFiles": "Senaraikan lampiran giliran ini",
@@ -96,6 +99,7 @@ export default {
   "engineOptimizing": "Mengoptimumkan memori supaya penyuntingan kekal lancar. Kerja anda disimpan dahulu; ini mengambil beberapa saat.",
   "engineOptimizingHint": "Teruskan menaip di sini; teks akan dimasukkan ke dalam dokumen apabila selesai.",
   "engineTypedNotInserted": "Teks yang ditaip semasa memori dioptimumkan tidak dapat dimasukkan ke dalam dokumen. Salin dari sini: {text}",
+  "revisionsNotShown": "Sebahagian perubahan yang dijejak dalam fail ini tidak dapat dipaparkan. Sebahagian teks pada skrin mungkin telah dipadamkan. Rujuk paparan dalam Word atau WPS.",
   "linkPreviewTitle": "Pratonton Pautan",
   "linkPreviewUnavailable": "Rujukan ini tidak dapat dipratonton. Kedudukan bacaan anda tidak berubah.",
   "linkPreviewTruncated": "Petikan dipendekkan",
@@ -115,6 +119,7 @@ export default {
   "keepEditing": "Teruskan Menyunting",
   "pdfExporting": "Mengeksport PDF…",
   "pdfExported": "PDF dieksport: {name}",
+  "pdfHeaderPicturesNote": "(gambar dalam pengepala atau pengaki mungkin menutupi teks, sila semak PDF)",
   "pdfExportFailed": "Eksport PDF gagal: {reason}",
   "saveCopyAs": "Simpan Sebagai…",
   "savedCopyAs": "Salinan disimpan: {name} (fail projek masih belum dikemas kini)",

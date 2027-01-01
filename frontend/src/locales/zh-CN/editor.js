@@ -4,6 +4,9 @@
 // CompareDocDialog / VariablePanel / DrawioEditor 的用户可见文案。
 export default {
   invalidDocxSave: "此次保存未成功，原文件未被改动。请保持文档打开，逐步撤销最近几次编辑，每次重试保存，直到成功。",
+  invalidDocxNoCopy: "{reason}新打的字还没有存进文件，请先把它们复制到别处保存。",
+  invalidDocxCopied: "{reason}您也可以点“{action}”，把带有新打的字的文件另外存一份。",
+  invalidDocxLink: "此次保存未成功：原文件未被改动，您的修改还没有存进去。问题出在“{paragraph}”这一段里的链接“{link}”：它以页码（或其他自动内容）开头，后面紧跟脚注号、图片或公式。请在链接里的页码后面加一个空格，再保存一次。如果仍然不行，请先关闭“记录修订”，再加这个空格。",
   officeToolNames: {
     "deadline_compute": "计算法定期限",
     "listAttachedFiles": "列出本轮附件",
@@ -97,6 +100,7 @@ export default {
   engineOptimizing: '正在优化内存，保持编辑流畅：先保存，再刷新文档引擎，约需几秒。',
   engineOptimizingHint: '可以在这里继续输入，完成后会放回文档。',
   engineTypedNotInserted: '优化内存期间输入的文字未能放回文档，请从这里复制：{text}',
+  revisionsNotShown: '这份文件里有修订没能显示出来，屏幕上的部分文字可能是已被删除的内容。请以 Word 或 WPS 里看到的为准。',
   linkPreviewTitle: "链接预览",
   linkPreviewUnavailable: "暂不能预览此引用，已保留原文位置。",
   linkPreviewTruncated: "摘录已截断",
@@ -117,6 +121,7 @@ export default {
   // 原生「导出为 PDF」入口（dev-board#886）
   pdfExporting: '正在导出 PDF…',
   pdfExported: '已导出 PDF：{name}',
+  pdfHeaderPicturesNote: '（页眉或页脚里的图片可能盖住文字，请核对 PDF）',
   pdfExportFailed: 'PDF 导出失败：{reason}',
   // 文件已被外部移动 / 改名、重试保存落不下去时的出口（BUG-14）
   saveCopyAs: '另存为…',

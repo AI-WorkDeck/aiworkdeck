@@ -6,6 +6,7 @@ package com.checkba.service.ai.tools;
 import com.checkba.util.LogSafe;
 import com.checkba.repository.EvidenceLinkRepository;
 import com.checkba.service.DdExportService;
+import com.checkba.service.LangText;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * 尽调交付件导出（dev-board#100 P2）的 AI 工具入口。核心逻辑全在 {@link DdExportService}，
@@ -23,11 +25,14 @@ import java.util.List;
 @RequiredArgsConstructor
 public class DdExportTools implements AgentToolComponent {
 
+    /** 交付件的默认名都不带编号，结尾出现「 (n)」就是名字被占着、另存了一份。 */
+    private static final Pattern NUMBERED = Pattern.compile(" \\(\\d+\\)\\.\\w+$");
+
     private final DdExportService ddExportService;
     private final EvidenceLinkRepository evidenceLinkRepository;
 
     @ToolMeta(displayName = "导出尽调交付件", category = "document", fileEffect = "ADDED")
-    @Tool("导出尽调报告的交付件到项目 _交付件/ 文件夹（同名就地覆盖）。kind=docket 底稿目录（按章节列出每份被引底稿及其反向引用的段落）、" +
+    @Tool("导出尽调报告的交付件到项目 _交付件/ 文件夹（不覆盖同名旧件，另存带编号的一份）。kind=docket 底稿目录（按章节列出每份被引底稿及其反向引用的段落）、" +
           "verify-plan 查验计划（按查验方式 written_review/written_statement/web_check/third_party/interview 归类文件与对应段落）、" +
           "gaps 缺口清单（正文里的【待补：…】占位符 + 项目里状态为 orphan 的证据链接）。数据源是既有的 EvidenceLink 关联表与项目文件，" +
           "不需要安装尽调插件。")
@@ -43,8 +48,14 @@ public class DdExportTools implements AgentToolComponent {
         try {
             Long resolvedDocFileId = docFileId != null ? docFileId : resolveSoleDocFileId(projectId);
             DdExportService.ExportResult r = ddExportService.export(userId, projectId, resolvedDocFileId, kind, format);
-            String message = String.format("已生成交付件：%s（文件ID: %d，共 %d 条）。可用 extract_file_text 或 doc_open_file 查看。",
+            String message = String.format(LangText.of("已生成交付件：%s（文件ID: %d，共 %d 条）。可用 extract_file_text 或 doc_open_file 查看。",
+                    "Deliverable created: %s (file ID: %d, %d rows). View it with extract_file_text or doc_open_file."),
                     r.path(), r.fileId(), r.rows());
+            if (NUMBERED.matcher(r.path()).find()) {
+                message += LangText.of("同名的旧文件没有改动，这次另存为带编号的新文件；请把实际文件名告诉用户。",
+                        " The existing file with the same name was not changed; this export was saved as a new numbered file. "
+                                + "Tell the user the actual file name.");
+            }
             return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(
                     java.util.Map.of("status", "success", "db_id", r.fileId(), "message", message));
         } catch (Exception e) {

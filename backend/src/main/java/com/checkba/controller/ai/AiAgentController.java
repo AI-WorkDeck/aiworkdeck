@@ -57,6 +57,10 @@ public class AiAgentController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.UserRateLimiter rateLimiter;
 
+    /** dev-board#2226: a click ends the wait after a failed start; a no-op outside the desktop app. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.pack.LocalServiceStarter starter = com.checkba.service.pack.LocalServiceStarter.NONE;
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     @org.springframework.beans.factory.annotation.Qualifier("taskExecutor")
     private java.util.concurrent.Executor taskExecutor;
@@ -133,6 +137,11 @@ public class AiAgentController {
         return connect(conversationId, sessionId, clientInstance, lastEventId, response, conversationScope, null);
     }
 
+    public ResponseEntity<SseEmitter> connect(String conversationId, String sessionId, String clientInstance,
+            String lastEventId, HttpServletResponse response, String conversationScope, String origin) {
+        return connect(conversationId, sessionId, clientInstance, lastEventId, response, conversationScope, origin, false);
+    }
+
     @GetMapping(value = "/connect/{conversationId}", produces = "text/event-stream")
     public ResponseEntity<SseEmitter> connect(@PathVariable String conversationId,
                               @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
@@ -140,7 +149,8 @@ public class AiAgentController {
                               @RequestHeader(value = "Last-Event-ID", required = false) String lastEventId,
                               HttpServletResponse response,
                               @RequestParam(required = false) String conversationScope,
-                              @RequestHeader(value = "Origin", required = false) String origin) {
+                              @RequestHeader(value = "Origin", required = false) String origin,
+                              @RequestParam(defaultValue = "false") boolean editorClaim) {
         // 归属校验：emitter 表只按 conversationId 索引且新连接直接覆盖旧连接，
         // 此前 userId 仅用于打日志，任何人猜到会话 ID 即可劫持他人的整条输出流
         Long userId = AuthController.getUserIdFromSession(sessionId);
@@ -175,6 +185,8 @@ public class AiAgentController {
         // clientInstance = 任务窗格实例身份（缺省 null：桌面端与旧版插件不上送，行为不变）。
         // 换了实例时后端做一次性移交而不是无声互顶，见 SseEmitterService.createConnection。
         // lastEventId = SSE 规范的断点续传游标（缺省 null：桌面端与旧版插件不上送，行为不变）。
+        // editorClaim = 这个页面执行编辑器命令之前会先认领（/editor-claim）；补发在建连里就开始，所以先登记
+        sseEmitterService.setClaimsEditorCommands(conversationId, editorClaim);
         SseEmitter emitter = sseEmitterService.createConnection(conversationId, clientInstance, lastEventId);
         
         // Check for active stream recovery
@@ -294,6 +306,8 @@ public class AiAgentController {
             request.setClientCapability("web");
         }
 
+        // "Try again" in the chat is a click too: this turn's tools may make slides, recognise a scan or a recording
+        starter.userAsked("pptx-service", "mineru-service", "asr-service");
         try {
             com.checkba.model.entity.AgentInboxItem item = agentInboxService.submit(request, userId);
             // The originating POST renders from this receipt. Suppress input_applied for this one
@@ -454,8 +468,8 @@ public class AiAgentController {
                         "message", LangText.of("撤销正在进行中", "An undo is already in progress")));
             case EDITOR_DISCONNECTED:
                 return ResponseEntity.status(409).body(java.util.Map.of("status", "error", "code", "EDITOR_DISCONNECTED",
-                        "message", LangText.of("编辑器没有连上这段对话，未撤销任何内容。请重新打开这段对话后再试，或在「版本」中恢复本次修改之前的版本。",
-                                "The editor isn't connected to this conversation, so nothing was undone. Reopen the conversation and try again, or restore the version from before this run in Versions.")));
+                        "message", LangText.of("编辑器没有连上这段对话。请重新打开这段对话再试一次。",
+                                "The editor isn't connected to this conversation. Reopen the conversation and try again.")));
             default:
                 break;
         }
@@ -468,7 +482,8 @@ public class AiAgentController {
                         "fileId", f.fileId(),
                         "name", f.name() == null ? "" : f.name(),
                         "error", f.missing() ? LangText.of("文件已不存在", "The file no longer exists")
-                                : (f.error() == null ? "" : f.error())))
+                                : (f.error() == null ? "" : f.error()),
+                        "unchanged", f.unchanged()))
                 .toList();
         String status = failures.isEmpty() ? "ok" : outcome.restored().isEmpty() ? "failed" : "partial";
         return ResponseEntity.ok(java.util.Map.of("status", status, "restored", outcome.restored(), "failures", failures));
@@ -684,6 +699,7 @@ public class AiAgentController {
         // 界面语言只在本请求线程上：带到后台线程，生成结果与回复文案才跟随界面语言（dev-board#2886）
         final String uiLanguage = com.checkba.service.AppLanguageScope.current();
 
+        starter.userAsked("pptx-service", "mineru-service");
         // Asynchronous execution via PptxTools (which handles background task creation internally)
         // 平台通道按用户计费：后台线程上显式建立身份作用域，否则多租户下取不到 key
         java.util.concurrent.CompletableFuture.runAsync(() -> com.checkba.service.AppLanguageScope.run(uiLanguage, () ->
@@ -816,6 +832,7 @@ public class AiAgentController {
         if (!authorizedOfficial) chatModelFactory.ensurePaidAccess(userId);
         final Long effectiveUserId = userId;
         final String uiLanguage = com.checkba.service.AppLanguageScope.current();
+        starter.userAsked("pptx-service", "mineru-service");
         java.util.concurrent.CompletableFuture.runAsync(() -> com.checkba.service.AppLanguageScope.run(uiLanguage, () ->
             com.checkba.service.ai.PlatformAiUserScope.run(effectiveUserId, () -> {
                 try {
@@ -1028,6 +1045,13 @@ public class AiAgentController {
         /** 可选：用户眼前开着的是助理写在自己工作区里的文件（dev-board#2588）。它不属于这个案件，不作 activeContext 带来。 */
         private boolean assistantFileOpen;
         /**
+         * 这一轮是从手机或网页远程发起的（dev-board#1918）：只读，见 {@code RemoteTurnPolicy}。随收件箱落库，重试、排队、重启续跑都还在。
+         * 由 {@code RemoteTurnPolicy.prepare} 置位；客户端自己带 true 只会收紧它自己这一轮。
+         */
+        private boolean remoteReadOnly;
+        /** 远程回答的是哪一道提问，由 {@code RemoteChatTurns} 写入；同一编号重发时核对，别的地方不用。 */
+        private String remoteQuestionId;
+        /**
          * @deprecated 单选时代的字段，已收编为「只有一项的 {@link #skillIds}」。
          * 保留只为兼容不发 skillIds 的存量客户端；新客户端一律用 skillIds。
          */
@@ -1108,6 +1132,10 @@ public class AiAgentController {
         public void setSkillIds(java.util.List<String> skillIds) { this.skillIds = skillIds; }
         public boolean isAssistantFileOpen() { return assistantFileOpen; }
         public void setAssistantFileOpen(boolean assistantFileOpen) { this.assistantFileOpen = assistantFileOpen; }
+        public boolean isRemoteReadOnly() { return remoteReadOnly; }
+        public void setRemoteReadOnly(boolean remoteReadOnly) { this.remoteReadOnly = remoteReadOnly; }
+        public String getRemoteQuestionId() { return remoteQuestionId; }
+        public void setRemoteQuestionId(String remoteQuestionId) { this.remoteQuestionId = remoteQuestionId; }
         public boolean isDecisionAssistEnabled() { return decisionAssistEnabled; }
         /** X39：接着写上一条中途断开的回答（不新建用户消息，续写追加到同一条回答）。 */
         private boolean continueTurn;

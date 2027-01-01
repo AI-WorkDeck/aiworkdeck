@@ -15,6 +15,8 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class ProjectAiMessageService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     /** C34 标题清理要去掉的中断标记（每种应用语言的写法，与写入同一来源，审查 2317 R3-1）。 */
     private static final String INTERRUPTION_MARKERS = java.util.stream.Stream.of(
@@ -66,6 +68,13 @@ public class ProjectAiMessageService {
     private com.checkba.service.ai.AgentInboxService agentInboxService;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.InlineContentCache inlineContentCache;
+    /** dev-board#3049: which conversation a marked file came from. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcLabelLedger aigcLabelLedger;
+
+    void setAigcLabelLedgerForTest(com.checkba.service.aigc.AigcLabelLedger ledger) {
+        this.aigcLabelLedger = ledger;
+    }
     /** dev-board#2604: the AI-edit ledger's records go with the conversation. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.EditLedgerFiles editLedgerFiles;
@@ -113,6 +122,7 @@ public class ProjectAiMessageService {
             return;
         }
         try {
+            if (projects != null && !repository.existsById(messageId)) return; // 案卷删掉时消息已经一起删了
             List<com.checkba.model.entity.ProjectAiMessageAttachment> rows = new java.util.ArrayList<>();
             LocalDateTime now = LocalDateTime.now();
             for (AttachmentRecord r : records) {
@@ -133,7 +143,22 @@ public class ProjectAiMessageService {
         }
     }
 
+    /** 这段对话用到过「只用本机 AI」的知识库笔记（dev-board#3009）：之后只能用本机的模型，也不从它生成别的东西。 */
+    public boolean localOnly(String conversationId) {
+        return conversationId != null && repository.existsByConversationIdAndLocalOnlyTrue(conversationId);
+    }
+
+    /** 从这条消息起，对话里有了那样的内容。记不上就抛异常，调用方据此不放入内容。 */
+    public void markLocalOnly(Long messageId) {
+        if (repository.markLocalOnly(messageId) != 1) throw new java.util.NoSuchElementException("message " + messageId);
+    }
+
+    private void carryLocalOnly(ProjectAiMessage msg) {
+        if (localOnly(msg.getConversationId())) msg.setLocalOnly(true);
+    }
+
     private void mirror(ProjectAiMessage msg) {
+        if (Boolean.TRUE.equals(msg.getLocalOnly())) return;
         if (addinConvSyncService != null) {
             addinConvSyncService.record(msg);
         }
@@ -149,6 +174,7 @@ public class ProjectAiMessageService {
         } catch (NumberFormatException e) {
             return;
         }
+        if (projectGone(projectId)) return;
         LocalDateTime now = LocalDateTime.now();
 
         ProjectAiMessage userMsg = new ProjectAiMessage();
@@ -159,6 +185,7 @@ public class ProjectAiMessageService {
         userMsg.setConversationId(conversationId);
         userMsg.setConversationScope(conversationScopeOf(conversationId));
         userMsg.setCreatedAt(now);
+        carryLocalOnly(userMsg);
         repository.save(userMsg);
 
         ProjectAiMessage aiMsg = new ProjectAiMessage();
@@ -169,6 +196,7 @@ public class ProjectAiMessageService {
         aiMsg.setConversationId(conversationId);
         aiMsg.setConversationScope(conversationScopeOf(conversationId));
         aiMsg.setCreatedAt(LocalDateTime.now());
+        carryLocalOnly(aiMsg);
         repository.save(aiMsg);
         mirror(userMsg);
         mirror(aiMsg);
@@ -242,6 +270,7 @@ public class ProjectAiMessageService {
         msg.setConversationId(conversationId);
         msg.setConversationScope(conversationScopeOf(conversationId));
         msg.setCreatedAt(java.time.LocalDateTime.now());
+        carryLocalOnly(msg);
         repository.save(msg);
         mirror(msg);
         return msg.getId();
@@ -311,6 +340,10 @@ public class ProjectAiMessageService {
                 existing.setAmountNote(amountNote);
                 if (answeredModel != null) existing.setAnsweredModel(answeredModel);
                 if (reasoning != null) existing.setReasoning(reasoning);
+                if (localOnly(existing.getConversationId())) {
+                    markLocalOnly(existing.getId());
+                    existing.setLocalOnly(true);
+                }
                 repository.save(existing);
                 mirror(existing);
                 return existing.getId();
@@ -329,6 +362,7 @@ public class ProjectAiMessageService {
         msg.setConversationId(conversationId);
         msg.setConversationScope(conversationScopeOf(conversationId));
         msg.setCreatedAt(java.time.LocalDateTime.now());
+        carryLocalOnly(msg);
         repository.save(msg);
         mirror(msg);
         return msg.getId();
@@ -552,6 +586,46 @@ public class ProjectAiMessageService {
         scope = com.checkba.service.ai.ConversationIssuanceService.normalizeScope(scope);
         List<Object[]> results = scope == null ? repository.findConversationSummaries(projectId, userId)
                 : repository.findScopedConversationSummaries(projectId, userId, scope);
+        return conversationRows(results);
+    }
+
+    /**
+     * 一次取回多个项目里本人的对话：每个项目先给 perProject 条（置顶在前，其余按最近活跃），
+     * {@code always} 认得的对话（正在跑、等你处理的）不受条数限制。没有对话的项目不出现。
+     * 哪些项目能看由调用方决定，这里只按传进来的取。
+     *
+     * @return projectId → { total, conversations }，conversations 的每一行与 {@link #listConversations} 相同
+     */
+    public java.util.Map<Long, java.util.Map<String, Object>> listRecentConversations(java.util.Collection<Long> projectIds, Long userId,
+            int perProject, java.util.function.Predicate<String> always) {
+        java.util.Map<Long, java.util.Map<String, Object>> out = new java.util.LinkedHashMap<>();
+        if (userId == null || projectIds == null || projectIds.isEmpty()) return out;
+        java.util.Map<Long, List<Object[]>> heads = new java.util.LinkedHashMap<>();
+        for (Object[] head : repository.findConversationHeads(projectIds, userId)) {
+            heads.computeIfAbsent((Long) head[0], id -> new java.util.ArrayList<>()).add(head);
+        }
+        java.util.Set<String> picked = new java.util.LinkedHashSet<>();
+        heads.values().forEach(list -> {
+            list.sort(java.util.Comparator.comparing((Object[] head) -> truthy(head[3]) ? 0 : 1));
+            for (int i = 0; i < list.size(); i++) {
+                String id = (String) list.get(i)[1];
+                if (i < perProject || always.test(id)) picked.add(id);
+            }
+        });
+        java.util.Map<Object, java.util.Map<String, Object>> rows = new java.util.HashMap<>();
+        List<String> ids = List.copyOf(picked);
+        // 一条语句的参数个数有上限，分批取
+        for (int i = 0; i < ids.size(); i += 500) {
+            conversationRows(repository.findConversationSummariesByIds(ids.subList(i, Math.min(ids.size(), i + 500)), userId))
+                    .forEach(row -> rows.put(row.get("conversationId"), row));
+        }
+        heads.forEach((projectId, list) -> out.put(projectId, new java.util.LinkedHashMap<>(java.util.Map.of(
+                "total", list.size(),
+                "conversations", list.stream().map(head -> rows.get(head[1])).filter(java.util.Objects::nonNull).toList()))));
+        return out;
+    }
+
+    private List<java.util.Map<String, Object>> conversationRows(List<Object[]> results) {
         // 「分支自 <父标题>」角标的素材（dev-board#779 K18）：父会话不一定在这一页里，
         // 逐条查是 N+1，所以先把这一页引用到的父会话 id 收齐，一次查回标题。
         java.util.Set<String> parentIds = results.stream()
@@ -686,6 +760,7 @@ public class ProjectAiMessageService {
         msg.setSourceChannel(sourceChannel);
         msg.setSourceMessageId(sourceMessageId);
         msg.setCreatedAt(createdAt);
+        carryLocalOnly(msg);
         return repository.save(msg);
     }
 
@@ -778,6 +853,8 @@ public class ProjectAiMessageService {
             copy.setReasoning(m.getReasoning());
             copy.setAmountNote(m.getAmountNote());
             copy.setAnsweredModel(m.getAnsweredModel());
+            copy.setLocalOnly(m.getLocalOnly());
+            copy.setAigcLabel(m.getAigcLabel());
             copy.setClientRequestId(m.getClientRequestId());
             copy.setConversationId(newConversationId);
             copy.setConversationScope(source.get(0).getConversationScope());
@@ -1032,6 +1109,7 @@ public class ProjectAiMessageService {
         if (conversationSummaries != null) conversationSummaries.deleteByConversationId(conversationId);
         if (inlineContentCache != null) inlineContentCache.evict(conversationId);
         if (editLedgerFiles != null) editLedgerFiles.deleteConversation(conversationId);
+        if (aigcLabelLedger != null) aigcLabelLedger.deleteConversation(conversationId);
         repository.deleteByConversationId(conversationId);
     }
 
@@ -1144,6 +1222,7 @@ public class ProjectAiMessageService {
                     break;
                 }
             }
+            if (localOnly(conversationId)) return; // 读完再看（dev-board#3009）：这些话之后会交给别的模型
             harnessEvolutionService.recordRollbackSignal(
                     conversationId, userId, target.getProjectId(), rolledBackUser, rolledBackAssistant);
         } catch (Exception e) {
@@ -1246,6 +1325,9 @@ public class ProjectAiMessageService {
                 if (name != null) {
                     nameByUserId.put(user.getId(), name);
                 }
+            }
+            for (Long id : ownerIds) {
+                if (!nameByUserId.containsKey(id)) nameByUserId.put(id, com.checkba.service.account.AccountNames.shown(accountNames, id, null));
             }
         }
 

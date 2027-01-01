@@ -1,0 +1,368 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// utils/docxEngineShape.js without an engine: what it hands over, and what it makes of the exports the engine is known
+// to write (copied from real ones). The same files on the real engine: tests/lowa-e2e/docx-untouched-text.mjs.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import JSZip from 'jszip'
+import { shapeForEngine, restoreFromEngine, withEngineShape } from '../../src/utils/docxEngineShape.js'
+import { cases, docx, story } from '../lowa-e2e/fixtures/untouched-text-docx.mjs'
+
+const read = async (bytes, name = 'document') => (await JSZip.loadAsync(bytes)).file(`word/${name}.xml`).async('string')
+const write = async (bytes, change, name = 'document') => {
+  const zip = await JSZip.loadAsync(bytes)
+  zip.file(`word/${name}.xml`, change(await zip.file(`word/${name}.xml`).async('string')))
+  return zip.generateAsync({ type: 'uint8array' })
+}
+const p = (inner, properties = '') => `<w:p>${properties && `<w:pPr>${properties}</w:pPr>`}${inner}</w:p>`
+const t = text => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`
+const dt = text => `<w:r><w:delText xml:space="preserve">${text}</w:delText></w:r>`
+const by = (author = '甲', id = 1) => `w:id="${id}" w:author="${author}" w:date="2026-12-01T00:00:00Z"`
+const FRAME = '<w:framePr w:hSpace="180" w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:y="1"/>'
+const PICTURE = '<w:r><w:drawing><wp:anchor distT="0"><wp:docPr id="7" name="P"/><pic:pic/></wp:anchor></w:drawing></w:r>'
+const text = xml => xml.split('<').map(part => part.slice(part.indexOf('>') + 1)).join('')
+/** Opens `body`, and restores an export whose document says what `engine` makes of the opened one. */
+async function through(body, engine = xml => xml, { marks, ...parts } = {}) {
+  const { bytes, state } = await shapeForEngine(await docx(body, parts))
+  return read(await restoreFromEngine(await write(bytes, engine), state, marks))
+}
+
+test('every sample says the same once reworded and put back', async () => {
+  for (const [name, file] of await cases()) {
+    const { bytes, state } = await shapeForEngine(file), back = await restoreFromEngine(bytes, state)
+    // The compatibility mode is put back into the one the engine writes itself, see below.
+    assert.deepEqual({ ...await story(back), mode: '' }, { ...await story(file), mode: '' }, name)
+    assert.doesNotMatch(await read(back), /_awd(?:sec|frame|rev|end)_|[\u2062\u2063\u2064\u0001]/, name)
+  }
+})
+
+test('a file without any of the forms passes as the same object, both ways', async () => {
+  const file = await docx(p(t('一')) + p(t('二') + `<w:ins ${by()}>${t('加')}</w:ins>` + t('三')))
+  const { bytes, state } = await shapeForEngine(file)
+  assert.equal(bytes, file)
+  assert.equal(state, null)
+  assert.equal(await restoreFromEngine(file, state), file)
+})
+
+test('anything that is no Word package passes as the same object', async () => {
+  const zip = new JSZip()
+  zip.file('xl/workbook.xml', '<workbook/>')
+  for (const file of [await zip.generateAsync({ type: 'uint8array' }), new TextEncoder().encode('%PDF-1.7 a file of some length'), new Uint8Array(0), new Uint8Array([0x50, 0x4b, 3, 4, ...Array(40).fill(1)])]) {
+    const { bytes, state } = await shapeForEngine(file)
+    assert.equal(bytes, file)
+    assert.equal(state, null)
+    assert.equal(await restoreFromEngine(file, null), file)
+  }
+})
+
+// A run of paragraphs deleted whole is one deletion to the engine: its bookmark starts in the first paragraph and
+// again, under another id, in the last, where it ends.
+test('a deletion the export left out over several paragraphs is put back in all of them', async () => {
+  const mark = id => `<w:bookmarkStart w:id="${id}" w:name="_awdrev_0"/>`
+  const xml = await through(p(t('x')), () => `<w:document><w:body>${p(mark(3) + t('第一段'))}${p(t('第二段'))}${p(mark(4) + t('第三段') + '<w:bookmarkEnd w:id="4"/>' + t('留下'))}</w:body></w:document>`,
+    { marks: [{ name: '_awdrev_0', changes: [{ type: 'Delete', author: '甲 & 乙', date: '2026-12-01T00:00:00Z' }] }] })
+  assert.equal(xml.match(/<w:del w:id="\d+" w:author="甲 &amp; 乙" w:date="2026-12-01T00:00:00Z"><w:r><w:delText xml:space="preserve">第.段<\/w:delText><\/w:r><\/w:del>/g)?.length, 3)
+  assert.match(xml, /<w:t xml:space="preserve">留下/)
+  assert.doesNotMatch(xml, /bookmark/)
+  assert.equal(new Set(xml.match(/<w:del w:id="\d+"/g)).size, 3, 'each with an id of its own')
+})
+
+test('a change the export did write is not written twice, and a mark without its end only goes', async () => {
+  const marks = [{ name: '_awdrev_0', changes: [{ type: 'Insert', author: '甲' }] }, { name: '_awdrev_1', changes: [{ type: 'Delete', author: '甲' }] }]
+  const written = `<w:ins ${by()}>${t('加上')}</w:ins>`
+  const xml = await through(p(t('x')), () => `<w:document><w:body>${p('<w:bookmarkStart w:id="1" w:name="_awdrev_0"/>' + written + '<w:bookmarkEnd w:id="1"/>')}${p('<w:bookmarkStart w:id="2" w:name="_awdrev_1"/>' + t('留下'))}</w:body></w:document>`, { marks })
+  assert.equal(xml, `<w:document><w:body>${p(written)}${p(t('留下'))}</w:body></w:document>`)
+})
+
+test('a deletion of an insertion is put back inside it', async () => {
+  const xml = await through(p(t('x')), () => `<w:document><w:body>${p('<w:bookmarkStart w:id="1" w:name="_awdrev_0"/>' + t('字') + '<w:bookmarkEnd w:id="1"/>')}</w:body></w:document>`,
+    { marks: [{ name: '_awdrev_0', changes: [{ type: 'Insert', author: '甲' }, { type: 'Delete', author: '乙' }] }] })
+  assert.match(xml, /<w:ins [^>]*甲"><w:del [^>]*乙"><w:r><w:delText [^>]*>字<\/w:delText><\/w:r><\/w:del><\/w:ins>/)
+})
+
+// The engine writes a paragraph's tracked end as an element with an end tag and nothing in it.
+test('tracked paragraph ends written as empty elements stay when objects and numbers are taken out of changes', async () => {
+  const INS = `<w:rPr><w:ins ${by('甲', 8)}></w:ins></w:rPr>`, DEL = `<w:rPr><w:del ${by('甲', 9)}></w:del></w:rPr>`
+  const file = p(t('前半'), INS) + p(t('甲段') + PICTURE + `<w:del ${by()}>${dt('尾巴')}</w:del>`, DEL) + p(t('末'))
+  const xml = await through(file, x => x.replace(PICTURE + `<w:del ${by()}>`, `<w:del ${by()}>` + PICTURE))
+  assert.ok(xml.includes(INS) && xml.includes(DEL), xml)
+  assert.ok(xml.indexOf('</w:drawing>') < xml.indexOf('尾巴') && !/<w:del [^>]*[^/]>(?:(?!<\/w:del>).)+<\/w:drawing>/.test(xml), 'picture outside the deletion')
+  assert.match(xml, /尾巴<\/w:delText><\/w:r><\/w:del>/)
+
+  const note = p('<w:r><w:footnoteRef/></w:r>' + t('注'), INS) + p(t('注二'))
+  const source = await docx(p(t('正文') + '<w:r><w:footnoteReference w:id="1"/></w:r>'), { footnotes: { 1: `${p(`<w:ins ${by()}><w:r><w:footnoteRef/></w:r>${t('新注')}</w:ins>`, INS)}${note}` } })
+  const { bytes, state } = await shapeForEngine(source)
+  assert.equal((await read(bytes, 'footnotes')).split(INS).length, 3)
+  assert.equal((await read(await restoreFromEngine(bytes, state), 'footnotes')).split(INS).length, 3)
+})
+
+test('a picture that a tracked change really holds stays in it', async () => {
+  const body = p(t('前') + `<w:del ${by()}>${dt('删一')}${PICTURE}${dt('删二')}</w:del>` + t('后') + PICTURE.replace('"P"', '"Q"'))
+  assert.match(await through(body), /<w:del [^>]*>(?:(?!<\/w:del>).)*name="P"/)
+})
+
+test('the two marks the engine puts beside a tracked floating picture go, those of the file stay', async () => {
+  const Z = '\u200b', tracked = (a, b) => p(`<w:del ${by()}>${dt(a)}${PICTURE}${dt(b)}</w:del>`)
+  assert.equal(text(await through(tracked('一', '二'), x => x.replace('>一<', `>一${Z}<`).replace('>二<', `>${Z}二<`))), '一二')
+  assert.equal(text(await through(p(t('自' + Z + '己')) + tracked('一', '二'), x => x.replace('>一<', `>一${Z}<`).replace('>二<', `>${Z}二<`))), `自${Z}己一二`)
+})
+
+test('the names that keep two changes apart are for the engine only', async () => {
+  const nested = p(`<w:ins ${by()}>${t('加')}<w:del ${by('甲', 2)}>${dt('删')}</w:del></w:ins>` + t('后'))
+  const neighbours = p(t('一') + `<w:ins ${by('乙', 3)}>${t('末')}</w:ins>`) + p(`<w:ins ${by('乙', 4)}>${t('首')}</w:ins>` + t('二'))
+  const file = await docx(nested + neighbours), { bytes, state } = await shapeForEngine(file), opened = await read(bytes)
+  assert.deepEqual([...opened.matchAll(/w:author="([^"]*)"/g)].map(m => m[1]), ['甲', '甲\u2062', '乙', '乙\u2062'])
+  assert.equal(await read(await restoreFromEngine(bytes, state)), await read(file))
+})
+
+test('two insertions with an inserted paragraph break between them stay one', async () => {
+  const file = await docx(p(`<w:ins ${by()}>${t('末')}</w:ins>`, `<w:rPr><w:ins ${by('甲', 5)}/></w:rPr>`) + p(`<w:ins ${by('甲', 2)}>${t('首')}</w:ins>`))
+  assert.equal((await shapeForEngine(file)).bytes, file)
+})
+
+test('a frame position comes back at its own paragraph only, in schema order', async () => {
+  const cell = inner => `<w:tbl><w:tblPr/><w:tr><w:tc>${inner}</w:tc></w:tr></w:tbl>`
+  const body = cell(p(t('框'), '<w:pStyle w:val="a"/>' + FRAME + '<w:jc w:val="center"/>')) + p(t('前') + `<w:ins ${by()}>${t('加')}</w:ins>`)
+  const back = '<w:pPr><w:pStyle w:val="a"/>' + FRAME + '<w:jc w:val="center"/></w:pPr>'
+  const file = await docx(body), { bytes } = await shapeForEngine(file)
+  assert.doesNotMatch(await read(bytes), /framePr/)
+  assert.ok((await through(body)).includes(back))
+  // A copied paragraph brings the mark under a name ending in a number.
+  const copied = await through(body, x => x.replace(/<w:p><w:pPr>.*?<\/w:p>/, para => para + para.replace(/(_is)"/, '$11"').replaceAll(/w:id="991\d+"/g, 'w:id="77"')))
+  assert.equal(copied.match(/<w:framePr/g).length, 1)
+  assert.doesNotMatch(copied, /_awdframe_/)
+  // Joined to the paragraph before it, the text goes on without the position.
+  assert.doesNotMatch(await through(body, x => x.replace(/(<w:p><w:pPr>.*?<\/w:pPr>)/, '$1' + t('前一段'))), /framePr|_awdframe_/)
+  // Given another position since then.
+  const other = FRAME.replace('w:y="1"', 'w:y="9"'), moved = await through(body, x => x.replace('<w:pStyle w:val="a"/>', '<w:pStyle w:val="a"/>' + other))
+  assert.ok(moved.includes(other) && !moved.includes(FRAME))
+})
+
+test('a frame the engine reads correctly is left alone', async () => {
+  const cell = `<w:tbl><w:tblPr/><w:tr><w:tc>${p(t('格'), FRAME)}</w:tc></w:tr></w:tbl>`, change = p(`<w:ins ${by()}>${t('加')}</w:ins>`)
+  for (const body of [p(t('边注'), FRAME) + p(t('正文')) + p(t('正文')), p(t('信头'), FRAME) + cell + p(t('正文')), change + cell + p(t('正文'))]) {
+    const file = await docx(body)
+    assert.equal((await shapeForEngine(file)).bytes, file)
+  }
+  // Only a frame that opens the document goes with the frames of the table after it.
+  const left = async body => (await read((await shapeForEngine(await docx(body))).bytes)).split('<w:framePr').length - 1
+  assert.equal(await left(p(t('信头'), FRAME) + cell + p(t('正文')) + p(t('正文')) + change), 0)
+  assert.equal(await left(p(t('正文')) + p(t('信头'), FRAME) + cell + p(t('正文')) + p(t('正文')) + change), 1)
+})
+
+test('a paragraph end before a table is a change again only while its own change is there', async () => {
+  const table = '<w:tbl><w:tblPr/><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>', change = (kind, inner) => `<w:${kind} ${by()}>${inner}</w:${kind}>`
+  const end = (kind, more = '') => `<w:rPr><w:${kind} ${by('甲', 5)}/>${more}</w:rPr>`, gone = change('del', dt('删掉的一段'))
+  // What the engine writes: no mark at the end, and formatting tracked before rPr.
+  const engine = x => x.replace(/<w:(?:ins|del) [^>]*w:id="5"[^>]*\/>|<w:(?:ins|del) w:id="5"[^>]*\/>/g, ''), marks = x => (x.match(/<w:rPr>(?:<w:(?:ins|del) [^>]*\/>)+/g) || []).length
+  const body = p(t('前')) + p(gone, end('del', '<w:b/>')) + table + p(t('后') + change('ins', t('别处加的')))
+  const back = await through(body, engine)
+  assert.match(back, /<w:pPr><w:rPr><w:del [^>]*\/><w:b\/><\/w:rPr><\/w:pPr>/)
+  assert.doesNotMatch(back, /_awdend_/)
+  assert.equal(marks(await through(body)), 1, 'a mark the engine did write is not written twice')
+  const after = async change => marks(await through(body, x => change(engine(x))))
+  assert.equal(await after(x => x.replace(gone, '')), 0, 'accepted')
+  assert.equal(await after(x => x.replace(gone, t('删掉的一段'))), 0, 'rejected')
+  assert.equal(await after(x => x.replace(gone, gone + t('后打的字'))), 1, 'typed after it')
+  assert.equal(await after(x => x.replace(table, p(t('表没了')))), 0, 'no table any more')
+  assert.equal(await after(x => x.replace(/<w:p><w:pPr>.*?<\/w:p>/, para => para.replace('_is"', '_is1"'))), 0, 'a copy')
+  assert.equal(await after(x => x.replace('<w:rPr><w:b/></w:rPr>', '')), 1, 'without run properties')
+  assert.match(await through(body, x => engine(x).replace(/<w:pPr><w:rPr><w:b\/><\/w:rPr><\/w:pPr>/, '')), /<w:p><w:pPr><w:rPr><w:del [^>]*\/><\/w:rPr><\/w:pPr><w:del /)
+  assert.match(await through(body, x => engine(x).replace('<w:rPr><w:b/></w:rPr>', `<w:pPrChange ${by('甲', 9)}><w:pPr><w:rPr/></w:pPr></w:pPrChange>`)), /<w:pPr><w:rPr><w:del [^>]*\/><\/w:rPr><w:pPrChange /)
+  for (const own of ['<w:rPr></w:rPr>', '<w:rPr/>', '<w:rPr><w:b/></w:rPr>']) {
+    const formatted = await through(body, x => engine(x).replace('<w:rPr><w:b/></w:rPr>', `<w:pPrChange ${by('甲', 9)}><w:pPr><w:rPr/></w:pPr></w:pPrChange>` + own))
+    assert.match(formatted, /<\/w:pPrChange><w:rPr><w:del [^>]*\/>(?:<w:b\/>)?<\/w:rPr><\/w:pPr>/, 'into the rPr the engine wrote, no second one')
+    assert.equal(marks(formatted), 1)
+  }
+  // An empty paragraph shows no change of its own: it follows the others of the file.
+  const empty = p('', end('del')) + table + p(t('后') + change('ins', t('别处加的')))
+  assert.equal(marks(await through(empty, engine)), 1)
+  assert.equal(marks(await through(empty, x => engine(x).replace(/<\/?w:ins[^>]*>/g, ''))), 0, 'all of them accepted')
+  assert.equal(marks(await through(p('', end('ins')) + table, engine)), 1, 'none but this one')
+})
+
+test('an insertion deleted again at the end of a paragraph gets a character after it, for the engine only', async () => {
+  const again = `<w:ins ${by()}><w:del ${by('乙', 2)}>${dt('字')}</w:del></w:ins>`, opened = async body => read((await shapeForEngine(await docx(body))).bytes)
+  assert.match(await opened(p(t('前') + again)), /<\/w:del><\/w:ins><w:del [^>]*w:author="乙" w:date="2026-12-01T00:00:00Z"><w:r><w:delText>\u2063<\/w:delText><\/w:r><\/w:del><\/w:p>/)
+  assert.doesNotMatch(await opened(p(again + t('后')) + p(`<w:ins ${by()}>${t('加')}</w:ins>`) + p(`<w:del ${by()}>${dt('删')}</w:del>`)), /\u2063/, 'where nothing is lost')
+  assert.doesNotMatch(await opened(p(t('自\u2063己')) + p(again)), /<w:delText>\u2063/, 'a file with such characters of its own')
+  // Joined to the deletion before it, turned into plain text by a rejection, or typed after.
+  const plain = p(t('前') + again)
+  assert.equal(await through(plain, x => x.replace('字</w:delText></w:r></w:del></w:ins>', '字</w:delText></w:r></w:del></w:ins><w:bookmarkEnd w:id="9"/>').replace(/<w:del [^>]*><w:r><w:delText>(\u2063)<\/w:delText><\/w:r><\/w:del>/, t('$1后打的'))), (await read(await docx(p(t('前') + again + '<w:bookmarkEnd w:id="9"/>' + t('后打的'))))))
+  assert.equal(await through(plain, x => x.replace(again, '')), await read(await docx(p(t('前')))), 'accepted: nothing is left of it')
+})
+
+test('a paragraph end that was added and deleted again gets back the half the engine drops', async () => {
+  const both = `<w:rPr><w:ins ${by('甲', 5)}/><w:del ${by('乙', 6)}/></w:rPr>`, body = p('', both) + p(t('后') + `<w:ins ${by()}>${t('加')}</w:ins>`)
+  const dropped = x => x.replace(/<w:ins w:id="5"[^>]*\/>/, '')
+  assert.match(await through(body, dropped), /<w:rPr><w:ins [^>]*"甲"[^>]*\/><w:del w:id="6" [^>]*\/><\/w:rPr>/)
+  assert.doesNotMatch(await through(body, x => dropped(x).replace(/<w:del w:id="6"[^>]*\/>/, '')), /<w:rPr><w:ins/, 'its deletion rejected')
+})
+
+test('the end of a paragraph goes before section properties, empty ones too', async () => {
+  const table = '<w:tbl><w:tblPr/><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>'
+  for (const sect of ['<w:sectPr/>', '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr>']) {
+    const body = p(`<w:del ${by()}>${dt('删')}</w:del>`, `<w:rPr><w:del ${by('甲', 5)}/></w:rPr>` + sect) + table + p('')
+    assert.match(await through(body, x => x.replace(/<w:rPr><w:del [^>]*\/><\/w:rPr>/, '')), /<w:pPr><w:rPr><w:del [^>]*\/><\/w:rPr><w:sectPr/)
+  }
+})
+
+test('a section keeps its odd-page start when it is copied, and loses it with its text', async () => {
+  const sect = type => `<w:sectPr>${type && `<w:type w:val="${type}"/>`}<w:pgSz w:w="11906" w:h="16838"/></w:sectPr>`
+  const body = p(t('一'), sect('')) + p(t('二')) + sect('oddPage')
+  const { bytes } = await shapeForEngine(await docx(body))
+  assert.match(await read(bytes), /_awdsec_\w+_1_odd".*w:val="nextPage"/)
+  assert.equal((await through(body)).match(/w:val="oddPage"/g).length, 1)
+  assert.doesNotMatch(await through(body, x => x.replace(/<w:bookmarkStart[^>]*_awdsec_[^>]*><w:bookmarkEnd[^>]*>/, '')), /oddPage|_awdsec_/)
+  const foreign = '<w:bookmarkStart w:id="5" w:name="_awdsec_abcdefgh_0_even"/><w:bookmarkEnd w:id="5"/>'
+  assert.doesNotMatch(await through(body, x => x.replace('<w:body><w:p>', '<w:body><w:p>' + foreign)), /evenPage/, 'a mark of another file says nothing')
+})
+
+test('an older Word mode is kept from the engine and written back', async () => {
+  const table = `<w:tbl><w:tblPr/><w:tr><w:tc>${p(t('签字  '))}</w:tc></w:tr></w:tbl>`, file = await docx(table + p(''), { mode: 12 })
+  const { bytes, state } = await shapeForEngine(file)
+  assert.doesNotMatch(await read(bytes, 'settings'), /compatibilityMode/)
+  const exported = await write(bytes, x => x.replace('</w:compat>', '<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>'), 'settings')
+  assert.match(await read(await restoreFromEngine(exported, state), 'settings'), /compatibilityMode"[^>]*w:val="12"/)
+  assert.equal((await shapeForEngine(await docx(table + p('')))).state, null, 'the current mode is no concern')
+})
+
+// ---- the relay
+
+const FORMATTED = p(t('x'), `<w:jc w:val="center"/><w:pPrChange ${by()}><w:pPr/></w:pPrChange>`)
+const ODD = p(t('一'), '<w:sectPr/>') + p(t('二')) + '<w:sectPr><w:type w:val="oddPage"/></w:sectPr>'
+function editor() {
+  const sent = [], held = {}
+  const relay = withEngineShape({ dispose() { held.disposed = true }, async executeCommand(action, params) {
+    sent.push([action, params])
+    if (action === 'load_document') { if (held.refuse) return { success: false, message: 'no' }; if (params.bytes) held.bytes = params.bytes }
+    if (action === 'export_document') return held.disposed ? { success: false, message: 'disposed' } : { success: true, bytes: held.bytes, editGen: 4, ...(params?.revisionMarks ? { revisionMarks: [] } : {}) }
+    return { success: true, action }
+  } })
+  return { relay, sent, held }
+}
+
+test('commands sent while a file is being reworded go after it, in order', async () => {
+  const { relay, sent } = editor(), file = await docx(ODD)
+  const all = [relay.executeCommand('load_document', { bytes: file }), relay.executeCommand('get_doc_kind'), relay.executeCommand('export_document', { name: 'a.docx' })]
+  const [, , saved] = await Promise.all(all)
+  assert.deepEqual(sent.map(([action]) => action), ['load_document', 'get_doc_kind', 'export_document'])
+  assert.match(await read(saved.bytes), /oddPage/)
+  assert.equal(saved.editGen, 4)
+})
+
+test('a file that did not open leaves the open one its state', async () => {
+  const { relay, held } = editor()
+  await relay.executeCommand('load_document', { bytes: await docx(ODD) })
+  held.refuse = true
+  await relay.executeCommand('load_document', { bytes: await docx(p(t('别的'))) })
+  assert.match(await read((await relay.executeCommand('export_document', {})).bytes), /oddPage/)
+  held.refuse = false
+  await relay.executeCommand('load_document', { blank: true })
+  held.bytes = await docx(p(t('空白')))
+  assert.equal((await relay.executeCommand('export_document', {})).bytes, held.bytes)
+})
+
+test('the places next to tracked formatting are asked for, and once more when it came in since', async () => {
+  const { relay, sent, held } = editor(), asked = () => sent.filter(([action]) => action === 'export_document').map(([, params]) => !!params?.revisionMarks)
+  await relay.executeCommand('load_document', { bytes: await docx(FORMATTED) })
+  assert.equal('revisionMarks' in await relay.executeCommand('export_document', {}), false, 'not passed on')
+  assert.deepEqual(asked(), [true])
+  await relay.executeCommand('load_document', { bytes: await docx(p(t('x'))) })
+  await relay.executeCommand('export_document', {})
+  assert.deepEqual(asked(), [true, false])
+  held.bytes = await docx(FORMATTED)
+  await relay.executeCommand('export_document', {})
+  await relay.executeCommand('export_document', {})
+  assert.deepEqual(asked(), [true, false, false, true, true])
+})
+
+test('a comparison rewords both files, and one against an older version keeps what the open document needs', async () => {
+  const { relay, sent, held } = editor()
+  await relay.executeCommand('build_comparison_document', { baseBytes: await docx(ODD), revisedBytes: await docx(ODD) })
+  for (const key of ['baseBytes', 'revisedBytes']) assert.match(await read(sent[0][1][key]), /_awdsec_/)
+  await relay.executeCommand('load_document', { bytes: await docx(ODD) })
+  const open = held.bytes
+  await relay.executeCommand('compare_document', { baseBytes: await docx(p(t('旧稿'))) })
+  held.bytes = open
+  assert.match(await read((await relay.executeCommand('export_document', {})).bytes), /oddPage/)
+})
+
+test('a relay closed while an export is under way does not hand the file out', async () => {
+  const { relay } = editor()
+  await relay.executeCommand('load_document', { bytes: await docx(ODD) })
+  const saved = relay.executeCommand('export_document', {})
+  relay.dispose()
+  assert.equal((await saved).success, false)
+})
+
+// The putting back comes after the check of the save (utils/docxSaveGuard.js), so what it wrote is read once more.
+/** Saves `made` out of a relay that has `file` open; `marks` is what the engine says of the changes it left out. */
+async function saving(file, made, marks) {
+  const relay = withEngineShape({ dispose() {}, async executeCommand(action, params) {
+    if (action === 'export_document') return { success: true, bytes: await made(), editGen: 4, ...(marks ? { revisionMarks: marks } : {}) }
+    return { success: true }
+  } })
+  await relay.executeCommand('load_document', { bytes: file })
+  return relay.executeCommand('export_document', {})
+}
+const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+const LEFT_OUT = inner => `<w:document ${W}><w:body>${p('<w:bookmarkStart w:id="1" w:name="_awdrev_0"/>' + t('字') + '<w:bookmarkEnd w:id="1"/>' + inner)}</w:body></w:document>`
+const change = author => [{ name: '_awdrev_0', changes: [{ type: 'Insert', author }] }]
+
+test('a save that putting back would break is refused, with the message there is', async () => {
+  const file = await docx(p(t('一'))), made = body => () => write(file, () => body)
+  const good = await saving(file, made(LEFT_OUT('')), change('甲'))
+  assert.match(await read(good.bytes), /<w:ins [^>]*甲"><w:r>/)
+  assert.equal(good.editGen, 4)
+  const { bytes, copy, ...bad } = await saving(file, made(LEFT_OUT('<w:r><w:t>尾\u2063</w:t></w:r>')), change('甲\u0001'))
+  assert.equal(bytes, undefined)
+  assert.deepEqual(bad, { success: false, code: 'DOCX_INVALID_XML', message: 'DOCX_INVALID_XML', retryable: false })
+  assert.equal(await read(copy), `<w:document ${W}><w:body>${p(t('字') + '<w:r><w:t>尾</w:t></w:r>')}</w:body></w:document>`, 'the user can keep a copy: every word, none of our marks')
+})
+
+test('a part that was broken before it was put back is not held against the save', async () => {
+  const file = await docx(p(t('一')))
+  const saved = await saving(file, () => write(file, () => LEFT_OUT('<w:r><x:odd/></w:r>')), change('甲'))
+  assert.equal(saved.success, true)
+  assert.match(await read(saved.bytes), /<w:ins [^>]*甲"><w:r>/)
+})
+
+test('a save whose marks cannot be taken out is refused, not written with them', async () => {
+  const file = await docx(p(`<w:ins ${by()}>${t('加')}<w:del ${by('甲', 2)}>${dt('删')}</w:del></w:ins>`))
+  let opened
+  const relay = withEngineShape({ dispose() {}, async executeCommand(action, params) {
+    if (action === 'load_document') opened = params.bytes
+    return action === 'export_document' ? { success: true, bytes: opened } : { success: true }
+  } })
+  await relay.executeCommand('load_document', { bytes: file })
+  const replace = String.prototype.replace
+  String.prototype.replace = function (what, ...rest) { if (what instanceof RegExp && what.source.startsWith('( w:author=')) throw Error('no'); return replace.call(this, what, ...rest) }
+  let saved
+  try { saved = await relay.executeCommand('export_document', {}) } finally { String.prototype.replace = replace }
+  assert.equal(saved.code, 'DOCX_INVALID_XML')
+  assert.equal(saved.bytes, undefined)
+  const copy = await read(saved.copy)
+  assert.ok(copy.includes('加') && copy.includes('删') && !/[\u2062-\u2064]|_awd/.test(copy))
+})
+
+test('an export whose parts cannot be read back is refused, not written with our marks', async () => {
+  const file = await docx(p(`<w:ins ${by()}>${t('加')}<w:del ${by('甲', 2)}>${dt('删')}</w:del></w:ins>`))
+  const { bytes: opened } = await shapeForEngine(file)
+  assert.match(await read(opened), /\u2062/)
+  // One byte behind the end of the archive: JSZip opens it, the reader of single parts does not.
+  const saved = await saving(file, async () => new Uint8Array([...opened, 0]))
+  assert.deepEqual([saved.code, saved.bytes], ['DOCX_INVALID_XML', undefined])
+  const copy = await read(saved.copy)
+  assert.ok(copy.includes('加') && copy.includes('删') && !/[\u2062-\u2064]|_awd/.test(copy))
+})
+
+test('a contract with fields to fill in gets its copy when putting back fails', async () => {
+  const button = '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> MACROBUTTON NoMacro </w:instrText></w:r><w:r><w:t>[请输入甲方]</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>'
+  const file = await docx(p(button)), made = LEFT_OUT(button + '<w:r><w:t>尾</w:t></w:r>')
+  const saved = await saving(file, () => write(file, () => made), change('甲\u0001'))
+  assert.equal(saved.code, 'DOCX_INVALID_XML')
+  const copy = await read(saved.copy)
+  assert.ok(copy.includes('[请输入甲方]') && copy.includes('尾') && !copy.includes('_awd'))
+})

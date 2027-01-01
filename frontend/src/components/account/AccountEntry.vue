@@ -388,6 +388,7 @@ export default {
   align-items: center;
   justify-content: center;
   background: var(--awd-accent);
+  color: var(--awd-text-on-accent);
   border: 2px solid transparent;
   box-sizing: border-box;
   transition: border-color 0.2s;

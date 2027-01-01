@@ -99,7 +99,7 @@ class FeedbackIngestFloodTest {
         ProjectStorageResolver resolver = mock(ProjectStorageResolver.class);
         when(resolver.globalRoot()).thenReturn(root);
         service = new FeedbackService(repo, attachmentRepo, resolver,
-                new FeedbackContextCollector("cloud-test", ""),
+                new FeedbackContextCollector("cloud-test"),
                 new VoiceTranscriptionService(false, "", "", "", null));
 
         guard = new FeedbackIngestGuard(repo);

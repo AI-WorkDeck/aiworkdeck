@@ -20,6 +20,8 @@ import com.checkba.service.ai.LegalSourceCheck;
 import com.checkba.service.AppLanguageScope;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectFileAccessService;
+import com.checkba.service.ProjectPresence;
+import com.checkba.service.ProjectService;
 import com.checkba.service.account.AccountException;
 import com.checkba.service.revision.PendingRevisionService;
 import com.checkba.storage.StorageServiceFactory;
@@ -78,7 +80,7 @@ public class AssignmentEngine {
 
     static final int GLOBAL_RUNNING_CAP = 2;
     static final Set<String> PAUSING_CODES = Set.of(AssignmentTexts.NO_BALANCE, AssignmentTexts.NOT_SIGNED_IN,
-            AssignmentTexts.NO_ACCESS, AssignmentTexts.MODEL_GONE, AssignmentTexts.CAP, AssignmentTexts.COST_UNKNOWN);
+            AssignmentTexts.NO_ACCESS, AssignmentTexts.NO_OWNER, AssignmentTexts.MODEL_GONE, AssignmentTexts.CAP, AssignmentTexts.COST_UNKNOWN);
     static final Duration QUIET = Duration.ofSeconds(15);
     static final Duration RUN_TIMEOUT = Duration.ofMinutes(15);
     static final Duration COST_REFRESH_EVERY = Duration.ofMinutes(1);
@@ -121,6 +123,47 @@ public class AssignmentEngine {
     @Autowired(required = false)
     void setPendingRevisions(PendingRevisionService pendingRevisions) {
         this.pendingRevisions = pendingRevisions;
+    }
+
+    private ProjectPresence presence;
+
+    @Autowired(required = false)
+    void setPresence(ProjectPresence presence) {
+        this.presence = presence;
+    }
+
+    /** 这个进程交给模型、还没收尾的运行。案卷删掉时行已经结束并清空，停它要靠这里。 */
+    private final Map<Long, AssistantAssignmentRun> live = new ConcurrentHashMap<>();
+
+    /** 案卷删除已提交：它在跑的运行停下，不再花费用（dev-board#3032）。提交回调里没有事务也不能久等，放到守护线程上取消。 */
+    @EventListener
+    public void onProjectDeleted(ProjectService.ProjectDeletedEvent event) {
+        List<AssistantAssignmentRun> gone = live.values().stream()
+                .filter(r -> Long.valueOf(event.projectId()).equals(r.getProjectId())).toList();
+        if (gone.isEmpty()) return;
+        Thread cancel = new Thread(() -> gone.forEach(this::discard), "assignment-case-deleted");
+        cancel.setDaemon(true);
+        cancel.start();
+    }
+
+    /** 案卷已删的运行：停下模型，内存里也不留；那一行删除时已经结束，不再写。 */
+    private void discard(AssistantAssignmentRun r) {
+        try {
+            if (r.getConversationId() != null) runner.cancel(r);
+        } catch (RuntimeException e) {
+            log.debug("[Assignment] cancel for a deleted case failed for run {}: {}", r.getId(), LogSafe.why(e));
+        }
+        release(r);
+    }
+
+    /** 事务开头调用：锁住案卷行；true = 案卷已删，什么都不写。 */
+    private boolean caseGone(Long projectId) {
+        return presence != null && !presence.lock(projectId);
+    }
+
+    /** 案卷已删就不存，返回 null。 */
+    private AssistantAssignmentRun saveRun(AssistantAssignmentRun r) {
+        return presence == null ? runs.save(r) : presence.write(r.getProjectId(), null, () -> runs.save(r));
     }
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
@@ -481,6 +524,7 @@ public class AssignmentEngine {
      */
     private void pauseForError(AssistantAssignment a, LocalDateTime now) {
         Runnable write = () -> {
+            if (caseGone(a.getProjectId())) return;
             if (assignments.pauseIfActive(a.getId(), AssignmentTexts.ERROR, now) != 1) return;
             assignments.clearStepFailures(a.getId());
             AssistantAssignmentRun r = new AssistantAssignmentRun();
@@ -624,6 +668,7 @@ public class AssignmentEngine {
         log.warn("[Assignment] file {} could not be read for assignment {}; recorded as not processed", f.getId(), a.getId());
         if (runs.findByAssignmentIdAndIdempotencyKey(a.getId(), idem).isPresent()) return;
         Runnable write = () -> {
+            if (caseGone(a.getProjectId())) return;
             if (!AssistantAssignment.ACTIVE.equals(assignments.stateOf(a.getId()))) return;
             AssistantAssignmentRun r = new AssistantAssignmentRun();
             r.setAssignmentId(a.getId());
@@ -689,6 +734,7 @@ public class AssignmentEngine {
         final ObjectNode merged = detail;
         final List<Candidate> seenNow = withCopies(added, duplicates);
         Runnable write = () -> {
+            if (caseGone(a.getProjectId())) return;
             if (!AssistantAssignment.ACTIVE.equals(assignments.stateOf(a.getId()))) return;
             AssistantAssignmentRun current = runs.findById(queued.getId()).orElse(null);
             if (current == null || !AssistantAssignmentRun.QUEUED.equals(current.getStatus())) {
@@ -754,7 +800,11 @@ public class AssignmentEngine {
 
     private void markSeen(AssistantAssignment a, String key, String sha) {
         try {
-            saveSeen(a, key, sha, null);
+            if (presence == null) saveSeen(a, key, sha, null);
+            else presence.write(a.getProjectId(), null, () -> {
+                saveSeen(a, key, sha, null);
+                return null;
+            });
         } catch (DataIntegrityViolationException race) {
             // 另一处已经记过
         }
@@ -800,6 +850,7 @@ public class AssignmentEngine {
     private AssistantAssignmentRun enqueue(AssistantAssignment a, String key, JsonNode detail, List<Candidate> seenFiles) {
         if (runs.findByAssignmentIdAndIdempotencyKey(a.getId(), key).isPresent()) return null;
         Supplier<AssistantAssignmentRun> write = () -> {
+            if (caseGone(a.getProjectId())) return null;
             // 同一事务里复核（review 3）：扫描 / 算哈希期间律师暂停或删除了它，就什么都不写
             if (!AssistantAssignment.ACTIVE.equals(assignments.stateOf(a.getId()))) return null;
             AssistantAssignmentRun r = new AssistantAssignmentRun();
@@ -879,9 +930,14 @@ public class AssignmentEngine {
 
     /** 预检 + 交给编排器。没能开始（预检不过）返回 false。 */
     private boolean startClaimed(AssistantAssignmentRun r, AssistantAssignment a, LocalDateTime now) {
+        if (presence != null && !presence.exists(r.getProjectId())) return false;   // 案卷已删：不调模型
         return Boolean.TRUE.equals(AppLanguageScope.call(a.getAppLanguage(), () -> {
             if (!service.canUse(a.getProjectId(), a.getUserId())) {
                 fail(r, AssignmentTexts.NO_ACCESS, null, now, AssignmentTexts.NO_ACCESS);
+                return false;
+            }
+            if (!service.hasOwner(a.getProjectId())) {
+                fail(r, AssignmentTexts.NO_OWNER, null, now, AssignmentTexts.NO_OWNER);
                 return false;
             }
             // 负责范围收窄后这件交办仍归原助理：照常运行、归属不变（律师设的交办不因此停掉或换人），记一行日志
@@ -918,7 +974,12 @@ public class AssignmentEngine {
                 r.setReplacedModelId(replaced == null ? null : replaced.id());
                 r.setReplacedModel(replaced == null ? null : replaced.name());
                 r.setPlatformDispatch(runner.platformChannel());
-                saved = runs.save(r);
+                saved = saveRun(r);
+                if (saved == null) {
+                    release(r);
+                    return false;
+                }
+                live.put(saved.getId(), saved);
                 started = runner.start(saved, a, prompt(saved, a), conversation);
             } catch (RuntimeException e) {
                 log.warn("[Assignment] run {} could not start: {}", r.getId(), LogSafe.why(e));
@@ -934,7 +995,10 @@ public class AssignmentEngine {
                 return false;
             }
             saved.setAgentRunId(started.agentRunId());
-            runs.save(saved);
+            if (saveRun(saved) == null) {
+                discard(saved);
+                return false;
+            }
             return true;
         }));
     }
@@ -1136,7 +1200,12 @@ public class AssignmentEngine {
                     if (file != null) {
                         if (closing) return;
                         latest.setOutputFileId(file.getId());
-                        latest = runs.save(latest);
+                        AssistantAssignmentRun stored = saveRun(latest);
+                        if (stored == null) {
+                            release(latest);
+                            return;
+                        }
+                        latest = stored;
                     }
                 }
             } catch (RuntimeException e) {
@@ -1145,8 +1214,8 @@ public class AssignmentEngine {
                 return;
             }
             if (closing) return;
-            AssistantAssignmentRun current = runs.findById(r.getId()).orElse(null);
-            if (current == null || !AssistantAssignmentRun.RUNNING.equals(current.getStatus())) return;
+            AssistantAssignmentRun current = stillRunning(r);
+            if (current == null) return;
             current.setStatus(AssistantAssignmentRun.SUCCEEDED);
             current.setTitle(entry.title());
             current.setDid(noticeFirst(lateCharges, entry.did()));
@@ -1163,8 +1232,7 @@ public class AssignmentEngine {
             if (!AssistantAssignmentRun.COST_PENDING.equals(current.getCostState()) && current.getConversationId() != null) {
                 current.setCostState(AssistantAssignmentRun.COST_PENDING);
             }
-            runs.save(current);
-            completeDateTriggerIfApplicable(a, now);
+            if (saveRun(current) != null) completeDateTriggerIfApplicable(a, now);
             release(current);
         });
     }
@@ -1214,7 +1282,12 @@ public class AssignmentEngine {
                     latest.setPendingRevisionId(pendingId);
                     latest.setTargetFileId(targetFile.getId());
                     latest.setProposedEditCount(editCount);
-                    latest = runs.save(latest);
+                    AssistantAssignmentRun stored = saveRun(latest);
+                    if (stored == null) {
+                        release(latest);
+                        return;
+                    }
+                    latest = stored;
                 } catch (PendingRevisionService.RevisionException e) {
                     log.warn("[Assignment] run {} revision proposal rejected: {}", latest.getId(), LogSafe.why(e));
                     fail(latest, AssignmentTexts.REVISION_PROPOSAL_FAILED, safeRevisionFailureDetail(e), now, null);
@@ -1225,8 +1298,8 @@ public class AssignmentEngine {
             pendingId = null;
         }
         if (closing) return;
-        AssistantAssignmentRun current = runs.findById(latest.getId()).orElse(null);
-        if (current == null || !AssistantAssignmentRun.RUNNING.equals(current.getStatus())) return;
+        AssistantAssignmentRun current = stillRunning(latest);
+        if (current == null) return;
         current.setStatus(AssistantAssignmentRun.SUCCEEDED);
         current.setTitle(entry.title());
         String did = entry.did();
@@ -1250,8 +1323,7 @@ public class AssignmentEngine {
         if (!AssistantAssignmentRun.COST_PENDING.equals(current.getCostState()) && current.getConversationId() != null) {
             current.setCostState(AssistantAssignmentRun.COST_PENDING);
         }
-        runs.save(current);
-        completeDateTriggerIfApplicable(a, now);
+        if (saveRun(current) != null) completeDateTriggerIfApplicable(a, now);
         release(current);
     }
 
@@ -1294,10 +1366,19 @@ public class AssignmentEngine {
         return null;
     }
 
+    /** 库里仍在 RUNNING 的那一行；没有或已收尾（案卷已删的也是）就放掉内存里的，返回 null。 */
+    private AssistantAssignmentRun stillRunning(AssistantAssignmentRun r) {
+        AssistantAssignmentRun current = runs.findById(r.getId()).orElse(null);
+        if (current != null && AssistantAssignmentRun.RUNNING.equals(current.getStatus())) return current;
+        live.remove(r.getId());
+        if (current == null || presence != null && !presence.exists(r.getProjectId())) release(r);
+        return null;
+    }
+
     /** 记为失败；只改仍在 RUNNING 的行。pauseReason 非空时一并暂停交办。 */
     private void fail(AssistantAssignmentRun r, String code, String message, LocalDateTime now, String pauseReason) {
-        AssistantAssignmentRun current = runs.findById(r.getId()).orElse(null);
-        if (current == null || !AssistantAssignmentRun.RUNNING.equals(current.getStatus())) return;
+        AssistantAssignmentRun current = stillRunning(r);
+        if (current == null) return;
         current.setStatus(AssistantAssignmentRun.FAILED);
         current.setFailureCode(code);
         current.setFailureMessage(message == null ? null : (message.length() > 2000 ? message.substring(0, 2000) : message));
@@ -1319,7 +1400,10 @@ public class AssignmentEngine {
         // 不在后面再整行写一遍，免得把这期间的结算、律师的忽略 / 重试盖掉
         boolean paused = pauseReason != null && assignments.pauseIfActive(current.getAssignmentId(), pauseReason, now) == 1;
         if (paused) current.setPausedAssignment(true);
-        runs.save(current);
+        if (saveRun(current) == null) {
+            release(current);
+            return;
+        }
         // 没开始就停下、并且暂停了交办（上限 / 余额 / 登录 / 权限）：这次的文件一份都没读，放回「没见过」，
         // 恢复后与暂停期间进来的一起读一次（走查 l）；不暂停的失败照旧算已处理，不重复触发。
         // 已经开跑过的（含月上限在运行中途到了）一律不放回（复审 17 跟进 G1）：同一份文件没有律师的动作或新的月份，
@@ -1348,6 +1432,7 @@ public class AssignmentEngine {
     }
 
     private void release(AssistantAssignmentRun r) {
+        live.remove(r.getId());
         try {
             if (r.getConversationId() != null) runner.release(r);
         } catch (RuntimeException ignored) {

@@ -106,6 +106,22 @@ class PluginBackgroundServiceTest {
         assertTrue(service.read().isEmpty());
     }
 
+    /** 案卷删了，登记也跟着走，插件停用着也一样；别的案卷的照旧（dev-board#3032）。 */
+    @Test
+    void theRegistrationOfADeletedCaseGoesEvenWhileThePluginIsOff() {
+        var presence = mock(com.checkba.service.ProjectPresence.class);
+        when(presence.exists(anyLong())).thenReturn(true);
+        service.setPresence(presence);
+        when(members.hasWritePermission(8L, 3L)).thenReturn(true);
+        service.schedule("tencent-meeting", 3L, 7L, "tencent_meeting_action", ARGS, true);
+        service.schedule("tencent-meeting", 3L, 8L, "tencent_meeting_action", ARGS, true);
+        when(plugins.isEnabled("tencent-meeting")).thenReturn(false);
+        when(presence.exists(7L)).thenReturn(false);
+        service.tick();
+        assertEquals(List.of(8L), service.read().stream().map(PluginBackgroundService.Entry::projectId).toList());
+        verify(registry, never()).execute(anyString(), anyString(), any(), anyString());
+    }
+
     @Test
     void oneFailingCallDoesNotStopTheOthers() {
         when(members.hasWritePermission(9L, 3L)).thenReturn(true);

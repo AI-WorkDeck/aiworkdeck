@@ -978,7 +978,9 @@ function startPaneHeartbeat() {
   border-radius: 999px;
   background: var(--awd-danger);
   color: #fff;
-  font-size: 9px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
   font-weight: 600;
   line-height: 14px;
   text-align: center;
@@ -1137,6 +1139,8 @@ function startPaneHeartbeat() {
 
 .quota-value {
   color: var(--awd-primary);
+  font-family: system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1332,7 +1336,7 @@ function startPaneHeartbeat() {
 }
 
 .lang-opt-badge {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
   padding: 1px 4px;
   border-radius: 3px;

@@ -32,8 +32,9 @@ function rig({ mode = 'all', obeys = true, readable = true, layout = true } = {}
   const api = new Function('css', 'context', 'ctrl0', 'zetajs', 'mkProp', 'errStr', 'revisionViewState', 'applyRevisionView', 'withViewOnlyChange',
     'invalidateParaIndex', 'xModel', 'REVISION_VIEWS', 'DEFAULT_REVISION_VIEW', 'isWriterDoc', 'isReviewWritable', 'readShowChangesInMargin',
     'readShowChanges', 'hostContextMenu', 'contextMenuInterceptor', 'selectionTouchesDeletion', 'releaseUno',
-    `let ctrl = ctrl0, atCursorPending = null; const rememberInlineUndo = () => {};
+    `let ctrl = ctrl0, atCursorPending = null; const inUndoStep = (title, fn) => fn(), inlineUndoTitle = String;
      ${viewCode}\n${resetCode}\n${routing}\n${resolution}\n${contextMenu}
+     function noteMarginEntered() {}
      return { apply: applyUserRevisionView, state: userRevisionViewState, hidden: layoutHidesChanges, reset: resetRevisionView, wants: wantsFinalText,
        resolve: runRevisionResolution, menu: hostHandlesContextMenu, newController(c) { ctrl = c }, switchModel(m) { applyRevisionView(m) } }`)(
     css, {}, ctrl, { unoObject: (t, o) => o, fromAny: (v) => v }, (Name, Value) => ({ Name, Value }), String,

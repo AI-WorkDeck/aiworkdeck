@@ -5,7 +5,7 @@
 ## 持续契约检查
 
 `TaskViewContractTest` 与 `ClientDerivedTextHttpTest.taskViewSchema` 在每次 PR 的既有后端测试中核对事项投影和序列化字段。
-`frontend/tests/lowa-e2e/saved-text-preservation.mjs` 在既有 LOWA job 中每次 PR 运行，较长的旧引擎套件仍按改动区域选择。
+`frontend/tests/lowa-e2e/saved-text-preservation.mjs`、`docx-untouched-text.mjs`（没碰过的文字与修订，dev-board#3141）、`docx-read-keeps-content.mjs`（AI 读过再存，dev-board#3162）与 `docx-header-wrap.mjs`（页眉高图片不让存盘停住，dev-board#3164）在既有 LOWA job 中每次 PR 运行，较长的旧引擎套件仍按改动区域选择。
 合成 Word（全部文字 story、长文与重复目标）、Excel、PPT 由真实引擎编辑保存，再用 Python 标准库独立读取 OOXML；无模型调用。
 PPT 母版/版式仅对固定合成夹具保留精确已知结果（`fixtures/presentation-text-contract.mjs`），额外文字变化或故障修复都会失败，修复时必须移除对应预期。
 该检查不代表 Office/WPS 原生宿主、桌面自动保存上传、输入法组合态、链接格式或嵌入对象字节已经验证。
@@ -21,6 +21,8 @@ Mac 后台打包会实跑 `UserMcpStdioClientTest`。其进程树夹具的 child
 - **Maven cache and Central fallback (dev-board#1816)**: every Linux Maven job uses `.github/actions/maven-setup`. It restores the `maven-warm-*` cache read-only, installs `ci-settings.xml` as `~/.m2/settings.xml`, and sets one short retry. In those settings Central comes first and Google's Central mirror is the second repository for dependencies and plugins. `maven-cache-warm.yml` is the only writer. It builds everything from an empty `~/.m2` (plugin-api, the official plugins CI builds, backend `verify` with tests, the SBOM goal) on master pom changes and nightly, and saves only after a full success. Landmine: never put back `setup-java cache: maven` or an `actions/cache` save on `~/.m2` in another Linux job. Jobs that build only part of the project (`-DskipTests` packages, dependency-only jobs) save a partial cache, an exact key hit never re-saves it, and each run then fetches the missing plugins from Central, which answers 429 (2026-11-25). New Maven steps in CI must also be added to the warm job. `desktop-build.yml` (macOS/Windows) keeps its own per-OS cache and uses the setup with `restore: 'false'`. Pinned in `desktop/tests/workflow-release-gating.test.js`.
 
 构建字体来源补充（2026-10-27）：NotoSansKhmer 的旧 jsDelivr/googlefonts 路径实际返回 403；`fetch-lowa-assets.js` 仅该字体改为规范仓 notofonts/noto-fonts 的固定提交 raw URL，仍执行原字体校验，不影响运行时离线加载。
+
+外部 action 钉提交号（dev-board#3100）：`.github/` 下的外部 `uses:` 一律写 40 位提交号，后面用注释写版本（`# v4.4.0`）；`scripts/check-action-pins.mjs` 在 ci.yml 的 SPDX job 里守，写成 `@v4` 就红。提交号用 `git ls-remote --tags https://github.com/<owner>/<repo>` 取，带注释的标签取 `^{}` 那行。升级由 `.github/dependabot.yml` 每周合成一个 PR 提出，只管 GitHub Actions；npm、Maven、pip 不开版本更新，漏洞看 Dependabot 告警。Dependabot 会提大版本升级，合并前看改动说明；`prebuilt-backend.test.mjs` 等测试对 action 版本有断言，升级时一起改。
 
 ## 已知地雷（节选）
 

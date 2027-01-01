@@ -4,6 +4,9 @@
 // DocDiffViewer / CompareDocDialog / VariablePanel / DrawioEditor.
 export default {
   invalidDocxSave: "This save did not work. The earlier file is unchanged. Keep the document open. Undo the last few edits one by one, retrying the save after each until it works.",
+  invalidDocxNoCopy: "{reason} The text you just typed is not in the file yet. Copy it and keep it somewhere else first.",
+  invalidDocxCopied: "{reason} Choose “{action}” to keep a separate file that has the text you just typed.",
+  invalidDocxLink: "This save did not work: the earlier file is unchanged and your edits are not saved yet. The cause is the link “{link}” in the paragraph “{paragraph}”. It starts with a page number (or other automatic text) followed directly by a note mark, picture or formula. Type a space after the page number inside the link, then save again. If that is not enough, turn off “Record changes” before typing the space.",
   officeToolNames: {
     "deadline_compute": "Compute deadline",
     "listAttachedFiles": "List turn attachments",
@@ -97,6 +100,7 @@ export default {
   engineOptimizing: 'Optimizing memory to keep editing smooth. Your work is saved first; this takes a few seconds.',
   engineOptimizingHint: 'Keep typing here; the text goes into the document when it is done.',
   engineTypedNotInserted: 'Text typed while memory was being optimized could not be placed in the document. Copy it from here: {text}',
+  revisionsNotShown: 'Some tracked changes in this file could not be shown. Some of the text on screen may already have been deleted. Rely on what you see in Word or WPS.',
   linkPreviewTitle: "Link Preview",
   linkPreviewUnavailable: "This reference cannot be previewed. Your reading position is unchanged.",
   linkPreviewTruncated: "Excerpt truncated",
@@ -116,6 +120,7 @@ export default {
   keepEditing: 'Keep Editing',
   pdfExporting: 'Exporting PDF…',
   pdfExported: 'PDF exported: {name}',
+  pdfHeaderPicturesNote: '(a picture in the header or footer may cover some text, please check the PDF)',
   pdfExportFailed: 'PDF export failed: {reason}',
   saveCopyAs: 'Save As…',
   savedCopyAs: 'Saved a copy: {name} (the project file is still not updated)',

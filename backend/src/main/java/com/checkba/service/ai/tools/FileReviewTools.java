@@ -161,7 +161,7 @@ public class FileReviewTools implements AgentToolComponent {
             Item it = new Item(f, FileTools.listedPath(f, byId));
             // 权限在调用线程上查（项目上下文是线程变量，工作线程上没有）
             if (!com.checkba.service.ProjectFileAccessService.canAiRead(f)) {
-                it.unread = LangText.of("已设为不给 AI 看", "set as not for the AI");
+                it.unread = com.checkba.service.AiBlockedFeature.on() ? LangText.of("已设为不给 AI 看", "set as not for the AI") : LangText.of("无法读取", "cannot be read");
             } else if (ToolFileGuard.rejectIfCannotRead(f, fileAccess) != null) {
                 it.unread = LangText.of("没有读取权限", "no permission to read");
             }
@@ -490,6 +490,7 @@ public class FileReviewTools implements AgentToolComponent {
         final Long userId;
         final String modelId;
         final ToolContext ctx;
+        final boolean websiteGateway;
 
         Judge(ChatLanguageModel model, String question, String guidance, Long projectId, Long userId, String modelId,
               ToolContext ctx) {
@@ -500,6 +501,7 @@ public class FileReviewTools implements AgentToolComponent {
             this.userId = userId;
             this.modelId = modelId;
             this.ctx = ctx;
+            this.websiteGateway = ChatModelFactory.isWebsiteGateway(model);
         }
 
         /** 花费闸停过一次就不再发（各线程共用）。 */
@@ -548,7 +550,8 @@ public class FileReviewTools implements AgentToolComponent {
             } catch (Exception e) {
                 log.warn("review_files judge call failed: {}", LogSafe.why(e));
             }
-            if (!retryMissing) return;
+            // 网站网关打包请求失败/漏答时不拆成逐份重发（dev-board#3172）；未答文件照常由 Item.settle 标为未核查
+            if (!retryMissing || websiteGateway) return;
             // 打包里漏答的：单独再问一次
             for (Part p : pack) {
                 if (!p.answered && pack.size() > 1) run(List.of(p), false);

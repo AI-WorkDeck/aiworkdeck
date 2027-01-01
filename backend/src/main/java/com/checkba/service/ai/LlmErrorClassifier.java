@@ -340,6 +340,174 @@ public final class LlmErrorClassifier {
         return null;
     }
 
+    /**
+     * The balance of the account that pays for this request is too low: refused by the gateway (402) or already when its key
+     * was fetched (409 no_credits). Our own OpenRouter account running dry is not that, and no user can top it up (dev-board#3010).
+     */
+    public static boolean isPayerBalance(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof com.checkba.service.account.AccountException account) return "no_credits".equals(account.getReason());
+        }
+        return classify(err) == Kind.QUOTA_EXHAUSTED && !"openrouter_credits".equals(limitSource(err));
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper GATEWAY_ERROR_JSON =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /**
+     * Extracts the machine error code from our website gateway JSON payloads, supporting both the Next.js nested
+     * format ({@code {"error":{"code":"usage_pending",...}}}, {@code lib/platform-ai/proxy.ts:39}) and nginx flat
+     * format ({@code {"error":"service_unavailable",...}}, {@code deploy/nginx/unfinished.json}). Returns null when
+     * absent or not a string code (for example OpenRouter numeric {@code "code":500}).
+     */
+    static String gatewayErrorCode(String body) {
+        if (body == null) return null;
+        int start = body.indexOf('{');
+        int end = body.lastIndexOf('}');
+        if (start < 0 || end <= start) return null;
+        try {
+            com.fasterxml.jackson.databind.JsonNode root = GATEWAY_ERROR_JSON.readTree(body.substring(start, end + 1));
+            if (root == null || !root.isObject()) return null;
+            com.fasterxml.jackson.databind.JsonNode error = root.get("error");
+            if (error == null || error.isNull()) return null;
+            if (error.isTextual()) {
+                String code = error.asText().trim();
+                return code.isEmpty() ? null : code.toLowerCase(Locale.ROOT);
+            }
+            if (error.isObject()) {
+                com.fasterxml.jackson.databind.JsonNode codeNode = error.get("code");
+                if (codeNode != null && codeNode.isTextual()) {
+                    String code = codeNode.asText().trim();
+                    return code.isEmpty() ? null : code.toLowerCase(Locale.ROOT);
+                }
+            }
+            return null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Failures guaranteed to have happened before the request ever reached the gateway (offline, DNS failure,
+     * connection refused, no route, TLS handshake failure, or TCP connect timeout).
+     */
+    public static boolean isUnsentConnectionFailure(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof java.net.UnknownHostException
+                    || t instanceof java.net.ConnectException
+                    || t instanceof java.net.NoRouteToHostException
+                    || t instanceof javax.net.ssl.SSLHandshakeException) {
+                return true;
+            }
+            String msg = t.getMessage();
+            if (msg != null) {
+                if (msg.contains("云端不可达")) return true;
+                if (msg.toLowerCase(Locale.ROOT).contains("connect timed out")) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Our website gateway returned an uncertain outcome where the request may already have been accepted and processed
+     * (dev-board#3172): HTTP 409 ({@code service_unavailable}, {@code request_already_submitted}, or
+     * {@code request_id_conflict}), HTTP 503 ({@code usage_pending} or unfinished-response {@code service_unavailable}),
+     * HTTP 502 ({@code upstream_failed}), mid-stream SSE error events mapped to HTTP 500 ({@code usage_pending} or
+     * {@code upstream_failed}), or legacy nginx HTML {@code 405 Not Allowed} on POST. Other providers' 409/503/500
+     * responses and own-AI accounts return false.
+     */
+    public static boolean isGatewayUncertainOutcome(Throwable err) {
+        if (findOwnAi(err) != null) return false;
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http) {
+                return isGatewayUncertainStatus(http.code(), http.getMessage());
+            }
+        }
+        return false;
+    }
+
+    /**
+     * For requests sent through our website gateway (dev-board#3172), failures where the request may already have
+     * been accepted before failing: timeout, disconnect / mid-stream cut, 502/504, 408, usage_pending /
+     * unfinished 503, mid-stream SSE usage_pending / upstream_failed, and gateway 409/405. Unsent failures
+     * (offline, DNS, connect refused, no route, TLS handshake, connect timed out) return false so the user still
+     * receives the network-check notice.
+     */
+    public static boolean isWebsiteGatewayUncertainFailure(Throwable err) {
+        if (err == null || findOwnAi(err) != null) return false;
+        if (isGatewayUncertainOutcome(err)) return true;
+        if (isUnsentConnectionFailure(err)) return false;
+        if (emptyAnswer(err) != null) return false;
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof com.checkba.service.account.AccountException
+                    || t instanceof ChatModelFactory.ModelNotConfiguredException
+                    || t instanceof ChatModelFactory.RegionNotAllowedException) {
+                return false;
+            }
+            if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http) {
+                int code = http.code();
+                return code == 502 || code == 504 || code == 408
+                        || isGatewayUncertainStatus(code, http.getMessage());
+            }
+        }
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof java.net.SocketTimeoutException
+                    || t instanceof java.util.concurrent.TimeoutException
+                    || t instanceof java.io.InterruptedIOException
+                    || t instanceof java.io.IOException) {
+                return true;
+            }
+        }
+        return classify(err) == Kind.TRANSIENT;
+    }
+
+    static boolean isGatewayUncertainStatus(int code, String body) {
+        if (body == null) return false;
+        String errorCode = gatewayErrorCode(body);
+        if (code == 409) {
+            return "service_unavailable".equals(errorCode)
+                    || "request_already_submitted".equals(errorCode)
+                    || "request_id_conflict".equals(errorCode);
+        }
+        if (code == 503) {
+            if ("usage_pending".equals(errorCode)) return true;
+            if ("service_unavailable".equals(errorCode)) {
+                String b = body.toLowerCase(Locale.ROOT);
+                return b.contains("may already have been processed") || b.contains("did not finish responding");
+            }
+            return false;
+        }
+        if (code == 500) {
+            // Website mid-stream SSE errors (proxy.ts:293) carry string error.code ("usage_pending" / "upstream_failed");
+            // OpenRouterStreamingChatModel maps non-int error.code to OpenAiHttpException(500, payload).
+            return "usage_pending".equals(errorCode) || "upstream_failed".equals(errorCode);
+        }
+        if (code == 502) {
+            return "upstream_failed".equals(errorCode);
+        }
+        if (code == 405) {
+            String b = body.toLowerCase(Locale.ROOT);
+            return b.contains("405 not allowed") && (b.contains("<html") || b.contains("nginx"));
+        }
+        return false;
+    }
+
+    /**
+     * Surely nothing was charged for this failed request: it never left, or was refused before a model ran. False when in doubt
+     * (a timeout, a broken connection, a gateway error, or our website gateway's uncertain 503/409/405), because the model may have
+     * answered all the same (dev-board#3010, dev-board#3172).
+     */
+    public static boolean isSurelyUncharged(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof com.checkba.service.account.AccountException || t instanceof ChatModelFactory.RegionNotAllowedException) return true;
+            if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http)
+                return (http.code() == 503 && !isGatewayUncertainStatus(http.code(), http.getMessage()))
+                        || (http.code() >= 400 && http.code() < 500 && http.code() != 408
+                                && !isGatewayUncertainStatus(http.code(), http.getMessage()));
+        }
+        return classify(err) == Kind.NETWORK_UNREACHABLE;
+    }
+
     /** 异常链上的「没有给出回答」；没有返回 null。 */
     static OpenRouterStreamingChatModel.EmptyResponseException emptyAnswer(Throwable err) {
         for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {

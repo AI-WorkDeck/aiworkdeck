@@ -56,6 +56,11 @@ public interface StorageService {
         // no-op：见 javadoc
     }
 
+    /** 这份文件是否仍逐字节等于 {@link #createFromTemplate} 会放下的空白文档；拿不准一律 false。 */
+    default boolean isUntouchedTemplate(String fileId) throws StorageException {
+        return false;
+    }
+
     /**
      * 删除文件
      *
@@ -97,6 +102,11 @@ public interface StorageService {
      * @return 是否存在
      */
     boolean exists(String fileId);
+
+    /** 一个文件夹里直接放着的文件名；文件夹不存在回空。 */
+    default java.util.List<String> list(String folder) throws StorageException {
+        throw new StorageException("Storage does not support listing a folder");
+    }
 
     /**
      * 追加内容到文件末尾 (用于断点续传)

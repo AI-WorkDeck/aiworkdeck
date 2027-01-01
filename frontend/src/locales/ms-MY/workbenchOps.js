@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "Fail ini mungkin sedang digunakan dan tidak dapat dialihkan",
   "filesMoveOccupiedCount": "{count} fail mungkin sedang digunakan dan tidak dapat dialihkan",
   "ocrProgress": "Mengenal pasti {index}/{total}",
+  "ocrStartingEngine": "Memulakan pengecaman setempat…",
   "ocrCancel": "Batal",
   "ocrCancelling": "Membatalkan…",
   "ocrBatchBusy": "Satu kelompok pengecaman sedang berjalan; tunggu atau batalkannya",

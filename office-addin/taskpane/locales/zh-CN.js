@@ -168,6 +168,7 @@ export const ZH = {
   // ---- ChatView.vue：消息气泡 ----
   thinkingProcess: '思考过程',
   toolFailedSuffix: '（失败）',
+  toolUnknownSuffix: '（结果未确认，请核对文档）',
   // 标点也要跟着语言走：英文界面里冒出一个全角「：」同样是界面语言不一致（AppSource 1100.7）
   colon: '：',
   planLabel: '计划',
@@ -240,6 +241,8 @@ export const ZH = {
   // 字段缺失（旧后端）一律不提示
   modelNoVisionTag: '不支持读图',
   modelNoteLongFiles: '适合长案卷',
+  modelUnavailableSwitch: '上次选择的模型不再可用，已切换为“{name}”',
+  modelNoteSafetyRetention: '供应商可能为安全审查保留部分内容',
   visionDowngradeTag: '将按文字识别处理',
   visionModelPicked: '该模型不支持直接读图，图片将按文字识别处理。',
   visionImagesDowngraded: '当前模型不支持直接读图，已附的图片将按文字识别处理。',
@@ -635,6 +638,7 @@ export const ZH = {
   ownAiRateLimited: "{provider} 当前请求过于频繁，暂时限流。请稍后再试，或换一个账户。",
   ownAiBusy: "{provider} 服务当前繁忙，暂时无法响应。请稍后重试，或换一个账户。",
   ownAiNetworkError: "连不上 {provider} 服务，请检查网络后重试，或换一个账户。",
+  ownAiOllamaUnreachable: "连不上{provider}。请确认它已经打开，地址结尾要有 /v1，然后重试，或换一个账户。",
   ownAiContextTooLong: "内容超过了 {provider} 当前模型的长度上限。请换一个更长上下文的模型，或开新对话。",
   ownAiModelUnavailable: "{provider} 暂时无法使用当前所选模型。请换一个模型再试。",
   ownAiRefused: "{provider} 拒绝了这次回答。可以调整问题后重试，或换一个账户。",

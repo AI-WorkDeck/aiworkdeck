@@ -96,6 +96,13 @@ export function eventRowText(t, event, ctx = {}) {
       const role = roleLabel(s(d.toRole) || s(d.role) || s(event.role))
       return t('version.eventMemberRoleChanged', { who, name: targetText(t, event), role })
     }
+    case 'OWNER_CHANGED': {
+      // 负责人注销后有人接手，或律所管理员指定了人（dev-board#2715）
+      const self = s(event.actor && event.actor.userId)
+      return self && self === s(event.target && event.target.userId)
+        ? t('version.eventOwnerTaken', { who })
+        : t('version.eventOwnerAssigned', { who, name: targetText(t, event) })
+    }
     default: return ''
   }
 }

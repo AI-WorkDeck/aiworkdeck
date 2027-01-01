@@ -123,13 +123,46 @@ export const fileOpenTabsMethods = {
       if (this.quickLookFile) { this.quickLookFile = file; return }
       // A mouse click opens an image in a tab like any document; only arrow keys
       // (file-navigate) let an image preview follow the selection.
+      this.releaseListKeyboard(file)
       this.openFile(file)
+      this.giveKeyboardToShownEditor(file)
     },
 
     handleFileTreeOpen(file) {
       if (!file || file.isFolder) return
-      this.closeQuickLook()
+      // closeQuickLook gives the keyboard to the list; a document wants it for itself
+      if (this.useLibreEditor(file)) this.quickLookFile = null
+      else this.closeQuickLook()
+      this.releaseListKeyboard(file)
       this.openFile(file)
+      this.giveKeyboardToShownEditor(file)
+    },
+    // A click on a document in the list asks for the document, so the list lets go of the keyboard
+    // before the document opens: an editor that starts while the list holds it leaves it there, and
+    // what is typed during and after loading is lost (dev-board#3089). Previews (PDF, image, text)
+    // take no keyboard, so the list keeps it for them, and so does a text field in it (rename box).
+    releaseListKeyboard(file) {
+      if (!this.useLibreEditor(file)) return
+      const el = typeof document !== 'undefined' ? document.activeElement : null
+      if (!el || typeof el.closest !== 'function' || !el.closest('.file-tree')) return
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(String(el.tagName || '').toUpperCase()) || el.isContentEditable) return
+      try { el.blur() } catch (e) { /* ignore */ }
+    },
+    // A click in the file list leaves the keyboard on the list, so typing after switching back
+    // to an already-open document went nowhere (dev-board#3089). Hand the keyboard to the editor
+    // of the document now shown. Arrow keys in the list (file-navigate) do not come here and keep
+    // the list's focus; a document still loading takes the keyboard when its loading screen ends.
+    giveKeyboardToShownEditor(file) {
+      if (!file || file.isFolder) return
+      this.$nextTick(() => {
+        const refs = this._libreRefs || {}
+        for (const pane of ['left', 'right']) {
+          const ed = refs[pane + ':' + file.id]
+          if (!ed || ed.active === false || typeof ed.focusEditorIfSafe !== 'function') continue
+          try { ed.focusEditorIfSafe() } catch (e) { /* ignore */ }
+          return
+        }
+      })
     },
     toggleQuickLook(file) {
       if (this.quickLookFile) this.closeQuickLook()
@@ -230,6 +263,7 @@ export const fileOpenTabsMethods = {
           this.$nextTick(() => this.triggerWorkbenchResize())
         }
         this.activateTab(active, pane)
+        this.giveKeyboardToShownEditor(active)
         return
       }
       // 「当前文档」占位（含历史会话里的 "Current Document"）而此刻没有打开的文档：
@@ -254,6 +288,7 @@ export const fileOpenTabsMethods = {
         if (targetFile) {
           console.log('[project-overview] Found file:', targetFile.id, targetFile.name)
           this.openFile(targetFile)
+          this.giveKeyboardToShownEditor(targetFile)
         } else if (isCurrentDocSentinel(name)) {
           uni.showToast({
             title: this.$t('workbenchOps.openDocumentFirst', { name: this.$t('chat.activeDocChipLabel') }),

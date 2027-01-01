@@ -19,6 +19,7 @@ const { execFileSync } = require('child_process');
 const { verifyBackendNatives } = require('./verify-backend-natives');
 const { appRootMetaInfEntries } = require('./backend-root-meta-inf');
 const { driverPlatformDir, findDriverBundleJar, trimDriverBundleJar } = require('./trim-driver-bundle');
+const { H2_JAR, patchH2Jar } = require('./patched-h2');
 
 // Module set = `jdeps --print-module-deps` over the backend fat jar, widened
 // to java.se (aggregator), plus modules jdeps cannot see (reflection/JPMS
@@ -108,6 +109,8 @@ if (!fs.existsSync(mainClassFile)) {
     console.error(`Main class missing after extract: ${mainClassFile}`);
     process.exit(1);
 }
+const h2Classes = patchH2Jar({ libDir: path.join(backendDir, 'lib'), classesDir, jarTool });
+console.log(`Patched H2: ${h2Classes.length} classes written into lib/${H2_JAR}`);
 // The fat jar keeps the app's own META-INF (spring.factories, META-INF/spring/*.imports)
 // at its root, not under BOOT-INF/classes; copy it in, or Spring auto-registration is
 // lost in the installed app (0.91.0 RC: SiteEnvironmentPostProcessor, intl -> cn).

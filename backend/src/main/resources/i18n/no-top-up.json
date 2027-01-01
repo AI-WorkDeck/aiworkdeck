@@ -130,5 +130,27 @@
     "tr-TR": "Kredi limitiniz aşıldı. Lütfen bu hizmetin işletmecisiyle iletişime geçin. Saklanacak bulut dosyalarını temizlikten önce dışa aktarın. Yerel dosyalar silinmeyecek. Son tarih: {deadline}",
     "vi-VN": "Đã vượt hạn mức tín dụng. Vui lòng liên hệ với đơn vị vận hành dịch vụ này. Hãy xuất các tệp đám mây cần giữ trước khi dọn dẹp. Tệp cục bộ sẽ không bị xóa. Hạn chót: {deadline}",
     "zh-TW": "授信已超限。請聯絡本服務的營運方，並在雲端清理期限前匯出需要保留的雲端檔案。本機檔案不會刪除。清理期限：{deadline}"
+  },
+  "clientAgentNoBalance": {
+    "en-US": "The publisher's account balance is too low, so client questions now come to you. Please contact the operator of this service.",
+    "zh-CN": "发布者账户余额不足，客户的问题现在都转给你。请联系本服务的运营方。",
+    "ar-SA": "رصيد حساب الناشر غير كافٍ، لذا تُحال أسئلة العملاء إليك حاليًا. يرجى التواصل مع مشغّل هذه الخدمة.",
+    "de-DE": "Das Guthaben der veröffentlichenden Person reicht nicht aus, daher gehen Mandantenfragen jetzt an Sie. Bitte wenden Sie sich an den Betreiber dieses Dienstes.",
+    "el-GR": "Το υπόλοιπο του λογαριασμού του εκδότη δεν επαρκεί, επομένως οι ερωτήσεις των πελατών έρχονται τώρα σε εσάς. Επικοινωνήστε με τον διαχειριστή αυτής της υπηρεσίας.",
+    "es-ES": "El saldo de la cuenta de quien publica es insuficiente, así que las preguntas de los clientes ahora te llegan a ti. Ponte en contacto con el operador de este servicio.",
+    "fr-FR": "Le solde du compte de l’éditeur est insuffisant : les questions des clients vous sont désormais transmises. Veuillez contacter l’exploitant de ce service.",
+    "hi-IN": "प्रकाशक के खाते का बैलेंस पर्याप्त नहीं है, इसलिए क्लाइंट के प्रश्न अभी आपके पास आ रहे हैं। कृपया इस सेवा के संचालक से संपर्क करें।",
+    "id-ID": "Saldo akun penerbit tidak cukup, jadi pertanyaan klien kini masuk ke Anda. Hubungi pengelola layanan ini.",
+    "it-IT": "Il saldo dell’account di chi pubblica è insufficiente, quindi le domande dei clienti ora arrivano a te. Contatta il gestore di questo servizio.",
+    "ja-JP": "公開者のアカウント残高が不足しているため、クライアントの質問は現在あなたに転送されています。このサービスの運営者にお問い合わせください。",
+    "ko-KR": "게시자의 계정 잔액이 부족하여 고객 질문이 현재 회원님께 전달되고 있습니다. 이 서비스의 운영자에게 문의하세요.",
+    "ms-MY": "Baki akaun penerbit tidak mencukupi, jadi soalan klien kini dihantar kepada anda. Sila hubungi pengendali perkhidmatan ini.",
+    "nl-NL": "Het tegoed van de publicerende partij is te laag, dus vragen van cliënten komen nu bij jou. Neem contact op met de beheerder van deze dienst.",
+    "pt-BR": "O saldo da conta de quem publicou é insuficiente, então as perguntas dos clientes agora vão para você. Entre em contato com o operador deste serviço.",
+    "ru-RU": "На счёте публикующего недостаточно средств, поэтому вопросы клиентов сейчас приходят вам. Обратитесь к оператору этого сервиса.",
+    "th-TH": "ยอดเงินในบัญชีของผู้เผยแพร่ไม่เพียงพอ ขณะนี้คำถามของลูกความจึงส่งมาที่คุณ โปรดติดต่อผู้ให้บริการระบบนี้",
+    "tr-TR": "Yayımlayanın hesap bakiyesi yetersiz; bu yüzden müvekkil soruları şu anda size geliyor. Lütfen bu hizmetin işletmecisiyle iletişime geçin.",
+    "vi-VN": "Số dư tài khoản của người xuất bản không đủ nên câu hỏi của khách hàng hiện được chuyển đến bạn. Vui lòng liên hệ với đơn vị vận hành dịch vụ này.",
+    "zh-TW": "發布者帳戶餘額不足，客戶的問題現在都轉給你。請聯絡本服務的營運方。"
   }
 }

@@ -191,10 +191,24 @@ function cdsArchive(ctx) {
   return path.join(ctx.resourcesPath, 'backend', 'lib.jsa')
 }
 
+// dev-board#2226: JVM settings for computers with little memory. NOT on by default: an 8 GB Windows PC must first pass
+// the large-document and long-conversation run (dev-board#2219); then DEFAULT_MEMORY_MODE becomes 'auto'.
+// AWD_BACKEND_MEMORY_MODE = standard (no extra flags) | low (always) | auto (low on computers below 12 GB).
+// low: serial collector (no G1 region tables or concurrent threads), capped heap, metaspace and code cache.
+const DEFAULT_MEMORY_MODE = 'standard'
+const LOW_MEMORY_ARGS = ['-Xmx768m', '-XX:+UseSerialGC', '-XX:MaxMetaspaceSize=320m', '-XX:ReservedCodeCacheSize=128m']
+// Firmware and the graphics chip keep a part: a 12 GB PC reports about 11.4 GiB, an 8 GB PC about 7.8 GiB.
+const LOW_MEMORY_BELOW_BYTES = 11 * 1024 ** 3
+function memoryArgs(env = process.env, totalBytes = require('os').totalmem()) {
+  const asked = String(env.AWD_BACKEND_MEMORY_MODE || '').trim().toLowerCase()
+  const mode = ['standard', 'low', 'auto'].includes(asked) ? asked : DEFAULT_MEMORY_MODE
+  return mode === 'low' || (mode === 'auto' && totalBytes < LOW_MEMORY_BELOW_BYTES) ? LOW_MEMORY_ARGS : []
+}
+
 function javaLaunchArgs(ctx, javaCmd) {
   // 隔离实例（AWD_HOME，问题 20）：后端所有 数据目录 跟着落到 AWD_HOME 下。
   // macOS 上 JVM 的 user.home 取自账户记录、不认 $HOME，只能显式传。
-  const home = ctx.awdHome ? ['-Duser.home=' + ctx.awdHome] : []
+  const home = [...(ctx.awdHome ? ['-Duser.home=' + ctx.awdHome] : []), ...memoryArgs()]
   const layout = backendLayout(ctx)
   if (layout.kind === 'fat') return [...home, '-jar', layout.jar]
   // -cp 通配符由 JVM 展开（spawn 无 shell，不会被 glob）；分隔符按平台。
@@ -283,6 +297,11 @@ function spawnEnv(ctx) {
   // 就转不了写（Kokoro 那边的模型只有 300MB 且组件管理里默认装）。
   if (ctx.ports['asr-service']) {
     env.EXTERNAL_ASR_LOCAL_BASE_URL = 'http://127.0.0.1:' + ctx.ports['asr-service']
+  }
+  // dev-board#2226: these services start on first use; the backend asks this shell for them (LocalServiceStarter.java)
+  if (ctx.serviceEnsure) {
+    env.AWD_SERVICE_ENSURE_URL = ctx.serviceEnsure.url
+    env.AWD_SERVICE_ENSURE_TOKEN = ctx.serviceEnsure.token
   }
   // 打包态资源定位。dev 态一律不注入：后端 cwd 是 backend/，自己就能按相对路径找到
   // skills/ 与 ../litviz，注入反而会把开发中的改动指到别处去。
@@ -400,7 +419,7 @@ function createBackendDescriptor() {
 
 module.exports = {
   isReleaseBuild, spawnEnv, requestOwnedBackend,
-  createBackendDescriptor, backendLayout, javaLaunchArgs,
+  createBackendDescriptor, backendLayout, javaLaunchArgs, memoryArgs, LOW_MEMORY_ARGS,
   // Authenticated health-probe surface (backend-reuse-gate.test.js).
   probeBackend, probeBackendHealth, probeBackendStartupHealth, probeExternalBackendHealth, backendBuildId,
   // 端口链契约的可测面（port-chain-contract.test.js）

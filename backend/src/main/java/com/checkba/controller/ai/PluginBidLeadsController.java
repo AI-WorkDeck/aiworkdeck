@@ -9,6 +9,7 @@ import com.checkba.service.ai.PluginService;
 import com.checkba.service.ai.mcp.PluginMcpException;
 import com.checkba.service.bidleads.BidLeadService;
 import com.checkba.service.platform.GatewayException;
+import com.checkba.service.platform.PaidCallScope;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -64,17 +65,22 @@ public class PluginBidLeadsController {
         }
 
         Map<String, Object> params = body == null ? Map.of() : body;
+        String priceShown = params.get("priceShown") instanceof String s ? s : null;
+        // The account the price on screen belonged to: any other account may not pay for this call.
+        String revision = params.get("connectionRevision") instanceof String s ? s : null;
         try {
             Object result = switch (operation) {
                 case "status" -> bidLeadService.status(userId);
-                case "search" -> bidLeadService.search(userId, BidLeadService.queryFromMap(params));
+                case "search" -> PaidCallScope.call(bidLeadService.payerSeen(userId, revision),
+                        () -> bidLeadService.search(userId, BidLeadService.queryFromMap(params), priceShown));
                 case "detail" -> {
                     String leadId = params.get("leadId") instanceof String s ? s.trim()
                             : (params.get("id") instanceof String s ? s.trim() : "");
                     if (leadId.isEmpty()) {
                         throw new IllegalArgumentException(LangText.of("缺少标讯编号", "leadId is required"));
                     }
-                    yield bidLeadService.detail(userId, leadId);
+                    yield PaidCallScope.call(bidLeadService.payerSeen(userId, revision),
+                            () -> bidLeadService.detail(userId, leadId, priceShown));
                 }
                 default -> throw new UnsupportedOperationException(operation);
             };

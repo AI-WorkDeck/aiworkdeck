@@ -7,7 +7,7 @@
 #   DB_PASSWORD               PostgreSQL 专用账号口令
 #   AWD_PLATFORM_KEY_SECRET   per-user 平台 AI key 的落库加密密钥（openssl rand -base64 32；
 #                             与官网侧 AWD_KEY_ENCRYPTION_SECRET 是两把互不相干的密钥，勿复用）
-# 可选：SMS_AUTH_ENABLED + SMS_ACCESS_KEY_ID/SECRET（大陆短信）、SMS_INTL_ENABLED + TWILIO_*（境外）
+# 可选：SMS_AUTH_ENABLED + SMS_ACCESS_KEY_ID/SECRET（大陆短信；备用账号 SMS_BACKUP_*）、SMS_INTL_ENABLED + TWILIO_*（境外）
 
 server:
   port: 9696

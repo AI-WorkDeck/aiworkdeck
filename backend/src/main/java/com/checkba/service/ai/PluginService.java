@@ -1092,6 +1092,27 @@ public class PluginService {
         return value != null && value.length() >= 3 && value.startsWith("%") && value.endsWith("%") ? fallback : value;
     }
 
+    /**
+     * 判断插件（已装或随包）是否自带当前界面语言的 l10n 表（dev-board#2203）：
+     * 有本地化翻译的插件在非中文界面不再打「中文 / 中国語 / بالصينية」徽标。
+     */
+    public boolean hasLocalizationForCurrentLocale(String pluginId) {
+        if (pluginId == null || pluginId.isBlank()) {
+            return false;
+        }
+        com.checkba.util.AppLocale current = com.checkba.util.AppLocale.fromCode(
+                com.checkba.service.LangText.localeCode());
+        if (current.isChinese()) {
+            return true;
+        }
+        Map<String, Map<String, String>> tables = l10nTables(pluginId);
+        if (tables == null || tables.isEmpty()) {
+            return false;
+        }
+        Map<String, String> table = tables.get(current.code());
+        return table != null && !table.isEmpty();
+    }
+
     private static String localizeToken(Map<String, Map<String, String>> tables,
                                         com.checkba.util.AppLocale current,
                                         String key) {
@@ -1564,7 +1585,7 @@ public class PluginService {
                     }
                 }
             } catch (Exception e) {
-                log.error("Failed to load plugin: " + pluginDir.getName(), e);
+                log.error("Failed to load plugin: {}", pluginDir.getName(), e);
             }
         }
     }

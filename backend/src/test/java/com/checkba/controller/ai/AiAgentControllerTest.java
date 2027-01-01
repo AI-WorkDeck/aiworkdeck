@@ -463,6 +463,31 @@ class AiAgentControllerTest {
         }
     }
 
+    /** dev-board#2226: what the user asks for by hand is not answered by an earlier failed start. */
+    @Test
+    void aMessageAndADeckEndTheWaitAfterAFailedStart() {
+        var starter = mock(com.checkba.service.pack.LocalServiceStarter.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "starter", starter);
+        var chat = new AiAgentController.AgentChatRequest();
+        chat.setProjectId(42L); chat.setConversationId("conv"); chat.setMessage("try again");
+        var deck = new AiAgentController.PptGenerationRequest();
+        deck.setProjectId(42L); deck.setConversationId("conv"); deck.setTopic("Synthetic");
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(projectMemberService.hasReadPermission(42L, 7L)).thenReturn(true);
+            when(projectMemberService.hasWritePermission(42L, 7L)).thenReturn(true);
+            when(messageService.canUseConversation("conv", 7L)).thenReturn(true);
+            var item = new com.checkba.model.entity.AgentInboxItem(); item.setId("item");
+            when(inboxService.submit(chat, 7L)).thenReturn(item);
+            assertEquals(200, controller.startSession(chat, "s", null).getStatusCode().value());
+            var order = org.mockito.Mockito.inOrder(starter, inboxService);
+            order.verify(starter).userAsked("pptx-service", "mineru-service", "asr-service");
+            order.verify(inboxService).submit(chat, 7L);
+            assertEquals(200, controller.performPptGeneration(deck, "s").getStatusCode().value());
+            verify(starter).userAsked("pptx-service", "mineru-service");
+        }
+    }
+
     @Test
     void pptAccountFailureAfterAcceptanceStillPromptsTheUser() {
         var req = new AiAgentController.PptGenerationRequest();
@@ -552,7 +577,7 @@ class AiAgentControllerTest {
             when(checkpoints.restoreForUser(eq("conv-1"), any())).thenReturn(new com.checkba.service.ai.DocumentCheckpointService.UserRestoreResult(
                     com.checkba.service.ai.DocumentCheckpointService.UserRestoreStatus.DONE,
                     new com.checkba.service.ai.DocumentCheckpointService.RestoreOutcome(java.util.List.of("A.docx"), java.util.List.of(
-                            new com.checkba.service.ai.DocumentCheckpointService.RestoreFailure(2L, "B.docx", "reload failed", false)),
+                            new com.checkba.service.ai.DocumentCheckpointService.RestoreFailure(2L, "B.docx", "reload failed", false, true)),
                             java.util.List.of(1L))));
             ResponseEntity<?> partial = controller.undoRun("conv-1", "s");
             assertEquals(200, partial.getStatusCode().value());
@@ -560,6 +585,7 @@ class AiAgentControllerTest {
             assertEquals("partial", body.get("status"));
             assertEquals(java.util.List.of("A.docx"), body.get("restored"));
             assertTrue(String.valueOf(body.get("failures")).contains("B.docx"), "失败的文件要点名：" + body);
+            assertTrue(String.valueOf(body.get("failures")).contains("unchanged=true"), "文件没变要告诉前端：" + body);
             // dev-board#2604: the next turn is told its edits were undone
             // the partial restore restored A.docx only: the next turn hears about that file only
             verify(agentOrchestrator).noteUserUndo(org.mockito.ArgumentMatchers.any(),

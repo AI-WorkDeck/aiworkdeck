@@ -33,6 +33,20 @@ test('the default brand and both test brands are ready for release', () => {
   assert.deepEqual(validateBrand(path.join(KIT_DIR, 'fixtures', 'onesite')).errors, [])
 })
 
+test('a checkout copy of fixtures/onesite passes release validation, but editing it into another brand still requires replacing placeholder logos', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-onesite-copy-'))
+  try {
+    const copy = path.join(tmp, 'brand', 'fixtures', 'onesite')
+    fs.cpSync(path.join(KIT_DIR, 'fixtures', 'onesite'), copy, { recursive: true })
+    assert.deepEqual(validateBrand(copy).errors, [])
+    const file = path.join(copy, 'brand.json')
+    const edited = JSON.parse(fs.readFileSync(file, 'utf8'))
+    edited.name.ascii = 'MyRealDesk'
+    fs.writeFileSync(file, JSON.stringify(edited))
+    assert.match(validateBrand(copy).errors.join('\n'), /logo\/mark\.png: is still the placeholder picture/)
+  } finally { fs.rmSync(tmp, { recursive: true }) }
+})
+
 test('secrets are refused', () => {
   const word = ['PRIVATE', 'KEY'].join(' ')
   assert.match(broken(({ write }) => write('keys/update.pub.pem', `-----BEGIN ${word}-----\nx\n-----END ${word}-----\n`)), /contains the words PRIVATE KEY/)
@@ -54,6 +68,11 @@ test('values of the default brand are refused', () => {
   assert.match(change((b) => { b.update.manifestUrls.default.push('https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json') }), /update\.manifestUrls\.default\.1/)
   assert.match(change((b) => { b.id = 'aiworkdeck' }), /choose another id/)
   assert.match(broken(({ dir }) => fs.copyFileSync(path.join(DEFAULT_BRAND_DIR, 'keys/update.pub.pem'), path.join(dir, 'keys/update.pub.pem'))), /is the default brand's key update\.pub\.pem/)
+  assert.match(broken(({ dir, edit }) => {
+    fs.copyFileSync(path.join(DEFAULT_BRAND_DIR, 'keys/update.pub.pem'), path.join(dir, 'keys/update-next.pub.pem'))
+    edit('brand.json', (b) => { b.update.nextPublicKey = 'keys/update-next.pub.pem' })
+  }), /is the default brand's key update\.pub\.pem/)
+  assert.match(change((b) => { b.update.nextPublicKey = 'keys/update-next.pub.pem' }), /update\.nextPublicKey/, 'the file is missing')
 })
 
 test('an id that is a word for test versions is refused: 0.98.0-rc.1 must stay older than 0.98.0', () => {
@@ -70,6 +89,13 @@ test('firm portals are host plus path, and never ours in another brand', () => {
   assert.equal(portal('portal.acmedesk.example/all'), '')
   for (const v of ['https://portal.acmedesk.example/all', '*.acmedesk.example/all', 'portal.acmedesk.example/all?x=1', 'portal.acmedesk.example', 'portal.acmedesk.example/', 'portal.acmedesk.example/a/../b', 'portal.acmedesk.example/*']) assert.match(portal(v), /firmPortals\[0\].*does not match/, v)
   for (const v of ['aifirm.aiworkdeck.com/all', 'new.aiworkdeck.com/x', 'x.workdeck.ai/y']) assert.match(portal(v), /hosts\.firmPortals\.0: .* default brand/, v)
+})
+
+test('file download hosts are bare host names, and never ours in another brand', () => {
+  const host = (v) => broken(({ edit }) => edit('brand.json', (b) => { b.sites.cn.hosts.fileDownloads = [v] }))
+  assert.equal(host('files-dl.acmedesk.example'), '')
+  for (const v of ['https://files-dl.acmedesk.example', 'files-dl.acmedesk.example/', 'files-dl.acmedesk.example:443', '*.acmedesk.example', 'Files.acmedesk.example', '10.0.0.1', 'localhost']) assert.match(host(v), /fileDownloads\[0\].*does not match/, v)
+  assert.match(host('files-dl.aiworkdeck.com'), /hosts\.fileDownloads\.0: .* default brand/)
 })
 
 test('marketplace keys of the default brand equal the trusted ones: none lost, none left over', () => {

@@ -1815,9 +1815,19 @@ export default {
 }
 
 .mdp-kv {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(96px, auto) minmax(0, 1fr);
+  gap: 6px 12px;
+}
+
+.mdp-kv > .mdp-kv-row {
+  display: contents;
+}
+
+.mdp-kv > .mdp-kv-row > .mdp-k {
+  width: auto;
+  min-width: 96px;
+  max-width: 220px;
 }
 
 .mdp-kv-row {
@@ -1826,14 +1836,18 @@ export default {
 }
 
 .mdp-k {
-  width: 96px;
-  flex-shrink: 0;
-  word-break: keep-all;
+  flex: 0 0 auto;
+  min-width: 96px;
+  max-width: 45%;
+  word-break: normal;
+  overflow-wrap: break-word;
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
 }
 
 .mdp-v {
+  flex: 1 1 0;
+  min-width: 0;
   font-size: var(--awd-panel-fs);
   color: var(--awd-text);
   word-break: normal; overflow-wrap: anywhere;

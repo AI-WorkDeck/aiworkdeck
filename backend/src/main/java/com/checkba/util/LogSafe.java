@@ -31,7 +31,7 @@ public final class LogSafe {
             + "cancelled canceled capacity cert certificate changed client closed cloud code concurrency concurrent config configuration "
             + "configured confirm conflict connect connection consent content context credential credentials credits data database daily "
             + "data deadline delete directory denied deploy deployment deprecated desktop digest disabled dns does down duplicate empty endpoint "
-            + "engine entity error exceed exceeded exception exist exists expired external fail failed failure feature field file fair filter "
+            + "engine enough entity error exceed exceeded exception exist exists expired external fail failed failure feature field file fair filter "
             + "folder forbidden found format free frequency function gateway gone group header http id image import in inactive input inspection instance "
             + "insufficient internal interrupted invalid is job key large length library license limit limited limitation limits location locked login long "
             + "market match max maximum meeting member message messages method min minute missing model moderation month monthly name "
@@ -104,6 +104,31 @@ public final class LogSafe {
         return path == null ? "null" : String.valueOf(path).replace(System.getProperty("user.home"), "~");
     }
 
+    private static final String REMOVED = "[removed]";
+    /** 问号后面跟着「名=值」的整段查询串：预签名地址的签名、有效期、密钥编号，以及没有编码的文件名与检索词，都在里面。 */
+    private static final Pattern QUERY = Pattern.compile("\\?[^\\s\"<>=]{1,200}=[^\\s\"<>]*");
+    /** 本产品各类令牌、OpenAI 系与 GitHub 密钥、阿里云 AccessKeyId、JWT、Bearer/Basic 头：看样子就认得出。 */
+    private static final Pattern CREDENTIAL = Pattern.compile("(?<![A-Za-z0-9])(?:awd[a-z]{0,4}_[\\w-]{6,}|sk-[\\w-]{12,}|gh[a-z]_\\w{12,}|github_pat_\\w{12,}"
+            + "|LTAI\\w{8,}|STS\\.\\w{8,}|eyJ[\\w-]{8,}(?:\\.[\\w-]+){1,4}|(?i:Bearer|Basic)\\h+[\\w.~+/=-]{8,})");
+    /** 名字与值之间：冒号、等号前后可有空白，名字可带引号（含转义过的）。 */
+    private static final String SEPARATOR = "\\\\{0,4}[\"']?\\h*+[=:：]\\h*+";
+    /** 已经只剩长度、或已经去掉的。 */
+    private static final String NOT_DONE = "(?!\\[removed]|\\[\\d{1,9} chars])";
+    /** 这两种请求头的值里有空格、分号与引号，一直去到行尾。 */
+    private static final Pattern SECRET_HEADER = Pattern.compile("(?i)(?<![\\w-])([\\w-]{0,40}(?:authorization|cookie)" + SEPARATOR + ")" + NOT_DONE + "[^\\r\\n]+");
+    /** 名字以这些词结尾的字段（查询参数、请求头、JSON 键）；token、sessionId 后面的纯数字是用量与编号，留着。带引号的值去到收尾引号。 */
+    private static final Pattern NAMED_SECRET = Pattern.compile("(?i)(?<![\\w-])([\\w-]{0,40}(?:(?:token|session[_-]?id)(?!" + SEPARATOR + "\\d{1,9}(?![\\w~+/=-]|\\.\\w))"
+            + "|signature|secret|password|passwd|credential|ticket|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret[_-]?key)" + SEPARATOR + ")" + NOT_DONE
+            + "(?:(\")[^\"\\\\\\r\\n]*+(?:\\\\.[^\"\\\\\\r\\n]*+){0,200}+|(')[^'\\r\\n]*+|(\\\\{1,4}[\"'])[^\"'\\r\\n]*+|[^\\s\"'&,;<>}\\]\\\\]+)");
+
+    /** 整段日志要离开本机时用：去掉网址的查询串与各类令牌、密钥，其余照写。平时写日志不靠它兜底，仍用上面几个方法。 */
+    public static String withoutSecrets(String text) {
+        String out = QUERY.matcher(text).replaceAll("?" + REMOVED);
+        out = SECRET_HEADER.matcher(out).replaceAll("$1" + REMOVED);
+        out = CREDENTIAL.matcher(out).replaceAll(REMOVED);
+        return NAMED_SECRET.matcher(out).replaceAll("$1$2$3$4" + REMOVED);
+    }
+
     /** yyyy-MM-dd 或 HH:mm 才写，否则只记长度。 */
     public static String date(String value) {
         return value != null && DATE.matcher(value).matches() ? value : chars(value);
@@ -160,7 +185,14 @@ public final class LogSafe {
 
     /** 同一个异常的类型与调用栈，不带说明文字，只留排障用的固定字段（见 {@link #kind}）。 */
     public static Throwable trace(Throwable t) {
-        return t == null ? null : copy(t, 0);
+        return t == null || t instanceof Traced ? t : copy(t, 0);
+    }
+
+    /** {@link #trace} 的结果：说明里只有类型与固定字段，再处理一次不会丢掉原来的类型。 */
+    private static final class Traced extends Throwable {
+        Traced(String kind, Throwable cause) {
+            super(kind, cause);
+        }
     }
 
     /** 一行写法：类型与固定字段、本项目代码里的位置、逐层原因。 */
@@ -193,6 +225,7 @@ public final class LogSafe {
 
     /** 类型加固定字段：服务商报错、数据库的 SQLState、HTTP 状态、本项目异常自带的分类与代码、系统说法。 */
     private static String kind(Throwable t) {
+        if (t instanceof Traced) return t.getMessage();
         StringBuilder out = new StringBuilder(t.getClass().getName());
         if (t instanceof OpenAiHttpException h) return out + " (" + upstream(h.code(), h.getMessage(), null) + ")";
         if (t instanceof SQLException s) {
@@ -227,7 +260,7 @@ public final class LogSafe {
 
     private static Throwable copy(Throwable t, int depth) {
         Throwable cause = t.getCause() == null || t.getCause() == t || depth > 8 ? null : copy(t.getCause(), depth + 1);
-        Throwable out = new Throwable(kind(t), cause);
+        Throwable out = new Traced(kind(t), cause);
         out.setStackTrace(t.getStackTrace());
         return out;
     }

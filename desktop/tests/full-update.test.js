@@ -10,6 +10,7 @@ const crypto = require('crypto')
 const { EventEmitter } = require('events')
 const { prepareMac, createFullUpdate, deferWindowsLaunch, lockPath, windowsPowerShellEnv } = require('../main/services/full-update')
 const { finalize, githubFirst } = require('../scripts/finalize-update-manifest')
+const { buildManifest, releaseUrls } = require('../scripts/build-patch-assets')
 function root(t) { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'full-update-')); t.after(() => fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })); return dir }
 function get(url) { return new Promise((resolve, reject) => http.get(url, (res) => { const chunks = []; res.on('data', (b) => chunks.push(b)); res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks) })); res.on('error', reject) }).on('error', reject)) }
 function commands(calls, version = '0.12.0') {
@@ -73,30 +74,47 @@ test('Windows：安装期间快开仅登记稍后启动；helper已死/损坏锁
   assert.equal(deferWindowsLaunch(dir), false)
 })
 
-test('发布汇总：缺任一平台拒绝，齐套后将真实字节哈希绑定到原签名清单', async (t) => {
+/** A release folder as the build leaves it: backend-app new in 0.12.1, the other two kept from 0.12.0. */
+function releaseDir(t) {
   const dir = root(t), { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519')
+  const component = (name, version, text) => ({ name, version, size: text.length, sha256: crypto.createHash('sha256').update(text).digest('hex'), contentHash: text, urls: releaseUrls('assets', version, `patch-${name}-${version}.tar.gz`) })
+  const kept = [component('frontend-h5', '0.12.0', 'page'), component('zetaoffice-wrapper', '0.12.0', 'editor')]
+  const prev = buildManifest({ version: '0.12.0', components: [component('backend-app', '0.12.0', 'old'), ...kept], generatedAt: 'a',
+    prev: { latestMajor: '0.11', telemetryUrl: 'https://telemetry.example/', channels: { 0.11: { latest: '0.11.3', components: [component('backend-app', '0.11.3', 'x')] } } } })
+  const manifest = buildManifest({ version: '0.12.1', components: [component('backend-app', '0.12.1', 'jar'), ...kept], prev, generatedAt: 'b' })
   fs.mkdirSync(path.join(dir, 'patch'))
+  fs.writeFileSync(path.join(dir, 'patch/patch-backend-app-0.12.1.tar.gz'), 'jar')
   const file = path.join(dir, 'patch/manifest.json')
-  const bytes = Buffer.from(JSON.stringify({ schema: 1, channels: { '0.12': { latest: '0.12.0' } } }))
-  fs.writeFileSync(file, bytes)
-  fs.writeFileSync(file + '.sig', crypto.sign(null, bytes, privateKey).toString('base64'))
-  const key = privateKey.export({ type: 'pkcs8', format: 'pem' })
-  fs.writeFileSync(path.join(dir, 'AI WorkDeck-0.12.0-arm64.dmg'), 'synthetic dmg')
-  await assert.rejects(finalize(dir, '0.12.0', key), /win32/)
-  assert.deepEqual(fs.readFileSync(file), bytes)
+  const write = (change = () => {}) => { const m = structuredClone(manifest); change(m); fs.writeFileSync(file, JSON.stringify(m)) }
+  write()
+  const run = (before = prev, options = {}) => finalize(dir, '0.12.1', privateKey.export({ type: 'pkcs8', format: 'pem' }), { prev: before, ...options })
+  const refused = async (message, before) => {
+    const bytes = fs.readFileSync(file)
+    await assert.rejects(run(before), message)
+    assert.deepEqual(fs.readFileSync(file), bytes)
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'patch')).filter((n) => n.endsWith('.sig') || n === 'manifest-cn.json'), [], 'nothing signed')
+  }
+  return { dir, file, publicKey, prev, component, write, run, refused }
+}
+const writeInstallers = (dir) => { for (const [name, text] of [['AI WorkDeck-0.12.1-arm64.dmg', 'synthetic dmg'], ['AI WorkDeck Setup 0.12.1.exe', 'synthetic exe']]) fs.writeFileSync(path.join(dir, name), text) }
+
+test('发布汇总：缺任一平台拒绝，齐套后绑定真实字节哈希再签名', async (t) => {
+  const { dir, file, publicKey, run, refused } = releaseDir(t)
+  fs.writeFileSync(path.join(dir, 'AI WorkDeck-0.12.1-arm64.dmg'), 'synthetic dmg')
+  await refused(/win32/)
   // names that only contain the version are other versions
-  for (const name of ['AI WorkDeck Setup 0.12.0-acme.1.exe', 'AI WorkDeck Setup 10.12.0.exe', 'AI WorkDeck Setup 0.12.01.exe']) fs.writeFileSync(path.join(dir, name), 'other')
-  await assert.rejects(finalize(dir, '0.12.0', key), /win32/)
-  fs.writeFileSync(path.join(dir, 'AI WorkDeck Setup 0.12.0.exe'), 'synthetic exe')
-  await finalize(dir, '0.12.0', key)
+  for (const name of ['AI WorkDeck Setup 0.12.1-acme.1.exe', 'AI WorkDeck Setup 10.12.1.exe', 'AI WorkDeck Setup 0.12.11.exe']) fs.writeFileSync(path.join(dir, name), 'other')
+  await refused(/win32/)
+  writeInstallers(dir)
+  await run()
   assert.ok(crypto.verify(null, fs.readFileSync(file), publicKey, Buffer.from(fs.readFileSync(file + '.sig', 'utf8'), 'base64')))
   const entry = JSON.parse(fs.readFileSync(file)).channels['0.12'].installers.win32
   assert.equal(entry.size, 13)
   assert.equal(entry.sha256, crypto.createHash('sha256').update('synthetic exe').digest('hex'))
   // GitHub Release manifest (intl clients read it): GitHub first
   assert.deepEqual(entry.urls, [
-    'https://github.com/AI-WorkDeck/aiworkdeck/releases/download/v0.12.0/AI.WorkDeck.Setup.0.12.0.exe',
-    'https://www.aiworkdeck.com/update/desktop/installers/AI.WorkDeck.Setup.0.12.0.exe'
+    'https://github.com/AI-WorkDeck/aiworkdeck/releases/download/v0.12.1/AI.WorkDeck.Setup.0.12.1.exe',
+    'https://www.aiworkdeck.com/update/desktop/installers/AI.WorkDeck.Setup.0.12.1.exe'
   ])
   // cn mirror manifest: mirror first, same entry otherwise, separately signed
   const cnFile = path.join(dir, 'patch/manifest-cn.json')
@@ -105,7 +123,67 @@ test('发布汇总：缺任一平台拒绝，齐套后将真实字节哈希绑�
   assert.deepEqual(cnEntry.urls, [...entry.urls].reverse())
   assert.equal(cnEntry.sha256, entry.sha256)
   const mac = JSON.parse(fs.readFileSync(file)).channels['0.12'].installers['darwin-arm64']
-  assert.ok(mac.urls.every(url => url.endsWith('/AI.WorkDeck-0.12.0-arm64.dmg')))
+  assert.ok(mac.urls.every(url => url.endsWith('/AI.WorkDeck-0.12.1-arm64.dmg')))
+})
+
+test('发布汇总：有第二把钥匙时两份清单各多一份 .sig2；没有就只有 .sig', async (t) => {
+  const next = crypto.generateKeyPairSync('ed25519')
+  const plain = releaseDir(t), both = releaseDir(t)
+  for (const { dir } of [plain, both]) writeInstallers(dir)
+  await plain.run()
+  await both.run(undefined, { signingKeyNext: next.privateKey.export({ type: 'pkcs8', format: 'pem' }) })
+  for (const name of ['manifest.json', 'manifest-cn.json']) {
+    assert.ok(!fs.existsSync(path.join(plain.dir, 'patch', name + '.sig2')))
+    const file = path.join(both.dir, 'patch', name)
+    for (const [ext, key] of [['.sig', both.publicKey], ['.sig2', next.publicKey]]) {
+      assert.ok(crypto.verify(null, fs.readFileSync(file), key, Buffer.from(fs.readFileSync(file + ext, 'utf8'), 'base64')), name + ext)
+    }
+  }
+})
+
+test('发布汇总：命令行没给上一版清单就停，不签名', (t) => {
+  const { dir } = releaseDir(t)
+  writeInstallers(dir)
+  const key = crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' })
+  const result = require('child_process').spawnSync(process.execPath, [path.join(__dirname, '../scripts/finalize-update-manifest.js'), dir, '0.12.1'], { encoding: 'utf8', env: { ...process.env, UPDATE_SIGNING_KEY: key } })
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /previous manifest is missing/)
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'patch')).sort(), ['manifest.json', 'patch-backend-app-0.12.1.tar.gz'])
+})
+
+test('发布汇总：签名前逐个核对补丁，多一个、少一个、不一致都停', async (t) => {
+  const { dir, prev, component, write, run, refused } = releaseDir(t)
+  writeInstallers(dir)
+  const patch = path.join(dir, 'patch/patch-backend-app-0.12.1.tar.gz')
+  const list = (m) => m.channels['0.12'].components
+  for (const [change, message] of [
+    [(m) => list(m).push(component('extra', '0.12.1', 'x')), /既不是本次产出/],
+    [(m) => list(m).pop(), /各一个/],
+    [(m) => list(m).shift(), /不在清单里/],
+    [(m) => { list(m)[0].sha256 = '0'.repeat(64) }, /和本次产出的/],
+    [(m) => { list(m)[0].size++ }, /和本次产出的/],
+    [(m) => { list(m)[1].sha256 = '0'.repeat(64) }, /也不在上一版里/],
+    [(m) => { m.channels['0.11'].components[0].sha256 = '0'.repeat(64) }, /0\.11 通道和上一版不一致/],
+    [(m) => { m.channels['0.12'].latest = '0.12.2' }, /does not match release/],
+    [(m) => { m.channels['0.12'].notes = 'https://files.example/' }, /Manifest differs/],
+    [(m) => { m.majorDownloadPage = 'https://files.example/' }, /Manifest differs/],
+    [(m) => { m.telemetryUrl = 'https://files.example/' }, /Manifest differs/],
+    [(m) => { m.latestMajor = '0.13' }, /Manifest differs/],
+    [(m) => { m.added = 1 }, /Manifest differs/]
+  ]) { write(change); await refused(message) }
+  write()
+  await refused(/0\.11 通道和上一版不一致/, null)
+  for (const [name, text, message] of [['patch-extra-0.12.1.tar.gz', 'x', /不在清单里/], ['manifest.json.old', 'x', /Unexpected files/]]) {
+    fs.writeFileSync(path.join(dir, 'patch', name), text)
+    await refused(message)
+    fs.rmSync(path.join(dir, 'patch', name))
+  }
+  fs.writeFileSync(patch, 'JAR')
+  await refused(/和本次产出的/)
+  fs.rmSync(patch)
+  await refused(/既不是本次产出/)
+  fs.writeFileSync(patch, 'jar')
+  await run(prev)
 })
 
 test('Windows helper：NSIS失败落日志并保留安装包，普通退出不重开', { skip: process.platform !== 'win32' }, () => {
@@ -122,7 +200,8 @@ test('发布实际接线：先checkout再下载双平台产物，签名汇总在
   const finalize = steps.findIndex((s) => s.run?.includes('finalize-update-manifest.js'))
   const release = steps.findIndex((s) => s.uses?.startsWith('softprops/action-gh-release'))
   assert.ok(checkout >= 0 && download > checkout && finalize > download && release > finalize)
-  assert.ok(steps[finalize].env.UPDATE_SIGNING_KEY.includes('secrets.UPDATE_SIGNING_KEY'))
+  assert.equal(steps[finalize].env.UPDATE_SIGNING_KEY, '${{ secrets.UPDATE_SIGNING_KEY }}')
+  assert.equal(steps[finalize].env.UPDATE_SIGNING_KEY_NEXT, '${{ secrets.UPDATE_SIGNING_KEY_NEXT }}')
 })
 
 

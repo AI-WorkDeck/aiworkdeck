@@ -3,6 +3,9 @@
 
 export default {
   invalidDocxSave: "저장하지 못했습니다. 이전 파일은 변경되지 않았습니다. 문서를 열어 두세요. 최근 편집을 하나씩 실행 취소하고 매번 저장을 다시 시도하세요. 저장될 때까지 반복하세요.",
+  invalidDocxNoCopy: "{reason} 새로 입력한 내용은 아직 파일에 저장되지 않았습니다. 먼저 복사하여 다른 곳에 보관하세요.",
+  invalidDocxCopied: "{reason} “{action}”을(를) 누르면 새로 입력한 내용이 들어 있는 별도 파일을 저장할 수 있습니다.",
+  invalidDocxLink: "저장하지 못했습니다. 이전 파일은 변경되지 않았고, 편집한 내용은 아직 저장되지 않았습니다. 원인은 “{paragraph}” 단락의 링크 “{link}”입니다. 이 링크는 페이지 번호(또는 다른 자동 텍스트)로 시작하고 바로 뒤에 각주 번호, 그림 또는 수식이 이어집니다. 링크 안의 페이지 번호 뒤에 공백을 하나 입력한 후 다시 저장하세요. 그래도 저장되지 않으면 “변경 내용 기록”을 끈 다음 공백을 입력하세요.",
   officeToolNames: {
     "deadline_compute": "법정 기한 계산",
     "listAttachedFiles": "이번 첨부 목록",
@@ -96,6 +99,7 @@ export default {
   "engineOptimizing": "편집을 원활하게 유지하기 위해 메모리를 최적화하는 중입니다. 먼저 저장한 뒤 문서 엔진을 새로 고칩니다(몇 초 소요).",
   "engineOptimizingHint": "여기에서 계속 입력하세요. 완료되면 문서에 들어갑니다.",
   "engineTypedNotInserted": "메모리 최적화 중 입력한 텍스트를 문서에 넣지 못했습니다. 여기에서 복사하세요: {text}",
+  "revisionsNotShown": "이 파일의 변경 내용 중 일부를 표시하지 못했습니다. 화면에 보이는 텍스트 일부는 이미 삭제된 내용일 수 있습니다. Word 또는 WPS에 표시되는 내용을 기준으로 확인하세요.",
   "linkPreviewTitle": "링크 미리보기",
   "linkPreviewUnavailable": "이 참조는 미리 볼 수 없습니다. 읽던 위치는 그대로 유지됩니다.",
   "linkPreviewTruncated": "발췌문이 잘렸습니다",
@@ -115,6 +119,7 @@ export default {
   "keepEditing": "계속 편집",
   "pdfExporting": "PDF 내보내는 중…",
   "pdfExported": "PDF 내보내기 완료: {name}",
+  "pdfHeaderPicturesNote": "(머리글이나 바닥글의 그림이 글자를 가릴 수 있으니 PDF를 확인하세요)",
   "pdfExportFailed": "PDF 내보내기 실패: {reason}",
   "saveCopyAs": "다른 이름으로 저장…",
   "savedCopyAs": "사본 저장 완료: {name}(프로젝트 내 원본 파일은 아직 업데이트되지 않음)",

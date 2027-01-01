@@ -27,10 +27,10 @@ const DEFAULT_MARK = 'logo/mark.png'
 const COLOUR = /^(#[0-9A-Fa-f]{6}|rgba?\([^)]+\))$/
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 
-/** Domains of a brand: the last two labels, or three below suffixes such as com.cn. Takes a URL or host/path. */
+/** Domains of a brand: the last two labels, or three below suffixes such as com.cn. Takes a URL, a host or host/path. */
 export function registrableDomain(url) {
   let host
-  try { host = new URL(/^[\w.-]+\//.test(url) ? `https://${url}` : url).hostname } catch { return null }
+  try { host = new URL(/^[\w.-]+(\/|$)/.test(url) ? `https://${url}` : url).hostname } catch { return null }
   const parts = host.toLowerCase().replace(/\.+$/, '').split('.')
   const two = /^(com|net|org|gov|edu|co|ac)$/.test(parts.at(-2)) && parts.at(-1).length === 2
   return parts.slice(two ? -3 : -2).join('.')
@@ -56,7 +56,7 @@ const folder = (rel) => path.posix.normalize(rel).replace(/\/$/, '')
 
 const hashFile = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 const keyBody = (file) => crypto.createPublicKey(fs.readFileSync(file, 'utf8')).export({ type: 'spki', format: 'der' }).toString('base64')
-const brandDomains = (brand) => new Set(leaves(brand.sites).filter(([p, v]) => typeof v === 'string' && (v.startsWith('https://') || p.includes('.firmPortals.'))).map(([, v]) => registrableDomain(v)))
+const brandDomains = (brand) => new Set(leaves(brand.sites).filter(([p, v]) => typeof v === 'string' && (v.startsWith('https://') || /\.(firmPortals|fileDownloads)\./.test(p))).map(([, v]) => registrableDomain(v)))
 
 /** Declared contrast ratios against the real ones: 4.5 for text, 3.0 for controls. Same rules as scripts/check-palette.mjs. */
 export function contrastErrors({ roles, contrast = {} }, where) {
@@ -206,8 +206,12 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     if (!fs.existsSync(abs)) { errors.push(`${what}: ${rel} does not exist`); return false }
     return true
   }
-  const model = path.join(KIT_DIR, 'fixtures', 'onesite', 'logo')   // new-brand.mjs starts a folder with these pictures
-  const placeholders = new Set(path.resolve(dir).startsWith(path.join(KIT_DIR, 'fixtures')) ? [] : fs.readdirSync(model).map((f) => hashFile(path.join(model, f))))
+  const onesite = path.join(KIT_DIR, 'fixtures', 'onesite')
+  const model = path.join(onesite, 'logo')   // new-brand.mjs starts a folder with these pictures
+  // brand-desktop.yml checks out brand_repo into desktop/bundled/brand-repo, so a copy of fixtures/onesite is outside KIT_DIR/fixtures.
+  const isFixture = path.resolve(dir).startsWith(path.join(KIT_DIR, 'fixtures') + path.sep)
+    || (brand.id === 'onesite' && JSON.stringify(brand) === JSON.stringify(readJson(path.join(onesite, 'brand.json'))))
+  const placeholders = new Set(isFixture ? [] : fs.readdirSync(model).map((f) => hashFile(path.join(model, f))))
   for (const [p, rel] of leaves(brand.assets)) {
     if (p === 'appIcon.androidBackground' && String(rel).startsWith('#')) continue
     if (!exists(rel, `brand.json assets.${p}`)) continue
@@ -227,7 +231,7 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     if (lockupOnDark && !own.lockupOnDark) errors.push(`brand.json assets.logo.locales.${l}.lockupOnDark: is missing; the brand has a lockupOnDark, so ${l} needs one too`)
   }
   for (const f of theme.fonts.files || []) exists(f.src, 'theme.json fonts.files')
-  const keyRefs = [['update.publicKey', brand.update.publicKey], ...['registryKeys', 'packKeys'].flatMap((k) => (brand.trust[k] || []).map((v) => [`trust.${k}`, v])), ['trust.trialCodeKey', brand.trust.trialCodeKey]].filter(([, v]) => v)
+  const keyRefs = [['update.publicKey', brand.update.publicKey], ['update.nextPublicKey', brand.update.nextPublicKey], ...['registryKeys', 'packKeys'].flatMap((k) => (brand.trust[k] || []).map((v) => [`trust.${k}`, v])), ['trust.trialCodeKey', brand.trust.trialCodeKey]].filter(([, v]) => v)
   for (const [what, rel] of keyRefs) exists(rel, `brand.json ${what}`)
 
   // Languages, grammar forms and token use.
@@ -300,7 +304,7 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     const def = readJson(path.join(defaultDir, 'brand.json'))
     const mails = (b) => [...leaves(b.contact).map(([p, v]) => [`contact.${p}`, v]), ...['cn', 'intl'].flatMap((s) => leaves(b.sites[s] || {}).filter(([p]) => p.endsWith('contactEmail')).map(([p, v]) => [`sites.${s}.${p}`, v]))].map(([p, v]) => [p, String(v).split('@')[1] ? `https://${String(v).split('@')[1]}` : '', v])
     const pick = (b) => [...['cn', 'intl'].flatMap((s) => leaves(b.sites[s]?.web || {}).filter(([p]) => !p.endsWith('contactEmail')).map(([p, v]) => [`sites.${s}.web.${p}`, v])), ...leaves(b.ids).map(([p, v]) => [`ids.${p}`, v]), ...leaves(b.update).map(([p, v]) => [`update.${p}`, v]), ...['cn', 'intl'].flatMap((s) => leaves(b.sites[s]?.hosts || {}).map(([p, v]) => [`sites.${s}.hosts.${p}`, v]))]
-    const comparable = ([p, v]) => p !== 'update.publicKey' && v !== '' && !isTodo(v) && (typeof v === 'string' || typeof v === 'number')
+    const comparable = ([p, v]) => !['update.publicKey', 'update.nextPublicKey'].includes(p) && v !== '' && !isTodo(v) && (typeof v === 'string' || typeof v === 'number')
     const taken = new Map(pick(def).filter(comparable).map(([p, v]) => [String(v).toLowerCase(), p]))
     const domains = brandDomains(def)
     for (const [p, v] of pick(brand).filter(comparable)) {

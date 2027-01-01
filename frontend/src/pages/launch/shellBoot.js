@@ -18,9 +18,10 @@ function withProbeTimeout(promise, ms, setTimer, clearTimer) {
  * Poll until the backend answers; resolves the status, or null at the deadline.
  * dev-board#2364: each probe has its own timeout (the desktop holds requests while the backend boots, and a
  * request without a timeout waited ~60 s); the deadline matches the desktop's 120 s backend start timeout.
+ * dev-board#3130: `giveUp` is asked after each failed probe; true ends the wait early, waiting would not help.
  */
 export async function waitBackend({ probe, sleep, now = Date.now, deadlineMs = 120000, stepMs = 1500, probeTimeoutMs = 0,
-  setTimer = setTimeout, clearTimer = clearTimeout, onWaiting }) {
+  setTimer = setTimeout, clearTimer = clearTimeout, onWaiting, giveUp }) {
   const deadline = now() + deadlineMs
   let told = false
   while (now() < deadline) {
@@ -28,6 +29,7 @@ export async function waitBackend({ probe, sleep, now = Date.now, deadlineMs = 1
       return await withProbeTimeout(Promise.resolve().then(probe), probeTimeoutMs, setTimer, clearTimer)
     } catch (e) {
       if (!told && onWaiting) { onWaiting(); told = true }
+      if (giveUp && await giveUp()) return null
       await sleep(stepMs)
     }
   }

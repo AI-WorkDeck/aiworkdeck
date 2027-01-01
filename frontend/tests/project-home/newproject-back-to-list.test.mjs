@@ -9,6 +9,7 @@
 // 断言：上一页是项目列表时必须用 navigateBack 弹出本页（回到唯一的列表实例，
 // 栈深度降到 1，返回键随之消失）；不是从列表进来时（真机路径：菜单「文件 > 新建项目…」
 // 经 appMenuBridge.js reLaunch 进向导，栈只有向导一页）用 redirectTo 同级替换，不压栈。
+import { chatOpeningMethods } from '../../src/pages/project-overview/chatOpening.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -89,7 +90,7 @@ for (const saved of [true, false]) test(`工作台新建项目先等保存，保
   }
   const from = page.indexOf('    async leaveWorkbench('), end = page.indexOf('    goAllProjects()', from)
   const methods = new Function(menu)()
-  const vm = { _libreRefs: { editor }, $t: k => k, $nextTick() {},
+  const vm = { ...chatOpeningMethods, $refs: {}, _libreRefs: { editor }, $t: k => k, $nextTick() {},
     ...new Function('flushDirtyEditors', 'uni', 'confirmLeaveWithDrafts', 'leaveAttempt', 'return {' + page.slice(from, end) + '}')(flushDirtyEditors, uni, async () => true, () => ({})) }
   const run = new Function('state', 'uni', 'COMMAND_EVENT', bridge.slice(bridge.indexOf('function navigateFromMenu('), bridge.indexOf('async function handleAction(')) + ';return runAppCommand')({ page: 'workbench' }, uni, 'menu')
   await run('newProject')

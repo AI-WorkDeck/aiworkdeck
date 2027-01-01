@@ -90,6 +90,8 @@ import java.util.TreeMap;
  */
 @Service
 public class ProjectRepoService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     private static final org.slf4j.Logger log =
             org.slf4j.LoggerFactory.getLogger(ProjectRepoService.class);
@@ -296,19 +298,10 @@ public class ProjectRepoService {
             catch (IOException e) { throw new VersionException("删除版本对象失败", e); }
             return;
         }
-        try (java.util.stream.Stream<Path> walk = Files.walk(dir)) {
-            walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException e) {
-                    log.warn("删除版本库文件失败: {}", p, e);
-                }
-            });
+        try {
+            com.checkba.storage.OwnedTree.delete(dir);
         } catch (IOException e) {
             throw new VersionException("删除版本库失败: project=" + projectId, e);
-        }
-        if (Files.exists(dir)) {
-            throw new VersionException("删除版本库失败（目录仍在）: project=" + projectId);
         }
         try { objectStore.deleteProject(projectId); }
         catch (IOException e) { throw new VersionException("删除版本对象失败", e); }
@@ -344,6 +337,8 @@ public class ProjectRepoService {
             EXCLUDE_RULE_NESTED_METADATA,
             // Half-written comparison and archive files of ProjectFileService, left behind by a crash (dev-board#2792).
             "/.awd/*.tmp",
+            // Editable PPTX export staging files written next to the target before atomic move (dev-board#2706).
+            ".pptx-export-*",
             ".mobile-moves/", // Recoverable mobile-move originals are not version content.
             // The desktop shell's link to the installed backend (D21, desktop/main/services/backend-link.js).
             // Java on Windows walks a junction as a plain directory, so a project rooted at or above the
@@ -1490,7 +1485,9 @@ public class ProjectRepoService {
                 // 就是库里那个中文哨兵「本机用户」，英文界面的时间线会照原样显示中文
                 // （dev-board#351）；这里按当前界面语言替换后再交给 UI，真实用户名（含云端
                 // 协作方的署名）一个字都不动，Git 对象一字节都没碰。
-                LocalIdentityService.displayNameOf(c.getAuthorIdent().getName()),
+                // On the server, a colleague whose account is gone is shown as a deleted user (dev-board#2715).
+                com.checkba.service.account.AccountNames.author(accountNames, LocalIdentityService.displayNameOf(c.getAuthorIdent().getName()),
+                        c.getAuthorIdent().getEmailAddress()),
                 // 邮箱是账户级身份的唯一可靠线索（见 VersionAuthorResolver），原值直出：
                 // 它不是给人看的字符串，不做本地化、不做任何改写。
                 c.getAuthorIdent().getEmailAddress(),

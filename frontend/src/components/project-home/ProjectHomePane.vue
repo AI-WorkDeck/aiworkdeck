@@ -33,6 +33,15 @@
         @save="onProfileSave"
       />
 
+      <ProjectHandover
+        v-if="isLawyer"
+        :project-id="projectId"
+        :project-name="projectName"
+        :ownership="ownership"
+        :cloud="cloud"
+        @changed="$emit('ownership-changed')"
+      />
+
       <!-- 读不到就说读不到：画成「补充案件信息」会让律师以为没填过，填了就盖掉原来的 -->
       <view v-if="rowError" class="home-template-line home-error-line">
         <AwdInlineError :error="rowError" :message-text="loadErrorText(rowError, $t)" @action="retryProfile" />
@@ -61,6 +70,7 @@ import { keepDraft, refusedDrafts, saveField, saySaveFailed } from '@/components
 import AwdInlineError from '@/components/AwdInlineError.vue'
 import { dropHeldKey } from '@/components/project-home/actionGuard.js'
 import ProfileHeader from '@/components/project-home/ProfileHeader.vue'
+import ProjectHandover from '@/components/project-home/ProjectHandover.vue'
 import ActivityFeed from '@/components/project-home/ActivityFeed.vue'
 import { isLiveRun, loadErrorText } from '@/components/project-home/overviewNext.js'
 import { templateProfileLine } from '@/utils/projectHomeFormat.js'
@@ -72,7 +82,7 @@ const IDENTITY_UNREAD = new Error('')
 
 export default {
   name: 'ProjectHomePane',
-  components: { AwdInlineError, ProfileHeader, ActivityFeed },
+  components: { AwdInlineError, ProfileHeader, ProjectHandover, ActivityFeed },
   props: {
     projectId: { type: Number, required: true },
     /** true = 嵌在工作台左栏里（铺满并自己滚动） */
@@ -83,12 +93,18 @@ export default {
     accessReady: { type: Boolean, default: true },
     /** 项目信息或当前用户没读到，而中间没有主列来说（正开着文档）：这里给「重试」 */
     identityFailed: { type: Boolean, default: false },
+    projectName: { type: String, default: '' },
+    /** 负责人注销后的归属与能不能接手（dev-board#2715）；null = 宿主还没读到 */
+    ownership: { type: Object, default: null },
+    /** 归属来自案件库（桌面端），接手经本机后端转过去 */
+    cloud: { type: Boolean, default: false },
     /** C16：共享案卷的参与人总数（案件库名单：律师 + 客户）；null = 用本机统计 */
     sharedMemberCount: { type: Number, default: null },
   },
   // access-refused：后端说我不能改这份案卷，请宿主重新认一次我是谁
   // retry：点了错误行的「重试」。项目信息与身份可能同一时刻也没读到，由宿主一起补
-  emits: ['open-conversation', 'view-versions', 'access-refused', 'retry'],
+  // ownership-changed：项目换了负责人，请宿主重读归属与权限
+  emits: ['open-conversation', 'view-versions', 'access-refused', 'retry', 'ownership-changed'],
   data() {
     // 最近一次确认过的身份 { canEdit, isClient }；null = 还没确认。重查期间沿用，两边都不闪
     return { access: null, /** 没有写权限而没存成的字 */ unsaved: [] }

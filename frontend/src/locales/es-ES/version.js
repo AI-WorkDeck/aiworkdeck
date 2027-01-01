@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who} añadió a {name} al expediente",
   "eventMemberRemoved": "{who} quitó a {name} del expediente",
   "eventMemberRoleChanged": "{who} cambió a {name} a {role}",
+  "eventOwnerTaken": "{who} asumió el proyecto como responsable",
+  "eventOwnerAssigned": "{who} designó responsable a {name}",
   "mergeTabName": "Revisión de fusión: {name}",
   "mergeHeadline": "Revisión de fusión · {name} · {main} cambió {mainCount} lugar(es) · {other} cambió {otherCount} lugar(es) · {conflicts} párrafo(s) cambiados en ambas partes",
   "mergeHeadlineReadonly": "Borrador fusionado (solo lectura) · {name}",

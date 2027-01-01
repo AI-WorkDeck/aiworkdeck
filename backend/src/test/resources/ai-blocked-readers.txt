@@ -4,13 +4,13 @@
 [checks the mark]
 AssignmentEngine 1
 ContentSearchService 2
-ContextAssemblerService 2
+ContextAssemblerService 3
 ContractReviewService 1
 DdExportService 2
 DesktopRefHandler 1
 DocCompareTools 1
 DocInsightService 3
-DocumentEditTools 5
+DocumentEditTools 6
 DocumentReadService 7
 DocumentTextService 10
 EditorBridgeService 1
@@ -21,10 +21,10 @@ FileController 6
 FileTools 4
 GitProviderSource 1
 ImAgentService 1
+IncomingFiles 2
 InternalRefController 2
 LitigationTimelineTools 7
 LocalFolderAiMarks 2
-LocalProjectService 6
 MobileAssistantService 2
 MobileRelayClientService 8
 OfficeEditTools 4
@@ -32,29 +32,35 @@ PdfTools 3
 PdfVisualTools 1
 PluginDevService 3
 PluginHostImpl 3
-PptxTools 8
+PptxTools 7
 ProjectFileAccessService 2
 ProjectFileController 2
-ProjectFileService 22
+ProjectFileService 24
 ProjectFileTextExtractor 3
 ProjectRagService 1
+ProjectService 2
 ProjectTreeManifestService 1
 SensitiveController 9
 SessionTitleSuggester 2
 SlideMediaTools 1
 TabularTableReaderService 1
 TemplateTools 1
+TrackedChangeNotes 1
 VaultAiMarks 3
 VaultDocumentConverter 6
 VaultOnboardingService 2
 WebVerifyTools 1
 
 [not a project file: settings, skills, fonts, providers, addresses, uploads handed over as they are]
+AccountClosureLedger 2
+AccountRestoreReplay 1
 AccountService 1
+AigcLabelLedger 3
 ArchiveSigningKeyService 2
 BrandConfig 2
 CapabilityInstallService 1
 CapabilitySourceFetchService 1
+DesktopDatabaseBackup 4
 DesktopDatabaseLockGuard 1
 EnterpriseDataTools 1
 EntitlementService 1
@@ -79,13 +85,14 @@ Pdfbox3TikaPdfParser 1
 PkulawChannel 1
 PlatformAiChannel 1
 PlatformGatewayBidLeadAdapter 1
+PlatformOfferedModels 1
 PlatformServiceController 1
 PluginBundledInstaller 5
 PluginContributionService 1
 PluginCredentialStore 1
 PluginMarketService 6
 PluginWebController 2
-ProjectStoreQuarantine 3
+ProjectStoreQuarantine 4
 QichachaService 2
 RepoIdentityGuard 4
 RepoState 12
@@ -100,11 +107,12 @@ VaultSyncService 2
 WebTools 1
 
 [loads only what the feature wrote itself, or the page layout without the text]
-AiDocxExportService 1
+AiDocxExportService 2
 DocxProfileReader 2
+ExtractionStaging 6
 ImageAssetTools 2
 LitigationPngService 1
-LitigationVisualPanelService 8
+LitigationVisualPanelService 11
 LitigationVisualService 1
 LitigationVisualTools 4
 StyleProfileResolver 1
@@ -113,6 +121,7 @@ StyleProfileResolver 1
 PythonTools 4
 
 [the lawyer's own viewing, storing, versions and exports; nothing goes to a model]
+AccountPersonalData 3
 ClipboardService 2
 CloudSyncService 2
 DdCloudMigrationService 1
@@ -126,7 +135,8 @@ LibreOfficePdfConverter 2
 LocalCoreContentHttp 3
 LocalCoreContentService 9
 LocalCoreStore 2
-LocalFileStorageService 1
+LocalFileStorageService 4
+LocalProjectService 7
 LocalVersionObjectStore 11
 MatterArchiveController 1
 MatterArchiveExportService 4
@@ -134,18 +144,20 @@ MemoryRepoService 1
 MemorySyncService 5
 MergeAnalysisService 3
 OcrExportService 1
-OcrResultCache 2
+OcrResultCache 3
 OfficeInputRecoveryStore 1
 OfficeSaveGuard 2
 PendingMergeStore 1
 PendingOfficeDraftStore 5
 ProjectFileCleanCopyService 1
-ProjectFileContentService 7
+ProjectFileContentService 8
 ProjectFilePdfLocateController 1
-ProjectFilePdfService 2
+ProjectFilePdfService 3
 ProjectObjectTransferService 5
-ProjectRepoService 14
-ProjectService 2
+ProjectRepoService 13
+PluginCaseFiles 1
+DeletedCaseRepoScan 2
+OwnedTree 2
 ProvenanceService 1
 RepoGcStamp 6
 RetainedOriginalStore 14
@@ -154,6 +166,9 @@ VersionObjectSharing 6
 ScratchTransferService 2
 SensitiveOoxml 1
 SensitiveService 4
+# ShareholderMeetingService compares the bytes of two files to see whether the copy in the workpaper folder is the same one; the AI is given the file id and name.
+# LocalFileStorageService and ProjectFileContentService compare the bytes of a stored file with the blank templates, and with the file being uploaded over it, to see whether the upload replaces anything; only yes or no comes out, and it only decides whether the save check runs.
+ShareholderMeetingService 1 checked
 StorageLocationService 6
 UserController 1
 VersionController 3 checked
@@ -170,7 +185,7 @@ MobileCalendarPushGateway 1
 MobileCaptureMoveFiles 1 checked
 MobileDirectoryPurgeMarkers 1
 MobileRelayController 1
-MobileRelayLocalBlobStore 1
+MobileRelayLocalBlobStore 2
 MobileRelayOssBlobStore 1
 MobileTransferService 1
 ProjectCatalogService 1
@@ -184,9 +199,11 @@ LocalAsrClient 1
 MeetingTranscriptionService 4
 
 [the team knowledge base: vault storage and sync; every AI reader filters marked copies through VaultAiMarks]
-VaultService 10
+VaultService 11
 VaultSyncEngine 4
 VaultSyncState 3
+# VaultLocalAiFolders does not check the mark: it reads the list of closed folders, the names in a folder and file attributes, never a note, and answers only which places are closed.
+VaultLocalAiFolders 4
 
 [a phone capture while it is uploaded, before it has a record that could be marked]
 MobileCaptureOrganizationEngine 4
@@ -196,3 +213,7 @@ FileContentExtractorService 2
 
 [its own record of what the AI itself last saw in the open document; the orchestrator quotes from it only when the open document is not kept from the AI]
 EditLedgerFiles 4
+
+[looks only for the label of AI-generated content in the file; no text comes out]
+AigcFileLabels 2
+VisibleLabelFiles 2

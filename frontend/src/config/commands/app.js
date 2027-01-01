@@ -46,6 +46,13 @@ export const APP_COMMANDS = [
     run: 'app:openAccount',
   },
   {
+    id: 'app.storage',
+    label: { zh: '存储空间…', 'zh-TW': '儲存空間…', en: 'Storage…' },
+    menu: 'app', group: 2,
+    inMenu: false,
+    run: 'app:openStorage',
+  },
+  {
     id: 'app.logout',
     label: { zh: '退出登录…', 'zh-TW': '登出…', en: 'Log Out…' },
     menu: 'app', group: 2,

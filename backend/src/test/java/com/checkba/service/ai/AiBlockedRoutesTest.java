@@ -245,6 +245,31 @@ class AiBlockedRoutesTest {
                 com.checkba.model.ai.AgentMode.AGENT, USER, null, sink).toString();
     }
 
+    /** Switched off (dev-board#2801): a restored file is still refused, and the lawyer's notice says it is the restored one. */
+    @Test void aRestoredFileIsNoticedAsRestoredWithTheFeatureOff() {
+        original.setAiBlockRestored(true);
+        boolean before = com.checkba.service.AiBlockedFeature.set(false);
+        try {
+            ProjectAiMessageService history = mock(ProjectAiMessageService.class);
+            var memory = mock(com.checkba.service.ai.memory.MemoryManager.class);
+            when(memory.getProjectMemory(anyLong())).thenReturn(Optional.empty());
+            var skills = mock(com.checkba.service.ai.skill.SkillRouter.class);
+            when(skills.match(anyString())).thenReturn(Optional.empty());
+            var assembler = new ContextAssemblerService(mock(LegalTools.class), history, mock(FileContextLoader.class), new com.checkba.config.AiContextProperties(),
+                    skills, new ClientCapabilityService(), new InlineContentCache(), memory, mock(ContextCompressor.class),
+                    mock(AppLanguageService.class), mock(ChatModelFactory.class), files);
+            assembler.setFileAccess(access);
+            ContextTurnSink sink = mock(ContextTurnSink.class);
+            String attached = assembled(assembler, null, List.of(item(original)), sink);
+            silent(attached);
+            assertTrue(attached.contains(ProjectFileAccessService.restoredNotice()), attached);
+            verify(sink).notice(eq(ContextTurnSink.AI_BLOCKED_RESTORED), eq("1"), eq(original.getName()), any());
+            verify(sink, never()).notice(eq(ContextTurnSink.AI_BLOCKED), any(), any(), any());
+        } finally {
+            com.checkba.service.AiBlockedFeature.set(before);
+        }
+    }
+
     @Test void neitherAnAttachmentNorTheOpenDocumentReachesTheModel() {
         LegalTools legal = mock(LegalTools.class);
         when(legal.read_document(any())).thenReturn("合同价款待确认");

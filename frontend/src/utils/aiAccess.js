@@ -1,13 +1,36 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 「不给 AI 看」（dev-board#2801）：文件树右键与脱敏后的那一问共用。先问律师，再改；改完看一眼项目记忆与团队知识库副本。
+import { ref } from 'vue'
 import { t } from '@/i18n'
 import { showDialog } from '@/utils/dialog.js'
 import { errorText } from '@/utils/errorToast.js'
-import { getMemoryFacts, getMemoryFiles, getMemorySpaces, getVaultFileCopies, updateProjectFileAiAccess } from '@/services/api.js'
+import { getAppLanguageRemote, getMemoryFacts, getMemoryFiles, getMemorySpaces, getVaultFileCopies, updateProjectFileAiAccess } from '@/services/api.js'
+
+// 功能开关（后端 files.ai-blocked.enabled，经 GET /api/app/language 的 aiBlockedFiles 下发）：
+// 关着时界面上看不到这项功能，也不提它；已有的标记照样挡住 AI，只换中性说法。不知道时按关处理。
+const aiBlockedFeature = ref(false)
+let aiBlockedFeatureLoad = null
+export function aiBlockedFeatureOn() { return aiBlockedFeature.value === true }
+export function setAiBlockedFeature(value) { aiBlockedFeature.value = value === true }
+export function loadAiBlockedFeature() {
+  if (!aiBlockedFeatureLoad) {
+    aiBlockedFeatureLoad = Promise.resolve().then(() => getAppLanguageRemote()).then(res => {
+      const flag = res?.aiBlockedFiles ?? res?.data?.aiBlockedFiles
+      if (flag !== undefined) setAiBlockedFeature(flag)
+    }).catch(() => {})
+  }
+  return aiBlockedFeatureLoad
+}
+/** 拒绝 AI 时说的那句：开关关着时不提这项功能；还原出来的文件（后端标 aiBlockRestored）说清楚请用脱敏后的那一份。 */
+export function aiRefusalKey(file) {
+  if (aiBlockedFeatureOn()) return 'fileTree.aiAccessRefusal'
+  return file?.aiBlockRestored === true ? 'fileTree.aiAccessRefusalRestored' : 'fileTree.aiAccessRefusalOff'
+}
 
 /** 「编号/名字」→ { id, name }；没有脱敏后的那份时为 null。 */
 export function redactedCopyOf(notice) {
+  if (!aiBlockedFeatureOn()) return null
   const [, id, name] = /^(\d+)\/(.+)$/s.exec((notice && notice.kind === 'ai_blocked' && notice.detail) || '') || []
   return id ? { id, name } : null
 }
@@ -18,6 +41,7 @@ export function redactedCopyOf(notice) {
  * 返回是否改动了；律师点了取消或页面已换项目时为 false。
  */
 export async function changeAiAccess({ projectId, file, blocked, copy = null, exposedNames = [], isCurrent = () => true, openSettings, openVault }) {
+  if (!aiBlockedFeatureOn()) return false
   try {
     const already = blocked && file.aiBlocked === true
     if (!already) {
@@ -77,6 +101,7 @@ const guessesAsked = new Set()
  * 直接关掉对话框时标记留着。返回是否有改动，要不要刷新文件树由调用方定。
  */
 export async function askGuessedFiles({ projectId, files, isCurrent = () => true }) {
+  if (!aiBlockedFeatureOn()) return false
   const key = file => `${projectId}/${file.id}`
   const guessed = files.filter(file => file.aiBlocked && file.aiBlockGuessed && !guessesAsked.has(key(file)))
   if (!guessed.length) return false

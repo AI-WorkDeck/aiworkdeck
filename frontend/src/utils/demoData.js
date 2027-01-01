@@ -9,8 +9,19 @@
 export const DEMO_DATA_TOOLS_KEY = 'awd.demoDataTools'
 
 export function demoDataToolsVisible({ env, storage } = {}) {
-  const e = env || (typeof import.meta !== 'undefined' ? import.meta.env : null) || {}
-  if (e.DEV === true || e.DEV === 'true' || e.MODE === 'development') return true
+  // Read individual import.meta.env.<KEY> properties (dot notation) so Vite statically replaces them
+  // instead of serializing the entire env object (including uni-app's local VITE_ROOT_DIR).
+  let isDev = false
+  if (env) {
+    isDev = env.DEV === true || env.DEV === 'true' || env.MODE === 'development'
+  } else {
+    try {
+      isDev = import.meta.env.DEV === true || import.meta.env.DEV === 'true' || import.meta.env.MODE === 'development'
+    } catch {
+      isDev = false
+    }
+  }
+  if (isDev) return true
   try {
     const s = storage || (typeof localStorage !== 'undefined' ? localStorage : null)
     return !!s && s.getItem(DEMO_DATA_TOOLS_KEY) === '1'

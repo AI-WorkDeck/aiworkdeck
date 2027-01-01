@@ -144,6 +144,11 @@ collab:
   eligibility:
     policy: firm-or-team
 
+# 本实例是律所案件库（dev-board#2715）：在这里建的项目记下建案人此刻所属的律所（project.firm_id），
+# 负责人注销后由同一律所的管理员接手。写死在本 profile，别的部署不出现这个键。
+lawfirm:
+  case-library: true
+
 # 插件跨文件参考的内部口（dev-board#720，spec 2026-09-18 §7.1）：只有本实例提供
 # /api/internal/ref/{list,read}，插件云后端（addin 实例）经 127.0.0.1 来问。
 # 开关与密钥刻意分开：AWD_REF_INTERNAL_SECRET 是一把两用的（addin 侧当出站头配着同一个值），

@@ -16,6 +16,8 @@ public interface MobileProjectDirRepository extends JpaRepository<MobileProjectD
 
     List<MobileProjectDir> findByUserIdAndDeviceId(Long userId, String deviceId);
 
+    boolean existsByUserIdAndDeviceIdAndProjectKey(Long userId, String deviceId, String projectKey);
+
     void deleteByUserIdAndDeviceId(Long userId, String deviceId);
 
     long deleteByUserIdAndDeviceIdAndProjectKey(Long userId, String deviceId, String projectKey);

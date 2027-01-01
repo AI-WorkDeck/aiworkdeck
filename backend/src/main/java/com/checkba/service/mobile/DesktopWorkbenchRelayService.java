@@ -9,11 +9,14 @@ import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectRemoteRepository;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
 import com.checkba.service.ai.AgentInboxService;
 import com.checkba.service.ai.AgentOrchestrator;
+import com.checkba.service.ai.AskUserQuestion;
 import com.checkba.service.ai.MobileChatText;
+import com.checkba.service.vault.VaultLocalAiFolders;
 import com.checkba.service.vault.VaultService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -34,12 +37,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static com.checkba.service.mobile.RemoteAccessException.*;
 
 /**
- * 远程工作台在电脑上读什么（dev-board#1918）：项目、本人的对话、对话历史。只读。
+ * 远程工作台在电脑上做什么（dev-board#1918）：看项目、本人的对话和历史，发消息、回答提问、停止。
+ * 发出去的一轮只能查看（{@link RemoteTurnPolicy}）。
  *
  * <p>只由 {@link RemoteDeviceService} 在核对过设备之后调用，没有别的入口。每个动作都重新核对项目和对话；
  * 不存在、不是本人的、只是客户的，回同一个 kind，不让人试出哪些编号存在。本类不写日志。
@@ -49,7 +54,9 @@ import static com.checkba.service.mobile.RemoteAccessException.*;
 @RequiredArgsConstructor
 class DesktopWorkbenchRelayService {
 
-    static final Set<String> ACTIONS = Set.of("WB_PROJECTS", "WB_CONVERSATIONS", "WB_HISTORY");
+    static final Set<String> ACTIONS = Set.of("WB_PROJECTS", "WB_CONVERSATIONS", "WB_HISTORY", "WB_SEND", "WB_ANSWER", "WB_STOP");
+    /** 会让 AI 开始回答的动作：{@link #prepare} → {@link #checkAccount} → {@link #start}，不走 {@link #handle}。 */
+    static final Set<String> TURNS = Set.of("WB_SEND", "WB_ANSWER");
     /** 每页条数。历史每条最多 2 万字，一页转成 JSON 最多约 6 MB，不会超过中转的 8 MB。 */
     static final int PAGE_SIZE = 50;
     private static final int MAX_TITLE_CHARS = 200;
@@ -66,18 +73,83 @@ class DesktopWorkbenchRelayService {
     private final AgentOrchestrator orchestrator;
     private final AgentInboxService inbox;
     private final VaultService vault;
+    private final RemoteChatTurns turns;
 
     /** body 是签过的那段 JSON。 */
     Map<String, Object> handle(String action, String body) {
-        Long userId = identity.localUserId();
-        if (userId == null) throw new RemoteAccessException(REQUEST_INVALID);
+        Long userId = me();
         JsonNode in = parse(body);
         return switch (action) {
             case "WB_PROJECTS" -> projects(userId);
-            case "WB_CONVERSATIONS" -> conversations(userId, readable(userId, in), text(in, "cursor"));
-            case "WB_HISTORY" -> history(userId, readable(userId, in), text(in, "conversationId"), text(in, "before"));
+            case "WB_CONVERSATIONS" -> stillOpen(readable(userId, in), p -> conversations(userId, p, text(in, "cursor")));
+            case "WB_HISTORY" -> stillOpen(readable(userId, in), p -> history(userId, p, text(in, "conversationId"), text(in, "before")));
+            case "WB_STOP" -> stop(userId, readable(userId, in), text(in, "conversationId"));
             default -> throw new MobileAssistantRelayException(MobileAssistantRelayException.UNKNOWN_ACTION, null);
         };
+    }
+
+    /** 读的时候文件夹可能刚被设为「只用本机 AI」：读完再看一次，不行就不发。 */
+    private Map<String, Object> stillOpen(Project project, Function<Project, Map<String, Object>> read) {
+        Map<String, Object> out = read.apply(project);
+        if (contentWithheld(project)) throw new RemoteAccessException(CONTENT_WITHHELD);
+        return out;
+    }
+
+    /** 本机登录的用户；不认线上传来的任何身份。 */
+    private Long me() {
+        Long userId = identity.localUserId();
+        if (userId == null) throw new RemoteAccessException(REQUEST_INVALID);
+        return userId;
+    }
+
+    // ---------------------------------------------------------------- 发消息、回答、停止
+
+    /**
+     * 正文要写全：conversationId 为 null = 新开对话；WB_SEND 的 questionId 必须是 null、newMessage 必须是 true，
+     * WB_ANSWER 必须写明回答的是哪个提问。没写的键按无效处理，不猜。
+     */
+    RemoteChatTurns.Turn prepare(String action, String body) {
+        Long userId = me();
+        JsonNode in = parse(body);
+        Project project = readable(userId, in);
+        boolean answering = "WB_ANSWER".equals(action);
+        String conversation = text(in, "conversationId");
+        String question = text(in, "questionId");
+        String requestId = text(in, "requestId");
+        JsonNode message = in.get("text");
+        if (!in.has("conversationId") || !in.has("questionId") || requestId == null || !requestId.matches("[A-Za-z0-9_-]{8,64}")
+                || answering != (question != null) || answering && conversation == null
+                || in.path("newMessage").asBoolean(false) == answering
+                || message == null || !message.isTextual() || message.textValue().isBlank()
+                || message.textValue().length() > DesktopAssistantRelayService.MAX_MESSAGE_CHARS
+                || AskUserQuestion.isAnswerMessage(message.textValue())) {
+            throw new RemoteAccessException(REQUEST_INVALID);
+        }
+        RemoteChatTurns.Turn turn = new RemoteChatTurns.Turn(userId, project.getId(), conversation, question, message.textValue(), requestId);
+        turns.prepare(turn);
+        return turn;
+    }
+
+    /** 可能联网，不要拿着锁调用。 */
+    void checkAccount(RemoteChatTurns.Turn turn) {
+        turns.checkAccount(turn);
+    }
+
+    /** 重新核对项目（可能刚被移出，或刚设为只用本机 AI），再收下。 */
+    Map<String, Object> start(RemoteChatTurns.Turn turn, String body, RelayDeadline deadline) {
+        readable(me(), parse(body));
+        return turns.start(turn, deadline);
+    }
+
+    private Map<String, Object> stop(Long userId, Project project, String conversation) {
+        if (conversation == null) throw new RemoteAccessException(REQUEST_INVALID);
+        turns.requireConversation(userId, project.getId(), conversation);
+        return turns.stop(conversation);
+    }
+
+    /** 退出登录、换账户、关掉远程访问：停掉手机发起、还没写完的回答。 */
+    void stopRemoteTurns() {
+        orchestrator.stopRemoteTurns();
     }
 
     private static JsonNode parse(String body) {
@@ -139,11 +211,12 @@ class DesktopWorkbenchRelayService {
      *
      * <p>项目文件夹与设过名单的知识库有重叠就算：在知识库里面，或者把知识库包在里面。不去读名单里具体是哪几个文件夹，
      * 宁可多拦。查不清也算。没有自选文件夹的项目由程序存放，不会与知识库重叠。
-     * #3009 做「读过敏感内容的对话」的标记时，要在 {@link #history} 和 {@link #conversations} 里一起核对。
+     * 名单文件不在了，按这台电脑记住的上次名单算。项目之外用到这类笔记的对话，见 {@link #history} 和 {@link #conversations}。
      */
     boolean contentWithheld(Project project) {
         String folder = project.getLocalRoot();
         if (folder == null || folder.isBlank()) return false;
+        if (ProjectFileAccessService.hasLocalAiPlace(project.getId())) return true;
         try {
             Path root = real(Path.of(folder));
             for (Path at = root; at != null; at = at.getParent()) if (listed(at)) return true;
@@ -154,9 +227,9 @@ class DesktopWorkbenchRelayService {
         }
     }
 
-    /** 名单在，或者看不出在不在。 */
+    /** 名单在（占位文件、冲突副本也算），或者看不出在不在。 */
     private static boolean listed(Path folder) {
-        return !Files.notExists(folder.resolve(LOCAL_AI_LIST));
+        return !Files.notExists(folder.resolve(LOCAL_AI_LIST)) || VaultLocalAiFolders.mayHoldList(folder);
     }
 
     /** 解析链接；已经不在磁盘上的按字面算。 */
@@ -194,6 +267,7 @@ class DesktopWorkbenchRelayService {
         List<Map<String, Object>> rows = messages.listConversations(project.getId(), userId).stream()
                 .filter(row -> after == null || Place.ORDER.compare(Place.of(row), after) > 0)
                 .sorted(Comparator.comparing(Place::of, Place.ORDER))
+                .filter(row -> !messages.localOnly((String) row.get("conversationId"))) // 排在后面：只查这一页用得到的
                 .limit(PAGE_SIZE + 1).toList();
         List<Map<String, Object>> shown = new ArrayList<>();
         for (Map<String, Object> row : rows.subList(0, Math.min(PAGE_SIZE, rows.size()))) {
@@ -213,19 +287,18 @@ class DesktopWorkbenchRelayService {
     /** 最近一页，或 before 之前的一页，按时间正序。 */
     private Map<String, Object> history(Long userId, Project project, String conversation, String before) {
         if (conversation == null || before != null && !before.matches("[0-9]{1,18}")) throw new RemoteAccessException(REQUEST_INVALID);
-        // 新对话还没有消息时 canUseConversation 会放行，这里要的是「确实是本人的」
-        if (!messages.isConversationOwnedBy(conversation, userId)
-                || messages.isConversationOfAnotherProject(conversation, project.getId())
-                || messages.conversationScopeOf(conversation) != null) {
-            throw new RemoteAccessException(CONVERSATION_GONE);
-        }
+        turns.requireConversation(userId, project.getId(), conversation);
         // 先看在不在跑、再读消息、再看一次：两次都没在跑，读到的才是写完的回答
         String runId = orchestrator.activeRunId(conversation);
         List<ProjectAiMessage> rows = messages.listByConversationIdPage(conversation, before == null ? null : Long.valueOf(before), PAGE_SIZE);
+        // 读完消息再看标记：标记总是先于用到笔记的回答落库
+        if (messages.localOnly(conversation)) throw new RemoteAccessException(CONVERSATION_GONE);
         boolean running = runId != null || orchestrator.hasActiveRun(conversation);
         // 正在写的回答只会在最近一页，写完才给
         int unfinished = running && before == null
                 ? DesktopAssistantRelayService.currentTurnStart(inbox, rows, conversation, runId) : rows.size();
+        ProjectAiMessage last = rows.isEmpty() ? null : rows.get(rows.size() - 1);
+        RemoteChatTurns.Waiting waiting = running || before != null ? null : turns.waiting(userId, project.getId(), conversation, last);
         List<Map<String, Object>> shown = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
             ProjectAiMessage row = rows.get(i);
@@ -235,7 +308,7 @@ class DesktopWorkbenchRelayService {
             if (row.getUserId() != null && !row.getUserId().equals(userId)
                     || row.getProjectId() != null && !Objects.equals(row.getProjectId(), project.getId())) continue;
             String text = user ? MobileChatText.user(row.getContent(), row.getDisplayContent())
-                    : MobileChatText.assistant(row.getContent(), row.getDisplayContent(), false);
+                    : MobileChatText.assistant(row.getContent(), row.getDisplayContent(), waiting != null && row == last);
             boolean stopped = !user && (MobileChatText.stopped(row.getContent()) || MobileChatText.cutByError(row.getContent()));
             if (text.isEmpty() && !stopped) continue;
             shown.add(DesktopAssistantRelayService.message(row, user, text, stopped));
@@ -244,6 +317,7 @@ class DesktopWorkbenchRelayService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("messages", shown);
         out.put("running", running);
+        out.put("question", waiting == null ? null : waiting.view());
         // 按读到的最早一行算，不按给出去的：整页都是不给看的行时也能接着往前翻
         out.put("nextBefore", messages.hasMoreBefore(conversation, earliest) ? String.valueOf(earliest) : null);
         return out;

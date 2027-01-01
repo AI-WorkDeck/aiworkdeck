@@ -121,6 +121,10 @@ export const projectOverviewPaneComputed = {
   overviewSharedMemberCount() {
     return this.collabLinked && !this.projectMembersFailed && this.projectMembers && this.projectMembers.length ? this.projectMembers.length : null
   },
+  /** 负责人还在不在、我能不能接手：放进案件库的以案件库为准（dev-board#2715） */
+  overviewOwnership() {
+    return this.collabLinked ? this.collabCloud : this.project
+  },
   /** 只凭上次的记录判成律师，这次还没确认 */
   overviewProvisional() {
     return overviewProvisional(this.overviewSignals)
@@ -275,6 +279,12 @@ export const projectOverviewPaneMethods = {
     this.refreshOverviewPanes()
     await Promise.all([this.retryProjectInfo(), this.retryCurrentUser()])
     if (this.projectMembersFailed) await this.loadProjectMembers()
+  },
+  /** 负责人换了：能不能改、名单、归属都要重读。项目信息读完会自己接着读协作状态与成员 */
+  async onOwnershipChanged() {
+    if (!this.collabLinked) return this.loadProjectInfo()
+    await this.fetchCollabState({ online: true })
+    await this.loadProjectMembers()
   },
   /** 又有一样没读到（页面 watch overviewUnread）：服务此刻若是好的，只再试一次 */
   onOverviewUnread(unread) {

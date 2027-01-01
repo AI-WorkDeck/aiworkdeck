@@ -3,6 +3,9 @@
 
 export default {
   invalidDocxSave: "保存できませんでした。以前のファイルは変更されていません。文書を開いたまま、直近の編集を一つずつ元に戻し、その都度保存を試してください。保存できるまで繰り返してください。",
+  invalidDocxNoCopy: "{reason}新しく入力した文字は、まだファイルに保存されていません。先にコピーして、別の場所に保管してください。",
+  invalidDocxCopied: "{reason}「{action}」を押すと、新しく入力した文字を含む別のファイルを保存できます。",
+  invalidDocxLink: "保存できませんでした。以前のファイルは変更されておらず、今回の編集はまだ保存されていません。原因は段落「{paragraph}」にあるリンク「{link}」です。このリンクはページ番号（またはその他の自動テキスト）で始まり、その直後に脚注番号、画像、数式のいずれかが続いています。リンク内のページ番号の後ろに空白を一つ入力して、もう一度保存してください。それでも保存できない場合は、「変更履歴の記録」をオフにしてから空白を入力してください。",
   officeToolNames: {
     "deadline_compute": "法定期限を計算",
     "listAttachedFiles": "このターンの添付一覧",
@@ -96,6 +99,7 @@ export default {
   "engineOptimizing": "編集をなめらかに保つため、メモリを最適化しています。先に保存してから文書エンジンを更新します（数秒）。",
   "engineOptimizingHint": "ここで入力を続けられます。完了後に文書へ戻ります。",
   "engineTypedNotInserted": "メモリ最適化中に入力したテキストを文書に戻せませんでした。ここからコピーしてください：{text}",
+  "revisionsNotShown": "このファイルの変更履歴の一部を表示できませんでした。画面上の文字の一部は、すでに削除された内容の可能性があります。Word または WPS での表示を正としてください。",
   "linkPreviewTitle": "リンクのプレビュー",
   "linkPreviewUnavailable": "この参照はプレビューできません。読んでいた位置はそのままです。",
   "linkPreviewTruncated": "抜粋は途中までです",
@@ -115,6 +119,7 @@ export default {
   "keepEditing": "編集を続ける",
   "pdfExporting": "PDFを書き出し中…",
   "pdfExported": "PDFを書き出しました：{name}",
+  "pdfHeaderPicturesNote": "（ヘッダーまたはフッターの画像が文字に重なっている可能性があります。PDF をご確認ください）",
   "pdfExportFailed": "PDFの書き出しに失敗しました：{reason}",
   "saveCopyAs": "名前を付けて保存…",
   "savedCopyAs": "コピーを保存しました：{name}（プロジェクト内の元ファイルは未更新のままです）",

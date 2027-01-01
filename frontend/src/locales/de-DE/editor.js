@@ -3,6 +3,9 @@
 
 export default {
   invalidDocxSave: "Das Speichern ist fehlgeschlagen. Die bisherige Datei ist unverändert. Lassen Sie das Dokument geöffnet. Machen Sie die letzten Änderungen nacheinander rückgängig und versuchen Sie nach jedem Schritt erneut zu speichern, bis es klappt.",
+  invalidDocxNoCopy: "{reason} Der neu eingegebene Text steht noch nicht in der Datei. Kopieren Sie ihn zuerst und bewahren Sie ihn an anderer Stelle auf.",
+  invalidDocxCopied: "{reason} Mit „{action}“ können Sie eine eigene Datei speichern, die den neu eingegebenen Text enthält.",
+  invalidDocxLink: "Das Speichern ist fehlgeschlagen: Die bisherige Datei ist unverändert, Ihre Änderungen sind noch nicht gespeichert. Ursache ist der Link „{link}“ im Absatz „{paragraph}“. Er beginnt mit einer Seitenzahl (oder anderem automatischen Text), auf die direkt ein Fußnotenzeichen, ein Bild oder eine Formel folgt. Geben Sie im Link nach der Seitenzahl ein Leerzeichen ein und speichern Sie erneut. Falls das nicht genügt, schalten Sie „Änderungen aufzeichnen“ aus, bevor Sie das Leerzeichen eingeben.",
   officeToolNames: {
     "deadline_compute": "Frist berechnen",
     "listAttachedFiles": "Anhänge dieses Durchlaufs auflisten",
@@ -96,6 +99,7 @@ export default {
   "engineOptimizing": "Speicher wird optimiert, damit die Bearbeitung flüssig bleibt. Zuerst wird gespeichert; das dauert einige Sekunden.",
   "engineOptimizingHint": "Hier weiterschreiben – der Text wird danach in das Dokument eingefügt.",
   "engineTypedNotInserted": "Text, der während der Speicheroptimierung eingegeben wurde, konnte nicht in das Dokument eingefügt werden. Hier kopieren: {text}",
+  "revisionsNotShown": "Einige Änderungen aus der Änderungsverfolgung dieser Datei konnten nicht angezeigt werden. Ein Teil des Textes auf dem Bildschirm wurde möglicherweise bereits gelöscht. Maßgeblich ist die Anzeige in Word oder WPS.",
   "linkPreviewTitle": "Linkvorschau",
   "linkPreviewUnavailable": "Dieser Verweis kann nicht in der Vorschau angezeigt werden. Ihre Leseposition bleibt unverändert.",
   "linkPreviewTruncated": "Auszug gekürzt",
@@ -115,6 +119,7 @@ export default {
   "keepEditing": "Weiter bearbeiten",
   "pdfExporting": "PDF wird exportiert…",
   "pdfExported": "PDF exportiert: {name}",
+  "pdfHeaderPicturesNote": "(Ein Bild in der Kopf- oder Fußzeile kann Text verdecken, bitte das PDF prüfen)",
   "pdfExportFailed": "PDF-Export fehlgeschlagen: {reason}",
   "saveCopyAs": "Speichern unter…",
   "savedCopyAs": "Kopie gespeichert: {name} (die Projektdatei selbst ist noch nicht aktualisiert)",

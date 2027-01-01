@@ -15,7 +15,7 @@ const BODY = SRC.slice(SRC.indexOf('<script>') + 8, SRC.indexOf('</script>'))
   .replace(/^import OfficeNavigation .*$/m, 'const OfficeNavigation = {}')
   .replace(/^import .*$/gm, '').replace(/export default \{/, 'return {')
 
-function setup({ result, throws, fs, localPath } = {}) {
+function setup({ result, throws, fs, localPath, label } = {}) {
   const toasts = [], clicks = [], sent = []
   globalThis.uni = { showToast: (o) => toasts.push(o.title), showLoading() {}, hideLoading() {} }
   // BUG-34：exportPdf() 的方法体是从源码剥了 import 之后现场求值的，host /
@@ -23,6 +23,7 @@ function setup({ result, throws, fs, localPath } = {}) {
   // import，这里挂到 globalThis 上。默认 fs 是空壳，等价于浏览器态（没有桌面桥）。
   globalThis.host = { fs: fs || {} }
   globalThis.getFileLocalPath = localPath || (async () => ({ data: null }))
+  globalThis.labelExportedPdf = label || (async (p, f, b) => b)
   globalThis.watchDownloadDone = watchDownloadDone
   globalThis.displayName = displayName
   globalThis.URL.createObjectURL = (blob) => { clicks.push({ blobType: blob.type, size: blob.size }); return 'blob:x' }
@@ -34,6 +35,7 @@ function setup({ result, throws, fs, localPath } = {}) {
   // setTimeout 桩掉：exportPdf 60s 后才 revokeObjectURL，真定时器会把测试进程拖住 60s
   const options = new Function('ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'setTimeout', BODY)(null, null, null, () => 0)
   const vm = {
+    projectId: 3,
     file: { id: 7, name: '甲版合同.docx' },
     ready: true,
     appendLog() {},
@@ -168,4 +170,43 @@ test('success toast names the hidden pending changes (browser and desktop)', asy
   const c = setup({ result: PDF })
   await c.vm.exportPdf({ finalView: true })
   assert.doesNotMatch(c.toasts[0], /pdfFinalViewNote/)
+})
+
+// dev-board#3049: the engine drops the hidden AIGC record when it makes a PDF, so on the desktop the
+// backend puts back the record of the source file before the file is saved. Without that call: red.
+test('desktop: the PDF gets the record of its source file before it is saved', async () => {
+  const calls = []
+  const marked = new Uint8Array([37, 80, 68, 70, 45, 1, 2, 3, 4])
+  const label = async (p, f, b) => { calls.push([p, f, b]); return marked }
+  const fs = desktopFs()
+  const a = setup({ result: PDF, fs, label })
+  assert.equal(await a.vm.exportPdf(), true)
+  fs.emit({ filename: '甲版合同.pdf', state: 'cancelled', savePath: '' })
+  assert.deepEqual(calls, [[3, 7, PDF.bytes]])
+  assert.equal(a.clicks[0].size, marked.length)
+
+  const browser = setup({ result: PDF, label })
+  assert.equal(await browser.vm.exportPdf(), true)
+  assert.equal(calls.length, 1, 'only on the desktop')
+  assert.equal(browser.clicks[0].size, PDF.bytes.length)
+})
+
+test('desktop: an export dropped while the record is added saves nothing', async () => {
+  let current = true
+  const label = async (p, f, b) => { current = false; return b }
+  const { vm, clicks } = setup({ result: PDF, fs: desktopFs(), label })
+  assert.equal(await vm.exportPdf({ isCurrent: () => current }), false)
+  assert.equal(clicks.length, 0)
+})
+
+test('页眉图片取消环绕后导出：提示里写明图片可能盖住文字，别的文件不写（dev-board#3164）', async () => {
+  const a = setup({ result: { ...PDF, headerPicturesUnwrapped: true } })
+  assert.equal(await a.vm.exportPdf(), true)
+  assert.match(a.toasts[0], /^editor\.pdfExported\{[^}]*\} editor\.pdfHeaderPicturesNote$/)
+  const b = setup({ result: { ...PDF, headerPicturesUnwrapped: true, revisionsHidden: 2 } })
+  await b.vm.exportPdf()
+  assert.match(b.toasts[0], /fileTree\.pdfFinalViewNote\{"n":2\} editor\.pdfHeaderPicturesNote$/)
+  const c = setup({ result: PDF })
+  await c.vm.exportPdf()
+  assert.doesNotMatch(c.toasts[0], /pdfHeaderPicturesNote/)
 })

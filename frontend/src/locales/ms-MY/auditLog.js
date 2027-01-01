@@ -54,15 +54,19 @@ export default {
     "ACCESS": "Akses Ditolak"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "Tugaskan semula semakan konflik",
+    "FIRM_WORKFLOW_WITHDRAWN": "Tarik balik permohonan konflik",
     "LOGIN": "Log masuk",
     "LOGIN_FAILED": "Log masuk",
     "DEVICE_TOKEN_ISSUED": "Peranti disambungkan (token peranti dikeluarkan)",
     "DEVICE_TOKEN_REVOKED": "Token peranti dibatalkan",
     "PROJECT_SHARED": "Projek ditambah ke Pustaka Kes",
     "PROJECT_CHECKOUT": "Fail kes dimuat turun ke peranti buat kali pertama",
+    "PROJECT_DELETED": "Projek dipadamkan",
     "PROJECT_MEMBER_ADDED": "Ahli projek ditambah",
     "PROJECT_MEMBER_REMOVED": "Ahli projek dibuang",
     "PROJECT_MEMBER_ROLE_CHANGED": "Peranan ahli projek diubah",
+    "PROJECT_OWNER_CHANGED": "Penanggungjawab projek diubah",
     "CLIENT_INVITE_ISSUED": "Kod akses klien dikeluarkan",
     "CLIENT_PORTAL_LOGIN": "Log masuk portal klien",
     "CLIENT_PORTAL_CHAT_JOINED": "Anak guam menyertai sembang projek dalam portal",
@@ -90,6 +94,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "Kunci akaun dibatalkan"
   },
   "detail": {
+    "reviewerChanged": "Penyemak ditukar daripada {from} kepada {to}",
+    "reviewWithdrawn": "Permohonan ditarik balik; penyemak sebelumnya: {from}",
     "sep": "; ",
     "roleChanged": "Diubah daripada {from} kepada {to}",
     "role": "Peranan: {role}",

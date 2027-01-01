@@ -55,12 +55,12 @@ function workerHarness({ recordChanges = false, writer = true, broken = null } =
   const results = []
   const model = makeModel(recordChanges)
   const ctx = vm.createContext({
-    formatReadOnlyModel: null, xModel: model, docSeq: 1, INFLIGHT: {}, CANCELLED: {}, AI_AUTHOR: 'AI WorkDeck', humanAuthor: 'Editor',
-    hasParagraphSpanningDeletion: () => false, setRedlineAuthor() {}, log() {}, errStr: String,
+    formatReadOnlyModel: null, paintWaiting: null, readShowChangesInMargin: () => false, xModel: model, docSeq: 1, INFLIGHT: {}, CANCELLED: {}, AI_AUTHOR: 'AI WorkDeck', humanAuthor: 'Editor',
+    hasParagraphSpanningDeletion: () => false, takingEmptiedSelectionComments: (_title, fn) => fn(), takingEmptiedComments: (_range, _title, fn) => fn(), setRedlineAuthor() {}, log() {}, errStr: String,
     post: (kind, data) => { if (kind === 'result') results.push(data) },
     isWriterDoc: () => writer, isImpressDoc: () => false, revisionViewState: () => ({ mode }), hasAnyRedline: () => true,
     noteRedlinesMayHaveBeenRemoved() {}, releaseRetiredParaRanges() {},
-    suspendModifyListener() {}, resumeModifyListener() {}, editGen: 0, agentMayWrite: () => true, editReceipt: () => ({}), textOnlyEdits: 0, textOnlyEditDepth: 0, spanningKeepDepth: 0, keepsSpanningAnswer: () => false, bulkFinalTextPlan: () => null,
+    releaseUno() {}, suspendModifyListener() {}, resumeModifyListener() {}, editGen: 0, agentMayWrite: () => true, editReceipt: () => ({}), textOnlyEdits: 0, textOnlyEditDepth: 0, spanningKeepDepth: 0, keepsSpanningAnswer: () => false, bulkFinalTextPlan: () => null,
     withViewOnlyChange: fn => fn(), applyRevisionView(next) { mode = next; return { mode } },
     ctrl: { getViewCursor: () => ({}) }, paragraphTextOf: () => '',
     REVISION_VIEWS: ['all', 'balloons', 'margin', 'final'], tableFail: message => ({ success: false, message }),
@@ -229,7 +229,8 @@ function realEdits(h) {
   })
   let hidden = false
   Object.assign(h.ctx, {
-    isCalcDoc: () => false, layoutHidesChanges: () => hidden, setLayoutShowChanges(on) { hidden = !on }, hiddenViewTracked: () => false, replaceAllIsSingleBlock: () => false, selectVisibly: () => true,
+    tableCellOf: () => null,   // dev-board#3097: no table in this fixture
+    isCalcDoc: () => false, layoutHidesChanges: () => hidden, setLayoutShowChanges(on) { hidden = !on }, finalViewTracked: () => false, replaceAllIsSingleBlock: () => false, selectVisibly: () => true,
     lockModel() {}, unlockModel() {}, invalidateParaIndex() {}, paraAt: () => hit, anchorRange: () => hit, anchorEditError: () => null,
     ANCHOR_PREFIX: '__ai_anchor_', finalParagraphTextOf: () => doc.text, rangeCrossesHiddenDeletion: () => false, applyMinimalRedline: () => false,
   })

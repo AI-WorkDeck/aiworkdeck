@@ -3,6 +3,9 @@
 
 export default {
   invalidDocxSave: "Penyimpanan gagal. File sebelumnya tidak berubah. Biarkan dokumen tetap terbuka. Batalkan beberapa perubahan terakhir satu per satu dan coba simpan setelah setiap langkah hingga berhasil.",
+  invalidDocxNoCopy: "{reason} Teks yang baru Anda ketik belum tersimpan di file. Salin dahulu dan simpan di tempat lain.",
+  invalidDocxCopied: "{reason} Pilih “{action}” untuk menyimpan file terpisah yang berisi teks yang baru Anda ketik.",
+  invalidDocxLink: "Penyimpanan gagal: file sebelumnya tidak berubah dan perubahan Anda belum tersimpan. Penyebabnya adalah tautan “{link}” di paragraf “{paragraph}”. Tautan itu diawali nomor halaman (atau teks otomatis lain) yang langsung diikuti tanda catatan, gambar, atau rumus. Ketik satu spasi setelah nomor halaman di dalam tautan, lalu simpan lagi. Jika belum berhasil, matikan “Rekam perubahan” sebelum mengetik spasi.",
   officeToolNames: {
     "deadline_compute": "Hitung tenggat",
     "listAttachedFiles": "Daftar lampiran giliran ini",
@@ -96,6 +99,7 @@ export default {
   "engineOptimizing": "Mengoptimalkan memori agar penyuntingan tetap lancar. Pekerjaan Anda disimpan dulu; perlu beberapa detik.",
   "engineOptimizingHint": "Lanjutkan mengetik di sini; teks akan dimasukkan ke dokumen setelah selesai.",
   "engineTypedNotInserted": "Teks yang diketik saat memori dioptimalkan tidak dapat dimasukkan ke dokumen. Salin dari sini: {text}",
+  "revisionsNotShown": "Sebagian perubahan terlacak dalam file ini tidak dapat ditampilkan. Sebagian teks di layar mungkin sudah dihapus. Jadikan tampilan di Word atau WPS sebagai acuan.",
   "linkPreviewTitle": "Pratinjau Tautan",
   "linkPreviewUnavailable": "Referensi ini tidak dapat dipratinjau. Posisi baca Anda tidak berubah.",
   "linkPreviewTruncated": "Kutipan dipotong",
@@ -115,6 +119,7 @@ export default {
   "keepEditing": "Lanjutkan Mengedit",
   "pdfExporting": "Mengekspor PDF…",
   "pdfExported": "PDF diekspor: {name}",
+  "pdfHeaderPicturesNote": "(gambar di header atau footer mungkin menutupi teks, harap periksa PDF)",
   "pdfExportFailed": "Ekspor PDF gagal: {reason}",
   "saveCopyAs": "Simpan Sebagai…",
   "savedCopyAs": "Salinan tersimpan: {name} (berkas proyek masih belum diperbarui)",

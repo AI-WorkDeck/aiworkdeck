@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 import { createDesktopQuitGuard, registerQuitSave, unregisterQuitSave, flushQuitWorkbenches } from '../../src/utils/desktopQuitGuard.js'
+import { flushDirtyEditors } from '../../src/pages/project-overview/flushDirtyEditors.js'
 
 function setup(overrides = {}) {
   const calls = []
@@ -202,4 +203,92 @@ test('#2946 a task suspended, abort unreachable: still discloses the uncertain r
   const { guard } = setup({ prepare: async () => ({ ready: true, running: 0, suspended: 1 }),
     flush: async () => ({ failed: 1 }), abort: async () => { throw new Error('offline') } })
   assert.deepEqual(await guard.prepare(), { ok: false, error: 'saveFailed\nrecoveryPending' })
+})
+
+// dev-board#3139: a document that cannot be saved is named and the user chooses; nothing is dropped in silence
+const offline = () => { throw { errMsg: 'request:fail net::ERR_CONNECTION_REFUSED' } }
+const doc = (name) => ({ file: { name }, dirty: true, saving: false, flushSave: async () => false })
+function workbench(t, docs) {
+  const owner = {}
+  t.after(() => unregisterQuitSave(owner))
+  registerQuitSave(owner, async () => {
+    const unsaved = new Set()
+    return { ...await flushDirtyEditors({}, docs, { timeoutMs: 0, final: true, unsaved }), unsaved: [...unsaved] }
+  })
+}
+
+test('#3139 service stopped: the unsaved documents are named, and leaving without them quits', async t => {
+  workbench(t, { a: doc('one.docx'), b: doc('two.md'), c: { ...doc('saved.md'), dirty: false } })
+  const asked = []
+  const { guard } = setup({ prepare: async () => offline(), abort: async () => offline(), flush: flushQuitWorkbenches,
+    confirm: async () => true, leaveUnsaved: async editors => { asked.push(editors.map(e => e.file.name)); return true } })
+  assert.deepEqual(await guard.prepare(), { ok: true })
+  assert.deepEqual(asked, [['one.docx', 'two.md']], 'asked once, by name')
+})
+
+test('#3139 staying keeps the app open without a second dialog, and nothing is remembered for the next quit', async t => {
+  workbench(t, { a: doc('one.docx') })
+  let asked = 0, answer = false, confirmed = 0
+  const { guard, calls } = setup({ flush: flushQuitWorkbenches, abort: async () => { calls.push('abort'); return { paused: 0 } },
+    confirm: async () => { confirmed++; return true }, leaveUnsaved: async () => { asked++; return answer } })
+  assert.deepEqual(await guard.prepare(), { ok: false, cancelled: true, error: 'cancelled' })
+  assert.equal(confirmed, 0)
+  assert.ok(calls.includes('abort'), 'paused tasks go on')
+  answer = true
+  assert.deepEqual(await guard.prepare(), { ok: true })
+  assert.equal(asked, 2)
+})
+
+test('#3139 a document that fails only in the last save is asked about too', async t => {
+  const docs = { a: doc('one.docx') }
+  workbench(t, docs)
+  const asked = []
+  const { guard } = setup({ flush: flushQuitWorkbenches, confirm: async () => { docs.b = doc('late.md'); return true },
+    leaveUnsaved: async editors => { asked.push(editors.map(e => e.file.name)); return asked.length === 1 } })
+  assert.equal((await guard.prepare()).ok, false)
+  assert.deepEqual(asked, [['one.docx'], ['late.md']])
+})
+
+test('#3139 something unsaved that cannot be named still blocks the quit', async t => {
+  workbench(t, { a: doc('one.docx') })
+  const other = {}
+  t.after(() => unregisterQuitSave(other))
+  registerQuitSave(other, async () => ({ failed: 1 }))
+  let asked = 0
+  const { guard } = setup({ flush: flushQuitWorkbenches, abort: async () => ({ paused: 0 }), leaveUnsaved: async () => { asked++; return true } })
+  assert.deepEqual(await guard.prepare(), { ok: false, error: 'saveFailed' })
+  assert.equal(asked, 0)
+})
+
+test('#3139 cancelling the quit while the question is open wins over a late answer', async t => {
+  workbench(t, { a: doc('one.docx') })
+  let choose
+  const { guard } = setup({ flush: flushQuitWorkbenches, leaveUnsaved: () => new Promise(resolve => { choose = resolve }) })
+  const pending = guard.prepare()
+  for (let i = 0; !choose && i < 50; i++) await new Promise(setImmediate)
+  assert.ok(choose, 'asked')
+  await guard.cancel()
+  choose(true)
+  assert.equal((await pending).ok, false)
+})
+
+test('#3139 a pause that times out is not reported as an unsaved document', async () => {
+  const { guard } = setup({ prepare: async () => { throw { errMsg: 'request:fail timeout' } }, abort: async () => ({ paused: 0 }) })
+  assert.deepEqual(await guard.prepare(), { ok: false, error: 'timeout' })
+})
+
+test('#3139 the confirmation knows whether the service was reachable', async () => {
+  const seen = []
+  const confirm = async ({ offline }) => { seen.push(offline); return true }
+  await setup({ prepare: async () => offline(), abort: async () => offline(), confirm }).guard.prepare()
+  await setup({ confirm }).guard.prepare()
+  assert.deepEqual(seen, [true, false])
+})
+
+test('#3139 all 20 languages have the document title', async () => {
+  const dir = new URL('../../src/locales/', import.meta.url)
+  for (const locale of readdirSync(dir).filter(d => /^[a-z]{2}-[A-Z]{2}$/.test(d))) {
+    const { unsaved } = (await import(new URL(`${locale}/projects.js`, dir).href)).default
+    assert.ok(unsaved.docsTitle && unsaved.docsTitle !== unsaved.leaveTitle, locale)
+  }
 })
