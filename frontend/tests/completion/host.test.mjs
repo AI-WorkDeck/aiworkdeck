@@ -90,7 +90,7 @@ test('engine remount disposes vocabulary before detaching its old transport', as
     _writingHost: { destroy: () => events.push('vocabulary') },
     _eventUnsub: () => { assert.equal(vm._writingHost, null); events.push('transport') },
     executor: { dispose: () => events.push('executor') },
-    appendLog() {}, startBootTrickle() {},
+    appendLog() {}, startBootTrickle() {}, reopenOnceMore: () => false,
   }
   await editorMethods.remountEditor.call(vm)
   assert.deepEqual(events, ['vocabulary', 'transport', 'executor'])
