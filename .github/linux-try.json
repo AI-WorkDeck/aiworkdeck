@@ -1,8 +1,8 @@
 {
   "items": [
     {
-      "commit": "b80edac7998046318ef5be9b8113406887621189",
-      "tests": "AgentOrchestratorInboxTest,AgentOrchestratorOpinionCompletionCheckTest,AgentOrchestratorReviewCounterexampleTest,AgentOrchestratorShownTextTest"
+      "commit": "335cd333fd01eaecfc60393124ce7ebe20b184ea",
+      "tests": "AgentOrchestratorInboxTest,ContextAssemblerServiceTest,LawArticleContentCheckTest,LawReviewRound3Of3050Test,LawReviewRound4Of3050Test,LawReviewRound5Of3050Test,LawReviewRound6Of3050Test,LawReviewRound7Of3050Test,LawReviewRound8Of3050Test,LawReviewRound9Of3050Test,LawReviewRound10Of3050Test,LawReviewRound12Of3050Test,LawSearchModeTest,LawSourceDownPolicyTest,LegalSourceCheckTest,LawNotFoundUnverified3050Test,LawNotOfferedUnverified3050Test,LawRegression3050Test,LawReviewRound23050Test,LawUnverifiedPatch3050Test,SubAgentServiceTest,MobileAssistantServiceTest,LegalToolsVendorFailureTest,LegalVendorFailureReplayEvalTest"
     }
   ]
 }
