@@ -297,6 +297,8 @@ try {
     'retry-not-continued': async () => {
       await fresh(); await type('abc'); await retry(); await page.mouse.click(...D6); await pause(600); await page.mouse.click(...B3); await pause(600)
       await type('x'); await leave(); check('retry, a click on another cell and back, typing', 'x')
+      await fresh(); await type('100'); await retry(); await pause(600); await page.mouse.click(...B3); await pause(600)
+      await type('200'); await leave(); check('retry, a click on the same cell, typing', '200')
       await fresh(); await type('abc'); await retry(); await page.mouse.click(...D6); await type('x'); await leave()
       check('retry, a click on another cell, typing', 'abc'); checkAt('retry, a click on another cell, typing', 'D6', 'x')
       await fresh(); await type('abc'); await retry(); await fill('B3', 'other'); await type('x'); await leave()
@@ -305,6 +307,17 @@ try {
       await type('x'); await leave(); check('retry with no cell being typed into, typing', 'x')
       await fresh(); await type('=1+1'); const r = await retry(); same('retry on a formula does not commit it', r.code, 'CELL_EDIT_NOT_ENDED')
       await type('+1'); await leave(); check('retry on a formula, typing on', '3')
+    },
+    // what a cell already holds: neither the retry nor Esc after it changes it, with the cell closed or opened with F2
+    'retry-on-kept-cells': async () => {
+      for (const text of ['=1+2', '2027-03-01', 'line 1\nline 2', '1.50']) {
+        const name = 'retry on a cell holding ' + JSON.stringify(text)
+        await fresh(); await fill('B3', text); await save(); const want = cellValue(disk, 'B3'); assert.ok(want, name + ': in the file')
+        await retry(); same(name + ' opens none', await editing(), false); await save(); check(name, want)
+        await page.keyboard.press('F2'); await pause(300)
+        const r = await retry(); same(name + ', opened with F2: left open', r.code, 'CELL_EDIT_NOT_ENDED')
+        await page.keyboard.press('Escape'); await pause(300); await save(); check(name + ', opened with F2, then Esc', want)
+      }
     },
     'retry-in-range': async () => {
       await fresh(); await leaveB3()

@@ -84,7 +84,7 @@ function worker(kind, opts = {}) {
     Module: { resumeMainLoop() {} },
     desktop: { loadComponentFromURL: () => { const r = loads.shift(); return r ? st.newModel(r) : null } },
     IMPORT_FILTERS: {}, mkProp: (n, v) => ({ Name: n, Value: v }),
-    log() {}, errStr: e => String(e && e.message || e), post() {},
+    releaseUno() {}, log() {}, errStr: e => String(e && e.message || e), post() {},
     isCalcDoc: () => st.model.kind === 'calc', isImpressDoc: () => st.model.kind === 'impress', isWriterDoc: () => false,
     nativeKeyDoc: () => st.model.kind === 'calc' || st.model.kind === 'impress',
     docKindOf: () => st.model.kind,
@@ -119,7 +119,7 @@ function worker(kind, opts = {}) {
     ${kindSrc}
     ${loadSrc}
     };
-    return { EXEC, postNativeKeys, setCtrl(c) { ctrl = c }, get model() { return xModel } };
+    return { EXEC, postNativeKeys, noteCalcResume, dropCalcResumeElsewhere, setCtrl(c) { ctrl = c }, get model() { return xModel } };
   })()`
   // (byte arrays are passed as plain Arrays: a Uint8Array from this realm fails the worker's instanceof checks)
   const w = vm.runInContext(script, env)
@@ -336,4 +336,38 @@ test('Impress, no text edit: Return enters the shape text, then final close (end
   assert.deepEqual(calls.filter(saveCalls), ['get_doc_kind'], 'settle only, no export')
   assert.equal(uploads.length, 0, 'the file is not rewritten')
   assert.equal(v.dirty, false)
+})
+
+// The retry link committed the cell being typed into: typing on must go on with its text, not replace what was saved.
+// view data: zoom; active sheet; tab bar; then a sheet each, starting with the cursor's column/row.
+function afterRetry(text, content) {
+  const opts = {}, { st, w } = worker('calc', opts)
+  const at = { place: '$Sheet.$B$3', view: '100/60/0;0;tw:270;1/2/0/0/0/0/2/0/0/0/0', content }
+  w.setCtrl({
+    getFrame: () => ({ getComponentWindow: () => ({}), getContainerWindow: () => ({ isActive: () => true }) }),
+    getViewData: () => at.view, getSelection: () => ({ getPropertyValue: () => at.place }),
+    getActiveSheet: () => ({ getCellByPosition: (col, row) => { assert.deepEqual([col, row], at.view.split(';')[3].split('/').slice(0, 2).map(Number)); return { getFormula: () => at.content } } }),
+  })
+  w.noteCalcResume(text)
+  const type = (...keys) => { st.applied.length = 0; const r = w.postNativeKeys(keys.map(k => k.length > 1 ? { key: k } : { ch: k })); return [st.applied.join(' '), r.code] }
+  return { st, w, at, opts, type }
+}
+test('Calc, typing on after the retry link: the text typed before goes in front, once, as it was typed', () => {
+  const a = afterRetry('1.0', '1')
+  assert.deepEqual(a.type('5'), ['1 . 0 5', undefined])
+  assert.deepEqual(a.type('6'), ['6', undefined])
+  assert.deepEqual(afterRetry('abc', 'abc').type('BACKSPACE'), ['a b c BACKSPACE', undefined])
+})
+test('Calc, after the retry link: a first letter the engine refuses does not lose the text typed before', () => {
+  const a = afterRetry('abc', 'abc')
+  a.opts.refuses = true
+  assert.equal(a.type('d')[1], 'INPUT_NOT_TAKEN')
+  a.opts.refuses = false
+  assert.deepEqual(a.type('e'), ['a b c e', undefined])
+})
+test('Calc, after the retry link: another key, another cell, other content or a cell being edited starts as always', () => {
+  const other = [(a) => a.type('LEFT'), (a) => { a.at.place = '$Sheet.$D$6'; a.at.view = a.at.view.replace('1/2', '3/5') },
+    (a) => { a.at.content = 'x' }, (a) => { a.st.cellEditing = true },
+    (a) => { const was = a.at.place; a.at.place = '$Sheet.$D$6'; a.w.dropCalcResumeElsewhere(); a.at.place = was }]
+  for (const change of other) { const a = afterRetry('abc', 'abc'); change(a); assert.deepEqual(a.type('d'), ['d', undefined], String(change)) }
 })

@@ -6476,7 +6476,8 @@ let impressQuietKeys = 0;
 function postNativeKeys(keys) {
   if (!keyRobot) keyRobot = css.awt.Toolkit.create(context);
   activateKeyWindow();
-  if (isCalcDoc()) { try { if (calcResume) keys = calcResumeKeys(keys); trackCalcEditKeys(keys); } catch (e) { calcEditInput = null; } }
+  let resume = null;
+  if (isCalcDoc()) { try { resume = calcResume; if (resume) keys = calcResumeKeys(keys); trackCalcEditKeys(keys); } catch (e) { calcEditInput = null; } }
   let quiet = false;
   if (isImpressDoc() && !impressEditTyped && keys.every(function (k) { return k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key); })) {
     try { quiet = !xModel.isModified() && impressTextEditState() === true; } catch (e) { quiet = false; }
@@ -6530,6 +6531,7 @@ function postNativeKeys(keys) {
   if (isImpressDoc() || isCalcDoc()) Module.resumeMainLoop();
   if (notTaken) {
     calcEditInput = null;
+    if (resume) calcResume = resume; // refused: the cell is as the commit left it, the next character still goes on
     return { success: false, code: 'INPUT_NOT_TAKEN', error: '文字没有写进文档：当前位置不能输入。请点一下要输入的位置再试。' };
   }
   return { success: true, native: true, keys: keys.length };
@@ -9061,7 +9063,7 @@ function installMouseClickTracking(controller) {
   if (previous) { try { previous.controller.removeMouseClickHandler(previous.handler); } catch (e) {} }
   try {
     const handler = zetajs.unoObject([css.awt.XMouseClickHandler], {
-      mousePressed() { mouseHeld = true; return false; },
+      mousePressed() { mouseHeld = true; calcResume = null; return false; }, // a click, on the same cell too: typing starts a new entry
       mouseReleased() { mouseHeld = false; return false; },
       disposing() {},
     });
