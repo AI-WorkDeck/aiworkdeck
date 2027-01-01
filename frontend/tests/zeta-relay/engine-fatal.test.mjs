@@ -88,12 +88,29 @@ test('disposed boot never sends a late fatal notification', async t => {
 
 test('editor fatal callback sends only the stable engine-failed envelope', () => {
   const source = fs.readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
-  const body = source.match(/  onFatal\(\) \{([\s\S]*?)\n  \},/)
+  const body = source.match(/  onFatal\(why\) \{([\s\S]*?)\n  \},/)
   assert.ok(body, 'editor endpoint must provide the fatal callback')
   const sent = []
-  const createCallback = new Function('hostTransport', 'let engineFailed = false; return function () {' + body[1] + '}')
+  const createCallback = new Function('hostTransport', 'let engineFailed = false; return function (why) {' + body[1] + '}')
   const callback = createCallback({ send: message => sent.push(message) })
   callback(); callback()
   assert.deepEqual(sent, [{ __lo: 'lo-relay', type: 'engine-failed', code: 'EDITOR_ENGINE_FAILED' }])
+  sent.length = 0
+  createCallback({ send: message => sent.push(message) })({ resource: true })
+  assert.deepEqual(sent, [{ __lo: 'lo-relay', type: 'engine-failed', code: 'EDITOR_ENGINE_FAILED', resource: true }], 'a file that did not arrive (dev-board#3178)')
   assert.doesNotThrow(() => createCallback({ send() { throw new Error('host already removed') } })())
+})
+
+// dev-board#3178: only a file that never arrived may be put down to the network; an engine that stopped may not.
+test('the engine file that could not be downloaded is told apart from an engine that stopped', async t => {
+  for (const [why, expected] of [['both async and sync fetching of the wasm failed', [{ resource: true }]], ['OOM', []]]) {
+    environment(t)
+    const failures = []
+    const boot = bootZetaOffice({ ...options(), onFatal: (...args) => failures.push(args) })
+    const rejection = assert.rejects(boot)
+    await Promise.resolve(); await Promise.resolve()
+    Module.onAbort(why)
+    await rejection
+    assert.deepEqual(failures, [expected], why)
+  }
 })
