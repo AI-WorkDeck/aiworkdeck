@@ -6,7 +6,8 @@
 // has none, and at times writes it only into mc:Fallback, which Word does not read. Without it Word draws nothing and says
 // nothing. An export gets it back: from the opened file, or else from where the export itself has it.
 // The engine also works out the height of such a shape anew from the font it has, so a watermark mostly comes back flatter.
-// One that is still as opening left it gets the size, place and turn the opened file gave it.
+// It also forgets that a shape is hidden, and Word then shows it on every page. One that is still as opening left it gets
+// the size, place, turn and visibility the opened file gave it.
 
 import JSZip from 'jszip'
 import { rewriteZipPart } from './docxAppProps.js'
@@ -39,12 +40,12 @@ function plain(xml) {
 const sameForm = xml => xml.replace(/<([\w:]+)((?:\s+[\w:]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>/g, (all, name, attributes, end) =>
   '<' + [name, ...[...attributes.matchAll(/([\w:]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(([, key, a, b]) => `${key}="${a ?? b}"`).sort()].join(' ') + end + '>').replace(/>\s+</g, '><')
 
-const GEOMETRY = /^(?:position|left|top|margin-left|margin-top|width|height|rotation|flip|mso-position-(?:horizontal|vertical)(?:-relative)?|mso-(?:width|height)-(?:percent|relative))$/
+const GEOMETRY = /^(?:position|left|top|margin-left|margin-top|width|height|rotation|flip|visibility|mso-position-(?:horizontal|vertical)(?:-relative)?|mso-(?:width|height)-(?:percent|relative))$/
 const UNITS = { pt: 1, in: 72, cm: 72 / 2.54, mm: 72 / 25.4, pc: 12 }
 const points = value => { const found = /^(-?[\d.]+)(pt|in|cm|mm|pc)$/.exec(value || ''); return found ? found[1] * UNITS[found[2]] : NaN }
 const turn = ({ geometry }) => { const value = geometry.get('rotation') || '0'; return ((parseFloat(value) / (value.endsWith('fd') ? 65536 : 1)) % 360 + 360) % 360 }
 const written = pairs => [...pairs].map(pair => pair.join(':'))
-/** The style of a shape made of words: what places it and gives it its size, and the rest. */
+/** The style of a shape made of words: what places, sizes or hides it, and the rest. */
 function artOf(tag, text) {
   const geometry = new Map(), rest = [], style = attribute(tag, 'style') || ''
   for (const piece of style.split(';').filter(piece => piece.trim())) {
@@ -180,7 +181,7 @@ export async function addShapeTypes(bytes, opened = []) {
   return { bytes: changed.size ? out : bytes, changed, unsure }
 }
 
-/** `bytes` where each shape that still looks as it did right after opening has the size, place and turn of the opened file. */
+/** `bytes` where each shape that still looks as it did right after opening has the size, place, turn and visibility of the opened file. */
 async function putBackSizes(bytes, sizes) {
   const changed = new Set()
   if (![...sizes.values()].some(Boolean)) return { bytes, changed }
@@ -190,9 +191,9 @@ async function putBackSizes(bytes, sizes) {
     for (const shape of found.art) {
       const was = sizes.get(looksLike(shape))
       if (!was) continue
-      // One that stood in the line has a size only.
+      // One that stood in the line has no place, only a size, and may be hidden.
       const geometry = was.geometry.get('position') === 'absolute' ? was.geometry
-        : new Map([...shape.geometry, ...['width', 'height'].map(key => [key, was.geometry.get(key)])])
+        : new Map([...shape.geometry, ...['width', 'height', 'visibility'].filter(key => was.geometry.has(key)).map(key => [key, was.geometry.get(key)])])
       const tag = shape.tag.replace(shape.style, () => [...written(geometry), ...shape.rest].join(';'))
       next += xml.slice(copied, shape.at) + tag
       copied = shape.at + shape.tag.length

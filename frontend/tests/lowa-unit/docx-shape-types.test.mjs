@@ -278,6 +278,19 @@ test('WordArt in the line gets its size only; a turn in 65536ths is the same tur
   assert.deepEqual(await sizes((await saved({ header1: word(NAME, '草稿', '412.4', 200, ';rotation:-2949120fd') }, { header1: engine(NAME, '草稿', 412.35, 500) })).bytes), ['412.4pt 200pt -2949120fd 0'])
 })
 
+test('a hidden watermark stays hidden, unless the user changed it or it is not certain which one it was', async () => {
+  const hide = xml => xml.replace('height:100pt', 'height:100pt;visibility:hidden'), before = { header1: hide(word(NAME, '草稿', 400, 100)) }, first = { header1: engine(NAME, '草稿', 399.95, 150) }
+  const hidden = async bytes => shapeTypesIn(await part(bytes, 'header1')).art.map(({ geometry }) => geometry.get('visibility') || '')
+  const { bytes, loaded } = await saved(before, first)
+  assert.deepEqual([await hidden(bytes), await hidden(loaded.baselineBytes), await sizes(bytes)], [['hidden'], ['hidden'], ['400pt 100pt 315 0']])
+  assert.deepEqual(await hidden((await saved(before, first, { header1: engine(NAME, '草稿', 200, 75) })).bytes), [''])
+  assert.deepEqual(await hidden((await saved({ header1: word(NAME, '草稿', 400, 100) }, first)).bytes), [''], 'one that was not hidden')
+  const two = { header1: hide(word('_x0000_s1', '草稿', 400, 100)), header2: word('_x0000_s2', '草稿', 400, 100) }
+  assert.deepEqual(await hidden((await saved(two, { header1: engine('shape_0', '草稿', 399.95, 150) })).bytes), [''])
+  const line = pict(ART, '<v:shape id="_x0000_i1070" type="#_x0000_t136" style="width:150pt;height:20pt;visibility:hidden"><v:textpath string="甲"/></v:shape>')
+  assert.deepEqual(await hidden((await saved({ header1: line }, { header1: engine('shape_0', '甲', 149.95, 24, { turn: '', place: '' }) })).bytes), ['hidden'])
+})
+
 test('a changed author name and a comparison keep the sizes, another document does not', async () => {
   const before = await file({ header1: word(NAME, '草稿', 412.4, 247.45), document: text('一') }), now = await file({ header1: engine(NAME, '草稿', 412.35, 565.5), document: text('一') })
   const { open, save, run } = editor(now), height = async () => (await sizes((await save()).bytes))[0].split(' ')[1]
