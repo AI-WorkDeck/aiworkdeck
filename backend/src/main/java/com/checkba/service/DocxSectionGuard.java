@@ -24,7 +24,7 @@ import java.util.zip.ZipFile;
 /**
  * Whether the sections of a Word file survive the editor: how many there are, where each starts, its paper, margins and
  * columns, its borders and the rest of its page setup, which header and footer its pages show, a first page and even
- * pages of their own, and its page numbers; and the column breaks of the text. {@link DocxTextGuard} reads the words
+ * pages of their own, and its page numbers; and the column and page breaks of the text. {@link DocxTextGuard} reads the words
  * only and says nothing of these.
  *
  * <p>Compared by what a page shows, not by how the file says it: the editor writes headers out for every section, the
@@ -55,7 +55,7 @@ final class DocxSectionGuard {
      */
     record Section(String type, int width, int height, int columns, Map<String, Integer> margins, Map<String, String> setup, String start, String format, String chapter, Map<String, String> shown) {}
 
-    record Sections(List<Section> list, int columnBreaks) {}
+    record Sections(List<Section> list, int columnBreaks, int pageBreaks, int deletedPageBreaks) {}
 
     /** Null when the file is not a readable .docx; the words check reports a broken one. */
     static Sections read(Path docx) {
@@ -63,7 +63,7 @@ final class DocxSectionGuard {
             if (docx == null || !Files.isRegularFile(docx) || Files.size(docx) > MAX_FILE_BYTES) return null;
             try (ZipFile zip = new ZipFile(docx.toFile())) {
                 if (zip.getEntry("word/document.xml") == null) return null;
-                int[] breaks = {0};
+                int[] breaks = {0, 0, 0};   // of columns, of pages, of pages deleted by a tracked change
                 List<Raw> raw = sections(zip, breaks);
                 if (raw == null) return null;
                 boolean evenAndOdd = setting(zip, "evenAndOddHeaders"), mirrored = setting(zip, "mirrorMargins");
@@ -85,7 +85,7 @@ final class DocxSectionGuard {
                     if (mirrored) one.setup.put("mirrored margins", "on");
                     list.add(new Section(one.type, one.width, one.height, one.columns(), one.margins, one.setup, one.start, one.format, one.chapter, shown));
                 }
-                return new Sections(list, breaks[0]);
+                return new Sections(list, breaks[0], breaks[1], breaks[2]);
             }
         } catch (IOException | XMLStreamException | RuntimeException unreadable) {
             return null;
@@ -142,6 +142,10 @@ final class DocxSectionGuard {
             }
         }
         if (before.columnBreaks() != after.columnBreaks()) found.add("column breaks: " + before.columnBreaks() + " -> " + after.columnBreaks());
+        // The editor may write one it makes of a section or a style; only fewer are a loss.
+        if (before.pageBreaks() > after.pageBreaks()) found.add("page breaks: " + before.pageBreaks() + " -> " + after.pageBreaks());
+        // The editor writes one a tracked change deleted as if it had not been.
+        if (before.deletedPageBreaks() > after.deletedPageBreaks()) found.add("deleted page breaks: " + before.deletedPageBreaks() + " -> " + after.deletedPageBreaks());
         return found;
     }
 
@@ -180,27 +184,33 @@ final class DocxSectionGuard {
         int columns() { return Math.max(1, unequal && listed > 0 ? listed : number); }
     }
 
-    private static List<Raw> sections(ZipFile zip, int[] columnBreaks) throws IOException, XMLStreamException {
+    private static final java.util.Set<String> DELETED = java.util.Set.of("del", "moveFrom");
+
+    private static List<Raw> sections(ZipFile zip, int[] breaks) throws IOException, XMLStreamException {
         List<Raw> found = new ArrayList<>();
         try (InputStream in = zip.getInputStream(zip.getEntry("word/document.xml"))) {
             XMLStreamReader r = XML.createXMLStreamReader(in);
             Raw open = null;
-            int paragraphs = 0;
+            int paragraphs = 0, deleted = 0;
             boolean borders = false, unsaid = true;   // text no section properties have followed yet
             while (r.hasNext()) {
                 int event = r.next();
                 if (event == XMLStreamConstants.END_ELEMENT && open != null && r.getLocalName().equals("sectPr")) { open = null; unsaid = false; }
                 if (event == XMLStreamConstants.END_ELEMENT && r.getLocalName().equals("p") && word(r)) paragraphs--;
                 if (event == XMLStreamConstants.END_ELEMENT && r.getLocalName().equals("pgBorders")) borders = false;
+                if (event == XMLStreamConstants.END_ELEMENT && DELETED.contains(r.getLocalName()) && word(r)) deleted--;
                 if (event != XMLStreamConstants.START_ELEMENT) continue;
                 String name = r.getLocalName();
                 if (name.equals("p") && word(r) && paragraphs++ == 0) unsaid = true;
+                if (DELETED.contains(name) && word(r)) deleted++;
                 // Text brought in from another file comes with that file's sections.
                 if (name.equals("altChunk")) return null;
                 // Former properties a tracked change keeps, and the second copy of a drawing.
-                if (name.equals("sectPrChange") || name.equals("Fallback")) { skip(r); continue; }
+                if (name.equals("sectPrChange") || name.equals("pPrChange") || name.equals("Fallback")) { skip(r); continue; }
                 if (name.equals("sectPr") && word(r)) { found.add(open = new Raw()); continue; }
-                if (name.equals("br") && "column".equals(attr(r, "type"))) columnBreaks[0]++;
+                if (name.equals("br") && "column".equals(attr(r, "type"))) breaks[0]++;
+                // The editor writes a break at the start of a paragraph for a paragraph set to start on a new page.
+                if (word(r) && (name.equals("br") ? "page".equals(attr(r, "type")) : name.equals("pageBreakBefore") && on(attr(r, "val")))) breaks[deleted > 0 ? 2 : 1]++;
                 // A page break at the very end of a section, behind its properties: a section that runs on starts on a new page by it.
                 if (open == null && !unsaid && paragraphs == 1 && ENDINGS.contains(name) && word(r)) {
                     found.get(found.size() - 1).pageBreak = name.equals("br") && "page".equals(attr(r, "type"));
@@ -273,7 +283,8 @@ final class DocxSectionGuard {
                         case "t" -> text = word(r);
                         case "instrText" -> code = true;
                         case "tab", "br", "ptab" -> { if (results == 0 && simple == 0) out.append(' '); }
-                        case "blip", "imagedata" -> { if (results == 0 && simple == 0) out.append("[picture]"); }
+                        // WPS gives every text box an imagedata that names no picture.
+                        case "blip", "imagedata" -> { if (results == 0 && simple == 0 && pictured(r)) out.append("[picture]"); }
                         case "fldSimple" -> { if (simple++ == 0 && results == 0) out.append(field(attr(r, "instr"))); }
                         case "fldChar" -> {
                             String type = attr(r, "fldCharType");
@@ -343,6 +354,11 @@ final class DocxSectionGuard {
     private static String attr(XMLStreamReader r, String local) {
         for (int i = 0; i < r.getAttributeCount(); i++) if (r.getAttributeLocalName(i).equals(local)) return r.getAttributeValue(i);
         return null;
+    }
+
+    private static boolean pictured(XMLStreamReader r) {
+        for (String local : List.of("embed", "link", "id", "relid", "href")) if (!or(attr(r, local), "").isEmpty()) return true;
+        return false;
     }
 
     private static String or(String value, String other) { return value == null ? other : value; }

@@ -62,6 +62,13 @@ class DocxSectionGuardTest {
         assertEquals(List.of("section 1 header first"), changes(file(parts, both + A4 + "<w:titlePg/>"), file(parts, head("default", "h1") + head("first", "h1") + A4 + "<w:titlePg/>")), "the cover has the ordinary header");
     }
 
+    @Test void anImagedataThatNamesNoPicture() throws Exception {
+        String empty = "<w:r><w:pict xmlns:v=\"v\" xmlns:o=\"o\"><v:imagedata o:title=\"\"/></w:pict></w:r>", picture = "<w:r><w:pict xmlns:v=\"v\"><v:imagedata r:id=\"i\"/></w:pict></w:r>";
+        String[] now = {"f1", say("Page"), "f2", say("Page")}, sections = {foot("default", "f1") + A4, foot("default", "f2") + A4};
+        assertEquals(List.of(), changes(file(new String[]{"f1", say("Page") + empty, "f2", say("Page")}, sections), file(now, sections)), "WPS writes it in every text box");
+        assertEquals(List.of("section 1 footer default", "section 1 footer even", "section 1 footer first"), changes(file(new String[]{"f1", say("Page") + picture, "f2", say("Page")}, sections), file(now, sections)));
+    }
+
     @Test void evenPagesOfTheirOwn() throws Exception {
         String[] parts = {"h1", say("Odd"), "h2", say("Even")}, both = {"h1", say("Odd"), "h2", say("Even"), "settings", "<w:evenAndOddHeaders/>"};
         String refs = head("default", "h1") + head("even", "h2") + A4;
@@ -116,10 +123,25 @@ class DocxSectionGuardTest {
     @Test void aPageBreakAtTheEndOfASectionGone() throws Exception {
         String words = say("One"), page = "<w:r><w:br w:type=\"page\"/></w:r>", next = "<w:p>" + words + "</w:p><w:sectPr>" + type("continuous") + A4 + "</w:sectPr>";
         String ends = "<w:p><w:pPr><w:sectPr>" + A4 + "</w:sectPr></w:pPr>";
-        assertEquals(List.of("section 1 page break at its end: on -> null"), changes(text(ends + page + "</w:p>" + next), text(ends + "</w:p>" + next)));
-        assertEquals(List.of("section 1 page break at its end: on -> null"), changes(text(ends + words + page + "</w:p>" + next), text(ends + words + "</w:p>" + next)));
+        assertEquals(List.of("section 1 page break at its end: on -> null", "page breaks: 1 -> 0"), changes(text(ends + page + "</w:p>" + next), text(ends + "</w:p>" + next)));
+        assertEquals(List.of("section 1 page break at its end: on -> null", "page breaks: 1 -> 0"), changes(text(ends + words + page + "</w:p>" + next), text(ends + words + "</w:p>" + next)));
         assertEquals(List.of(), changes(text(ends + words + "</w:p>" + next), text(ends + words + page + "</w:p>" + next)), "the editor writes some of its own");
-        assertEquals(List.of(), changes(text(ends + page + words + "</w:p>" + next), text(ends + words + "</w:p>" + next)), "one with words behind it is not a section's end");
+        assertEquals(List.of("page breaks: 1 -> 0"), changes(text(ends + page + words + "</w:p>" + next), text(ends + words + "</w:p>" + next)), "one with words behind it is not a section's end");
+    }
+
+    @Test void pageBreaksGone() throws Exception {
+        String page = "<w:r><w:br w:type=\"page\"/></w:r>", words = say("One"), p = "<w:p>", end = "</w:p>", last = "<w:sectPr>" + A4 + "</w:sectPr>";
+        String before = "<w:p><w:pPr><w:pageBreakBefore/></w:pPr>", not = "<w:p><w:pPr><w:pageBreakBefore w:val=\"0\"/></w:pPr>";
+        assertEquals(List.of("page breaks: 2 -> 1"), changes(text(p + page + end + p + page + words + end + last), text(p + end + p + page + words + end + last)));
+        assertEquals(List.of("page breaks: 1 -> 0"), changes(text(before + words + end + last), text(p + words + end + last)));
+        assertEquals(List.of(), changes(text(before + words + end + last), text(p + page + words + end + last)), "said another way");
+        assertEquals(List.of(), changes(text(not + words + end + last), text(p + words + end + last)), "none to begin with");
+        assertEquals(List.of(), changes(text(p + words + end + last), text(p + page + words + end + last)), "the editor writes some of its own");
+        String former = "<w:p><w:pPr><w:pPrChange w:id=\"1\" w:author=\"A\"><w:pPr><w:pageBreakBefore/></w:pPr></w:pPrChange></w:pPr>";
+        assertEquals(List.of(), changes(text(former + words + end + last), text(p + words + end + last)), "what a paragraph was set to before a tracked change");
+        String deleted = "<w:del w:id=\"1\" w:author=\"A\">" + page + "</w:del>";
+        assertEquals(List.of("deleted page breaks: 1 -> 0"), changes(text(p + deleted + words + end + last), text(p + page + words + end + last)), "back in the text");
+        assertEquals(List.of(), changes(text(p + deleted + words + end + last), text(p + deleted + words + end + last)));
     }
 
     // ---- what must not be

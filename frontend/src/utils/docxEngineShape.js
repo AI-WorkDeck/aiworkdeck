@@ -236,6 +236,21 @@ const PAGE_BREAK = /<w:br\s[^>]*w:type="page"[^>]*>/, ENDS_IN_BREAK = new RegExp
 
 const pageBreaks = xml => xml.split(PAGE_BREAK).length - 1
 
+const NO_BREAK_BEFORE = /<w:pageBreakBefore\s+w:val="(?:0|false|off)"\s*\/>/
+/**
+ * The engine takes a page break for a property of the paragraph, and drops it where that one says it has none before it,
+ * as WPS writes in every paragraph. Left out it says the same, but for a style (`styles`) that puts one there.
+ */
+function keepPageBreaks(xml, styles) {
+  const on = new Set(), all = [...styles.matchAll(/<w:style\s[^>]*[^/>]>[^]*?<\/w:style>/g)].map(([style]) => ({ style, id: attr(style, 'w:styleId'), base: style.match(/<w:basedOn\s[^>]*w:val="([^"]*)"/)?.[1] }))
+  const breaks = part => /<w:pageBreakBefore[\s/>]/.test(part.replace(new RegExp(NO_BREAK_BEFORE, 'g'), ''))
+  const everywhere = breaks(styles.match(/<w:docDefaults>[^]*?<\/w:docDefaults>/)?.[0] || '')
+  for (let size = -1; size !== on.size;) { size = on.size; for (const { style, id, base } of all) if (breaks(style) || on.has(base)) on.add(id) }
+  const usual = all.find(({ style }) => /^<w:style\s(?=[^>]*w:type="paragraph")[^>]*w:default="(?:1|true|on)"/.test(style))?.id
+  return everywhere ? xml : xml.replace(/<w:pPr>(?:(?!<\/w:pPr>|<w:(?:rPr|sectPr|pPrChange)[\s>])[^])*/g, own =>
+    NO_BREAK_BEFORE.test(own) && !on.has(own.match(/<w:pStyle\s[^>]*w:val="([^"]*)"/)?.[1] ?? usual) ? own.replace(NO_BREAK_BEFORE, '') : own)
+}
+
 /** `token` tells this opening's marks from ones pasted in from another document; `kept` gets what the marks stand for. */
 function shapeSections(xml, headerText, token, kept) {
   const sections = sectionsOf(xml), read = sections.map(({ start, end }) => readSection(xml.slice(start, end))), headers = headersOf(read, headerText), edits = []
@@ -404,16 +419,23 @@ function restoreSections(xml, kept, opening) {
   if (opening) for (const [, was] of kept) was.seen = was.raw = null
   const file = kept.map(([, was]) => was).filter(was => was.seen !== undefined)   // the open file's, not a compared one's
   // Where a section starts, the engine puts the start of the mark at the end of the paragraph before: its end tells.
-  let from = 0, unplaced = marks.map(([, name, , at]) => ({ at, was: opened.get(name.slice(MARK.length, name.lastIndexOf('_'))) })).sort((a, b) => a.at - b.at)
-  let sources = [], changed = false
-  sections.forEach(({ start, end }, i) => {
+  const placedAt = marks.map(([, name, , at]) => ({ at, was: opened.get(name.slice(MARK.length, name.lastIndexOf('_'))) })).sort((a, b) => a.at - b.at)
+  let to = 0, sources = [], changed = false
+  const spans = sections.map(({ start, end }) => {
     // A paragraph carrying the section's properties, in any place among its own, holds its bookmark after them.
-    const paragraph = lastStart(xml, start, 'w:p'), to = paragraph >= from && paragraph >= 0 ? Math.max(end, elementEnd(xml, paragraph, 'w:p')) : end
-    const held = unplaced.filter(({ at, was }) => was && at >= from && at < to).map(({ was }) => was)
+    const from = to, paragraph = lastStart(xml, start, 'w:p')
+    to = paragraph >= from && paragraph >= 0 ? Math.max(end, elementEnd(xml, paragraph, 'w:p')) : end
+    return { from, held: placedAt.filter(({ at, was }) => was && at >= from && at < to).map(({ was }) => was) }
+  })
+  // The engine drops the empty paragraph after a table that ends a section, and its mark goes to the next one.
+  if (opening) spans.forEach(({ held }, i) => { for (const was of held) was.heldBy = i })
+  const unmoved = spans.every(({ held }, i) => held.every(was => was.heldBy === i))
+  sections.forEach(({ start, end }, i) => {
+    const { from, held } = spans[i]
     // With as many sections as in the file, each is the one it was there. Unless a break was deleted and another added:
     // as with the start of a section moved into another one, two marks are in one section then and none is in another.
     const home = file.length === sections.length ? file[i] : undefined, before = xml.slice(start, end), same = home ? [home] : []
-    const which = !home?.raw ? [held.length ? held : same] : held.includes(home) ? [same, held] : held.length ? [held] : placed.has(home) ? [[], same] : [same]
+    const which = home?.raw && unmoved ? [same] : !home?.raw ? [held.length ? held : same] : held.includes(home) ? [same, held] : held.length ? [held] : placed.has(home) ? [[], same] : [same]
     // Without any: a part of the one before.
     const whole = own => own.length ? own : file.length === 1 ? file : sources
     const as = own => {
@@ -430,8 +452,6 @@ function restoreSections(xml, kept, opening) {
     if (own[0]?.breaks && typeOf(before) === 'nextPage' && typeOf(next) === 'continuous' && xml.endsWith('</w:p>', from) && pageBreaks(xml.slice(sections[i - 1].end, from)) < own[0].breaks) {
       edits.push([from - 6, from - 6, '<w:r><w:br w:type="page"/></w:r>'])
     }
-    unplaced = unplaced.filter(({ at }) => at >= to)
-    from = to
   })
   if (opening && bare && !changed) for (const was of file) was.seen = null
   return edits.length ? applied(xml, edits.sort((a, b) => a[0] - b[0])) : xml
@@ -1002,6 +1022,7 @@ export async function shapeForEngine(source) {
     const shapes = worthWatching(looks) ? { looks, bends } : null
     const formatted = xml.includes('<w:pPrChange'), signs = hasOwnMarks(xml)
     let next = positiveGradients(dropCopiedGoBacks(xml))
+    if (PAGE_BREAK.test(next) && NO_BREAK_BEFORE.test(next)) next = keepPageBreaks(next, await readZipEntryText(bytes, 'word/styles.xml'))
     if (/<w:(?:footnote|endnote)Reference\s/.test(next)) {
       next = splitNoteRuns(next)
       for (const name of ['word/footnotes.xml', 'word/endnotes.xml']) {

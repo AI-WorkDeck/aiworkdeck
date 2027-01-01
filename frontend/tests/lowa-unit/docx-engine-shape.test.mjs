@@ -557,6 +557,32 @@ test('a paragraph moved into another section does not give that one another star
   assert.deepEqual(starts(await afterOpening(of('continuous', LAND), xml => xml, xml => xml.replace(first, ''))), ['nextPage', 'continuous', 'nextPage'])
 })
 
+test('a paragraph that says it has no page break before it keeps the one in it', async () => {
+  const none = '<w:pageBreakBefore w:val="0"/>', br = '<w:r><w:br w:type="page"/></w:r>', say = (style, inner = '') => `<w:p><w:pPr>${style && `<w:pStyle w:val="${style}"/>`}<w:keepNext w:val="0"/>${none}<w:jc w:val="center"/></w:pPr>${inner}${t('附件')}</w:p>`
+  const styled = async body => {
+    const zip = await JSZip.loadAsync(await docx(body))
+    return zip.file('word/styles.xml', `<w:styles>${styles}</w:styles>`).generateAsync({ type: 'uint8array' })
+  }
+  const opened = async body => read((await shapeForEngine(await styled(body))).bytes)
+  const styles = '<w:style w:type="paragraph" w:default="1" w:styleId="a"/><w:style w:type="paragraph" w:styleId="1"><w:pPr><w:pageBreakBefore/></w:pPr></w:style><w:style w:type="paragraph" w:styleId="2"><w:basedOn w:val="1"/></w:style>'
+  assert.equal(await opened(say('', br) + say('a')), await opened((say('', br) + say('a')).replaceAll(none, '')))
+  for (const style of ['1', '2']) assert.match(await opened(say(style, br)), /pageBreakBefore w:val="0"/, 'its style puts one there')
+  const plain = await styled(say('') + say('a'))
+  assert.equal((await shapeForEngine(plain)).bytes, plain, 'no break, nothing to do')
+})
+
+test('a section whose mark the engine puts into the next one on opening is still told', async () => {
+  const body = `<w:tbl><w:tblPr/><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>` + p('', section(A4 + margins(1800))) + p(t('二')) + section(LAND + margins(1800))
+  // It drops the empty paragraph after the table and writes another margin.
+  const engine = xml => {
+    const mark = xml.match(/<w:bookmarkStart [^>]*_0_is"\/><w:bookmarkEnd [^>]*>/)[0]
+    return xml.replace(mark, '').replace(/(<w:bookmarkStart [^>]*_1_is")/, mark + '$1').replaceAll('w:left="1800"', 'w:left="1700"')
+  }
+  const same = [section(A4 + margins(1800)), section(LAND + margins(1800))]
+  assert.deepEqual(await afterOpening(body, engine, xml => xml), same)
+  assert.deepEqual(await afterOpening(body, engine, xml => xml.replace('二', '二改')), same)
+})
+
 test('first-page headers a tracked change remembers stay in the change', async () => {
   const headers = { header1: p(t('常')), header2: p(t('旧首')), footer1: p(t('脚')) }
   const change = `<w:sectPrChange ${by()}><w:sectPr><w:headerReference w:type="first" r:id="header2"/>${A4}</w:sectPr></w:sectPrChange>`
