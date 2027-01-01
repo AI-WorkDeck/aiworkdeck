@@ -163,4 +163,72 @@ class ProjectConversationSummaryQueryTest {
     void 运行状态批量取_空集合不炸() {
         assertTrue(runRecordRepository.findByConversationIdIn(List.of()).isEmpty());
     }
+
+    // ==== 跨项目的对话清单 ====
+
+    private com.checkba.service.ProjectAiMessageService service() {
+        return new com.checkba.service.ProjectAiMessageService(messageRepository,
+                org.mockito.Mockito.mock(com.checkba.service.ai.ConversationIssuanceService.class), runRecordRepository,
+                org.mockito.Mockito.mock(UserRepository.class));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> ids(java.util.Map<String, Object> project) {
+        return ((List<java.util.Map<String, Object>>) project.get("conversations")).stream().map(row -> row.get("conversationId")).toList();
+    }
+
+    @Test
+    void 跨项目取对话_只有本人的_没有点名的项目不出现() {
+        var found = service().listRecentConversations(List.of(1L), 7L, 10, id -> false);
+
+        assertEquals(java.util.Set.of(1L), found.keySet(), "项目 2 没有传进来，不该出现");
+        assertEquals(List.of("c-tie-b", "c-tie-a", "c-old"), ids(found.get(1L)), "c-new 是 9 号发起的");
+        assertEquals(3, found.get(1L).get("total"));
+        assertTrue(service().listRecentConversations(List.of(1L, 2L), 8L, 10, id -> false).isEmpty(), "没有自己对话的人什么都看不到");
+        assertTrue(service().listRecentConversations(List.of(), 7L, 10, id -> false).isEmpty(), "没有项目时不发查询");
+    }
+
+    @Test
+    void 跨项目取对话_每一行与单个项目的清单完全相同() {
+        var service = service();
+        var found = service.listRecentConversations(List.of(1L, 2L), 7L, 10, id -> false);
+
+        assertEquals(java.util.Set.of(1L, 2L), found.keySet());
+        for (Long projectId : List.of(1L, 2L)) {
+            var single = new java.util.HashMap<Object, Object>();
+            service.listConversations(projectId, 7L).forEach(row -> single.put(row.get("conversationId"), row));
+            var together = new java.util.HashMap<Object, Object>();
+            ((List<?>) found.get(projectId).get("conversations")).forEach(row -> together.put(((java.util.Map<?, ?>) row).get("conversationId"), row));
+            assertEquals(single, together);
+        }
+    }
+
+    @Test
+    void 跨项目取对话_条数限制里置顶在前_有事等着处理的不受限() {
+        ProjectAiMessage first = messageRepository.findFirstByConversationId("c-old").orElseThrow();
+        first.setConversationPinned(true);
+        messageRepository.save(first);
+
+        var found = service().listRecentConversations(List.of(1L), 7L, 1, id -> false);
+        assertEquals(List.of("c-old"), ids(found.get(1L)));
+        assertEquals(3, found.get(1L).get("total"), "总数照实报，界面据此写「还有几条」");
+
+        assertEquals(List.of("c-old", "c-tie-a"), ids(service().listRecentConversations(List.of(1L), 7L, 1, "c-tie-a"::equals).get(1L)));
+    }
+
+    @Test
+    void 跨项目取对话_专用流程的对话不混进来() {
+        ProjectAiMessage scoped = new ProjectAiMessage();
+        scoped.setProjectId(1L);
+        scoped.setUserId(7L);
+        scoped.setConversationId("c-scoped");
+        scoped.setConversationScope("litigation-visual");
+        scoped.setRole("USER");
+        scoped.setContent("画时间轴");
+        scoped.setCreatedAt(BASE.plusHours(5));
+        messageRepository.save(scoped);
+        msg(1L, 7L, "c-scoped", "ASSISTANT", "画好了", null, BASE.plusHours(6));
+
+        assertFalse(ids(service().listRecentConversations(List.of(1L), 7L, 10, id -> false).get(1L)).contains("c-scoped"));
+    }
 }

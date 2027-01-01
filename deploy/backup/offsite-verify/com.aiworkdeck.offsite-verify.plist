@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+     SPDX-License-Identifier: AGPL-3.0-or-later
+     __DIR__ is replaced at install time. It must be on the internal disk: launchd may not write to /Volumes,
+     and a job whose log it cannot open never starts (exit code 78). Umask 63 is octal 077. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.aiworkdeck.offsite-verify</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>-I</string>
+    <string>-X</string><string>utf8</string>
+    <string>__DIR__/awd-offsite-verify.py</string>
+  </array>
+  <key>StartInterval</key><integer>900</integer>
+  <key>Umask</key><integer>63</integer>
+  <key>WorkingDirectory</key><string>__DIR__</string>
+  <key>StandardOutPath</key><string>__DIR__/launchd.log</string>
+  <key>StandardErrorPath</key><string>__DIR__/launchd.log</string>
+</dict>
+</plist>

@@ -231,7 +231,7 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     if (lockupOnDark && !own.lockupOnDark) errors.push(`brand.json assets.logo.locales.${l}.lockupOnDark: is missing; the brand has a lockupOnDark, so ${l} needs one too`)
   }
   for (const f of theme.fonts.files || []) exists(f.src, 'theme.json fonts.files')
-  const keyRefs = [['update.publicKey', brand.update.publicKey], ...['registryKeys', 'packKeys'].flatMap((k) => (brand.trust[k] || []).map((v) => [`trust.${k}`, v])), ['trust.trialCodeKey', brand.trust.trialCodeKey]].filter(([, v]) => v)
+  const keyRefs = [['update.publicKey', brand.update.publicKey], ['update.nextPublicKey', brand.update.nextPublicKey], ...['registryKeys', 'packKeys'].flatMap((k) => (brand.trust[k] || []).map((v) => [`trust.${k}`, v])), ['trust.trialCodeKey', brand.trust.trialCodeKey]].filter(([, v]) => v)
   for (const [what, rel] of keyRefs) exists(rel, `brand.json ${what}`)
 
   // Languages, grammar forms and token use.
@@ -304,7 +304,7 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     const def = readJson(path.join(defaultDir, 'brand.json'))
     const mails = (b) => [...leaves(b.contact).map(([p, v]) => [`contact.${p}`, v]), ...['cn', 'intl'].flatMap((s) => leaves(b.sites[s] || {}).filter(([p]) => p.endsWith('contactEmail')).map(([p, v]) => [`sites.${s}.${p}`, v]))].map(([p, v]) => [p, String(v).split('@')[1] ? `https://${String(v).split('@')[1]}` : '', v])
     const pick = (b) => [...['cn', 'intl'].flatMap((s) => leaves(b.sites[s]?.web || {}).filter(([p]) => !p.endsWith('contactEmail')).map(([p, v]) => [`sites.${s}.web.${p}`, v])), ...leaves(b.ids).map(([p, v]) => [`ids.${p}`, v]), ...leaves(b.update).map(([p, v]) => [`update.${p}`, v]), ...['cn', 'intl'].flatMap((s) => leaves(b.sites[s]?.hosts || {}).map(([p, v]) => [`sites.${s}.hosts.${p}`, v]))]
-    const comparable = ([p, v]) => p !== 'update.publicKey' && v !== '' && !isTodo(v) && (typeof v === 'string' || typeof v === 'number')
+    const comparable = ([p, v]) => !['update.publicKey', 'update.nextPublicKey'].includes(p) && v !== '' && !isTodo(v) && (typeof v === 'string' || typeof v === 'number')
     const taken = new Map(pick(def).filter(comparable).map(([p, v]) => [String(v).toLowerCase(), p]))
     const domains = brandDomains(def)
     for (const [p, v] of pick(brand).filter(comparable)) {

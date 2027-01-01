@@ -238,7 +238,7 @@ jobs:
     runs-on: ubuntu-latest
     # The test steps alone take 17-24 min on ubuntu-latest (2026-12-16: master 0aad97cc 17 min, slow runners cut off at 25),
     # plus up to 15 for a cold engine fetch (dev-board#2128). A hung engine boot fails on its own limit in _boot.mjs.
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
       LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r17/
@@ -288,6 +288,9 @@ jobs:
       - name: Text and tracked changes nobody touched survive opening and saving (every PR, dev-board#3141)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-untouched-text.mjs
+      - name: Reading leaves pictures and deleted notes alone (every PR, dev-board#3162)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-read-keeps-content.mjs
 
       - name: Our own marks taken out on saving, or a refusal with a copy
         working-directory: frontend
@@ -298,6 +301,10 @@ jobs:
         env:
           TZ: Asia/Shanghai
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-revision-roundtrip
+      - name: Shift and the arrow keys select text (dev-board#3163)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/shift-arrow-selection.mjs
       - name: Workbook image insert on the real engine
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
@@ -378,6 +385,10 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-proxy-members
+      - name: Engine exceptions leave no stack behind over 500 steps in Word, Excel and PowerPoint
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-engine-stack
       - name: AI document reads show tables in place as small markers (dev-board#2255)
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
@@ -745,6 +756,9 @@ jobs:
       - name: Build H5
         working-directory: frontend
         run: npm run build:h5
+      - name: Nothing is sent while a conversation is still opening, in a real browser (dev-board#3170)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:chat-opening-e2e
       - name: No remote resources fetched by the built app at launch (D7)
         working-directory: frontend
         run: node scripts/check-dist-egress.mjs

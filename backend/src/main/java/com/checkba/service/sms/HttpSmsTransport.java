@@ -11,6 +11,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** {@link SmsTransport} 的生产实现：JDK HttpClient（沿用 HttpAccountTransport 的 HTTP/1.1 立场）。 */
 @Component
@@ -27,15 +31,8 @@ public class HttpSmsTransport implements SmsTransport {
     @Override
     public Reply postForm(String url, String formBody, String authorization) {
         try {
-            HttpRequest.Builder builder = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .timeout(TIMEOUT)
-                    .header("Content-Type", "application/x-www-form-urlencoded")
-                    .POST(HttpRequest.BodyPublishers.ofString(formBody, StandardCharsets.UTF_8));
-            if (authorization != null) {
-                builder.header("Authorization", authorization);
-            }
-            HttpResponse<String> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = client.send(request(url, formBody, authorization, TIMEOUT),
+                    HttpResponse.BodyHandlers.ofString());
             return new Reply(response.statusCode(), response.body());
         } catch (java.io.IOException e) {
             return new Reply(-1, e.getMessage() == null ? "io error" : e.getMessage());
@@ -43,5 +40,37 @@ public class HttpSmsTransport implements SmsTransport {
             Thread.currentThread().interrupt();
             return new Reply(-1, "interrupted");
         }
+    }
+
+    /** 请求自带的超时只管到响应头，正文卡住时不起作用；这里连正文一起限时。 */
+    @Override
+    public Reply postForm(String url, String formBody, String authorization, Duration timeout) {
+        CompletableFuture<HttpResponse<String>> sent = client.sendAsync(
+                request(url, formBody, authorization, timeout), HttpResponse.BodyHandlers.ofString());
+        try {
+            HttpResponse<String> response = sent.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+            return new Reply(response.statusCode(), response.body());
+        } catch (TimeoutException e) {
+            sent.cancel(true);
+            return new Reply(-1, "timed out");
+        } catch (ExecutionException e) {
+            return new Reply(-1, "io error");
+        } catch (InterruptedException e) {
+            sent.cancel(true);
+            Thread.currentThread().interrupt();
+            return new Reply(-1, "interrupted");
+        }
+    }
+
+    private static HttpRequest request(String url, String formBody, String authorization, Duration timeout) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(timeout)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(formBody, StandardCharsets.UTF_8));
+        if (authorization != null) {
+            builder.header("Authorization", authorization);
+        }
+        return builder.build();
     }
 }
