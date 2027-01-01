@@ -501,6 +501,19 @@ try {
     assert.ok(now.startsWith(TITLE), now.slice(0, 60)); assert.match(now, /foxtro?hwo?t/)
     await undoTo(body, text)
   })
+  // ---- the engine's own right-button menu takes the click that closes it
+  // next to the menu: typed where that click was made; on an item: typed where the caret is, and nobody is told anything
+  const RIGHT = [['in the text, the text above clicked', foxtrot, word, /ch[a-z]*nnmm[a-z]*|nnmmcharlie/, 0], ['in a cell, the cell right above clicked', inside, first, /a[a1]*nnmm[a1]*/, 1],
+    ['in the text, an item clicked', foxtrot, { x: foxtrot.x + 50, y: foxtrot.y + 70 }, /f[a-z]*nnmm[a-z]*/, 0], ['in a cell, an item clicked', inside, { x: inside.x + 50, y: inside.y + 170 }, /b[b2]*nnmm[b2]*/, 1]]
+  for (const [name, right, at, typed, cell] of RIGHT) await check('right-button menu of the engine: ' + name, async () => {
+    const both = async () => JSON.stringify([await body(), await cellTexts()]), was = await both()
+    await click(start); await settle(); await told()
+    await click(right, { button: 'right' }); await pause(700); await click(at); await page.keyboard.type('nnmm', { delay: 60 }); await pause(3000); await settle()
+    const now = await both(), notices = await told()
+    await page.keyboard.press('Escape'); await settle(); await undoTo(both, was)
+    assert.equal(now.replace('nnmm', ''), was, 'the four letters are together and nothing else changed: ' + now)
+    assert.match(JSON.parse(now)[cell], typed); assert.deepEqual(notices, [])
+  })
   await check('crash, caret in a table cell: back in that cell', async () => {
     await click(await locate('bbbb2222')); await settle(); const was = await cellTexts()
     assert.equal((await state()).cell, 'B3')
@@ -600,6 +613,11 @@ try {
     await click(p1); await settle(); await toQt({ late: 600 }); await click(p2); await page.keyboard.type('78', { delay: 5 }); const r = await closing(); await toQt({}); await settle()
     if (r.settled) assert.match(JSON.stringify(await exec('sheet_read_range', { range: to })), /78/, JSON.stringify(r))
     await page.keyboard.press('Enter'); await settle(); await undoTo(() => range('A1:J40'), was)
+  })
+  await check('Excel: the right-button menu of the engine open, a cell above clicked: typed in that cell', async () => {
+    await click(p1); await settle(); const to = (await state()).active, was = await range('A1:J40')
+    await click(p2, { button: 'right' }); await pause(900); await click(p1); await page.keyboard.type('77', { delay: 60 }); await pause(2500); await page.keyboard.press('Enter'); await settle()
+    assert.match(JSON.stringify(await exec('sheet_read_range', { range: to })), /77/, 'typed in the clicked cell ' + to); await undoTo(() => range('A1:J40'), was)
   })
   await check('Excel: the engine knows which clicks it reports', async () => { await hits(GRID, ['0.5,0.5']); await click(p1); await settle() })
   await check('Excel: after a crash the cell is selected again; not known: a click first', async () => {

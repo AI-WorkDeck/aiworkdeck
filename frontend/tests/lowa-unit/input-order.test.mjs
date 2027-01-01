@@ -5,6 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createInputOrder, isOrderedInput } from '../../src/composables/zetaOfficeInputOrder.js'
+import { clickAndMenu } from '../../src/composables/zetaOfficeEngineMenu.js'
 
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms))
 class Node extends EventTarget {
@@ -365,4 +366,57 @@ test('a dialog over there took the press on the document: nothing typed after it
   t.order.pressMissed(500); t.order.caretPlaced(); await t.type('o', 510); assert.equal(t.log.at(-1), 'o', 'the program put the caret somewhere')
   t.mouse('mousedown', 9, { timeStamp: 700 }); t.mouse('mouseup', 9, { timeStamp: 710 }); t.order.pressMissed(600); await tick(5)
   await t.type('p', 720); assert.equal(t.log.at(-1), 'p', 'the word of it came after a later press on the document')
+})
+
+// ---- the engine's own right-button menu: drawn in the canvas, and it takes the click that closes it ----
+// A page 80 by 60 squares; a menu at columns 20-45, rows 10-40, white with a frame and two lines of text.
+function picture({ menu = false, caret = false, selected = false } = {}) {
+  const width = 800, height = 600, data = new Uint8ClampedArray(width * height * 4).fill(255)
+  const fill = (x0, y0, x1, y1, v) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data.fill(v, (y * width + x) * 4, (y * width + x) * 4 + 3) }
+  if (selected) fill(0, 450, 700, 500, 120)
+  if (caret) fill(190, 90, 192, 104, 0)
+  if (menu) { fill(200, 100, 460, 410, 255); fill(200, 100, 460, 101, 150); fill(200, 409, 460, 410, 150); fill(200, 100, 201, 410, 150); fill(459, 100, 460, 410, 150); fill(230, 120, 300, 130, 60); fill(230, 300, 330, 310, 60) }
+  return { width, height, data }
+}
+const at = (x, y) => ({ x: x / 800, y: y / 800 })
+test('a click while the engine\'s menu was open: next to it, on an item, or it cannot be told', () => {
+  const before = picture({ selected: true }), open = picture({ menu: true, caret: true }), after = picture()
+  const where = (x, y, more = {}) => clickAndMenu({ before, open, after, at: at(x, y), ...more })
+  assert.equal(where(100, 50), 'outside'); assert.equal(where(600, 250), 'outside')
+  assert.equal(where(300, 470), 'outside', 'on what was selected until the right button went down')
+  assert.equal(where(300, 86), 'outside', 'the table row right above it')
+  assert.equal(where(260, 125), 'item'); assert.equal(where(400, 250), 'item', 'an empty part of an item')
+  assert.equal(where(197, 102), '', 'right next to its frame, where the caret is')
+  assert.equal(where(100, 50, { after: open }), '', 'still open')
+  assert.equal(where(100, 50, { open: picture({ caret: true }) }), '', 'there was none')
+  assert.equal(where(100, 50, { before: null }), '', 'no picture')
+})
+// the menu takes the first click after the right button; every later one arrives
+function withMenu(x, taken = 1) {
+  let shown = false, releases = 0, asked = 0
+  const s = setup({ picture: () => picture({ menu: shown }), seen: async (count) => { asked++; if (asked > 1) shown = false; releases = Math.max(releases, count - taken); return { success: true, count: releases, selected: false, missing: count - releases } } })
+  s.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 600 })
+  s.mouse('mousedown', 210, { button: 2, buttons: 2 }); shown = true
+  return { ...s, press: (o) => { s.mouse('mousedown', x, { clientY: 250, ...o }); s.mouse('mouseup', x, { clientY: 250, ...o }) }, arrives: () => { taken = 0 } }
+}
+test('next to the engine\'s menu: the click is made again, and what was typed is behind it', async () => {
+  const s = withMenu(600)
+  s.press()
+  const typed = s.type('z'); await tick(200); s.arrives()
+  assert.deepEqual(await typed, { success: true }); assert.deepEqual(s.log.slice(-5), ['down@600', 'up@600', 'down@600', 'up@600', 'z'])
+  s.order.destroy()
+})
+test('on an item of the engine\'s menu: typing goes on, and the click is not made again', async () => {
+  const s = withMenu(300)
+  s.press()
+  assert.deepEqual(await s.type('z'), { success: true }); assert.deepEqual(s.log.slice(-3), ['down@300', 'up@300', 'z'])
+  s.order.destroy()
+})
+test('next to the engine\'s menu with Shift, or after a key closed it: refused, nothing is written', async () => {
+  const s = withMenu(600)
+  s.press({ shiftKey: true })
+  assert.equal((await s.type('z')).code, 'INPUT_NOT_TAKEN'); assert.ok(!s.log.includes('z')); s.order.destroy()
+  const t = withMenu(600)
+  t.keydown('Escape'); t.press()
+  assert.equal((await t.type('z')).code, 'INPUT_NOT_TAKEN'); assert.ok(!t.log.includes('z')); t.order.destroy()
 })

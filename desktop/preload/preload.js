@@ -50,6 +50,34 @@ contextBridge.executeInMainWorld({ args: [process.isMainFrame !== true], func: (
 } })
 const inMainFrame = process.isMainFrame === true // 拿不到时按子框架处理（不给桥）
 
+// 点进子框架（插件页面等）的输入框，键却打不进去：主页面或插件页正忙时，Chromium 已把键送到这个框架，
+// 却漏给它页面焦点（只有 blur、没有 focus，document.hasFocus()=false，活动元素是 <body>）。
+// 不靠应用代码就能复现（dev-board#3203）。补法：对刚被点的那个输入框再 focus() 一次。
+// 只管能打字的框：点它本来就是要打字；点按钮后焦点另有去处的不碰。指针一离开本框架就不再补
+// （用户可能已点了别处），唯一例外是键已经送到这里——那时键盘就在本框架，补了不会抢别人的。
+if (!inMainFrame) {
+  const TYPED = 'input:not([type=button],[type=submit],[type=reset],[type=checkbox],[type=radio],[type=file],[type=image],[type=range],[type=color]), textarea, [contenteditable]:not([contenteditable=false])'
+  let pressed = null // 最近一次点中的输入框
+  let stop = 0 // 到这个时刻为止可以主动补
+  const give = () => {
+    if (!pressed || document.hasFocus()) return
+    const now = document.activeElement
+    if (!pressed.isConnected || (now && now !== document.body && now !== pressed)) return
+    pressed.blur() // 它可能自认为还是活动元素，直接 focus() 会什么也不做
+    pressed.focus({ preventScroll: true })
+  }
+  window.addEventListener('mousedown', (e) => {
+    if (!e.isTrusted) return
+    const hit = e.composedPath()[0]
+    pressed = (hit && hit.closest && hit.closest(TYPED)) || null
+    if (!pressed) return
+    stop = performance.now() + 1000
+    for (const ms of [0, 50, 150, 400, 900]) setTimeout(() => { if (performance.now() < stop) give() }, ms)
+  }, true)
+  document.addEventListener('mouseout', (e) => { if (e.isTrusted && !e.relatedTarget) stop = 0 }, true)
+  window.addEventListener('keydown', (e) => { if (e.isTrusted) give() }, true)
+}
+
 // 主进程经 additionalArguments 注入的后端地址（端口是启动时实际分配的，
 // 打包态默认 5269，冲突自动降级）。同步可读，供渲染层 api.js 首选。
 const apiBaseArg = process.argv.find((a) => a.startsWith('--checkba-api-base='))

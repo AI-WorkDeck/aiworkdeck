@@ -23,9 +23,13 @@
 //     Whose key it was is decided by the last press before it, not by where it landed.
 //   - A dialog over the document can take a press that was made on the document. The host says when (pressMissed): what is
 //     typed after it is refused until the document is pressed, never written at the old place.
+//   - The engine's own right-button menu takes the click that closes it. Next to the menu, that click is made again on the
+//     document; on an item, it is not about the caret and nothing waits for it. Cannot be told: refused, as above.
 //   - Saving and closing wait for what is held here (emptyBy), or hear that it is not in the document yet.
 //   - A click that can no longer be replayed where it was made (the page changed size, the page goes away) is dropped
 //     and the user is told.
+
+import { canvasPicture, clickAndMenu } from './zetaOfficeEngineMenu.js'
 
 /** Commands the user's own keyboard, clipboard and toolbar send. Reads and AI commands (`__agent`) are never held. */
 const ORDERED_ACTIONS = new Set(['insert_at_cursor', 'insert_paragraph', 'replace_selection', 'delete_selection',
@@ -60,9 +64,10 @@ const REFUSED = { success: false, refused: true, code: 'INPUT_NOT_TAKEN', error:
  *        commands did, all of them or none
  * @param {(text:string)=>void} [o.onTypedEarly] those characters stay where the click had not been yet
  * @param {()=>number} [o.clock] this page's event time
+ * @param {()=>object|null} [o.picture] what the canvas shows now
  * @param {(text:string)=>void} [o.onRefused] not written, and nobody waits for the answer: typed again behind a click, or from hostKey
  */
-export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, onClickLost, takeBack, onTypedEarly, onRefused, now = () => Date.now(), clock = () => performance.now() }) {
+export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, onClickLost, takeBack, onTypedEarly, onRefused, now = () => Date.now(), clock = () => performance.now(), picture = () => canvasPicture(canvas) }) {
   const doc = canvas.ownerDocument || document
   const win = doc.defaultView || window
   const queue = []            // { run, resolve, at, key } | { mouse: { events, plain, box, late } }
@@ -86,6 +91,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
   let lastDown = { at: -Infinity, x: 0, y: 0 }
   let points = []             // where the outstanding clicks were pressed
   let lost = null             // { count, points, gone }: the last click on the text did not reach Writer
+  let menu = null             // { before, open }: the right button was used here and no click has arrived since
   let holds = 0               // something else is moving text or the caret (a dragged selection)
   let waiting = ''
   let waitTimer = 0, spaceTimer = 0
@@ -329,6 +335,10 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     if (disposed || !e.isTrusted || replayed.has(e)) return
     const press = e.type === 'mousedown' && e.button === 0
     if (press && e.target === canvas) missedAt = Infinity
+    if (e.type === 'mousedown' && e.target === canvas) {
+      if (e.button === 2) menu = { before: picture(), open: null }
+      else if (press && menu && !outstanding) menu.open = picture()
+    }
     if (press) { presses.push({ at: e.timeStamp, got: clock(), doc: e.target === canvas }); if (presses.length > 8) presses.shift() }
     orderMouse(e)
     if (press && asked.length) judge()
@@ -386,11 +396,12 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
   function onCanvasDown(e) {
     if (e.button !== 0) return
     pressed = true
-    lastDown = { at: now(), x: e.clientX, y: e.clientY }
+    lastDown = { at: now(), x: e.clientX, y: e.clientY, e, box: box(), plain: e.detail <= 1 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey }
   }
   function onRelease(e) {
     if (e.button !== 0 || !pressed) return
     pressed = false
+    if (Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) >= 4) lastDown.plain = false
     // after this event has reached Qt, whose own listener is on the canvas
     outstanding++
     const [left, top, width, height] = box()
@@ -402,6 +413,10 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
   const notArrived = r => r.missing > 0 && !(r.pressed && !r.selected)
   // With text selected, "cannot tell whether that click was on the text" is not a yes.
   const unsure = (r, count) => r.missing === undefined && !(r.count >= count) && r.selected
+  // '' while it cannot be told. Only with the click made on the document but not arrived there.
+  function menuTook(r, count, where) {
+    return menu && menu.open && where.length && (notArrived(r) || unsure(r, count)) ? clickAndMenu({ ...menu, after: picture(), at: where[0] }) : ''
+  }
   async function ask() {
     const id = ++askId, at = now(), before = seen, count = seen + outstanding, where = points.slice()
     let r = null, answeredAt = null
@@ -414,6 +429,9 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
         if (r) continue
       }
       if (!r || !r.success || !(r.missing > 0 || unsure(r, count))) break
+      const took = menuTook(r, count, where)
+      // the clicks behind the one the menu took have arrived
+      if (took && (where.length === 1 || r.missing === 1)) { menuClick(took, r, where); return }
       if (answeredAt === null) answeredAt = now()
       if (now() - answeredAt >= LOST_CLICK_MS) break
     }
@@ -421,19 +439,36 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     points = []
     if (r && Number.isFinite(r.count)) seen = r.count
     if (r && r.success && notArrived(r)) lost = { count, points: where }
-    else if (seen > before) lost = null
+    else if (seen > before) { lost = null; menu = null }
     if (!r || !r.success || unsure(r, count) || (seen < count && r.selected && now() - at > SLOW_CLICK_MS)) refuseHead()
     pump()
   }
+  function menuClick(took, r, where) {
+    const again = took === 'outside' && where.length === 1
+    if (again && !lastDown.plain) { // a drag or a double click: not made again from here
+      lost = { count: seen + outstanding, points: where }
+      refuseHead()
+    } else {
+      lost = null
+      if (again) queue.unshift({ mouse: { events: [lastDown.e, releaseOf(lastDown.e)], plain: true, box: lastDown.box, late: null } })
+    }
+    outstanding = 0; points = []; menu = null
+    if (Number.isFinite(r.count)) seen = r.count
+    pump()
+  }
+  // The menu closes on a key, and the text below it moves when it is scrolled: the pictures say nothing then.
+  function forgetMenu() { if (menu && !menu.open) menu = null }
   function onKey(e) {
     if (!e.isTrusted || /^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) return
+    forgetMenu()
     const ime = e.isComposing || e.keyCode === 229
     if (!(ime && typedAt && typedAt.ime)) typedAt = { at: e.timeStamp, ime } // a composition counts from its first key
   }
+  const releaseOf = e => ({ type: 'mouseup', clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY, button: 0, buttons: 0, detail: e.detail || 1 })
   function letGo() {
     if (!holding) return
     const last = holding.events[holding.events.length - 1]
-    holding.events.push({ type: 'mouseup', clientX: last.clientX, clientY: last.clientY, screenX: last.screenX, screenY: last.screenY, button: 0, buttons: 0, detail: last.detail || 1 })
+    holding.events.push(releaseOf(last))
     holding = null
   }
 
@@ -441,6 +476,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
   canvas.addEventListener('mousedown', onCanvasDown)
   win.addEventListener('mouseup', onRelease)
   win.addEventListener('keydown', onKey, true)
+  win.addEventListener('wheel', forgetMenu, { capture: true, passive: true })
 
   return {
     run,
@@ -462,6 +498,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
       canvas.removeEventListener('mousedown', onCanvasDown)
       win.removeEventListener('mouseup', onRelease)
       win.removeEventListener('keydown', onKey, true)
+      win.removeEventListener('wheel', forgetMenu, true)
     },
   }
 }

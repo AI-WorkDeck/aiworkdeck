@@ -320,6 +320,10 @@ jobs:
         working-directory: desktop
         timeout-minutes: 2
         run: npm run test:webrtc-no-listen
+      - name: A plugin page's field gets what is typed (dev-board#3203)
+        working-directory: desktop
+        timeout-minutes: 5
+        run: npm run test:plugin-field-focus
       - name: Upload runtime compatibility evidence
         if: always()
         uses: actions/upload-artifact@v4

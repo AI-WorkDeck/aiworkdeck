@@ -16,7 +16,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 
 **桌面壳与本地后端**
 
-- `webrtc-ports.md`：启动不在网卡上开端口、macOS 防火墙弹窗、preload 与 WebRTC 策略。红线：两个 preload 在子框架里删完构造器就 `return`，桥只给主框架；两份主世界脚本一字不差；不许为此收紧插件 CSP 或 sandbox。
+- `webrtc-ports.md`：启动不在网卡上开端口、macOS 防火墙弹窗、preload 与 WebRTC 策略。红线：两个 preload 在子框架里不给桥，主 preload 只多做一件：把焦点补给刚点的输入框；两份主世界脚本一字不差；不许为此收紧插件 CSP 或 sandbox。
 - `backend-process.md`：启动令牌、绑定就绪、运行期自检与重启，`quickstart.sh` 与预编译后端。红线：预编译后端的提交、校验和或大小对不上就回落本地 Maven 构建，绝不启动未校验的 jar；主进程调本地后端必须带 `X-AWD-Local-Token`；被占用的监听端口绝不复用或关闭；绑定就绪前不做健康探测；端口分配后固定；只有本壳自己的 child 才由监督器恢复；503 或超时不能当健康。
 - `on-demand-services.md`：四个 Python 服务用到才启动、空闲 10 分钟停；低内存启动档。红线：后端先登记在用再请桌面端启动；问不到在用数一律按忙；`AWD_BACKEND_MEMORY_MODE` 默认 `standard`，8 GB Windows 验收通过前不许改默认。
 - `startup-path.md`：首屏关键路径、启动回调、JPA lazy bootstrap、健康就绪。红线：旧任务恢复与禁用状态先于插件 JAR 执行；`everyRepositoryInitializesUnderTheLazyDesktopBootstrap` 不许删或跳过；不提前置就绪位；不靠改线程池补接线。

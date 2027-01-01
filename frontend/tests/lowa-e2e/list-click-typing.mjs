@@ -376,7 +376,12 @@ try {
 
     const KINDS = {
       [A]: { at: [[0.5, 0.5], [0.5, 0.3]], read: () => text(A) },
-      'slides.pptx': { at: [[0.34, 0.585], [0.27, 0.585]], read: () => inEditor('slides.pptx', async (ed) => JSON.stringify((await ed.executor.executeCommand('slide_get_page', { slideNumber: 1 })).shapes.map((s) => s.text))) },
+      'slides.pptx': { at: [[0.486, 0.245], [0.298, 0.53]], read: () => inEditor('slides.pptx', async (ed) => JSON.stringify((await ed.executor.executeCommand('slide_get_page', { slideNumber: 1 })).shapes.map((s) => s.text))),
+        leave: [0.5, 0.06], // beside the slide: a box being edited takes no text from a command
+        back: (start) => inEditor('slides.pptx', async (ed, start) => { // undo stops at the box being edited
+          const shapes = (await ed.executor.executeCommand('slide_get_page', { slideNumber: 1 })).shapes, was = JSON.parse(start)
+          for (let i = 0; i < shapes.length; i++) if (shapes[i].text !== was[i]) await ed.executor.executeCommand('slide_set_shape_text', { slideNumber: 1, shapeName: shapes[i].name, text: was[i] })
+        }, start) },
       'sheet.xlsx': { at: [[0.5, 0.6], [0.3, 0.4]], enter: true, read: () => inEditor('sheet.xlsx', async (ed) => JSON.stringify((await ed.executor.executeCommand('sheet_read_range', { range: 'A1:Z60' })).rows)) },
     }
     const press = async (selector, name) => { const b = await point(selector, name); await page.mouse.click(b.x, b.y) }
@@ -396,6 +401,11 @@ try {
       'a pane, right button': ['.dock-menu-mask', () => vm((v) => { v.dockMenu = { ...v.dockMenu, visible: true, x: 200, y: 200 } })],
       'a chat, its menu': ['.dock-menu-mask', () => vm((v) => { v.convMenu = { ...v.convMenu, visible: true, x: 200, y: 200, chat: { id: 1, title: 'made up' } } })],
     }
+    // the menu bar that Windows draws: every menu of it
+    await vm((v) => { document.documentElement.classList.add('is-win'); v.menuBarRefreshKey++ }); await sleep(500)
+    const bar = await page.$$eval('.amb-top > .amb-top-t', (els) => els.map((e) => e.textContent))
+    await check('the menu bar is there', () => assert.ok(bar.length >= 4, bar.join()))
+    bar.forEach((label, i) => { MENUS[`menu bar, ${label}`] = ['.amb-mask', async () => { const r = await page.$$eval('.amb-top', (els, n) => { const b = els[n].getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }, i); await page.mouse.click(r.x, r.y) }] })
     for (const [name, kind] of Object.entries(KINDS)) {
       await clickRow(name); await until(name, async () => await shown() === name); await opened(name); await sleep(1500)
       const frame = await inEditor(name, (ed) => { const r = ed.webviewEl.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } })
@@ -405,7 +415,8 @@ try {
       const write = async (word) => { await page.keyboard.type(word, { delay: 50 }); await sleep(500); if (kind.enter) { await page.keyboard.press('Enter'); await sleep(500) } }
       const START = await kind.read()
       const reset = async () => {
-        for (let i = 0; i < 40 && await kind.read() !== START; i++) await inEditor(name, (ed) => ed.executor.executeCommand('undo', {}))
+        if (kind.back) { await click({ x: frame.x + frame.w * kind.leave[0], y: frame.y + frame.h * kind.leave[1] }); await sleep(900); await kind.back(START) }
+        else for (let i = 0; i < 40 && await kind.read() !== START; i++) await inEditor(name, (ed) => ed.executor.executeCommand('undo', {}))
         assert.equal(await kind.read(), START, 'put back by undo')
         await inEditor(name, (ed) => { ed.closeInputError(); ed.engineDroppedText = '' })
       }
@@ -428,6 +439,18 @@ try {
           assert.equal(now, WANTED, why)
           assert.ok(!await visible(mask), 'the menu is closed'); assert.equal(s.notice + s.dropped, '', 'nothing to tell: ' + why)
         } finally { if (await visible(mask)) await page.evaluate((q) => document.querySelector(q).click(), mask); await reset() }
+      })
+
+      // The engine's own right-button menu, drawn in the document itself: the click next to it is taken by the menu alone.
+      await check(`${name}, the document's own right-button menu open, document clicked: typed there, every letter`, async () => {
+        await settled()
+        try {
+          await page.mouse.click(first.x, first.y, { button: 'right' }); await sleep(900)
+          if (OUT) await page.screenshot({ path: path.join(OUT, `engine-menu-${name}.png`) })
+          await click(target); await write('zwaz'); await sleep(1500)
+          const now = await kind.read(), s = await said(), why = JSON.stringify({ keyboard: await keyboard(), s })
+          assert.equal(now, WANTED, why); assert.equal(s.notice + s.dropped, '', 'nothing to tell: ' + why)
+        } finally { await page.keyboard.press('Escape'); await sleep(300); await reset() }
       })
 
       // What is typed with the menu open, or after Esc, is not the document's.

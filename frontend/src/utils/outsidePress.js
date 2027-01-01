@@ -17,6 +17,7 @@
 // A press that a dialog in front of the document takes is another matter: pressMissedDocument, LibreOfficeEditor.vue.
 
 const TAKE_BACK_MS = 300
+const BACK_TIMES = 3 // for one press
 const documents = new Set() // { frame(), root(), usable(), focus() }
 const masks = new Map()     // mask -> { shield, path }
 let frames = 0
@@ -116,8 +117,36 @@ function keepKeyboard(doc) {
   for (const [type, on] of all) window.addEventListener(type, on, true)
 }
 
+// A plugin's page may focus its own field a moment after it opened, when the user has already clicked back into the
+// document. What was typed then went to that page, where neither the editor nor the host can see it. So a plugin that was
+// on screen when the document was pressed does not get the keyboard unless the user goes there. Going there, by a click
+// or from the host, always gives this window the focus first; a page that takes it goes straight from editor to plugin.
+let userWent = false
+const pluginPage = el => !!el?.matches?.('iframe.plugin-iframe')
+function giveBack(doc) {
+  if (userWent || !doc.plugins?.has(document.activeElement) || !doc.usable() || doc.backs >= BACK_TIMES) return
+  doc.backs++
+  doc.focus()
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('focus', e => {
+    if (e.target === window) userWent = true
+    else if ([...documents].some(d => d.frame() === e.target)) userWent = false
+  }, true)
+  window.addEventListener('blur', e => {
+    const doc = pluginPage(document.activeElement) && [...documents].find(d => d.frame() === e.target)
+    if (doc) giveBack(doc)
+  }, true)
+}
+
 /** The editor page says it was pressed. */
-export function documentPressed(doc) { close([...masks.keys()], doc) }
+export function documentPressed(doc) {
+  doc.plugins = new Set([...document.querySelectorAll('iframe.plugin-iframe')].filter(f => f.getClientRects().length))
+  doc.backs = 0
+  close([...masks.keys()], doc)
+  if (document.activeElement === doc.frame()) userWent = false
+  else giveBack(doc) // it was quicker than this message
+}
 
 // What floats over the document inside the editor is under the opening too.
 if (typeof window !== 'undefined') window.addEventListener('pointerdown', e => {

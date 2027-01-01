@@ -41,6 +41,7 @@ const wait = (ms = 20) => new Promise(r => setTimeout(r, ms))
 
 let doc, frame, off
 beforeEach(() => {
+  trusted('pointerdown', document.body) // ends what the test before left
   document.body.innerHTML = '<div id="app"></div><button id="opener" data-box="10,10,40,20">open</button><div id="editor" data-box="300,100,500,600"><iframe tabindex="0"></iframe></div>'
   frame = document.querySelector('iframe')
   off?.()
@@ -54,7 +55,7 @@ function component(file) {
     .replace(/^export (const|function)/gm, '$1').replace(/^import (\w+) from .*$/gm, 'const $1 = { render: () => null }')
     .replace(/^import \{([^}]*)\} from .*$/gm, (m, names) => names.split(',').map(n => `const ${n.trim()} = () => false`).join(';')).replace(/export default/, 'return')
   const comp = new Function(code)()
-  const r = sfc.compileTemplate({ source: descriptor.template.content, filename: file, id: 'x', compilerOptions: { mode: 'function' } }).code
+  const r = sfc.compileTemplate({ source: descriptor.template.content.replace(/@tap/g, '@click'), /* as uni-app does for H5 */ filename: file, id: 'x', compilerOptions: { mode: 'function' } }).code
   comp.render = new Function('Vue', r.replace(/^import \{([^}]*)\} from "vue"$/gm, (m, n) => `const {${n.replace(/ as /g, ': ')}} = Vue`).replace(/export function render/, 'return function render'))(Vue)
   return comp
 }
@@ -143,6 +144,35 @@ test('the panel with the standing instructions: pressed outside the keyboard is 
     end(); await wait(30)
     assert.equal(document.activeElement === opener, back, how)
   }
+})
+
+test('the drawn menu bar (Windows): every menu of it is closed by a press on the document, which keeps the keyboard', async t => {
+  const { vm } = mount(t, component('components/AppMenuBar.vue'))
+  vm.visible = true; vm.menus = ['file', 'edit', 'view'].map(id => ({ id, label: id, items: [{ id: id + '1', label: 'one' }] }))
+  for (const id of ['file', 'edit', 'view']) {
+    vm.openId = id; await wait(30); assert.equal(openings(), 1, id)
+    frame.focus(); documentPressed(doc); await Vue.nextTick()
+    assert.equal(vm.openId, '', id); assert.equal(document.activeElement, frame, id)
+  }
+})
+
+// Plugin pages. jsdom fires neither the window's focus nor its blur when a frame gets or loses the keyboard.
+const plugin = () => { const el = document.createElement('iframe'); el.className = 'plugin-iframe'; el.tabIndex = 0; document.body.append(el); return el }
+const pageTakes = el => { el.focus(); trusted('blur', frame) }
+
+test('a plugin page that focuses itself after the document was pressed does not keep the keyboard', () => {
+  const el = plugin(); frame.focus(); documentPressed(doc)
+  for (let i = 0; i < 3; i++) { pageTakes(el); assert.equal(document.activeElement, frame, String(i)) }
+  pageTakes(el); assert.equal(document.activeElement, el, 'no endless to and fro')
+  documentPressed(doc); assert.equal(document.activeElement, frame, 'quicker than the word of the press')
+})
+
+test('a plugin page the user goes to keeps the keyboard, and so does one that opened after the press', () => {
+  const el = plugin(); frame.focus(); documentPressed(doc)
+  trusted('focus', win); el.focus(); trusted('blur', frame)
+  assert.equal(document.activeElement, el, 'clicked')
+  frame.focus(); trusted('focus', frame); pageTakes(el); assert.equal(document.activeElement, frame, 'after the user is back in the document')
+  const later = plugin(); pageTakes(later); assert.equal(document.activeElement, later, 'opened from the document')
 })
 
 test('every mask in the workbench lets the press through (v-awd-outside) or is a dialog', () => {
