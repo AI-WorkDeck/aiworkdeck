@@ -176,9 +176,17 @@ export const firmLayoutMethods = {
     this.$nextTick(() => this.chatPaneFor(conversationId)?.focusComposer?.())
   },
   dropFirmPane(pane) {
+    // 收起的只是这一格：里面还在跑的对话接着改完，改动照样由页面执行
+    const stop = this.firmPaneChat(pane)?.handOff?.(action => this.handleFirmPaneAction({ matter: pane.matter }, action))
+    if (stop) (this._firmLeftRuns ||= []).push(stop)
     this.firmPanes = this.firmPanes.filter(item => item !== pane)
     if (this.firmFrontKey === pane.key) this.firmFrontKey = null
     this.$nextTick(() => this.triggerWorkbenchResize())
+  },
+  /** 页面要拆了，没人能执行改动了 */
+  stopFirmLeftRuns() {
+    for (const stop of this._firmLeftRuns || []) stop()
+    this._firmLeftRuns = []
   },
   closeFirmPane(pane) {
     const go = this.confirmLeavePane(pane)

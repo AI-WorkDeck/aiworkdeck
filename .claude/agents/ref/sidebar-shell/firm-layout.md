@@ -65,7 +65,7 @@
 
 ### 对话标签
 - `components/firm/FirmChatTabs.vue`，只在事务所。主对话的放进 `ChatInterface` 的 `title` 插槽。存 sessionStorage `awd_firm_chat_tabs`，每个案件各记各的，最多 12 个。
-- 「×」只拿走标签，不删对话，在跑的接着跑。关当前的要先把旁边那条打开（`loadHistoryChat` 返回 false 就都留着），不能先拿走标签。
+- 「×」只拿走标签，不删对话，在跑的接着跑。收起并排的一格前 `dropFirmPane` 要先 `handOff`，正在改的文件才改得完（见 ref/ai-doc-bridge/edits-while-away.md）；新增收起一格的路都要经过它。关当前的要先把旁边那条打开（`loadHistoryChat` 返回 false 就都留着），不能先拿走标签。
 - 已经在某一格标签里的、别的案件的对话，不进主对话这一排。
 - 并排的每一格也有自己的一排，记在 `firmPanes[].tabs`，不存盘。这一格换成哪条一律走 `showInFirmPane`：它同时记标签、换别的案件的标题和只读；直接改 `pane.conversationId`，标题就会留成上一条的。
 - 别的案件的标签标题来自 `pane.chats`，开这一格时就取（`loadFirmPaneChats`）。

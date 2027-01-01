@@ -4794,6 +4794,7 @@ export default {
     this._openWorkbenchMounted = false
     unregisterOpenWorkbench(this)
     this.leaveChat()
+    this.stopFirmLeftRuns?.()
     this.cancelFileTreePdfExport()
     this.unbindTabsWheel()
     this._comparisonDisposed = true
@@ -5258,6 +5259,7 @@ export default {
   },
   onUnload() {
     this.leaveChat()
+    this.stopFirmLeftRuns?.()
     this.stopVersionStatusUpdates()
     this.cancelFileTreePdfExport()
     this.disposeRestartRecovery()

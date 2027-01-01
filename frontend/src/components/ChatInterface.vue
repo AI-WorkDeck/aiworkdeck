@@ -1418,6 +1418,7 @@ export default {
       pause,
       pausePending,
       setConversationId,
+      handOff,
       clearBubbles,
       parseAssistantHistory,
       onClientAction,
@@ -6549,7 +6550,7 @@ export default {
       fillComposer, clearComposer, keepUnsent, composerText, typedText,
       addFile, loadMessages, loadConversationMetadata, sendExternalPrompt, resumeAfterRestart,
       attachCrossProjectFile, sendQuickPrompt, selectModel,
-      startNewChat, menuSetMode, menuStop, menuState,
+      startNewChat, menuSetMode, menuStop, menuState, handOff,
       // 某一问的下落（欢迎页示例据此给出下一步）
       lastAsked: () => lastAsked(bubbles.value),
       turnState: (id) => turnState(bubbles.value, id),

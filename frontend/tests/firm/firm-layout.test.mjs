@@ -84,6 +84,20 @@ test('来自某条对话的动作送回开着它的那一格，没有就给主�
   assert.deepEqual(page.openChats(), [main, side])
 })
 
+test('收起一格时里面还在改文件：改动交回页面，按那个案件做；页面拆掉时停', () => {
+  const page = pageOf(), done = []
+  let handler, stopped = 0
+  page.handleFirmPaneAction = (pane, action) => done.push([pane.matter?.id, action])
+  page.addFirmPane('a', { id: '8', name: '乙案' }); page.setFirmPane(page.firmPanes[0].key, { chat: () => ({ handOff: fn => { handler = fn; return () => { stopped++ } } }) })
+  page.dropFirmPane(page.firmPanes[0])
+  handler('改第三处')
+  assert.deepEqual(done, [['8', '改第三处']])
+  page.addFirmPane('b'); page.setFirmPane(page.firmPanes[0].key, { chat: () => ({ handOff: () => null }) })
+  page.dropFirmPane(page.firmPanes[0])
+  page.stopFirmLeftRuns(); page.stopFirmLeftRuns()
+  assert.equal(stopped, 1)
+})
+
 test('有没发的话时先问再关', async () => {
   let asked = null
   const before = globalThis.uni
