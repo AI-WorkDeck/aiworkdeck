@@ -55,8 +55,11 @@ try {
     return (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')
   }
   for (const [name, options] of [['tracked', {}], ['plain', { tracked: false }]]) {
-    await ok('load_document', { name: name + '.docx', bytes: Array.from(await reflowContract(options)), authorName: '测试用户' })
+    await ok('load_document', { name: name + '.docx', bytes: Array.from(await reflowContract(options)), authorName: '测试用户', baseline: true })
     await wait(2500)
+    // opened the way the host opens it, with a baseline taken on load: nobody touches it, the pages are only laid out again
+    const zoomed = await during(async () => { for (const value of [80, 120, 100]) { await ok('set_zoom', { value }); await wait(300) } })
+    check(zoomed.posts === 0 && !zoomed.modified, `${name}: laying out a document just opened reports nothing (${zoomed.posts} reports)`)
     const untouched = await during(readAll)
     check(untouched.posts === 0 && !untouched.modified, `${name}: reading an untouched document reports nothing`)
 

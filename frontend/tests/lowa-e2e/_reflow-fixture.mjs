@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Synthetic contract whose page count changes when tracked deletions are hidden: several sections, each with its own
 // footer, and whole paragraphs deleted with their marks. Writer then lays pages out again and says "modified" for it.
+// The first paragraph of each section has a tracked formatting change next to an insertion: an export bookmarks those.
 import JSZip from 'jszip'
 
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', P = 'http://schemas.openxmlformats.org/package/2006/'
@@ -18,7 +19,7 @@ export async function reflowContract({ sections = 8, paragraphs = 24, tracked = 
     for (let i = 0; i < paragraphs; i++) {
       const no = `${s + 1}.${i + 1}`, text = `第${no}条 双方应当按照本合同约定的时间、地点和方式履行各自的义务，任何一方不得擅自变更或者解除。`
       if (tracked && i % 3) body.push(`<w:p><w:pPr><w:rPr><w:del ${by()}/></w:rPr></w:pPr><w:del ${by()}><w:r><w:delText xml:space="preserve">${text}</w:delText></w:r></w:del></w:p>`)
-      else body.push(`<w:p>${run(text)}${tracked ? `<w:ins ${by()}>${run(`本条为第${no}处补充。`)}</w:ins>` : ''}</w:p>`)
+      else body.push(`<w:p>${tracked && !i ? `<w:pPr><w:jc w:val="both"/><w:pPrChange ${by()}><w:pPr/></w:pPrChange></w:pPr>` : ''}${run(text)}${tracked ? `<w:ins ${by()}>${run(`本条为第${no}处补充。`)}</w:ins>` : ''}</w:p>`)
     }
     if (s < sections - 1) body.push(`<w:p><w:pPr>${sect(s)}</w:pPr>${run(`第${s + 1}部分完。`)}</w:p>`)
   }

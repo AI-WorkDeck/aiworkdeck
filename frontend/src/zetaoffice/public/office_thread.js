@@ -12401,6 +12401,9 @@ const EXEC = {
     const retarget = (loaded) => {
       const previous = xModel;
       xModel = loaded;
+      // The listener still held is the previous model's. The baseline below exports, which takes the listener off and puts
+      // it back: on this model it would answer for the closed one, and every layout would count as an edit (dev-board#3141).
+      modifyListener = null;
       formatReadOnlyReason = blank ? '' : readOnlyReason;
       formatReadOnlyModel = formatReadOnlyReason ? loaded : null;
       ctrl = loaded.getCurrentController();
