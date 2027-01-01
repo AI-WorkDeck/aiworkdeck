@@ -367,6 +367,7 @@ export default {
   "queueInstead": "Cola",
   "steerInstead": "Redirigir ahora",
   "sendFailedDraftKept": "Error al enviar. Su borrador y sus adjuntos se han conservado.",
+  "openingHint": "Abriendo la conversación. Podrá enviar cuando se abra.",
   "inboxTitle": "Mensajes pendientes",
   "inboxSteer": "Redirigir ahora",
   "inboxQueued": "En cola",

@@ -46,7 +46,7 @@ const server = await startServer({ extraFiles: {
     }
     if (p && p.__clean) xModel.setModified(false);`).replace('    const out = { success: true };\n    for (const [key, property] of Object.entries(marks))', '    const out = { success: true, modified: xModel.isModified() };\n    for (const [key, property] of Object.entries(marks))'))
 } })
-const browser = await launchBrowser(await loadPuppeteer(), { headed: true })
+const browser = await launchBrowser(await loadPuppeteer())
 try {
   const page = await openEditor(browser, { clipboard: false, viewport: { width: 1500, height: 1000 } })
   page.on('pageerror', e => console.error('PAGE ERROR', e.message))
@@ -58,12 +58,18 @@ try {
   await page.addStyleTag({ content: fs.readFileSync(path.join(temp,'out',fs.readdirSync(path.join(temp,'out')).find(f=>f.endsWith('.css'))),'utf8') }); await page.addScriptTag({ type:'module', url:'/fixture.js' })
   const ready = () => page.waitForFunction(() => window.__toolbarRoot?.$refs.toolbar?.viewPrefsReady === true)
   await ready()
-  await page.waitForFunction(() => window.__toolbarRoot.$refs.toolbar.state.view.formattingMarks === true)
+  // Marks are hidden until the user turns them on (dev-board#1713).
+  assert.equal((await exec('set_view_options')).formattingMarks,false)
   const settle = () => page.waitForFunction(() => !window.__toolbarRoot.$refs.toolbar.viewPrefsBusy)
-  const menu = async () => { await page.$eval('.etb-marks-trigger',el=>el.scrollIntoView({block:'nearest',inline:'nearest'})); await page.click('.etb-marks-trigger'); await page.waitForSelector('.etb-marks-menu') }
+  // Scrolled only just into view, the button sits under the toolbar's own scroll arrow, which then takes the click.
+  // Two frames let the scroll event pass: it closes an open menu.
+  const menu = async () => { await page.$eval('.etb-marks-trigger',async el=>{ el.scrollIntoView({block:'nearest',inline:'center'}); for (let i=0;i<2;i++) await new Promise(requestAnimationFrame) }); await page.click('.etb-marks-trigger'); await page.waitForSelector('.etb-marks-menu') }
   const action = async text => { await page.evaluate(text => [...document.querySelectorAll('.etb-marks-menu button')].find(n => n.textContent === text).click(),text); await settle() }
-  await menu(); await page.screenshot({ path:path.join(output,'01-all.png') })
   const keys = ['paragraphMarks','lineBreaks','spaces','tabs']
+  await menu(); await action('全部显示')
+  const shown = await exec('set_view_options')
+  for (const key of ['formattingMarks',...keys]) assert.equal(shown[key],true)
+  await page.screenshot({ path:path.join(output,'01-all.png') })
   for (const key of keys) {
     await action('全部隐藏')
     assert.equal((await exec('set_view_options')).formattingMarks,false)

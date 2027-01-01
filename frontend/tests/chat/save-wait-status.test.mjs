@@ -44,5 +44,5 @@ test('a malformed save_wait never leaves the status on', () => {
 
 test('the chat renders the status line from the shared key, in every locale', () => {
   const vue = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
-  assert.match(vue, /v-if="saveWaiting && isStreaming"[^>]*role="status"[^>]*>\s*<text>\{\{ \$t\('chat\.saveWaiting'\) \}\}<\/text>/)
+  assert.match(vue, /v-if="saveWaiting && isStreaming && !conversationOpening"[^>]*role="status"[^>]*>\s*<text>\{\{ \$t\('chat\.saveWaiting'\) \}\}<\/text>/)
 })
