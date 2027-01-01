@@ -833,10 +833,11 @@ export default {
         return [this.$t('editor.openLoss.unverified'), this.$t('editor.openLoss.unverifiedKept'),
           ...(this.revisionsNotShown ? [this.$t('editor.revisionsNotShown')] : [])]
       }
-      if (!kinds.length) return this.revisionsNotShown ? [this.$t('editor.revisionsNotShown')] : []
+      if (!kinds.length && !this.openNotice) return this.revisionsNotShown ? [this.$t('editor.revisionsNotShown')] : []
       const names = kinds.map(k => this.$t('editor.openLoss.kind.' + k))
       const joiner = this.$t('editor.openLoss.joiner')
-      const lines = [this.$t('editor.openLoss.kinds', { kinds: names.join(joiner) })]
+      // a loss with no name here (sections, dev-board#2775) is told all the same
+      const lines = [kinds.length ? this.$t('editor.openLoss.kinds', { kinds: names.join(joiner) }) : this.$t('editor.openLoss.unverified')]
       if (this.revisionsNotShown || kinds.includes('revision')) lines.push(this.$t('editor.openLoss.deletedMayShow'))
       // the answer came after a save had already written the file: say so and where the file as opened is
       lines.push(this.$t(this.openNotice.savedBefore ? 'editor.openLoss.savedBeforeCheck' : 'editor.openLoss.originalKept'))
@@ -848,7 +849,7 @@ export default {
     },
     // the save-to-copy message goes into the open notice while that one is showing (never two notices for one file)
     openNoticeHoldsCopy() {
-      return !!this.textLossCopyName && !this.openNoticeClosed && !!this.openNotice?.kinds?.length
+      return !!this.textLossCopyName && !this.openNoticeClosed && !!this.openNotice && !this.openNotice.unverified
     },
     displayStatus() {
       if (this.saveStateText) return ''
@@ -1283,27 +1284,39 @@ export default {
         if (res?.success && seq === this._officeCountSeq && context === (this._backendSaveContext || 0)) this._officeModelBaseline = res.officeFeatures || null
       }, 500)
     },
-    officeModelIntent(now) {
-      const intent = {}
-      for (const kind of ['comments', 'revisions']) {
-        const before = this._officeModelBaseline?.[kind], left = now?.[kind]
-        if (Number.isSafeInteger(before) && Number.isSafeInteger(left) && before > left && left >= 0) intent[kind] = before - left
+    // `settled`: the marks an export told of as gone with their change, which the model never held (paragraph ends before a
+    // table, rows; utils/docxEngineShape.js). It is counted from the opened file, so what was so at the last save is not new.
+    officeModelIntent(now, settled = 0) {
+      const base = this._officeModelBaseline, intent = {}
+      const fewer = kind => {
+        const before = base?.[kind], left = now?.[kind]
+        return Number.isSafeInteger(before) && Number.isSafeInteger(left) && before > left && left >= 0 ? before - left : 0
       }
+      // Insertions and deletions apart, as the server compares them: words typed as a change replace no settled deletion.
+      const revisions = (base?.ins === undefined || now?.ins === undefined ? fewer('revisions') : fewer('ins') + fewer('del')) +
+        (base && now ? this.newlySettled(settled) : 0)
+      if (fewer('comments')) intent.comments = fewer('comments')
+      if (revisions) intent.revisions = revisions
       return intent
     },
+    newlySettled(settled) {
+      return Number.isSafeInteger(this._officeSettled) ? Math.max(0, (settled || 0) - this._officeSettled) : 0
+    },
     // The server found fewer revisions or comments than the file had. Did the user remove them? Returns what the model
-    // holds now and at which edit, when it holds fewer than the baseline; {} = kept being edited, let the next export
+    // holds now and at which edit, when it holds fewer than the baseline or a mark went with its change; {} = kept being edited, let the next export
     // count; null = the model did not lose any, or cannot tell: ask the user.
-    async officeCountsAfterLoss(draft) {
-      if (!draft.findings?.some(({ kind }) => ['comments', 'revisions'].includes(kind) && this._officeModelBaseline?.[kind] > 0)) return null
+    async officeCountsAfterLoss(draft, settled) {
+      if (!draft.findings?.some(({ kind }) => ['comments', 'revisions'].includes(kind) &&
+        (this._officeModelBaseline?.[kind] > 0 || kind === 'revisions' && this._officeModelBaseline && this.newlySettled(settled)))) return null
       try {
         const res = await this.executor.executeCommand('get_office_features', { waitMs: 15000 }, { background: true, timeoutMs: 60000 })
-        if (res?.success) return Object.keys(this.officeModelIntent(res.officeFeatures)).length ? res : null
+        if (res?.success) return Object.keys(this.officeModelIntent(res.officeFeatures, settled)).length ? res : null
         return res?.code === 'REVIEW_READ_SUPERSEDED' ? {} : null
       } catch (e) { return null }
     },
     invalidateBackendSaveHint() {
       this._officeModelBaseline = null
+      this._officeSettled = null
       this._officeLossAsked = false
       this.countOfficeBaseline(null)
       this._inputRecorder?.close()
@@ -4355,6 +4368,7 @@ export default {
       this._checkpointInvalidated = false
       this.embeddedReadOnly = res.readOnlyReason === 'embedded'
       this._officeModelBaseline = res.officeFeatures || null
+      this._officeSettled = 0
       this._officeLossAsked = false
       this._officeCountAt = res.officeFeatures === undefined ? { editSession: res.editSession, editGen: res.editGen } : null
       if (res.kind) this.docKind = res.kind
@@ -5467,7 +5481,7 @@ export default {
       const saveContext = this._backendSaveContext || 0
       const saveProjectId = this.projectId
       let uploadRecoverySeq = null
-      let officeExport = null, officeInputCheck = null, officeInputKind = null, officeCounted = false
+      let officeExport = null, officeInputCheck = null, officeInputKind = null, officeCounted = false, officeSettled = 0
       const inputRecorder = this._inputRecorder
       let inputRevision = 0
       const typing = this._typing
@@ -5543,7 +5557,10 @@ export default {
           // the engine counts in an export only when the document moved on after officeCounts
           if (res.officeFeatures === undefined && officeCounts) res.officeFeatures = officeCounts.officeFeatures
           officeCounted = res.officeFeatures !== undefined
-          res.officeIntent = this.officeModelIntent(res.officeFeatures)
+          officeSettled = res.settledRevisions || 0
+          res.officeIntent = this.officeModelIntent(res.officeFeatures, officeSettled)
+          // Marks of changes that the export could not be given back for certain (utils/docxEngineShape.js).
+          if (res.unplacedRevisions > 0) res.officeIntent.unplacedRevisions = res.unplacedRevisions
           return { res, bytes }
         }
         let { res, bytes: u8 } = await exportOnce()
@@ -5681,6 +5698,7 @@ export default {
         // Not counted: the last baseline stays until these bytes have been counted. After a question about revisions or
         // comments it does not: the user may have accepted a loss, which the old number would let through once more.
         if (officeCounted || this._officeLossAsked) this._officeModelBaseline = res.officeFeatures || null
+        this._officeSettled = officeSettled
         this._officeLossAsked = false
         this.countOfficeBaseline(officeCounted ? null : edit)
         inputRecorder?.saved(inputRevision, check)
@@ -5692,7 +5710,7 @@ export default {
         // already wrote the file (kept as opened for "恢复原件"); every later save goes to the copy.
         if (baseline?.pending && verdictEntry && verdictEntry === this._baselineVerdict) {
           verdictEntry.wroteFile = true
-          if (verdictEntry.settled?.verdict === 'lossy' && this.openNotice?.kinds?.length && !this.openNotice.savedBefore) {
+          if (verdictEntry.settled?.verdict === 'lossy' && this.openNotice && !this.openNotice.savedBefore) {
             this.openNotice = { ...this.openNotice, savedBefore: true }
             this.openNoticeClosed = false
           }
@@ -5798,7 +5816,7 @@ export default {
             this._localContentPending = null
           }
           if (!officeCounted && !officeCounts) {
-            const counts = await this.officeCountsAfterLoss(e.officeDraft)
+            const counts = await this.officeCountsAfterLoss(e.officeDraft, officeSettled)
             if (this._reloading || this._saveDiscarded || saveContext !== (this._backendSaveContext || 0) || this.file?.id !== fileId || this.projectId !== saveProjectId) return false
             // Runs right after `finally` has released this save: export and send again, this time with the counts.
             if (counts) return Promise.resolve().then(() => this.saveDocument({ trackSnapshot, allowQuestion, officeCounts: counts }))
@@ -6096,7 +6114,7 @@ export default {
         entry.settled = v
         if (this._baselineVerdict === entry && this.file?.id === fileId) {
           this.appendLog('text baseline: ' + v.verdict + (v.kinds?.length ? ' (' + v.kinds.join(', ') + ')' : '') + (entry.wroteFile ? ' (after a save)' : ''))
-          this.openNotice = v.verdict === 'lossy' && v.kinds?.length ? { kinds: v.kinds, copyName: '', savedBefore: entry.wroteFile }
+          this.openNotice = v.verdict === 'lossy' ? { kinds: v.kinds || [], copyName: '', savedBefore: entry.wroteFile }
             : v.verdict === 'unchecked' ? { kinds: [], unverified: true } : null
           // what the file loses is shown when it is known, also when an earlier notice (#3136) was closed meanwhile
           if (this.openNotice) this.openNoticeClosed = false
