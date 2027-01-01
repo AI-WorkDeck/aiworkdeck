@@ -7,6 +7,7 @@ import com.checkba.controller.AuthController;
 import com.checkba.service.DeviceTokenService;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.ProjectFileAccessService;
+import com.checkba.service.UserService;
 import com.checkba.service.UserSessionService;
 import com.checkba.service.vault.VaultLocalAiFolders;
 import org.springframework.aop.support.AopUtils;
@@ -23,6 +24,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.Predicate;
 
 /**
  * 把 {@link AuthController} 的 JVM 级 static 服务指针钉回**当前测试上下文**的 bean。
@@ -48,7 +50,7 @@ import java.util.WeakHashMap;
  */
 public class StaticAuthPointerResetListener extends AbstractTestExecutionListener {
 
-    private static final String[] POINTERS = {
+    static final String[] POINTERS = {
             "staticUserService", "staticDeviceTokenService", "staticLocalIdentityService", "staticUserSessionService"};
     /** 已经挂上关闭监听的上下文，每个只挂一次。 */
     private static final Set<ApplicationContext> WATCHED = Collections.newSetFromMap(new WeakHashMap<>());
@@ -63,6 +65,10 @@ public class StaticAuthPointerResetListener extends AbstractTestExecutionListene
     public void beforeTestMethod(TestContext testContext) {
         ApplicationContext ctx = testContext.getApplicationContext();
         clearWhenClosed(ctx);
+        UserService user = ctx.getBeanProvider(UserService.class).getIfAvailable();
+        if (user != null) {
+            ReflectionTestUtils.setField(AuthController.class, "staticUserService", user); // 平时只有 AuthController 的构造器写它
+        }
         LocalIdentityService localIdentity = ctx.getBeanProvider(LocalIdentityService.class).getIfAvailable();
         if (localIdentity != null) {
             AuthController.registerLocalIdentityService(localIdentity);
@@ -109,9 +115,11 @@ public class StaticAuthPointerResetListener extends AbstractTestExecutionListene
         public void onApplicationEvent(ContextClosedEvent closed) {
             if (closed.getApplicationContext() != ctx) return; // 子上下文的关闭事件也会传到这里
             // 事件在销毁 bean 之前发出，这时还查得到
+            Predicate<Object> mine = service -> ctx.getBeansOfType(AopUtils.getTargetClass(service), false, false).containsValue(service);
+            MockReleaseExtension.forget(mine);
             for (String pointer : POINTERS) {
                 Object current = ReflectionTestUtils.getField(AuthController.class, pointer);
-                if (current != null && ctx.getBeansOfType(AopUtils.getTargetClass(current), false, false).containsValue(current)) {
+                if (current != null && mine.test(current)) {
                     ReflectionTestUtils.setField(AuthController.class, pointer, null);
                 }
             }

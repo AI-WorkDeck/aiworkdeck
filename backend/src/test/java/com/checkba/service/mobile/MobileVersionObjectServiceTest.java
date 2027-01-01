@@ -119,7 +119,7 @@ class MobileVersionObjectServiceTest {
     }
     @Test void revocationImmediatelyDeniesReadsAndDoesNotDestroyLocalSource() throws Exception {
         byte[] bytes={3,4};part(bytes,0);service.complete(1L,"device","42",hash(bytes),2);
-        owner.setFileCloudBackupEnabled(false);service.revoke(1L);
+        owner.setFileCloudBackupEnabled(false);service.revoke(1L,com.checkba.model.entity.CloudBackupDeletion.Reason.BACKUP_OFF);
         assertTrue(service.cleanupPending(1L));assertThrows(IllegalArgumentException.class,()->service.content(1L,"device","42",hash(bytes),0));
         service.cleanDeleted();assertTrue(rows.isEmpty());assertArrayEquals(new byte[]{3,4},bytes);
     }

@@ -33,6 +33,8 @@ import static org.mockito.Mockito.*;
  * loopback HTTP. All people, projects and files are made up; billing is a mock.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        // Here and not below: a subclass on PostgreSQL puts its own in its place.
+        "spring.datasource.url=jdbc:h2:mem:desktop-backup;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
         "server.address=127.0.0.1", "security.local-mode=false", "security.admin.allow-all-users=false",
         "security.awdk-login-enabled=true", "security.platform-key-secret=synthetic-test-value",
         "mobile.relay.enabled=false", "mobile.relay.oss.enabled=false",
@@ -47,8 +49,6 @@ abstract class DesktopBackupFixture {
 
     @DynamicPropertySource
     static void isolated(DynamicPropertyRegistry properties) {
-        properties.add("spring.datasource.url", () -> "jdbc:h2:mem:" + ROOT.getFileName()
-                + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1");
         for (String key : List.of("storage.local.root-path", "security.license.dir", "ai.plugins.dir", "ai.packs.dir",
                 "ai.skills.dir", "ai.skills.builtin-dir", "ai.models.dir"))
             properties.add(key, () -> ROOT.resolve(key).toString());

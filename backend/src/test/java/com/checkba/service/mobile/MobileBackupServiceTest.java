@@ -159,7 +159,7 @@ class MobileBackupServiceTest {
         when(objects.cleanupPending(1L)).thenReturn(true);
         user.setFileCloudBackupEnabled(true);
         var state=service.consent(1L,false,MobileBackupService.CONSENT_VERSION);
-        verify(objects).revoke(1L);assertEquals(true,state.get("cleanupPending"));
+        verify(objects).revoke(1L, com.checkba.model.entity.CloudBackupDeletion.Reason.BACKUP_OFF);assertEquals(true,state.get("cleanupPending"));
         assertEquals(false,state.get("enabled"));
     }
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.mobile;
 
+import com.checkba.model.entity.CloudBackupDeletion.Reason;
 import com.checkba.model.entity.MobileVersionObject;
 import com.checkba.repository.*;
 import com.checkba.service.LangText;
@@ -27,6 +28,7 @@ public class MobileVersionObjectService {
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private org.springframework.transaction.PlatformTransactionManager transactions;
     @org.springframework.beans.factory.annotation.Autowired(required=false) private CloudPostpaidShadowService shadow;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private CloudBackupDeletions deletions;
     @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManager;
 
     public MobileVersionObjectService(UserRepository users,MobileProjectDirRepository directories,
@@ -97,7 +99,7 @@ public class MobileVersionObjectService {
                 throw new IllegalArgumentException("Immutable version object conflict");
             if(blobs.exists(old.get().getStoragePath())) return Map.of("sha256",partSha,"size",size,"part",index);
             // Keep the receipt if the storage service is unavailable; only confirmed absence permits repair.
-            objects.delete(old.get());objects.flush();
+            record(Reason.MISSING_REPAIR,List.of(old.get()));objects.delete(old.get());objects.flush();
         }
         long stored=0;
         for(var row:rows(user,device,project,sha)) {
@@ -179,7 +181,7 @@ public class MobileVersionObjectService {
                 var checked=failed.get(row.getPartIndex());
                 if(checked!=null && Objects.equals(checked.getId(),row.getId())
                         && Objects.equals(checked.getStoragePath(),row.getStoragePath())) {
-                    row.setPendingDeletion(true);objects.save(row);invalidated=true;
+                    row.setPendingDeletion(true);objects.save(row);record(Reason.QUARANTINED,List.of(row));invalidated=true;
                 }
             }
             if(invalidated) for(var row:current) if(row.getPartIndex()==-1) {
@@ -236,7 +238,10 @@ public class MobileVersionObjectService {
             throw new IllegalArgumentException("Invalid version object scope");
         lock(user);
         int queued=0;
-        for(var row:objects.findByUserIdAndDeviceIdAndProjectKey(user,device,project)) {
+        var rows=objects.findByUserIdAndDeviceIdAndProjectKey(user,device,project);
+        record(Reason.HISTORY_DELETED,rows);
+        if(deletions!=null) deletions.lostEarlier(Reason.HISTORY_DELETED,user,device,project);
+        for(var row:rows) {
             if(!row.isPendingDeletion()) {row.setPendingDeletion(true);objects.save(row);}
             queued++;
         }
@@ -244,7 +249,11 @@ public class MobileVersionObjectService {
         return queued;
     }
     @Transactional
-    public void revoke(Long user) { for(var row:objects.findByUserId(user)) {row.setPendingDeletion(true);objects.save(row);} }
+    public void revoke(Long user,Reason reason) {
+        var rows=objects.findByUserId(user);record(reason,rows);
+        for(var row:rows) {row.setPendingDeletion(true);objects.save(row);}
+    }
+    private void record(Reason reason,List<MobileVersionObject> rows) { if(deletions!=null) deletions.parts(reason,rows); }
     public boolean cleanupPending(Long user) {return objects.findByUserId(user).stream().anyMatch(MobileVersionObject::isPendingDeletion);}
     private void independent(Runnable action) {
         if(transactions==null){action.run();return;}
@@ -255,7 +264,7 @@ public class MobileVersionObjectService {
     private void discard(Long user,MobileRelayBlobStore.StoredBlob saved) {
         independent(()->{
             var row=newRow(user,"deleted","deleted",UUID.randomUUID().toString(),saved.size(),0);
-            row.setSize(saved.size());row.setStoragePath(saved.locator());row.setPendingDeletion(true);objects.save(row);
+            row.setSize(saved.size());row.setStoragePath(saved.locator());row.setPendingDeletion(true);objects.save(row);record(Reason.UPLOAD_FAILED,List.of(row));
             if(deleteConfirmed(saved.locator())) objects.delete(row);
         });
     }

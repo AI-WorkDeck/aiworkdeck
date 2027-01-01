@@ -51,6 +51,15 @@
   - 云端 `put()`：同项目同路径的另一条当前副本，是同一文件就立即清，不是就按 30 天保留（桌面不再替它发删除）。
   - 已知边界：`LocalProjectService.claimMovedRow` 会把同目录、同扩展名、同大小的唯一候选认成改名，两份不同文件恰好如此时，旧副本按「被新版本替换」处理。
   - 护栏 `HandDeletedOnlyBackupTest`（真实索引、磁盘、worker 与 HTTP，付费与到期各跑一遍）、`frontend/tests/mobile-backup/missing-backups.test.mjs`。
+- **每次删除都留凭据，第二份副本只凭它删（dev-board#3176）**：
+  - 凭据表 `cloud_backup_deletion`（`CloudBackupDeletion`），由 `CloudBackupDeletions` 在标待删的**同一个事务**里写（`MANDATORY`，没有事务直接报错）。
+    新加任何删备份的入口，必须在同一事务里写一条，并选对原因；漏写时线上 PostgreSQL 的提交时触发器（`CloudBackupDeletionGuard`）补一条 `UNEXPLAINED`。
+  - 能让副本被删的原因只有用户或计费规则定的那几种（`Reason.byOwner()`）；上传失败、隔离、丢失修补、旧版标记、没有原因的都不行。
+  - `CloudBackupCopyService` 删副本前再核第二处事实（同意已关、目录行和清单都没了、注销登记在、替换的新文件在、欠费清理那一项已完成）；还有有效行指着的永远不删。
+    单个文件的副本比原件早 2 天删（第 28 天）。复制和清除都先锁账户行，所以清完不会又被复制回来。
+  - 每天 05:20 对账，只记数字：该删没删、过了 29 天还在、没有原因的删除、没人的副本、原件没了、没复制、大小或校验值不同。凭据在副本和行都没了以后再留 60 天。
+  - 注销要等这个人的副本清空才算完成（`AccountPersonalData.deleteRows`）。
+  - 桌面端和团队服务器没有第二个桶（`BackupCopyStore` 为空），只写凭据、到期清掉。开关与次序见 `deploy/cloud/README.md`。
 - **桌面端逐个文件发来的删除保留 30 天（dev-board#3025）**：0.99.0 及更早的桌面 `syncFileBackups` 对账后，凡本地索引里没有的文件都发
   `DELETE /backup/files`；硬盘没挂上、只拷了一部分、网盘占位文件都会走到这里，所以「旧桌面来删」不等于「用户删了」。
   `MobileBackupService.delete()` 只把行标成保留（`pendingDeletion=true` + `purgeAfter=30 天后`，`isHeld()`）：不进任何列表、

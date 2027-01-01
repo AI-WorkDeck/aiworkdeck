@@ -67,6 +67,10 @@ class AccountPersonalData {
     private final Map<String, String> tables = new LinkedHashMap<>();
     @PersistenceContext
     private EntityManager entityManager;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.mobile.CloudBackupCopyService backupCopies;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.mobile.CloudBackupDeletions backupDeletions;
 
     AccountPersonalData(AccountClosureRegister register, StorageServiceFactory storages, MobileRelayBlobStore relay, OcrExportService ocr,
                         MeetingTranscriptionService meetings, ObjectMapper json,
@@ -245,11 +249,18 @@ class AccountPersonalData {
                     .setParameter("user", user).executeUpdate());
             tables.forEach((entity, field) -> entityManager.createQuery("delete from " + entity + " x where x." + field + " = :whose")
                     .setParameter("whose", "accountScope".equals(field) ? "cloud:" + user : user).executeUpdate());
-            rows("MobileFileBackup", MobileFileBackup.class, user).stream().filter(row -> !row.isPendingDeletion() || row.isHeld()).forEach(MobileFileBackup::purgeNow);
-            rows("MobileVersionObject", MobileVersionObject.class, user).forEach(row -> row.setPendingDeletion(true));
+            List<MobileFileBackup> late = rows("MobileFileBackup", MobileFileBackup.class, user).stream().filter(row -> !row.isPendingDeletion() || row.isHeld()).toList();
+            List<MobileVersionObject> lateParts = rows("MobileVersionObject", MobileVersionObject.class, user).stream().filter(row -> !row.isPendingDeletion()).toList();
+            late.forEach(MobileFileBackup::purgeNow);
+            lateParts.forEach(row -> row.setPendingDeletion(true));
+            if (backupDeletions != null) {
+                backupDeletions.files(CloudBackupDeletion.Reason.ACCOUNT_CLOSED, late);
+                backupDeletions.parts(CloudBackupDeletion.Reason.ACCOUNT_CLOSED, lateParts);
+            }
         });
         return CLEANED_ELSEWHERE.stream().allMatch(type -> entityManager.createQuery(
-                "select count(x) from " + type.getSimpleName() + " x where x.userId = :user", Long.class).setParameter("user", user).getSingleResult() == 0);
+                "select count(x) from " + type.getSimpleName() + " x where x.userId = :user", Long.class).setParameter("user", user).getSingleResult() == 0)
+                && (backupCopies == null || backupCopies.clearedOf(user));
     }
 
     /** How many rows of each table still belong to this person; tables without any are left out. */
