@@ -5516,8 +5516,8 @@ function recordChangesOn() {
 // ---- Deleting rows and columns of a Word table that has merged cells ----------------------------------------------
 // The engine deletes every column a merged cell covers when one of them is deleted, and deletes the text of a cell merged
 // downwards together with its first row. So a deletion that meets a merged cell is refused and nothing is changed. Merges
-// downwards show before the deletion. Where a row is merged across does not (the engine gives no cell positions): there the
-// columns are deleted, the whole table is compared, and a deletion that took anything else is taken back.
+// downwards show in RowSpan, where a row is merged across only in the engine's own file format (columnsLineUp). After a
+// deletion the whole table is compared, and one that took anything else is taken back.
 // Writer's own cell names: A..Z, a..z, AA.. (cellName above differs from column 27 on).
 function boxName(col, row) {
   let name = '';
@@ -5587,6 +5587,56 @@ function tableRefusal(code, msg) { return Object.assign(tableFail(msg), { code: 
 function hasMergedCells(shape) { return shape.grid.some(function (l) { return l.length < shape.cols || l.some(function (c) { return c.s !== 1; }); }); }
 function mergedCellsRefusal() {
   return tableRefusal('TABLE_MERGED_CELLS', '这张表有合并单元格，没有删除，请手动处理。（表格一格都没有改动。请把这句话告诉用户，不要说已经删除，也不要换别的办法去删。）');
+}
+// Does every row have cells of its own exactly at the columns [c, c + count) of the widest row? Rows can have the same number of
+// cells and still be merged at different places, and nothing in the API shows it; the flat ODF of the document does. Edges a
+// little apart (dragged by hand in Word) are the same column. null: not found out.
+function columnsLineUp(name, before, c, count) {
+  const chunks = [], wasModified = xModel.isModified();
+  const sink = zetajs.unoObject([css.io.XOutputStream], {
+    writeBytes(seq) { chunks.push(new Uint8Array(seq.buffer ? seq.buffer.slice(seq.byteOffset, seq.byteOffset + seq.byteLength) : seq)); },
+    flush() {},
+    closeOutput() {},
+  });
+  exportInFlight = true;   // as in export_pdf: storing reports the document modified
+  try { xModel.storeToURL('private:stream', [mkProp('OutputStream', sink), mkProp('Overwrite', true), mkProp('FilterName', 'OpenDocument Text Flat XML')]); }
+  finally {
+    try { if (!!xModel.isModified() !== !!wasModified) xModel.setModified(!!wasModified); } catch (e) { /* ignore */ }
+    exportInFlight = false;
+  }
+  const utf8 = new TextDecoder();
+  const xml = chunks.map(function (b) { return utf8.decode(b, { stream: true }); }).join('') + utf8.decode();
+  const attr = function (tag, key) { const m = new RegExp(' ' + key + '="([^"]*)"').exec(tag); return m && m[1]; };
+  const escaped = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const from = xml.lastIndexOf('<table:table table:name="' + escaped + '"');
+  if (from < 0) return null;
+  const widths = {}, edges = [0], rows = [], tags = /<(\/?)table:(table|table-column|table-row|table-cell|covered-table-cell)(?=[ \/>])[^>]*>/g;
+  for (const m of xml.matchAll(/<style:style style:name="([^"]*)" style:family="table-column"[^>]*>\s*<style:table-column-properties [^>]*?style:column-width="([\d.]+)/g)) widths[m[1]] = Number(m[2]);
+  tags.lastIndex = from;
+  for (let m, depth = 0, col = 0; (m = tags.exec(xml));) {
+    if (m[2] === 'table') { depth += m[1] ? -1 : 1; if (!depth) break; continue; }
+    if (depth !== 1 || m[1]) continue;
+    if (m[2] === 'table-column') {
+      const w = widths[attr(m[0], 'table:style-name')];
+      if (!w) return null;
+      for (let n = Number(attr(m[0], 'table:number-columns-repeated')) || 1; n > 0; n--) edges.push(edges[edges.length - 1] + w);
+    } else if (m[2] === 'table-row') { rows.push([]); col = 0; }
+    else {
+      const end = col + (Number(attr(m[0], 'table:number-columns-spanned')) || 1);
+      if (m[2] === 'table-cell') rows[rows.length - 1].push([edges[col], edges[end]]);
+      col++;
+    }
+  }
+  if (rows.length !== before.rows || rows.some(function (l) { return l.some(function (k) { return !(k[1] > k[0]); }); })) return null;
+  const wide = before.grid.findIndex(function (l) { return l.length === before.cols; });
+  // the cells covered from above are in the grid and not in rows
+  const i = before.grid[wide].slice(0, c).filter(function (k) { return k.s > 0; }).length, first = rows[wide][i], last = rows[wide][i + count - 1];
+  if (!first || !last) return null;
+  const near = function (a, b, edge) { return Math.abs(a[edge] - b[edge]) <= Math.min(a[1] - a[0], b[1] - b[0]) / 4; };
+  return rows.every(function (l) {
+    const at = l.findIndex(function (k) { return near(k, first, 0); });
+    return at >= 0 && !!l[at + count - 1] && near(l[at + count - 1], last, 1);
+  });
 }
 // Runs the attempts one after the other until check(grid) holds for one: each is one undo step, taken back when it does not.
 // Returns { after }, or { failed: reply }: `refusal` (or a plain failure) once the table is as it was, TABLE_CHANGE_PARTIAL when it is not.
@@ -13728,6 +13778,12 @@ const EXEC = {
     if (count >= before.cols) return tableFail('不能删掉表格的全部列——表格至少要留一列');
     const strict = !!p.__agent, merged = hasMergedCells(before);
     if (strict && before.grid.some(function (l) { return l.length === before.cols && l.slice(c, c + count).some(function (k) { return k.s !== 1; }); })) return mergedCellsRefusal();
+    if (strict || !merged) {
+      let lineUp = null;
+      try { lineUp = columnsLineUp(r.name, before, c, count); } catch (e) { log('columnsLineUp: ' + errStr(e)); }
+      if (lineUp === null) return tableFail('读取表格失败，没有删除，表格没有改动');
+      if (!lineUp) return mergedCellsRefusal();
+    }
     const attempts = [];
     for (const i of columnIndexes(before, c)) {
       for (let k = strict || before.grid[0].length === before.cols ? count : 1; k <= count; k++) attempts.push(function () { r.table.getColumns().removeByIndex(i, k); });

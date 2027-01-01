@@ -26,6 +26,10 @@ const TABLES = {
   表头合并成一格: [[H('A1C1', 3)], ['A2', 'B2', 'C2'], ['A3', 'B3', 'C3']],
   表头竖着合并: [[V('A1A2'), H('B1C1', 2)], [C(), 'B2', 'C2'], ['A3', 'B3', 'C3'], ['A4', 'B4', 'C4']],
   整行合并: [['A1', 'B1', 'C1'], [H('A2C2', 3)], ['A3', 'B3', 'C3']],
+  // every row has as many cells: in the editor it looks like a table of that many columns without merged cells
+  每行格数相同但错开: [['A1', H('B1C1', 2)], [H('A2B2', 2), 'C2'], ['A3', H('B3C3', 2)]],
+  格数相同四列错开: [['A1', H('B1C1', 2), 'D1'], [H('A2B2', 2), 'C2', 'D2'], ['A3', 'B3', H('C3D3', 2)], ['A4', H('B4C4', 2), 'D4']],
+  错开又有竖着合并: [[V('A1A2'), H('B1C1', 2), 'D1'], [C(), 'B2', H('C2D2', 2)], [H('A3B3', 2), 'C3', 'D3']],
   只剩两列: [['A1', 'B1'], [H('A2B2', 2)], ['A3', 'B3']],
   只剩两列竖并: [['A1', 'B1'], [V('A2A3'), 'B2'], [C(), 'B3']],
 }
@@ -33,8 +37,8 @@ const cells = rows => rows.map(r => r.map(c => (typeof c === 'string' ? { t: c, 
 const gridCols = rows => cells(rows)[0].reduce((n, c) => n + c.s, 0)
 const run = t => `<w:r><w:t xml:space="preserve">${t}</w:t></w:r>`
 const para = inner => `<w:p>${inner}</w:p>`
-function tableXml(rows) {
-  const cols = gridCols(rows), grid = Array.from({ length: cols }, (_, i) => (cols > 4 ? 300 : WIDTHS[i]))
+function tableXml(rows, widths) {
+  const cols = gridCols(rows), grid = widths || Array.from({ length: cols }, (_, i) => (cols > 4 ? 300 : WIDTHS[i]))
   return `<w:tbl><w:tblPr><w:tblW w:w="${grid.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${grid.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`
     + cells(rows).map(r => {
       let g = 0
@@ -48,13 +52,13 @@ function tableXml(rows) {
 const MARK = 'w:author="对方律师" w:date="2026-12-01T09:00:00Z"'
 const BEFORE = para(`<w:commentRangeStart w:id="0"/>${run('表格前面的文字')}<w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r><w:ins w:id="90" ${MARK}>${run('新加的字')}</w:ins>`)
 const AFTER = para(`${run('表格后面的文字')}<w:del w:id="91" ${MARK}><w:r><w:delText>删掉的字</w:delText></w:r></w:del>`)
-async function docx(rows) {
+async function docx(rows, widths) {
   const zip = new JSZip()
   zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/></Types>')
   zip.file('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
   zip.file('word/_rels/document.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/></Relationships>')
   zip.file('word/comments.xml', `<w:comments ${NS}>${[0, 1].map(i => `<w:comment w:id="${i}" ${MARK} w:initials="D">${para(run('批注 ' + i))}</w:comment>`).join('')}</w:comments>`)
-  zip.file('word/document.xml', `<w:document ${NS}><w:body>${BEFORE}${tableXml(rows)}${AFTER}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>`)
+  zip.file('word/document.xml', `<w:document ${NS}><w:body>${BEFORE}${tableXml(rows, widths)}${AFTER}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>`)
   return Array.from(await zip.generateAsync({ type: 'uint8array' }))
 }
 // a table as [{ t, s, v }] rows: read from a saved file, or what is expected
@@ -140,8 +144,8 @@ const served = change => (url, bytes) => {
 const tools = page => {
   const call = (action, params = {}) => page.evaluate((a, p) => window.__loExecutor.executeCommand(a, p), action, params)
   const ok = async (action, params) => { const r = await call(action, params); assert.equal(r.success, true, action + ': ' + JSON.stringify(r)); return r }
-  const load = async (rows, { mode = 'all', recording = true } = {}) => {
-    await ok('load_document', { name: 't.docx', bytes: Array.isArray(rows) ? await docx(rows) : rows.bytes, authorName: '用户甲' })
+  const load = async (rows, { mode = 'all', recording = true, widths } = {}) => {
+    await ok('load_document', { name: 't.docx', bytes: Array.isArray(rows) ? await docx(rows, widths) : rows.bytes, authorName: '用户甲' })
     await ok('set_revision_view', { mode })
     await call('debug_set_record_changes', { on: recording })
   }
@@ -177,15 +181,18 @@ await session(served(), async page => {
     const r = await call('table_delete_' + axis, { tableIndex: 0, position: axis === 'row' ? at + 1 : COLS[at], count: n, ...(agent ? { __agent: true } : {}) })
     const after = await save(), problems = []
     const same = (a, b, name) => { if (JSON.stringify(a) !== JSON.stringify(b)) problems.push(`${name}：要 ${JSON.stringify(b)}，是 ${JSON.stringify(a)}`) }
-    const { touches, loses } = meets(rows, axis, at, n), refuse = agent ? touches : loses
+    const { touches, loses } = meets(rows, axis, at, n), hidden = cells(rows).every((row, i, all) => row.length === all[0].length) && cells(rows).some(row => row.some(c => c.s > 1))
+    // hidden: a whole row goes as asked (nothing else is lost); a column is refused also when the user deletes it
+    const refuse = hidden && (axis === 'col' || !rows.slice(at, at + n).some(row => row.some(c => c.v))) ? axis === 'col' && touches : agent ? touches : loses
     if (!refuse && (r.success || !cut.mayRefuse)) {
       if (r.success !== true) problems.push('报没成：' + (r.error || JSON.stringify(r)))
       same(show(after.rows), show(expected), '文件里的表格')
       same(r[axis === 'row' ? 'removedRows' : 'removedCols'], n, '报的数量')
       same(r.rows, expected.length, '报的行数')
     } else {
-      same([r.success, r.code], [false, 'TABLE_MERGED_CELLS'], '应当拒绝')
-      if (!String(r.error).includes(REFUSED)) problems.push('没说清楚：' + r.error)
+      const beyond = hidden && at + n >= rows[0].length   // more columns than the editor counts, or all of them
+      same([r.success, r.code], [false, beyond ? r.code : 'TABLE_MERGED_CELLS'], '应当拒绝')
+      if (!beyond && !String(r.error).includes(REFUSED)) problems.push('没说清楚：' + r.error)
       if (after.xml !== before.xml) problems.push('拒绝了却动了文件，现在是 ' + JSON.stringify(show(after.rows)))
     }
     if (after.around !== before.around) problems.push('表格旁边变了')
@@ -215,7 +222,7 @@ await session(served(), async page => {
   for (const mode of ['all', 'final', 'balloons']) for (const recording of [true, false]) for (const agent of [true, false]) {
     await check(`${mode} 视图，修订${recording ? '开' : '关'}，${agent ? 'AI' : '用户'}：碰到合并的一格不动，没碰到的和无合并的照删`, async () => {
       const problems = []
-      for (const [name, axis, at] of [['竖着合并', 'row', 2], ['竖着合并', 'row', 1], ['横着合并', 'col', 1], ['横着合并', 'col', 2], ['无合并', 'row', 1], ['无合并', 'col', 1]]) {
+      for (const [name, axis, at] of [['竖着合并', 'row', 2], ['竖着合并', 'row', 1], ['横着合并', 'col', 1], ['横着合并', 'col', 2], ['每行格数相同但错开', 'col', 0], ['无合并', 'row', 1], ['无合并', 'col', 1]]) {
         await load(TABLES[name], { mode, recording })
         problems.push(...(await deletion(TABLES[name], await save(), axis, at, 1, agent)).map(p => name + ' ' + p))
         const state = await ok('get_review_state').catch(() => null)
@@ -232,6 +239,14 @@ await session(served(), async page => {
     const saved = await save()
     await load({ bytes: saved.bytes })
     assert.deepEqual(show((await save()).rows), ['物品 | 数量 | 金额', 'v:会议设备 | 1 | 4,200', '^ | 2 | 1,200', '文件柜 | 6 | 5,400'])
+  })
+  await check('边线被手拖得略有不齐、没有合并的表：照删', async () => {
+    const rows = [[H('A1', 2), H('B1', 2), 'C1'], [H('A2', 3), 'B2', 'C2'], ['A3', H('B3', 3), 'C3']]
+    for (const at of [0, 1, 2]) {
+      await load(rows, { widths: [2900, 100, 200, 1800, 2500] })
+      await ok('table_delete_col', { tableIndex: 0, position: COLS[at], __agent: true })
+      assert.deepEqual((await save()).rows.map(r => r.map(c => c.t)), [1, 2, 3].map(r => ['A', 'B', 'C'].filter((_, i) => i !== at).map(c => c + r)))
+    }
   })
   await check('列数多的表（30 列）照删', async () => {
     const wide = [0, 1].map(r => Array.from({ length: 30 }, (_, c) => `r${r}c${c}`))
@@ -300,7 +315,8 @@ await session(served(), async page => {
 await session(served(src => {
   const at = src.indexOf('function changeTable('), cut = "undoStep(um, 'undo', function () { um.undo(); });"
   const i = at < 0 ? -1 : src.indexOf(cut, at)
-  return i < 0 ? src : src.slice(0, i) + src.slice(i + cut.length)
+  // and the merge is not noticed beforehand
+  return i < 0 ? src : (src.slice(0, i) + src.slice(i + cut.length)).replace('lineUp = columnsLineUp(r.name, before, c, count);', 'lineUp = true;')
 }), async page => {
   const { call, load, save } = tools(page)
   for (const agent of [true, false]) await check(`放不回原样，${agent ? 'AI' : '用户'}：如实说少了什么`, async () => {
