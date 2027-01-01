@@ -8,7 +8,7 @@ name: Linux backend tests
 # How to run it:
 # 1. From master, create a branch named linux-try/<anything> and commit .github/linux-try.json to it, 1 to 10 items:
 #      {"items": [{"commit": "<40 hex characters>", "tests": "FooTest,BarTest#method"}]}
-#    "tests": "" means every backend test; how long that takes has not been measured yet.
+#    "tests": "" means every backend test, about 40 minutes.
 # 2. Push the branch. The result is in the summary of the run.
 # 3. Delete the branch when you are done. Do not merge it.
 # Do not add a manual start (workflow_dispatch): it would run on master, where the code under test could write to the
@@ -107,7 +107,8 @@ jobs:
         working-directory: backend
         run: |
           echo "T_COMPILE=$(date +%s)" >> "$GITHUB_ENV"
-          mvn -B test-compile
+          # Not test-compile: a later phase writes the persistence contract that the LocalCore tests read.
+          mvn -B process-test-classes
       - name: Cut off the network and prove it
         run: |
           cat > "$RUNNER_TEMP/offline.sh" <<'SH'
@@ -117,9 +118,14 @@ jobs:
           # address, so that failing name lookups alone do not count as blocked.
           set -euo pipefail
           export -p > "$RUNNER_TEMP/offline.env"
-          exec sudo unshare --net -- bash -c '
+          exec sudo unshare --net --mount -- bash -c '
             set -e
             ip link set lo up
+            # Java connects to the address of this host name when a test asks for 0.0.0.0, so it must be loopback here.
+            hosts="$(mktemp)"
+            { echo "127.0.0.1 localhost $(hostname)"; echo "::1 localhost"; } > "$hosts"
+            chmod 644 "$hosts"
+            mount --bind "$hosts" /etc/hosts
             exec setpriv --reuid "$1" --regid "$2" --init-groups bash "${@:3}"
           ' _ "$(id -u)" "$(id -g)" "$RUNNER_TEMP/offline-inner.sh" "$RUNNER_TEMP/offline.env" "$@"
           SH
