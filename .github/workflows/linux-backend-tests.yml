@@ -2,31 +2,23 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 name: Linux backend tests
 
-# Runs chosen backend tests (or all of them) of one public commit on a GitHub Linux machine, so they do not have to run
-# on a Mac. Not a merge check: nothing requires it.
-# Before you start it by hand, look at the Actions page: if a release check or a packaging run is going, or any job is
-# queued, wait.
-# - By hand: a commit and, optionally, test classes. No classes means every backend test; how long that takes has not
-#   been measured yet.
-# - Push a branch named linux-try/<anything> that holds .github/linux-try.json:
-#     {"items": [{"commit": "<40 hex characters>", "tests": "FooTest,BarTest#method"}]}   ("tests": "" means all)
+# Runs chosen backend tests (or all of them) of pushed commits on a GitHub Linux machine, so they do not have to run on a
+# Mac. Not a merge check: nothing requires it.
+# Before you push: look at the Actions page. If a release check is running, or any job is queued, wait.
+# How to run it:
+# 1. From master, create a branch named linux-try/<anything> and commit .github/linux-try.json to it, 1 to 10 items:
+#      {"items": [{"commit": "<40 hex characters>", "tests": "FooTest,BarTest#method"}]}
+#    "tests": "" means every backend test; how long that takes has not been measured yet.
+# 2. Push the branch. The result is in the summary of the run.
+# 3. Delete the branch when you are done. Do not merge it.
+# Do not add a manual start (workflow_dispatch): it would run on master, where the code under test could write to the
+# Actions cache that the other workflows restore. What a linux-try branch writes to the cache stays on that branch.
 # The tests run without a network (loopback only): a test that starts the whole backend would otherwise call the
 # production site. Only the download and compile step before them is online.
 # Not run here, unlike the Backend job in ci.yml: the builds of the official plugins with their own tests, the packaged
 # contract check and the brand build check. The only backend test that reads the output of a plugin build is
 # DpiaPluginInstallationTest, which looks for version 1.0.0 and is skipped in ci.yml too.
 on:
-  workflow_dispatch:
-    inputs:
-      commit:
-        description: Commit to test (40 characters, already pushed to this repository)
-        required: true
-        type: string
-      tests:
-        description: Test classes, separated by commas, e.g. FooTest,BarTest#method. Empty = every backend test (how long that takes has not been measured yet)
-        required: false
-        default: ''
-        type: string
   push:
     branches: ['linux-try/**']
 
@@ -36,6 +28,8 @@ permissions:
 jobs:
   plan:
     name: Check the request
+    # Deleting the branch starts a run too, on the newest commit of master.
+    if: '!github.event.deleted'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -47,18 +41,12 @@ jobs:
           sparse-checkout: .github
       - id: plan
         env:
-          EVENT: ${{ github.event_name }}
-          COMMIT: ${{ inputs.commit }}
-          TESTS: ${{ inputs.tests }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           python3 - <<'PY'
           import json, os, re
-          if os.environ['EVENT'] == 'workflow_dispatch':
-              items = [{'commit': os.environ['COMMIT'], 'tests': os.environ['TESTS']}]
-          else:
-              with open('.github/linux-try.json', encoding='utf-8') as file:
-                  items = json.load(file)['items']
+          with open('.github/linux-try.json', encoding='utf-8') as file:
+              items = json.load(file)['items']
           if not isinstance(items, list) or not 1 <= len(items) <= 10:
               raise SystemExit('Expected 1 to 10 items')
           plan = []
