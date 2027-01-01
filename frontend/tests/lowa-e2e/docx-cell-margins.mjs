@@ -31,13 +31,13 @@ async function contract(body, { mode = 15, styles = '' } = {}) {
   await add('word/_rels/document.xml.rels', '</Relationships>', '<Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>')
   return zip.generateAsync({ type: 'uint8array' })
 }
-/** Of each table: its left and right margin (null: it has none), its indent, and its words. */
+/** Of each table: its left and right margin (null: it has none), its indent, its side, and its words. */
 async function tables(bytes) {
   const xml = await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')
   return xml.split('<w:tbl>').slice(1).map(text => {
     const one = text.split('</w:tbl>')[0], own = one.match(/<w:tblCellMar>.*?<\/w:tblCellMar>/)?.[0]
     const side = names => Number(own.match(new RegExp(`<w:(?:${names}) w:w="(\\d+)"`))?.[1] ?? NaN)
-    return { margins: own ? [side('left|start'), side('right|end')] : null, indent: Number(one.match(/<w:tblInd w:w="(-?\d+)"/)?.[1] ?? 0), words: [...one.matchAll(/<w:t(?: [^>]*)?>([^<]*)/g)].map(m => m[1]).join('') }
+    return { margins: own ? [side('left|start'), side('right|end')] : null, indent: Number(one.match(/<w:tblInd w:w="(-?\d+)"/)?.[1] ?? 0), side: one.match(/<w:jc w:val="(\w+)"/)?.[1], words: [...one.matchAll(/<w:t(?: [^>]*)?>([^<]*)/g)].map(m => m[1]).join('') }
   })
 }
 
@@ -53,7 +53,7 @@ const DEBUG = `
     return { success: true };
   },
   debug_center_table() {
-    xModel.getTextTables().getByIndex(0).setPropertyValue('HoriOrient', 2); // HoriOrientation.CENTER
+    xModel.getTextTables().getByIndex(0).setPropertyValue('HoriOrient', shortAny(2)); // HoriOrientation.CENTER
     return { success: true };
   },
 `
@@ -153,10 +153,15 @@ try {
       assert.equal(found[0].words, rows.flat().join(''))
     })
     await check(name + ', moved', source, found => {
-      assert.ok(Math.abs(found[0].indent - 1440) <= 2, JSON.stringify(found))
+      // Without a mode Writer shows the edge of the table at the indent and Word the words, 113 further right: the save has to say so.
+      assert.ok(Math.abs(found[0].indent - (mode ? 1440 : 1553)) <= 2, JSON.stringify(found))
       assert.deepEqual(found.slice(1).map(one => one.indent), [-159, 200])
     }, act('debug_move_table', { by: 2540 }))
-    await check(name + ', centred', source, (found, raw) => assert.deepEqual(found[0], raw[0]), act('debug_center_table'))
+    await check(name + ', centred', source, (found, raw) => {
+      assert.deepEqual(found[0], raw[0])
+      assert.equal(found[0].side, 'center')
+      assert.deepEqual(found.slice(1).map(one => one.indent), [-159, 200])
+    }, act('debug_center_table'))
   }
   const style = own => `<w:style w:type="table" w:styleId="Prices"><w:name w:val="Prices"/>${own && `<w:tblPr>${own}</w:tblPr>`}</w:style>`
   await check('a style without them', await contract(table(PRICES, '<w:tblStyle w:val="Prices"/>'), { styles: style('') }), found => assert.deepEqual(of(found), [null]))
