@@ -169,10 +169,10 @@ const ownPart = sect => sect.split('<w:sectPrChange')[0]
 const typeOf = sect => attr(ownPart(sect).match(/<w:type\s[^>]*>/)?.[0] || '', 'w:val') || 'nextPage'
 /** What may stand in section properties behind the headers and footers, in schema order. */
 const ORDER = ['footnotePr', 'endnotePr', 'type', 'pgSz', 'pgMar', 'paperSrc', 'pgBorders', 'lnNumType', 'pgNumType', 'cols', 'formProt', 'vAlign', 'noEndnote', 'titlePg', 'textDirection', 'bidi', 'rtlGutter', 'docGrid', 'printerSettings', 'sectPrChange']
-const partOf = (sect, name) => ownPart(sect).match(new RegExp('<w:' + name + '(?:\\s[^>]*?)?(?:/>|>[^]*?</w:' + name + '>)'))?.[0] || ''
+const sectPart = (sect, name) => ownPart(sect).match(new RegExp('<w:' + name + '(?:\\s[^>]*?)?(?:/>|>[^]*?</w:' + name + '>)'))?.[0] || ''
 /** The section properties with `tag` in place of their own `name`, or in its place in the order. */
 function withPart(sect, name, tag) {
-  const old = partOf(sect, name)
+  const old = sectPart(sect, name)
   if (old || !tag) return old ? sect.replace(old, () => tag) : sect
   if (/^<w:sectPr[^>]*\/>$/.test(sect)) return sect.slice(0, -2).trimEnd() + '>' + tag + '</w:sectPr>'
   const at = sect.search(new RegExp('<w:(?:' + ORDER.slice(ORDER.indexOf(name) + 1).join('|') + ')[\\s/>]|</w:sectPr>'))
@@ -364,8 +364,8 @@ const LAYOUT = {
 }
 const SIDES = ['top', 'right', 'bottom', 'left', 'header', 'footer', 'gutter']
 function layoutOf(sect) {
-  const margins = partOf(sect, 'pgMar'), layout = { margins: {} }
-  for (const [name, said] of Object.entries(LAYOUT)) { const tag = partOf(sect, name); layout[name] = { tag, says: said(tag) } }
+  const margins = sectPart(sect, 'pgMar'), layout = { margins: {} }
+  for (const [name, said] of Object.entries(LAYOUT)) { const tag = sectPart(sect, name); layout[name] = { tag, says: said(tag) } }
   for (const side of SIDES) { const value = attr(margins, 'w:' + side); if (/^-?\d+$/.test(value)) layout.margins[side] = +value }
   return layout
 }
@@ -384,7 +384,7 @@ function asLaidOut(sect, from, own) {
     const was = name === 'type' && !own ? undefined : from.find(({ seen }) => seen[name].says === now[name].says)
     if (was && !keeps(name, was.layout[name], was.seen[name])) sect = withPart(sect, name, was.layout[name].tag)
   }
-  let margins = partOf(sect, 'pgMar')
+  let margins = sectPart(sect, 'pgMar')
   for (const side in now.margins) {
     const was = from.find(({ seen }) => seen.margins[side] === now.margins[side]), value = was?.layout.margins[side]
     if (value !== undefined && Math.abs(value - now.margins[side]) > 2) margins = margins.replace(new RegExp('(\\sw:' + side + '=")[^"]*'), '$1' + value)
@@ -396,7 +396,7 @@ function asLaidOut(sect, from, own) {
  * also names one for a first page the section does not set apart. It names them itself, in every section it writes.
  */
 function openable(sect) {
-  if (!/\sw:(?:top|bottom)="-/.test(partOf(sect, 'pgMar')) || on(sect, 'w:titlePg')) return sect
+  if (!/\sw:(?:top|bottom)="-/.test(sectPart(sect, 'pgMar')) || on(sect, 'w:titlePg')) return sect
   return sect.replace(/<w:(?:header|footer)Reference\s[^>]*w:type="first"[^>]*\/>/g, '')
 }
 
