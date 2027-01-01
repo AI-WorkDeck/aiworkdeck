@@ -483,6 +483,20 @@ test('opened again by itself: the notice starts with how many characters are mis
     assert.equal(bar(vm), 'wordsNotSaved')
   }
 })
+test('it stops during the export of a save: nothing was sent yet, so the words are named as missing, not as perhaps missing', async () => {
+  for (const [exporting, want] of [[{ changes: true }, true], [null, false]]) { // null: the upload was on its way
+    const vm = typist(() => undefined, { realRecovery: true, remountEditor: async () => { vm.remounts++; vm.ready = false } })
+    vm.type('abc'); vm.saving = true; vm._exporting = exporting
+    await pass(vm, 61)
+    assert.equal(vm.remounts, 1)
+    vm.saving = false; vm.ready = true; vm.statusKey = 'ready'
+    await vm.afterEngineRenewed()
+    assert.equal(vm.engineNotice.startsWith('editor.engineWordsLostCount{"count":3}'), want, vm.engineNotice)
+    assert.equal(/engineUnsavedLost/.test(vm.engineNotice), want)
+    assert.equal(/engineWordsUnsure/.test(vm.engineNotice), !want)
+    assert.equal(bar(vm), want ? 'wordsNotSaved' : 'noPendingChanges')
+  }
+})
 test('a slow file, a long command in hand, a file that cannot be edited: not told that the editor does not respond', async () => {
   const slow = typist(() => undefined, { _fileWorkMs: 20000 })
   slow.type('a'); await pass(slow, 38)

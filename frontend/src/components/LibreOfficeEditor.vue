@@ -3445,13 +3445,15 @@ export default {
       // 说不准最后打的字是否都在文件里，就按可能少了说；上一次停掉时少的字，还没让用户看过的也要接着说（dev-board#3196）。
       const last = this._lastViewPosition
       const prev = this._engineRenewal?.kind === 'crashed' ? this._engineRenewal : this.engineNotice ? this._noticeLoss : null
-      const unsaved = (!!this.dirty && !this.savedCopyName) || !!prev?.unsaved
+      // A save that was still waiting for the export had sent nothing yet: what it was for is certainly not in the file.
+      const exporting = this.saving ? this._exporting : null
+      const unsaved = (!!this.dirty && !this.savedCopyName) || !!exporting?.changes || !!prev?.unsaved
       const copyName = this._textLossShownName || prev?.copyName || '' // edits kept in a copy are not lost: the notice names it (dev-board#2775)
       const unsure = !unsaved && !!(this.saving || this._typing?.unsure() || this.latestUnsaved || this.saveUnconfirmed || this._imeComposing ||
         this.calcCellEditing || this._calcCellEditLive || this._inputHandoff?.pendingCount?.() > 0 || this._inputHandoff?.isReplaying?.() || prev?.unsure)
       // Typed on an engine that did not answer: not in the file, and that is certain unless a save was on its way.
       // How many, when each key was a character.
-      const gone = silent && !this.saving && !this.saveUnconfirmed ? this._typing?.missingAfter(0) || 0 : 0
+      const gone = silent && (!this.saving || exporting) && !this.saveUnconfirmed ? this._typing?.missingAfter(0) || 0 : 0
       const wordsGone = prev?.wordsGone ? (gone ? -1 : prev.wordsGone) : gone
       this.engineWaiting = this.engineSilent = this.engineWordsMissing = false
       this._engineRenewal = { kind: 'crashed', unsaved, unsure, wordsGone, copyName, lastSavedAt: this._savedContentAt || this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
@@ -5352,7 +5354,8 @@ export default {
               context: saveContext, generation, acknowledged: false }
           }
           if (officeCounts) params.officeCountedAt = { editSession: officeCounts.editSession, editGen: officeCounts.editGen }
-          const res = await this.executor.executeCommand('export_document', params)
+          const exporting = this._exporting = { changes: trackSnapshot } // trackSnapshot: this save was started for unsaved changes
+          const res = await this.executor.executeCommand('export_document', params).finally(() => { if (this._exporting === exporting) this._exporting = null })
           // only a finished export says how long one takes: a wait that ran out would hold autosave back for minutes
           if (res?.success) this._lastExportMs = Date.now() - tExp
           this.appendLog('  ← export ' + (Date.now() - tExp) + 'ms')

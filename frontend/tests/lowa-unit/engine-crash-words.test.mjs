@@ -140,6 +140,22 @@ test('typed while the save was on its way: that save does not vouch for it', asy
   assert.equal(said(vm), true)
 })
 
+test('the engine stops while it exports for a save: those changes are not in the file, and the notice says so', async () => {
+  for (const at of ['export', 'upload']) {
+    let hang = false
+    const vm = ready(msg => (hang && at === 'export' && msg.action === 'export_document' ? undefined : engine()(msg)),
+      { uploadBytes: () => (hang ? new Promise(() => {}) : undefined) })
+    await typedAndSaved(vm)
+    hang = true
+    key(vm); vm.say({ type: 'modified' }); void vm.autoSaveNow()
+    await wait(50)
+    assert.equal(vm.dirty, false); assert.equal(vm.saving, true)
+    await vm.onGuestProcessGone('crashed')
+    await vm.reopened()
+    assert.match(vm.engineNotice, at === 'export' ? LOST : MAYBE, at)
+  }
+})
+
 test('a phrase still being composed, or a cell still being typed into: may be missing', async () => {
   for (const extra of [{ _imeComposing: true }, { _calcCellEditLive: true }]) {
     const vm = ready(engine(), extra)
