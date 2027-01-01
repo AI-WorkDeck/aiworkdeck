@@ -453,6 +453,13 @@ function restoreSections(xml, kept, opening) {
     to = paragraph >= from && paragraph >= 0 ? Math.max(end, elementEnd(xml, paragraph, 'w:p')) : end
     return { from, held: placedAt.filter(({ at, was }) => was && at >= from && at < to).map(({ was }) => was) }
   })
+  // The mark of a section of one paragraph can be at the end of the one before as well: it is not of that one.
+  const later = new Set()
+  for (let i = spans.length; i--;) {
+    const { held } = spans[i]
+    spans[i].held = held.filter(was => !later.has(was))
+    for (const was of held) later.add(was)
+  }
   // The engine drops the empty paragraph after a table that ends a section, and its mark goes to the next one.
   if (opening) spans.forEach(({ held }, i) => { for (const was of held) was.heldBy = i })
   const unmoved = spans.every(({ held }, i) => held.every(was => was.heldBy === i))

@@ -172,8 +172,142 @@ public final class LawSourceDownPolicy {
                     + "|(?i)\\b(?:statutes?|statutory|statute\\s+database|legal\\s+database|(?<!governed\\s+by\\s|subject\\s+to\\s|applies\\s|applying\\s|chooses\\s|specifies\\s|states\\s)(?:prc|chinese)\\s+law|under\\s+law|by\\s+law|legal\\s+(?:basis|provisions?|rules?|authority|requirements?|standards?|effect|validity|obligation|remedy)|regulations?|judicial\\s+interpretations?|civil\\s+code|criminal\\s+law|company\\s+law|labor\\s+law|labour\\s+law|contract\\s+law|pkulaw|authoritative\\s+source)\\b");
     /** 法律结论（优先于合同/协议/约定/文件等一般材料词；仅在转述判决书/裁定书/裁决书/调解书所载时让位）。 */
     private static final Pattern LEGAL_CONCLUSION = Pattern.compile(
-            "法院(?:一般|通常|往往)|竞业限制(?:期限)?(?:最长|最多|不得|不能|超过)|没有效力|不受保护|法院(?:会|将|可|可以|应当|应|有权|不予|不会|予以|支持|驳回|认定|判令|判决|裁定|酌减|调整)|(?:请求|诉请)(?:人民)?法院|最高法|最高院|可以请求|有权请求|可请求|有权解除|可以解除|有权主张|可主张|有权要求|可以要求|可以调低|可调低|会调低|酌减|适当减少|调低|调整违约金|违约金过高|自始无效|无效|可撤销|效力待定|不发生效力|不具有法律效力|具有法律效力|法律约束力|构成违约|构成侵权|构成犯罪|构成欺诈|承担(?:法律|违约|侵权|赔偿|连带|补充|民事|刑事|行政)?责任|赔偿损失|赔偿金|返还财产|诉讼时效|除斥期间|上诉期|举证期限|强制执行|专属管辖|无管辖权|有管辖权|依法|不予支持|应当支持|予以支持|支持诉请|驳回诉请|不得超过|受法律保护|不受法律保护|强制性规定|连带责任|善意取得|表见代理|无权代理|不安抗辩|同时履行抗辩|代位权|撤销权|缔约过失|不当得利|无因管理|举证责任|经济补偿金|违法解除|二倍工资|双倍工资|工伤认定|保证期间"
-                    + "|(?i)\\b(?:(?:courts?|tribunals?)\\s+(?:may|will|can|would|shall|generally|typically|usually)|may\\s+(?:request|claim|seek|demand|terminate|rescind|reduce|adjust|be\\s+(?:reduced|adjusted|voided|rescinded|terminated))|can\\s+(?:be\\s+)?(?:reduced|adjusted|voided|rescinded|terminated)|will\\s+(?:reduce|adjust|uphold|dismiss|void|be\\s+(?:reduced|voided))|entitled\\s+to|legally\\s+binding|excessive|invalid|void|voidable|unenforceable|enforceable|null\\s+and\\s+void|breach\\s+of\\s+(?:contract|duty|fiduciary)|tort|liable|liability|claim\\s+damages|indemnif\\w+|statute\\s+of\\s+limitations?|limitation\\s+period|exclusive\\s+jurisdiction|mandatory\\s+(?:rule|provision|requirement)|joint\\s+and\\s+several|severance|wrongful\\s+termination|burden\\s+of\\s+proof|upheld|uphold|dismiss\\s+the\\s+claim|statutory\\s+cap|interest\\s+cap)\\b");
+            "法院(?:一般|通常|往往)|竞业限制(?:期限)?(?:最长|最多|不得|不能|超过)|没有效力|不受保护|法院(?:会|将|可|可以|应当|应|有权|不予|不会|予以|支持|驳回|认定|判令|判决|裁定|酌减|调整)|(?:请求|诉请)(?:人民)?法院|最高法|最高院|可以请求|有权请求|可请求|有权解除|可以解除|有权主张|可主张|有权要求|可以要求|可以调低|可调低|会调低|酌减|适当减少|调低|调整违约金|违约金过高|自始无效|无效|可撤销|效力待定|不发生效力|不具有法律效力|具有(?:同等|同样|相同)?的?法律效力|法律约束力|口头(?:约定|协议|合同|承诺)[^，,；;]{0,8}?(?:有效(?!期)|算数|有约束力)|构成违约|构成侵权|构成犯罪|构成欺诈|承担(?:法律|违约|侵权|赔偿|连带|补充|民事|刑事|行政)?责任|赔偿损失|赔偿金|返还财产|诉讼时效|除斥期间|上诉期|举证期限|强制执行|专属管辖|无管辖权|有管辖权|依法|不予支持|应当支持|予以支持|支持诉请|驳回诉请|不得超过|受法律保护|不受法律保护|强制性规定|连带责任|善意取得|表见代理|无权代理|不安抗辩|同时履行抗辩|代位权|撤销权|缔约过失|不当得利|无因管理|举证责任|经济补偿金|违法解除|二倍工资|双倍工资|工伤认定|保证期间"
+                    + "|(?i)\\b(?:(?:courts?|tribunals?)\\s+(?:may|will|can|would|shall|generally|typically|usually)|may\\s+(?:request|claim|seek|demand|terminate|rescind|reduce|adjust|be\\s+(?:reduced|adjusted|voided|rescinded|terminated))|can\\s+(?:be\\s+)?(?:reduced|adjusted|voided|rescinded|terminated)|will\\s+(?:reduce|adjust|uphold|dismiss|void|be\\s+(?:reduced|voided))|entitled\\s+to|legally\\s+binding|oral\\s+(?:agreements?|contracts?|promises?)\\s+(?:\\w+\\s+){0,3}(?:binding|valid)|excessive|invalid|void|voidable|unenforceable|enforceable|null\\s+and\\s+void|breach\\s+of\\s+(?:contract|duty|fiduciary)|tort|liable|liability|claim\\s+damages|indemnif\\w+|statute\\s+of\\s+limitations?|limitation\\s+period|exclusive\\s+jurisdiction|mandatory\\s+(?:rule|provision|requirement)|joint\\s+and\\s+several|severance|wrongful\\s+termination|burden\\s+of\\s+proof|upheld|uphold|dismiss\\s+the\\s+claim|statutory\\s+cap|interest\\s+cap)\\b");
+    private static final String CN_NUM = "[0-9〇零一二三四五六七八九十百]+";
+    private static final String ORAL_HOLDS = "口头(?:约定|协议|合同|承诺)[^，,；;]{0,8}?(?:有效(?!期)|算数|有约束力)";
+    private static final String ORAL_HOLDS_EN = "\\boral\\s+(?:agreements?|contracts?|promises?)\\s+(?:\\w+\\s+){0,3}(?:binding|valid)\\b";
+    /** 查的是法律，不是手头的文件：句子里有这些，说「同等法律效力」「口头约定有效」的一律仍按法律结论。 */
+    private static final Pattern LOOKED_UP_LAW = Pattern.compile(
+            "查询|查证|(?:相关|有关|现行|法律)的?规定|作为证据|证据使用|证明力|依法(?!成立|签订|订立|设立)|法律上|原则上|通常|一般(?:来说|而言|情形|情况|都|也|均)|(?i)\\b(?:look(?:ed|ing)?\\s+up|search\\w*|research\\w*|laws?|statut\\w*|courts?|generally|usually|normally)\\b");
+    private static final Pattern CHECKED_MATERIAL = Pattern.compile("(?:已|已经|经|经过)(?:全部|逐条|逐字)?核对|核对无误|核对过|已检索全文"
+            + "|(?i)\\b(?:checked|reviewed|compared|proofread)\\s+(?:the\\s+|this\\s+|your\\s+|both\\s+|all\\s+)?(?:\\w+\\s+)?(?:clauses?|sections?|annex(?:es)?|contracts?|agreements?|drafts?|documents?|versions?|counterparts?|e-?mails?|minutes|chats?|messages?|recordings?)\\b");
+    /** 只有手头这一份才会这么写。 */
+    private static final Pattern THIS_DOCUMENT = Pattern.compile("本合同|本协议|主合同|主协议|一式|中英文|补充(?:协议|合同)[与和同]原(?:合同|协议)"
+            + "|[两二三四五六七八九十0-9]份(?:文件|协议|合同)(?!文本)|各执[一两二三四五六七八九十0-9]+份");
+    private static final Pattern SAME_EFFECT = Pattern.compile("具有(?:同等|同样|相同)的?法律效力|(?i)\\b(?:the\\s+)?(?:same|equal)\\s+legal\\s+effect\\b");
+    /** 「同等法律效力」说的是哪份文件：附件、补充协议、正副本、几份、哪种文本。 */
+    private static final Pattern DOCUMENT_COPY = Pattern.compile(
+            "附件|附录|补充协议|本合同|本协议|主合同|主协议|正本|副本|原件|复印件|扫描件|传真件|文本|版本|译本|中文版|英文版|一式|[各每两二三四五六七八九十0-9]份"
+                    + "|(?i)\\b(?:versions?|counterparts?|annex(?:es)?|copy|copies|originals?|translations?|texts?)\\b");
+    /** 讲的是普遍情形，不是这份文件。拿不准的都算在这里：多提醒一次，好过放过一条没核实的法律结论。 */
+    private static final Pattern GENERAL_RULE = Pattern.compile(
+            "诉讼|仲裁|法院|法律上|依法|一般|通常|原则上|同样(?!法律|的法律)|也(?:有效|算数|有约束力|具有|$)|未经|公证|未盖章|未签|没有盖章|没有签|没盖章|没签|即使|即便|任何|凡|没写|没有写|未写|电子(?:合同|签名|签章|印章|数据|文件)|手写|数据电文|书面合同|纸质合同"
+                    + "|(?i)\\b(?:electronic|handwritten|any|always|even)\\b");
+    /** 「口头约定有效」写明出自哪份材料：「已核对邮件，……」「聊天记录里……」「第九条写明……」。 */
+    private static final Pattern ORAL_SOURCE = Pattern.compile(
+            "(?:邮件|聊天记录|微信记录|短信|录音|笔录|纪要|来函|第" + CN_NUM + "条)[^，,。；;：:口]{0,6}?(?:[，,：:]|中|里|写|载|显示|提到|约定)"
+                    + "|(?i)\\b(?:clause|section)\\s+\\d+|\\b(?:e-?mails?|minutes|chats?|messages?|recordings?)\\b");
+    private static final Pattern ORAL_STATEMENT = Pattern.compile(ORAL_HOLDS + "|(?i)" + ORAL_HOLDS_EN);
+
+    /** 一句里去掉「附件与本合同具有同等法律效力」「邮件里说口头约定算数」这类说手头材料的话，剩下的才按法律结论看。 */
+    private static String withoutDocumentEffects(String sentence) {
+        if (LOOKED_UP_LAW.matcher(sentence).find()) return sentence;
+        boolean checked = CHECKED_MATERIAL.matcher(sentence).find();
+        String rest = sentence;
+        if (checked || THIS_DOCUMENT.matcher(sentence).find()) {
+            rest = SAME_EFFECT.matcher(rest).replaceAll(m -> java.util.regex.Matcher.quoteReplacement(
+                    aboutDocumentCopies(sentence.substring(0, m.start())) ? "" : m.group()));
+        }
+        if (checked && ORAL_SOURCE.matcher(sentence).find() && !GENERAL_RULE.matcher(sentence).find()) {
+            rest = ORAL_STATEMENT.matcher(rest).replaceAll("");
+        }
+        return rest;
+    }
+
+    /** 「具有同等法律效力」前面那一小句说的是不是手头文件的哪一份；没写主语的（「一式两份，均具有……」）往前看到分号、冒号为止。 */
+    private static boolean aboutDocumentCopies(String before) {
+        String whole = before.substring(lastOf(before, "；;：:") + 1);
+        String clause = whole.substring(lastOf(whole, "，,") + 1);
+        if (clause.replaceAll("[\\s均都且并也各皆]|同时|两者|二者", "").isEmpty()) clause = whole;
+        return DOCUMENT_COPY.matcher(clause).find() && !GENERAL_RULE.matcher(whole).find();
+    }
+
+    private static int lastOf(String text, String marks) {
+        int i = text.length() - 1;
+        while (i >= 0 && marks.indexOf(text.charAt(i)) < 0) i--;
+        return i;
+    }
+
+    /** 这一句是在交代上一句的出处：「依据是……」「法律依据：……」「详见……」。 */
+    private static final Pattern GIVES_SOURCE = Pattern.compile(
+            "^(?:(?:以上|上述|该|此|其|相关|主要|具体|对应|结论|规定)*的?(?:法律|法条|条文)?(?:依据|根据|出处|来源|条文|法条)(?:是|为|见|[：:])|(?:具体|规定)*(?:详见|参见|见)"
+                    + "|(?i:(?:legal\\s+|the\\s+)*(?:source|basis|authority)\\s*(?:[:：]|is\\b)|see\\b|this\\s+is\\s+based\\s+on\\b))");
+    /** 「法律依据」单独成行的小标题：出处在再下一句。 */
+    private static final Pattern SOURCE_HEADING = Pattern.compile("[\\p{P}\\p{S}\\s]*(?:法律)?(?:依据|出处|来源)[\\p{P}\\p{S}\\s]*|(?i)[\\p{P}\\p{S}\\s]*(?:legal\\s+)?(?:basis|source)s?[\\p{P}\\p{S}\\s]*");
+    private static final Pattern LEADING_MARKS = Pattern.compile("^[\\s*_#>•·（(\\[【-]+");
+    /** 「《民法典》第1082条对此有明确规定」「（《民法典》第1082条）」：除了条号没说别的。 */
+    private static final Pattern CITATION_ONLY = Pattern.compile(
+            "《[^》]{1,40}》|(?:中华人民共和国)?民法典|第" + CN_NUM + "条(?:之[一二三四五])?|第" + CN_NUM + "[款项]|以上|上述|对此|就此|这样|如此|明确|规定|依据|根据|法律|法条|条文|出处|来源|内容|相关|具体|这一点|这|该|此|正|即|是|为|见|有|的|于|在|也|已|作了|作出|中|写|得?(?:很|非常|十分|相当)?(?:清楚|明白)"
+                    + "|(?i)\\b(?:articles?|\\d+|of|the|prc|civil|code|law|under|in|this|is|so|provides|provided|legal|based|on|see|per)\\b|[\\p{P}\\p{S}\\s]");
+
+    /** 下一句点了条号，是不是替这一句说的：交代出处的、只写了条号的、说同一件事的，都算；另说一条法律的不算。 */
+    private static boolean sourcedByNext(String sentence, String next) {
+        String bare = LEADING_MARKS.matcher(next).replaceFirst("");
+        return GIVES_SOURCE.matcher(bare).find() || CITATION_ONLY.matcher(bare).replaceAll("").isEmpty() || sameSubject(sentence, next);
+    }
+
+    /** 每个字都不说明「在说哪件事」的：虚字，和谁都能配的法律用语。 */
+    private static final Pattern SUBJECT_STOP = Pattern.compile(
+            "人民法院|法院|当事人|可以|应当|请求|诉请|起诉|诉讼|规定|依照|根据|情形|主张|法律|支持|驳回|要求|部分|予以|依法|另外|[的了在其之与和或及为是有由对于以将被把这那此该并且则而不也还等时均都经只内上]"
+                    + "|\\b(?:under|courts?|article|civil|code|chinese|that|this|with|shall|will|claims?|request|from|them|such|verified|separately|also|part(?:y|ies))\\b");
+
+    /** 两句说的是不是同一件事：去掉「经核实」和两句都有的结论词，剩下的字词有四成在另一句里。没剩下什么的（「法院不予支持」）算复述。 */
+    private static boolean sameSubject(String claim, String other) {
+        String rest = LOOKUP_OR_VERIFY_CLAIM.matcher(claim).replaceAll(" ");
+        rest = LEGAL_CONCLUSION.matcher(rest).replaceAll(m -> java.util.regex.Matcher.quoteReplacement(other.contains(m.group()) ? " " : m.group()));
+        rest = SUBJECT_STOP.matcher(rest.toLowerCase(java.util.Locale.ROOT)).replaceAll(" ");
+        Set<String> words = words(rest), there = words(other.toLowerCase(java.util.Locale.ROOT));
+        return words.stream().filter(there::contains).count() * 5 >= words.size() * 2L;
+    }
+
+    /** 相邻两个汉字、四个字母以上的英文词。 */
+    private static Set<String> words(String text) {
+        Set<String> words = new HashSet<>();
+        Matcher latin = LATIN_WORD.matcher(text);
+        while (latin.find()) words.add(latin.group());
+        for (int i = 0; i + 1 < text.length(); i++) {
+            String two = text.substring(i, i + 2);
+            if (two.chars().allMatch(c -> c >= 0x4E00 && c <= 0x9FFF)) words.add(two);
+        }
+        return words;
+    }
+
+    /** 逗号后面另起一件事时可以先有的连接词。 */
+    private static final Pattern AND_ALSO = Pattern.compile("\\s*(?:(?:另外?|同时|此外|综上|而且?|并且|且|又)[，,]?\\s*|(?i:(?:and|but|while|also|separately)\\b,?\\s*))?");
+    private static final Pattern STARTS_WITH_CITATION = Pattern.compile(
+            "(?:根据|依据|依照|按照|按|依)?\\s*《[^《》\\n]{1,60}》\\s*(?:[(（][^()（）\\n]{1,20}[)）])?\\s*第|(?i:(?:under|per|pursuant\\s+to|by)\\s+article\\s+\\d)");
+    /** 说了「不得、有权」这类话：前面那一小句已经把一件事说完。 */
+    private static final Pattern NORM = Pattern.compile("不得|有权|无权|应当|必须|不能|可以|(?i)\\b(?:may|shall|must|cannot)\\b");
+
+    /** 逗号两边各看这么多字：结论都挨着说，也免得很长的一句来回重看。 */
+    private static final int COMMA_REACH = 200;
+
+    /**
+     * 逗号连成的一句按「各说一件事」切开：前面已经下了结论，逗号后面又起一个「经核实」（后面还有结论）或另点一条条文。
+     * 「根据第1082条，经核实，男方不得……」「……可以请求酌减，经核实」只说了一件事，不切。
+     */
+    private static List<String> splitAtCommas(String clause) {
+        List<String> out = new ArrayList<>();
+        int from = 0;
+        for (int i = 0; i < clause.length(); i++) {
+            if (clause.charAt(i) != '，' && clause.charAt(i) != ',') continue;
+            Matcher also = AND_ALSO.matcher(clause).region(i + 1, clause.length());
+            int at = also.lookingAt() ? also.end() : i + 1;
+            Matcher claim = LOOKUP_OR_VERIFY_CLAIM.matcher(clause).region(at, clause.length()).useTransparentBounds(true);
+            boolean another = claim.lookingAt() ? LEGAL_CONCLUSION.matcher(clause.substring(claim.end(), Math.min(clause.length(), claim.end() + COMMA_REACH))).find()
+                    : STARTS_WITH_CITATION.matcher(clause).region(at, clause.length()).lookingAt();
+            if (!another) continue;
+            String before = clause.substring(Math.max(from, i - COMMA_REACH), i);
+            if (!NORM.matcher(before).find() && !LEGAL_CONCLUSION.matcher(before).find()) continue;
+            out.add(clause.substring(from, i));
+            from = i + 1;
+        }
+        out.add(clause.substring(from));
+        return out;
+    }
+
+    private static final Pattern LATIN_WORD = Pattern.compile("[a-z]{4,}");
     private static final Pattern SENTENCE_SPLIT = Pattern.compile(
             "[。！？!?\\n]+|(?<!\\b(?:Art|Sec|No|Mr|Ms|Dr|vs|Inc|Ltd|Co|p\\.a))\\.(?=\\s|$|<)");
     private static final Pattern SENTENCE_END = Pattern.compile(
@@ -230,11 +364,21 @@ public final class LawSourceDownPolicy {
     private List<CitedArticle> pendingUnverifiedCited = List.of();
     private String pendingLanguageSample = "";
     private boolean articleAttempted;
+    /** 不是按条号查的那些法规查询（law_search 等）失败或查无，之后也没再查成：同样算「有没查成的」（dev-board#3050）。 */
+    private boolean statuteSearchUnresolved;
+    /** 上面那次是查询失败，不是查过没有。 */
+    private boolean statuteSearchErrored;
 
     private final Set<ArticleKey> verifiedArticles = new HashSet<>();
     private final Set<String> verifiedBareNumbers = new HashSet<>();
     private final Set<ArticleKey> failedArticles = new HashSet<>();
+    /** 其中查询失败的（不是库里没有）。 */
+    private final Set<ArticleKey> erroredArticles = new HashSet<>();
     private final Set<String> failedBareNumbers = new HashSet<>();
+    /** 按条号查过的每一条和当时写的法名（给律师看的名字照这个写）。 */
+    private final Map<ArticleKey, String> queriedTitles = new LinkedHashMap<>();
+    /** 本轮查成过原文的，后来再查失败也还在。 */
+    private final Set<ArticleKey> everFound = new HashSet<>();
     /** 到了用户设的花费上限、没有去查的条文（dev-board#3050 C-9）。 */
     private final Set<ArticleKey> capSkipped = new HashSet<>();
     private boolean capReached;
@@ -320,14 +464,17 @@ public final class LawSourceDownPolicy {
                 : null;
         if ("get_law_article".equals(toolName)) {
             ArticleKey queried = parseGetLawArticleKey(argsJson);
+            rememberTitle(queried, argsJson);
             // 回来的条文标题都不是所查的那一条（查 584 回 585）：所查的那条没查到（#3050 第五轮 B1）
             if (dbDoc != null && queried != null && headedWithAnotherArticle(output, queried.number())) dbDoc = null;
             if (dbDoc != null) {
                 lawLookupSucceeded = true;
+                statuteSearchUnresolved = false;
                 if (queried != null) {
                     failedArticles.removeIf(k -> k.sameAs(queried));
                     capSkipped.removeIf(k -> k.sameAs(queried));
                     verifiedArticles.add(queried);
+                    everFound.add(queried);
                     recomputeBareSets();
                 } else {
                     recordVerifiedFromDoc(dbDoc, true);
@@ -335,13 +482,22 @@ public final class LawSourceDownPolicy {
             } else if (queried != null) {
                 verifiedArticles.removeIf(k -> k.sameAs(queried));
                 failedArticles.add(queried);
+                if (!success || unavailable) erroredArticles.add(queried);
+                else erroredArticles.remove(queried);
                 if (cap) capSkipped.add(queried);
                 failedBareNumbers.add(queried.number());
                 verifiedBareNumbers.remove(queried.number());
+            } else {
+                statuteSearchUnresolved = true;
+                statuteSearchErrored = !success || unavailable;
             }
             return;
         }
 
+        if (toolName.startsWith("law_search")) {
+            statuteSearchUnresolved = dbDoc == null;
+            statuteSearchErrored = !success || unavailable;
+        }
         if (dbDoc != null) {
             lawLookupSucceeded = true;
             recordVerifiedFromDoc(dbDoc, false);   // fromDatabase 已只留带条文正文的条号（#3050 第六轮 B1）
@@ -370,6 +526,7 @@ public final class LawSourceDownPolicy {
     /** 成功读取国家法律法规数据库等官方法律网页：记为查成功并收录其中的法条（不覆盖显式单条查询失败除非网页确实载有该条）。 */
     synchronized void noteOfficialPageRead(String output) {
         lawLookupSucceeded = true;
+        statuteSearchUnresolved = false;
         if (output == null || output.isBlank()) return;
         recordVerifiedFromDoc(LegalSourceCheck.fromOfficialPage(output), true);   // 只列条号的网页不算（#3050 第六轮 B1）
     }
@@ -380,6 +537,7 @@ public final class LawSourceDownPolicy {
             int hash = cite.lastIndexOf('#');
             if (hash <= 0 || hash + 1 >= cite.length()) continue;
             ArticleKey key = new ArticleKey(cite.substring(0, hash), cite.substring(hash + 1));
+            everFound.add(key);
             if (clearFailed) {
                 failedArticles.removeIf(k -> k.sameAs(key));
                 verifiedArticles.add(key);
@@ -391,6 +549,7 @@ public final class LawSourceDownPolicy {
             String soleLaw = doc.laws().iterator().next();
             for (String art : doc.articles()) {
                 ArticleKey key = new ArticleKey(soleLaw, art);
+                everFound.add(key);
                 if (clearFailed) {
                     failedArticles.removeIf(k -> k.sameAs(key));
                     verifiedArticles.add(key);
@@ -418,6 +577,13 @@ public final class LawSourceDownPolicy {
             return failedArticles.stream().anyMatch(f -> f.number().equals(item.article()) && LegalSourceCheck.sameLaw(f.law(), item.law()));
         }
         return failedBareNumbers.contains(item.article());
+    }
+
+    /** 出处提醒用：这一条本轮已经查到原文（没有法名的看裸条号）。 */
+    synchronized boolean isLookedUp(LegalSourceCheck.Item item) {
+        if (item == null || item.article() == null || isExplicitlyFailed(item)) return false;
+        if (item.law() == null) return verifiedBareNumbers.contains(item.article());
+        return verifiedArticles.stream().anyMatch(v -> v.number().equals(item.article()) && LegalSourceCheck.sameLaw(v.law(), item.law()));
     }
 
     synchronized boolean hasFailedArticles() {
@@ -472,11 +638,14 @@ public final class LawSourceDownPolicy {
         down = true;
         if (toolName != null && LegalSourceCheck.isLegalDatabase(toolName)) {
             lawLookupAttempted = true;
+            if (toolName.startsWith("law_search")) statuteSearchUnresolved = statuteSearchErrored = true;
             if ("get_law_article".equals(toolName)) {
                 ArticleKey queried = parseGetLawArticleKey(argsJson);
+                rememberTitle(queried, argsJson);
                 if (queried != null) {
                     verifiedArticles.removeIf(k -> k.sameAs(queried));
                     failedArticles.add(queried);
+                    erroredArticles.add(queried);
                     failedBareNumbers.add(queried.number());
                     verifiedBareNumbers.remove(queried.number());
                 }
@@ -600,7 +769,7 @@ public final class LawSourceDownPolicy {
      *   <li>句中如实说「未查到/未找到」且无转折断言、未写「经核实」的，跳过；</li>
      *   <li>明确提到成文法/现行法/法律规定（{@link #EXPLICIT_STATUTE_BASIS}）的，标；</li>
      *   <li>明确在说用户材料/合同/约定/判决书/凭证/案卷（{@link #NON_LEGAL_MATTER}）的，不标；</li>
-     *   <li>含法律结论（{@link #LEGAL_CONCLUSION}，如法院、可以请求、酌减、无效等）的，标（折中规则）；</li>
+     *   <li>含法律结论（{@link #LEGAL_CONCLUSION}，如法院、可以请求、酌减、无效等）的，标（折中规则）；说手头材料的话（{@link #withoutDocumentEffects}）不算；</li>
      *   <li>{@code strictAmbiguous=true}（未登录、法源不可用或本轮查过法规但无一查到）下，其余拿不准的宣称也标。</li>
      * </ol>
      */
@@ -619,19 +788,82 @@ public final class LawSourceDownPolicy {
                     prevNonBlank = sentence;
                     continue;
                 }
-                if (EXPLICIT_STATUTE_BASIS.matcher(context).find()) return true;
+                String own = withoutDocumentEffects(context);
+                if (EXPLICIT_STATUTE_BASIS.matcher(own).find()) return true;
                 if (onlyReportsDocument(context)) {
                     prevNonBlank = sentence;
                     continue;
                 }
-                if (LEGAL_CONCLUSION.matcher(context).find()) return true;
-                if (NON_LEGAL_MATTER.matcher(context).find()) {
+                if (LEGAL_CONCLUSION.matcher(own).find()) return true;
+                if (!own.equals(context) || NON_LEGAL_MATTER.matcher(context).find()) {
                     prevNonBlank = sentence;
                     continue;
                 }
                 if (strictAmbiguous) return true;
             }
             prevNonBlank = sentence;
+        }
+        return false;
+    }
+
+    /** 本轮有的法规查到了、有的没查成。 */
+    private boolean partlyLookedUp() {
+        return lawLookupSucceeded && (!failedArticles.isEmpty() || statuteSearchUnresolved);
+    }
+
+    /**
+     * 没点条号却写了「经核实」的说法，这一轮该不该标未核实（桌面与手机端同一口径，dev-board#3050）：
+     * 一次没查成的按 {@link #hasUnverifiedLegalClaim}；查成一部分的见 {@link #hasPartialClaim}；全部查成的不标。
+     */
+    public synchronized boolean hasUnverifiedClaim(String answer) {
+        if (!lawLookupSucceeded) return hasUnverifiedLegalClaim(answer, isStrictAmbiguous());
+        return partlyLookedUp() && hasPartialClaim(answer, lookupErrored());
+    }
+
+    /** 没查到的那几条里，有没有是查询失败（断网、积分不足等），而不是查过、库里没有。 */
+    private boolean lookupErrored() {
+        return statuteSearchErrored && statuteSearchUnresolved || failedArticles.stream().anyMatch(erroredArticles::contains);
+    }
+
+    /**
+     * 查成一部分时：整篇没点条号的，从严；点了条号的，只看哪一句写了「经核实」、自己下了法律结论，本句没点条号，
+     * 下一句也不是它的出处（{@link #sourcedByNext}），说的又不是点了条号的那几句已经说过的结论（那是在复述查到的条文）。
+     * 有查询失败的再细一层：分号隔开的、逗号后另说一件事的（{@link #splitAtCommas}）各看各的，结论词相同、说的却是另一件事的也算没有出处。
+     */
+    private boolean hasPartialClaim(String answer, boolean errored) {
+        if (!cites(answer)) return hasUnverifiedLegalClaim(answer, true);
+        List<String> parts = new ArrayList<>();
+        // 分号另一头就点着条号的那几小句：换了结论词、说的仍是同一件事的，是在复述那一条
+        Set<Integer> besideCitation = new HashSet<>();
+        for (String sentence : SENTENCE_SPLIT.split(answer)) {
+            if (sentence.isBlank()) continue;
+            Matcher claim = LOOKUP_OR_VERIFY_CLAIM.matcher(sentence);
+            if (!errored || !claim.find()) {
+                parts.add(sentence);
+                continue;
+            }
+            boolean beside = cites(sentence);
+            for (String clause : sentence.split("[；;]")) {
+                if (clause.isBlank()) continue;
+                // 「经核实」管整句：分号隔开的小句自己没写的，补上再看
+                boolean carries = LOOKUP_OR_VERIFY_CLAIM.matcher(clause).find() || cites(clause) || HONEST_NOT_FOUND.matcher(clause).find();
+                for (String part : splitAtCommas(carries ? clause : claim.group() + "，" + clause)) {
+                    if (beside) besideCitation.add(parts.size());
+                    parts.add(part);
+                }
+            }
+        }
+        String cited = String.join("\n", parts.stream().filter(this::cites).toList());
+        for (int i = 0; i < parts.size(); i++) {
+            String part = parts.get(i);
+            int next = i + 1;
+            if (next < parts.size() && SOURCE_HEADING.matcher(parts.get(next)).matches()) next++;
+            if (cites(part) || next < parts.size() && cites(parts.get(next)) && sourcedByNext(part, parts.get(next))) continue;
+            if (UNVERIFIED_MARK.matcher(part).find() || !hasUnverifiedLegalClaim(part, false)) continue;
+            List<String> conclusions = LEGAL_CONCLUSION.matcher(part).results().map(java.util.regex.MatchResult::group).toList();
+            if (conclusions.isEmpty()) continue;
+            boolean repeated = conclusions.stream().anyMatch(cited::contains) || besideCitation.contains(i);
+            if (!repeated || errored && !sameSubject(part, cited)) return true;
         }
         return false;
     }
@@ -796,9 +1028,9 @@ public final class LawSourceDownPolicy {
                                 + "and explicitly correct any earlier claim of verification.");
             }
         }
-        // 查到了一部分、另一部分查询失败或查无，回答又没点出条号却写了「经核实」：也要更正（dev-board#3050）
-        boolean partial = lawLookupSucceeded && !failedArticles.isEmpty() && !citesStatute(answer);
-        if ((!lawLookupSucceeded || partial) && hasUnverifiedLegalClaim(answer, isStrictAmbiguous())) {
+        // 查到了一部分、另一部分查询失败或查无，回答没点条号却写了「经核实」：也要更正（dev-board#3050）
+        if (hasUnverifiedClaim(answer)) {
+            boolean partial = partlyLookedUp();
             finalReminded = true;
             pendingCorrection = true;
             pendingClaimOnly = true;
@@ -883,7 +1115,8 @@ public final class LawSourceDownPolicy {
             pendingCapDisplays = List.of();
             pendingNeverCalled = false;
             boolean marked = UNVERIFIED_MARK.matcher(answer).find();
-            boolean stillClaims = claimOnly ? hasUnverifiedLegalClaim(answer, true) : claimsVerified(answer);
+            boolean stillClaims = partial ? hasPartialClaim(answer, lookupErrored())
+                    : claimOnly ? hasUnverifiedLegalClaim(answer, true) : claimsVerified(answer);
             boolean hasLoginReason = down || !notOfferedNotSignedIn || NOT_SIGNED_IN_REASON.matcher(answer).find();
             // 逐条看：别处有一个「未核实」不替仍未标的那一条作保（dev-board#3050）
             List<String> stillUnmarked = marked ? stillUnmarked(answer, unverifiedCited) : unverified;
@@ -925,8 +1158,8 @@ public final class LawSourceDownPolicy {
     }
 
     /**
-     * 交给出处提醒的带条号引用里，出处提醒没有拿定的那几条（没找完、账记满了、交办运行不出出处提醒）：在正文补「未核实」。
-     * decided：出处提醒已经拿定的引用（点了名的、在文件里找到出处的），这些不再说。没有要补的就是 null；取一次即清空。
+     * 交给出处提醒的带条号引用里，出处提醒没有看过的那几条（没有案件文件服务）：在正文补「未核实」。
+     * decided：出处提醒已经说过的引用（点了名的、找到出处的、说了没核对完的），这些不再说。没有要补的就是 null；取一次即清空。
      */
     public synchronized String deferredNotice(Collection<LegalSourceCheck.Item> decided) {
         List<CitedArticle> left = deferredCited.stream().filter(c -> decided == null || decided.stream().noneMatch(i ->
@@ -943,8 +1176,9 @@ public final class LawSourceDownPolicy {
                 : fallbackNotice(sample, !down && notOfferedNotSignedIn, !down && !notOfferedNotSignedIn, named);
     }
 
-    /** 手机端无具体条号但写了核实宣称时的末段提醒（按本轮未下发工具 / 法源不可用 / 未查成区分文案）。 */
+    /** 手机端无具体条号但写了核实宣称时的末段提醒（按本轮只查成一部分 / 未下发工具 / 法源不可用 / 未查成区分文案）。 */
     public synchronized String mobileClaimFallbackNotice(String languageSample) {
+        if (partlyLookedUp()) return partialFailureNotice(languageSample).stripLeading();
         return fallbackNotice(languageSample, !down && notOfferedNotSignedIn, !down && !notOfferedNotSignedIn, List.of()).stripLeading();
     }
 
@@ -1032,7 +1266,7 @@ public final class LawSourceDownPolicy {
     private List<String> stillUnmarked(String answer, List<CitedArticle> pending) {
         if (pending.isEmpty()) return List.of();
         if (!claimsVerified(answer) && hasGlobalUnverifiedDisclaimer(answer, sentenceSpans(answer))) return List.of();
-        List<ArticleKey> mentioned = extractStatuteCitations(answer).stream().map(CitedArticle::key).toList();
+        List<ArticleKey> mentioned = citations(answer).stream().map(CitedArticle::key).toList();
         List<ArticleKey> open = unverifiedCited(answer, false, false).stream().map(CitedArticle::key).toList();
         // 没写条号的原文引用：更正里有一句既说未核实、又指明是所引条文 / 原文的，才算标了（#3050 第六轮 B6）；
         // 这一句点了条号的（「第585条原文未核实」）说的是那一条的原文，不算标了没写条号的引文（#3050 第七轮 B4）
@@ -1055,7 +1289,7 @@ public final class LawSourceDownPolicy {
     }
 
     private List<CitedArticle> unverifiedCited(String answer, boolean onlyExplicitlyFailed, boolean ignoreSentenceMark) {
-        List<CitedArticle> cited = extractStatuteCitations(answer);
+        List<CitedArticle> cited = citations(answer);
         if (neverCalled()) cited = withQuotedProvisions(answer, cited.stream().filter(LawSourceDownPolicy::namedOrStatuteSized).toList());
         if (cited.isEmpty()) return List.of();
         List<int[]> sentences = sentenceSpans(answer);
@@ -1225,6 +1459,115 @@ public final class LawSourceDownPolicy {
 
     private boolean isFailedKey(ArticleKey key) {
         return failedArticles.stream().anyMatch(f -> f.sameAs(key));
+    }
+
+    /** 回答引的法条，加上本轮按条号查过的规章（名字以「办法、规定」结尾，和公司制度分不清，没查过的不认）。 */
+    private List<CitedArticle> citations(String answer) {
+        List<CitedArticle> statutes = extractStatuteCitations(answer), regulations = regulations(answer);
+        if (regulations.isEmpty()) return statutes;
+        List<CitedArticle> out = new ArrayList<>(regulations);
+        statutes.stream().filter(c -> !overlaps(regulations, c.start(), c.end())).forEach(out::add);
+        out.sort(Comparator.comparingInt(CitedArticle::start));
+        return out;
+    }
+
+    private boolean cites(String text) {
+        return !citations(text).isEmpty();
+    }
+
+    /** 「公司《差旅费管理办法》」「我司的《……》」：说的是自己的制度。 */
+    private static final Pattern OWN_RULES_BEFORE = Pattern.compile(
+            "(?:(?<!上市)公司|我司|贵司|该司|集团|单位|本所|内部|甲方|乙方|双方)(?:现行|内部|自己|制定|发布)?的?\\s*《?$");
+    private static final int SHORTEST_REGULATION_NAME = 6;
+
+    private List<CitedArticle> regulations(String answer) {
+        if (answer == null || answer.isBlank()) return List.of();
+        List<ArticleKey> queried = queriedTitles.entrySet().stream().filter(e -> !statuteTitle(e.getValue())).map(Map.Entry::getKey).toList();
+        if (queried.isEmpty()) return List.of();
+        List<CitedArticle> out = new ArrayList<>();
+        for (LawCitation c : LawCitation.findAll(answer)) {
+            String num = normalizeArticleNumber(c.articleNumber());
+            if (num == null || isStatuteTitle(c) || ownRules(answer, answer.lastIndexOf('《', c.start()))) continue;
+            ArticleKey key = new ArticleKey(LegalSourceCheck.norm(c.lawTitle()), num);
+            if (queried.stream().noneMatch(q -> q.number().equals(num) && sameRegulation(q.law(), key.law()))) continue;
+            out.add(new CitedArticle(key, (c.raw().startsWith("第") ? "《" + c.lawTitle() + "》" + c.raw() : c.raw()).strip(), c.start(), c.end()));
+        }
+        // 没写书名号的，按查过的名字找
+        for (String law : new LinkedHashSet<>(queried.stream().map(ArticleKey::law).toList())) {
+            Matcher m = Pattern.compile(Pattern.quote(law) + "\\s*(?:[(（][^()（）\\n]{1,20}[)）])?\\s*(" + BARE_ARTICLE.pattern() + ")").matcher(answer);
+            while (m.find()) {
+                String num = m.group("art") == null ? null : normalizeNumberParts(m.group("art"), m.group("sub"));
+                ArticleKey key = new ArticleKey(law, num);
+                if (num == null || !queried.contains(key) || overlaps(out, m.start(), m.end()) || ownRules(answer, m.start())) continue;
+                out.add(new CitedArticle(key, m.group().strip(), m.start(), m.end()));
+            }
+        }
+        return out;
+    }
+
+    private static boolean ownRules(String answer, int titleStart) {
+        return titleStart > 0 && OWN_RULES_BEFORE.matcher(answer.substring(Math.max(0, titleStart - 12), titleStart)).find();
+    }
+
+    /** 同名，或一个是另一个去掉发文机关、地区后的简称。 */
+    private static boolean sameRegulation(String a, String b) {
+        return a.equals(b) || Math.min(a.length(), b.length()) >= SHORTEST_REGULATION_NAME && (a.endsWith(b) || b.endsWith(a));
+    }
+
+    /** 回答引了、按条号查过没查成的规章：手机端的出处提醒（{@link LegalSourceCheck#find}）不认规章，由这里点名。 */
+    public synchronized List<String> unretrievedRegulations(String answer) {
+        List<CitedArticle> regulations = regulations(answer);
+        return regulations.isEmpty() ? List.of() : displays(unverifiedCited(answer, true, false).stream().filter(regulations::contains).toList());
+    }
+
+    private void rememberTitle(ArticleKey queried, String argsJson) {
+        if (queried != null) queriedTitles.putIfAbsent(queried,
+                cn.hutool.json.JSONUtil.parseObj(argsJson).getStr("title", "").replaceAll("[《》]", "").strip());
+    }
+
+    /**
+     * 本轮按条号查过、查询失败、到最后也没查成的条文，回答给了法律结论却没提到它：回答下方写明这几条没查成（dev-board#3050）。
+     * 正文提到了的由正文点名，namedBelow（下方已点名的）不重复；查过、库里没有的不说。没有就是空串。
+     */
+    public synchronized String neverRetrievedNotice(String answer, Collection<LegalSourceCheck.Item> namedBelow) {
+        if (queriedTitles.keySet().stream().noneMatch(this::neverRetrieved) || !givesLegalConclusion(answer)) return "";
+        List<CitedArticle> mentioned = citations(answer);
+        List<ArticleKey> left = new ArrayList<>();
+        for (ArticleKey k : queriedTitles.keySet()) {
+            if (!neverRetrieved(k) || left.stream().anyMatch(k::sameAs) || mentioned.stream().anyMatch(c -> equivalent(c.key(), k))) continue;
+            if (namedBelow.stream().anyMatch(i -> equivalent(new ArticleKey(i.law(), i.article() == null ? "" : i.article()), k))) continue;
+            left.add(k);
+        }
+        return left.isEmpty() ? "" : com.checkba.service.assignment.AssignmentTexts.neverRetrievedNotice(answer,
+                left.stream().map(k -> Map.entry(queriedTitles.get(k), k.number())).toList());
+    }
+
+    private boolean neverRetrieved(ArticleKey k) {
+        return failedArticles.contains(k) && (erroredArticles.contains(k) || capSkipped.contains(k)) && everFound.stream().noneMatch(k::sameAs);
+    }
+
+    /** 点了条文的句子里这些就是结论；没点条文的只认「不得、有权、无权」，且说的不是合同、材料。 */
+    private static final Pattern PLAIN_NORM = Pattern.compile("不得(?!不)|有权|无权|(?i)\\b(?:may|must|shall)\\s+not\\b(?!\\s+(?:need|want|have|be\\s+able))");
+    /** 英文的改稿汇报（中文的见 {@link #DOCUMENT_EDIT_CONTEXT}）。 */
+    private static final Pattern REPORTS_EDIT = Pattern.compile("(?i)\\b(?:I|we)(?:\\s+have|['’]ve)?\\s+(?:now\\s+|also\\s+)?(?:changed|revised|amended|edited|updated|reworded|rewritten|replaced|inserted|added|deleted|removed)\\b");
+    private static final Pattern ASKS = Pattern.compile("(?:[？?]|吗[。.]?)\\s*$");
+
+    /** 回答有没有给法律结论：改稿汇报、转述文书、核对材料、提问、如实说没查到、已标未核实的都不算；拿不准的算。 */
+    private boolean givesLegalConclusion(String answer) {
+        if (answer == null || answer.isBlank()) return false;
+        List<int[]> spans = sentenceSpans(answer);
+        if (!claimsVerified(answer) && hasGlobalUnverifiedDisclaimer(answer, spans)) return false;
+        for (int[] span : spans) {
+            String s = answer.substring(span[0], span[1]);
+            if (s.isBlank() || ASKS.matcher(s).find() || UNVERIFIED_MARK.matcher(s).find()
+                    || HONEST_NOT_FOUND.matcher(s).find() && !NOT_FOUND_BUT_ASSERTS.matcher(s).find()) continue;
+            if (OWN_JUDGMENT.matcher(s).find()) return true;
+            if (DOCUMENT_EDIT_CONTEXT.matcher(s).find() || REPORTS_EDIT.matcher(s).find() || onlyReportsDocument(s)) continue;
+            if (LEGAL_CONCLUSION.matcher(withoutDocumentEffects(s)).find()) return true;
+            if (NORM.matcher(s).find() && cites(s)) return true;
+            if (PLAIN_NORM.matcher(s).find() && !NON_LEGAL_MATTER.matcher(s).find()) return true;
+        }
+        return false;
     }
 
     private static List<CitedArticle> extractStatuteCitations(String answer) {
