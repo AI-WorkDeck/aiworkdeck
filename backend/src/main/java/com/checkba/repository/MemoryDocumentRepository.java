@@ -15,6 +15,10 @@ import java.util.Optional;
 public interface MemoryDocumentRepository extends JpaRepository<MemoryDocument, Long> {
     Optional<MemoryDocument> findBySpaceIdAndPath(String spaceId, String path);
 
+    /** Only the source of a page; loads no document, so a later locked read still sees the latest revision. */
+    @Query("select d.sourceMemoryUid from MemoryDocument d where d.spaceId = :spaceId and d.path = :path")
+    Optional<String> findSourceMemoryUid(@Param("spaceId") String spaceId, @Param("path") String path);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select d from MemoryDocument d where d.spaceId = :spaceId and d.path = :path")
     Optional<MemoryDocument> findLockedBySpaceIdAndPath(@Param("spaceId") String spaceId,

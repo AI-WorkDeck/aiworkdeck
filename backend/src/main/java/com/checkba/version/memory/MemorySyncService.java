@@ -246,6 +246,9 @@ public class MemorySyncService {
             if (!offline && fetchedSha != null) {
                 integrateRemote(realm, fetchedSha);
             }
+            if (cfg != null && !offline) {
+                dropUnsendableHistory(realm, fetchedSha);
+            }
             String committed = exportRealm(realm);
 
             boolean pushed = false;
@@ -287,6 +290,31 @@ public class MemorySyncService {
             log.warn("push 回灌记忆失败（已吞，下一轮同步自愈）: {}", repoKey, e);
         } finally {
             lock.unlock();
+        }
+    }
+
+    /** Ids of this matter's notes that belong to one conversation, as this database knows them. */
+    public java.util.Set<String> conversationOnlyUids(MemoryRealm realm) {
+        if (realm == null || realm.kind() != MemoryRealm.Kind.PROJECT) return java.util.Set.of();
+        java.util.Set<String> uids = entryRepository.findConversationOnlyUids(realm.ownerId());
+        return uids == null ? java.util.Set.of() : uids;
+    }
+
+    /**
+     * 旧版本在这台电脑上落过、还没推出去的提交里若有「只属于一段对话」的笔记，案件库会整批拒收
+     * （{@link MemoryReceiveGuard}），这台电脑就永远推不出去。远端已经整合进 DB 之后，把本地
+     * 历史退回远端那一版（远端还是空仓就清空），再由这一轮的导出从 DB 重新写出——笔记本身留在
+     * DB 里，不会进仓库。
+     */
+    private void dropUnsendableHistory(MemoryRealm realm, String fetchedSha) {
+        if (realm.kind() != MemoryRealm.Kind.PROJECT) return;
+        String repoKey = realm.repoKey();
+        if (!repoService.hasUnsendableChange(repoKey, fetchedSha, conversationOnlyUids(realm))) return;
+        log.warn("记忆仓库本地历史含不能共享的笔记，退回远端版本后重新导出: {}", repoKey);
+        if (fetchedSha != null) {
+            repoService.hardResetTo(repoKey, fetchedSha);
+        } else {
+            repoService.discardLocalHistory(repoKey);
         }
     }
 
@@ -402,6 +430,7 @@ public class MemorySyncService {
         if (changes.isEmpty()) return;
         Map<String, MemoryEntry> byUid = realmRowsByUid(realm);
         ImportContext ctx = new ImportContext(realm);
+        Set<String> shared = sharedUids(realm, toRef);
         for (FileChange c : changes) {
             Matcher m = FILE_PATH.matcher(c.path());
             if (!m.matches()) continue;
@@ -420,7 +449,7 @@ public class MemorySyncService {
                     log.warn("记忆文件格式不合法，跳过: {} {}", repoKey, c.path());
                     continue;
                 }
-                applyFileToDatabase(realm, data, byUid, ctx);
+                applyFileToDatabase(realm, withoutPrivateLinks(realm, data, shared), byUid, ctx, shared);
             } catch (Exception e) {
                 log.warn("回灌单条记忆失败，跳过: {} {}", repoKey, c.path(), e);
             }
@@ -428,7 +457,7 @@ public class MemorySyncService {
     }
 
     private void applyFileToDatabase(MemoryRealm realm, MemoryFileData data,
-                                     Map<String, MemoryEntry> byUid, ImportContext ctx) {
+                                     Map<String, MemoryEntry> byUid, ImportContext ctx, Set<String> shared) {
         MemoryEntry row = byUid.get(data.uid());
         if (data.tombstone()) {
             if (memoryDocumentService != null) {
@@ -441,7 +470,10 @@ public class MemorySyncService {
         }
         if (row != null) {
             MemoryFileData current = toFileData(realm, row, ctx);
-            if (data.semanticallyEquals(current)) return; // 防乒乓：语义相同不落库
+            Set<String> known = new HashSet<>(shared);
+            known.addAll(byUid.keySet());
+            // 防乒乓：语义相同不落库。只差旧版本留下的那几行链接也算相同——落库会给旧文字一个新时间
+            if (data.semanticallyEquals(withoutPrivateLinks(realm, current, known))) return;
             long fileTs = data.updatedAtMs() == null ? 0L : data.updatedAtMs();
             long rowTs = current.updatedAtMs() == null ? 0L : current.updatedAtMs();
             if (fileTs < rowTs) return; // 本地更晚（LWW 本地胜），导出阶段会把本地内容写回文件
@@ -506,6 +538,8 @@ public class MemorySyncService {
         }
         ImportContext ctx = new ImportContext(realm);
         Path work = repoService.workTree(repoKey);
+        Set<String> shared = sharedUids(realm, "HEAD");
+        shared.addAll(byUid.keySet());
         try {
             // 1) DB 行 → 文件
             for (MemoryEntry row : rows) {
@@ -515,7 +549,7 @@ public class MemorySyncService {
                 String rel = scope + "/" + row.getUid() + ".md";
                 Path target = work.resolve(rel).normalize();
                 if (!target.startsWith(work)) continue;
-                MemoryFileData desired = toFileData(realm, row, ctx);
+                MemoryFileData desired = withoutPrivateLinks(realm, toFileData(realm, row, ctx), shared);
                 if (Files.exists(target)) {
                     MemoryFileData existing = MemoryFileCodec.decode(row.getUid(), Files.readAllBytes(target));
                     if (existing != null && existing.tombstone()) {
@@ -528,7 +562,8 @@ public class MemorySyncService {
                         byUid.remove(row.getUid());
                         continue;
                     }
-                    if (existing != null && existing.semanticallyEquals(desired)) continue; // 防乒乓
+                    // 防乒乓；旧版本写的总表只多那几行时也不动它（改写要么压不过它的时间，要么给旧文字一个新时间）
+                    if (existing != null && withoutPrivateLinks(realm, existing, shared).semanticallyEquals(desired)) continue;
                 }
                 Files.createDirectories(target.getParent());
                 Files.write(target, MemoryFileCodec.encode(desired));
@@ -557,6 +592,29 @@ public class MemorySyncService {
             throw new VersionException("导出记忆失败: " + repoKey, e);
         }
         return repoService.commitAll(repoKey, "记忆更新", AUTHOR_NAME, AUTHOR_EMAIL);
+    }
+
+    /** 仓库里大家都有的记忆。 */
+    private Set<String> sharedUids(MemoryRealm realm, String ref) {
+        Set<String> out = new HashSet<>();
+        if (realm.kind() != MemoryRealm.Kind.PROJECT || repoService.resolveRef(realm.repoKey(), ref) == null) return out;
+        for (String path : repoService.listPaths(realm.repoKey(), ref)) {
+            Matcher m = FILE_PATH.matcher(path);
+            if (m.matches() && realm.scopes().contains(m.group(1))) out.add(m.group(2));
+        }
+        return out;
+    }
+
+    /**
+     * 早先的版本在项目总表里列出过只属于一次对话的记忆（标题与摘要）。指向「不在 known 里」的生成链接去掉，
+     * 人写的文字与时间都不动（dev-board#2668）。
+     */
+    private static MemoryFileData withoutPrivateLinks(MemoryRealm realm, MemoryFileData d, Set<String> known) {
+        if (realm.kind() != MemoryRealm.Kind.PROJECT || d.tombstone()) return d;
+        String clean = com.checkba.service.ai.memory.document.MemoryDocumentService.withLinksOnlyTo(d.memoryValue(), known::contains);
+        return Objects.equals(clean, d.memoryValue()) ? d : new MemoryFileData(d.uid(), d.scope(), d.memoryType(), d.memoryKey(), clean,
+                d.importanceScore(), d.isProtected(), d.conversationId(), d.author(), d.sourceFileUid(), d.metadata(),
+                d.createdAtMs(), d.updatedAtMs(), false);
     }
 
     /** 缺 uid 的存量行就地回填 UUID（仿清单 v2 回填），幂等：已有 uid 的行分毫不动。 */
