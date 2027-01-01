@@ -77,13 +77,15 @@ function sections(types, { extra = '', evenAndOdd = false } = {}) {
 function varied(list, more = {}) {
   const headers = {}, last = list.length - 1
   const body = list.map(([type, extra = '', own = {}, count = 2, held = '', first = ''], i) => {
-    const refs = Object.entries(own).map(([key, words]) => { const [kind, when] = key.split(' '), id = kind + when + i; headers[id] = p(r(words)); return `<w:${kind}Reference w:type="${when}" r:id="${id}"/>` }).join('')
+    const refs = Object.entries(own).map(([key, words]) => { const [kind, when] = key.split(' '), id = kind + when + i; headers[id] = words === LINE ? LINE : p(r(words)); return `<w:${kind}Reference w:type="${when}" r:id="${id}"/>` }).join('')
     const properties = `<w:sectPr>${refs}${type && `<w:type w:val="${type}"/>`}${extra.includes('<w:pgSz') ? '' : UPRIGHT}${extra}</w:sectPr>`
     const words = Array.isArray(count) ? count.map(r) : Array.from({ length: count }, (_, n) => r(`第${i + 1}节第${n + 1}段`)), end = words.pop() || ''
     return first + words.map(inner => p(inner)).join('') + (i < last ? p(end + held, properties) : p(end) + properties)
   }).join('')
   return docx(body, { headers, ...more })
 }
+/** A header or footer of a drawn line and no words. */
+const LINE = p('', '<w:pBdr><w:bottom w:val="double" w:sz="12" w:space="1" w:color="FF0000"/></w:pBdr>')
 const UPRIGHT = '<w:pgSz w:w="11906" w:h="16838"/>', TURNED = '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>', FIRST = '<w:titlePg/>'
 const TABLE = `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>${p(r('表内文字'))}</w:tc></w:tr></w:tbl>`
 const BOX = `<w:r><w:pict><v:rect xmlns:v="urn:schemas-microsoft-com:vml" id="box" style="position:absolute;margin-left:200pt;margin-top:0;width:90pt;height:40pt;z-index:1"><v:textbox><w:txbxContent>${p(r('框内文字'))}</w:txbxContent></v:textbox></v:rect></w:pict></w:r>`
@@ -190,6 +192,14 @@ export const cases = async () => [
   ['sections cover with a header and no footer, more sections', await varied([['', FIRST, { 'footer default': '脚', 'header first': '首' }], ['', FIRST]]), true],
   ['sections cover with a footer and no header', await varied([['', FIRST, { 'footer first': '首', 'header default': '眉' }]]), true],
   ['sections first page left blank later', await varied([['', '', { 'header default': '常', 'footer default': '脚' }], ['', ''], ['', FIRST]]), true],
+  // The header or footer there is has no words (dev-board#3235): the engine puts that of the section before on the first page.
+  ['sections first page after a header of a drawn line', await varied([['', '', { 'header default': '甲' }], ['', FIRST, { 'header default': LINE }]]), true],
+  ['sections first page after an empty header', await varied([['', '', { 'header default': '甲' }], ['', FIRST, { 'header default': '' }]]), true],
+  ['sections first page after an empty header and footer', await varied([['', '', { 'header default': '甲', 'footer default': '脚' }], ['', FIRST, { 'header default': '', 'footer default': '' }]]), true],
+  ['sections first pages in both, an empty header in the later one', await varied([['', FIRST, { 'header default': '甲' }], ['', FIRST, { 'header default': '' }]]), false],
+  ['sections first page after a header with words of its own', await varied([['', '', { 'header default': '甲' }], ['', FIRST, { 'header default': '乙' }]]), true],
+  ['sections cover with a header and a drawn line for a footer', await varied([['', FIRST, { 'footer default': LINE, 'header first': '封面' }]]), true],
+  ['sections first page after an empty header, then one more', await varied([['', '', { 'header default': '甲', 'footer default': '脚' }], ['', FIRST, { 'header default': '' }], ['', '']]), true],
   ['sections number formats', await varied([['', numbered('w:fmt="numberInDash"')], ['', numbered('w:fmt="chineseCounting"')], ['', numbered('w:start="1" w:chapStyle="1" w:chapSep="hyphen"')]]), true],
   ['sections next column', await varied([['', '<w:cols w:num="2" w:space="425"/>'], ['nextColumn', '<w:cols w:num="2" w:space="425"/>'], ['', '']]), true],
   ['sections with a page setup of their own', await setUp(), true],
@@ -329,10 +339,11 @@ export async function story(bytes) {
     for (const [, id, xml] of (await read(`word/${kind}s.xml`)).matchAll(new RegExp(`<w:${kind} [^>]*w:id="(-?\\d+)"[^>]*>([^]*?)</w:${kind}>`, 'g'))) notes[kind[0] + id] = text(xml).trim()
   }
   const xml = await read('word/document.xml'), evenAndOdd = /<w:evenAndOddHeaders\/>/.test(await read('word/settings.xml')), shown = {}, sections = []
+  const saidIn = async name => { const part = await read(name); return text(part).replace(/¶+$/, '') + (part.includes('w:val="double"') ? '(line)' : '') }
   // The first section has nothing to run on from.
   // Word itself puts an empty paragraph after a table that ends a header, so empty ones at the end do not count.
   for (const [, properties] of xml.matchAll(/<w:sectPr[ >]([^]*?)<\/w:sectPr>/g)) {
-    for (const [ref, kind] of properties.matchAll(/<w:(header|footer)Reference\s[^>]*>/g)) shown[`${kind} ${attr(ref, 'w:type')}`] = text(await read(rels[attr(ref, 'r:id')])).replace(/¶+$/, '')
+    for (const [ref, kind] of properties.matchAll(/<w:(header|footer)Reference\s[^>]*>/g)) shown[`${kind} ${attr(ref, 'w:type')}`] = await saidIn(rels[attr(ref, 'r:id')])
     const inUse = key => key.endsWith('default') || (key.endsWith('even') ? evenAndOdd : /<w:titlePg\/>/.test(properties))
     const [paper, numbers] = ['pgSz', 'pgNumType'].map(name => properties.match(new RegExp(`<w:${name} [^>]*>`))?.[0] || '')
     const own = { paper: `${attr(paper, 'w:w')} ${attr(paper, 'w:h')}`, first: /<w:titlePg\/>/.test(properties), numbers: [attr(numbers, 'w:start'), attr(numbers, 'w:fmt') || 'decimal', attr(numbers, 'w:chapStyle')].join(' ') }

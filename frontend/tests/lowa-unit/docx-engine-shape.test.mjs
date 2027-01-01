@@ -352,6 +352,21 @@ test('a first page with no header of its own anywhere gets a blank one, which th
   assert.deepEqual([...early.matchAll(/r:id="(\w+)"/g)].map(m => m[1]), ['header1', 'awdBlank_header', 'footer1'])
 })
 
+test('a first page gets a blank header also where the usual one has no words', async () => {
+  const headers = { header1: p(t('甲')), header2: p(''), header3: p('', '<w:pBdr><w:bottom w:val="double" w:sz="12" w:space="1" w:color="FF0000"/></w:pBdr>'), footer1: p(''), header4: p(t('封面')) }
+  const ref = (kind, type, id) => `<w:${kind}Reference w:type="${type}" r:id="${id}"/>`, blank = kind => ref(kind, 'first', 'awdBlank_' + kind)
+  const opened = async (...list) => sectionsIn(await read((await shapeForEngine(await docx(list.map((one, i) => i < list.length - 1 ? p(t('字'), section(one)) : p(t('字')) + section(one)).join(''), { headers }))).bytes))
+  const usual = ref('header', 'default', 'header1') + A4, first = '<w:titlePg/>'
+  for (const id of ['header2', 'header3']) {
+    const later = (await opened(usual, ref('header', 'default', id) + A4 + first))[1]
+    assert.ok(later.includes(blank('header')), id + ': else the engine shows the header of the section before')
+    assert.doesNotMatch(later, /awdBlank_footer/, 'no section has a footer')
+  }
+  assert.ok((await opened(usual, ref('header', 'default', 'header2') + A4, A4 + first))[2].includes(blank('header')), 'taken over from the section before')
+  const cover = (await opened(ref('footer', 'default', 'footer1') + ref('header', 'first', 'header4') + A4 + first))[0]
+  assert.ok(cover.includes(blank('footer')), 'a cover with a header of its own and an empty footer')
+})
+
 test('the first-page header and footer are opened behind the others, the header first', async () => {
   const headers = { header1: p(t('首')), header2: p(t('双')), footer1: p(t('脚')), footer2: p(''), footer3: p(t('双')) }
   const ref = (kind, type, id) => `<w:${kind}Reference w:type="${type}" r:id="${id}"/>`
