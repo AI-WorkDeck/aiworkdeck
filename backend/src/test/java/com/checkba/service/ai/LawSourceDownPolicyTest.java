@@ -336,7 +336,7 @@ class LawSourceDownPolicyTest {
 
         // 英文同理：585 查到、584 失败 -> 只点名 584
         LawSourceDownPolicy en = new LawSourceDownPolicy();
-        en.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", true, "当事人可以约定违约金。");
+        en.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", true, "《中华人民共和国民法典》第五百八十五条 当事人可以约定违约金。"); // #2924 r11 BLOCKING 1：回执带法名才算出处
         en.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"584\"}", false, DOWN);
         assertNull(en.finalAnswerReminder("Article 585 of the Civil Code allows adjustment of liquidated damages."));
         assertNotNull(en.finalAnswerReminder("Under Article 585 of the Civil Code and Article 584 of the Civil Code, damages are recoverable."));
@@ -555,8 +555,9 @@ class LawSourceDownPolicyTest {
 
         // 2) 某条只在别的结果里被提到，查它本身失败 -> 不能被当成查到（get_law_article 正文交叉引用 & law_search 摘要均如此）
         LawSourceDownPolicy b1 = new LawSourceDownPolicy();
+        // #2924 r11 BLOCKING 1：输入补上回执里这一条的法名抬头（真实回执 get_article.raw 就带），断言不变
         b1.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"584\"}", true,
-                "第五百八十四条 当事人一方不履行合同义务造成损失的，损失赔偿额应当相当于因违约所造成的损失（参见本法第五百八十五条）。");
+                "《中华人民共和国民法典》第五百八十四条 当事人一方不履行合同义务造成损失的，损失赔偿额应当相当于因违约所造成的损失（参见本法第五百八十五条）。");
         b1.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}", false, DOWN);
         String remB1 = b1.finalAnswerReminder("按《民法典》第584条赔偿损失，按《民法典》第585条酌减违约金。");
         assertNotNull(remB1, "585 只在 584 正文里被提到且查自身失败，不能算查到");

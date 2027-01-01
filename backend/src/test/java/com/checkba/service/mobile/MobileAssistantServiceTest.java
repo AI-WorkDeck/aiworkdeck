@@ -135,7 +135,7 @@ class MobileAssistantServiceTest {
         when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(),null,spec,null,false)));
         var lookup=ToolExecutionRequest.builder().id("law").name("get_law_article").arguments("{\"title\":\"民法典\",\"number\":\"585\"}").build();
         for(boolean found:new boolean[]{true,false}) {
-            when(tools.execute(anyString(),anyString(),any())).thenReturn(new ToolRegistry.ToolResult(found ? "当事人可以约定违约金。" : "未找到该条文",null,true));
+            when(tools.execute(anyString(),anyString(),any())).thenReturn(new ToolRegistry.ToolResult(found ? "《中华人民共和国民法典》第五百八十五条 当事人可以约定违约金。" : "未找到该条文",null,true)); // #2924 r11 BLOCKING 1：回执带法名才算出处
             when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(lookup))),Response.from(AiMessage.from(raw)));
             assertEquals(found ? raw : raw+note,service.chat(user,chat("违约金能调低吗")).get("answer"));
         }
@@ -179,7 +179,7 @@ class MobileAssistantServiceTest {
         assertEquals(raw+note,service.chat(user,chat("违约金能调低吗")).get("answer"),"无错误标记的法宝 900001 也应附未核实");
 
         // 对照：正常查到不误标
-        when(tools.execute(anyString(),anyString(),any())).thenReturn(new ToolRegistry.ToolResult("当事人可以约定违约金。",null,true));
+        when(tools.execute(anyString(),anyString(),any())).thenReturn(new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十五条 当事人可以约定违约金。",null,true)); // #2924 r11 BLOCKING 1：回执带法名才算出处
         when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(lookup))),Response.from(AiMessage.from(raw)));
         assertEquals(raw,service.chat(user,chat("违约金能调低吗")).get("answer"),"正常查到不能误标");
     }
@@ -221,7 +221,8 @@ class MobileAssistantServiceTest {
                 .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build();
         when(tools.execute(eq("get_law_article"), anyString(), any())).thenAnswer(inv -> {
             String a = inv.getArgument(1, String.class);
-            if (a.contains("584")) return new ToolRegistry.ToolResult("第五百八十四条 损失赔偿额应当相当于因违约所造成的损失（参见第五百八十五条）。", null, true);
+            // #2924 r11 BLOCKING 1：输入补上回执里这一条的法名抬头（真实回执 get_article.raw 就带），断言不变
+            if (a.contains("584")) return new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十四条 损失赔偿额应当相当于因违约所造成的损失（参见第五百八十五条）。", null, true);
             return new ToolRegistry.ToolResult("Error: [pkulaw_unavailable] 暂不可用", null, false);
         });
         when(model.generate(anyList(), anyList())).thenReturn(
