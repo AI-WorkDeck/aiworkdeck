@@ -164,17 +164,20 @@ const locator = { quote: '违约金为 10%' }
 
 test('没开着：打开时带上位置；没有位置时和以前一样只传文件', async () => {
   const calls = []
-  const page = { ...methods, projectId: 5, currentActiveTab: null, openFile: (...args) => calls.push(args) }
+  const page = { ...methods, projectId: 5, currentActiveTab: null, $nextTick: fn => fn(), openFile: (...args) => calls.push(args) }
   await page.handleOpenFileFromChat({ name: '买卖合同.docx', fileId: 1, locator })
   await page.handleOpenFileFromChat({ name: '买卖合同.docx', fileId: 1 })
   assert.deepEqual(calls.map(args => args.slice(1)), [[{ locator }], []])
 })
 
-test('就在眼前：不重开，把位置交给那个标签', async () => {
+test('就在眼前：不重开，把位置和键盘交给那个标签', async () => {
   const tab = { id: 1, name: '买卖合同.docx' }
-  const page = { ...methods, projectId: 5, currentActiveTab: tab, rightFiles: [], openFile: () => assert.fail('不该重开'), activateTab() {} }
+  let focused = 0
+  const page = { ...methods, projectId: 5, currentActiveTab: tab, rightFiles: [], $nextTick: fn => fn(),
+    _libreRefs: { 'left:1': { focusEditorIfSafe: () => focused++ } }, openFile: () => assert.fail('不该重开'), activateTab() {} }
   await page.handleOpenFileFromChat({ name: '买卖合同.docx', fileId: 1, locator })
   assert.equal(tab.pendingLocator, locator)
+  assert.equal(focused, 1)
 })
 
 test('并排格里点的：本案、别的案件都带着位置', async () => {
