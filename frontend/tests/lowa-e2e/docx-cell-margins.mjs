@@ -78,10 +78,11 @@ try {
     const answer = await page.evaluate(async (a, q, b64) => {
       if (b64) q.bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
       const result = { ...await window.__loExecutor.executeCommand(a, q) }
-      if (result.bytes) result.bytes = btoa(Array.from(new Uint8Array(result.bytes), c => String.fromCharCode(c)).join(''))
+      for (const k of ['bytes', 'baselineBytes']) if (result[k]) result[k] = btoa(Array.from(new Uint8Array(result[k]), c => String.fromCharCode(c)).join(''))
       return result
     }, action, params, bytes && Buffer.from(bytes).toString('base64'))
     if (answer.bytes) answer.bytes = written = new Uint8Array(Buffer.from(answer.bytes, 'base64'))
+    if (answer.baselineBytes) answer.baselineBytes = new Uint8Array(Buffer.from(answer.baselineBytes, 'base64'))
     return answer
   }
   const relay = createRelayExecutor({
@@ -93,15 +94,17 @@ try {
     assert.equal(result.success, true, action + ': ' + JSON.stringify(result).slice(0, 300))
     return result
   }
+  // As the workbench opens a file: with the export of the untouched document, which the indents are learned from.
+  const open = async bytes => assert.ok((await run('load_document', { name: 'a.docx', bytes, baseline: true })).baselineBytes, 'no baseline')
   /** Opens, changes and saves three times, opens the last one and saves it again: every time the tables have to be the same. */
   const check = async (name, source, expected, change = async () => {}) => {
     try {
-      await run('load_document', { name: 'a.docx', bytes: source })
+      await open(source)
       await change()
       await run('insert_at_cursor', { text: TYPED })
       let bytes, first
       for (const time of ['first', 'second', 'third', 'opened again']) {
-        if (time === 'opened again') await run('load_document', { name: 'a.docx', bytes })
+        if (time === 'opened again') await open(bytes)
         bytes = (await run('export_document', { name: 'a.docx' })).bytes
         const found = await tables(bytes)
         if (keep) fs.writeFileSync(path.join(keep, `${name}-${time}.docx`), bytes)
