@@ -396,12 +396,18 @@ try {
    */
   const sampleTurnToolNames = async (prompt, { settleMs = 30000 } = {}) => {
     // 每次都按提问原文重新定位这一轮：DOM 标记会被 Vue 重渲染弄丢，行内重复这四行最稳
-    const turnState = () => page.evaluate((p) => {
+    const turnState = () => page.evaluate(async (p) => {
       const turn = [...document.querySelectorAll('.conversation-turn')].filter((t) => {
         const u = t.querySelector('.user-bubble-content')
         return u && (u.innerText || '').includes(p)
       }).pop()
       if (!turn) return { turn: false, assistant: false, summaries: 0 }
+      // 答完后连着的几步收在一行 .turn-work 里，收着时里面的活动条不在 DOM 里：先点开再数
+      const shut = [...turn.querySelectorAll('.message-row.assistant .turn-work[aria-expanded="false"]')]
+      if (shut.length) {
+        shut.forEach((b) => b.click())
+        await new Promise((r) => setTimeout(r, 300))
+      }
       return {
         turn: true,
         assistant: !!turn.querySelector('.message-row.assistant'),
