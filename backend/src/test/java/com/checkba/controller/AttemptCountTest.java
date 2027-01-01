@@ -319,9 +319,9 @@ class AttemptCountTest {
     @ParameterizedTest
     @ValueSource(strings = {"key", "wx", "client"})
     void aSuccessElsewhereInTheOfficeLeavesTheFailuresAsTheyWere(String entry) {
-        for (int i = 0; i < LIMIT - 1; i++) attempt(entry, 1, false, OFFICE);
+        for (int i = 0; i < LIMIT - 1; i++) attempt(entry, i, false, OFFICE);
         assertEquals(0, attempt(entry, 2, true, OFFICE).get("code"));
-        attempt(entry, 1, false, OFFICE);
+        attempt(entry, LIMIT, false, OFFICE);
         assertEquals(1, attempt(entry, 2, true, OFFICE).get("code"));
     }
 

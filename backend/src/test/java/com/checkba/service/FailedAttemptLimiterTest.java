@@ -54,6 +54,23 @@ class FailedAttemptLimiterTest {
         assertFalse(limiter.isLocked("k"));
     }
 
+    /** 别处记着的失败也算进上限，同一个账号不重复算；锁上以后才出结果的那一份不把锁往后延。 */
+    @Test
+    void failuresKnownElsewhereCountTowardsTheLimit() {
+        var elsewhere = new java.util.HashSet<String>();
+        java.util.function.Function<String, ReservedAttempt> take = account -> limiter.reserve("k", account, () -> elsewhere,
+                () -> new IllegalStateException("locked"), () -> new IllegalStateException("busy"));
+        ReservedAttempt first = take.apply("a"), second = take.apply("b"), slow = take.apply("c");
+        elsewhere.addAll(java.util.Set.of("a", "x"));
+        first.keepOnce();
+        assertFalse(limiter.isLocked("k"), "a 只算一次，加上 x 是两份");
+        second.keepOnce();
+        assertEquals(LOCKOUT.toMillis(), limiter.lockedMillis("k"));
+        now.addAndGet(5_000);
+        slow.keepOnce();
+        assertEquals(LOCKOUT.toMillis() - 5_000, limiter.lockedMillis("k"));
+    }
+
     @Test
     void oldFailuresExpire() {
         fail("a");

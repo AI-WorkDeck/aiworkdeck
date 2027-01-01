@@ -23,7 +23,7 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 - `login-in-place.md`：退出登录 `signOut.js`、就地登录与 4011 `account_required`、`accountLoginOpen` 让路、登录后的跳转。红线：需要账户的功能就地登录并回到原动作，绝不踢回启动页；不新增自拼 disconnect/deactivate 的退出入口。
 - `login-verification.md`：server 模式的统一密码登录、二次验证（TOTP）、国内与境外短信、邮箱验证码、手机号强制绑定。红线：密码不得 trim；新增密码入口必须接二次验证；`disable` 必须带当前码；免密邮箱登录默认关、验码失败计入登录锁定；拒登落在 `issue()` 之前；拒登码是 4006，绝不用 4010；绑定期限与官网同值，改一边必须改另一边；`User.email` 不加唯一约束；大陆手机号一律存 11 位裸号；审核账号限次那行日志原文不改，线上健康检查按它匹配。
 - `captcha-and-login-card.md`：登录卡、阿里云验证码、Turnstile 托管页与 webview、受限网络的兼容验证。红线：国际站验证必须走官网托管页；「装不出来」绝不盲发码，兼容验证也不能借此放行；切站前先 `teardownCaptcha()`；联系方式错误不得显示为验证码错误；不许把主窗口 `webSecurity` 当修法；IP 不信客户端字段。
-- `server-mode-login.md`：server 模式加固、注册模式、`awdk_` 桥接登录、设备令牌 `awdt_`。红线：映射键只认官网 `accountId`，绝不回落 username、绝不绑到已有的同名用户；签发 `awdt_` 的桥接路径走同一把锁；锁定拒绝不计入失败次数；取客户端 IP 走 `ClientIp.of`；多实例必须前置限流。
+- `server-mode-login.md`：server 模式加固、注册模式、`awdk_` 桥接登录、设备令牌 `awdt_`。红线：映射键只认官网 `accountId`，绝不回落 username、绝不绑到已有的同名用户；签发 `awdt_` 的桥接路径走同一把锁；锁定拒绝不计入失败次数；同一份失效 Key 只计一次只用在 awdk-login，回话不许分辨 Key 为什么无效；取客户端 IP 走 `ClientIp.of`；多实例必须前置限流。
 - `local-identity.md`：单机免登的身份解析、候选与展示名出口。红线：local-mode 必须绑回环，否则拒绝启动；不许就地改实体的 `creatorName`；新增读出口要跟着补；真实账号不许被误排。
 - `identity-display.md`：展示名与头像的读写与同步。红线：官网是唯一权威源；未连接或官网不可达时不动本机行也不报错；`uni.$on` 在 `beforeUnmount` 里按引用 `uni.$off`。
 - `first-run-and-consent.md`：首启初始化、向导、跨境同意。红线：跨境同意不在登录或切通道时问，由发送前的 `ChatModelFactory.consentGate()` 把关，同意从不预设；桌面同意送官网留痕只许五项，加字段先改 `legal/PRIVACY.md`；改告知就换 `NOTICE_VERSION`；「不」要转给另一台服务器，「同意」从不代转；新增云端 AI 功能在入口调 `requireCloudConsent()`；新增连接账户的入口必须接 `recordAccountConsents()` 并调 `afterConnect()`；向导每一条「下一步」都要能在向导里做完；全新安装先钉 `system.wizard.completed=false`；存量团队服务器一个字都不改。
