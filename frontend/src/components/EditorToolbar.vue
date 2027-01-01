@@ -2375,6 +2375,7 @@ export default {
           replaceText: String(this.replaceText || ''),
           replaceAll: false,
           matchCase: this.matchCase,
+          askedAt: at,
         })
         : await swap()
       // 查到以后用户又点过正文：选区已不是查到的那处，重新查到再换；查的时候又点了，就不换
@@ -2393,7 +2394,7 @@ export default {
       const findText = String(this.findText || '')
       if (!findText) return
       const res = await this.call('find_replace', {
-        findText, replaceText: String(this.replaceText || ''), replaceAll: true, matchCase: this.matchCase,
+        findText, replaceText: String(this.replaceText || ''), replaceAll: true, matchCase: this.matchCase, askedAt: Date.now(),
       })
       if (!res || res.success !== true) { this.showOpFailure('findErr', res); return }
       this.findErr = res.replaced ? '' : this.$t('editor.toolbar.nothingReplaced')

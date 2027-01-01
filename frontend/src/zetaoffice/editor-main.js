@@ -27,7 +27,7 @@ let commentShading = null
 import { startEditorEndpoint } from '../composables/zetaOfficeEditorEndpoint.js'
 import { attachDocumentLinkClicks } from '../composables/zetaOfficeLinkClick.js'
 import { placeCaretAtDrop } from '../composables/zetaOfficeEvidenceDrop.js'
-import { createInputOrder, isOrderedInput } from '../composables/zetaOfficeInputOrder.js'
+import { createInputOrder, isOrderedInput, movesCaret } from '../composables/zetaOfficeInputOrder.js'
 import { attachSelectionDrag } from '../composables/zetaOfficeSelectionDrag.js'
 import { installFocusGuard } from '../composables/zetaOfficeFocusGuard.js'
 import { attachImeOverlay } from '../composables/zetaOfficeImeOverlay.js'
@@ -775,7 +775,10 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
   endpoint.executor.executeCommand = (action, params, callOpts) => action === 'replace_selection' && params?.askedAt && inputOrder.movedSince(here(params.askedAt))
     ? Promise.resolve({ success: true, superseded: true }) // "Replace": the selection is not what the search found any more
     : isOrderedInput(action, params)
-    ? inputOrder.run(id => runCommand(action, id ? { ...params, __typed: id } : params, callOpts), { action, text: params?.text }) : runCommand(action, params, callOpts)
+    ? inputOrder.run(id => runCommand(action, id ? { ...params, __typed: id } : params, callOpts), { action, text: params?.text })
+    : movesCaret(action, params) ? inputOrder.moveCaret(() => runCommand(action, leaveCaret(params), callOpts)) : runCommand(action, params, callOpts)
+  // "Replace all": a click made after the button can get here before the command does. The selection is that click's then.
+  const leaveCaret = params => params?.askedAt && inputOrder.movedSince(here(params.askedAt)) ? { ...params, stay: true } : params
   const runCommand = async (action, params, callOpts) => {
     if (action === 'get_doc_kind' && params?.settle) { // saving or closing: first what has not reached the engine
       const until = Date.now() + 1500
