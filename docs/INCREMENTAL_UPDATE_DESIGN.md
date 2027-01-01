@@ -146,7 +146,8 @@ tag `v0.X.Y`（Y>0）触发时，desktop-build.yml 新增前置 job `patch-gate`
 
 - 组件版本独立记录：某小版本没动编辑器壳层，就沿用旧版本号，客户端已有则跳过下载。
 - 补丁组件全部平台无关（业务 jar / h5 / 壳层 js 都不含原生二进制），**mac 和 win 共用同一份补丁产物**——这是绕开"mac 不支持差量"问题的根本手段：我们根本不做二进制差量，做组件级替换。
-- manifest 旁挂 `manifest.json.sig`（Ed25519 签名，见 §8）。
+- manifest 旁挂 `manifest.json.sig`（Ed25519 签名，见 §8）。换钥期间再加一份 `manifest.json.sig2`：
+  客户端先验 `.sig`，它不存在或内置的公钥都验不过时才取 `.sig2`。
 
 ### 5.2 分发与大陆可达性
 
@@ -158,7 +159,8 @@ tag `v0.X.Y`（Y>0）触发时，desktop-build.yml 新增前置 job `patch-gate`
 
 - Ed25519 私钥存 GitHub Actions secret，CI 签 manifest；公钥硬编码进 Electron 壳。
 - 签名/验签实现复用插件分发已有的 canonical JSON + Ed25519 对拍配方（见插件分发安全模型），不新造轮子。
-- 公钥在壳里意味着换钥需要大版本——可接受，本来就该如此。
+- 公钥在壳里意味着换钥需要大版本——可接受，本来就该如此。品牌可以带一把备用公钥（`update.nextPublicKey`），
+  CI 有 `UPDATE_SIGNING_KEY_NEXT` 时多签一份 `.sig2`；没有就只有 `.sig`。
 
 ## 6. 客户端更新流程
 

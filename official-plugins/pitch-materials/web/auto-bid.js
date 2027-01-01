@@ -67,6 +67,39 @@
     return quotes[0].id;
   }
 
+  function quoteName(library, quoteId) {
+    const hit = ((library && library.quotes) || []).find((q) => q.id === quoteId);
+    return hit ? String(hit.name || '') : '';
+  }
+
+  /** 审阅条要用的几项随对照表一起存，重开面板后还在。 */
+  function reviewOf(core, genRes, library, quoteId, ceiling) {
+    const quotes = (library && library.quotes) || [];
+    return {
+      auto: true,
+      missing: Array.isArray(genRes.missing) ? genRes.missing.slice(0, 20) : [],
+      quoteName: quoteName(library, quoteId),
+      quoteIndex: quotes.findIndex((q) => q.id === quoteId) + 1,
+      quoteCount: quotes.length,
+      quoteTotal: String((genRes.quote && genRes.quote.total) || ''),
+      quotePending: !!(genRes.quote && genRes.quote.pending),
+      ceiling: ceiling ? ceiling.amount : 0,
+      ceilingKind: ceiling ? ceiling.kind : '',
+      ceilingUnsure: !!(ceiling && ceiling.unsure),
+      ceilingMixed: !!(ceiling && ceiling.mixed),
+      ceilingRated: !!(ceiling && ceiling.rated),
+      ceilingShared: (ceiling && ceiling.shared) || 0,
+      ceilingFound: ceiling ? ceiling.found : [],
+      quoteLoose: !core.isFixedQuote(quotes.find((q) => q.id === quoteId))
+    };
+  }
+
+  /** 交给成稿工具比对的限价：公告的数认得清（或多个包组同一个限价）、报价也是固定总价时才有，否则 0（不比）。 */
+  function limitFor(core, library, quoteId, ceiling) {
+    const quote = ((library && library.quotes) || []).find((q) => q.id === quoteId);
+    return ceiling && core.isFixedQuote(quote) ? ceiling.amount || ceiling.shared : 0;
+  }
+
   async function tryFetchSharedEntries(host, queryText) {
     try {
       if (!host.lawfirm || typeof host.lawfirm.request !== 'function') return [];
@@ -79,16 +112,44 @@
     }
   }
 
+  function stepError(pitchCode, cause) {
+    return Object.assign(new Error(pitchCode), {
+      pitchCode, causeCode: String((cause && (cause.code || cause.pitchCode)) || ''), cause: cause || null
+    });
+  }
+
+  /** 查到了、也收了费，但企查查没有给出正文。 */
+  function noBodyError() {
+    return Object.assign(stepError('detail_missing', null), { noBody: true });
+  }
+
+  function stopIfCancelled(isCancelled) {
+    if (isCancelled && isCancelled()) throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
+  }
+
+  /** 回复读不懂就重问一次；还不行就报哪一步没成，绝不带着空结果往下写稿。 */
+  async function askUntil(ask, req, accept, pitchCode) {
+    for (let i = 0; i < 2; i++) {
+      let reply;
+      try { reply = await ask(req); } catch (e) {
+        if (e && e.code === 'cancelled') throw e;
+        throw stepError(pitchCode, e);
+      }
+      const got = accept(reply);
+      if (got) return got;
+    }
+    throw stepError(pitchCode, null);
+  }
+
   async function runExtractionAndMatch({ text, filePath, combinedLib, existingMatrix, incremental, host, core, rc, leadsCore, locale, onProgress, isCancelled }) {
     const ask = makeAskFn(host, rc, isCancelled);
     const { chunks } = rc.chunkText(String(text || ''), core.extractBudget(locale), 300, rc.LIMITS.maxChunks);
     const parts = [];
     for (let i = 0; i < chunks.length; i++) {
-      if (isCancelled && isCancelled()) break;
+      stopIfCancelled(isCancelled);
       if (onProgress) onProgress('extract', { i: i + 1, n: chunks.length });
       const req = core.extractRequest(filePath.split('/').pop() || filePath, chunks[i], i, chunks.length, locale);
-      const reply = await ask(req);
-      parts.push({ chunk: chunks[i], data: core.parseJson(reply) });
+      parts.push({ chunk: chunks[i], data: await askUntil(ask, req, core.parseJson, 'extract_failed') });
     }
     const got = core.collectItems(filePath, parts);
     let matrix;
@@ -117,14 +178,31 @@
       ? matrix.items.filter((it) => !it.edited && (it.status === 'pending' || it.isNew))
       : matrix.items.filter((it) => !it.edited);
 
+    // 漏答的条目只再问一次；还是漏就停下，绝不带着没对照的要求写稿
+    const matchBatch = async (askFn, req, items) => {
+      const left = () => items.filter((it) => req.ids.includes(it.id) && it.status === 'pending');
+      items.forEach((it) => { if (req.ids.includes(it.id)) it.status = 'pending'; });
+      for (let n = 0; n < 2; n++) {
+        stopIfCancelled(isCancelled);
+        const next = n ? core.matchRequests(combinedLib, left(), locale, new Date().toISOString().slice(0, 10))[0] : req;
+        let reply;
+        try { reply = await askFn(next); } catch (e) {
+          if (e && e.code === 'cancelled') throw e;
+          throw stepError('match_failed', e);
+        }
+        core.applyMatch(matrix.items, reply, combinedLib, next.ids);
+        if (!left().length) return;
+      }
+      throw stepError('match_failed', null);
+    };
+
     if (toMatch.length) {
       const today = new Date().toISOString().slice(0, 10);
       const reqs = core.matchRequests(combinedLib, toMatch, locale, today);
       for (let i = 0; i < reqs.length; i++) {
-        if (isCancelled && isCancelled()) break;
+        stopIfCancelled(isCancelled);
         if (onProgress) onProgress('match', { i: i + 1, n: reqs.length });
-        const reply = await ask(reqs[i]);
-        core.applyMatch(matrix.items, reply, combinedLib, reqs[i].ids);
+        await matchBatch(ask, reqs[i], toMatch);
       }
     }
 
@@ -192,6 +270,8 @@
     currentProjectId = '',
     skipProjectCreate = false,
     stopAfterHandoff = false,
+    priceShown = '',
+    connectionRevision = '',
     onProgress,
     isCancelled
   }) {
@@ -204,18 +284,25 @@
     let projectId = currentProjectId ? String(currentProjectId) : '';
     let projectCreated = false;
     const projectName = leadsCore.buildProjectName(lead, locale, t);
-    const compactLead = leadsCore.buildPendingHandoffLead(lead);
+    let compactLead = leadsCore.buildPendingHandoffLead(lead);
+    let noticePath = '';
+    let noticeGone = false;
     let generatedDraftForRetry = null;
     let autoDraftForRetry = null;
 
     // Step 1: Idempotent project creation + verified bounded handoff + workspace open
     if (!skipProjectCreate) {
       if (onProgress) onProgress('createProject', { name: projectName });
-      const created = await host.call('projects.create', {
-        name: projectName,
-        projectType: 'BLANK',
-        clientRequestId: 'bid-lead:' + String(lead.leadId)
-      });
+      let created;
+      try {
+        created = await host.call('projects.create', {
+          name: projectName,
+          projectType: 'BLANK',
+          clientRequestId: 'bid-lead:' + String(lead.leadId)
+        });
+      } catch (e) {
+        throw e && e.code === 'permission_denied' ? stepError('click_again', e) : e;
+      }
       projectId = String(created.projectId);
       projectCreated = !!created.created;
 
@@ -227,6 +314,8 @@
           projectId,
           lead: compactLead,
           status: 'pending',
+          priceShown: String(priceShown || '').slice(0, 80),
+          connectionRevision: String(connectionRevision || '').slice(0, 200),
           attempts: 0,
           createdAt: Date.now(),
           updatedAt: Date.now()
@@ -240,18 +329,55 @@
     }
 
     try {
-      // Step 2: Fetch full tender detail (graceful fallback to search/compact lead) & archive localized notice
+      // Step 2: 取公告正文并归档。取不到正文就停下，绝不只凭标题出稿；重试时先用已归档的正文，不再付费。
       if (onProgress) onProgress('archiveNotice', {});
       let detailedLead = Object.assign({}, lead);
-      try {
-        if (host.services && typeof host.services.request === 'function') {
-          const detail = await host.services.request('bidLeads', 'detail', { leadId: String(lead.leadId) });
-          if (detail && typeof detail === 'object') {
-            detailedLead = mergeLeadDetail(lead, detail);
-          }
+      let noticeMd = '';
+      let shortNotice = false;
+      const lastTry = await readStorageJson(host, pendingKey, null);
+      // 收过一次费的不再收：没有正文的直接说明，归档过的读归档（待办记录可能已被另一条标讯占用）
+      const known = await leadMapping(host, accountKey, lead.leadId);
+      if (known && known.noBody) {
+        if (known.sourceUrl) compactLead = Object.assign({}, compactLead, { sourceUrl: known.sourceUrl });
+        throw noBodyError();
+      }
+      const kept = (lastTry && String(lastTry.projectId || '') === String(projectId)
+        && lastTry.lead && String(lastTry.lead.leadId || '') === String(lead.leadId) && lastTry.noticePath)
+        || (known && String(known.projectId) === String(projectId) && known.noticePath) || '';
+      if (kept) {
+        try {
+          noticeMd = String(((await host.files.read(kept)) || {}).content || '');
+          if (noticeMd) noticePath = kept;
+          shortNotice = !!(known && known.shortNotice);
+        } catch (e) { /* 当作文件不见了 */ }
+        // 重新读正文要再付一次费：先停下，让面板把价格显示出来，律师点了再读
+        if (!noticePath) {
+          noticeGone = true;
+          await saveLeadMapping(host, compactLead, projectId, leadsCore, accountKey, { noticePath: '' });
+          throw stepError('notice_gone', null);
         }
-      } catch (e) {
-        // Graceful fallback: proceed with search/compact lead summary without blocking.
+      }
+      if (!noticePath) {
+        let detail;
+        try {
+          detail = await host.services.request('bidLeads', 'detail', {
+            leadId: String(lead.leadId), priceShown: String(priceShown || ''), connectionRevision: String(connectionRevision || '')
+          });
+        } catch (e) {
+          if (e && ['price_not_shown', 'price_unavailable', 'cancelled'].includes(e.code)) throw e;
+          throw stepError('detail_missing', e);
+        }
+        if (!detail) throw stepError('detail_missing', null);
+        if (!leadsCore.hasNoticeBody(detail.fullText, detail.title || lead.title)) {
+          // 有时正文就是「信息来源＋网址」，那个网址就是原公告
+          const inBody = String(detail.fullText || '').match(/https:\/\/[^\s()<>"'（）【】，。；、]{1,2000}/i);
+          const link = leadsCore.sanitizeHttpsUrl(detail.sourceUrl) || leadsCore.sanitizeHttpsUrl(inBody && inBody[0]);
+          if (link) compactLead = Object.assign({}, compactLead, { sourceUrl: link });
+          await saveLeadMapping(host, compactLead, projectId, leadsCore, accountKey, { noBody: true });
+          throw noBodyError();
+        }
+        detailedLead = mergeLeadDetail(lead, detail);
+        compactLead = leadsCore.buildPendingHandoffLead(detailedLead);
       }
 
       const safeSourceUrl = leadsCore.sanitizeHttpsUrl(detailedLead.sourceUrl);
@@ -259,13 +385,19 @@
         await saveLeadMapping(host, leadsCore.buildPendingHandoffLead(detailedLead), projectId, leadsCore, accountKey);
       }
 
-      const noticeMd = leadsCore.formatAnnouncementMarkdown(detailedLead, locale, t);
-      const archived = await callTool('notice.archive', {
-        filename: leadsCore.noticeFilename(locale, t),
-        content: noticeMd,
-        reuseExisting: true
-      });
-      const noticePath = archived.path;
+      if (!noticePath) {
+        noticeMd = leadsCore.formatAnnouncementMarkdown(detailedLead, locale, t);
+        const archived = await callTool('notice.archive', {
+          filename: leadsCore.noticeFilename(locale, t),
+          content: noticeMd,
+          reuseExisting: true
+        });
+        noticePath = archived.path;
+        shortNotice = leadsCore.isShortNotice(detailedLead.fullText, detailedLead.title);
+        await saveLeadMapping(host, compactLead, projectId, leadsCore, accountKey, { noticePath, shortNotice });
+        if (lastTry) await saveStorageJson(host, pendingKey, Object.assign({}, lastTry, { lead: compactLead, noticePath }));
+      }
+      const bidTitle = leadsCore.cleanBidTitle(detailedLead.title);
 
       // Step 3: Load personal library + existing matrix (MF2!) + silently pull colleague shared library + extract & match
       if (onProgress) onProgress('loadLibrary', {});
@@ -285,35 +417,26 @@
       const hasExistingItems = !!(existingMatrix && existingMatrix.items.length > 0);
       let matrix = hasExistingItems
         ? Object.assign({}, existingMatrix)
-        : { version: 1, tenderPath: noticePath, tenderer: detailedLead.buyer || '', project: detailedLead.title || '', items: [], updatedAt: new Date().toISOString() };
-      let extractError = null;
-      if (noticeMd.replace(/\s/g, '').length >= 50) {
-        try {
-          const ran = await runExtractionAndMatch({
-            text: noticeMd,
-            filePath: noticePath,
-            combinedLib,
-            existingMatrix: hasExistingItems ? existingMatrix : null,
-            incremental: hasExistingItems,
-            host,
-            core,
-            rc,
-            leadsCore,
-            locale,
-            onProgress,
-            isCancelled
-          });
-          matrix = ran.matrix;
-          if (!matrix.tenderer && detailedLead.buyer) matrix.tenderer = detailedLead.buyer;
-          if (!matrix.project && detailedLead.title) matrix.project = detailedLead.title;
-        } catch (e) {
-          extractError = e;
-        }
-        // B1: Separate AI extraction fallback from matrix persistence — matrix.save failure MUST propagate!
-        if (!extractError || matrix.items.length > 0) {
-          await callTool('matrix.save', { matrix });
-        }
-      }
+        : { version: 1, tenderPath: noticePath, tenderer: detailedLead.buyer || '', project: bidTitle, items: [], updatedAt: new Date().toISOString() };
+      const ran = await runExtractionAndMatch({
+        text: noticeMd,
+        filePath: noticePath,
+        combinedLib,
+        existingMatrix: hasExistingItems ? existingMatrix : null,
+        incremental: hasExistingItems,
+        host,
+        core,
+        rc,
+        leadsCore,
+        locale,
+        onProgress,
+        isCancelled
+      });
+      matrix = ran.matrix;
+      if (!matrix.tenderer && detailedLead.buyer) matrix.tenderer = detailedLead.buyer;
+      if (!matrix.project) matrix.project = bidTitle;
+      await callTool('matrix.save', { matrix });
+      stopIfCancelled(isCancelled);
 
       // Step 4: Auto-select + remembered template/quote + generate outward Word draft (ZERO blocking popups!)
       if (onProgress) onProgress('generate', {});
@@ -323,7 +446,7 @@
       const quoteId = resolveQuoteId(prefs, library);
       const fallbackBuyer = leadsCore.defaultBuyer(locale, t);
       const client = (detailedLead.buyer || matrix.tenderer || detailedLead.title || fallbackBuyer).trim();
-      const project = (detailedLead.title || matrix.project || projectName).trim();
+      const project = (bidTitle || matrix.project || projectName).trim();
 
       const externalCredentials = combinedLib.credentials.filter((c) => c.shared && rec.credentials.includes(c.id));
       const externalLawyers = combinedLib.lawyers.filter((l) => l.shared && rec.lawyers.includes(l.id));
@@ -337,6 +460,7 @@
         ? prevPending.generatedDraft
         : null;
 
+      const ceiling = leadsCore.priceCeiling(noticeMd);
       let genRes;
       if (reusableDraft) {
         genRes = reusableDraft;
@@ -351,9 +475,10 @@
           qualificationIds: rec.qualifications,
           serviceIds: rec.services,
           quoteId,
+          quoteLimit: limitFor(core, library, quoteId, ceiling),
           outward: true,
           hideAmounts: false,
-          includeMatrix: matrix.items.length > 0,
+          includeMatrix: true,
           externalCredentials,
           externalLawyers
         });
@@ -365,10 +490,9 @@
         ? prevPending.autoDraft
         : await captureDraftSignature(host, genRes, leadsCore);
       autoDraftForRetry = autoDraft;
-      if (autoDraft) {
-        matrix.autoDraft = autoDraft;
-        await callTool('matrix.save', { matrix });
-      }
+      if (autoDraft) matrix.autoDraft = autoDraft;
+      matrix.draftReview = Object.assign(reviewOf(core, genRes, library, quoteId, ceiling), { shortNotice });
+      await callTool('matrix.save', { matrix });
 
       const usedCloudIds = externalCredentials.concat(externalLawyers).map((x) => x.cloudId).filter(Boolean);
       if (!reusableDraft && usedCloudIds.length && host.lawfirm && typeof host.lawfirm.request === 'function') {
@@ -402,10 +526,9 @@
         recommendation: rec,
         templateUsed: wordTemplate,
         quoteId,
-        generated: Object.assign({ kind: 'docx', outward: true }, genRes),
+        generated: Object.assign({ kind: 'docx', outward: true, auto: true }, genRes),
         opened,
-        summary,
-        extractError: extractError ? String(extractError.message || extractError) : null
+        summary
       };
     } catch (err) {
       // MF1 + B1: Preserve recoverable pending state (including already-generated draft ref if signature save failed)
@@ -420,13 +543,22 @@
           status: 'failed',
           attempts,
           lastError: String((err && err.message) || err || 'failed').slice(0, 200),
+          code: String((err && err.code) || '').slice(0, 60),
+          pitchCode: String((err && err.pitchCode) || '').slice(0, 60),
+          causeCode: String((err && err.causeCode) || '').slice(0, 60),
+          noBody: !!(err && err.noBody),
+          detail: String((err && err.detail) || '').slice(0, 200),
           createdAt: (prev && prev.createdAt) || Date.now(),
           updatedAt: Date.now()
         };
+        const keptNotice = noticeGone ? '' : noticePath || (prev && prev.lead && String(prev.lead.leadId) === String(lead.leadId) && prev.noticePath) || '';
+        if (keptNotice) failedRecord.noticePath = keptNotice;
+        // 待办记录只有一条，可能是另一个项目留下的：稿子记录只在同一个项目里接着用
+        const sameProject = prev && String(prev.projectId || '') === String(projectId);
         if (generatedDraftForRetry) failedRecord.generatedDraft = generatedDraftForRetry;
-        else if (prev && prev.generatedDraft) failedRecord.generatedDraft = prev.generatedDraft;
+        else if (sameProject && prev.generatedDraft) failedRecord.generatedDraft = prev.generatedDraft;
         if (autoDraftForRetry) failedRecord.autoDraft = autoDraftForRetry;
-        else if (prev && prev.autoDraft) failedRecord.autoDraft = prev.autoDraft;
+        else if (sameProject && prev.autoDraft) failedRecord.autoDraft = prev.autoDraft;
         await saveStorageJson(host, pendingKey, failedRecord);
       }
       throw err;
@@ -487,6 +619,14 @@
     await callTool('matrix.save', { matrix: merged.matrix });
 
     let regenerated = null;
+    // 公告里查到的价格原文与正式文件一起看：两边不一致时都列出来，不比
+    const before = (existingMatrix && existingMatrix.draftReview) || {};
+    const ceiling = leadsCore.priceCeiling((before.ceilingFound || []).concat(String(text || '')).join('\n'));
+    if (ceiling && before.ceilingMixed) {
+      // 公告只写了预算、招标文件才写限价的，用招标文件的；公告写过限价的，两边要是同一个数
+      const agreed = before.ceilingShared ? ceiling.same === before.ceilingShared : before.ceilingKind === 'budget' && !before.ceilingRated;
+      Object.assign(ceiling, { amount: 0, unsure: true, mixed: true, rated: ceiling.rated || !!before.ceilingRated, shared: agreed ? ceiling.same : 0 });
+    }
     let autoDraft = merged.matrix.autoDraft || null;
     if (!draftManuallyEdited) {
       if (onProgress) onProgress('generate', {});
@@ -494,7 +634,7 @@
       const canReuse = existingGeneratedDraft && existingGeneratedDraft.path
         && files.some((f) => f && ((existingGeneratedDraft.fileId && String(f.id) === String(existingGeneratedDraft.fileId)) || f.path === existingGeneratedDraft.path));
       if (canReuse) {
-        regenerated = Object.assign({ kind: 'docx', outward: true }, existingGeneratedDraft);
+        regenerated = Object.assign({ kind: 'docx', outward: true, auto: true }, existingGeneratedDraft);
       } else {
         const rec = core.recommend(combinedLib, merged.matrix, project || merged.matrix.project || '');
         const wordTemplate = resolveRememberedTemplate(prefs, 'docx', files);
@@ -503,16 +643,17 @@
         const externalLawyers = combinedLib.lawyers.filter((l) => l.shared && rec.lawyers.includes(l.id));
         const fallbackBuyer = leadsCore.defaultBuyer(locale, t);
         // ConflictPolicy.RENAME inside PitchTools guarantees existing drafts are NEVER overwritten!
-        regenerated = Object.assign({ kind: 'docx', outward: true }, await callTool('generate', {
+        regenerated = Object.assign({ kind: 'docx', outward: true, auto: true }, await callTool('generate', {
           kind: 'docx',
           template: wordTemplate,
           client: (client || merged.matrix.tenderer || fallbackBuyer).trim(),
-          project: (project || merged.matrix.project || '').trim(),
+          project: leadsCore.cleanBidTitle(project || merged.matrix.project || ''),
           credentialIds: rec.credentials,
           lawyerIds: rec.lawyers,
           qualificationIds: rec.qualifications,
           serviceIds: rec.services,
           quoteId,
+          quoteLimit: limitFor(core, normLib, quoteId, ceiling),
           outward: true,
           hideAmounts: false,
           includeMatrix: true,
@@ -523,6 +664,7 @@
       autoDraft = (canReuse && existingAutoDraft)
         ? existingAutoDraft
         : await captureDraftSignature(host, regenerated, leadsCore);
+      merged.matrix.draftReview = reviewOf(core, regenerated, normLib, resolveQuoteId(prefs, normLib), ceiling);
       if (autoDraft) {
         merged.matrix.autoDraft = autoDraft;
         // B1: Persistence failure on dropped-RFP signature MUST propagate with recoverable draft ref!
@@ -556,13 +698,14 @@
       size: Number(genRes.size || 0) || 0,
       leaks: Array.isArray(genRes.leaks) ? genRes.leaks.slice(0, 20) : [],
       missingAliases: Array.isArray(genRes.missingAliases) ? genRes.missingAliases.slice(0, 20) : [],
+      missing: Array.isArray(genRes.missing) ? genRes.missing.slice(0, 20) : [],
       quote: genRes.quote || null
     };
   }
 
   function mergeLeadDetail(base, detail) {
     const out = Object.assign({}, base);
-    ['leadId', 'title', 'buyer', 'agency', 'region', 'industry', 'budget', 'publishDate', 'deadline',
+    ['leadId', 'title', 'buyer', 'agency', 'region', 'industry', 'budget', 'budgetUnit', 'publishDate', 'deadline',
       'announcementType', 'summary', 'fullText', 'sourceUrl', 'sourceProvider'].forEach((k) => {
       if (detail[k] && String(detail[k]).trim()) out[k] = detail[k];
     });
@@ -619,16 +762,32 @@
     }
   }
 
-  async function saveLeadMapping(host, lead, projectId, leadsCore, accountKey) {
+  async function leadMapping(host, accountKey, leadId) {
+    const map = await readStorageJson(host, acctStorageKey(accountKey, 'bidLeadProjects'), {});
+    const hit = map && typeof map === 'object' ? map[String(leadId)] : null;
+    return hit && typeof hit === 'object' ? hit : null;
+  }
+
+  /** paid：{ noBody } 查过没有正文；{ noticePath } 正文已归档在哪。两样都用来避免同一条再收费。 */
+  async function saveLeadMapping(host, lead, projectId, leadsCore, accountKey, paid) {
     const mapKey = acctStorageKey(accountKey, 'bidLeadProjects');
     const map = await readStorageJson(host, mapKey, {});
     const next = Object.assign({}, map && typeof map === 'object' ? map : {});
+    const old = next[String(lead.leadId)] || {};
+    const kept = Object.assign({
+      noBody: !!old.noBody,
+      shortNotice: !!old.shortNotice,
+      noticePath: (String(old.projectId) === String(projectId) && old.noticePath) || ''
+    }, paid);
     next[String(lead.leadId)] = {
       projectId: String(projectId),
       title: String(lead.title || '').slice(0, 120),
-      sourceUrl: leadsCore.sanitizeHttpsUrl(lead.sourceUrl),
+      sourceUrl: leadsCore.sanitizeHttpsUrl(lead.sourceUrl) || leadsCore.sanitizeHttpsUrl(old.sourceUrl),
       createdAt: new Date().toISOString()
     };
+    if (kept.noBody) next[String(lead.leadId)].noBody = true;
+    if (kept.shortNotice) next[String(lead.leadId)].shortNotice = true;
+    if (kept.noticePath) next[String(lead.leadId)].noticePath = String(kept.noticePath).slice(0, 260);
     const keys = Object.keys(next);
     if (keys.length > 60) {
       keys.sort((a, b) => String(next[a].createdAt || '').localeCompare(String(next[b].createdAt || '')));

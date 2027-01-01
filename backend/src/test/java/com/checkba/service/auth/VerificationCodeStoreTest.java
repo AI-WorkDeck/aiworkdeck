@@ -34,6 +34,45 @@ class VerificationCodeStoreTest {
     }
 
     @Test
+    @DisplayName("claimResend：只给还等着输入的那枚码；核销、过期、换新码后不给、不占名额，也不计验错次数")
+    void claimResendOnlyForTheWaitingCode() {
+        String code = store.issue("login", "13800000000");
+        String wrong = code.equals("000000") ? "111111" : "000000";
+        for (int i = 0; i < 20; i++) assertFalse(store.claimResend("login", "13800000000", wrong));
+        assertFalse(store.claimResend("bind", "13800000000", code));
+        assertEquals(1, store.dailySendsForTest("13800000000"));
+        assertTrue(store.claimResend("login", "13800000000", code));
+        assertEquals(2, store.dailySendsForTest("13800000000"), "补发占一个当日名额");
+        assertTrue(store.verify("login", "13800000000", code));
+        assertFalse(store.claimResend("login", "13800000000", code), "已核销");
+
+        String expired = store.issue("bind", "13800000000");
+        clock.addAndGet(VerificationCodeStore.TTL.toMillis() + 1);
+        assertFalse(store.claimResend("bind", "13800000000", expired), "已过期");
+        String renewed = store.issue("bind", "13800000000");
+        assertEquals(expired.equals(renewed), store.claimResend("bind", "13800000000", expired), "已换新码");
+    }
+
+    @Test
+    @DisplayName("补发和签发共用当日上限：合计到 10 条就都不给")
+    void resendsShareTheDailyLimit() {
+        for (int i = 0; i < 5; i++) {
+            String code = store.issue("login", "13800000000");
+            assertTrue(store.claimResend("login", "13800000000", code));
+            clock.addAndGet(VerificationCodeStore.RESEND_COOLDOWN.toMillis());
+        }
+        assertThrows(IllegalArgumentException.class, () -> store.issue("login", "13800000000"));
+
+        for (int i = 0; i < 9; i++) {
+            store.issue("login", "13900000000");
+            clock.addAndGet(VerificationCodeStore.RESEND_COOLDOWN.toMillis());
+        }
+        String tenth = store.issue("login", "13900000000");
+        assertFalse(store.claimResend("login", "13900000000", tenth));
+        assertEquals(10, store.dailySendsForTest("13900000000"));
+    }
+
+    @Test
     @DisplayName("scene 隔离：login 码不能用于 bind")
     void scenesAreIsolated() {
         String code = store.issue("login", "13800000000");

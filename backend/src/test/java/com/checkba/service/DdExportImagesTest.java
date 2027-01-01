@@ -84,7 +84,7 @@ class DdExportImagesTest {
         base = "http://127.0.0.1:" + server.getAddress().getPort();
         StyleProfileResolver styles = mock(StyleProfileResolver.class);
         when(styles.resolve(any(), any())).thenReturn(StyleProfiles.houseDefault());
-        service = new DdExportService(null, null, null, null, null, null, styles, null, new ObjectMapper());
+        service = new DdExportService(null, null, null, null, null, styles, null, new ObjectMapper());
     }
 
     @AfterEach
@@ -149,7 +149,7 @@ class DdExportImagesTest {
             Files.readAllBytes(evidence);
             return StyleProfiles.houseDefault();
         });
-        service = new DdExportService(null, null, null, null, null, null, reading, null, new ObjectMapper());
+        service = new DdExportService(null, null, null, null, null, reading, null, new ObjectMapper());
         assertTrue(render("正文").fileRead());
     }
 

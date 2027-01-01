@@ -24,6 +24,8 @@
 // isolated<->non-isolated boundary, which would need on-device validation
 // first. (Transfer stays a possible later optimization — see #47 notes.)
 
+import { withEngineShape } from '../utils/docxEngineShape.js'
+
 const TAG = 'lo-relay' // ignore unrelated messages on a shared channel
 
 /**
@@ -76,7 +78,7 @@ const ACTION_BUDGET_MS = {
   // 整段插入类（dev-board#464）：一份十几页的报告经修订逐行落字远超 30s，超时后
   // 后端把「不再等」报成失败，模型重发一次 —— 同一份报告插了两遍。
   insert_at_cursor: 120000, insert_under_heading: 120000,
-  replace_selection: 120000, modify_paragraph: 120000,
+  replace_selection: 120000, modify_paragraph: 120000, replace_at_position: 120000,
   // 三方合并（合并比对稿）：与 libreofficeExecutorClient 同表。
   build_merge_draft: 180000,
   resolve_merge_mechanics: 180000,
@@ -127,6 +129,8 @@ export function actionBudgetMs(action) {
 export const PROBE_ACTION = 'get_ui_state'
 export const PROBE_BUDGET_MS = 3000
 
+const isZip = value => { const head = value instanceof ArrayBuffer ? new Uint8Array(value, 0, Math.min(2, value.byteLength)) : value; return head?.[0] === 0x50 && head?.[1] === 0x4b }
+
 /**
  * HOST side: an executeCommand(action, params) that round-trips to the webview.
  * SAME contract as libreofficeExecutorClient.executeCommand, so useEditorBridge
@@ -155,6 +159,7 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
   let disposed = false
   let terminalResult
   let docxBaseline = Promise.resolve(new Set())
+  let preparing = null // a file being prepared for the editor: later commands wait, so the order stays
   const disposedResult = () => ({ success: false, code: 'EDITOR_DISPOSED', message: 'Editor closed / 编辑器已关闭' })
   let readyCb = onReady
   const pending = new Map() // reqId -> {resolve, timer}
@@ -230,7 +235,10 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
       : (ACTION_BUDGET_MS[action] ? Math.max(timeoutMs, ACTION_BUDGET_MS[action]) : timeoutMs)
     if (callOpts && callOpts.onIssued) { try { callOpts.onIssued(reqId) } catch (e) { /* ignore */ } }
     return new Promise((resolve) => {
-      const timer = waitForCompletion ? null : setTimeout(() => {
+      // dev-board#3186: the deadline starts when the command is actually posted, not while the host is still preparing
+      // it (holdFields) or queued behind another document's preparation: that wait is not the engine's.
+      const entry = { resolve, timer: null, onProgress: callOpts && callOpts.onProgress }
+      const arm = () => waitForCompletion ? null : setTimeout(() => {
         if (pending.has(reqId)) {
           pending.delete(reqId)
           tombstones.set(reqId, action)
@@ -241,26 +249,61 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
           resolve({ success: false, message, error: message, code: 'EDITOR_RESULT_TIMEOUT', outcomeUnknown: true, retryable: false })
         }
       }, budget)
-      pending.set(reqId, { resolve, timer, onProgress: callOpts && callOpts.onProgress })
+      pending.set(reqId, entry)
       // 传输层拒收（典型是参数里混进了 Vue 响应式 Proxy，结构化克隆报 DataCloneError）：
       // iframe postMessage 同步抛，Electron webview.send 返回被拒的 Promise。这条命令
       // 根本没发出去、对端永远不会回——当场以失败收场，不干等满预算，也不立墓碑。
       const sendFailed = (e) => {
         if (!pending.has(reqId)) return
-        clearTimeout(timer)
+        clearTimeout(entry.timer)
         pending.delete(reqId)
         resolve({ success: false, message: 'LibreOffice relay send failed: ' + action + ': ' + (e && e.message ? e.message : String(e)) })
       }
-      try {
-        const sent = send({ __lo: TAG, type: 'exec', reqId, action, params, ...(waitForCompletion ? { waitForCompletion: true } : {}) })
-        if (sent && typeof sent.then === 'function') sent.then(null, sendFailed)
-      } catch (e) {
-        sendFailed(e)
+      const post = params => {
+        if (!pending.has(reqId)) return
+        entry.timer = arm()
+        try {
+          const sent = send({ __lo: TAG, type: 'exec', reqId, action, params, ...(waitForCompletion ? { waitForCompletion: true } : {}) })
+          if (sent && typeof sent.then === 'function') sent.then(null, sendFailed)
+        } catch (e) {
+          sendFailed(e)
+        }
       }
+      // A Word file's fields must keep their words (utils/docxFieldText.js); everything else is sent at once.
+      const packages = Object.entries(params || {}).filter(([, value]) => sources.includes(value) && isZip(value))
+      if (!packages.length) { if (preparing) preparing.then(() => post(params)); else post(params); return }
+      const prepared = import('../utils/docxFieldText.js')
+        .then(async ({ holdFields }) => {
+          const opening = packages.map(() => ({}))
+          const held = await Promise.all(packages.map(async ([key, value], i) => [key, await holdFields(value, opening[i])]))
+          return { ...params, ...Object.fromEntries(held), fixedNumbers: opening.flatMap(one => one.fixedNumbers || []) }
+        })
+        .catch(error => { console.warn('[docx-fields] Unavailable:', error); return params })
+      const turn = Promise.all([prepared, preparing]).then(([held]) => { if (preparing === turn) preparing = null; post(held) })
+      preparing = turn
     }).then(async result => {
+      // Before the checks below, so a copy kept by a refused save has the right link too.
+      for (const key of ['bytes', 'baselineBytes']) {
+        if (!result?.success || !isZip(result[key])) continue
+        const bytes = await (await import('../utils/docxAppProps.js')).repairCoreLink(result[key])
+        if (bytes !== result[key]) result = { ...result, [key]: bytes, ...(key === 'bytes' && { size: bytes.length }) }
+      }
       if (openedBaseline && result?.success === false && !result.outcomeUnknown && docxBaseline === openedBaseline) docxBaseline = previousBaseline
       // Both LOWA and native Writer, including autosave, Save As and exports,
       // cross this relay before callers can publish bytes or accept a save.
+      // The open-time baseline (dev-board#2775) stands for a save of the untouched file: the same check and field release.
+      if (action === 'load_document' && result?.success && result.baselineBytes) {
+        try {
+          const { guardDocxExport } = await import('../utils/docxSaveGuard.js')
+          const checked = await guardDocxExport({ success: true, bytes: result.baselineBytes }, { baseline: await openedBaseline })
+          const { baselineBytes, ...rest } = result
+          return disposed ? terminalResult : checked?.success && checked.bytes ? { ...rest, baselineBytes: checked.bytes }
+            : { ...rest, baselineRevisionMarks: undefined, baselineError: checked?.code || 'baseline check failed' }
+        } catch (error) {
+          const { baselineBytes, baselineRevisionMarks, ...rest } = result
+          return disposed ? terminalResult : { ...rest, baselineError: 'baseline check unavailable' }
+        }
+      }
       if (action !== 'export_document' || !result?.success || !result.bytes) return result
       try {
         const { guardDocxExport } = await import('../utils/docxSaveGuard.js')
@@ -286,7 +329,7 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
     pending.clear()
     tombstones.clear()
   }
-  return { executeCommand, dispose }
+  return withEngineShape({ executeCommand, dispose })
 }
 
 /**

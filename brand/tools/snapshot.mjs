@@ -39,8 +39,10 @@ export function defaultBrandOf(root) {
   return own || DEFAULT_BRAND_DIR
 }
 
-/** { scope: { file: object or text } } */
-export async function collect(root, scopes) {
+const GOLDEN = path.join(KIT_DIR, 'fixtures/golden')
+
+/** { scope: { file: object or text } }. A collector takes from the golden folder only the time at which it reads the program. */
+export async function collect(root, scopes, golden = GOLDEN) {
   const brand = loadBrand({ dir: defaultBrandOf(root), env: {} })
   // Every table knows the grammar forms of all languages, because one source file can hold texts in several.
   const forms = Object.fromEntries(Object.values(brand.brand.name.locales).flatMap((l) => Object.entries(l.forms || {}).map(([f, text]) => [`brand:${f}`, text])))
@@ -56,7 +58,7 @@ export async function collect(root, scopes) {
     const { default: collector } = await import(`./snapshots/${scope}.mjs`)
     const resolving = { resolve: (value, locale) => resolveDeep(value, table(locale)), resolveByText: (text) => resolveDeep(text, table(isChinese(text) ? 'zh-CN' : 'en-US')) }
     const literal = { resolve: (value) => value, resolveByText: (text) => text }
-    const ctx = { root, brand, ...resolving }
+    const ctx = { root, golden, brand, ...resolving }
     // A collector that cannot run the program's own replacement says whether the program has one.
     out[scope] = await collector({ ...ctx, when: (programReplacesTokens) => ({ ...ctx, ...(programReplacesTokens ? resolving : literal) }) })
   }
@@ -200,7 +202,7 @@ async function main() {
     process.exit(2)
   }
   const root = path.resolve(rootArg || execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim())
-  const golden = path.resolve(goldenArg || path.join(KIT_DIR, 'fixtures/golden'))
+  const golden = path.resolve(goldenArg || GOLDEN)
   const known = REPO_SCOPES[detectRepo(root)]
   const scopes = packaged ? ['desktop'] : scopeArg ? scopeArg.split(',') : known
   for (const s of scopes) if (!known.includes(s)) throw new Error(`unknown scope "${s}"; this repo has ${known.join(', ')}`)
@@ -209,7 +211,7 @@ async function main() {
 
   let now
   if (packaged) now = { desktop: (await import('./snapshots/desktop.mjs')).collectPackaged(path.resolve(packaged)) }
-  else now = await collect(root, scopes)
+  else now = await collect(root, scopes, golden)
 
   const raw = rawTokens(now)
   for (const r of raw.slice(0, 50)) console.error(`RAW   ${r}`)
@@ -233,7 +235,7 @@ async function main() {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-against-'))
     const tree = path.join(tmp, 'tree')
     execFileSync('git', ['worktree', 'add', '--detach', '--quiet', tree, against], { cwd: root, stdio: 'inherit' })
-    try { prepareTree(tree, root); before = await collect(tree, scopes) } finally { execFileSync('git', ['worktree', 'remove', '--force', tree], { cwd: root }); fs.rmSync(tmp, { recursive: true, force: true }) }
+    try { prepareTree(tree, root); before = await collect(tree, scopes, golden) } finally { execFileSync('git', ['worktree', 'remove', '--force', tree], { cwd: root }); fs.rmSync(tmp, { recursive: true, force: true }) }
   } else if (packaged) {
     before = { desktop: { 'packaged.json': JSON.parse(fs.readFileSync(path.join(golden, 'desktop/packaged.json'), 'utf8')) } }
   } else {

@@ -116,6 +116,7 @@ class AccountDeletionServiceTest {
     /** @param externalAccountId 非 null 时给这个用户放一行 account_binding（= 官网侧有账户） */
     private Fixture fixture(List<MobileMediaInbox> items, String externalAccountId) {
         UserRepository users = mock(UserRepository.class);
+        when(users.existsById(7L)).thenReturn(true);
         when(users.findById(7L)).thenReturn(Optional.of(new User()));
         MobileMediaInboxRepository inbox = mock(MobileMediaInboxRepository.class);
         when(inbox.findByUserId(7L)).thenReturn(items);
@@ -163,7 +164,7 @@ class AccountDeletionServiceTest {
         verify(f.inbox()).deleteByUserId(7L);
         verify(f.dirs()).deleteByUserId(7L);
         verify(f.devices()).deleteByUserId(7L);
-        verify(f.transfers()).deleteByUserId(7L);
+        verify(f.transfers()).closeByUserId(eq(7L), any());
         verify(f.sessions()).deleteByUserId(7L);
         verify(f.bindings()).deleteByUserId(7L);
         verify(f.tokens()).deleteByUserId(7L);
@@ -201,6 +202,7 @@ class AccountDeletionServiceTest {
     @DisplayName("查无此人：回业务错，不是 500")
     void unknownUserIsRejectedCleanly() {
         Fixture f = fixture(List.of());
+        when(f.users().existsById(7L)).thenReturn(false);
         when(f.users().findById(7L)).thenReturn(Optional.empty());
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> f.svc().deleteAccount(7L));
@@ -222,6 +224,20 @@ class AccountDeletionServiceTest {
         InOrder order = inOrder(f.billing(), f.users());
         order.verify(f.billing()).deleteAccount("acct-9");
         order.verify(f.users()).deleteById(7L);
+    }
+
+    @Test
+    @DisplayName("dev-board#2701 第 4 轮：官网拒删时日志不写出形似手机号的 blocker")
+    void blockedDeletionLogDropsPhoneShapedBlocker() {
+        Fixture f = fixture(List.of(), "acct-9");
+        when(f.billing().deleteAccount("acct-9")).thenReturn(
+                new MobileBillingClient.DeleteAccountResult(false, "13800000000", "请联系客服"));
+        try (var logs = new com.checkba.util.CapturedLogs(AccountDeletionService.class.getName())) {
+            assertThrows(MobileBillingFailureException.class, () -> f.svc().deleteAccount(7L));
+            String out = logs.text();
+            assertFalse(out.contains("13800000000"), out);
+            assertTrue(out.contains("blocker=unknown"), out);
+        }
     }
 
     @Test
@@ -279,5 +295,18 @@ class AccountDeletionServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(f.svc(),"versionObjects",objects);
         f.svc().deleteAccount(7L);
         InOrder order=inOrder(objects,f.users());order.verify(objects).revoke(7L);order.verify(f.users()).deleteById(7L);
+    }
+
+    @Test
+    void removesTheAccountsAigcNumbersWhenDeletingAccount(@org.junit.jupiter.api.io.TempDir java.nio.file.Path home) throws Exception {
+        // dev-board#3049: which conversation a marked file came from goes with the account
+        Fixture f = fixture(List.of());
+        var ledger = com.checkba.service.aigc.AigcTestLabels.ledger(home);
+        f.svc().setAigcLabelLedgerForTest(ledger);
+        ledger.add("mine", 7L, "c1", "write-docx");
+        ledger.add("other", 8L, "c2", "write-docx");
+        f.svc().deleteAccount(7L);
+        assertNull(ledger.find("mine"));
+        assertNotNull(ledger.find("other"));
     }
 }

@@ -19,11 +19,11 @@ jobs:
     name: SPDX header check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # check-spdx.mjs 用 origin/master 做 diff base，要能看到该分支的完整历史。
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'
       - name: Check new files carry SPDX headers
@@ -48,6 +48,9 @@ jobs:
       # README 是仓库门面：相对链接、图片、#锚点必须都能解析（不访问外网）。
       - name: Check README links and anchors
         run: node scripts/check-readme-links.mjs
+      # 外部 action 一律钉到 40 位提交号：标签可以被改指到别的代码，提交号不能（dev-board#3100）。
+      - name: Check external actions are pinned to a commit
+        run: node scripts/check-action-pins.mjs && node --test scripts/tests/check-action-pins.test.mjs
       - name: Check multi-language tokenization and locale parity
         working-directory: frontend
         run: npm run check:locales
@@ -58,7 +61,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 200
       - name: Fetch base branch history
@@ -81,8 +84,8 @@ jobs:
     name: Backend (mvn test)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -92,7 +95,7 @@ jobs:
         # backend 以普通依赖引用 com.checkba:plugin-api，它是 backend/plugin-api 独立工程，
         # 不在任何远端仓库，必须先 install 进本机 ~/.m2 再跑 backend 的 Maven。
         run: mvn -B -q -f backend/plugin-api/pom.xml install
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
       - name: Build and test DPIA workbench plugin
@@ -155,7 +158,7 @@ jobs:
           PY
       - name: Save Surefire report evidence without test output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: surefire-summary-${{ github.sha }}
           path: backend/target/surefire-summary.json
@@ -195,11 +198,11 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.paths.outputs.dpia == 'true') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Install document rendering dependencies
@@ -235,15 +238,15 @@ jobs:
     runs-on: ubuntu-latest
     # The test steps alone take 17-24 min on ubuntu-latest (2026-12-16: master 0aad97cc 17 min, slow runners cut off at 25),
     # plus up to 15 for a cold engine fetch (dev-board#2128). A hung engine boot fails on its own limit in _boot.mjs.
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
       LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r17/
       # Tried first; LOWA_BASE_URL is the fallback (dev-board#2971, see fetch-lowa-assets.js).
       LOWA_ENGINE_COPY: https://github.com/AI-WorkDeck/aiworkdeck/releases/download/lowa-engine-
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'
           cache: npm
@@ -259,7 +262,7 @@ jobs:
         # cached bytes and reuses the runtime only when it is stamped with this same versioned
         # LOWA_BASE_URL (dev-board#2128); restore-keys keep the runtime across fetch-script edits.
         id: lowa-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             frontend/dist/zetaoffice/lowa
@@ -273,7 +276,7 @@ jobs:
       - name: Save LOWA runtime and fonts
         # Saved right after a good fetch, not at job end: a failing test must not throw the download away.
         if: steps.lowa-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             frontend/dist/zetaoffice/lowa
@@ -282,12 +285,32 @@ jobs:
       - name: Saved text after scoped AI edits (every PR)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/saved-text-preservation.mjs
+      - name: Text and tracked changes nobody touched survive opening and saving (every PR, dev-board#3141)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-untouched-text.mjs
+      - name: Formulas written in Word nobody edited are saved letter for letter (every PR, dev-board#3197)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-formulas.mjs
+      - name: Reading leaves pictures and deleted notes alone (every PR, dev-board#3162)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-read-keeps-content.mjs
+
+      - name: Our own marks taken out on saving, or a refusal with a copy
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-restore-check.mjs
+      - name: A tall wrapped picture in the page header does not stop the save (every PR, dev-board#3164)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-header-wrap.mjs
       - name: Revision round trip on the real engine
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         env:
           TZ: Asia/Shanghai
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-revision-roundtrip
+      - name: Shift and the arrow keys select text (dev-board#3163)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/shift-arrow-selection.mjs
       - name: Workbook image insert on the real engine
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
@@ -296,6 +319,10 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-new-document-templates
+      - name: The AIGC file property survives saving Word, Excel and PPT on the real engine (dev-board#3049)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-aigc-record
       - name: Default text size and page breaks survive the first save on the real engine
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
@@ -332,14 +359,42 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-undo
+      - name: In Margin and Balloons a comment keeps its range, and undo then redo come back with the exact document (dev-board#2183, #2212)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-margin-undo-review-marks
+      - name: Deleting all of a commented text takes the comment along, and Accept or Reject on a selection resolves every change in it (dev-board#2182, #2257)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-review-selection
       - name: An edit in Final view writes exactly the text shown, keeps every hidden deletion and is one Undo step (review of PR #2320)
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-text-safety
+      - name: An AI edit of a clause with a bold title marks only the changed words, each in the format of its place (dev-board#3097)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-soft-break
+      - name: A docx whose tracked changes the engine did not take in is noticed after opening; one with all of them is not (dev-board#3136)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-revisions-not-shown
       - name: Accept/Reject at the cursor never resolves a change away from the caret; with none under it, it only selects the next one (dev-board#2253)
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-resolve-at-cursor-target
+      - name: Emptying one table cell is reported as that cell, never as a deleted row (dev-board#3097)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-table-row-delete
+      - name: Engine objects carry the same members when an interface is read only once (dev-board#3159)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-proxy-members
+      - name: Engine exceptions leave no stack behind over 500 steps in Word, Excel and PowerPoint
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-engine-stack
       - name: AI document reads show tables in place as small markers (dev-board#2255)
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
@@ -372,6 +427,14 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-comment-shading
+      - name: A comment written in several lines is saved and reopened in lines (saved-file checks)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-comment-lines
+      - name: After adding or answering a comment the keyboard is back in the page (saved-file checks)
+        if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-comment-keyboard
       - name: AI anchor bookmarks stay out of saved files and still work in the session (saved-file checks)
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
@@ -388,12 +451,120 @@ jobs:
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-calc-save-after-cell-edit
 
+  lowa-long-replace:
+    # A job of its own: 10-13 min on ubuntu-latest, which took lowa-roundtrip over its 45 min (PR #2904).
+    name: LOWA edits during a long replace (real engine)
+    needs: paths
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
+      LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r17/
+      # Tried first; LOWA_BASE_URL is the fallback (dev-board#2971, see fetch-lowa-assets.js).
+      LOWA_ENGINE_COPY: https://github.com/AI-WorkDeck/aiworkdeck/releases/download/lowa-engine-
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Build the editor bundle
+        working-directory: frontend
+        run: npm run build:zetaoffice
+      - name: Restore LOWA runtime and fonts
+        # Restored after the build, which empties dist/zetaoffice. The fetch below re-validates
+        # cached bytes and reuses the runtime only when it is stamped with this same versioned
+        # LOWA_BASE_URL (dev-board#2128); restore-keys keep the runtime across fetch-script edits.
+        id: lowa-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            frontend/dist/zetaoffice/lowa
+            frontend/dist/zetaoffice/cjk*
+          key: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
+          restore-keys: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-
+      - name: Fetch LOWA runtime
+        # A cold fetch of the 42 MB runtime takes 5-10 min from the runners; stalls now fail and retry.
+        timeout-minutes: 15
+        run: node desktop/scripts/fetch-lowa-assets.js
+      - name: Save LOWA runtime and fonts
+        # Saved right after a good fetch, not at job end: a failing test must not throw the download away.
+        if: steps.lowa-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            frontend/dist/zetaoffice/lowa
+            frontend/dist/zetaoffice/cjk*
+          key: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
+      - name: What the user does during a long replace waits for it, in every view; a save in between holds every revision (dev-board#2212)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-sliced-replace-interleave
+
+  lowa-list-click:
+    # The built workbench with real mouse clicks; the only real-engine job that needs build:h5.
+    name: Click a file in the list, then type (real engine)
+    needs: paths
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
+      LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r17/
+      # Tried first; LOWA_BASE_URL is the fallback (dev-board#2971, see fetch-lowa-assets.js).
+      LOWA_ENGINE_COPY: https://github.com/AI-WorkDeck/aiworkdeck/releases/download/lowa-engine-
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Build the workbench and the editor bundle
+        working-directory: frontend
+        run: npm run build:h5 && npm run build:zetaoffice
+      - name: Restore LOWA runtime and fonts
+        # Restored after the build, which empties dist/zetaoffice. The fetch below re-validates
+        # cached bytes and reuses the runtime only when it is stamped with this same versioned
+        # LOWA_BASE_URL (dev-board#2128); restore-keys keep the runtime across fetch-script edits.
+        id: lowa-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            frontend/dist/zetaoffice/lowa
+            frontend/dist/zetaoffice/cjk*
+          key: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
+          restore-keys: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-
+      - name: Fetch LOWA runtime
+        # A cold fetch of the 42 MB runtime takes 5-10 min from the runners; stalls now fail and retry.
+        timeout-minutes: 15
+        run: node desktop/scripts/fetch-lowa-assets.js
+      - name: Save LOWA runtime and fonts
+        # Saved right after a good fetch, not at job end: a failing test must not throw the download away.
+        if: steps.lowa-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            frontend/dist/zetaoffice/lowa
+            frontend/dist/zetaoffice/cjk*
+          key: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
+      - name: Text typed after a click in the file list reaches the document on screen (dev-board#3089)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-list-click
+
   frontend:
     name: Frontend (build:h5)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'
           cache: npm
@@ -476,7 +647,7 @@ jobs:
         run: npm run test:editor-open
       - name: Test native editor transport, input and review guards
         run: npm --prefix desktop run test:native
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Test native UNO guards (real macOS engine acceptance is separate)
@@ -591,9 +762,15 @@ jobs:
       - name: Build H5
         working-directory: frontend
         run: npm run build:h5
+      - name: Nothing is sent while a conversation is still opening, in a real browser (dev-board#3170)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:chat-opening-e2e
       - name: No remote resources fetched by the built app at launch (D7)
         working-directory: frontend
         run: node scripts/check-dist-egress.mjs
+      - name: Lazily loaded languages of the built app name the brand (dev-board#2640)
+        working-directory: frontend
+        run: node scripts/check-dist-brand.mjs
 
   litviz:
     # Vendored litigation-visual engine (litviz/, ships in the native pack): our CLI contract tests, the AWD-PATCH
@@ -606,11 +783,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '20'
       - name: Install test-only dependencies (as upstream checks.yml)
@@ -638,12 +815,12 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.paths.outputs.pptx == 'true') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # CI-PYPI1：依赖下载老在镜像超时上挂（uv.lock 把每个包的地址钉在清华镜像上）。
       # ① uv 缓存按两份锁文件做键，命中就不下载；② 主镜像装不上（超时/挂了）就换官方 PyPI，
       #    按 requirements.lock（uv export 出的同一组精确版本）重建环境；测试一步只管跑测试，
       #    下载失败不再被当成测试失败。
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: '3.11.12'
           enable-cache: true
@@ -671,7 +848,7 @@ jobs:
         working-directory: pptx-service
         run: .venv/bin/python -m pytest -q backend/tests/unit
       # The bundled PPT editor frontend's vitest unit specs (src/**); Playwright e2e needs a running app and is excluded.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
       - name: Install PPT editor frontend dependencies
@@ -685,8 +862,8 @@ jobs:
     name: Desktop (install deps)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -703,8 +880,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm

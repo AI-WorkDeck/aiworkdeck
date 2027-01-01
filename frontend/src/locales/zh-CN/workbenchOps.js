@@ -78,6 +78,7 @@ export default {
   fileMoveOccupied: '该文件可能正被占用，未能移动',
   filesMoveOccupiedCount: '有 {count} 个文件可能正被占用，未能移动',
   ocrProgress: '正在识别 {index}/{total}',
+  ocrStartingEngine: '正在启动本机识别组件…',
   ocrCancel: '取消',
   ocrCancelling: '正在取消…',
   ocrBatchBusy: '已有一批识别在进行，请等它完成或取消',

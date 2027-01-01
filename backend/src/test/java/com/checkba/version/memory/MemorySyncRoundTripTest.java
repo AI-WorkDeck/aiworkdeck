@@ -50,7 +50,9 @@ class MemorySyncRoundTripTest {
         Map<String, Object> r2 = b.syncNow();
         assertEquals(true, r2.get("synced"));
 
-        assertEquals(2, b.db.size());
+        assertEquals(1, b.db.size(), "只属于一次对话的「待办」不随项目同步（dev-board#2668）");
+        assertNull(b.byKey("待办"));
+        assertNotNull(a.byKey("待办"), "原机器上还在");
         MemoryEntry got = b.byKey("交易结构");
         assertNotNull(got);
         assertEquals("老股转让 + 增资", got.getMemoryValue());

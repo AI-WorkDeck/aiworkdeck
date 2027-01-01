@@ -607,6 +607,13 @@ public class LawFirmManagementService {
                 && !recordId.equals(intake.getCloudWorkflowId())) {
             throw new IllegalStateException(LangText.of("这件收案在本机已有终审结论，不能再关联其他云端记录", "This intake already has a local final decision and cannot be linked to another cloud record"));
         }
+        // 改关联只为「撤回后重新提交」：撤回是终态，所以看上次取回的状态就够；同一件再次取回结论不受限。
+        if (!recordId.equalsIgnoreCase(intake.getCloudWorkflowId())) {
+            if ("WITHDRAWN".equals(cloudStatus)) throw new IllegalStateException(WorkflowText.get("linkWithdrawn"));
+            if (intake.getCloudWorkflowId() != null && !"WITHDRAWN".equals(intake.getCloudWorkflowStatus())) {
+                throw new IllegalStateException(WorkflowText.get("linkLocked"));
+            }
+        }
         intake.setCloudWorkflowId(recordId);
         intake.setCloudWorkflowStatus(cloudStatus);
         boolean open = !Set.of("APPROVED_FILED", "REJECTED_CONFLICT", "CLOSED").contains(intake.getStatus());

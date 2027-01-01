@@ -176,6 +176,12 @@ public class LitigationVisualTools implements AgentToolComponent {
     private final ProjectStorageResolver storageResolver;
     private final EditorBridgeService editorBridgeService;
 
+    /** dev-board#3049: the implicit label of files the AI makes. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcFileLabels aigcLabels;
+
+    public void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
+
     // ==================== 参考文档（渐进披露） ====================
 
     // 管线前置步骤跟随收尾工具声明 LOWA（dev-board#1065 T-10）：这条管线的交付物由
@@ -584,6 +590,7 @@ public class LitigationVisualTools implements AgentToolComponent {
         try {
             String name = src.getFileName().toString();
             String ext = name.contains(".") ? name.substring(name.lastIndexOf('.') + 1) : "";
+            if (aigcLabels != null) aigcLabels.stamp(src, ext, "litigation-visual");
             pf = projectFileService.createFile(
                     projectId, folderId, name, ext, Files.size(src), null,
                     newMarker(marker, projectId), AGENT_USER_ID,

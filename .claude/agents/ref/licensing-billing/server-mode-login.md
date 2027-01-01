@@ -5,12 +5,14 @@
 ## 关键文件地图（节选）
 
 **server 模式加固（插件云后端，2026-08-06）**
-- `backend/src/main/java/com/checkba/service/AuthAbuseGuard.java` — 注册闸（`security.registration-mode: open|closed`，默认 open）+ 登录失败锁定（IP+用户名 5 次失败锁 10 分钟）+ 注册按 IP 限频（10/小时）+ **成员查询限频**（dev-board#444：按发起的项目管理员，10 分钟 30 次；`GET /api/projects/{id}/members/lookup` 与 `POST .../members` **共用这一个计数**——两者是同一个「这个手机号注册过没有」的探测面，分开计等于把额度翻倍，交替调两个端点即可绕开）。进程内内存计数，**多实例部署必须前置 nginx limit_req**；local-mode 全部旁路。**IP 一律取 `util/ClientIp.of(request)`**，不要直接 `getRemoteAddr()`：后端只听回环、同机 nginx 反代时对端恒为 127.0.0.1，`ClientIp` 只在对端为回环时采信 nginx 用 `$remote_addr` 覆盖写入的 `X-Real-IP`（deploy 下每个反代 `/api/` 的 location 都写了），永不看 X-Forwarded-For；case/cloud 另开着 RemoteIpValve，那里对端已是真实地址、原样采用。客户访问码另有全站宽上限（10 分钟 200 次失败，`checkClientCodeGlobalCeiling`/`recordClientCodeFailure`）。新增维度记得同步 `purgeIfOversized`（否则伪造维度能把内存撑爆）。
+- `backend/src/main/java/com/checkba/service/AuthAbuseGuard.java` — 注册闸（`security.registration-mode: open|closed`，默认 open）+ 登录失败锁定（IP+用户名 5 次失败锁 10 分钟）+ 注册按 IP 限频（10/小时）+ **成员查询限频**（dev-board#444：按发起的项目管理员，10 分钟 30 次；`GET /api/projects/{id}/members/lookup` 与 `POST .../members` **共用这一个计数**——两者是同一个「这个手机号注册过没有」的探测面，分开计等于把额度翻倍，交替调两个端点即可绕开）。进程内内存计数，**多实例部署必须前置 nginx limit_req**；local-mode 全部旁路。**IP 一律取 `util/ClientIp.of(request)`**，不要直接 `getRemoteAddr()`：后端只听回环、同机 nginx 反代时对端恒为 127.0.0.1，`ClientIp` 只在对端为回环时采信 nginx 用 `$remote_addr` 覆盖写入的 `X-Real-IP`（deploy 下每个反代 `/api/` 的 location 都写了），永不看 X-Forwarded-For；case/cloud 另开着 RemoteIpValve，那里对端已是真实地址、原样采用。客户访问码另有全站宽上限（10 分钟 200 次失败，`reserveClientCodeGlobal`）。新增维度记得同步 `purgeIfOversized`（否则伪造维度能把内存撑爆）。
 - `backend/src/main/java/com/checkba/service/account/AwdkLoginService.java` — 官网账户 → server 会话桥。核心一段：awdk_ Key 调官网 `/api/account/me` 实时校验 → `account_binding` 映射（键是官网稳定 `accountId`，官网侧已实施并进了权威契约与 contract-check）→ 首登 `UserService.registerExternal` 建无密码用户（`awd_` 前缀）→ `DeviceTokenService.issue` 签发 awdt_ → **顺手为该用户取一把 per-user 平台 AI key**（`PlatformAiKeyService.tryProvision`，失败绝不拖垮桥接）。
   Key 有两种来源，桥接之后完全相同：**账户登录**（`loginWithPhone`/`loginWithPassword`，先调官网 `/api/auth/exchange-key` 换出 Key，用户看不见它；配套 `sendLoginCode`）与**手工粘贴**（`login(key)`，私有部署与团队服务器）。两者共用开关 `security.awdk-login-enabled`（默认 false）——同一条桥的两个入口，**刻意不拆成两个开关**，否则会出现「登录能用但桥是关的」这种自相矛盾的配置。
   端点全在 `AuthController`，全部匿名：`POST /api/auth/awdk-login`、`POST /api/auth/account-login`、`POST /api/auth/account-login/send-code`。
   **`/awdk-login` 的回包是跨端契约**（Office 插件云后端与桌面端的官方案件库直连都吃它）：`{token, userId, username, displayName, tokenId}`，`displayName`/`tokenId` 是 dev-board#439 加的（`BridgeSession` 同步加了两个分量）——桌面端存下 `tokenId` 才撤得掉远端那枚长期设备令牌，否则「退出这个案件库」只做成本地断开、凭据留在服务器上继续有效。**`tokenId` 缺失时整个键不下发**，回落成 0 会让调用方存下一个不存在的令牌行 id。
+  **转发官网时带用户地址**：`sms-login/send-code`、`mail-login/send-code`、`password/reset/send-code`、`captcha-challenge`、`exchange-key`、`password/reset` 六条（`password/setup` 不带）由 `RelayClientSigner` 加 `X-AWD-Relay-Client-IP` / `X-AWD-Relay-Sig`（每次现签，官网一个签名只认一次），官网据此按用户计发码次数和输错密码次数。密钥 `AWD_RELAY_SIG_SECRET`，没配或 local-mode 不带，取到内网或本机地址也不带；官网侧变量名是 `AWD_RELAY_SECRET`，值相同且按原样使用。地址只能传 `ClientIp.of` 的结果；签名里的路径、账号必须与实际发出的逐字相同，改 trim 或字段名时两处一起看。新增官网按来源计次的转发要走 `postRelayed`。
   与官网的出站在 `AccountLoginExchange`（桌面 `AccountService` 与云端 `AwdkLoginService` 共用一份 error code 表——`invalid_code`/`invalid_credentials`/`sms_not_supported_on_site`/`phone_binding_required` 等是与官网仓约定的字面量，写两份必漂）。
+  签名协议唯一来源是官网 `doc/relay-client-ip.md`；每次请求（含同一毫秒内重发）用新的毫秒时间戳，少于 32 字符的密钥按没配处理。cloud/case 的 RemoteIpValve 仅信回环 nginx 覆盖写入的 `X-Real-IP`，不读 `X-Forwarded-For`。两站都须先发布隐私说明再启用；密钥、签名和用户地址不进日志。护栏：`RelayClientSignerTest`、`ClientIpBehindProxyTest`。
   换 Key 请求随凭据带可选 `deviceName`（2026-08-19，官网 PR#77/桌面 PR#429）：桌面端上报「主机名 (Mac/Windows)」（`AccountService.deviceName()`，截 64 字符），云端桥固定「Office 插件 / Office Add-in（按 baseUrl 分站）」；官网存进 `api_keys.label`，账户页「已连接的设备」按它显示。字段可选，不带时行为不变。
   **云侧不能复用 `/api/account/login`**：那条开头就 `requireUser(sessionId)`，local-mode 会自动解析成本机用户所以桌面端没事，`local-mode=false` 下「登录前得先有会话」是死循环。
 - `backend/src/main/java/com/checkba/service/account/MachineAccountGuard.java` — server 模式下 `AccountController` 全部端点与 `GET /api/entitlements` 仅 admin 可用（账户连接/权益缓存是机器级状态，普通租户 disconnect 一下全服平台 AI 通道就断）；local-mode 恒放行一字不动。
@@ -23,8 +25,24 @@
   不比两台机器的时钟；该列上线前的旧令牌、`session_` 与 AI 密钥行按时间配对。本机老用户后来才关联官网账户时（`AwdkLoginService` 认领手机号 /
   邮箱用户、`MobileBillingService.saveBinding`），按 SystemSetting `account.sign-in-changes.linked-id`（已补过的关联行 id）为新关联的账户从头补一遍清单，每条关联只补一次。
   处理时经 `AwdkLoginService.exclusively` 与登录互斥，新增签发 `awdt_` 的桥接路径必须带上 Key 指纹并走同一把锁。
+  另有每小时一轮的 `pollClosedAccounts()`（dev-board#2970，开关 `account.closed-list-enabled`，**默认关**）：读官网「已注销账户清单」（`closed-accounts`，只有账户号、时间、状态），补上停机太久而错过的注销通知，
+  逐个走同一个 `closeAccount`、同一把锁。进度在 `account.closed-accounts.up-to`，一页全部处理完才推进，每次往前多读一天；第一次从头读，会把历史上注销过的账户全过一遍，
+  所以开之前先用 `GET /api/admin/closed-accounts/website-list`（`countClosedAccounts()`，只数不动，与开关无关）数清影响。`closeAccount` 的判断改了，这里的数法要一起改。
+  发给官网的时间固定带三位毫秒（`Instant.toString()` 整秒时会省掉，官网回 400）；下一页没有往后走就报错停下。开关留空按关闭处理。
+  清单里没有 Key，所以只靠 Key 指纹才能认出的旧令牌它作废不了。不要改成按副本存放时长、手机号或邮箱判断谁该删。
   官网注销账户（dev-board#2372）发一条 `deleted=true` 的变更：该账户在本机的全部 `awdt_`、会话、AI 密钥行与推送设备不分先后一律作废，
-  并删云端连接（及其项目绑定）与活动记录：这三类与 App 内注销共用 `AccountDeletionService.deleteKeysConnectionsAndActivity`。账号行与账户绑定不动。
+  然后经 `AccountDeletionService.deleteClosedOnWebsite` 按 App 内注销同一套删本机数据（dev-board#2701）：账号行、账户绑定、
+  手机端设备心跳（`mobile_device_state`）与目录镜像（`mobile_project_dir`）、平台 AI 密钥、云端连接及项目绑定、活动记录等；
+  内容安全检查记录（`mobile_assistant_content` 行）与跨境同意留痕照旧留满期限。绑定随账号删掉，清单回退重读到同一条通知时什么都不再动。
+  **地雷**：`MobileBillingService` 的绑定自愈（余额等请求遇官网 NOT_FOUND 就删绑定）可能抢在注销通知之前，所以自愈删绑定前先在
+  `dropped_account_binding` 留一行（官网账户 id → userId）；通知找不到绑定时凭它找人照删，那人已关联新账户的只丢掉留底。
+  这张表**只给注销通知用，不许拿来解析身份**，也不许改成按手机号 / 邮箱找人；账号删除时随之删除（复审 P1，护栏 `AccountClosureTest`）。
+  App 内注销（`deleteAccount`）在官网传导成功后、删本地前，逐条去对方服务器作废云端连接的设备令牌
+  （`CloudSyncService.revokeRemoteTokenReporting`，返回 `RevokeOutcome`）；没作废成的不中止注销，写一行 `cloud_token_revoke_failure`
+  （只有 `CloudSyncService.serverIdentifier` 给的 scheme://host[:port]、对方令牌行 id、失败类别、时间）、记 WARN，并在回包 `message`
+  与 `data.remoteTokensNotRevoked` 里告诉用户是哪台（文案 `i18n/account-closure.json`，20 种语言）。这条路的日志与记录不许带完整地址、
+  对方回包说明或异常文字（复审 P2，护栏 `CloudSyncRevokeRedactionTest`、`AccountClosureRevokeTest`）。
+  官网通知这条路没有用户可提示，目前不去对方服务器撤令牌。
   `GET /api/admin/closed-accounts`（`ClosedAccountReport`，管理员只读，用法见 `deploy/cloud/README.md`）列出官网已注销、本机还留着的账号与各表行数，不提供删除。
   每次读清单带 `reader`（`account.sign-in-changes.reader`，cloud 默认 `cloud`，case profile 为 `case`），官网据此确认注销行已处理后删除。
   依赖 `MOBILE_BILLING_BASE_URL/SECRET`；**先发官网再发 server**。
@@ -55,6 +73,12 @@
 13. **锁定拒绝不计入失败计数**。AuthController 里锁定检查（`checkLoginAttempt`）与凭据校验
     分属两个 try：锁定期内的轮询若也 `recordLoginFailure` 会把锁无限续期。同理 awdk-login
     只有官网明确 401/403（UNAUTHORIZED）才计失败，网络不可达不消耗尝试次数。
+    **转发官网的入口（awdk-login、account-login、密码 setup/reset、wx-phone-login）、客户访问码与认证器绑定/解绑
+    走 `AuthAbuseGuard.reserveAttempt`**：先占名额再核对，结果用 `ReservedAttempt` 了结——凭据不对 `keep()`，正确 `succeed()`，
+    其余（网络故障、业务拒绝）`close()` 只退自己占的。等官网回包不在任何锁里；名额暂时被正在核对的请求占满时后来者
+    等结果（`FailedAttemptLimiter`，最多 12 秒），不当作超限。成功只清同一账号自己的失败数，不清同一地址其他人的；
+    认不出账号的入口传 null。新增转发入口照此接。表格分享密码用同一个 `FailedAttemptLimiter`。
+    护栏 `AttemptCountTest`、`FailedAttemptLimiterTest`。
     `account-login` 同款，并且**多排除一类**：`CONFLICT`（`phone_binding_required`，过了补绑硬期限）
     的用户凭据本来就是对的，锁他没有意义。
     这两条匿名端点的限速维度是**整条桥 + IP**（`ACCOUNT_LOGIN_RATE_KEY`），刻意不按手机号/邮箱分桶：

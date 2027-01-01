@@ -168,6 +168,11 @@ module.exports = async (context) => {
         path.join(frontendResources, 'frontend', 'dist', 'build', 'h5'));
     if (context.electronPlatformName !== 'darwin') {
         pruneExcludedPlugins(path.join(context.appOutDir, 'resources'));
+        // The ARM64 shell pass throws its resources away; the x64 pass carries both architectures.
+        if (context.electronPlatformName === 'win32' && process.platform === 'win32' && ARCH_NAMES[context.arch] === 'x64') {
+            await require('./build-windows-power').buildWindowsPower(path.join(context.appOutDir, 'resources'),
+                { sign: (file) => context.packager.signIf(file) });
+        }
         await buildCdsForPackage(context, path.join(context.appOutDir, 'resources'));
         return;
     }

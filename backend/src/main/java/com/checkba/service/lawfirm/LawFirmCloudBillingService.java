@@ -31,6 +31,8 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class LawFirmCloudBillingService implements LawFirmCloudFeature {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     public static final Set<String> ACTIONS = Set.of("time.status", "time.publishMatter",
             "time.archiveMatter", "time.submit", "time.mine", "time.pull", "time.outcome");
@@ -267,7 +269,7 @@ public class LawFirmCloudBillingService implements LawFirmCloudFeature {
         v.put("id", m.getId());
         v.put("title", m.getTitle());
         v.put("clientName", m.getClientName());
-        v.put("ownerName", m.getOwnerName());
+        v.put("ownerName", com.checkba.service.account.AccountNames.shown(accountNames, m.getOwnerId(), m.getOwnerName()));
         v.put("active", m.isActive());
         v.put("mine", Objects.equals(m.getOwnerId(), me.userId()));
         return v;
@@ -278,7 +280,7 @@ public class LawFirmCloudBillingService implements LawFirmCloudFeature {
         v.put("id", e.getId());
         v.put("matterId", e.getMatterId());
         v.put("clientKey", e.getClientKey());
-        v.put("lawyerName", e.getLawyerName());
+        v.put("lawyerName", com.checkba.service.account.AccountNames.shown(accountNames, e.getLawyerId(), e.getLawyerName()));
         v.put("workDate", e.getWorkDate().toString());
         v.put("minutes", e.getMinutes());
         v.put("description", e.getDescription());

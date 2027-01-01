@@ -98,7 +98,7 @@ export const createTabularShare = async (pluginId, projectId, tableId, body) => 
   const data = await call(`${base(pluginId, projectId)}/tabular/tables/${enc(tableId)}/shares`, 'POST', body)
   if (data && typeof data === 'object' && typeof data.sharePath === 'string' && !data.shareUrl) {
     try {
-      const origin = String(getApiBaseUrl() || '').replace(/\/+$/, '')
+      const origin = String(getApiBaseUrl() || globalThis.location?.origin || '').replace(/\/+$/, '')
       if (origin) {
         const host = new URL(origin).hostname
         if (host && host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]' && host !== '::1') {

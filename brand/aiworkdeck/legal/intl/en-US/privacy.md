@@ -183,6 +183,8 @@ Hiding your name and account does not make the content anonymous. Retained conte
 
 Product feedback, server logs, personal assistant safety-check and system-generated review records, and tool-call records follow the table above. Copies in backups are covered below.
 
+**Deleted backup files.** After your computer syncs a file's deletion to the cloud, the cloud copy is kept for up to 30 more days in case it has to be recovered. During that time it is not shown on your phone and does not count toward the cloud space you have used; removal then begins, and is retried if it does not succeed. Turning off cloud file backup, deleting the whole project or deleting your account skips this period and starts cleanup at once.
+
 **Project history in cloud backup.** Turning off a project's version history (deleting its history) or deleting the project also deletes that project's history copies from cloud backup (when offline, at the next connection); copies in server backups are covered by the next paragraph.
 
 **Copies in backups.** Copies in backups do not disappear at once when you delete content or close your account. Routine backups in the backup storage are deleted under a 21-day expiration rule, with older versions kept 7 more days, and routine backups on the server are replaced in turn by new ones. Correction dated 26 December 2026: the international site also holds several database copies made before software updates between 23 and 26 December 2026, solely so that an earlier version can be restored if needed, to be deleted no later than 22 January 2027; four earlier copies were deleted on 24 December 2026.

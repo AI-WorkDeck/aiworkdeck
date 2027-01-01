@@ -90,6 +90,8 @@ public class ProjectFileTextExtractor {
      * 那仍然比改动前好：至少说的是「先转写」，而不是把模型指向对音频无用的 OCR。
      */
     private final MeetingRecordingService meetings;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
     public ProjectFileTextExtractor(DocumentTextService documentTextService,
                                     FileContentExtractorService fileContentExtractorService,
@@ -370,6 +372,8 @@ public class ProjectFileTextExtractor {
                 ? null
                 : meetings.findByAudioFile(pf.getProjectId(), pf.getId()).orElse(null);
         if (meeting != null && MeetingRecording.STATUS_TRANSCRIBED.equals(meeting.getStatus())) {
+            String refusal = com.checkba.service.ProjectFileAccessService.aiRefusalOfTranscript(fileAccess, meeting);
+            if (refusal != null) throw new AudioNotTranscribedException(refusal);
             String transcript = meetings.renderTranscriptText(meeting);
             if (StringUtils.hasText(transcript)) {
                 return transcriptBanner(pf.getName()) + transcript;

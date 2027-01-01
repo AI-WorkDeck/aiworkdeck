@@ -51,6 +51,9 @@ public class DesktopStreamService {
     private final Map<String, Connection> emitters = new ConcurrentHashMap<>();
     /** 最后一次成功送达（建连 / ping / nudge）的时刻；断线后保留，用于「最后在线」。 */
     private final Map<String, Long> lastSeen = new ConcurrentHashMap<>();
+    /** 主动取件的电脑（约每 5 秒一次，见 {@link MobileRelayClientService#POLL_MS}）取过之后这么久内算在线。 */
+    static final long POLLED_ONLINE_MS = 15_000;
+    private final Map<String, Long> polledAt = new ConcurrentHashMap<>();
     private final LongSupplier clock;
 
     public DesktopStreamService() {
@@ -122,8 +125,33 @@ public class DesktopStreamService {
         return send(key, emitter, "nudge", "{\"kind\":\"" + kind + "\"}");
     }
 
+    /** 门铃连着，或者门铃不通但刚来主动取过件（dev-board#1918）。后一种 {@link #nudge} 送不到，等它自己来取。 */
     public boolean isOnline(Long userId, String deviceId) {
-        return emitters.containsKey(key(userId, deviceId));
+        String key = key(userId, deviceId);
+        if (emitters.containsKey(key)) return true;
+        Long at = polledAt.get(key);
+        return at != null && clock.getAsLong() - at <= POLLED_ONLINE_MS;
+    }
+
+    /** 电脑在门铃不通时自己来取件（请求带 {@code polling=1}）。只记内存，不写库。 */
+    public void polled(Long userId, String deviceId) {
+        if (polledAt.size() >= MAX_LAST_SEEN) prunePolled();
+        // deviceId 是客户端自带的：清过仍满就不再收新的，等旧的过期
+        String key = key(userId, deviceId);
+        if (polledAt.size() >= MAX_LAST_SEEN && !polledAt.containsKey(key)) return;
+        if (lastSeen.size() >= MAX_LAST_SEEN) pruneLastSeen();
+        long now = clock.getAsLong();
+        polledAt.put(key, now);
+        lastSeen.put(key, now);
+    }
+
+    int pollingCount() {
+        return polledAt.size();
+    }
+
+    private void prunePolled() {
+        long now = clock.getAsLong();
+        polledAt.values().removeIf(at -> now - at > POLLED_ONLINE_MS);
     }
 
     /** 这条门铃流连了多久（毫秒）；不在线为 0。 */
@@ -152,6 +180,7 @@ public class DesktopStreamService {
             }
         }
         pruneLastSeen();
+        prunePolled();
     }
 
     /**

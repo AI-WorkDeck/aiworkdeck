@@ -175,6 +175,38 @@ class SubAgentServiceTest {
                 new SubAgentResult.FileChange(102L, "MODIFIED")), result.fileChanges());
     }
 
+    /** 子任务改到一半文件被关掉：它的模型也要看到程序记的清单，否则会把没写的说给主 Agent。 */
+    @Test void stepNotExecutedListsWhatTheSubtaskReallyWrote() {
+        when(registry.getAllSpecifications(any())).thenReturn(List.of(
+                ToolSpecification.builder().name("doc_find_replace").description("test").build()));
+        var meta = mock(com.checkba.service.ai.tools.ToolMeta.class);
+        when(meta.fileEffect()).thenReturn("MODIFIED");
+        when(meta.fileArg()).thenReturn("");
+        var registered = new ToolRegistry.RegisteredTool(null, null, null, meta, false);
+        when(registry.execute(eq("doc_find_replace"), any(), any())).thenReturn(
+                new ToolRegistry.ToolResult("{\"success\":true,\"replaced\":1}", registered, true),
+                new ToolRegistry.ToolResult("{\"error\":\"没有写入\",\"code\":\"EDITOR_NOT_EXECUTED\"}", registered, true));
+        List<String> receipts = new java.util.ArrayList<>();
+        java.util.Iterator<Response<AiMessage>> turns = List.of(
+                toolCallTurn("doc_find_replace", "{\"findText\":\"第1处\"}"),
+                toolCallTurn("doc_find_replace", "{\"findText\":\"第2处\"}"),
+                textTurn("已完成")).iterator();
+        when(model.generate(anyList(), anyList())).thenAnswer(inv -> {
+            receipts.clear();
+            for (Object message : inv.<List<?>>getArgument(0)) {
+                if (message instanceof dev.langchain4j.data.message.ToolExecutionResultMessage r) receipts.add(r.text());
+            }
+            return turns.next();
+        });
+
+        newService().dispatch("修订文件", "文件", List.of("doc_find_replace"), PARENT_CTX);
+
+        assertEquals(2, receipts.size());
+        assertFalse(receipts.get(0).contains("按程序记录"), receipts.get(0));
+        assertTrue(receipts.get(1).contains("只有 1 处") && receipts.get(1).contains("第1处"), receipts.get(1));
+        assertFalse(receipts.get(1).contains("第2处"), receipts.get(1));
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"doc_start_stream", "sheet_create_file", "pdf_to_word"})
     void newEditorDocumentMovesImplicitEditsToTheCreatedFile(String openingTool) {
@@ -511,6 +543,27 @@ class SubAgentServiceTest {
             SubAgentResult result = newService().dispatch("任务", "结果", scope, PARENT_CTX);
             assertEquals(List.of("read_matter_file"), result.toolsUsed(), scope.toString());
             verify(registry, never()).getAllSpecifications(any());
+        }
+    }
+
+    @Test
+    @DisplayName("远程一轮派出的子 Agent 也只读：点名写工具不给，读工具的上下文带着标记（dev-board#1918）")
+    void subAgentsOfARemoteTurnStayReadOnly() {
+        ToolContext remote = PARENT_CTX.withRemoteReadOnly(true);
+        when(registry.remoteTurnSpecifications("conv-main", false)).thenReturn(java.util.stream.Stream.of(
+                "read_file", "search_web", "ask_user", "dispatch_subtask")
+                .map(n -> ToolSpecification.builder().name(n).description(n).build()).toList());
+        for (List<String> scope : List.of(List.<String>of(), List.of("read_file", "write_file", "run_python"))) {
+            org.mockito.Mockito.clearInvocations(registry);
+            when(model.generate(anyList(), anyList())).thenReturn(
+                    toolCallTurn("write_file", "{}"), toolCallTurn("run_python", "{}"),
+                    toolCallTurn("read_file", "{}"), textTurn("最终结果"));
+            SubAgentResult result = newService().dispatch("任务", "结果", scope, remote);
+            assertEquals(List.of("read_file"), result.toolsUsed(), scope.toString());
+            verify(registry, never()).getAllSpecifications(any());
+            verify(registry, never()).execute(eq("write_file"), any(), any());
+            verify(registry, never()).execute(eq("run_python"), any(), any());
+            verify(registry).execute(eq("read_file"), any(), org.mockito.ArgumentMatchers.argThat(ToolContext::remoteReadOnly));
         }
     }
 

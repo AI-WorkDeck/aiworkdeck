@@ -76,6 +76,8 @@ public class PluginHostFactory {
     com.checkba.repository.UserRepository users;
     @Autowired(required = false)
     com.checkba.service.AdminAccessService admins;
+    @Autowired(required = false)
+    com.checkba.service.ProjectPresence presence;
 
     /**
      * manifest 声明为整个安装共用的设置项，与设置页同一判定：管理员才能改。

@@ -123,6 +123,10 @@ export default {
     "retry": "Tentar novamente",
     "bootingLocal": "Iniciando o serviço local",
     "bootingEmulated": "Ambiente virtualizado/emulado detectado. A primeira inicialização pode levar alguns minutos, aguarde.",
-    "detailLabel": "Detalhes: "
+    "detailLabel": "Detalhes: ",
+    "databaseUnreadable": "Não foi possível abrir o banco de dados deste computador. O aplicativo não esvaziou nem substituiu o arquivo original.",
+    "databaseFile": "Local do banco de dados:",
+    "databaseBackups": "Local dos backups:",
+    "databaseNoBackup": "Ainda não há backup."
   }
 }

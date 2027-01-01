@@ -104,9 +104,10 @@ test('in-place Writer reload destroys the old vocabulary before loading and rebu
     _writingHost: { destroy: () => events.push('destroy') },
     loadDocument: async () => { assert.equal(vm._writingHost, null); assert.equal(vm._reloading, true); assert.equal(vm.backendFailedUpload, null); events.push('load'); return true },
     initWritingAssistance: () => { assert.equal(vm._reloading, false); events.push('init') },
-    appendLog() {}, scheduleAnchorCheck() {}, loadProvenance() {},
+    appendLog() {}, scheduleAnchorCheck() {}, loadProvenance() {}, countOfficeBaseline() {},
   }
   vm.invalidateBackendSaveHint = editorMethods.invalidateBackendSaveHint.bind(vm)
+  vm.forgetTextLossCopy = editorMethods.forgetTextLossCopy.bind(vm)
   assert.equal(await editorMethods.reloadFromBackend.call(vm), true)
   assert.deepEqual(events, ['destroy', 'load', 'init'])
   assert.equal(vm._backendSaveContext, 1, '重载开始即使旧文稿的恢复保存提示失效')
@@ -119,9 +120,10 @@ test('failed or in-flight reload cannot reactivate assistance against old docume
     _writingHost: { destroy() {} },
     loadDocument: async () => { editorMethods.initWritingAssistance.call(vm); assert.equal(vm._writingHost, null); throw new Error('download failed') },
     initWritingAssistance: () => editorMethods.initWritingAssistance.call(vm),
-    appendLog() {}, scheduleAnchorCheck() {}, loadProvenance() {},
+    appendLog() {}, scheduleAnchorCheck() {}, loadProvenance() {}, countOfficeBaseline() {},
   }
   vm.invalidateBackendSaveHint = editorMethods.invalidateBackendSaveHint.bind(vm)
+  vm.forgetTextLossCopy = editorMethods.forgetTextLossCopy.bind(vm)
   assert.equal(await editorMethods.reloadFromBackend.call(vm), false)
   assert.equal(vm.docLoadFailed, true)
   assert.equal(vm._writingHost, null)

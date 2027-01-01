@@ -19,6 +19,7 @@ import { initGlass } from '@/utils/glass.js'
 import { installModalFocusGuard } from '@/utils/modalFocusGuard.js'
 import { getAppLanguageRemote, saveAppLanguageRemote, prepareAgentRestart, abortAgentRestart } from '@/services/api.js'
 import { confirmProjectExit } from '@/utils/projectExitDialog.js'
+import { setAiBlockedFeature } from '@/utils/aiAccess.js'
 import { confirmQuitWithDrafts } from '@/components/project-home/profileWrites.js'
 import { createDesktopQuitGuard, flushQuitWorkbenches } from '@/utils/desktopQuitGuard.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
@@ -53,8 +54,9 @@ export default {
       try {
         getAppLanguageRemote()
           .then((res) => {
-            if (isLanguageManuallyChosen()) return
             const payload = (res && res.data) || res || {}
+            setAiBlockedFeature(res?.aiBlockedFiles ?? payload.aiBlockedFiles)
+            if (isLanguageManuallyChosen()) return
             const remoteLang = normalizeLocaleCode(
               res && (res.language || res.appLanguage || payload.language || payload.geoLocale || res.geoLocale)
             )
@@ -114,7 +116,17 @@ export default {
         abort: abortAgentRestart,
         flush: flushQuitWorkbenches,
         // 先点名没存上的案件信息（选留下就不退），再问版本
-        confirm: async (options) => (await confirmQuitWithDrafts(options)) && confirmProjectExit(options),
+        // 本机服务停着（offline）时存不了版本，不问版本；改动都在本机，下次打开还能存（dev-board#3139）
+        confirm: async (options) => (await confirmQuitWithDrafts(options)) && (options.offline || confirmProjectExit(options)),
+        leaveUnsaved: editors => new Promise(resolve => uni.showModal({
+          title: this.$t('projects.unsaved.docsTitle'),
+          content: this.$t('projects.unsaved.leaveBody', { fields: [...new Set(editors.map(editor => editor.file.name))].join(this.$t('projects.unsaved.listSep')) }),
+          confirmText: this.$t('projects.unsaved.discardLeave'),
+          cancelText: this.$t('projects.unsaved.stay'),
+          danger: true, // 默认焦点落在「留在这里」：回车不会一按就丢改动
+          success: res => resolve(!!res?.confirm),
+          fail: () => resolve(false),
+        })),
         progress: stage => {
           awaitingChoice = stage === 'confirming'
           if (awaitingChoice) uni.hideLoading()
@@ -123,7 +135,7 @@ export default {
           return reportQuitStage(stage)
         },
         // 提到案件信息的两句在 projects 里：admin 词条打进了语音插件包，改它要重建插件
-        errorText: key => this.$t((['saveFailedProfile', 'saveFailedBoth'].includes(key) ? 'projects' : 'admin') + '.quitErrors.' + key),
+        errorText: key => key === 'copyOnly' ? this.$t('editor.copyOnlyLeave') : this.$t((['saveFailedProfile', 'saveFailedBoth'].includes(key) ? 'projects' : 'admin') + '.quitErrors.' + key),
       })
       let preparing = false
       const releaseQuitOverlay = () => {
@@ -279,6 +291,46 @@ body,
 uni-modal,
 uni-toast {
     font-family: var(--awd-font-sans);
+    text-autospace: normal;
+}
+
+/* TYP-14: 中英文混排自动间距；正文编辑区、文档预览容器、输入框、代码、路径、网址与文件名排除 */
+code,
+pre,
+kbd,
+samp,
+input,
+textarea,
+[contenteditable='true'],
+.file-preview,
+.libre-preview-host,
+.awd-sheet-preview,
+.pdf-preview-slot,
+.doc-diff-viewer,
+.storage-path,
+.file-path,
+.change-path,
+.ch-change-path,
+.file-name,
+.file-name-text,
+.file-name-shown,
+.tree-item-name,
+.ptable-name,
+.tab-name,
+.tab-title,
+.active-doc-name,
+.preview-title,
+.turn-file-name,
+.receive-path,
+.receive-file-name,
+.legal-link,
+.switcher-item-name,
+.doc-pill,
+.ptx-editor,
+.monaco-editor,
+.cm-editor,
+.status-file {
+    text-autospace: no-autospace;
 }
 
 /* uni H5 把 <form> 渲染成 <uni-form><span>…</span></uni-form>：组件给 form 写的
@@ -691,6 +743,10 @@ html.is-win .page-project-overview.compact-mode .project-header {
     box-sizing: border-box;
     gap: 16px;
 }
+@media (max-width: 768px) {
+    html.is-win .page-project-overview .project-header,
+    html.is-win .page-project-overview.compact-mode .project-header { gap: 8px; }
+}
 html.is-win .project-header .amb {
     position: absolute;
     top: 4px;
@@ -702,7 +758,6 @@ html.is-win .project-header .amb {
 html.is-win .project-header .header-left,
 html.is-win .project-header .project-info { flex: 1; min-width: 0; max-width: none; }
 html.is-win .project-header .project-title-row { min-width: 0; }
-html.is-win .project-header .header-right { flex-shrink: 0; }
 html.is-win .project-header .project-meta {
     min-width: 0;
     overflow: hidden;
@@ -833,6 +888,7 @@ html.is-desktop .sm-backdrop,
 html.is-desktop .sm-dialog-mask,
 html.is-desktop .task-dialog-mask,
 html.is-desktop .theme-menu-mask,
+html.is-desktop .tnc-mask,
 html.is-desktop .vsd-mask,
 html.is-desktop .vst-mask,
 html.is-desktop .webmark-drag-overlay,

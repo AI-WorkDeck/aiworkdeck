@@ -7,12 +7,14 @@
 # 在**本机**运行（不是服务器上）：
 #
 #   bash deploy/publish-pack.sh check   <本地产物目录>
-#     只在本地验产物，不碰网络：manifest.json 字段完整、每个组件的实物 sha256/size
-#     与 manifest 声明一致、tar 可解、条目防护抽查（无绝对路径/../条目、无符号链接
+#     只在本地验产物，不碰网络：manifest.json 字段完整、目录内只含清单与声明的
+#     组件包（拒绝说明文件或其它未声明文件）、每个组件的实物 sha256/size 与
+#     manifest 声明一致、tar 可解、条目防护抽查（无绝对路径/../条目、无符号链接
 #     残留——build-pack.js 打包时已 -h 物化过软链，出现说明产物不对劲）。
 #
 #   bash deploy/publish-pack.sh sign <本地产物目录>
-#     ssh 到北京官网机，在服务器上用官网应用 env 里的 AWD_PLUGIN_SIGNING_KEY 对
+#     ssh 到北京官网机，在服务器上用官网应用的插件签名私钥（env 里
+#     AWD_PLUGIN_SIGNING_KEY_FILE 指向的文件，或旧的 AWD_PLUGIN_SIGNING_KEY）对
 #     manifest.json 的原始字节做 Ed25519 签名，取回 manifest.json.sig 写进本地
 #     产物目录。私钥全程只在服务器内存里过一次：不落本机、不进任何本地/远端日志、
 #     远端临时文件签完即删。
@@ -47,7 +49,7 @@ SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
 SG_TO_BJ_KEY="${SG_TO_BJ_KEY:-/root/.ssh/sg_to_bj_release}"      # 存放在**新加坡**机器上
 PACKS_ROOT="${PACKS_ROOT:-/www/wwwroot/plugin-packs}"
 STAGE_ROOT="${STAGE_ROOT:-/root/pack-staging}"           # web root 之外
-# 官网 Next.js 应用的 env 文件（AWD_PLUGIN_SIGNING_KEY 就存在这里，见
+# 官网 Next.js 应用的 env 文件（AWD_PLUGIN_SIGNING_KEY_FILE 或旧的 AWD_PLUGIN_SIGNING_KEY 在这里，见
 # .agent/ACCOUNTS.md「官网服务器密钥」与 OPERATIONS.md 的官网部署路径）。
 WEBSITE_ENV_FILE="${WEBSITE_ENV_FILE:-/www/wwwroot/www.aiworkdeck.com/new/.env.local}"
 SYNC_TIMEOUT="${SYNC_TIMEOUT:-600}"
@@ -126,6 +128,28 @@ for c in m["components"]:
 print(f"OK，{len(m['components'])} 个组件")
 PY
 
+  step "目录文件白名单检查（排除说明文件与未声明文件）"
+  python3 - "$dir" "$manifest" <<'PY'
+import json, os, sys
+pack_dir, manifest_path = sys.argv[1], sys.argv[2]
+m = json.load(open(manifest_path))
+allowed = {"manifest.json", "manifest.json.sig"}
+for c in m["components"]:
+    allowed.add(c["archive"])
+extra = []
+for root, dirs, files in os.walk(pack_dir):
+    for d in sorted(dirs):
+        extra.append(os.path.relpath(os.path.join(root, d), pack_dir) + "/")
+    for f in sorted(files):
+        rel = os.path.relpath(os.path.join(root, f), pack_dir)
+        if rel not in allowed:
+            extra.append(rel)
+if extra:
+    print("目录里存在未声明文件或说明文件，已中止：", ", ".join(extra), file=sys.stderr)
+    sys.exit(1)
+print("OK，无未声明文件")
+PY
+
   step "逐组件对账实物（size / sha256）+ tar 完整性 + 条目防护抽查"
   local name archive want_size want_sha archpath got_size got_sha entries
   while IFS=$'\t' read -r name archive want_size want_sha; do
@@ -155,9 +179,15 @@ PY
 cmd_sign() {
   local dir="$1"
   local manifest="$dir/manifest.json"
+  # 先删旧签名：这次没签成时，publish 会因为缺 .sig 停下，不会把旧签名发出去
+  rm -f "$manifest.sig"
+  require_hosts
   [ -f "$manifest" ] || die "缺 manifest.json：$manifest"
 
   local remote_tmp="/root/pack-sign-$$"
+  # 无论成败或中途被打断，退出时都清掉远端临时目录（manifest 本身不是秘密，但不该留垃圾）
+  trap "$SSH '$BJ_HOST' \"rm -rf '$remote_tmp'\" || true" EXIT
+  trap 'exit 130' INT; trap 'exit 143' TERM
   step "上传 manifest.json 到服务器临时目录（不进 web root）"
   $SSH "$BJ_HOST" "mkdir -p '$remote_tmp'"
   scp -i "$SSH_KEY" -o IdentitiesOnly=yes -q "$manifest" "$BJ_HOST:$remote_tmp/manifest.json"
@@ -168,19 +198,36 @@ cmd_sign() {
   sig=$($SSH "$BJ_HOST" "bash -s -- '$remote_tmp' '$WEBSITE_ENV_FILE'" <<'REMOTE'
 set -euo pipefail
 remote_tmp="$1"; env_file="$2"
+trap 'rm -rf "$remote_tmp"' EXIT
 [ -f "$env_file" ] || { echo "官网 env 文件不存在：$env_file" >&2; exit 1; }
 # 私钥绝不经过 shell 变量/argv（多行 PEM 会被拆参、还可能进 ps 输出）：
 # node 自己读 env 文件，跨行解析三种常见形态——双引号多行块 / 单引号多行块 /
-# 单行 \n 转义。北京官网机实测是「双引号 + 真换行 PEM」（2026-08-19）。
+# 单行 \n 转义。同名变量写了几次以最后一次为准，行首可带 export（官网用的 dotenv
+# 也是这样）。取哪把与官网 lib/plugin-signing.ts 的 readSigningPem() 一致：
+# 先认 AWD_PLUGIN_SIGNING_KEY_FILE 指向的文件，读不到就报错，不退回内联变量，
+# 免得以为在用新钥、实际还在用旧钥。
 node -e '
   const crypto = require("crypto");
   const fs = require("fs");
   const envText = fs.readFileSync(process.argv[1], "utf8");
-  const m = envText.match(/^AWD_PLUGIN_SIGNING_KEY=("([\s\S]*?)"|\x27([\s\S]*?)\x27|(.*))$/m);
-  if (!m) { console.error("env 文件里没有 AWD_PLUGIN_SIGNING_KEY"); process.exit(1); }
-  const raw = m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : m[4]);
-  const keyPem = raw.replace(/\\n/g, "\n").trim();
+  const env = {};
+  const line = /^[ \t]*(?:export[ \t]+)?([\w.-]+)[ \t]*=[ \t]*(?:"([^"]*)"(?=[ \t]*(?:#.*)?$)|\x27([^\x27]*)\x27(?=[ \t]*(?:#.*)?$)|([^#\r\n]*))/gm;
+  for (const m of envText.matchAll(line)) env[m[1]] = [m[2], m[3], m[4]].find((v) => v !== undefined).trim();
+  const envValue = (name) => env[name] || "";
+  const keyFile = envValue("AWD_PLUGIN_SIGNING_KEY_FILE");
+  let keyPem;
+  if (keyFile) {
+    try { keyPem = fs.readFileSync(keyFile, "utf8").trim(); }
+    catch (e) { console.error("AWD_PLUGIN_SIGNING_KEY_FILE 指向的文件读不到：" + e.code); process.exit(1); }
+    if (!keyPem) { console.error("AWD_PLUGIN_SIGNING_KEY_FILE 指向的文件是空的"); process.exit(1); }
+  } else {
+    keyPem = envValue("AWD_PLUGIN_SIGNING_KEY").replace(/\\n/g, "\n").trim();
+    if (!keyPem) { console.error("env 文件里没有 AWD_PLUGIN_SIGNING_KEY_FILE，也没有 AWD_PLUGIN_SIGNING_KEY"); process.exit(1); }
+  }
   const privateKey = crypto.createPrivateKey(keyPem);
+  if (privateKey.asymmetricKeyType !== "ed25519") {
+    console.error("签名私钥不是 Ed25519，实际是 " + privateKey.asymmetricKeyType); process.exit(1);
+  }
   const bytes = fs.readFileSync(process.argv[2]);
   const sig = crypto.sign(null, bytes, privateKey);
   process.stdout.write(sig.toString("base64"));
@@ -189,8 +236,6 @@ REMOTE
 )
   local rc=$?
   set -e
-  # 无论成败都先清掉远端临时文件（manifest 本身不是秘密，但不该留垃圾）
-  $SSH "$BJ_HOST" "rm -rf '$remote_tmp'" || true
   [ $rc -eq 0 ] || die "服务器侧签名失败（见上方远端报错）"
   [ -n "$sig" ] || die "签名结果为空"
 
@@ -215,6 +260,20 @@ python3 - "$src" <<'PY'
 import hashlib, json, os, sys
 src = sys.argv[1]
 m = json.load(open(os.path.join(src, "manifest.json")))
+allowed = {"manifest.json", "manifest.json.sig"}
+for c in m["components"]:
+    allowed.add(c["archive"])
+extra = []
+for root, dirs, files in os.walk(src):
+    for d in sorted(dirs):
+        extra.append(os.path.relpath(os.path.join(root, d), src) + "/")
+    for f in sorted(files):
+        rel = os.path.relpath(os.path.join(root, f), src)
+        if rel not in allowed:
+            extra.append(rel)
+if extra:
+    print("暂存目录存在未声明文件或说明文件，拒绝换入:", ", ".join(extra), file=sys.stderr)
+    sys.exit(1)
 for c in m["components"]:
     p = os.path.join(src, c["archive"])
     if not os.path.isfile(p):
@@ -252,6 +311,7 @@ mkdir -p "$dst_stage"
 rc=1
 for i in 1 2 3; do
   if rsync -a --partial --timeout="$timeout" \
+      --exclude='*.md' --exclude='*.txt' --exclude='*.log' --exclude='*.sh' \
       -e "ssh -i ${key} -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o ServerAliveInterval=15" \
       "${bj_host}:${packs_root}/${id}/${version}/" "${dst_stage}/"; then
     rc=0; break
@@ -342,10 +402,14 @@ cmd_publish() {
   cmd_check "$dir"
   [ -f "$dir/manifest.json.sig" ] || die "缺 manifest.json.sig，先跑：bash $0 sign $dir"
 
-  step "上传到北京暂存区 ${STAGE_ROOT}/${id}/${version}/（web root 之外）"
-  $SSH "$BJ_HOST" "mkdir -p '$STAGE_ROOT/$id/$version'"
-  rsync -a --partial --partial-dir=/root/.pack-partial --timeout="$SYNC_TIMEOUT" -e "$SSH" \
-    "$dir"/ "$BJ_HOST:$STAGE_ROOT/$id/$version/"
+  step "上传到北京暂存区 ${STAGE_ROOT}/${id}/${version}/（web root 之外，仅传清单、签名与组件包）"
+  $SSH "$BJ_HOST" "rm -rf '$STAGE_ROOT/$id/$version' && mkdir -p '$STAGE_ROOT/$id/$version'"
+  {
+    printf '%s\n' "manifest.json" "manifest.json.sig"
+    manifest_components_tsv "$dir/manifest.json" | cut -f2
+  } | rsync -a --partial --partial-dir=/root/.pack-partial --timeout="$SYNC_TIMEOUT" \
+    --files-from=- --exclude='*.md' --exclude='*.txt' --exclude='*.log' --exclude='*.sh' \
+    -e "$SSH" "$dir"/ "$BJ_HOST:$STAGE_ROOT/$id/$version/"
 
   step "北京：校验暂存区并换入正式版本目录（immutable）"
   swap_in_pack "$BJ_HOST" "$id" "$version"
@@ -370,7 +434,7 @@ cmd_publish() {
 [ $# -ge 1 ] || usage
 case "${1:-}" in
   check)   [ $# -eq 2 ] || usage; cmd_check "$2";;
-  sign)    [ $# -eq 2 ] || usage; require_hosts; cmd_sign "$2";;
+  sign)    [ $# -eq 2 ] || usage; cmd_sign "$2";;
   publish) [ $# -eq 4 ] || usage; require_hosts; cmd_publish "$2" "$3" "$4";;
   verify)  [ $# -eq 3 ] || usage; require_hosts; cmd_verify "$2" "$3";;
   *) usage;;

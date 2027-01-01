@@ -126,10 +126,11 @@ export function nativeCursorRectToPixels(raw, surface) {
  *        for Ctrl/Cmd+Alt+C without creating an empty native annotation.
  * @param {()=>void} [options.onSaveRequested] Ctrl/Cmd+S: ask the host to save now
  *        (the engine's own .uno:Save would only write into the WASM MEMFS).
+ * @param {(step:number)=>void} [options.onTabCycleRequested] Ctrl+Alt+←/→ (Cmd+Option on mac): ask the host to switch tabs
  * @param {(msg:string)=>void} [options.onLog] optional progress/diagnostic log.
  * @returns {{element, focus, reposition, computeRect, destroy}}
  */
-export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCommand, onCursorMoved, onCommitted, onAssistanceKey, onCommentRequested, onSaveRequested, onRecovery, getRecoveryContext, onError, onLog } = {}) {
+export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCommand, onCursorMoved, onCommitted, onAssistanceKey, onCommentRequested, onSaveRequested, onTabCycleRequested, onRecovery, getRecoveryContext, onError, onLog } = {}) {
   if (!canvas) throw new Error('attachImeOverlay: canvas is required')
   if (typeof commit !== 'function') throw new Error('attachImeOverlay: commit(text) is required')
   const log = (m) => { if (onLog) onLog(m) }
@@ -485,6 +486,16 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       if (!e.repeat) onSaveRequested()
       return
     }
+    // The workbench's next/previous tab shortcut (Alt+CmdOrCtrl+Right/Left). The Ctrl/Cmd arrow branch below would
+    // take it as a word/line move, so it never switched files from the document body (dev-board#3089).
+    if ((isMac ? e.metaKey : e.ctrlKey) && e.altKey && !e.shiftKey
+      && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+      && typeof onTabCycleRequested === 'function') {
+      e.preventDefault()
+      e.stopPropagation()
+      if (!e.repeat) onTabCycleRequested(e.key === 'ArrowRight' ? 1 : -1)
+      return
+    }
     if (typeof onAssistanceKey === 'function' && onAssistanceKey(e)) return
     if (e.key === 'Enter') {
       e.preventDefault()
@@ -533,9 +544,9 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
         const name = e.shiftKey ? base + '_sel' : base
         forward('ui_command', { name }, name)
       } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        // mac 惯用 Cmd+↑/↓ = 文首/文尾
+        // mac 惯用 Cmd+↑/↓ = 文首/文尾；Shift 叠加 = 选到文首/文尾（dev-board#3163）
         e.preventDefault()
-        forward('goto', { type: e.key === 'ArrowUp' ? 'start' : 'end' }, e.key === 'ArrowUp' ? '文首 / doc start' : '文尾 / doc end')
+        forward('goto', { type: e.key === 'ArrowUp' ? 'start' : 'end', extend: e.shiftKey }, e.key === 'ArrowUp' ? '文首 / doc start' : '文尾 / doc end')
       }
       return
     }
@@ -573,6 +584,13 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       if (e.target !== input) return
       e.preventDefault()
       forward('ui_command', { name: 'escape' }, 'Esc 取消选区 / deselect')
+      return
+    }
+    // F9 = 更新域（dev-board#3118）。落在画布上的引擎自己会做，这里再转一次就做了两遍。
+    if (e.key === 'F9' && !e.shiftKey && !e.altKey) {
+      if (e.target !== input) return
+      e.preventDefault()
+      forward('ui_command', { name: 'update_fields' }, 'F9 更新域 / update fields')
       return
     }
     if (e.key === 'Tab') {

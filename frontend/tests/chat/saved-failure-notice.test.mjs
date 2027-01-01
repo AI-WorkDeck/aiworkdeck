@@ -21,7 +21,9 @@ const LIVE = {
   rateLimited: ['errors', 'rateLimited'],
   modelUnavailable: ['errors', 'modelUnavailable'],
   serverError: ['errors', 'serverError'],
+  requestOutcomeUncertain: ['errors', 'requestOutcomeUncertain'],
   unknown: ['errors', 'unknown'],
+  localOnlyChat: ['errors', 'localOnlyChat'],
   modelKeyInvalid: ['errors', 'modelKeyInvalid'],
   timeout: ['errors', 'timeout'],
   balanceTooLowForRequest: ['errors', 'balanceTooLowForRequest'],
@@ -78,6 +80,8 @@ test('the live notice is the one the backend saved, not a second guess from the 
     assert.equal(m.key, key)
     assert.doesNotMatch(m.detail, /AI_NOTICE/, 'the tag is not shown in Details')
   }
+  // Refused for a reason retrying cannot change: say so even when part of the answer is on screen.
+  assert.deepEqual([true, false].map((partial) => { const m = toUserMessage('x [AI_NOTICE:localOnlyChat]', { partial }); return [m.key, m.action] }), [['localOnlyChat', ''], ['localOnlyChat', '']])
   // Part of the answer is on screen: keep it and offer Retry, as before.
   assert.equal(toUserMessage('Stream Error: terminated [AI_NOTICE:unknown]', { partial: true }).key, 'streamInterrupted')
 })
@@ -94,4 +98,41 @@ test('no model configured: its own notice, no Retry', async () => {
   }
   // The generic failure still offers Retry.
   assert.equal(toUserMessage('Internal Error: x [AI_NOTICE:unknown]', { partial: false }).action, 'retry')
+})
+
+// dev-board#3172: website gateway 409 service_unavailable (accepted then dropped/timed out) must warn the user
+// that the request may already have been processed and retrying could charge again; other 409 stays unchanged.
+test('gateway 409 uncertain outcome: warns about possible repeat charge, lets user decide', async () => {
+  const m = toUserMessage(
+    'Stream Error: {"error":"service_unavailable","message":"The server did not finish responding."} [AI_NOTICE:requestOutcomeUncertain]',
+    { partial: false },
+  )
+  assert.equal(m.key, 'requestOutcomeUncertain')
+  assert.equal(m.action, 'retry')
+  assert.doesNotMatch(m.detail, /AI_NOTICE/)
+  const zh = (await import('../../src/locales/zh-CN/errors.js')).default.requestOutcomeUncertain
+  const en = (await import('../../src/locales/en-US/errors.js')).default.requestOutcomeUncertain
+  assert.match(zh, /可能已经处理/)
+  assert.match(zh, /计.*费/)
+  assert.match(en, /may already have been processed/i)
+  assert.match(en, /charged again/i)
+  // Another provider's 409 still carries [AI_NOTICE:unknown] from the backend and keeps generic wording.
+  assert.equal(toUserMessage('Stream Error: {"error":"conflict"} [AI_NOTICE:unknown]', { partial: false }).key, 'unknown')
+})
+
+// dev-board#3172 Item 11: mid-stream cut (partial=true) on website gateway must still show requestOutcomeUncertain
+// rather than falling back to streamInterrupted, while direct channel unknown/terminated keeps streamInterrupted.
+test('gateway mid-stream cut (partial=true) preserves requestOutcomeUncertain notice', () => {
+  const cut = toUserMessage(
+    'Stream Error: Connection reset [AI_NOTICE:requestOutcomeUncertain]',
+    { partial: true },
+  )
+  assert.equal(cut.key, 'requestOutcomeUncertain')
+  assert.equal(cut.action, 'retry')
+  assert.doesNotMatch(cut.detail, /AI_NOTICE/)
+  // Direct channel mid-stream cut without requestOutcomeUncertain keeps streamInterrupted
+  assert.equal(
+    toUserMessage('Stream Error: Connection reset [AI_NOTICE:unknown]', { partial: true }).key,
+    'streamInterrupted',
+  )
 })

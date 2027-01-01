@@ -224,10 +224,10 @@ class OrchestratorReplayEvalTest {
                             + "（空清单通常意味着这一轮用到的写入原语漏了 @ToolMeta(fileEffect=\"MODIFIED\")）");
         }
 
-        // 6. <title> 协议：会话文件夹重命名
-        if (c.expect.renamedTitleContains != null) {
-            assertTrue(r.folderRenames().stream().anyMatch(t -> t.contains(c.expect.renamedTitleContains)),
-                    "期望会话重命名包含 [" + c.expect.renamedTitleContains + "]，实际: " + r.folderRenames());
+        // 6. <title> 协议：会话文件夹名创建后不可变（dev-board#2117），AI 给标题也不得改夹名
+        if (Boolean.TRUE.equals(c.expect.expectNoFolderRename)) {
+            assertTrue(r.folderRenames().isEmpty(),
+                    "AI 回复带 <title> 时会话文件夹不应被重命名，实际重命名: " + r.folderRenames());
         }
     }
 

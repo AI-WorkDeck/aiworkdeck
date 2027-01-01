@@ -314,7 +314,8 @@ test('stalled byte progress times out even if downloader keeps printing', async 
   await mm.download('mineru-models')
   await waitFor(() => events.some((e) => e.phase === 'error'))
   assert.equal(mm.active.size, 0)
-  assert.match(events.find((e) => e.phase === 'error').message, /超时|timed out/)
+  // #3167：mineru 只有一个来源，卡住后先以优先 IPv4 的新进程重试一次，仍卡住才报错
+  assert.match(events.find((e) => e.phase === 'error').message, /没有响应|stopped responding/)
   assert.equal(events.filter((e) => e.phase === 'error').length, 1)
 })
 
@@ -479,4 +480,610 @@ test('the finished-download marker is the file the backend looks for', () => {
   assert.strictEqual(MARKER, '.aiworkdeck-complete')
   const java = fs.readFileSync(path.join(__dirname, '../../backend/src/main/java/com/checkba/service/pack/ModelPresence.java'), 'utf8')
   assert.match(java, /"\.aiworkdeck-complete"|text\("ids\.dataDirName"\) \+ "-complete"/)
+})
+
+// ── dev-board#3167：来源卡住或很慢时换下一个来源，而不是直接报超时 ──
+// 假下载器按 (source, 是否优先 IPv4) 选行为；每次调起记一行 `source:ipv4Flag:pid` 到 calls.log。
+// 行为：
+//   hang  —— 不落任何字节；收到 SIGTERM 后再拖 400ms 才退出（Windows 上 SIGTERM 即 TerminateProcess）
+//   crawl —— 每 20ms 落 100 字节（约 5 KB/s），永不结束
+//   fast  —— 每 20ms 落 20 KB（约 1 MB/s），永不结束
+//   ok    —— 先检查上一个下载进程是否还活着（记进 alive.log），再落完整模型并正常退出
+//   slowstop —— 收到停止信号立刻退出，但一个占着它输出的孙进程在它退出后再留 500ms（各平台的停止都要等这段）
+//
+// Windows: Node puts every non-detached child in a job object that is killed when that child's parent exits
+// (libuv uv_spawn, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE). A grandchild meant to outlive the fake downloader must
+// therefore be spawned detached there. On POSIX it stays non-detached, in the downloader's process group.
+const OUTLIVE = process.platform === 'win32'
+function makePlanManager(dataDir, pick, events, opts = {}) {
+  const logFile = path.join(dataDir, 'calls.log')
+  const pidFile = path.join(dataDir, 'last.pid')
+  const aliveFile = path.join(dataDir, 'alive.log')
+  // every process the fake starts (each downloader attempt and each grandchild) appends its PID here, for teardown
+  const pidsFile = path.join(dataDir, 'pids.log')
+  // slowstop grandchild: ignores SIGTERM, records its PID once that handler is in place (readiness marker),
+  // and leaves 500 ms after its parent (argv[1]) is gone
+  const slowStopGrandchild = `
+    const fs = require('fs');
+    process.on('SIGTERM', () => {});
+    fs.appendFileSync(${JSON.stringify(pidsFile)}, process.pid + '\\n');
+    fs.writeFileSync(${JSON.stringify(path.join(dataDir, 'slowstop.pid'))}, String(process.pid));
+    const parent = Number(process.argv[1]);
+    const poll = setInterval(() => { try { process.kill(parent, 0) } catch (e) { clearInterval(poll); setTimeout(() => process.exit(0), 500) } }, 20);
+    setTimeout(() => process.exit(0), 10000);
+  `
+  const mm = createModelManager({
+    dataDir,
+    resourcesPath: null,
+    packaged: false,
+    onProgress: (e) => events.push(e),
+    progressPollMs: 20,
+    ...opts,
+    spawnSpecOverride: (component, ctx, source) => ({
+      cmd: process.execPath,
+      args: ['-e', `
+        const fs = require('fs'), path = require('path');
+        const ipv4 = process.env.AWD_PREFER_IPV4 || '';
+        fs.appendFileSync(${JSON.stringify(pidsFile)}, process.pid + '\\n');
+        fs.appendFileSync(${JSON.stringify(logFile)}, ${JSON.stringify(String(source))} + ':' + ipv4 + ':' + process.pid + '\\n');
+        const modes = ${JSON.stringify(pick)};
+        const mode = modes[${JSON.stringify(String(source))} + ':' + ipv4] || modes[${JSON.stringify(String(source))}] || 'hang';
+        const dir = path.join(process.cwd(), 'models', ${JSON.stringify(component.id.replace('-models', ''))});
+        fs.mkdirSync(dir, { recursive: true });
+        if (mode === 'ok') {
+          let alive = false;
+          try { process.kill(Number(fs.readFileSync(${JSON.stringify(pidFile)}, 'utf8')), 0); alive = true } catch (e) {}
+          fs.appendFileSync(${JSON.stringify(aliveFile)}, String(alive) + '\\n');
+          { ${fixtureCode(component.id)} }
+          process.exit(0);
+        }
+        fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+        process.on('SIGTERM', () => setTimeout(() => process.exit(0), 400));
+        const file = path.join(dir, 'partial-' + process.pid + '.incomplete');
+        if (mode === 'crawl') setInterval(() => fs.appendFileSync(file, Buffer.alloc(100)), 20);
+        else if (mode === 'fast') setInterval(() => fs.appendFileSync(file, Buffer.alloc(20 * 1024)), 20);
+        else if (mode === 'orphan') {
+          // a grandchild inherits our stdout, so 'close' cannot fire while it lives; it ignores SIGTERM
+          // and leaves on its own after 4 s (the test also stops it by its recorded PID).
+          // The grandchild writes its own PID line once its SIGTERM handler is in place: that line is the
+          // "set up, you may stop me now" marker (a SIGTERM before the handler would simply kill it).
+          const gcPidFile = ${JSON.stringify(path.join(dataDir, 'grandchild.pid'))};
+          require('child_process').spawn(process.execPath, ['-e',
+            "process.on('SIGTERM', () => {}); require('fs').appendFileSync(" + JSON.stringify(${JSON.stringify(pidsFile)}) + ", process.pid + '\\\\n'); require('fs').appendFileSync(" + JSON.stringify(gcPidFile) + ", process.pid + '\\\\n'); setTimeout(() => process.exit(0), 4000); setInterval(() => {}, 1000)"],
+            { stdio: ['ignore', 'inherit', 'inherit'], detached: ${OUTLIVE}, cwd: ${JSON.stringify(path.dirname(dataDir))} });
+          process.removeAllListeners('SIGTERM');
+          setInterval(() => {}, 1000);
+        }
+        else if (mode === 'slowstop') {
+          require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(slowStopGrandchild)}, String(process.pid)],
+            { stdio: ['ignore', 'inherit', 'inherit'], detached: ${OUTLIVE}, cwd: ${JSON.stringify(path.dirname(dataDir))} });
+          process.removeAllListeners('SIGTERM');
+          setInterval(() => {}, 1000);
+        }
+        else setInterval(() => {}, 1000);
+      `],
+      env: process.env,
+      cwd: dataDir
+    })
+  })
+  const read = (f) => { try { return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean) } catch (e) { return [] } }
+  const calls = () => read(logFile).map((l) => l.split(':').slice(0, 2).join(':'))
+  const alive = () => read(aliveFile)
+  return { mm, calls, alive }
+}
+// 测试规模的判慢参数：预热 100ms + 窗口 300ms，下限 50 KB/s（crawl≈5 KB/s 在下限之下，fast≈1 MB/s 在之上）
+const FAST_JUDGE = { slowWarmupMs: 100, slowWindowMs: 300, minBytesPerSec: 50 * 1024 }
+
+test('#3167 a stalled first source is stopped, waited for, and the next source is tried', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls, alive } = makePlanManager(root, { modelscope: 'hang', hf: 'ok' }, events, { stallMs: 150 })
+  await mm.download('kokoro-models')
+  await waitFor(() => mm.isInstalled('kokoro-models'), 8000)
+  assert.deepStrictEqual(calls(), ['modelscope:', 'hf:'])
+  assert.deepStrictEqual(alive(), ['false'], 'the stalled downloader must have exited before the next source starts')
+  assert.ok(!events.some((e) => e.phase === 'error'), 'a successful fallback reports no error')
+  assert.ok(events.some((e) => e.phase === 'done'))
+})
+
+test('#3167 a crawling source (data still trickling in) is treated as too slow and the next source is tried', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls, alive } = makePlanManager(root, { modelscope: 'crawl', hf: 'ok' }, events, { stallMs: 60000, ...FAST_JUDGE })
+  await mm.download('asr-models')
+  await waitFor(() => mm.isInstalled('asr-models'), 8000)
+  assert.deepStrictEqual(calls(), ['modelscope:', 'hf:'])
+  assert.deepStrictEqual(alive(), ['false'])
+  assert.ok(!events.some((e) => e.phase === 'error'))
+})
+
+test('#3167 a slow-but-adequate source above the floor is kept', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls } = makePlanManager(root, { modelscope: 'fast', hf: 'ok' }, events, { stallMs: 60000, ...FAST_JUDGE })
+  await mm.download('kokoro-models')
+  await new Promise((r) => setTimeout(r, 1200))
+  assert.deepStrictEqual(calls(), ['modelscope:'], 'a source moving above the floor must not be abandoned')
+  assert.equal(mm.stateOf('kokoro-models'), 'downloading')
+  await mm.cancel('kokoro-models')
+})
+
+test('#3167 when every source stalls: one IPv4-first retry of the first source, then an error naming every source tried', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls } = makePlanManager(root, { modelscope: 'hang', hf: 'hang' }, events, { stallMs: 150 })
+  await mm.download('kokoro-models')
+  await waitFor(() => events.some((e) => e.phase === 'error'), 10000)
+  assert.deepStrictEqual(calls(), ['modelscope:', 'hf:', 'modelscope:1'])
+  assert.equal(events.filter((e) => e.phase === 'error').length, 1)
+  const msg = mm.status().find((c) => c.id === 'kokoro-models').message
+  assert.match(msg, /ModelScope/)
+  assert.match(msg, /HuggingFace/)
+  assert.match(msg, /IPv4/)
+  assert.match(msg, /没有响应|stopped responding/)
+  assert.equal(mm.active.size, 0)
+})
+
+test('#3167 mineru (single source): a stall retries once on a fresh process that prefers IPv4', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls, alive } = makePlanManager(root, { 'null:': 'hang', 'null:1': 'ok' }, events, { stallMs: 150 })
+  await mm.download('mineru-models')
+  await waitFor(() => mm.isInstalled('mineru-models'), 8000)
+  assert.deepStrictEqual(calls(), ['null:', 'null:1'], 'first attempt must not prefer IPv4 (IPv6-only networks), the retry must')
+  assert.deepStrictEqual(alive(), ['false'])
+  assert.ok(!events.some((e) => e.phase === 'error'))
+})
+
+test('#3167 mineru: the IPv4-first retry is not given a third chance', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls } = makePlanManager(root, { null: 'hang' }, events, { stallMs: 150 })
+  await mm.download('mineru-models')
+  await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
+  await new Promise((r) => setTimeout(r, 300))
+  assert.deepStrictEqual(calls(), ['null:', 'null:1'])
+  assert.match(mm.status().find((c) => c.id === 'mineru-models').message, /IPv4/)
+})
+
+test('#3167 cancelling while a stalled source is being stopped never starts the next source', async (t) => {
+  const root = tmpDataDir(); t.after(() => rmRoot(root))
+  const events = []
+  const { mm, calls } = makePlanManager(root, { modelscope: 'slowstop', hf: 'ok' }, events, { stallMs: 1e9 })
+  const gcFile = path.join(root, 'slowstop.pid')
+  t.after(() => killRecordedAndWait(path.join(root, 'pids.log')))
+  await mm.download('kokoro-models')
+  await stallOnceReady(mm, gcFile)
+  // The stall stops the downloader. It exits at once (on Windows SIGTERM is TerminateProcess, so it cannot delay
+  // its own exit), but its grandchild keeps the output open ~500 ms longer: the stop waits for that close.
+  // Cancel inside that window, i.e. after the downloader is gone and before its output has closed.
+  const childPid = Number(fs.readFileSync(path.join(root, 'last.pid'), 'utf8'))
+  await waitFor(() => { try { process.kill(childPid, 0); return false } catch (e) { return true } }, 5000)
+  assert.ok(pidAlive(gcFile), 'the cancel must land while the stop is still waiting for the old output to close')
+  await mm.cancel('kokoro-models')
+  await new Promise((r) => setTimeout(r, 700))
+  assert.deepStrictEqual(calls(), ['modelscope:'])
+  assert.equal(events.filter((e) => e.phase === 'cancelled').length, 1)
+  assert.ok(!events.some((e) => e.phase === 'error'))
+  assert.equal(mm.stateOf('kokoro-models'), 'absent')
+})
+
+test('#3167 the total time limit spans all sources and the error names the sources tried', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls } = makePlanManager(root, { modelscope: 'hang', hf: 'fast' }, events, { stallMs: 150, totalMs: 1500, ...FAST_JUDGE })
+  await mm.download('kokoro-models')
+  await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
+  await new Promise((r) => setTimeout(r, 300))
+  assert.deepStrictEqual(calls(), ['modelscope:', 'hf:'])
+  assert.equal(events.filter((e) => e.phase === 'error').length, 1)
+  const msg = mm.status().find((c) => c.id === 'kokoro-models').message
+  assert.match(msg, /时间上限|time limit/)
+  assert.match(msg, /ModelScope/)
+  assert.match(msg, /HuggingFace/)
+  assert.equal(mm.active.size, 0)
+})
+
+// Tests 41/42 used to depend on scheduler timing (a 150 ms stall limit racing node start-up of the next fake,
+// a fixed 1.5 s sleep, an 8 s wait). Under load avg 100+ the stall could hit the crawling final attempt, or the
+// crawl could dip under the time-left threshold for one short window. Now (dev-board#3167 r4):
+// - no stall at all (stallMs 1e9): the first source is left for being under the floor, so stall and crawl
+//   cannot be confused;
+// - the floor is 1 MB/s while `crawl` writes at most ~5 KB/s (100 B per 20 ms timer; timers do not catch up
+//   after starvation), so every source is at least 200x under the floor;
+// - a 1 s judging window;
+// - "can finish" needs only ~29 B/s (1 MB in a 10 h limit): one 100 B write per window already clears it, and
+//   a window with no writes is rate 0, which is never judged;
+// - "cannot finish" needs ~51 KB/s (3 GB in 60 s), at least 10x the crawl's ceiling.
+const FINAL_JUDGE = { stallMs: 1e9, slowWarmupMs: 100, slowWindowMs: 1000, minBytesPerSec: 1024 * 1024 }
+const lastBytes = (events) => { const p = events.filter((e) => e.phase === 'progress'); return p.length ? p[p.length - 1].bytesDownloaded : 0 }
+
+test('#3167 the final (IPv4-first) attempt is judged against the time left, not the floor', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  // crawl: far under the 1 MB/s floor, but 1 MB in the ~10 h left is reachable → keep going on the last attempt
+  const events = []
+  const { mm, calls } = makePlanManager(root, { 'null:': 'crawl', 'null:1': 'crawl' }, events, { totalMs: 10 * 3600 * 1000, ...FINAL_JUDGE })
+  mm.component('mineru-models').estBytes = 1024 * 1024
+  t.after(() => { mm.component('mineru-models').estBytes = 3.0 * 1024 * 1024 * 1024 })
+  await mm.download('mineru-models')
+  await waitFor(() => calls().length === 2, 60000) // the first source is left for being under the floor
+  assert.deepStrictEqual(calls(), ['null:', 'null:1'])
+  // let the final attempt write well past several full judging windows with real data, then look again
+  const begun = Date.now(), from = lastBytes(events)
+  await waitFor(() => lastBytes(events) >= from + 8 * 1024 && Date.now() - begun >= 3 * (FINAL_JUDGE.slowWarmupMs + FINAL_JUDGE.slowWindowMs), 60000)
+  assert.equal(mm.stateOf('mineru-models'), 'downloading', 'a slow last attempt that can still finish in time is not abandoned')
+  assert.deepStrictEqual(calls(), ['null:', 'null:1'])
+  assert.equal(events.filter((e) => e.phase === 'error').length, 0)
+  await mm.cancel('mineru-models')
+})
+
+test('#3167 the final attempt is stopped early when it cannot finish before the time limit', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, calls } = makePlanManager(root, { 'null:': 'crawl', 'null:1': 'crawl' }, events, { totalMs: 60000, ...FINAL_JUDGE })
+  await mm.download('mineru-models') // estBytes 3 GB at ≤ ~5 KB/s cannot finish in 60 s
+  await waitFor(() => events.some((e) => e.phase === 'error'), 50000) // stays inside the 60 s total limit
+  assert.deepStrictEqual(calls(), ['null:', 'null:1'])
+  const msg = mm.status().find((c) => c.id === 'mineru-models').message
+  assert.match(msg, /too slow to finish in time/, 'the final attempt is stopped by the time-left check, not the floor or the total limit')
+  assert.doesNotMatch(msg, /no new data|time limit and was stopped/)
+  assert.equal(mm.active.size, 0)
+})
+
+test('#3167 the mineru launcher prefers IPv4 only when the retry asks for it', async (t) => {
+  const { execFileSync } = require('child_process')
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const fake = path.join(root, 'fakelib', 'mineru', 'cli')
+  fs.mkdirSync(fake, { recursive: true })
+  fs.writeFileSync(path.join(root, 'fakelib', 'mineru', '__init__.py'), '')
+  fs.writeFileSync(path.join(fake, '__init__.py'), '')
+  fs.writeFileSync(path.join(fake, 'models_download.py'),
+    'import socket\ndef download_models():\n    print("gai=" + socket.getaddrinfo.__name__)\n')
+  const mm = makeManager(root, FAKE_DOWNLOAD_OK, [])
+  const spec = mm.component('mineru-models').spawnSpec(mm.ctx, null)
+  const python = process.platform === 'win32' ? 'python' : 'python3'
+  const run = (extra) => execFileSync(python, spec.args, {
+    cwd: root, env: { ...spec.env, PYTHONPATH: path.join(root, 'fakelib'), ...extra }, encoding: 'utf8'
+  }).trim()
+  assert.equal(run({}), 'gai=getaddrinfo')
+  assert.equal(run({ AWD_PREFER_IPV4: '1' }), 'gai=_ipv4_first')
+})
+
+// ---- dev-board#3167 review round 2 ----
+
+test('#3167 the next source starts only after the old process closes, even when a grandchild holding its output outlives it', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const order = path.join(root, 'order.log')
+  const events = []
+  const mm = createModelManager({
+    dataDir: root, resourcesPath: null, packaged: false,
+    onProgress: (e) => events.push(e), progressPollMs: 20, stallMs: 700,
+    spawnSpecOverride: (component, ctx, source) => {
+      const grandchild = `
+        const fs = require('fs'), path = require('path');
+        const log = (s) => fs.appendFileSync(${JSON.stringify(order)}, s + '\\n');
+        const dir = path.join(process.cwd(), 'models', 'kokoro');
+        const leave = () => { fs.appendFileSync(path.join(dir, 'late.incomplete'), 'x'); log('grandchild-exit'); process.exit(0) };
+        process.on('SIGTERM', () => setTimeout(leave, 300));
+        setTimeout(leave, 2500);
+        setInterval(() => {}, 1000);
+      `
+      const code = source === 'modelscope'
+        ? `
+          const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
+          fs.mkdirSync(path.join(process.cwd(), 'models', 'kokoro'), { recursive: true });
+          spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: ['ignore', 'inherit', 'inherit'], detached: ${OUTLIVE} });
+          fs.appendFileSync(${JSON.stringify(order)}, 'child-exit\\n');
+          process.exit(0);
+        `
+        : `
+          require('fs').appendFileSync(${JSON.stringify(order)}, 'next-source-start\\n');
+          { ${fixtureCode(component.id)} }
+          process.exit(0);
+        `
+      return { cmd: process.execPath, args: ['-e', code], env: process.env, cwd: root }
+    }
+  })
+  await mm.download('kokoro-models')
+  await waitFor(() => events.some((e) => e.phase === 'done' || e.phase === 'error'), 8000)
+  const seen = fs.readFileSync(order, 'utf8').split('\n').filter(Boolean)
+  // the direct child is gone long before the stall limit (700 ms); only its grandchild still holds the output
+  assert.deepStrictEqual(seen, ['child-exit', 'grandchild-exit', 'next-source-start'],
+    'the next source must wait for the old one to close (all of its output holders gone)')
+  assert.ok(events.some((e) => e.phase === 'done'))
+})
+
+test('#3167 no data at all is left to the stall timer: no switch before it, and the reason says stalled', async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  // the slow-source judge would have a full window after 400 ms; the stall limit is 1500 ms
+  const { mm, calls } = makePlanManager(root, { 'null:': 'hang', 'null:1': 'hang' }, events, { stallMs: 1500, ...FAST_JUDGE })
+  await mm.download('mineru-models')
+  await new Promise((r) => setTimeout(r, 1000))
+  assert.deepStrictEqual(calls(), ['null:'], 'a source sending nothing is not switched before the stall limit')
+  await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
+  assert.deepStrictEqual(calls(), ['null:', 'null:1'])
+  const msg = events.find((e) => e.phase === 'error').message
+  assert.match(msg, /no new data for/)
+  assert.doesNotMatch(msg, /too slow:|too slow to finish/)
+})
+
+function withLanguage(t, lang) {
+  const appLanguage = require('../main/app-language')
+  const prev = appLanguage.getAppLanguage()
+  appLanguage.setAppLanguage(lang)
+  t.after(() => appLanguage.setAppLanguage(prev))
+}
+
+test('#3167 stall reasons in the error are in the app language (zh and en)', async (t) => {
+  for (const [lang, want, unwanted] of [['zh-CN', /秒内没有收到新数据/, /no new data|too slow|stalled/], ['en-US', /no new data for \d+ s/, /秒/]]) {
+    const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    withLanguage(t, lang)
+    const events = []
+    const { mm } = makePlanManager(root, { 'null:': 'hang', 'null:1': 'hang' }, events, { stallMs: 150 })
+    await mm.download('mineru-models')
+    await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
+    const msg = events.find((e) => e.phase === 'error').message
+    assert.match(msg, want, `${lang}: ${msg}`)
+    assert.doesNotMatch(msg, unwanted, `${lang}: ${msg}`)
+  }
+})
+
+test('#3167 slow-source reasons in the error are in the app language (zh and en)', async (t) => {
+  const cases = [
+    ['zh-CN', [/速度过慢：最近 \d+ 秒平均 [\d.]+ KB\/s（下限 \d+ KB\/s）/, /按当前速度无法在时限内下完/], /too slow|KB\/s over/],
+    ['en-US', [/too slow: [\d.]+ KB\/s over the last \d+ s \(minimum \d+ KB\/s\)/, /too slow to finish in time/], /速度|秒/]
+  ]
+  for (const [lang, wants, unwanted] of cases) {
+    const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    withLanguage(t, lang)
+    const events = []
+    const { mm } = makePlanManager(root, { 'null:': 'crawl', 'null:1': 'crawl' }, events, { stallMs: 60000, totalMs: 60000, ...FAST_JUDGE })
+    await mm.download('mineru-models') // 3 GB at ~5 KB/s: first attempt too slow, IPv4 retry cannot finish in time
+    await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
+    const msg = events.find((e) => e.phase === 'error').message
+    for (const want of wants) assert.match(msg, want, `${lang}: ${msg}`)
+    assert.doesNotMatch(msg, unwanted, `${lang}: ${msg}`)
+  }
+})
+
+// ---- dev-board#3167 review round 3: Windows, and a process that never closes ----
+
+// The stall limit starts out huge and drops only once the fake downloader says it is set up. Otherwise a slow
+// node start under load lets the stall fire first, and SIGTERM kills the fake before it has made its grandchild
+// (that is why the taskkill test once timed out in a full run, dev-board#3167 r4).
+async function stallOnceReady(mm, readyFile, stallMs = 50) {
+  await waitFor(() => fs.existsSync(readyFile), 8000)
+  // only the current source stalls; the next one gets its normal timer back, so a slow node start is not taken for a stall
+  const spawnSpec = mm.spawnSpecOverride
+  mm.spawnSpecOverride = (...args) => { mm.stallMs = 1e9; mm.spawnSpecOverride = spawnSpec; return spawnSpec(...args) }
+  mm.stallMs = stallMs
+}
+const linesOf = (file) => { try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) } catch (e) { return [] } }
+const killRecorded = (file) => { for (const pid of linesOf(file)) { try { process.kill(Number(pid), 'SIGKILL') } catch (e) { /* already gone */ } } }
+// Cleanup before the temp root is deleted: kill every recorded process and wait (bounded) until each one has exited.
+// t.after hooks run in reverse order of registration, so this hook (registered after the root's rmSync) finishes
+// before the rmSync starts. If a process outlives the wait, fail and name it.
+// On Windows, process.kill(pid, 0) reports a process gone as soon as its exit code is set (libuv uv__kill:
+// GetExitCodeProcess != STILL_ACTIVE). TerminateProcess is asynchronous, so the process may still be tearing down
+// and holding its working directory open. That is why the grandchildren run outside the temp root and the root
+// is removed with rmRoot (bounded retries) rather than a single rmSync.
+const pidRunning = (pid) => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
+async function killRecordedAndWait(...files) {
+  const pids = [...new Set(files.flatMap(linesOf).map(Number).filter((pid) => pid > 0))]
+  for (const pid of pids) if (pidRunning(pid)) { try { process.kill(pid, 'SIGKILL') } catch (e) { /* already gone */ } }
+  try { await waitFor(() => !pids.some(pidRunning), 5000) } catch (e) {
+    throw new Error(`recorded processes still running after kill: ${pids.filter(pidRunning).join(', ')}`)
+  }
+}
+const rmRoot = (root) => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+
+function orphanManager(t, root, events, extra = {}) {
+  const taskkills = []
+  const fakeExecFile = (cmd, args, options, cb) => { taskkills.push({ cmd, args, options }); if (cb) setImmediate(() => cb(new Error('stub'))) }
+  const made = makePlanManager(root, { modelscope: 'orphan', hf: 'ok' }, events,
+    { stallMs: 1e9, killGraceMs: 200, platform: 'win32', execFile: fakeExecFile, ...extra })
+  const gcFile = path.join(root, 'grandchild.pid')
+  // the stub taskkill kills nothing: every downloader and grandchild it started must be stopped here
+  t.after(() => killRecordedAndWait(path.join(root, 'pids.log')))
+  return { ...made, taskkills, gcFile }
+}
+
+test('#3167 on Windows, a source that will not close gets a taskkill /pid <pid> /T /F call (command only; the stub kills nothing)', async (t) => {
+  const root = tmpDataDir(); t.after(() => rmRoot(root))
+  const events = []
+  const { mm, taskkills, gcFile } = orphanManager(t, root, events)
+  await mm.download('kokoro-models')
+  await stallOnceReady(mm, gcFile)
+  await waitFor(() => taskkills.length > 0, 8000)
+  const childPid = Number(fs.readFileSync(path.join(root, 'last.pid'), 'utf8'))
+  assert.equal(taskkills[0].cmd, 'taskkill')
+  assert.deepStrictEqual(taskkills[0].args, ['/pid', String(childPid), '/T', '/F'])
+  assert.equal(taskkills[0].options.windowsHide, true)
+  await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
+})
+
+test('#3167 when the old process never closes, the wait ends at the limit, no next source starts, and the error says so (zh and en)', async (t) => {
+  for (const [lang, want] of [['zh-CN', /旧的下载进程无法停止/], ['en-US', /old download process could not be stopped/]]) {
+    const root = tmpDataDir(); t.after(() => rmRoot(root))
+    withLanguage(t, lang)
+    const events = []
+    const { mm, calls, gcFile } = orphanManager(t, root, events)
+    await mm.download('kokoro-models')
+    await stallOnceReady(mm, gcFile)
+    const begun = Date.now()
+    await waitFor(() => events.some((e) => e.phase === 'error'), 3000) // well before the grandchild leaves at 4 s
+    assert.ok(Date.now() - begun < 3000, 'the wait has an upper limit')
+    await new Promise((r) => setTimeout(r, 300))
+    assert.deepStrictEqual(calls(), ['modelscope:'], 'no second writer: the next source is not started')
+    const msg = events.find((e) => e.phase === 'error').message
+    assert.match(msg, want, `${lang}: ${msg}`)
+    assert.equal(events.filter((e) => e.phase === 'error').length, 1)
+    await assert.rejects(mm.download('kokoro-models'), want, 'a new download of the same model waits until the old process is gone')
+    // once the old process finally closes, the same model can be downloaded again
+    killRecorded(gcFile)
+    await waitFor(() => !mm.lingering.has('kokoro-models'), 3000)
+    mm.stallMs = 1e9
+    await mm.download('kokoro-models')
+    await waitFor(() => calls().length === 2, 8000)
+    assert.deepStrictEqual(calls(), ['modelscope:', 'modelscope:'])
+    await waitFor(() => linesOf(gcFile).length >= 2, 8000)
+    killRecorded(gcFile)
+    await mm.cancel('kokoro-models')
+  }
+})
+
+// ---- dev-board#3167 review round 4: a grandchild without our stdio, and quitting the app ----
+
+test('#3167 POSIX: a grandchild that does not share our output is stopped before the next source starts', { skip: process.platform === 'win32' && 'POSIX process groups' }, async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const order = path.join(root, 'order.log')
+  const gcFile = path.join(root, 'grandchild.pid')
+  t.after(() => killRecordedAndWait(gcFile))
+  const events = []
+  const mm = createModelManager({
+    dataDir: root, resourcesPath: null, packaged: false,
+    onProgress: (e) => events.push(e), progressPollMs: 20, stallMs: 1e9, killGraceMs: 200,
+    spawnSpecOverride: (component, ctx, source) => {
+      // the grandchild records its PID only after its SIGTERM handler is in place (that is the readiness marker)
+      const grandchild = `process.on('SIGTERM', () => {}); require('fs').appendFileSync(process.argv[1], process.pid + '\\n'); setTimeout(() => process.exit(0), 5000); setInterval(() => {}, 1000)`
+      const code = source === 'modelscope'
+        ? `
+          const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
+          fs.mkdirSync(path.join(process.cwd(), 'models', 'kokoro'), { recursive: true });
+          spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}, ${JSON.stringify(gcFile)}], { stdio: 'ignore' });
+          setInterval(() => {}, 1000);
+        `
+        : `
+          const fs = require('fs');
+          let alive = false;
+          try { process.kill(Number(fs.readFileSync(${JSON.stringify(gcFile)}, 'utf8')), 0); alive = true } catch (e) {}
+          fs.appendFileSync(${JSON.stringify(order)}, 'next-source-start;grandchild-alive=' + alive + '\\n');
+          { ${fixtureCode(component.id)} }
+          process.exit(0);
+        `
+      return { cmd: process.execPath, args: ['-e', code], env: process.env, cwd: root }
+    }
+  })
+  await mm.download('kokoro-models')
+  await stallOnceReady(mm, gcFile)
+  await waitFor(() => events.some((e) => e.phase === 'done' || e.phase === 'error'), 8000)
+  assert.deepStrictEqual(linesOf(order), ['next-source-start;grandchild-alive=false'], JSON.stringify(events.filter((e) => e.phase !== 'downloading')))
+  assert.ok(events.some((e) => e.phase === 'done'))
+})
+
+test('#3167 quitting the app kills a downloader that ignores SIGTERM at once, so a download after restart never runs beside it', { skip: process.platform === 'win32' && 'POSIX signals; Windows quit uses taskkill' }, async (t) => {
+  const { spawn } = require('child_process')
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const order = path.join(root, 'order.log')
+  const oldPidFile = path.join(root, 'old.pid')
+  t.after(() => killRecordedAndWait(oldPidFile))
+  const managerPath = path.resolve(__dirname, '../main/services/model-manager.js')
+  const downloader = `
+    const fs = require('fs'), path = require('path');
+    fs.mkdirSync(path.join(process.cwd(), 'models', 'kokoro'), { recursive: true });
+    process.on('SIGTERM', () => {});
+    fs.writeFileSync(${JSON.stringify(oldPidFile)}, String(process.pid));
+    setTimeout(() => process.exit(0), 5000);
+    setInterval(() => {}, 1000);
+  `
+  const app = `
+    const fs = require('fs');
+    const { createModelManager } = require(${JSON.stringify(managerPath)});
+    const mm = createModelManager({
+      dataDir: ${JSON.stringify(root)}, resourcesPath: null, packaged: false, progressPollMs: 20, stallMs: 1e9,
+      spawnSpecOverride: () => ({ cmd: process.execPath, args: ['-e', ${JSON.stringify(downloader)}], env: process.env, cwd: ${JSON.stringify(root)} })
+    });
+    (async () => {
+      await mm.download('kokoro-models');
+      while (!fs.existsSync(${JSON.stringify(oldPidFile)})) await new Promise((r) => setTimeout(r, 20));
+      mm.killAllActive();
+      process.exit(0); // the app quits right away; it does not wait for the grace period
+    })();
+  `
+  const quit = spawn(process.execPath, ['-e', app], { stdio: 'ignore' })
+  await new Promise((resolve, reject) => { quit.on('error', reject); quit.on('exit', resolve) })
+  const events = []
+  const mm = createModelManager({
+    dataDir: root, resourcesPath: null, packaged: false, onProgress: (e) => events.push(e), progressPollMs: 20,
+    spawnSpecOverride: () => ({
+      cmd: process.execPath,
+      args: ['-e', `
+        const fs = require('fs');
+        let alive = false;
+        try { process.kill(Number(fs.readFileSync(${JSON.stringify(oldPidFile)}, 'utf8')), 0); alive = true } catch (e) {}
+        fs.appendFileSync(${JSON.stringify(order)}, 'new-source-start;old-alive=' + alive + '\\n');
+        process.exit(3);
+      `],
+      env: process.env,
+      cwd: root
+    })
+  })
+  await mm.download('kokoro-models')
+  await waitFor(() => events.some((e) => e.phase === 'error'), 8000)
+  assert.equal(linesOf(order)[0], 'new-source-start;old-alive=false')
+})
+
+// ---- dev-board#3167 review round 5: the downloader exits on its own while a grandchild without our output lives ----
+
+// The first source starts a grandchild with stdio 'ignore' that ignores SIGTERM, waits until that grandchild is set
+// up (it records its PID after installing the handler), then exits with `exitCode` by itself. Nothing is stalled.
+function naturalCloseManager(t, root, exitCode, events, onEvent) {
+  const order = path.join(root, 'order.log')
+  const gcFile = path.join(root, 'grandchild.pid')
+  t.after(() => killRecordedAndWait(gcFile))
+  const grandchild = `process.on('SIGTERM', () => {}); require('fs').appendFileSync(process.argv[1], process.pid + '\\n'); setTimeout(() => process.exit(0), 5000); setInterval(() => {}, 1000)`
+  const mm = createModelManager({
+    dataDir: root, resourcesPath: null, packaged: false,
+    onProgress: (e) => { events.push(e); if (onEvent) onEvent(e) }, progressPollMs: 20, stallMs: 1e9, killGraceMs: 200,
+    spawnSpecOverride: (component, ctx, source) => {
+      const code = source === 'modelscope'
+        ? `
+          const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
+          fs.mkdirSync(path.join(process.cwd(), 'models', 'kokoro'), { recursive: true });
+          spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}, ${JSON.stringify(gcFile)}], { stdio: 'ignore' });
+          const ready = setInterval(() => {
+            if (!fs.existsSync(${JSON.stringify(gcFile)})) return
+            clearInterval(ready);
+            ${exitCode === 0 ? `{ ${fixtureCode(component.id)} }` : ''}
+            process.exit(${exitCode});
+          }, 20);
+        `
+        : `
+          const fs = require('fs');
+          let alive = false;
+          try { process.kill(Number(fs.readFileSync(${JSON.stringify(gcFile)}, 'utf8')), 0); alive = true } catch (e) {}
+          fs.appendFileSync(${JSON.stringify(order)}, 'next-source-start;grandchild-alive=' + alive + '\\n');
+          { ${fixtureCode(component.id)} }
+          process.exit(0);
+        `
+      return { cmd: process.execPath, args: ['-e', code], env: process.env, cwd: root }
+    }
+  })
+  return { mm, order, gcFile }
+}
+const pidAlive = (file) => { try { process.kill(Number(linesOf(file)[0]), 0); return true } catch (e) { return false } }
+
+test('#3167 POSIX: a source that exits 1 while its ignored-stdio grandchild lives does not start the next source until the grandchild is gone', { skip: process.platform === 'win32' && 'POSIX process groups' }, async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  const { mm, order } = naturalCloseManager(t, root, 1, events)
+  await mm.download('kokoro-models')
+  await waitFor(() => events.some((e) => e.phase === 'done' || e.phase === 'error'), 20000)
+  assert.deepStrictEqual(linesOf(order), ['next-source-start;grandchild-alive=false'])
+  assert.ok(events.some((e) => e.phase === 'done'))
+})
+
+test('#3167 POSIX: a source that exits 0 while its ignored-stdio grandchild lives is not reported done until the grandchild is gone', { skip: process.platform === 'win32' && 'POSIX process groups' }, async (t) => {
+  const root = tmpDataDir(); t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const events = []
+  let aliveAtDone = null
+  const gcFile = path.join(root, 'grandchild.pid')
+  const { mm, order } = naturalCloseManager(t, root, 0, events, (e) => { if (e.phase === 'done') aliveAtDone = pidAlive(gcFile) })
+  await mm.download('kokoro-models')
+  await waitFor(() => events.some((e) => e.phase === 'done' || e.phase === 'error'), 20000)
+  assert.ok(events.some((e) => e.phase === 'done'), JSON.stringify(events.filter((e) => e.phase !== 'progress')))
+  assert.equal(aliveAtDone, false, 'the grandchild was still alive when the download was reported done')
+  assert.deepStrictEqual(linesOf(order), [], 'no second source on success')
+  assert.ok(mm.isInstalled('kokoro-models'))
 })

@@ -52,4 +52,35 @@ class DdAiQueueTest {
         assertThrows(DdProcessingException.class, () -> service.reviewSubmission(3L));
         verify(jobs, never()).save(any()); verify(submissions, never()).updateAssessment(any(), any(), any());
     }
+
+    @Test void theExamplePictureCarriesTheAigcRecord(@org.junit.jupiter.api.io.TempDir java.nio.file.Path home) throws Exception { // dev-board#3049
+        var projects = mock(ProjectRepository.class); var projectFiles = mock(com.checkba.service.ProjectFileService.class);
+        var members = mock(com.checkba.service.ProjectMemberService.class); var requests = mock(DdRequestRepository.class);
+        var files = mock(ProjectFileRepository.class); var gateway = mock(DdAiGateway.class);
+        var factory = mock(com.checkba.storage.StorageServiceFactory.class); var storage = mock(com.checkba.storage.StorageService.class);
+        var tx = new org.springframework.transaction.support.TransactionTemplate(new org.springframework.transaction.support.AbstractPlatformTransactionManager() {
+            @Override protected Object doGetTransaction() { return new Object(); }
+            @Override protected void doBegin(Object t, org.springframework.transaction.TransactionDefinition d) {}
+            @Override protected void doCommit(org.springframework.transaction.support.DefaultTransactionStatus s) {}
+            @Override protected void doRollback(org.springframework.transaction.support.DefaultTransactionStatus s) {}
+        });
+        var real = new DdAiService(jobs, submissions, items, requests, files, projects, projectFiles, members, dd, null, gateway, json, factory, tx, null);
+        try {
+            real.setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(home, true));
+            when(gateway.example(1L, 9L, "营业执照", "")).thenReturn(com.checkba.service.aigc.AigcTestLabels.sample("png"));
+            when(jobs.progress(any(), any())).thenReturn(1);
+            when(items.findRequestIdById(3L)).thenReturn(Optional.of(2L));
+            DdRequest request = new DdRequest(); request.setStatus("DRAFT"); when(requests.findByIdForUpdate(2L)).thenReturn(Optional.of(request));
+            DdItem item = new DdItem(); item.setTitle("营业执照"); when(items.findByIdForUpdate(3L)).thenReturn(Optional.of(item));
+            when(projects.lockForImWrite(1L)).thenReturn(Optional.of(new Project())); when(members.hasWritePermission(1L, 9L)).thenReturn(true);
+            ProjectFile file = new ProjectFile(); file.setId(5L); file.setFilePath("p/x.png");
+            when(projectFiles.createFile(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(file);
+            when(factory.getStorageService()).thenReturn(storage);
+            var saved = new java.util.concurrent.atomic.AtomicReference<byte[]>();
+            when(storage.save(any(), any())).thenAnswer(i -> { saved.set(i.getArgument(1, java.io.InputStream.class).readAllBytes()); return "p/x.png"; });
+            DdAiJob job = new DdAiJob(); job.setId("j1"); job.setProjectId(1L); job.setUserId(9L); job.setItemId(3L); job.setKind("EXAMPLE");
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(real, "generateExample", job, json.valueToTree(Map.of("title", "营业执照", "description", "")));
+            assertEquals(9L, com.checkba.service.aigc.AigcTestLabels.entryOf(saved.get(), "png", home, "dd-example-j1").userId());
+        } finally { real.close(); }
+    }
 }

@@ -2,6 +2,19 @@
 
 从 `.claude/agents/eng-infra.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
 
+## 临时家目录与共用浏览器
+
+需要换掉 `HOME` 跑后端测试或后端时，用 `python3 scripts/testing/with-test-home.py -- <命令>`（macOS / Linux），不要自己写 `env -i HOME=<新目录>`。
+原因：`WebTools.init()` 在 `security.local-mode=false` 时会调 `Playwright.create()`，换了 `HOME` 就找不到已有浏览器，每次重新下载三套，跑完也没人删。
+只跑 `mvn test` 不换 `HOME`，不会重复下载，可以不用它。
+
+- 共用位置：环境变量 `AWD_TEST_BROWSERS_DIR`，或 `~/.config/aiworkdeck-test/browsers-dir` 里写一行绝对路径。都没有就不共用，行为同原来。
+  每个 Playwright 版本一个子目录；首次下载加锁，下到 `.partial`，完整后改名。只装后端用的 Chromium。脚本从不删除任何版本。
+- 临时家目录放在 `AWD_TEST_HOME_ROOT` 或 `~/.config/aiworkdeck-test/home-root`，默认系统临时目录。命令结束（成功、失败、Ctrl-C、SIGTERM）就删，要留的日志请写到别处。
+- 被 `kill -9` 的，下一次启动时清掉：只清带本脚本标记、标记路径与自身一致、且进程已不在的目录。
+- 命令里的子进程会随命令一起结束，不要指望用它留下后台服务。Maven 仍用本人的 `~/.m2`。
+- 测试：`node --test scripts/testing/with-test-home.test.mjs`（CI 的 frontend job 会跑，用假的 java，不下载）。
+
 ## 已知地雷（节选）
 
 - **`@ActiveProfiles("desktop")` 的 `@SpringBootTest` 必须同时把 `spring.datasource.url` 覆盖成
@@ -19,6 +32,15 @@
   的本应用后端且其桌面壳已死 → SIGTERM 优雅退出；其他占用者等 15 s 后明确报错。绝不退回 TRUE。
   探测锁只能在本 JVM 打开库之前做：POSIX 下关闭同文件的任一 channel 会释放本进程在该文件上的全部锁。
   H2 提交由后台写线程约 0.5–1 s 落盘，kill -9 会丢最近约 1 s 的已提交数据（与 AUTO_SERVER 无关）。
+- **桌面 H2 的自动备份（dev-board#3130）**：`DesktopDatabaseBackup.beforeOpen` 由锁守卫在确认没人占用之后、H2 打开库之前调用，
+  所以复制的总是关着的库；不要挪到连接池之后，也不要在库开着时直接拷文件。文件头两个 4096 字节块都带 `clean:1` 才算上次正常关库。
+  没正常关库 → `local-<时间>-unclean.mv.db`（留 2 份）；当天第一次正常启动 → `-daily`（留 3 份），都在 `<数据目录>/database-backups/`。
+  `.start-pending` 从备份前留到 `ApplicationReadyEvent`：起不来时反复重启不会再备份，免得把好的那几份挤掉。
+  复制后剩余空间不足 2 GB、或 30 s 内拷不完就不备份，任何错误只记日志，不影响启动。
+  库文件、备份文件夹或里面的文件是链接（含 Windows junction）就不备份、不删除；副本在 Mac/Linux 上只给本人读写。
+  APFS 上 `Files.copy` 必须带 `COPY_ATTRIBUTES`，JDK 才走克隆（4 GB 几毫秒；不带要一两秒）。
+  库读不出时写 `<数据目录>/local.unreadable.json`，桌面壳 `services/database-note.js` 把它附在后端健康快照的 `database` 上，
+  启动页据此提前结束等待，并显示库和备份的位置。这里不修复、不替换、不自动换回备份。
 - **改跨类 `public static final String` 常量的值必须 `mvn clean test`**：这类常量在编译期被内联进
   调用方的字节码，maven 增量编译不重编未改动的测试类，于是出现「源码一致、字节码不一致」的假失败
   （2026-08 改 Ollama 设置键时踩过：测试报 expected qwen3:14b but was qwen3-vl:8b，`javap` 确认

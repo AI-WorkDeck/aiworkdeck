@@ -34,6 +34,8 @@ public class CloudStorageMeterService {
         if(!quotas.getObject().postpaidEnabled()) return;
         tx.executeWithoutResult(s->{users.lockStorageOwner(user).orElseThrow();observe(user);});
     }
+    /** Whether this account's storage is metered already. Asks nobody outside. */
+    boolean isMetered(Long user) { return samples.existsByUserId(user); }
     /** Caller holds the same owner lock as the storage mutation. Publish the new sample at commit. */
     public void changing(Long user) {
         if(!quotas.getObject().postpaidEnabled()) return;

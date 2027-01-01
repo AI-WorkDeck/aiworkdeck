@@ -71,7 +71,11 @@ public class AwdkLoginService {
     private final UserService userService;
     private final DeviceTokenService deviceTokenService;
     private final com.checkba.service.ai.PlatformAiKeyService platformAiKeyService;
+    private final RelayClientSigner relayClientSigner;
     private final ObjectMapper objectMapper = AccountService.stateMapper();
+    /** 写绑定前锁账号行、锁内重读（dev-board#2701）；单测里没有时退回原写法。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AccountBindingOwnership ownership;
 
     public AwdkLoginService(
             @Value("${security.awdk-login-enabled:false}") boolean enabled,
@@ -80,7 +84,8 @@ public class AwdkLoginService {
             AccountBindingRepository bindingRepository,
             UserService userService,
             DeviceTokenService deviceTokenService,
-            com.checkba.service.ai.PlatformAiKeyService platformAiKeyService) {
+            com.checkba.service.ai.PlatformAiKeyService platformAiKeyService,
+            RelayClientSigner relayClientSigner) {
         this.enabled = enabled;
         // 与 LicenseService / AccountService 共用同一条红线（https，回环 http 例外）
         this.baseUrl = AccountEndpoint.requireSecure(baseUrl);
@@ -89,6 +94,7 @@ public class AwdkLoginService {
         this.userService = userService;
         this.deviceTokenService = deviceTokenService;
         this.platformAiKeyService = platformAiKeyService;
+        this.relayClientSigner = relayClientSigner;
     }
 
     /**
@@ -186,10 +192,12 @@ public class AwdkLoginService {
      * <p>受同一个 {@code security.awdk-login-enabled} 开关约束：桥接关着的服务器
      * 不该变成一个任人调用的短信转发口。
      *
+     * @param clientIp 本服务器认定的用户地址（{@code ClientIp.of}），配了签名密钥时随请求报给官网，
+     *                 官网据此按用户计次；下面几个转发方法的同名参数含义相同
      * @throws IllegalArgumentException 开关关闭
      * @throws AccountException NETWORK / UNAUTHORIZED（手机号不合法等）/ MALFORMED
      */
-    public void sendLoginCode(String phone, String captchaToken) {
+    public void sendLoginCode(String phone, String captchaToken, String clientIp) {
         requireEnabled();
         Map<String, Object> body = new HashMap<>();
         body.put("phone", phone == null ? "" : phone.trim());
@@ -197,7 +205,7 @@ public class AwdkLoginService {
         // 插件端填了也传不过去。这是到官网 send-code 的**第二条**转发链
         // （另一条在 AccountService，桌面端用），漏掉任何一条那条闸都是摆设。
         body.put("captchaToken", captchaToken == null ? "" : captchaToken.trim());
-        AccountLoginExchange.post(transport, objectMapper, baseUrl, "/api/auth/sms-login/send-code", body);
+        postRelayed("/api/auth/sms-login/send-code", body, clientIp);
     }
 
     /**
@@ -214,14 +222,14 @@ public class AwdkLoginService {
      * @throws IllegalArgumentException 开关关闭
      * @throws AccountException NETWORK / UNAUTHORIZED（邮箱不合法等）/ CONFLICT / MALFORMED
      */
-    public void sendLoginCodeByEmail(String email, String captchaToken) {
+    public void sendLoginCodeByEmail(String email, String captchaToken, String clientIp) {
         requireEnabled();
         Map<String, Object> body = new HashMap<>();
         body.put("email", email == null ? "" : email.trim());
         // 与手机号那条同一条红线：人机验证 token 必须原样透传，官网 mail-login/send-code
         // 同样把 verifyCaptcha 排在发信之前，不带就是 403。
         body.put("captchaToken", captchaToken == null ? "" : captchaToken.trim());
-        AccountLoginExchange.post(transport, objectMapper, baseUrl, "/api/auth/mail-login/send-code", body);
+        postRelayed("/api/auth/mail-login/send-code", body, clientIp);
     }
 
     /**
@@ -244,13 +252,13 @@ public class AwdkLoginService {
      * 与这次出站的成败无关——把「站点是哪个」和「控件开没开」绑在一起，等于官网一抖
      * 插件的登录页就又退回瞎猜。
      */
-    public Map<String, Object> captchaChallenge(Map<String, String> body) {
+    public Map<String, Object> captchaChallenge(Map<String, String> body, String clientIp) {
         requireEnabled();
         Map<String, Object> request = new HashMap<>();
         if (body != null) for (String field : java.util.List.of("phone", "email", "purpose")) {
             if (body.containsKey(field)) request.put(field, body.get(field));
         }
-        return AccountLoginExchange.post(transport, objectMapper, baseUrl, "/api/auth/captcha-challenge", request);
+        return postRelayed("/api/auth/captcha-challenge", request, clientIp);
     }
 
     public Map<String, Object> captchaConfig() {
@@ -285,11 +293,11 @@ public class AwdkLoginService {
     }
 
     /** 官网登录：手机号 + 验证码换 Key 再桥接（大陆站主路径）。 */
-    public BridgeSession loginWithPhone(String phone, String code) {
+    public BridgeSession loginWithPhone(String phone, String code, String clientIp) {
         Map<String, Object> credentials = new HashMap<>();
         credentials.put("phone", phone == null ? "" : phone.trim());
         credentials.put("code", code == null ? "" : code.trim());
-        return exchangeAndBridge(credentials);
+        return exchangeAndBridge(credentials, clientIp);
     }
 
     /**
@@ -298,19 +306,19 @@ public class AwdkLoginService {
      * <p>官网 {@code /api/auth/exchange-key} 的三种凭据形状之一（{@code {email, code}}），
      * 与手机号那条走同一个端点、同一条桥，只差字段名。
      */
-    public BridgeSession loginWithEmail(String email, String code) {
+    public BridgeSession loginWithEmail(String email, String code, String clientIp) {
         Map<String, Object> credentials = new HashMap<>();
         credentials.put("email", email == null ? "" : email.trim());
         credentials.put("code", code == null ? "" : code.trim());
-        return exchangeAndBridge(credentials);
+        return exchangeAndBridge(credentials, clientIp);
     }
 
     /** 官网登录：账号 + 口令换 Key 再桥接（两站的存量口令账号）。 */
-    public BridgeSession loginWithPassword(String account, String password) {
+    public BridgeSession loginWithPassword(String account, String password, String clientIp) {
         Map<String, Object> credentials = new HashMap<>();
         credentials.put("account", account == null ? "" : account.trim());
         credentials.put("password", password == null ? "" : password);
-        return exchangeAndBridge(credentials);
+        return exchangeAndBridge(credentials, clientIp);
     }
 
     /**
@@ -322,7 +330,7 @@ public class AwdkLoginService {
      *
      * <p>换回的 Key 用完即弃，与手工粘贴那条路一样不落库。
      */
-    private BridgeSession exchangeAndBridge(Map<String, Object> credentials) {
+    private BridgeSession exchangeAndBridge(Map<String, Object> credentials, String clientIp) {
         requireEnabled();
         // 这条服务本身就是「Office 插件」的桥接口，设备名固定为插件口径（不像桌面端那样按主机名取）；
         // 按 baseUrl 分站，因为国际站账户页文案是英文。
@@ -331,7 +339,7 @@ public class AwdkLoginService {
         // 用完不要吊销：国内站的 AI 通道令牌绑定在这枚 Key 上，吊销后手机和插件里的 AI 立即不可用。
         credentials.put("bridge", true);
         Map<String, Object> payload =
-                AccountLoginExchange.post(transport, objectMapper, baseUrl, "/api/auth/exchange-key", credentials);
+                postRelayed(RelayClientSigner.EXCHANGE_KEY_PATH, credentials, clientIp);
         if (Boolean.TRUE.equals(payload.get("passwordSetupRequired"))) {
             throw new PasswordSetupRequired(payload);
         }
@@ -347,17 +355,27 @@ public class AwdkLoginService {
     }
 
     /** Restricted credential lifecycle operations; the website remains the only password authority. */
-    public Map<String, Object> passwordOperation(String operation, Map<String, String> body) {
+    public Map<String, Object> passwordOperation(String operation, Map<String, String> body, String clientIp) {
         if (!java.util.Set.of("setup", "reset/send-code", "reset").contains(operation)) {
             throw new IllegalArgumentException("Unknown password operation");
         }
         requireEnabled();
         Map<String, Object> credentials = new HashMap<>();
         if (body != null) credentials.putAll(body);
-        return AccountLoginExchange.post(transport, objectMapper, baseUrl, "/api/auth/password/" + operation, credentials);
+        String path = "/api/auth/password/" + operation;
+        // setup 凭一次性票据，官网不按来源计次，不带用户地址
+        return "setup".equals(operation)
+                ? AccountLoginExchange.post(transport, objectMapper, baseUrl, path, credentials)
+                : postRelayed(path, credentials, clientIp);
     }
 
     // ==================== 内部 ====================
+
+    /** 转发官网按来源计次的请求（发码、换 Key、重设密码）；用户地址的签名每次现算，重发也不复用。 */
+    private Map<String, Object> postRelayed(String path, Map<String, Object> body, String clientIp) {
+        return AccountLoginExchange.post(transport, objectMapper, baseUrl, path, body,
+                relayClientSigner.headers(clientIp, path, body));
+    }
 
     /**
      * 与 {@link #login} 互斥执行。处理登录变更时用：否则一次已通过官网校验、尚未签发令牌的登录，
@@ -376,8 +394,7 @@ public class AwdkLoginService {
     private Map<String, Object> fetchMe(String key) {
         AccountTransport.Reply reply = transport.send("GET", baseUrl + "/api/account/me", key, null);
         if (reply.networkFailure()) {
-            throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.branded("无法连接 [[brand]] 服务器，请检查网络后重试", "Could not connect to the [[brand]] server, please check your network and retry"));
+            throw reply.networkError();
         }
         int status = reply.status();
         if (status == 401 || status == 403) {
@@ -425,16 +442,24 @@ public class AwdkLoginService {
                 // 之后永不刷新，会让手机号注册的同事在参与人列表与时间线里一直挂着
                 // 官网早就改掉的打码手机号。username 不动——它是内部标识。
                 user = userService.refreshDisplayNameFromWebsite(user, displayName);
-                binding.setLastLoginAt(LocalDateTime.now());
-                bindingRepository.save(binding);
+                Long owner = binding.getUserId();
+                writeBinding(owner, () -> ownership.currentOwner(accountId)
+                        .filter(owner::equals).isPresent(), () -> {
+                    binding.setLastLoginAt(LocalDateTime.now());
+                    bindingRepository.save(binding);
+                });
                 return user;
             } catch (IllegalArgumentException e) {
                 // 绑定指向的用户已被删除：按首登重建，绑定改指新用户
                 log.warn("account_binding {} 指向的用户 {} 不存在，重建", accountId, binding.getUserId());
                 User user = createExternalUser(accountId, externalUsername, displayName);
-                binding.setUserId(user.getId());
-                binding.setLastLoginAt(LocalDateTime.now());
-                bindingRepository.save(binding);
+                Long gone = binding.getUserId();
+                writeBinding(user.getId(), () -> ownership.currentOwner(accountId)
+                        .filter(gone::equals).isPresent(), () -> {
+                    binding.setUserId(user.getId());
+                    binding.setLastLoginAt(LocalDateTime.now());
+                    bindingRepository.save(binding);
+                });
                 return user;
             }
         }
@@ -446,10 +471,42 @@ public class AwdkLoginService {
         binding.setUserId(user.getId());
         binding.setCreatedAt(LocalDateTime.now());
         binding.setLastLoginAt(LocalDateTime.now());
-        bindingRepository.save(binding);
+        writeBinding(user.getId(), () -> ownership.currentOwner(accountId).isEmpty()
+                && !bindingRepository.existsByUserId(user.getId()), () -> bindingRepository.save(binding));
         log.info("awdk 桥接首登建号: accountId={} -> userId={}",
                 accountId, user.getId());
         return user;
+    }
+
+    /**
+     * 写绑定（dev-board#2701）：锁住 {@code userId} 的账号行，锁里按库里当前值重读、{@code stillValid} 仍成立才写。
+     * 同一时刻官网注销通知可能已删了这个人或改了绑定，锁外读到的那份不再作数，请用户重新登录。
+     *
+     * <p>调用方都持有本类的监视器：先监视器、后行锁。持有行锁的一方不得再进本类的 synchronized 方法
+     * （复审第 4 轮 F1，加同事改成先解析人、再锁计费所有者与案卷）。等锁超时或被判死锁时给登录方一个
+     * 「稍后重试」，不让它落成笼统的「服务器内部错误」。
+     */
+    private void writeBinding(Long userId, java.util.function.BooleanSupplier stillValid, Runnable write) {
+        if (ownership == null) {
+            write.run();
+            return;
+        }
+        boolean written;
+        try {
+            written = ownership.underUserLock(userId, alive -> {
+                if (!alive || !stillValid.getAsBoolean()) return false;
+                write.run();
+                return true;
+            });
+        } catch (RuntimeException e) {
+            if (!AccountBindingOwnership.isLockFailure(e)) throw e;
+            log.warn("写账户绑定时等锁失败 userId={}: {}", userId, e.getClass().getSimpleName());
+            throw new AccountException(AccountException.Kind.CONFLICT,
+                    LangText.of("账户正忙，请稍后重新登录", "The account is busy; please sign in again shortly"),
+                    "account_busy");
+        }
+        if (!written) throw new AccountException(AccountException.Kind.CONFLICT,
+                LangText.of("账户状态刚发生变化，请重新登录", "The account changed just now; please sign in again"));
     }
 
     private static AccountException identityConflict() {

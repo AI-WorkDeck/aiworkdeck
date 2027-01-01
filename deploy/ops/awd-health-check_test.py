@@ -166,6 +166,48 @@ class HealthCheckTest(unittest.TestCase):
         self.assertNotIn("-ai ", self.run_check())
 
 
+class HeartbeatTest(unittest.TestCase):
+    """Age of an object another machine writes into OSS. The signed request and the age limit are tested together with
+    the job that writes it: deploy/backup/offsite-verify/awd-offsite-verify_test.py."""
+    def run_check(self, **extra):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("SMS_", "RESEND", "AWD_HC_"))}
+        env.update(AWD_HC_TARGETS="", AWD_HC_DISK_PATHS="other=" + self.dir, AWD_HC_STATE=os.path.join(self.dir, "state.json"),
+                   AWD_HC_DISK_FREE_MIN_GB="0", AWD_HC_DISK_FREE_RATIO="0")
+        env.update(extra)
+        return subprocess.run([sys.executable, "-I", "-X", "utf8", SCRIPT], env=env, stdout=subprocess.PIPE, check=True).stdout.decode()
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+
+    URL = "https://bucket.oss-cn-test-internal.aliyuncs.com/one/heartbeat"
+
+    def test_off_by_default(self):
+        self.assertNotIn("cannot read", self.run_check())
+
+    def test_unreadable_alerts_after_thirty_rounds(self):
+        # no key configured: refused before any request is made
+        rounds = [self.run_check(AWD_HC_HEARTBEATS=f"备份站外核对={self.URL}") for _ in range(31)]
+        self.assertIn("FAIL 备份站外核对 cannot read: KeyError", rounds[0])
+        self.assertEqual([i for i, out in enumerate(rounds, 1) if "alert ->" in out], [30])
+
+    def test_wrong_address_is_a_fail_not_a_crash(self):
+        for url in ("https://example.invalid/one", "nonsense"):
+            self.assertIn("FAIL x cannot read: ", self.run_check(AWD_HC_HEARTBEATS="x=" + url))
+
+    def test_wrong_settings_fail_only_this_check(self):
+        good = f"x={self.URL}"
+        for beats, hours in ((f"备份 核对={self.URL}", "26"), (self.URL, "26"), (f"={self.URL}", "26"), ("x=", "26"),
+                             (good, ""), (good, "26h"), (good, "nan"), (good, "inf"), (good, "0")):
+            out = self.run_check(AWD_HC_HEARTBEATS=beats, AWD_HC_HEARTBEAT_HOURS=hours)
+            self.assertIn("FAIL 报到检查设置 AWD_HC_", out, (beats, hours))
+            self.assertIn("OK   other-disk", out)
+            self.assertNotIn("aliyuncs", out)
+            self.assertEqual("FAIL x cannot read: KeyError" in out, beats == good)  # still looked at
+        self.assertIn("OK   报到检查设置", self.run_check(AWD_HC_HEARTBEATS=good))
+        out = self.run_check(AWD_HC_HEARTBEAT_HOURS="")  # check off
+        self.assertNotIn("报到", out)
+
+
 CHAT = "/api/account/ai/v1/chat/completions"
 
 
@@ -192,9 +234,9 @@ class AiGatewayTest(unittest.TestCase):
         open(self.log, "w").close()
         self.write(*lines)
 
-    def run_ai(self, *args):
+    def run_ai(self, *args, sites=None):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("SMS_", "RESEND", "AWD_HC_"))}
-        env.update(AWD_HC_TARGETS="", AWD_HC_DISK_PATHS="", AWD_HC_AI_SITES=f"cn={self.log}",
+        env.update(AWD_HC_TARGETS="", AWD_HC_DISK_PATHS="other=/", AWD_HC_AI_SITES=sites or f"cn={self.log}",
                    AWD_HC_STATE=os.path.join(self.dir, "state.json"))
         return subprocess.run([sys.executable, "-I", SCRIPT, *args], env=env, capture_output=True, text=True, check=True).stdout
 
@@ -236,6 +278,18 @@ class AiGatewayTest(unittest.TestCase):
         self.write(access(30, 503))
         self.write(access(30, 503), path=self.log + "-20261223.gz")  # compressed history is ignored
         self.assertIn("FAIL cn-ai AI gateway 0 ok / 3 refused", self.run_ai("--dry-run"))
+
+    def test_wrong_setting_fails_only_this_check(self):
+        self.reset(*[access(60, 502)] * 5)
+        for wrong in (self.log, "cn=", f"={self.log}"):
+            with self.subTest(wrong):
+                out = self.run_ai("--dry-run", sites=f"{wrong} intl={self.log}")
+                self.assertIn("FAIL AI 网关检查设置 AWD_HC_AI_SITES: 1 of 2 entries are not NAME=LOG", out)
+                self.assertIn("FAIL intl-ai ", out)  # the right one is still looked at
+                self.assertIn(" other-disk ", out)
+        self.assertNotIn("alert ->", self.run_ai(sites="cn"))
+        self.assertIn("-> sms: not configured", self.run_ai(sites="cn"))  # an alert, in the second round
+        self.assertIn("OK   AI 网关检查设置", self.run_ai())
 
     def test_unreadable_log_alerts_after_two_runs(self):
         os.remove(self.log)

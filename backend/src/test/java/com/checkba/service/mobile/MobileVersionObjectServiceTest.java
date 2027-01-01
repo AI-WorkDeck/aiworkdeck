@@ -27,7 +27,7 @@ class MobileVersionObjectServiceTest {
     @BeforeEach void setup() {
         owner.setId(1L);owner.setFileCloudBackupEnabled(true);
         when(users.findById(1L)).thenReturn(Optional.of(owner));when(users.lockStorageOwner(1L)).thenReturn(Optional.of(owner));
-        when(quota.subscriptionQuota(1L)).thenReturn(CloudStorageQuotaService.PRO_BYTES);when(quota.canRead(1L)).thenReturn(true);when(quota.canWrite(1L)).thenReturn(true);when(quota.canUse(1L)).thenReturn(true);
+        when(quota.subscriptionQuota(1L)).thenReturn(CloudStorageQuotaService.PRO_BYTES);when(quota.canRead(1L)).thenReturn(true);when(quota.canReadBackups(1L)).thenReturn(true);when(quota.canWrite(1L)).thenReturn(true);when(quota.canUse(1L)).thenReturn(true);
         var dir=new MobileProjectDir();dir.setDeviceId("device");dir.setProjectKey("42");
         when(dirs.findByUserIdOrderByUpdatedAtDesc(1L)).thenReturn(List.of(dir));
         when(repo.save(any())).thenAnswer(inv->{MobileVersionObject r=inv.getArgument(0);if(r.getId()==null){r.setId(++seq);rows.add(r);}return r;});
@@ -185,5 +185,36 @@ class MobileVersionObjectServiceTest {
         InputStream input=mock(InputStream.class);
         assertThrows(IllegalArgumentException.class,()->service.put(1L,"device","42","a".repeat(64),total,0,"b".repeat(64),input,MobileVersionObjectService.PART_BYTES));
         verifyNoInteractions(input,blobs);assertTrue(rows.isEmpty());
+    }
+
+    /** dev-board#2939 */
+    @Test void directOfferFollowsTheDownloadRulesAndLeavesMeteredAccountsOnTheServer() throws Exception {
+        var shadow=mock(CloudPostpaidShadowService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"shadow",shadow);
+        var until=java.time.Instant.parse("2027-01-01T00:00:00Z");
+        doReturn(Optional.of(new MobileRelayBlobStore.SignedDownload("https://files-dl.example.com/x",until))).when(blobs).signDownload(eq(1L),anyString(),eq(2L));
+        byte[] bytes={1,2};String sha=hash(bytes);part(bytes,0);
+        assertThrows(IllegalArgumentException.class,()->service.direct(1L,"device","42",sha,0),"整体还没有核对完成");
+        service.complete(1L,"device","42",sha,2);
+        assertEquals(Map.of("direct",true,"url","https://files-dl.example.com/x","expiresAt",until.toString(),"size",2L,"sha256",sha),
+                service.direct(1L,"device","42",sha,0));
+        verify(shadow).egress(1L,MobileVersionObjectService.downloadResource("device","42",sha,0),2L,false);
+
+        assertThrows(IllegalArgumentException.class,()->service.direct(1L,"device","42",sha,-1));
+        assertThrows(IllegalArgumentException.class,()->service.direct(1L,"device","other",sha,0));
+        assertThrows(IllegalArgumentException.class,()->service.direct(2L,"device","42",sha,0));
+
+        when(quota.postpaidFor(1L)).thenReturn(true);
+        assertEquals(Map.of("direct",false),service.direct(1L,"device","42",sha,0));
+        when(quota.postpaidFor(1L)).thenThrow(new IllegalStateException("billing state unavailable"));
+        assertThrows(IllegalStateException.class,()->service.direct(1L,"device","42",sha,0));
+        verify(blobs,times(1)).signDownload(anyLong(),anyString(),anyLong());
+
+        doReturn(false).when(quota).postpaidFor(1L);
+        doReturn(Optional.empty()).when(blobs).signDownload(anyLong(),anyString(),anyLong());
+        assertEquals(Map.of("direct",false),service.direct(1L,"device","42",sha,0));
+        owner.setFileCloudBackupEnabled(false);
+        assertThrows(IllegalArgumentException.class,()->service.direct(1L,"device","42",sha,0));
+        verifyNoMoreInteractions(shadow);
     }
 }

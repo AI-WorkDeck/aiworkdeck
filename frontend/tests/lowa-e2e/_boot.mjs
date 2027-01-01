@@ -106,6 +106,13 @@ export async function startServer({ patchServed = (u, c) => c, extraFiles = {} }
 // ---------- browser ----------
 // 额外的 Chrome 参数：args 选项或 LOWA_CHROME_ARGS（空格分隔）。没有 WebGL 的场景（dev-board#2491）
 // 用 --disable-gpu 且不带 --enable-unsafe-swiftshader，见 no-webgl.mjs。
+// The margin view runs every command it does not know to be a read inside an undo entry of its own, recorded in the
+// inline view (office_thread.js, recordInline). A test's debug reads must stay out of that: they would report the
+// inline view and add undo entries and 'modified' posts of their own. Pass the served worker source and their names.
+export function keepDebugReadsInPlace(source, names) {
+  return source.replace("const NOT_RECORDED_ACTIONS = new Set(['undo', ", m => m + names.map(n => `'${n}', `).join(''))
+}
+
 export const CHROME_BASE_ARGS = ['--no-sandbox', '--disable-dev-shm-usage', '--use-mock-keychain', '--password-store=basic']
 export async function launchBrowser(puppeteer, { headed = false, args } = {}) {
   // 缺省带 --enable-unsafe-swiftshader（dev-board#2491）：引擎画布（Qt5 WASM）离不开 WebGL。Chrome 159 起

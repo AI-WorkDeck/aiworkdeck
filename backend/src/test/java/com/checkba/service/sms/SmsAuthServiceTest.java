@@ -86,6 +86,27 @@ class SmsAuthServiceTest {
     }
 
     @Test
+    @DisplayName("补发名额接到验证码仓：核销前给，核销后不给")
+    void resendConditionFollowsTheCode() {
+        AtomicReference<String> code = new AtomicReference<>();
+        AtomicReference<java.util.function.BooleanSupplier> claimResend = new AtomicReference<>();
+        SmsService sms = new SmsService(OK_TRANSPORT, true, "ak", "sk", "sign", "tpl") {
+            @Override
+            public void sendVerificationCode(String phone, String sent, java.util.function.BooleanSupplier claim) {
+                code.set(sent);
+                claimResend.set(claim);
+            }
+        };
+        SmsAuthService svc = new SmsAuthService(List.of(sms), new VerificationCodeStore(), mock(UserRepository.class),
+                false, ReviewAccountGate.disabled());
+        User alice = user(1, "13800000000");
+        svc.sendLoginCode(alice);
+        assertTrue(claimResend.get().getAsBoolean());
+        svc.verifyLoginCode(alice, code.get());
+        assertFalse(claimResend.get().getAsBoolean());
+    }
+
+    @Test
     @DisplayName("发送失败回滚冷却：网关拒绝后可立即重试")
     void failedSendRollsBackCooldown() {
         VerificationCodeStore store = new VerificationCodeStore();

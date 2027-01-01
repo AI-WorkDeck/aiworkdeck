@@ -99,7 +99,7 @@ class MeetingTranscriptionPlatformPathTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        meetingRepository = mock(MeetingRecordingRepository.class);
+        meetingRepository = MeetingTranscriptionTestPersistence.repository();
         projectFileRepository = mock(ProjectFileRepository.class);
         storageResolver = mock(ProjectStorageResolver.class);
         settingService = mock(SystemSettingService.class);
@@ -210,6 +210,89 @@ class MeetingTranscriptionPlatformPathTest {
         // taskId 必须落库，否则重启后没人去把那笔预扣结算掉
         assertEquals("asr_abc", out.getGatewayTaskId());
         assertNull(out.getTingwuTaskId(), "平台档不该往听悟的列里写东西");
+    }
+
+    private static final String TICKET = "{\"objectKey\":\"k\",\"uploadUrl\":\"https://oss/put\"}";
+
+    private void assertNoSignOutWords(String text) {
+        for (String forbidden : List.of("登录", "未授权", "请先")) assertFalse(text.contains(forbidden), text);
+    }
+
+    @Test
+    @DisplayName("重启后分得清：没联系过上游就说重新提交即可；提交过但没有任务号就提醒可能再次计费")
+    void restartTellsWhetherTheUpstreamWasAsked() throws Exception {
+        MeetingRecording before = meeting(MeetingRecording.STATUS_TRANSCRIBING);
+        before.setAttemptId("never-submitted");
+        String safe = service().refreshIfNeeded(before).getError();
+        assertTrue(safe.contains("还没有提交") && !safe.contains("计费"), safe);
+
+        // 上游收下了、任务号没存上，进程就没了
+        MeetingRecording after = meeting(MeetingRecording.STATUS_RECORDED);
+        java.util.concurrent.CountDownLatch lost = new java.util.concurrent.CountDownLatch(1);
+        doAnswer(inv -> { lost.countDown(); return null; }).when(meetingRepository).recordSubmittedTask(any(), anyString(), anyBoolean());
+        transport.ticket.add(new PlatformGatewayTransport.Reply(200, TICKET));
+        transport.submit.add(new PlatformGatewayTransport.Reply(200, "{\"taskId\":\"asr_lost\"}"));
+        service().startTranscription(7L);
+        assertTrue(lost.await(3, TimeUnit.SECONDS));
+        String warned = service().refreshIfNeeded(after).getError();
+        assertEquals(MeetingRecording.STATUS_FAILED, after.getStatus());
+        assertTrue(warned.contains("可能已经提交") && warned.contains("可能再次计费"), warned);
+        assertNoSignOutWords(safe); assertNoSignOutWords(warned);
+    }
+
+    @Test
+    @DisplayName("提交时没收到答复要提醒可能再次计费；上游明确拒绝、或还没走到提交，不提")
+    void onlyAnUnansweredSubmissionWarnsAboutASecondCharge() throws Exception {
+        for (var c : java.util.Map.of("{\"error\":\"upstream_failed\"}", true, "{\"error\":\"no_credits\"}", false).entrySet()) {
+            MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
+            transport.ticket.add(new PlatformGatewayTransport.Reply(200, TICKET));
+            transport.submit.add(new PlatformGatewayTransport.Reply(502, c.getKey()));
+            service().startTranscription(7L);
+            awaitUntil(() -> MeetingRecording.STATUS_FAILED.equals(m.getStatus()));
+            assertEquals(c.getValue(), m.getError().contains("可能再次计费"), m.getError());
+            assertNoSignOutWords(m.getError());
+        }
+        MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
+        transport.ticket.add(new PlatformGatewayTransport.Reply(502, "{\"error\":\"upstream_failed\"}"));
+        service().startTranscription(7L);
+        awaitUntil(() -> MeetingRecording.STATUS_FAILED.equals(m.getStatus()));
+        assertFalse(m.getError().contains("计费"), m.getError());
+    }
+
+    @Test
+    @DisplayName("上传期间录音被删或换了一次提交：不再请求上游建任务")
+    void aReplacedAttemptNeverReachesSubmit() throws Exception {
+        MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
+        transport.ticket.add(new PlatformGatewayTransport.Reply(200, TICKET));
+        java.util.concurrent.CountDownLatch refused = new java.util.concurrent.CountDownLatch(1);
+        doAnswer(inv -> { refused.countDown(); return false; }).when(meetingRepository).enterSubmission(any(), anyString());
+        service().startTranscription(7L);
+        assertTrue(refused.await(3, TimeUnit.SECONDS));
+        TimeUnit.MILLISECONDS.sleep(100);
+        assertTrue(transport.to("/asr/submit").isEmpty());
+        assertNull(m.getGatewayTaskId());
+    }
+
+    @Test
+    @DisplayName("自备听悟：先记下已提交再建任务，没有答复要提醒；已被替换就不建任务并删掉中转音频")
+    void byokMarksBeforeCreatingATask() throws Exception {
+        when(settingService.get(anyString(), anyString())).thenReturn("x");
+        acknowledgeNotice(true);
+        when(resolver.resolve(ExternalServiceProvider.ASR)).thenReturn(ExternalServiceProvider.BYOK);
+        when(oss.uploadAndSign(any(), anyString(), any(), any())).thenReturn("https://oss/signed");
+        MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
+        when(tingwu.submitTask(any(), anyString())).thenAnswer(inv -> {
+            assertTrue(meetingRepository.mayHaveSubmitted(m.getAttemptId()));
+            throw new IllegalStateException("read timed out");
+        });
+        service().startTranscription(7L);
+        awaitUntil(() -> MeetingRecording.STATUS_FAILED.equals(m.getStatus()));
+        assertTrue(m.getError().contains("read timed out") && m.getError().contains("可能再次计费"), m.getError());
+
+        doReturn(false).when(meetingRepository).enterSubmission(any(), anyString());
+        service().startTranscription(7L);
+        verify(oss, timeout(3000)).delete(any(), any());
+        verify(tingwu, times(1)).submitTask(any(), anyString());
     }
 
     @Test

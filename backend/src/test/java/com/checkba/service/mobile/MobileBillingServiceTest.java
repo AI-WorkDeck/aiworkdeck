@@ -802,6 +802,29 @@ class MobileBillingServiceTest {
     }
 
     @Test
+    @DisplayName("回退到邮箱时日志只记固定类别：官网拒绝码原样不进日志（dev-board#2701 第 5 轮 R3）")
+    void fallbackLogKeepsOnlyAFixedCategory() {
+        User u = bothIdentitiesUser();
+        String accountId = "acct-fallback-log-" + u.getId();
+        when(billing.resolveAccountId(eq(u.getPhone()), isNull(), eq(false)))
+                .thenThrow(new MobileBillingException(MobileBillingKind.REJECTED,
+                        "充值请求被拒绝，请稍后重试或联系客服", "raw-" + com.checkba.util.CapturedLogs.ENGLISH));
+        when(billing.resolveAccountId(isNull(), eq(u.getVerifiedEmail()), eq(false))).thenReturn(accountId);
+        when(billing.balance(accountId)).thenReturn(new BalanceResult(88L, "USD", "free"));
+
+        try (com.checkba.util.CapturedLogs logs = new com.checkba.util.CapturedLogs(MobileBillingService.class.getName())) {
+            assertEquals(88L, service.balance(u.getId()).balanceCents());
+            logs.assertClean("error=unknown");
+        }
+    }
+
+    @Test
+    @DisplayName("phone_not_supported_on_site 是固定类别：回退日志照原样记下这个码")
+    void fallbackLogKeepsPhoneNotSupportedCategory() {
+        assertEquals("phone_not_supported_on_site", HttpMobileBillingClient.logCategory("phone_not_supported_on_site"));
+    }
+
+    @Test
     @DisplayName("手机号 NOT_FOUND 时绝不回退到邮箱：那是把用户悄悄关联到另一个官网账户")
     void notFoundIdentityDoesNotFallBack() {
         User u = bothIdentitiesUser();

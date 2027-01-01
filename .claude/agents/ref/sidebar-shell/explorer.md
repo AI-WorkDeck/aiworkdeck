@@ -48,6 +48,9 @@
 
 - 前端 `FileTree.vue` 与 `utils/fileTreePdfActions.js`：单选可转 PDF 文件（`doc/docx/ppt/pptx/xls/xlsx` 及图片）右键菜单显示「转为 PDF」；多选（含已有 `pdf`）2 个及以上文件时右键菜单显示「合并为 PDF」。
 - 后端 `ProjectFileController`（`POST /api/projects/{projectId}/files/{fileId}/convert-pdf`、`POST /api/projects/{projectId}/files/batch/merge-pdf`）与 `ProjectFilePdfService`：Office 文档优先调本机 LibreOffice，不可用时走内置 POI + PDFBox 中文字体渲染兜底，在原目录生成同名（自动递增序号）PDF 并刷新文件树。回归：`ProjectFilePdfServiceTest`、`fileTreePdfActions.test.mjs`。
+- 进度文字（dev-board#2485、#2486）：单个文件写「正在转为 PDF」，不写份数；合并写「正在合并 PDF：第 n / N 份」，N 是全部份数（已是 PDF 的也算，与结果文件名一致）。n 是真实进度：合并请求带随机 `progressId`，`ProjectFilePdfService` 每开始一份就在内存里记下序号，前端 `trackMergeProgress` 定时读 `GET …/files/batch/merge-pdf/progress`（按用户和项目隔离，合并结束即清）。
+- 内置引擎转 PDF 的进度条 `.pdf-export-recovery` 在 `.editors-container` 里绝对定位、贴底居中，只占编辑区的宽度，**不占位**：出现、消失都不许改变编辑器高度，也不许盖住标签栏和 AI 面板。外壳 `.pdf-export-recovery-host` 是常驻的 live region，按钮必须是原生 `button`（uni 的 `<button>` 键盘到不了）。
+- 合并 PDF 的进度提示全局只有一条，`FileTree._mergeRun` 挡住第二次合并；换项目、卸载时用 `stopMergeProgress()` 收起。
 
 ## 资源管理器右键：打印 / 移动到… / 压缩为 ZIP / 解压到此处（2026-11-10）
 
@@ -76,7 +79,7 @@
 ## Finder 式图片快览（dev-board#1359，2026-10-19）
 
 图片单击只选中；已有普通图片预览标签时单击/上下键安全替换当前图片，不增加标签、不覆盖编辑文档。
-空格打开 `QuickLookDialog`，上下键沿树的可见文件切换，空格/Esc关闭并恢复树焦点；双击打开正式标签。
+空格打开 `QuickLookDialog`，上下键沿树的可见文件切换，空格/Esc关闭并恢复树焦点；双击打开正式标签。树的外框用 `@click.capture` 拿键盘，别改回冒泡：点中文档时行会把键盘交给编辑器，冒泡会再抢回来，打的字就丢了（dev-board#3089，见 `doc-editor.md`）。
 其他文档原单击打开习惯保留。FileTree 新事件 `file-navigate` / `quick-look` / `file-open` 接至
 `fileOpenTabs` 方法组；双击在真实DOM根委托，避免uni的事件包装。输入框、重命名、回收站和选择模式有守卫。
 弹窗复用 FilePreview、独立 overlay holder，`quick-look-open` 只以 visibility 隐藏后台 pane-content 原生画布；

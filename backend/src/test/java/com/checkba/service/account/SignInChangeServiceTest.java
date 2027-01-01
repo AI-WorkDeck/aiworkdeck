@@ -117,7 +117,7 @@ class SignInChangeServiceTest {
         doAnswer(i -> { duringSignIn.run(); return null; }).when(ai).tryProvision(any(), anyString());
         login = new AwdkLoginService(true, "https://www.aiworkdeck.com",
                 (method, url, key, body) -> new AccountTransport.Reply(200, "{\"accountId\":\"acc-owner\"}"),
-                bindings, users, tokens, ai);
+                bindings, users, tokens, ai, new RelayClientSigner("", false));
         MobileBillingClient website = mock(MobileBillingClient.class);
         when(website.signInChanges(anyLong())).thenAnswer(i -> {
             if (offline) throw new MobileBillingException(MobileBillingKind.UNAVAILABLE, "down");
@@ -303,7 +303,7 @@ class SignInChangeServiceTest {
         assertNull(tokens.resolve(phone));
         assertNull(tokens.resolve(older));
         assertTrue(sessions.findByTokenHash("own").isEmpty());
-        verify(accounts).deleteKeysConnectionsAndActivity(OWNER); // what it deletes: AccountClosureTest
+        verify(accounts).deleteClosedOnWebsite(OWNER); // what it deletes: AccountClosureTest
         verifyNoMoreInteractions(accounts);
         assertTrue(pushDevices.findAll().stream().noneMatch(d -> d.getUserId() == OWNER));
         assertNotNull(tokens.resolve(stranger));
@@ -363,6 +363,116 @@ class SignInChangeServiceTest {
         assertEquals(List.of(OTHER), gitRepoLinks.findAll().stream().map(l -> l.getUserId()).toList());
         assertTrue(bindings.closedOnWebsite(OWNER), "a request still on its way must not store anything any more");
         assertFalse(bindings.closedOnWebsite(OTHER));
+    }
+
+    // ---------- dev-board#2970: the list of closed accounts, for notices missed while this server was away ----------
+
+    private static final Instant NOON = Instant.parse("2026-12-20T12:00:00Z");
+    private final List<String> asked = new ArrayList<>();
+
+    /** The website's list, two per page. */
+    private SignInChangeService reading(MobileBillingClient.ClosedAccount... closed) {
+        MobileBillingClient website = mock(MobileBillingClient.class);
+        when(website.closedAccounts(any(), any())).thenAnswer(i -> {
+            Instant since = i.getArgument(0);
+            String after = i.getArgument(1);
+            asked.add(since + " " + after);
+            if (offline) throw new MobileBillingException(MobileBillingKind.UNAVAILABLE, "down");
+            var rows = java.util.Arrays.stream(closed).filter(a -> since == null || a.closedAt().isAfter(since)
+                    || a.closedAt().equals(since) && (after == null || a.accountId().compareTo(after) > 0)).toList();
+            return new MobileBillingClient.ClosedAccounts(rows.stream().limit(2).toList(), rows.size() > 2);
+        });
+        var service = listReader(website);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "closedListOn", true);
+        return service;
+    }
+
+    @Test
+    void theClosedListIsNotReadUnlessSwitchedOn() {
+        var service = reading(new MobileBillingClient.ClosedAccount("acc-owner", NOON));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "closedListOn", false);
+        service.pollClosedAccounts();
+        assertEquals(List.of(), asked);
+        verifyNoInteractions(accounts);
+    }
+
+    @Test
+    void theClosedListIsReadToTheEndAndThenOnlyFromADayBeforeTheLastOne() {
+        var closed = new MobileBillingClient.ClosedAccount[]{new MobileBillingClient.ClosedAccount("a", NOON), new MobileBillingClient.ClosedAccount("b", NOON),
+                new MobileBillingClient.ClosedAccount("c", NOON), new MobileBillingClient.ClosedAccount("acc-owner", NOON.plusSeconds(7200))};
+        reading(closed).pollClosedAccounts();
+        assertEquals(List.of("null null", NOON + " b"), asked);
+        verify(accounts).deleteClosedOnWebsite(OWNER);
+        verifyNoMoreInteractions(accounts);
+        asked.clear();
+        reading(closed).pollClosedAccounts();
+        assertEquals(NOON.plusSeconds(7200).minus(java.time.Duration.ofDays(1)) + " null", asked.get(0));
+    }
+
+    @Test
+    void aClosedAccountThatCouldNotBeDeletedIsTriedAgain() {
+        doThrow(new IllegalStateException("db")).doNothing().when(accounts).deleteClosedOnWebsite(OWNER);
+        var service = reading(new MobileBillingClient.ClosedAccount("acc-owner", NOON));
+        String phone = tokens.issue(OWNER, "phone").plaintext();
+        service.pollClosedAccounts();
+        assertNotNull(tokens.resolve(phone), "rolled back as one unit");
+        service.pollClosedAccounts();
+        assertNull(tokens.resolve(phone));
+        assertEquals(List.of("null null", "null null"), asked, "from the same place, not past it");
+    }
+
+    @Test
+    void theClosedListWaitsForAWebsiteThatDoesNotAnswerWithoutHoldingUpTheChanges() {
+        offline = true;
+        reading().pollClosedAccounts();
+        offline = false;
+        list.add(everything(1));
+        service.poll();
+        assertEquals("1", settings.get(SignInChangeService.CURSOR, "0"));
+        reading(new MobileBillingClient.ClosedAccount("acc-owner", NOON)).pollClosedAccounts();
+        verify(accounts).deleteClosedOnWebsite(OWNER);
+    }
+
+    @Test
+    void aClosedListThatDoesNotMoveForwardIsGivenUp() {
+        var a = new MobileBillingClient.ClosedAccount("a", NOON);
+        var b = new MobileBillingClient.ClosedAccount("b", NOON);
+        for (var second : List.of(b, a, new MobileBillingClient.ClosedAccount("z", NOON.minusSeconds(3600)))) {
+            MobileBillingClient website = mock(MobileBillingClient.class);
+            when(website.closedAccounts(any(), any()))
+                    .thenReturn(new MobileBillingClient.ClosedAccounts(List.of(a, b), true), new MobileBillingClient.ClosedAccounts(List.of(second), true))
+                    .thenThrow(new AssertionError("asked for a third page"));
+            var service = listReader(website);
+            assertThrows(MobileBillingException.class, service::countClosedAccounts);
+        }
+    }
+
+    @Test
+    void anEmptySwitchLeavesTheClosedListOffAndDoesNotStopTheServer() {
+        for (String off : new String[]{null, "", "  ", "false"}) assertFalse(startedWith(off), "[" + off + "]");
+        assertTrue(startedWith("true"));
+        assertThrows(org.springframework.beans.factory.BeanCreationException.class, () -> startedWith("tru"));
+    }
+
+    /** Whether a server started with this value of the switch reads the list. */
+    private boolean startedWith(String value) {
+        MobileBillingClient website = mock(MobileBillingClient.class);
+        when(website.closedAccounts(any(), any())).thenReturn(new MobileBillingClient.ClosedAccounts(List.of(), false));
+        new org.springframework.boot.test.context.runner.ApplicationContextRunner()
+                .withPropertyValues("security.awdk-login-enabled=true")
+                .withInitializer(context -> { if (value != null) context.getEnvironment().getPropertySources().addFirst(
+                        new org.springframework.core.env.MapPropertySource("env", java.util.Map.of("account.closed-list-enabled", value))); })
+                .withBean(jakarta.persistence.EntityManagerFactory.class, () -> entityManager.getEntityManagerFactory(), d -> d.setDestroyMethodName(""))
+                .withBean(SignInChangeService.class, () -> listReader(website))
+                .run(context -> {
+                    if (context.getStartupFailure() != null) throw context.getStartupFailure();
+                    context.getBean(SignInChangeService.class).pollClosedAccounts();
+                });
+        return !mockingDetails(website).getInvocations().isEmpty();
+    }
+
+    private SignInChangeService listReader(MobileBillingClient website) {
+        return new SignInChangeService(website, settings, login, bindings, tokens, sessions, aiKeys, pushDevices, deliveries, accounts, transactions);
     }
 
     @Test

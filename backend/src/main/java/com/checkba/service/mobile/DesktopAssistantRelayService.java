@@ -15,6 +15,7 @@ import com.checkba.repository.AgentRunRecordRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ai.AgentInboxService;
 import com.checkba.service.ai.AgentOrchestrator;
 import com.checkba.service.ai.AgentRunStateService;
@@ -112,8 +113,23 @@ public class DesktopAssistantRelayService {
         }
     }
 
-    /** 处理一个动作，永不抛异常：{ok:true, data} 或 {ok:false, error, code?}。userId 恒为本机用户，不取自线上。 */
+    /** 失败之后问的：查不出来就当还在，回通用的失败。 */
+    private boolean foundGone(Long userId, Long assistantId) {
+        try {
+            return assistantId != null && gone(userId, assistantId);
+        } catch (RuntimeException e) {
+            log.warn("手机助理：查不出助理是否还在 type={}", e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /** 刚收到、没有耽搁过的请求。 */
     Map<String, Object> handle(Long userId, String action, Map<String, Object> raw) {
+        return handle(userId, action, raw, RelayDeadline.startingNow());
+    }
+
+    /** 处理一个动作，永不抛异常：{ok:true, data} 或 {ok:false, error, code?}。userId 恒为本机用户，不取自线上。过期的不写任何东西。 */
+    Map<String, Object> handle(Long userId, String action, Map<String, Object> raw, RelayDeadline deadline) {
         if (!enabled) return refused(MobileAssistantRelayException.disabled());
         Long id = null;
         try {
@@ -123,9 +139,9 @@ public class DesktopAssistantRelayService {
                 case "ASSISTANTS" -> assistants(userId);
                 case "TASKS" -> tasks(userId, id);
                 case "CHAT_HISTORY" -> history(userId, id, (String) p.get("conversationId"), (Long) p.get("after"));
-                case "CHAT_SEND" -> send(userId, id, (String) p.get("requestId"), (String) p.get("conversationId"), (String) p.get("text"));
-                case "CHAT_ANSWER" -> answer(userId, id, (String) p.get("conversationId"), (String) p.get("questionId"), (String) p.get("optionId"));
-                case "CHAT_STOP" -> stop(userId, id, (String) p.get("conversationId"));
+                case "CHAT_SEND" -> send(userId, id, (String) p.get("requestId"), (String) p.get("conversationId"), (String) p.get("text"), deadline);
+                case "CHAT_ANSWER" -> answer(userId, id, (String) p.get("conversationId"), (String) p.get("questionId"), (String) p.get("optionId"), deadline);
+                case "CHAT_STOP" -> stop(userId, id, (String) p.get("conversationId"), deadline);
                 default -> throw new MobileAssistantRelayException(MobileAssistantRelayException.UNKNOWN_ACTION,
                         LangText.of("不支持的操作", "Unsupported action"));
             };
@@ -139,11 +155,11 @@ public class DesktopAssistantRelayService {
             return refused(new MobileAssistantRelayException(accountKind(AgentOrchestrator.assignmentAccountKey(e)), MobileChatText.notice(e.getMessage())));
         } catch (IllegalArgumentException | SecurityException e) {
             // 核对之后、收下之前助理被删掉时，编排器拒绝这一轮：同样是「助理已不在」
-            return refused(id != null && gone(userId, id) ? MobileAssistantRelayException.gone()
+            return refused(foundGone(userId, id) ? MobileAssistantRelayException.gone()
                     : new MobileAssistantRelayException(null, e.getMessage()));
         } catch (RuntimeException e) {
             // 助理是真删的：处理到一半对话、收件箱条目都没了，抛的不一定是上面两种
-            if (id != null && gone(userId, id)) return refused(MobileAssistantRelayException.gone());
+            if (foundGone(userId, id)) return refused(MobileAssistantRelayException.gone());
             log.warn("手机助理请求处理失败：action={}, type={}", action, e.getClass().getSimpleName());
             return refused(new MobileAssistantRelayException(null,
                     LangText.of("桌面端处理失败，可稍后重试。", "Desktop failed to handle the request. Try again later.")));
@@ -160,7 +176,8 @@ public class DesktopAssistantRelayService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", false);
         if (e.getKind() != null) out.put("code", e.getKind());
-        out.put("error", e.getMessage());
+        if (MobileAssistantRelayException.COMMAND_EXPIRED.equals(e.getKind())) out.put("timeout", true); // 云端还在等的话，按超时告诉手机
+        else out.put("error", e.getMessage());
         return out;
     }
 
@@ -303,6 +320,7 @@ public class DesktopAssistantRelayService {
         // 先看在不在跑、再读消息、再看一次：两次都没在跑，读到的才是写完的回答
         String runId = orchestrator.activeRunId(conversation);
         List<ProjectAiMessage> rows = messages.listByConversationIdPage(conversation, null, HISTORY_LIMIT);
+        requireSendable(conversation);
         boolean running = runId != null || orchestrator.hasActiveRun(conversation);
         out.put("running", running);
         if (running) out.put("activity", activity(userId, conversation));
@@ -457,24 +475,106 @@ public class DesktopAssistantRelayService {
 
     private String latestConversation(Long userId, UserAssistant a) {
         return messages.listConversations(a.getHomeProjectId(), userId).stream()
+                .filter(row -> !messages.localOnly((String) row.get("conversationId"))) // 不经手机中转（dev-board#3009）
                 .max(Comparator.comparing(row -> (LocalDateTime) row.get("updatedAt"), Comparator.nullsFirst(Comparator.naturalOrder())))
                 .map(row -> (String) row.get("conversationId")).orElse(null);
     }
 
     /** 会话须是本人在这个助理工作区里的；刚签发、第一条还没落库的按签发登记认。 */
     private String requireConversation(Long userId, UserAssistant a, String conversation) {
+        requireOwnConversation(userId, a, conversation);
+        requireSendable(conversation);
+        return conversation;
+    }
+
+    private void requireOwnConversation(Long userId, UserAssistant a, String conversation) {
         boolean stored = messages.isConversationOwnedBy(conversation, userId);
         boolean issued = !stored && userId.equals(issuance.ownerOf(conversation))
                 && Objects.equals(a.getHomeProjectId(), issuance.projectOf(conversation));
-        if (!stored && !issued || messages.isConversationOfAnotherProject(conversation, a.getHomeProjectId())) {
-            throw new IllegalArgumentException(LangText.of("这段对话不存在，或不是这个助理的", "This conversation doesn't exist, or isn't with this assistant"));
-        }
-        return conversation;
+        if (!stored && !issued || messages.isConversationOfAnotherProject(conversation, a.getHomeProjectId())) throw notHere();
+    }
+
+    /** 用过「只用本机 AI」笔记的对话不经手机中转（dev-board#3009）。读完消息再查一次：标记总是先于用到笔记的回答落库。 */
+    private void requireSendable(String conversation) {
+        if (messages.localOnly(conversation)) throw notHere();
+    }
+
+    private static IllegalArgumentException notHere() {
+        return new IllegalArgumentException(LangText.of("这段对话不存在，或不是这个助理的", "This conversation doesn't exist, or isn't with this assistant"));
     }
 
     // ---------------------------------------------------------------- chat: writing
 
-    private synchronized Map<String, Object> send(Long userId, Long assistantId, String requestId, String requested, String text) {
+    /** 发送前：对话用过「只用本机 AI」的笔记，或所在案卷里有这样的文件夹，就不发，并告诉手机为什么。查不出来的也不发（dev-board#3009）。 */
+    private void requireMaySend(UserAssistant a, String conversation) {
+        String kind = null;
+        String why = null;
+        try {
+            if (messages.localOnly(conversation) || ProjectFileAccessService.hasLocalAiPlaceOrThrow(a.getHomeProjectId())) {
+                kind = MobileAssistantRelayException.LOCAL_ONLY_CHAT;
+                why = LangText.of("这段对话只用本机 AI，不能从手机发送。请到电脑上继续。",
+                        "This chat only uses the AI on your computer, so you can't send to it from the phone. Continue on your computer.");
+            }
+        } catch (RuntimeException e) {
+            log.warn("手机助理：查不出对话是否只用本机 AI，按是处理 type={}", e.getClass().getSimpleName());
+            kind = MobileAssistantRelayException.LOCAL_ONLY_UNCHECKED;
+            why = LangText.of("没能确认这段对话是否只用本机 AI，所以没有发送。请稍后再试，或到电脑上继续。",
+                    "Couldn't check whether this chat only uses the AI on your computer, so nothing was sent. Try again later, or continue on your computer.");
+        }
+        if (why != null) throw new MobileAssistantRelayException(kind, why);
+    }
+
+    /**
+     * 重发、断线后补发：同一条消息可能还没起跑。已经跑过或撤回的按原样回，不再起跑。
+     * 没起跑的这次又没发成，就不会自己跑起来（{@link AgentInboxService#hold}），等手机再发。
+     */
+    private void resend(UserAssistant a, AgentInboxItem earlier, RelayDeadline deadline) {
+        String conversation = earlier.getConversationId();
+        synchronized (inbox.conversationLock(conversation)) {
+            AgentInboxItem row = inbox.fresh(earlier.getId()); // 等锁的时候可能已经起跑，或在电脑上撤回了
+            if (AgentInboxService.isPending(row)) {
+                inbox.hold(row.getId());
+                requireMaySendWaiting(a, row);
+                if (orchestrator.hasActiveRun(conversation)) throw MobileAssistantRelayException.busy();
+            }
+            deadline.check();
+            start(row);
+        }
+    }
+
+    /** 没起跑的一条：只用本机 AI 的撤下、让出编号；没能确认的留着编号，同一条重试还回到这段对话。持会话锁调用。 */
+    private void requireMaySendWaiting(UserAssistant a, AgentInboxItem row) {
+        try {
+            requireMaySend(a, row.getConversationId());
+        } catch (MobileAssistantRelayException refused) {
+            inbox.hold(row.getId());
+            if (MobileAssistantRelayException.LOCAL_ONLY_CHAT.equals(refused.getKind())) {
+                try {
+                    inbox.discardUnstarted(row.getId());
+                } catch (RuntimeException e) {
+                    log.warn("手机助理：没能撤下未起跑的消息 type={}", e.getClass().getSimpleName());
+                }
+            }
+            throw refused;
+        }
+    }
+
+    /** 编号被另一句话用了：原来那条还没起跑、对话又不能发，也不留着以后跑。普通对话里的不动。 */
+    private void withdrawIfNotSendable(UserAssistant a, AgentInboxItem earlier) {
+        synchronized (inbox.conversationLock(earlier.getConversationId())) {
+            AgentInboxItem row = inbox.fresh(earlier.getId());
+            if (!AgentInboxService.isPending(row)) return;
+            try {
+                requireMaySendWaiting(a, row);
+            } catch (MobileAssistantRelayException refused) {
+                // 手机照样收到 REQUEST_REUSED
+            }
+        }
+    }
+
+    private synchronized Map<String, Object> send(Long userId, Long assistantId, String requestId, String requested, String text,
+                                                  RelayDeadline deadline) {
+        deadline.check(); // 可能排在另一条后面等过锁；requireOwnForChat 会补建工作区
         UserAssistant a = assistants.requireOwnForChat(userId, assistantId);
         String key = KEY_PREFIX + requestId;
         // 重发：回第一次那条的会话，不产生第二条（新对话第一次的回执丢了，手机还不知道会话编号）
@@ -483,12 +583,15 @@ public class DesktopAssistantRelayService {
         boolean reused = earlier != null && !AgentInboxService.DELETED.equals(earlier.getState()) && !text.equals(earlier.getMessage());
         if (reused) {
             conversation = earlier.getConversationId();
+            withdrawIfNotSendable(a, earlier);
         } else if (earlier != null) {
             conversation = earlier.getConversationId();
-            start(earlier);
+            resend(a, earlier, deadline);
         } else {
-            conversation = requested != null ? requireConversation(userId, a, requested) : issuance.issue(userId, a.getHomeProjectId());
-            submit(userId, a, conversation, text, null, key);
+            if (requested != null) requireOwnConversation(userId, a, requested);
+            conversation = requested != null ? requested : issuance.issue(userId, a.getHomeProjectId());
+            requireMaySend(a, conversation);
+            submit(userId, a, conversation, text, null, key, deadline);
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("conversationId", conversation);
@@ -497,7 +600,8 @@ public class DesktopAssistantRelayService {
         return out;
     }
 
-    private void submit(Long userId, UserAssistant a, String conversation, String message, String displayText, String key) {
+    private void submit(Long userId, UserAssistant a, String conversation, String message, String displayText, String key,
+                        RelayDeadline deadline) {
         models.ensurePaidAccess(userId);
         AgentChatRequest request = new AgentChatRequest();
         request.setProjectId(a.getHomeProjectId());
@@ -513,8 +617,15 @@ public class DesktopAssistantRelayService {
         request.setModel(model(userId));
         request.setAppLanguage(LangText.localeCode());
         synchronized (inbox.conversationLock(conversation)) {
+            requireMaySend(a, conversation); // 核对账户的时候可能刚标上
             if (orchestrator.hasActiveRun(conversation)) throw MobileAssistantRelayException.busy();
-            start(inbox.submit(request, userId));
+            deadline.check(); // 核对账户要联网，可能耽搁
+            AgentInboxItem item = inbox.submit(request, userId);
+            if (deadline.expired()) { // 刚存下就睡着了：作废并让出编号，手机重发时才不会跑两轮
+                inbox.discardUnstarted(item.getId());
+                throw MobileAssistantRelayException.expired();
+            }
+            start(item);
         }
     }
 
@@ -550,10 +661,15 @@ public class DesktopAssistantRelayService {
         return "auto";
     }
 
-    private synchronized Map<String, Object> answer(Long userId, Long assistantId, String requested, String questionId, String optionId) {
+    private synchronized Map<String, Object> answer(Long userId, Long assistantId, String requested, String questionId, String optionId,
+                                                    RelayDeadline deadline) {
+        deadline.check();
         UserAssistant a = assistants.requireOwnForChat(userId, assistantId);
-        String conversation = requireConversation(userId, a, requested);
+        String conversation = requested;
+        requireOwnConversation(userId, a, conversation);
+        requireMaySend(a, conversation); // 与发送同一套检查，在联网核对账户之前
         List<ProjectAiMessage> rows = messages.listByConversationIdPage(conversation, null, 1);
+        requireMaySend(a, conversation); // 标记总是先于用到笔记的回答落库
         ProjectAiMessage last = rows.isEmpty() ? null : rows.get(0);
         MobileChatText.Question q = orchestrator.hasActiveRun(conversation) ? null : openQuestion(status(conversation), last);
         int chosen = -1;
@@ -569,23 +685,26 @@ public class DesktopAssistantRelayService {
             for (int i = 0; i < q.options().size(); i++) if (optionId(tool != null, i).equals(optionId)) chosen = i;
         }
         boolean accepted = chosen >= 0;
+        if (accepted) deadline.check();
         if (accepted && AssignmentConfirmation.TOOL.equals(tool)) {
             Map<String, Object> done = new AssignmentConfirmCard(assignments, inbox, messages, runStates, sse, targets)
                     .decide(userId, a.getHomeProjectId(), conversation, q.id(), chosen == 0, model(userId));
             accepted = !AssignmentConfirmCard.ALREADY_HANDLED.equals(done.get("status"));
         } else if (accepted) {
             String label = q.options().get(chosen);
-            submit(userId, a, conversation, q.answer(label), label, KEY_PREFIX + "answer-" + last.getId());
+            submit(userId, a, conversation, q.answer(label), label, KEY_PREFIX + "answer-" + last.getId(), deadline);
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("accepted", accepted);
         return out;
     }
 
-    private Map<String, Object> stop(Long userId, Long assistantId, String requested) {
+    private Map<String, Object> stop(Long userId, Long assistantId, String requested, RelayDeadline deadline) {
         UserAssistant a = assistants.requireOwnForChat(userId, assistantId);
+        String conversation = requireConversation(userId, a, requested);
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("stopped", orchestrator.setCancelled(requireConversation(userId, a, requested)));
+        deadline.check(); // 过了这么久，正在回答的可能已经是另一条
+        out.put("stopped", orchestrator.setCancelled(conversation));
         return out;
     }
 }

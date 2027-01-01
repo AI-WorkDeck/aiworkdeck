@@ -22,7 +22,8 @@ const { brand } = require('../brand')
  */
 
 // 更新通道公钥（Ed25519）与 manifest 地址都来自品牌的 update（brand/README.md）。默认品牌的私钥在 CI secret
-// UPDATE_SIGNING_KEY，备份在维护者本机 ~/.ssh/aiworkdeck_update_signing.pem。换钥需发大版本。
+// UPDATE_SIGNING_KEY。品牌可以再带一把备用公钥（update.nextPublicKey），任一把验过即有效：换钥时先发带两把公钥的整包，
+// 再让清单同时有 .sig 和 .sig2 两份签名。
 // CHECKBA_UPDATE_MANIFEST_URL 供 e2e/排障显式覆盖（叠加自定义公钥需同时设
 // CHECKBA_UPDATE_PUBKEY_FILE——仅本机环境变量可设，不扩大远程攻击面）。
 
@@ -76,11 +77,31 @@ function manifestUrls(site, now = Date.now()) {
   return urls
 }
 
-function publicKey() {
-  // e2e 覆盖：从本机文件读测试公钥；生产路径永远用品牌的公钥
+function publicKeys() {
+  // e2e 覆盖：设了就只认本机文件里的测试公钥；生产路径永远用品牌的公钥
   const f = process.env.CHECKBA_UPDATE_PUBKEY_FILE
-  if (f) return crypto.createPublicKey(fs.readFileSync(f, 'utf8'))
-  return crypto.createPublicKey(brand.keys.update)
+  const pems = f ? [fs.readFileSync(f, 'utf8')] : [brand.keys.update, brand.keys.updateNext].filter(Boolean)
+  return pems.map((pem) => crypto.createPublicKey(pem))
+}
+
+// .sig 用每把公钥验；不存在或都验不过，才取 .sig2 再验一遍。拿到过签名却没有一份验得过才算「验签失败」；
+// 两份都不存在照缺签名处理（抛 404）；断网、超时、5xx 原样抛出，算网络问题，可以重试。
+async function verifySignature(url, bytes) {
+  const keys = publicKeys()
+  let missing = null
+  let found = false
+  for (const ext of ['.sig', '.sig2']) {
+    let s
+    try { s = await fetchUrl(url + ext, { maxBytes: 4096 }) } catch (e) {
+      if (!/^HTTP 404\b/.test(String(e && e.message))) throw e
+      missing = missing || e
+      continue
+    }
+    found = true
+    const sig = Buffer.from(s.bytes.toString('utf8').trim(), 'base64')
+    if (keys.some((key) => crypto.verify(null, bytes, key, sig))) return
+  }
+  throw found ? Object.assign(new Error(`manifest 验签失败: ${url}`), { manifestRejected: true }) : missing
 }
 
 // GET 一个 URL，跟随最多 5 次重定向（GitHub Release asset 会 302 到对象存储）。
@@ -268,11 +289,7 @@ function createUpdateService(ctx, hooks = {}) {
     for (const url of urls) {
       try {
         const m = await fetchUrl(url, { maxBytes: 1024 * 1024 })
-        const s = await fetchUrl(url + '.sig', { maxBytes: 4096 })
-        const sig = Buffer.from(s.bytes.toString('utf8').trim(), 'base64')
-        if (!crypto.verify(null, m.bytes, publicKey(), sig)) {
-          throw Object.assign(new Error(`manifest 验签失败: ${url}`), { manifestRejected: true })
-        }
+        await verifySignature(url, m.bytes)
         const parsed = JSON.parse(m.bytes.toString('utf8'))
         if (parsed.schema !== 1) throw Object.assign(new Error(`未知 manifest schema: ${parsed.schema}`), { manifestRejected: true })
         // 清单档位必须与本机一致（签名覆盖 profile 字段；缺省 = standard）：标准版清单即使被放到洁净版的地址上

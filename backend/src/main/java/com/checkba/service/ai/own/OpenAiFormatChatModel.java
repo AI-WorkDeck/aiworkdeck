@@ -534,7 +534,7 @@ public final class OpenAiFormatChatModel implements CancellableStreamingChatMode
                 downstream.onError(new IOException("Canceled"));
                 return;
             }
-            downstream.onError(OwnAiException.translate(provider, error));
+            downstream.onError(OwnAiException.translate(provider, normalizedBaseUrl, error));
         }
     }
 }

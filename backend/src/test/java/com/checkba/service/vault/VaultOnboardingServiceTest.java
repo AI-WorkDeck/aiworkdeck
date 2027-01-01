@@ -419,6 +419,106 @@ class VaultOnboardingServiceTest {
         assertNull(service().status());
     }
 
+    private void select(String team) {
+        vault.teamAnswered(vault.askTeam(), new TeamAnswer(team, team == null ? "" : "Acme"), true);
+    }
+
+    private VaultOnboardingService service(VaultOnboardingService.Ai with) {
+        return new VaultOnboardingService(vault, VaultOnboardingServiceTest::readText, with, marks,
+                (files, chars) -> new VaultOnboardingService.Estimate("CNY", 0.12, "platform"), Runnable::run, 1);
+    }
+
+    private static String code(org.junit.jupiter.api.function.Executable call) {
+        return assertThrows(VaultService.VaultException.class, call).code();
+    }
+
+    /** dev-board#2669: papers picked for the personal knowledge base do not end up in a team joined while they are being sorted. */
+    @Test
+    void sortingStopsWhenAnotherKnowledgeBaseIsSelectedMeanwhile() throws Exception {
+        Path personal = root();
+        VaultOnboardingService s = service((user, system, text) -> {
+            if (system.contains("\"folders\"")) select("team:t1");
+            return ai.complete(user, system, text);
+        });
+        s.start(1L, source.toString(), s.scan(1L, source.toString()).destination().number());
+        VaultOnboardingService.Status st = s.status();
+        assertEquals("paused", st.status());
+        assertEquals("vault_changed", st.error());
+        assertTrue(st.destinationChanged());
+        assertFalse(st.destination().team());
+        assertEquals("Acme", st.current().name());
+        assertEquals(List.of(), vault.tree(), "nothing in the team");
+        assertEquals("vault_changed", code(() -> s.resume(1L)));
+        assertEquals("vault_changed", code(() -> s.resume(1L, st.current().number() - 1)), "agreed to something else");
+        select(null);
+        s.resume(1L);
+        assertEquals("done", s.status().status(), String.valueOf(s.status()));
+        assertTrue(Files.exists(personal.resolve("合同范本/股权转让协议范本.md")));
+    }
+
+    @Test
+    void theDestinationIsTheOneShownNotTheOneAfterTheAccountCheck() throws Exception {
+        VaultOnboardingService s = service(new VaultOnboardingService.Ai() {
+            @Override
+            public String complete(Long userId, String system, String user) {
+                return ai.complete(userId, system, user);
+            }
+
+            @Override
+            public void preflight(Long userId) {
+                select("team:t1");
+            }
+        });
+        long shown = s.scan(1L, source.toString()).destination().number();
+        assertEquals("vault_changed", code(() -> s.start(1L, source.toString(), shown)));
+        assertNull(s.status(), "nothing started");
+        assertEquals(0, ai.calls.get());
+        assertEquals("vault_changed", code(() -> s.start(1L, source.toString(), shown)), "what was shown is no longer selected");
+        assertEquals(List.of(), vault.tree());
+    }
+
+    /** Earlier versions did not record where the notes go. */
+    @Test
+    void aPausedJobOfAnEarlierVersionAsksBeforeItGoesOn() throws Exception {
+        ai.failAllAfter = 2;
+        service().start(1L, source.toString());
+        Path file = tmp.resolve("home/.aiworkdeck/vault-onboarding/job.json");
+        var json = (com.fasterxml.jackson.databind.node.ObjectNode) new com.fasterxml.jackson.databind.ObjectMapper().readTree(file.toFile());
+        json.remove(List.of("scope", "scopeName", "vaultPath"));
+        Files.writeString(file, json.toString());
+        ai.failAllAfter = Integer.MAX_VALUE;
+        for (String team : new String[]{null, "team:t1"}) {
+            select(team);
+            VaultOnboardingService s = service();
+            VaultOnboardingService.Status st = s.status();
+            assertNull(st.destination());
+            assertTrue(st.destinationChanged());
+            assertEquals("vault_changed", code(() -> s.resume(1L)));
+            assertEquals("paused", s.status().status(), "kept as it was");
+            assertEquals(List.of(), vault.tree());
+        }
+        VaultOnboardingService s = service();
+        s.resume(1L, s.status().current().number());
+        assertEquals("done", s.status().status());
+        assertEquals(4, s.status().written(), "the person chose the team");
+        assertEquals("Acme", s.status().destination().name());
+    }
+
+    @Test
+    void choosingAnotherDestinationWritesEverythingThere() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger read = new java.util.concurrent.atomic.AtomicInteger();
+        VaultOnboardingService s = new VaultOnboardingService(vault, p -> {
+            if (read.incrementAndGet() == 6) select("team:t1"); // 4 files read, then while the second note is written
+            return readText(p);
+        }, ai, marks, (files, chars) -> new VaultOnboardingService.Estimate("CNY", 0.12, "platform"), Runnable::run, 1);
+        s.start(1L, source.toString());
+        assertEquals(1, s.status().written());
+        assertEquals("vault_changed", s.status().error());
+        s.resume(1L, s.status().current().number());
+        assertEquals("done", s.status().status());
+        assertEquals(5, vault.tree().stream().filter(e -> !e.dir()).count(), "four notes and the index");
+    }
+
     // ---- dev-board#2801: files the AI may not read
 
     private static final String PARTY = "青禾示例有限公司";
@@ -507,5 +607,51 @@ class VaultOnboardingServiceTest {
 
     private static String reason(VaultOnboardingService s, String name) {
         return s.status().items().stream().filter(i -> name.equals(i.name())).findFirst().orElseThrow().reason();
+    }
+
+    @Test
+    void websiteGatewayEmptyAnswerStopsAtOneCallWhileBadJsonAndDirectKeepTwo() throws Exception {
+        Path singleDir = Files.createDirectory(tmp.resolve("single-doc"));
+        Files.writeString(singleDir.resolve("独一份合同.txt"), "第一条 双方约定合同价款一百万元。");
+
+        // 1) Website gateway + empty answer -> 1 call only, item marked failed/ai_failed
+        var gwEmptyCalls = new java.util.concurrent.atomic.AtomicInteger();
+        VaultOnboardingService sGwEmpty = service(new VaultOnboardingService.Ai() {
+            @Override public String complete(Long u, String sys, String usr) { return ""; }
+            @Override public Reply completeWithChannel(Long u, String sys, String usr) {
+                gwEmptyCalls.incrementAndGet();
+                return new Reply("   ", true);
+            }
+        });
+        sGwEmpty.start(1L, singleDir.toString());
+        assertEquals(1, gwEmptyCalls.get(), "website gateway empty answer must send 1 request only");
+        assertEquals("ai_failed", reason(sGwEmpty, "独一份合同.txt"));
+        sGwEmpty.dismiss();
+
+        // 2) Website gateway + non-blank bad JSON -> keeps 2 attempts (per scope decision)
+        var gwBadJsonCalls = new java.util.concurrent.atomic.AtomicInteger();
+        VaultOnboardingService sGwBad = service(new VaultOnboardingService.Ai() {
+            @Override public String complete(Long u, String sys, String usr) { return "not json"; }
+            @Override public Reply completeWithChannel(Long u, String sys, String usr) {
+                gwBadJsonCalls.incrementAndGet();
+                return new Reply("not valid json", true);
+            }
+        });
+        sGwBad.start(1L, singleDir.toString());
+        assertEquals(2, gwBadJsonCalls.get(), "non-blank bad JSON keeps 2 attempts");
+        assertEquals("ai_failed", reason(sGwBad, "独一份合同.txt"));
+        sGwBad.dismiss();
+
+        // 3) Direct channel (non-gateway) + empty answer -> keeps 2 attempts
+        var directEmptyCalls = new java.util.concurrent.atomic.AtomicInteger();
+        VaultOnboardingService sDirectEmpty = service(new VaultOnboardingService.Ai() {
+            @Override public String complete(Long u, String sys, String usr) {
+                directEmptyCalls.incrementAndGet();
+                return "   ";
+            }
+        });
+        sDirectEmpty.start(1L, singleDir.toString());
+        assertEquals(2, directEmptyCalls.get(), "direct channel empty answer keeps 2 attempts");
+        assertEquals("ai_failed", reason(sDirectEmpty, "独一份合同.txt"));
     }
 }

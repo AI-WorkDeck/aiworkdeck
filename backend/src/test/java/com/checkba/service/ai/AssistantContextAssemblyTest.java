@@ -121,7 +121,7 @@ class AssistantContextAssemblyTest {
         assertTrue(s.contains("Current Project ID: none"), "the hidden workspace's id is not a matter ID to use");
         assertEquals(s.indexOf(SEP), s.lastIndexOf(SEP));
         verify(memory, never()).getProjectMemory(any());
-        verify(memory, never()).retrieveMemories(any(), any(), any(), anyInt());
+        verify(memory, never()).retrieveMemories(any(), any(), any(), anyInt(), any());
         verify(memory).retrieveUserMemories(1L, 5);
     }
 
@@ -242,7 +242,7 @@ class AssistantContextAssemblyTest {
         verifyNoInteractions(memory, documents);
         assertTrue(assemble("conv", AgentMode.AGENT).contains("INDEX"));
         verify(memory).getProjectMemory(88L);
-        verify(memory).retrieveMemories(eq(88L), any(), any(), anyInt());
+        verify(memory).retrieveMemories(eq(88L), any(), any(), anyInt(), any());
         verify(memory).retrieveUserMemories(1L, 5);
     }
 
@@ -251,7 +251,7 @@ class AssistantContextAssemblyTest {
     void aRunCarriesNoKnowledgeBaseExcerpt() {
         var vault = mock(com.checkba.service.vault.VaultKnowledgeService.class);
         String block = "\n\n# 团队知识库\n<vault_note path=\"AI Memory/remember.md\">催告函已发出</vault_note>\n";
-        when(vault.contextBlock("你好", false)).thenReturn(block);
+        when(vault.context(eq("你好"), eq(false), any())).thenReturn(new com.checkba.service.vault.VaultKnowledgeService.Context(block, false, 0));
         assembler.setVaultKnowledgeServiceForTest(vault);
         when(messages.conversationScopeOf("run-conv")).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
         assertFalse(assemble("run-conv", AgentMode.ASK).contains("vault_note"));

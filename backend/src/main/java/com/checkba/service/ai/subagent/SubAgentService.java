@@ -150,8 +150,11 @@ public class SubAgentService {
         private final List<SubAgentResult.FileChange> fileChanges = new java.util.concurrent.CopyOnWriteArrayList<>();
         /** 读文件工具成功读过的文件 ID（去重、按首次读取顺序）。 */
         private final List<Long> filesRead = new java.util.concurrent.CopyOnWriteArrayList<>();
+        /** 这个子任务真正写进文件的有哪几处，同主编排器。 */
+        final com.checkba.service.ai.TurnWrites writes = new com.checkba.service.ai.TurnWrites();
         private final AtomicInteger completedRounds = new AtomicInteger(0);
         private final AtomicBoolean cancelled = new AtomicBoolean();
+        volatile boolean websiteGateway;
 
         boolean isCancelled(ToolContext parentCtx) {
             return cancelled.get() || Thread.currentThread().isInterrupted()
@@ -359,7 +362,8 @@ public class SubAgentService {
                 result.success() ? com.checkba.service.LangText.of("子任务完成", "Subtask completed")
                         : cancelledByUser ? com.checkba.service.LangText.of("子任务已停止", "Subtask stopped")
                         : com.checkba.service.LangText.of("子任务失败：", "Subtask failed: ") + brief(result.error()));
-        return result.withFileChanges(progress.fileChanges).withFilesRead(progress.filesRead);
+        return result.withFileChanges(progress.fileChanges).withFilesRead(progress.filesRead)
+                .withWebsiteGateway(progress.websiteGateway);
     }
 
     /**
@@ -418,9 +422,12 @@ public class SubAgentService {
         String parentConversationId = parentCtx != null ? parentCtx.conversationId() : null;
         // 助理对话派出的子 Agent 用同一份工具名单（dev-board#2588）
         boolean assistantChat = parentCtx != null && toolRegistry.isAssistantChat(parentCtx.projectId());
-        List<ToolSpecification> session = assistantChat ? toolRegistry.assistantChatSpecifications(parentConversationId)
+        // 远程一轮派出的子 Agent 同样只读（dev-board#1918）
+        boolean remote = parentCtx != null && parentCtx.remoteReadOnly();
+        List<ToolSpecification> session = remote ? toolRegistry.remoteTurnSpecifications(parentConversationId, assistantChat)
+                : assistantChat ? toolRegistry.assistantChatSpecifications(parentConversationId)
                 : toolRegistry.getAllSpecifications(parentConversationId);
-        Set<String> allowed = resolveScope(toolScope, session, assistantChat);
+        Set<String> allowed = resolveScope(toolScope, session, assistantChat, remote);
         List<ToolSpecification> specs = session.stream()
                 .filter(s -> allowed.contains(s.name()))
                 .toList();
@@ -431,7 +438,8 @@ public class SubAgentService {
                 ? new ToolContext(null, null, null, modelId, specs, allowed, null, null,
                         () -> progress.isCancelled(null))
                 : new ToolContext(parentCtx.projectId(), parentCtx.conversationId(), parentCtx.userId(), modelId,
-                        specs, allowed, null, null, () -> progress.isCancelled(parentCtx), parentCtx.defaultOutputFolderId(), parentCtx.activeFileId(), parentCtx.fileChangeListener());
+                        specs, allowed, null, null, () -> progress.isCancelled(parentCtx), parentCtx.defaultOutputFolderId(), parentCtx.activeFileId(), parentCtx.fileChangeListener())
+                        .withRemoteReadOnly(remote);
 
         List<ChatMessage> messages = new ArrayList<>();
         messages.add(SystemMessage.from(buildSystemPrompt(expectedOutput, allowed, mustConsult)));
@@ -469,11 +477,14 @@ public class SubAgentService {
                 String choice = mustConsult && !specs.isEmpty() ? consultToolChoice(round, toolsUsed.isEmpty(), specs) : null;
                 if (choice != null && !"auto".equals(choice)) log.info("[SubAgent] {} round {} tool_choice {}", subtaskId, round, choice);
                 if (streaming instanceof com.checkba.service.ai.CancellableStreamingChatModel orm && choice != null) {
+                    if (ChatModelFactory.isWebsiteGateway(orm)) progress.websiteGateway = true;
                     response = generateBlocking(orm, messages, specs, choice, cacheUsage, turnTag(parentCtx), promptSession);
                 } else if (streaming instanceof com.checkba.service.ai.CancellableStreamingChatModel) {
+                    if (ChatModelFactory.isWebsiteGateway(streaming)) progress.websiteGateway = true;
                     response = generateBlocking(streaming, messages, specs, cacheUsage, turnTag(parentCtx), promptSession);
                 } else {
                     ChatLanguageModel model = chatModelFactory.getChatModel(modelId);
+                    if (ChatModelFactory.isWebsiteGateway(model)) progress.websiteGateway = true;
                     response = specs.isEmpty() ? model.generate(messages) : model.generate(messages, specs);
                 }
             } catch (Exception e) {
@@ -746,7 +757,8 @@ public class SubAgentService {
                 } catch (Exception ignored) { /* No confirmed target identity. */ }
             }
         }
-        String output = result.output();
+        progress.writes.note(resolved, argsJson, result, () -> null);
+        String output = progress.writes.receipt(result.output());
         // 空输出归一（同主编排器）：ToolExecutionResultMessage.from 的 ensureNotBlank 会对空白
         // 抛异常，一个返回空串的工具就能把整个子任务打成 LLM call failed。两条协议分支共用这里。
         return output == null || output.isBlank()
@@ -766,7 +778,8 @@ public class SubAgentService {
         }
     }
 
-    private Set<String> resolveScope(List<String> toolScope, List<ToolSpecification> session, boolean assistantChat) {
+    private Set<String> resolveScope(List<String> toolScope, List<ToolSpecification> session, boolean assistantChat,
+                                     boolean remote) {
         Set<String> allowed = new LinkedHashSet<>();
         if (toolScope == null || toolScope.isEmpty()) {
             for (ToolSpecification spec : session) {
@@ -782,6 +795,7 @@ public class SubAgentService {
         }
         allowed.remove(DISPATCH_TOOL_NAME);
         allowed.remove(com.checkba.service.ai.AskUserQuestion.TOOL_NAME);
+        if (remote) allowed.retainAll(com.checkba.service.mobile.RemoteTurnPolicy.SUB_AGENT_TOOLS);
         if (assistantChat) allowed.retainAll(com.checkba.service.assistant.AssistantChatPolicy.SUB_AGENT_TOOLS);
         else allowed.removeAll(com.checkba.service.assistant.AssistantChatPolicy.ONLY_TOOLS);
         return allowed;

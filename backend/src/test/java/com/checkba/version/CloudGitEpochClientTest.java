@@ -80,4 +80,17 @@ class CloudGitEpochClientTest {
   } finally {CloudGitEpochClient.explicitEpoch.remove();}
  }
 
+ /** Without an owner nobody's permission applies: the library still lets members read, and refuses the write itself. */
+ @Test void aProjectWithoutAnOwnerStaysReadableWithoutAskingToReconnect(@org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+  String[] body={"{\"cloudAccess\":{\"epoch\":4,\"canWrite\":true}}"};
+  var client=new CloudGitEpochClient((uri,user,token)->new CloudGitEpochClient.Reply(200,body[0]));
+  var config=new org.eclipse.jgit.storage.file.FileBasedConfig(temp.resolve("config").toFile(),org.eclipse.jgit.util.FS.DETECTED);
+  client.bindConfig(config,REPO,"a","token");
+  body[0]="{\"cloudAccess\":{\"epoch\":0,\"canWrite\":false,\"reason\":\"project_ownerless\"}}";
+  assertEquals("4",client.verifyConfig(config,REPO,"a","token").get("X-Cloud-Epoch"));
+  assertEquals("4",config.getString("remote","origin","awdCloudEpoch"));
+  body[0]="{\"cloudAccess\":{\"epoch\":9,\"canWrite\":true}}";
+  assertThrows(VersionException.class,()->client.verifyConfig(config,REPO,"a","token"),"another person's permission is still never adopted silently");
+ }
+
 }

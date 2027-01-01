@@ -1,0 +1,10 @@
+{
+  "endpoint": "https://oss-REGION.aliyuncs.com",
+  "region": "REGION",
+  "bucket": "BUCKET",
+  "prefix": "SITE-inc",
+  "expire_days": 20,
+  "keep_days": 4,
+  "state_dir": "/PATH/TO/offsite-verify/SITE/state",
+  "heartbeat": "SITE-verify/heartbeat"
+}

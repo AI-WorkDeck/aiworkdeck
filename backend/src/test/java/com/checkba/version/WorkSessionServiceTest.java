@@ -9,6 +9,7 @@ import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.checkba.storage.StorageProperties;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -87,10 +88,23 @@ class WorkSessionServiceTest {
                         .findFirst());
 
         scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setWaitForTasksToCompleteOnShutdown(true);
+        scheduler.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+        scheduler.setAwaitTerminationSeconds(10);
         scheduler.initialize();
 
         svc = new WorkSessionService(repoSvc, manifestSvc, sessionRepo, scheduler, fileRepo, event -> {});
         svc.setDebounceMillis(60_000); // 测试里不让防抖自己触发，全部手动 commitNow
+    }
+
+    /**
+     * The service saves MERGED first and deletes the work branch after, so a test that waits for MERGED can
+     * finish while the background thread still writes in the repository, and @TempDir cleanup then fails.
+     * Let a running task finish and drop the ones not started yet.
+     */
+    @AfterEach
+    void stopBackgroundWork() {
+        scheduler.shutdown();
     }
 
     private static ProjectFile projectFile(long projectId, String filePath, String name) {

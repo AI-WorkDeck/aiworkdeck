@@ -9,7 +9,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 
 本文件只留每个任务都用得上的内容：启动零外部请求、CI 工作流、发版硬步骤、测试命令总表、端口、本地启动、部署、隔离实例、通用地雷与验证命令。单个机制的说明在 `.claude/agents/ref/eng-infra/` 下，**动手前先打开对应的那一份**（跨主题就开两三份，不必全读）。
 
-- 别处写「见 eng-infra.md 某一节」或发版链路的某一步而这里没有时，用小节名、步骤编号或卡号搜：`grep -rnE "^6\.5\. |关键词" .claude/agents/ref/eng-infra/`。发版链路的编号沿用原号，留在本文件的是 0、0.2、1-4、4.5-4.8、5；0.1、0.3 → `app-update.md`；4.1-4.3 → `signing.md`；4.3.1、4.3.2 → `build-scripts.md`；4.4、6、6.6 → `mac-dmg.md`；6.5-6.5.2、6.5.4-6.5.7 → `windows-installer.md`；6.5.3 → `frontend-build.md`；6.7 → `installer-slimming.md`；6.8 → `packs-and-models.md`。标「（节选）」的是同一节拆开的一部分。
+- 别处写「见 eng-infra.md 某一节」或发版链路的某一步而这里没有时，用小节名、步骤编号或卡号搜：`grep -rnE "^6\.5\. |关键词" .claude/agents/ref/eng-infra/`。发版链路的编号沿用原号，留在本文件的是 0、0.2、1-4、4.5-4.8、5；0.1、0.3 → `app-update.md`；4.1-4.3 → `signing.md`；4.3.1、4.3.2 → `build-scripts.md`；4.4、6、6.6 → `mac-dmg.md`；6.5-6.5.2、6.5.4-6.5.8 → `windows-installer.md`；6.5.3 → `frontend-build.md`；6.7 → `installer-slimming.md`；6.8 → `packs-and-models.md`。标「（节选）」的是同一节拆开的一部分。
 - **新功能的说明写进对应的参考文件**，不写进本文件；新增一条红线时，在下面那份文件的条目里用一句话点名。
 - 参考文件不带 frontmatter（带 `name:` 会被当成 agent 加载）。本文件的大小由 `scripts/check-readme-links.mjs` 限制。
 - `brand.md`：桌面壳、安装包美术、更新清单从品牌目录 `brand/` 取值。红线：`package.json` 的 `build` 里数组会整个替换被继承文件的数组；不加顶层 `productName`；用户内容不进 `t()`；别的品牌的更新清单一律拒绝；换标版本号只认 `X.Y.Z-<品牌>.<n>`。
@@ -18,6 +18,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 
 - `webrtc-ports.md`：启动不在网卡上开端口、macOS 防火墙弹窗、preload 与 WebRTC 策略。红线：两个 preload 在子框架里删完构造器就 `return`，桥只给主框架；两份主世界脚本一字不差；不许为此收紧插件 CSP 或 sandbox。
 - `backend-process.md`：启动令牌、绑定就绪、运行期自检与重启，`quickstart.sh` 与预编译后端。红线：预编译后端的提交、校验和或大小对不上就回落本地 Maven 构建，绝不启动未校验的 jar；主进程调本地后端必须带 `X-AWD-Local-Token`；被占用的监听端口绝不复用或关闭；绑定就绪前不做健康探测；端口分配后固定；只有本壳自己的 child 才由监督器恢复；503 或超时不能当健康。
+- `on-demand-services.md`：四个 Python 服务用到才启动、空闲 10 分钟停；低内存启动档。红线：后端先登记在用再请桌面端启动；问不到在用数一律按忙；`AWD_BACKEND_MEMORY_MODE` 默认 `standard`，8 GB Windows 验收通过前不许改默认。
 - `startup-path.md`：首屏关键路径、启动回调、JPA lazy bootstrap、健康就绪。红线：旧任务恢复与禁用状态先于插件 JAR 执行；`everyRepositoryInitializesUnderTheLazyDesktopBootstrap` 不许删或跳过；不提前置就绪位；不靠改线程池补接线。
 - `local-core.md`：默认未启用的轻量启动候选 `desktop.local-core.enabled`。红线：失败不得回 CORE 形成双写；数据准备语义变化必须提升 `BOOTSTRAP_EPOCH`；有 journal 时先恢复再做 legacy DDL；验收未过不切默认；内部 launch 不进 renderer IPC。
 - `electron-runtime.md`：Electron 45、最低 macOS、四格式源码验收、安装包云端回归。红线：`test:clipboard-compat` 与云端回归会改系统剪贴板，只在 GitHub 托管 runner 跑；不得用跳过安装脚本掩盖缺少运行时。
@@ -27,25 +28,25 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 **打包与更新**
 
 - `app-update.md`：补丁 overlay、完整版本退出安装、清单顺序、升级验收。红线：服务上下文必须传 `appVersion`；签名校验不能删；不得声称补丁能升级旧壳；带 `--updated` 的卸载不删更新目录；隔离实例不更新；`quitAndInstall` 后仍要监听安装错误；helper 握手超时先结束它再清理；完整安装器清单 URL 用发布资产名（空格换成点号）。
-- `signing.md`：macOS 签名公证、Windows 代码签名、安装器挑签名身份。红线：`APPLE_API_KEY` 是文件路径，三个变量全有或全无，解码必须包在非空判断里；普通 PR 与 fork PR 不签名；签名后必须回读 Valid 且有时间戳；不把 `InvalidConfigurationError` 误判成口令失效而轮换 secrets；ARM64 壳那一步必须在签名环境变量生效之后跑。
+- `signing.md`：macOS 签名公证、Windows 代码签名、安装器挑签名身份。红线：`APPLE_API_KEY` 是文件路径，三个变量全有或全无，解码必须包在非空判断里；普通 PR 与 fork PR 不签名；签名后必须回读 Valid 且有时间戳；不把 `InvalidConfigurationError` 误判成口令失效而轮换 secrets；ARM64 壳那一步必须在签名环境变量生效之后跑；启动随包 Python 必须带 `PYTHONDONTWRITEBYTECODE=1`，用 `-I` 时另加 `-B`。
 - `mac-dmg.md`：DMG 压缩、安装窗口视觉、`dmg-builder` 补丁。红线：换压缩格式后必须挂载逐文件核对并验签名公证；改图标落位要同步改 HTML；升级 electron-builder 后补丁报「结构已变」不许盲目跳过。
-- `windows-installer.md`：NSIS 一键安装界面、位图管线、磁盘空间闸、首装门、缺依赖验收。改 `build/win` 或 `installer.nsh` 前必读。红线：位图用 `magick` 出，不用 sips；nsDialogs 回调里不用 `Quit`；自己掌握页序的调用方用原子宏；用例必须复刻 electron-builder 的页序；透明热区带 `WS_EX_TRANSPARENT`；体积不手抄常量；取不到可用空间一律放行；未知模板结构必须失败。
+- `windows-installer.md`：NSIS 一键安装界面、位图管线、磁盘空间闸、首装门、缺依赖验收。改 `build/win` 或 `installer.nsh` 前必读。红线：位图用 `magick` 出，不用 sips；nsDialogs 回调里不用 `Quit`；自己掌握页序的调用方用原子宏；用例必须复刻 electron-builder 的页序；透明热区带 `WS_EX_TRANSPARENT`；体积不手抄常量；取不到可用空间一律放行；未知模板结构必须失败；软件开着时装或注销都先让后端关库（6.5.8），`session-end` 里只能同步等。
 - `installer-slimming.md`：安装包瘦身的各处裁剪。红线：不引回 `javacv-platform` 聚合体；`lzma` 不加 `/SOLID`；`testing/` 与 `dist-info/RECORD` 不能删。
-- `build-scripts.md`：`desktop/scripts/` 清单、CDS 归档、JRE 权限、FFmpeg 依赖、Spring Boot 与 BOM 覆盖。红线：app.jar 不得与 lib 有同名类；依赖变更随完整安装包发布；CVE 在 `backend/pom.xml` 属性里逐项覆盖；新实体不手设 `@GeneratedValue` 的 id；不从数据目录根递归删除或打包；拆 app.jar 要连 jar 根的 `META-INF/` 一起拷，否则国际站用户重启变回国内站。
+- `build-scripts.md`：`desktop/scripts/` 清单、CDS 归档、JRE 权限、FFmpeg 依赖、Spring Boot 与 BOM 覆盖。红线：app.jar 不得与 lib 有同名类；`org/h2` 两个改过的类写进 lib 的 h2 jar，升级 H2 先重做补丁；依赖变更随完整安装包发布；CVE 在 `backend/pom.xml` 属性里逐项覆盖；新实体不手设 `@GeneratedValue` 的 id；不从数据目录根递归删除或打包；拆 app.jar 要连 jar 根的 `META-INF/` 一起拷，否则国际站用户重启变回国内站。
 - `packs-and-models.md`：Python 运行时 pack、native pack 上架、可选组件面板、模型下载与校验。红线：发版先上 pack 再发壳；pptx 与 mineru 是主辅链，`return_middle_json=true` 必须显式传；真服务用例不许改成 mock；读空闲超时按标志判「中断」；安装失败后按任务对象区分占用，不退回按 packId 去重；总进度不许回退。
 - `frontend-build.md`：`uni-h5` 补丁、动态插槽兼容、语言包按需加载、业务插件包。红线：补丁锚点必须唯一匹配，对不上就让安装失败；业务代码不静态 import 非中英语言文件；不软链别的 checkout 的依赖；反代不得剥掉插件的 CORP 头；QA 先把 jar 复制到隔离目录再跑；运行时 `@vue/shared` 3.5.44 与编译器私有的 3.4.21 不许合并，升级时两类契约一起审。
 
 **测试与 CI**
 
-- `ci-details.md`：Maven 缓存与 Central 回退、字体来源、时序用例、drawio 跳过、Windows teardown。红线：不许把 `setup-java cache: maven` 或别的 `~/.m2` 保存加回来；不用固定等待或重跑碰绿代替完成信号；Windows 上删临时目录用异步 `fs.rm`；文字契约检查里的已知结果，故障修好时必须移除对应预期。
+- `ci-details.md`：外部 action 钉提交号与 Dependabot、Maven 缓存与 Central 回退、字体来源、时序用例、drawio 跳过、Windows teardown。红线：不许把 `setup-java cache: maven` 或别的 `~/.m2` 保存加回来；不用固定等待或重跑碰绿代替完成信号；Windows 上删临时目录用异步 `fs.rm`；文字契约检查里的已知结果，故障修好时必须移除对应预期；外部 action 只写 40 位提交号，不写 `@v4`。
 - `app-e2e.md`：冷启动全配方、J13 资源包、流式等待、陈旧断言。跑全应用测试前必读。红线：自起 dev server 必须同时指向同一个隔离后端；上传端点只用数字 `id`；发版前看 skip 清单有没有新面孔。
 - `electron-e2e.md`：桌面 e2e、CDP 输入、meeting-e2e、真机走查的环境地雷。红线：进程树整棵收，CDP 端口不写死；不退回页面内伪造点击；隔离一律用 `AWD_HOME`；断言中文的套件先写语言。
-- `backend-tests.md`：`@SpringBootTest`、H2 文件锁、常量内联、`@Table` 列名、`@ConditionalOnMissingBean`。红线：desktop profile 的测试必须覆盖 `spring.datasource.url`，不得指向真实库；H2 绝不退回 `AUTO_SERVER=TRUE`；`indexes` / `uniqueConstraints` 写 snake_case 物理列名；改跨类常量后 `mvn clean test`；删「零引用」的 bean 前先查条件装配。
+- `backend-tests.md`：`@SpringBootTest`、H2 文件锁、常量内联、`@Table` 列名、`@ConditionalOnMissingBean`。红线：desktop profile 的测试必须覆盖 `spring.datasource.url`，不得指向真实库；H2 绝不退回 `AUTO_SERVER=TRUE`；本机库只在打开之前复制（`DesktopDatabaseBackup`），绝不自动修复、替换或清空；`indexes` / `uniqueConstraints` 写 snake_case 物理列名；改跨类常量后 `mvn clean test`；删「零引用」的 bean 前先查条件装配。要换 `HOME` 跑后端测试时用 `scripts/testing/with-test-home.py`（共用浏览器、跑完自清），不要自己换。
 - `worktree-traps.md`：dev vite 变脏、`node_modules` 落后、`dist/zetaoffice` glue 过期。红线：只借兄弟 worktree 的 `lowa/` 与字体，glue 一律本树构建。
 
 **服务器**
 
-- `server-ops.md`：健康与指标端点、按用户限频与上传上限、`publish-lowa-engine.sh`。红线：桌面版零暴露、不采指标；换 LOWA 引擎必须走脚本，两台机都同步；限频文案不得含「登录/未授权/请先」；pom 加依赖只能随大版本。
+- `server-ops.md`：健康与指标端点、按用户限频与上传上限、`publish-lowa-engine.sh`、服务器增量备份 `deploy/backup/`。红线：备份的分片大小与天数写死，不许调；桌面版零暴露、不采指标；换 LOWA 引擎必须走脚本，两台机都同步；限频文案不得含「登录/未授权/请先」；pom 加依赖只能随大版本。
 
 职责边界：构建/发版/CI/测试/本地开发。各领域自己的业务测试内容见对应领域文档。
 
@@ -58,7 +59,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 - **brand.yml**（push master + 所有 PR，dev-board#2615）：品牌目录 `brand/` 的检查，零依赖，约 20 秒，改名、改文案前先读 `brand/README.md`。① `validate.mjs` 校验默认品牌与两个测试品牌；② `snapshot.mjs --compare` 对拍默认品牌的文案、配色、标识与安装包配置（只看含品牌值的文案；确属有意的改动跑 `--record` 并在 PR 写明原因）；③ `check-source.mjs` 按文件计数源码里写死的品牌值（产品名、公司、域名、ID、端口、公钥、logo），只许减不许增，单行豁免写 `brand-ok: <原因>`。
 - **desktop-build.yml**（发版主 workflow）：触发 = workflow_dispatch / tag `v*` / PR 改动 desktop|backend|frontend|pptx-service 路径（pptx-service 于 2026-09-09 补入，PR#766：它的源码与 requirements.lock 原样进包，re-vendor 类 PR 必须跑打包冒烟）。矩阵：tag 或手动 = mac+win；**普通 PR 只跑 windows**（mac runner 1h+）。每平台步骤顺序（**不可乱**，PR#176）：build:h5 → build:zetaoffice → fetch-lowa-assets（LOWA_BASE_URL=自建 zh-CN 引擎 24.2.8-zhcn-r2）→ desktop npm test → mvn package(-Djavacpp.platform) + prepare-backend(jar+jlink JRE) → CPython 运行时 `prepare-python-service.js --runtime-only 1`（**0.38.0 起四个 Python 服务不再随包**，见下「Python 运行时 pack」） → **(mac)sign-mac-natives.sh → 冒烟（backend /api/admin/wizard 120s；四个 Python 服务的冒烟移到 pack-release.yml 的 runtime 腿）** → electron-builder（mac 签名+公证，先抬 maxfiles/ulimit 524288 防 EMFILE；win 走 Azure Artifact Signing，tag/手动才签，见 4.3）→ 失败时 notarytool history/log 打印 Apple 拒因 → upload-artifact（dmg/exe + windows 腿单独产的 patch/*）。**发布收口在独立的 `release` job**（`needs: [build]`；`always()` 避免 tag 上 PR 专属祖先 job 的跳过传播，再显式检查 `!cancelled()`、`needs.build.result == 'success'` 和 tag，build 任一矩阵腿失败则不发布；`sync-mirror` 同样显式要求 release 成功，dev-board#74/#1399）：下载两平台 artifact 合并后统一跑 softprops/action-gh-release 附 dmg/exe/patch + 双语 body。
   - **洁净版不发布（dev-board#1941）**：`release` job 带 `inputs.build_profile != 'clean'`，洁净版手动构建即使跑在 `v*` tag 上也不会发布（否则同名安装包顶掉公开版）。守卫在 `desktop/tests/workflow-release-gating.test.js`。比本条更早的分支/tag 上的 workflow 仍没有这道闸，别在那些 tag 上起洁净构建。
-  - **洁净版打包与更新清单（dev-board#1941）**：安装包按客户单独交付，不上公开镜像和下载页。after-pack 按 `licence-policy.json` 的 `excludePlugins` 删掉 `official-plugins/<id>` 和同名 `skills/<id>`。更新清单走手动工作流 `clean-update-feed.yml`（`desktop/scripts/build-clean-feed.js`，现有发版私钥只在 CI 里用），只说「X.Y.Z 是最新版」、不带组件和安装包，带 `profile:"clean"`；工作流只留 artifact，上服务器是另一步。
+  - **洁净版打包与更新清单（dev-board#1941）**：安装包按客户单独交付，不上公开镜像和下载页。after-pack 按 `licence-policy.json` 的 `excludePlugins` 删掉 `official-plugins/<id>` 和同名 `skills/<id>`。更新清单走手动工作流 `clean-update-feed.yml`（`desktop/scripts/build-clean-feed.js`，现有发版私钥只在 CI 里用），只说「X.Y.Z 是最新版」、不带组件和安装包，带 `profile:"clean"`；工作流只把它放进草稿 Release（`clean-feed-X.Y.0`，不发布、不进构建产物），上服务器是另一步。
 - **model-matrix.yml**（仅 workflow_dispatch，产生真实模型费用）：在 GitHub 美国 runner 上跑 `scripts/eval/model-matrix.mjs`（本机访问不到 intl 档的 Google/Anthropic/OpenAI 模型）；用法、密钥与产物见 `scripts/eval/README.md`。
 - **star-history.yml**（周一 cron）：重画 star SVG 强推 star-history 分支。
 - **Every test file must run in CI (dev-board#1840).** `desktop/tests/test-reachability.test.js` (part of desktop `npm test`) follows every workflow run-step through npm scripts to the test files; any `*.test|spec.{mjs,cjs,js,ts}` no workflow reaches fails it. New tests go into an existing npm script or CI step: frontend files without their own suite run in `frontend` `test:standalone` by default (every `tests/**/*.test.mjs` minus its `EXCLUDE` list; the log starts with the list of files); add-in tests run via `office-addin` `npm test`; the pptx editor's vitest specs run in the PPT job. Only tests that genuinely cannot run on Linux CI go in `scripts/ci/test-reachability-exclusions.json`, each with a reason; an exclusion that matches nothing or already-run files fails too. Report: `node scripts/ci/test-reachability.mjs`.
@@ -67,7 +68,8 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 
 - 0.72.0 发布准备（dev-board#1516）：LOWA `24.2.8-zhcn-r7` 使用 #1515 的最终 r7b 候选，发布前已在北京、新加坡逐文件解码哈希和 metadata 大小校验。官方插件改资源后必须递增 manifest 版本，避免同版本保留策略让旧用户漏更；JAR 插件同时同步 pom 与 backendJars。独立插件 ZIP 与桌面 extraResources 都须包含 `l10n/`，构建后检查真实包内语言文件。
 
-0. **版本规则 0.X.Y**（docs/INCREMENTAL_UPDATE_DESIGN.md）：X=大版本全量安装包；Y=小版本应用内补丁（overlay 机制，组件=backend-app/frontend-h5/zetaoffice-wrapper）。小版本 tag 触发 CI `patch-gate` job（desktop/scripts/patch-gate.sh）：改壳（desktop/）、pom、LOWA 引擎、requirements.lock、`backend/skills/` 都会被拒；内置 skill 需全量版本，requirements.lock 改动走独立 pack 发版。补丁产物+签名 manifest 由 build-patch-assets.js 在 windows job 生成（私钥=secret UPDATE_SIGNING_KEY，备份 ~/.ssh/aiworkdeck_update_signing.pem；公钥内置 update-service.js，换钥须发大版本）；镜像同步 deploy/update-mirror-sync.sh 在官网 ECS 跑。
+0. **版本规则 0.X.Y**（docs/INCREMENTAL_UPDATE_DESIGN.md）：X=大版本全量安装包；Y=小版本应用内补丁（overlay 机制，组件=backend-app/frontend-h5/zetaoffice-wrapper）。小版本 tag 触发 CI `patch-gate` job（desktop/scripts/patch-gate.sh）：改壳（desktop/）、pom、LOWA 引擎、requirements.lock、`backend/skills/` 都会被拒；内置 skill 需全量版本，requirements.lock 改动走独立 pack 发版。补丁产物+**未签名** manifest 由 build-patch-assets.js 在 windows job 生成，签名只在 release job 的 `finalize-update-manifest.js`，签好的清单只进草稿 Release，不进构建产物。上一版清单用仓库里固定的 `desktop/scripts/prev-manifest/`，**每一版公开后、下一版打 tag 前换成刚公开那份**（`manifest.json`、`.sig`、`SHA256SUMS` 三个文件，取官网那份，即 Release 里的 `manifest-cn.json`），`patch-gate` job 拿它和官网、GitHub 最新公开版各比一次，不一样或取不到都停；新版本号必须高于它里面所有通道的版本（所以新的 0.X 公开后，不能再发旧 0.X 的补丁版，例如 0.100.0 公开后不再发 0.99.x）；两步都先核哈希、再验签名，签名前核对每个补丁的来历，三个组件各一个（私钥=secret UPDATE_SIGNING_KEY，备份 ~/.ssh/aiworkdeck_update_signing.pem；公钥内置 update-service.js，换钥须发大版本）；镜像同步 deploy/update-mirror-sync.sh 在官网 ECS 跑。
+0.1. **更新签名的备用公钥**：默认品牌的 `update.nextPublicKey` 是备用的，客户端对两把公钥一视同仁：先验 `.sig`，缺失（404）或都验不过才读 `.sig2`。平时只用 `UPDATE_SIGNING_KEY` 签；仓库 secret `UPDATE_SIGNING_KEY_NEXT` 不设值，设了才多出 `.sig2`。启用新钥匙那天要一起改 `build-clean-feed.js` 与 `clean-update-feed.yml`（它们只认 `update.publicKey`），并先更新下载镜像上的 `update-mirror-sync.sh`（服务器上是独立副本）。
 0.2. **桌面端默认关闭自动 AI 标签（dev-board#590，0.39.0）**：上传、本地导入及编辑器保存共用 AutoTaggingService；脱敏前 flushSave 也会经过此链路。`application-desktop.yml` 设置 `ai.auto-tagging.enabled: false`，在读取正文和调用模型之前返回，避免原文先被自动发送。云端默认行为及手动标签不变。DesktopAutoTaggingPrivacyTest 加载真实 desktop 配置，验证入口不读正文、不调用模型。0.38.4 仅供合成样例测试，真实敏感材料需完整 0.39.0；普通 AI 会话仍须由用户核查项目和历史上下文。
 1. 版本号**单一来源 `desktop/package.json` version**（backend 拆为 backend/app.jar + backend/lib/，启动 `java -cp "app.jar:lib/*" com.checkba.CheckbaApplication`，见 backend-service.js javaLaunchArgs；frontend version 不参与）。
 2. `git tag v<ver> && git push origin v<ver>` → 触发 desktop-build 双平台。auto 模式下 tag 推送不被分支保护拦；可用 Monitor 等 PR 合并后自动打 tag（v0.8.0 配方）。

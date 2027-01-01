@@ -91,7 +91,7 @@
             <text class="chat-sidebar-row-name" :title="file.relativePath || file.name">{{ file.name }}</text>
           </view>
           <text v-if="!regularWorkspaceFiles.length" class="chat-sidebar-empty">{{ $t('workbench.chatMode.noWorkspaceFiles') }}</text>
-          <!-- 只对临时工作区说「转为正式项目后一起带走」；转为项目后 isScratch 随项目刷新变 false（dev-board#1912） -->
+          <!-- 只对临时工作区说「整体转为新项目时一起带走」；转为项目后 isScratch 随项目刷新变 false（dev-board#1912） -->
           <text v-if="isScratch" class="chat-sidebar-empty">{{ $t('workbench.chatMode.workspaceFilesHint') }}</text>
         </view>
 

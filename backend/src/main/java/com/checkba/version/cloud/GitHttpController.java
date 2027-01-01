@@ -6,6 +6,7 @@ package com.checkba.version.cloud;
 import com.checkba.service.DeviceTokenService;
 import com.checkba.version.ProjectRepoService;
 import com.checkba.version.WorkSessionService;
+import com.checkba.version.memory.MemoryReceiveGuard;
 import com.checkba.version.memory.MemoryRealm;
 import com.checkba.version.memory.MemoryRepoService;
 import com.checkba.version.memory.MemorySyncService;
@@ -53,6 +54,9 @@ public class GitHttpController {
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private CloudGitWriteGuard cloudWrites;
 
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.service.account.ProjectHandoverService handover;
+
     private final ProjectRepoService repoService;
     private final GitAccessService access;
     private final WorkSessionService sessionService;
@@ -93,9 +97,20 @@ public class GitHttpController {
             HttpServletResponse response) throws IOException {
         RepoTarget target=parseRepoName(repo);
         if(target==null){response.sendError(404);return null;}
-        if(authorizeOrDeny(response,()->authorizeTarget(request,target,false))==null)return null;
+        var who=authorizeOrDeny(response,()->authorizeTarget(request,target,false));
+        if(who==null)return null;
         if(cloudWrites==null)return java.util.Map.of("cloudAccess",java.util.Map.of("epoch",0,"canWrite",true));
-        try {return cloudWrites.state(projectOwnerTarget(target),personalOwnerTarget(target));}
+        try {
+            var state=cloudWrites.state(projectOwnerTarget(target),personalOwnerTarget(target));
+            // The desktop app offers taking over a project only to whoever may (dev-board#2715).
+            if(handover==null||!(state.get("cloudAccess") instanceof java.util.Map<?,?> cloud)
+                    ||!com.checkba.service.ProjectOwnershipGuard.OwnerlessProjectException.REASON.equals(cloud.get("reason")))return state;
+            var shown=new java.util.LinkedHashMap<Object,Object>(cloud);
+            var standing=handover.standing(projectOwnerTarget(target),who.userId());
+            shown.put("canClaim",standing.canClaim());
+            shown.put("firmMatter",standing.firmMatter());
+            return java.util.Map.of("cloudAccess",shown);
+        }
         catch(GitAccessDeniedException denied){response.sendError(denied.statusCode());return null;}
     }
 
@@ -381,12 +396,17 @@ public class GitHttpController {
     }
 
     /**
-     * 记忆仓库的 receive：不需要 pre-receive 守卫——记忆仓库从不停留在 MERGING（LWW 全
-     * 自动），工作树也不承载未提交的用户编辑（可弃的物化区，每轮同步先重置）。post-receive
-     * 把这次 push 变化的文件回灌进服务端 DB（尽力而为，失败不影响 push 本身）。
+     * 记忆仓库的 receive：不需要合并窗口守卫——记忆仓库从不停留在 MERGING（LWW 全自动），
+     * 工作树也不承载未提交的用户编辑（可弃的物化区，每轮同步先重置）。pre-receive 只做一件事：
+     * 项目记忆仓库拒收「只属于一段对话」的笔记（旧版客户端仍会导出 {@code conversation/}，
+     * 以及索引里新加的指向它的链接），见 {@link MemoryReceiveGuard}——在引用更新之前拒收，
+     * 同事 fetch 不到。post-receive 把这次 push 变化的文件回灌进服务端 DB（尽力而为，失败
+     * 不影响 push 本身）。
      */
     private void configureMemoryReceivePack(ReceivePack rp, String repoKey) {
         rp.setObjectChecker(new ObjectChecker());
+        MemoryRealm realm = MemoryRealm.parse(repoKey);
+        rp.setPreReceiveHook(MemoryReceiveGuard.preReceive(realm, () -> memorySyncService.conversationOnlyUids(realm)));
         rp.setPostReceiveHook((pack, commands) -> {
             for (ReceiveCommand cmd : commands) {
                 if ("refs/heads/master".equals(cmd.getRefName())

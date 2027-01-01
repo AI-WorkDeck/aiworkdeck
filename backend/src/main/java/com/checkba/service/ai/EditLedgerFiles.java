@@ -91,13 +91,20 @@ public class EditLedgerFiles {
 
     /** The conversation was deleted: drop its records for every user. */
     public void deleteConversation(String conversationId) {
+        try {
+            deleteConversationOrFail(conversationId);
+        } catch (IOException e) {
+            log.warn("[EditLedger] could not delete records of a deleted conversation: {}", e.getClass().getSimpleName());
+        }
+    }
+
+    /** Same, for a caller that tries again when something is left (dev-board#3020). */
+    public void deleteConversationOrFail(String conversationId) throws IOException {
         if (conversationId == null) return;
         deletions.forEach(l -> l.accept(null, conversationId));
         if (dir == null || !Files.isDirectory(dir)) return;
         try (Stream<Path> users = Files.list(dir)) {
             for (Path user : users.toList()) deleteTree(user.resolve(hash(conversationId)));
-        } catch (IOException e) {
-            log.warn("[EditLedger] could not delete records of a deleted conversation: {}", e.toString());
         }
     }
 
@@ -109,7 +116,7 @@ public class EditLedgerFiles {
         try {
             deleteTree(dir.resolve(hash(String.valueOf(userId))));
         } catch (IOException e) {
-            log.warn("[EditLedger] could not delete records of a deleted account: {}", e.toString());
+            log.warn("[EditLedger] could not delete records of a deleted account: {}", e.getClass().getSimpleName());
         }
     }
 

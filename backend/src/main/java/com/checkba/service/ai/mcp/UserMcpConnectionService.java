@@ -425,6 +425,8 @@ public class UserMcpConnectionService {
         BooleanSupplier permitted = () -> allowed.getAsBoolean() && current.getAsBoolean();
         Map<String, Object> result;
         if ("stdio".equals(c.transport())) {
+            // 从手机或网页发起的一轮不在电脑上启动程序（dev-board#1918）
+            if (com.checkba.service.mobile.RemoteTurnPolicy.inRemoteCall()) throw new com.checkba.service.mobile.RemoteTurnPolicy.Refused();
             requireLocal(c); result = stdio.call(stdioConfig(c, secret), tool.name(), tool.inputSchema(), args, permitted);
         } else {
             String token = accessToken(scope, c, secret, permitted);
@@ -464,7 +466,7 @@ public class UserMcpConnectionService {
     }
     private String scope(Long user) {
         if (user == null) throw new PluginMcpException("not_authenticated", 401, LangText.of("请先登录。", "Sign in first."));
-        return digest(user + ":" + Objects.toString(account.accountFingerprintOrNull(), "local"));
+        return ownerDigest(user, account.accountFingerprintOrNull());
     }
     private String secretKey(String scope, String id) { return "mcp." + scope + "." + id; }
     private Map<String, Connection> load(String scope) {
@@ -473,6 +475,8 @@ public class UserMcpConnectionService {
     }
     private void persist(String scope, Map<String, Connection> rows) { settings.set("mcp.user." + scope, json(rows)); }
     private static String json(Object value) { try { return JSON.writeValueAsString(value); } catch (Exception e) { throw new IllegalArgumentException("Invalid MCP data"); } }
+    /** What one person's connections are kept under. An account closure needs it once the person can no longer be asked (AccountClosureRegister). */
+    public static String ownerDigest(Long user, String accountFingerprint) { return digest(user + ":" + Objects.toString(accountFingerprint, "local")); }
     private static String digest(String text) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))).substring(0, 24); }
         catch (Exception e) { throw new IllegalStateException(e); }

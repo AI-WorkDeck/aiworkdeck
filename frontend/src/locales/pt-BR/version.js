@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who} adicionou {name} ao arquivo de caso",
   "eventMemberRemoved": "{who} removeu {name} do arquivo de caso",
   "eventMemberRoleChanged": "{who} alterou {name} para {role}",
+  "eventOwnerTaken": "{who} assumiu o projeto como responsável",
+  "eventOwnerAssigned": "{who} definiu {name} como responsável",
   "mergeTabName": "Revisão de mesclagem: {name}",
   "mergeHeadline": "Revisão de mesclagem · {name} · {main} alterou {mainCount} ponto(s) · {other} alterou {otherCount} ponto(s) · {conflicts} parágrafo(s) alterado(s) em ambos os lados",
   "mergeHeadlineReadonly": "Rascunho mesclado (somente leitura) · {name}",

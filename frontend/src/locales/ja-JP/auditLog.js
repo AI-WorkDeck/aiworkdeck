@@ -54,15 +54,19 @@ export default {
     "ACCESS": "アクセス拒否"
   },
   "action": {
+    "FIRM_WORKFLOW_REASSIGNED": "利益相反審査の担当変更",
+    "FIRM_WORKFLOW_WITHDRAWN": "利益相反申請の取下げ",
     "LOGIN": "サインイン",
     "LOGIN_FAILED": "サインイン",
     "DEVICE_TOKEN_ISSUED": "デバイス接続（デバイストークン発行）",
     "DEVICE_TOKEN_REVOKED": "デバイストークンの失効",
     "PROJECT_SHARED": "プロジェクトをケースライブラリに追加",
     "PROJECT_CHECKOUT": "案件ファイルを初めてデバイスにダウンロード",
+    "PROJECT_DELETED": "プロジェクトを削除",
     "PROJECT_MEMBER_ADDED": "プロジェクトメンバーの追加",
     "PROJECT_MEMBER_REMOVED": "プロジェクトメンバーの削除",
     "PROJECT_MEMBER_ROLE_CHANGED": "プロジェクトメンバーの役割変更",
+    "PROJECT_OWNER_CHANGED": "プロジェクト責任者の変更",
     "CLIENT_INVITE_ISSUED": "クライアントアクセスコードの発行",
     "CLIENT_PORTAL_LOGIN": "クライアントポータルへのサインイン",
     "CLIENT_PORTAL_CHAT_JOINED": "クライアントがポータルのプロジェクトチャットに参加",
@@ -90,6 +94,8 @@ export default {
     "ACCOUNT_API_KEY_REVOKED": "アカウントキーの失効"
   },
   "detail": {
+    "reviewerChanged": "審査担当を {from} から {to} に変更",
+    "reviewWithdrawn": "申請取下げ。以前の審査担当：{from}",
     "sep": "；",
     "roleChanged": "{from}から{to}に変更",
     "role": "ロール：{role}",

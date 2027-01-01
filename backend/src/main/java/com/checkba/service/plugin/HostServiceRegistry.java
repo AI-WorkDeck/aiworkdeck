@@ -116,8 +116,8 @@ public class HostServiceRegistry {
         register("im", "readMessages", this::imReadMessages);
         register("worklog", "summary", this::worklogSummary);
         register("bidLeads", "status", this::bidLeadsStatus);
-        register("bidLeads", "search", this::bidLeadsSearch);
-        register("bidLeads", "detail", this::bidLeadsDetail);
+        register("bidLeads", "search", this::bidLeadsPaid);
+        register("bidLeads", "detail", this::bidLeadsPaid);
     }
 
     /** 工作记录汇总服务（setter 注入：旧测试直接 new 本类时可缺席，调用时报不可用）。 */
@@ -142,19 +142,14 @@ public class HostServiceRegistry {
         return BID_LEADS_JSON.writeValueAsString(bidLeads.status(call.userId()));
     }
 
-    private Object bidLeadsSearch(Call call) throws Exception {
-        if (bidLeads == null) throw new IllegalArgumentException(LangText.of("标讯服务暂不可用", "Bid leads service unavailable"));
-        return BID_LEADS_JSON.writeValueAsString(bidLeads.search(call.userId(), com.checkba.service.bidleads.BidLeadService.queryFromMap(call.args())));
-    }
-
-    private Object bidLeadsDetail(Call call) throws Exception {
-        if (bidLeads == null) throw new IllegalArgumentException(LangText.of("标讯服务暂不可用", "Bid leads service unavailable"));
-        String leadId = text(call.args(), "leadId");
-        if (leadId == null || leadId.isBlank()) leadId = text(call.args(), "id");
-        if (leadId == null || leadId.isBlank()) {
-            throw new IllegalArgumentException(LangText.of("缺少标讯 ID（leadId）", "leadId is required"));
-        }
-        return BID_LEADS_JSON.writeValueAsString(bidLeads.detail(call.userId(), leadId));
+    /**
+     * 搜索和读公告每次收费，从这里来的调用（插件 JAR、AI、声明式工具）没有界面给人看价：一律不查，只指路。
+     * 操作名留着（服务表只增不减），面板走 PluginBidLeadsController。
+     */
+    private Object bidLeadsPaid(Call call) {
+        throw new IllegalArgumentException(LangText.of(
+                "这项查询要收费，请在“案源与投标”面板里搜索：那里会先显示价格。没有查询，也没有扣费。",
+                "This lookup is paid. Please search in the Leads and bids panel, which shows the price first. Nothing was looked up and nothing was charged."));
     }
 
     private com.checkba.service.ProjectFileAccessService fileAccess;
@@ -212,6 +207,10 @@ public class HostServiceRegistry {
         // 助理对话里没有插件能力（dev-board#2588）；工具闸在 ToolRegistry，这里是第二道
         if (assistantChatPolicy != null && assistantChatPolicy.isAssistantWorkspace(contextProjectId)) {
             throw new IllegalArgumentException(LangText.of("助理对话里不能用插件", "Plugins can't be used from an assistant chat"));
+        }
+        // 远程一轮只读（dev-board#1918），同样是第二道
+        if (com.checkba.service.mobile.RemoteTurnPolicy.inRemoteCall()) {
+            throw new IllegalArgumentException(com.checkba.service.mobile.RemoteTurnPolicy.refusal());
         }
         if (fileAccess == null) {
             throw new IllegalArgumentException(com.checkba.service.ProjectFileAccessService.aiBlockedNotice());

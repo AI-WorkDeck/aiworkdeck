@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -87,12 +88,28 @@ public class ProjectMemberService {
     @Autowired(required = false)
     private com.checkba.version.cloud.CollabEventService collabEventService;
 
+    /** 加成员的锁内那段事务（见 {@link #addMember}）；手工 new 的单测实例没有，就地执行。 */
+    @Autowired(required = false)
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
     /**
      * Ends an access-code client's sessions when their access is taken back (dev-board#2967). Field injection for the
      * same reason as above; required=false so hand-built instances in older tests keep working.
      */
     @Autowired(required = false)
     private UserSessionService userSessionService;
+
+    /** Whether the project still has an owner (dev-board#2715); field-injected like the above. */
+    @Autowired(required = false)
+    private ProjectOwnershipGuard ownershipGuard;
+
+    /** Whose account is being closed (dev-board#2715); field-injected like the above. */
+    @Autowired(required = false)
+    private com.checkba.service.account.AccountClosureRegister closures;
+
+    /** Which firm a person administers (dev-board#2715); field-injected like the above. */
+    @Autowired(required = false)
+    private com.checkba.service.lawfirm.LawFirmAuthority lawFirms;
 
     /** Re-reads a locked access code (dev-board#2967); field-injected like the above, absent in hand-built instances. */
     @jakarta.persistence.PersistenceContext
@@ -147,6 +164,10 @@ public class ProjectMemberService {
         return null;
     }
 
+    public Long ownerId(Long projectId) {
+        return projectRepository.findById(projectId).map(Project::getUserId).orElse(null);
+    }
+
     /** Serialize every cloud membership addition with irreversible project cleanup. */
     /**
      * Row lock on one access code, with its current state re-read (dev-board#2967). Sign-in, removal, direct
@@ -164,7 +185,9 @@ public class ProjectMemberService {
     public void lockCloudMembership(Long projectId) {
         Project billingProject = projectRepository.findById(projectId).orElse(null);
         if (billingProject != null && billingProject.getCloudBillingOwnerId() != null) {
-            userRepository.lockStorageOwner(billingProject.getCloudBillingOwnerId()).orElseThrow();
+            boolean ownerLocked = userRepository.lockStorageOwner(billingProject.getCloudBillingOwnerId()).isPresent();
+            // A closed account has no row to lock; the project row alone then serializes changes (dev-board#2715).
+            if (!ownerLocked && hasActiveOwner(projectId)) throw new java.util.NoSuchElementException("billing owner");
             projectRepository.lockForImWrite(projectId).orElseThrow();
         }
     }
@@ -172,36 +195,102 @@ public class ProjectMemberService {
     /**
      * 把一个人加进项目。
      *
+     * <p>本方法刻意不挂 {@code @Transactional}（dev-board#2701 复审第 5 轮 R1/R2）：解析人可能经官网名录
+     * 预建桥接用户，那段事务必须自己提交、放掉账号行锁，否则两个互加对方的请求会以相反顺序锁同两行账号。
+     * 解析完之后才在一个新事务里按用户 id 升序锁候选人与计费所有者、再锁案卷，锁里用当前库值重判权限。
+     * 顺序统一为：监视器 → 账号行（按 id）→ 绑定行 → 案卷；持有行锁时不出网、不进监视器。
+     *
      * @param identifier 手机号 / 邮箱 / 用户名——律师输入什么就传什么，解析见
      *                   {@link #resolveMemberUser(String)}
      */
-    @Transactional
     public void addMember(Long projectId, String identifier, String role, Long requesterId) {
-        lockCloudMembership(projectId);
-        checkAdminPermission(projectId, requesterId);
-
+        // 不持锁的预检：没权限就别去问官网名录
+        String firm = requireMemberManager(projectId, requesterId);
         User user = resolveMemberUser(identifier, requesterId);
+        if (firm != null) requireFirmCandidate(user, role, requesterId);
+        inTransaction(() -> admitResolvedMember(projectId, user.getId(), role, requesterId, firm));
+    }
 
-        if (projectMemberRepository.findByProjectIdAndUserId(projectId, user.getId()).isPresent()) {
+    /** 律所管理员只能给无主案卷补一位内部协作人：不能放自己进保密案卷，也不能给出更大的权限（dev-board#2715）。 */
+    private static void requireFirmCandidate(User user, String role, Long requesterId) {
+        if (user.getId().equals(requesterId)) throw new IllegalArgumentException(com.checkba.service.account.AccountClosureText.get("handover.notYourself", Map.of()));
+        if (!"PARTICIPANT".equals(assignableRole(role)) || "CLIENT".equalsIgnoreCase(user.getRole())) throw staffOnly();
+    }
+
+    private static IllegalArgumentException staffOnly() {
+        return new IllegalArgumentException(com.checkba.service.account.AccountClosureText.get("handover.staffOnly", Map.of()));
+    }
+
+    private void admitResolvedMember(Long projectId, Long candidateId, String role, Long requesterId, String firm) {
+        Long billingOwner = projectRepository.readCloudBillingOwnerId(projectId);
+        java.util.TreeSet<Long> accounts = new java.util.TreeSet<>();
+        accounts.add(candidateId);
+        if (billingOwner != null) accounts.add(billingOwner);
+        for (Long id : accounts) {
+            if (userRepository.lockStorageOwner(id).isEmpty()
+                    && (id.equals(candidateId) || hasActiveOwner(projectId))) {
+                throw new IllegalArgumentException(id.equals(candidateId)
+                        ? LangText.of("用户不存在", "User not found")
+                        : LangText.of("项目刚发生变化，请重试", "The project just changed; please try again"));
+            }
+        }
+        if (billingOwner != null || firm != null) {
+            projectRepository.lockForImWrite(projectId).orElseThrow(() ->
+                    new IllegalArgumentException(LangText.of("项目不存在", "Project not found")));
+            if (!java.util.Objects.equals(billingOwner, projectRepository.readCloudBillingOwnerId(projectId))) {
+                throw new IllegalArgumentException(LangText.of("项目刚发生变化，请重试", "The project just changed; please try again"));
+            }
+        }
+        // 锁之前的权限判断可能已过时。按库里的当前值重判：同一请求里早先读进持久化上下文的成员实体
+        // （开着 OSIV 时一直受管）不会随别的事务提交而刷新，拿它判等于没判（第 5 轮 R1）。
+        // 律所管理员的身份已在锁外问过名录；锁里只核案卷仍无主、仍属于那家律所。
+        if (firm == null) checkCurrentAdminPermission(projectId, requesterId);
+        else if (!ownershipGuard.isOwnerless(projectId) || !firm.equals(projectRepository.readFirmId(projectId))) {
+            throw new IllegalArgumentException(LangText.of("项目刚发生变化，请重试", "The project just changed; please try again"));
+        }
+
+        if (firm != null && closures != null && closures.isClosing(candidateId)) throw staffOnly();
+
+        if (projectMemberRepository.findByProjectIdAndUserId(projectId, candidateId).isPresent()) {
             throw new IllegalArgumentException(LangText.of("用户已在项目中", "User is already in this project"));
         }
 
         ProjectMember member = new ProjectMember();
         member.setProjectId(projectId);
-        member.setUserId(user.getId());
+        member.setUserId(candidateId);
         member.setRole(assignableRole(role));
         try {
             projectMemberRepository.save(member);
         } catch (DataIntegrityViolationException e) {
             // 先查后插不是原子的：两个并发请求都查到"不在项目中"就都会插入，第二个撞上
-            // (project_id, user_id) 唯一约束。这里不追加恢复性查询——本方法整体
-            // @Transactional，插入失败后同一事务在部分数据库（如 Postgres）上已经
-            // 不可再用，追加查询本身会再报错——只把异常翻译成查重分支本该给出的提示，
-            // 跟着事务一起干净回滚。
+            // (project_id, user_id) 唯一约束。这里不追加恢复性查询——插入失败后同一事务在部分
+            // 数据库（如 Postgres）上已经不可再用，追加查询本身会再报错——只把异常翻译成查重分支
+            // 本该给出的提示，跟着事务一起干净回滚。
             throw new IllegalArgumentException(LangText.of("用户已在项目中", "User is already in this project"));
         }
         recordMemberEvent(com.checkba.version.cloud.CollabEvent.Kind.MEMBER_ADDED,
-                projectId, requesterId, user.getId(), role);
+                projectId, requesterId, candidateId, role);
+    }
+
+    private void inTransaction(Runnable work) {
+        if (transactionManager == null) {
+            work.run();
+            return;
+        }
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> work.run());
+    }
+
+    /** 与 {@link #checkAdminPermission} 同一判据，但只读标量：不取、不信持久化上下文里的旧实体。 */
+    private void checkCurrentAdminPermission(Long projectId, Long userId) {
+        Long owner = projectRepository.readOwnerId(projectId);
+        if (owner == null) {
+            throw new IllegalArgumentException(LangText.of("项目不存在", "Project not found"));
+        }
+        if (owner.equals(userId)) {
+            if (hasActiveOwner(projectId)) return;
+        } else if ("ADMIN".equals(projectMemberRepository.readRole(projectId, userId).orElse(null))) return;
+        throw new IllegalArgumentException(LangText.of("权限不足：只有管理员可以执行此操作", "Insufficient permissions: only project administrators can perform this action"));
     }
 
     /**
@@ -365,7 +454,7 @@ public class ProjectMemberService {
      * 谁不能加人谁就不该能查。
      */
     public MemberLookup lookupMember(Long projectId, String identifier, Long requesterId) {
-        checkAdminPermission(projectId, requesterId);
+        requireMemberManager(projectId, requesterId);
 
         Resolution resolved = resolve(identifier, requesterId);
         if (resolved.user() == null) {
@@ -392,7 +481,7 @@ public class ProjectMemberService {
     private String currentRoleOrNull(Long projectId, Long userId) {
         Project project = projectRepository.findById(projectId).orElse(null);
         if (project != null && project.getUserId().equals(userId)) {
-            return "OWNER";
+            return hasActiveOwner(projectId) ? "OWNER" : null;
         }
         return projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
                 .map(ProjectMember::getRole)
@@ -638,7 +727,7 @@ public class ProjectMemberService {
     @Transactional
     public int revokeAccessCode(Long projectId, Long invitationId, Long requesterId) {
         lockCloudMembership(projectId);
-        if (!hasWritePermission(projectId, requesterId)) {
+        if (!hasCleanupPermission(projectId, requesterId)) {
             throw new IllegalArgumentException(LangText.of("权限不足：只有管理员或参与者可以作废访问码",
                     "Insufficient permissions: only administrators or participants can revoke access codes"));
         }
@@ -745,7 +834,7 @@ public class ProjectMemberService {
                 .orElseThrow(() -> new IllegalArgumentException(LangText.of("项目不存在", "Project not found")));
         
         if (project.getUserId().equals(userId)) {
-            return "OWNER";
+            return hasActiveOwner(projectId) ? "OWNER" : null;
         }
         
         return projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
@@ -758,13 +847,15 @@ public class ProjectMemberService {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new IllegalArgumentException(LangText.of("项目不存在", "Project not found")));
         
+        boolean formerOwner = false;
         if (project.getUserId().equals(userId)) {
-            return; 
+            if (hasActiveOwner(projectId)) return;
+            formerOwner = true;
         }
 
         // Check if user is ADMIN member
         Optional<ProjectMember> memberOpt = projectMemberRepository.findByProjectIdAndUserId(projectId, userId);
-        if (memberOpt.isPresent() && "ADMIN".equals(memberOpt.get().getRole())) {
+        if (!formerOwner && memberOpt.isPresent() && "ADMIN".equals(memberOpt.get().getRole())) {
             return;
         }
 
@@ -774,7 +865,7 @@ public class ProjectMemberService {
     public boolean hasReadPermission(Long projectId, Long userId) {
         Project project = projectRepository.findById(projectId).orElse(null);
         if (project == null) return false;
-        if (project.getUserId().equals(userId)) return true;
+        if (project.getUserId().equals(userId)) return hasActiveOwner(projectId);
         
         return projectMemberRepository.findByProjectIdAndUserId(projectId, userId).isPresent();
     }
@@ -784,6 +875,26 @@ public class ProjectMemberService {
                 .map(user -> "CLIENT".equalsIgnoreCase(user.getRole())).orElse(false)) return false;
         Project project = projectRepository.findById(projectId).orElse(null);
         if (project == null) return false;
+        if (!hasActiveOwner(projectId)) return false;
+        return isOwnerOrWriter(project, userId);
+    }
+
+    /** The same people as {@link #hasWritePermission} while the project has no owner too: for looking at what only they may see. */
+    public boolean hasWriteRole(Long projectId, Long userId) {
+        if (hasActiveOwner(projectId)) return hasWritePermission(projectId, userId);
+        if (userId == null || userRepository.findById(userId)
+                .map(user -> "CLIENT".equalsIgnoreCase(user.getRole())).orElse(true)) return false;
+        Project project = projectRepository.findById(projectId).orElse(null);
+        return project != null && !userId.equals(project.getUserId()) && isOwnerOrWriter(project, userId);
+    }
+
+    /** For writes that ask for less than write permission, such as a client's; everything else is refused by hasWritePermission. */
+    public void requireActiveOwner(Long projectId) {
+        if (ownershipGuard != null) ownershipGuard.requireWritable(projectId);
+    }
+
+    private boolean isOwnerOrWriter(Project project, Long userId) {
+        Long projectId = project.getId();
         if (project.getUserId().equals(userId)) return true;
 
         Optional<ProjectMember> memberOpt = projectMemberRepository.findByProjectIdAndUserId(projectId, userId);
@@ -791,6 +902,63 @@ public class ProjectMemberService {
         
         String role = memberOpt.get().getRole();
         return "ADMIN".equals(role) || "PARTICIPANT".equals(role);
+    }
+
+    /** Deleting content or taking access back; unlike other writes this stays possible without an owner. */
+    public boolean hasCleanupPermission(Long projectId, Long userId) {
+        if (hasActiveOwner(projectId)) return hasWritePermission(projectId, userId);
+        if (userId == null || userRepository.findById(userId)
+                .map(user -> "CLIENT".equalsIgnoreCase(user.getRole())).orElse(true)) return false;
+        if (userId.equals(projectRepository.readOwnerId(projectId))) return false;
+        String role = projectMemberRepository.readRole(projectId, userId).orElse(null);
+        return "ADMIN".equals(role) || ("PARTICIPANT".equals(role) && ownershipGuard.isOwnerless(projectId));
+    }
+
+    /**
+     * The law firm this person administers and this matter belongs to, while the matter has no owner (dev-board#2715);
+     * otherwise null. Lets them see and add members, nothing else. Asks the firm directory: call it outside any lock.
+     */
+    public String administeredFirm(Long projectId, Long userId) {
+        if (lawFirms == null || userId == null || ownershipGuard == null || !ownershipGuard.isOwnerless(projectId)) return null;
+        String firm = projectRepository.readFirmId(projectId);
+        if (firm == null) return null;
+        try {
+            var member = lawFirms.current(userId);
+            return member.firmAdmin() && firm.equals(member.firmId()) ? firm : null;
+        } catch (IllegalArgumentException notInAFirm) {
+            return null;
+        }
+    }
+
+    /** {@link #administeredFirm} for showing or hiding things: a directory that can't be reached counts as no. */
+    public boolean managesMembers(Long projectId, Long userId) {
+        try {
+            return administeredFirm(projectId, userId) != null;
+        } catch (DirectoryUnavailableException e) {
+            return false;
+        }
+    }
+
+    /** @return the firm when the permission comes from administering it, null for the project's own administrators */
+    private String requireMemberManager(Long projectId, Long userId) {
+        try {
+            checkAdminPermission(projectId, userId);
+            return null;
+        } catch (IllegalArgumentException refused) {
+            String firm;
+            try {
+                firm = administeredFirm(projectId, userId);
+            } catch (DirectoryUnavailableException e) {
+                throw new IllegalArgumentException(com.checkba.service.account.AccountClosureText.get("handover.directoryUnavailable", Map.of()));
+            }
+            if (firm == null) throw refused;
+            return firm;
+        }
+    }
+
+    /** Hand-built instances in older tests have no guard; the rules are then what they were. */
+    private boolean hasActiveOwner(Long projectId) {
+        return ownershipGuard == null || ownershipGuard.hasActiveOwner(projectId);
     }
 
     public boolean isClient(Long projectId, Long userId) {
@@ -803,7 +971,25 @@ public class ProjectMemberService {
         Optional<ProjectMember> memberOpt = projectMemberRepository.findByProjectIdAndUserId(projectId, userId);
         if (memberOpt.isEmpty()) return false;
         
-        String role = memberOpt.get().getRole();
+        return isClientRole(memberOpt.get().getRole());
+    }
+
+    /**
+     * 去掉这个人以客户身份参加的项目，判断与 {@link #isClient} 相同。
+     * 整批只查一次账户、一次成员表；项目多时别逐个调 isClient。
+     */
+    public List<Project> withoutClientProjects(List<Project> projects, Long userId) {
+        if (projects.isEmpty() || isAccessCodeAccount(userRepository.findById(userId).orElse(null))) return List.of();
+        Set<Long> asClient = projectMemberRepository.findByUserId(userId).stream()
+                .filter(member -> isClientRole(member.getRole()))
+                .map(ProjectMember::getProjectId)
+                .collect(Collectors.toSet());
+        return projects.stream()
+                .filter(project -> project.getUserId().equals(userId) || !asClient.contains(project.getId()))
+                .toList();
+    }
+
+    private static boolean isClientRole(String role) {
         return "CLIENT".equals(role) || "CLIENT_NAMED".equals(role) || "CLIENT_GENERIC".equals(role);
     }
 }

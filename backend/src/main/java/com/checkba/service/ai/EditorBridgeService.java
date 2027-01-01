@@ -144,8 +144,89 @@ public class EditorBridgeService {
         if (token != null) synchronized (token) { versionRunTokens.remove(conversationId, token); }
     }
 
-    /** 一次在途的编辑器命令：它属于哪个会话，以及谁在等它。 */
-    private record PendingAction(String conversationId, CompletableFuture<EditorActionResult> future) {}
+    /**
+     * 一次在途的编辑器命令：它属于哪个会话，谁在等它，以及它归谁。
+     *
+     * <p>归属只能定一次（compareAndSet）：页面动手前先来认领，后端放弃等待时先作废。两边抢同一个状态，
+     * 所以「后端已经放弃的指令」不可能再被执行，「页面已经开始的指令」也不会被说成没执行。
+     * 不看任何一边的时钟。
+     *
+     * <p>holder：null = 还没人认领；DROPPED = 已作废；其余 = 认领方自带的凭证。凭证让两件事分得清：
+     * 网络闪断后同一方重试认领（同一张凭证，照样放行），与另一方来认领（不放行，它说的「没执行」也不算数）。
+     */
+    private record PendingAction(String conversationId, CompletableFuture<EditorActionResult> future,
+                                 java.util.concurrent.atomic.AtomicReference<String> holder) {
+        PendingAction(String conversationId, CompletableFuture<EditorActionResult> future) {
+            this(conversationId, future, new java.util.concurrent.atomic.AtomicReference<>());
+        }
+        boolean drop() { return holder.compareAndSet(null, DROPPED); }
+        boolean heldBy(String token) { return token != null && !DROPPED.equals(token) && token.equals(holder.get()); }
+        boolean take(String token) { return token != null && !DROPPED.equals(token) && (holder.compareAndSet(null, token) || heldBy(token)); }
+    }
+
+    private static final String DROPPED = "";
+
+    /**
+     * 页面执行一条编辑器命令之前来认领。false = 不许执行：后端已经不等它了、它已经被认领过
+     * （同一条指令补发两次）、不属于这段对话，或后端重启过。没带凭证的认领只能成功一次。
+     */
+    public boolean claimEditorAction(String requestId, String conversationId) {
+        return claimEditorAction(requestId, conversationId, java.util.UUID.randomUUID().toString());
+    }
+
+    /** 带凭证的认领：同一张凭证重试是同一次认领（前一次的回答在路上丢了），仍然放行。 */
+    public boolean claimEditorAction(String requestId, String conversationId, String claimToken) {
+        PendingAction pending = requestId == null ? null : pendingRequests.get(requestId);
+        boolean mayRun = pending != null && pending.conversationId().equals(conversationId)
+                && !pending.future().isDone() && pending.take(claimToken);
+        if (!mayRun) log.info("Editor command not handed out: requestId={}, known={}", LogSafe.chars(requestId), pending != null);
+        return mayRun;
+    }
+
+    /** 没有页面连着多久以后，不再等一条还没人认领的命令（心跳 15 秒一次，断线重连远快于此）。 */
+    static long UNCLAIMED_OFFLINE_MS = 15_000;
+
+    /** 撤销的暂停与收尾两步没有页面接手多久就收手：用户在等着，文件此刻也还没动。 */
+    static long UNCLAIMED_RESTORE_MS = 10_000;
+
+    /** 页面执行前不来认领的动作：它有自己的恢复流程，后端没有依据说「没执行」。 */
+    private static final java.util.Set<String> NEVER_CLAIMED = java.util.Set.of("project_version_action");
+
+    private boolean mayWithdraw(PendingAction pending, String action) {
+        return !NEVER_CLAIMED.contains(String.valueOf(action))
+                && sseEmitterService.claimsEditorCommands(pending.conversationId());
+    }
+
+    /** 后端确知这条命令没有执行。 */
+    private static final class NotExecutedException extends Exception {
+        NotExecutedException() { super(null, null, false, false); }
+    }
+
+    private EditorActionResult awaitResult(PendingAction pending, String action, Object params, int timeoutSeconds)
+            throws Exception {
+        long started = System.nanoTime(), deadline = started + TimeUnit.SECONDS.toNanos(timeoutSeconds), offlineSince = -1;
+        // reload 不在内：文件已经写回，编辑器晚一点载入也比不载入好
+        boolean quick = "doc_checkpoint_restore".equals(action)
+                && !(params instanceof Map<?, ?> p && "reload".equals(p.get("phase")));
+        while (true) {
+            long left = deadline - System.nanoTime();
+            try {
+                return pending.future().get(Math.max(0, Math.min(left, TimeUnit.SECONDS.toNanos(1))), TimeUnit.NANOSECONDS);
+            } catch (TimeoutException tick) {
+                long now = System.nanoTime();
+                boolean expired = now >= deadline;
+                if (mayWithdraw(pending, action)) {
+                    if (sseEmitterService.isConnected(pending.conversationId())) offlineSince = -1;
+                    else if (offlineSince < 0) offlineSince = now;
+                    boolean giveUp = expired
+                            || quick && now - started >= TimeUnit.MILLISECONDS.toNanos(UNCLAIMED_RESTORE_MS)
+                            || offlineSince >= 0 && now - offlineSince >= TimeUnit.MILLISECONDS.toNanos(UNCLAIMED_OFFLINE_MS);
+                    if (giveUp && pending.drop()) throw new NotExecutedException();
+                }
+                if (expired) throw tick;
+            }
+        }
+    }
     
     // 当前活跃的 conversationId（由 AgentOrchestrator 设置）
     private final ThreadLocal<String> currentConversationId = new ThreadLocal<>();
@@ -190,6 +271,7 @@ public class EditorBridgeService {
             Map.entry("insert_under_heading", 120),
             Map.entry("replace_selection", 120),
             Map.entry("modify_paragraph", 120),
+            Map.entry("replace_at_position", 120),
             // ===== 读取类（dev-board#729 ③）=====
             // 本机 telemetry 实测：219 次桥调用里 12 次超时、共空等 362 秒；后端日志 86 次超时
             // 里 79 次是读取类（find_text_locations 41、get_document_text 15 居前）。
@@ -281,6 +363,32 @@ public class EditorBridgeService {
             + "十有八九跟着一起超时（连锁超时，白烧一整轮）。把「这一步结果未知」如实告诉用户，"
             + "由用户在编辑器里看一眼。\", \"code\": \"EDITOR_RESULT_TIMEOUT\", \"outcomeUnknown\": true, \"retryable\": false}";
 
+    /** 命令从没交到编辑器手里：后端已把它作废，页面再收到也不会执行。界面据这个码数「没有写入」的处数。 */
+    public static final String EDITOR_NOT_EXECUTED_CODE = "EDITOR_NOT_EXECUTED";
+
+    static String notExecutedResultJson(String reason) {
+        return new ObjectMapper().createObjectNode()
+                .put("error", (reason == null || reason.isBlank() ? "" : reason.trim() + " ") + LangText.of(
+                        "这一步没有写入文档，这条命令已经作废，不会再执行。可以重做同一步。"
+                                + "如果最后仍没有做成，必须如实告诉用户这一处没有写入，不要说成已经改好。",
+                        "This step was not written to the document, and the command has been withdrawn and will not run later. "
+                                + "You may redo the same step. If it still does not succeed, you must tell the user plainly "
+                                + "that this change was not written; do not say it was made."))
+                .put("code", EDITOR_NOT_EXECUTED_CODE).put("retryable", true).toString();
+    }
+
+    static String notExecutedResultJson() {
+        return notExecutedResultJson(null);
+    }
+
+    /** 用户停止时还没人认领的命令：同样确知没有写入，但不该接着重做。 */
+    static String cancelledNotExecutedResultJson() {
+        return "{\"error\": \"" + LangText.of(
+                "用户已停止本轮生成。这一步没有写入文档，也不会再执行。",
+                "The user stopped this run. This step was not written to the document and will not run later.")
+                + "\", \"code\": \"" + EDITOR_NOT_EXECUTED_CODE + "\", \"retryable\": false}";
+    }
+
     /**
      * 本轮（run）内已下发过的整段插入：conversationId -> 指纹集合。
      * {@link #clearForNewRun} 在每条新用户消息开始时清空。
@@ -320,6 +428,7 @@ public class EditorBridgeService {
         versionRunTokens.put(conversationId, new Object());
         dispatchedBulkInserts.remove(conversationId);
         writeMarks.remove(conversationId);
+        streamReceipts.remove(conversationId);
         generatedThisRun.remove(conversationId);
         componentWaits.remove(conversationId);
         ocrRouteWaits.remove(conversationId);
@@ -638,7 +747,32 @@ public class EditorBridgeService {
         // dev-board#2407: a page that never answers (an older page, a lost request) must not hold the summary's save
         // wait for its full length. The page waits at most 10 s for its own flush, then answers.
         future.orTimeout(STREAM_END_RECEIPT_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        streamReceipts.computeIfAbsent(conversationId, k -> new java.util.concurrent.CopyOnWriteArrayList<>())
+                .add(future.handle((result, error) -> {
+                    if (result != null) {
+                        // 旧编辑器给不出版本号时也回失败，但没有 error：那不算没写完整
+                        return result.isSuccess() || result.getError() == null || result.getError().isBlank()
+                                ? StreamWrite.WRITTEN : StreamWrite.INCOMPLETE;
+                    }
+                    return error instanceof TimeoutException && sseEmitterService.claimsEditorCommands(conversationId)
+                            ? StreamWrite.UNKNOWN : StreamWrite.WRITTEN;
+                }));
         return receiptId;
+    }
+
+    /** 逐字写进文档的正文最后怎么样了，按严重程度从轻到重排。 */
+    public enum StreamWrite { WRITTEN, UNKNOWN, INCOMPLETE }
+
+    private final ConcurrentHashMap<String, List<CompletableFuture<StreamWrite>>> streamReceipts = new ConcurrentHashMap<>();
+
+    /** 本轮各次逐字写入里最差的结果；页面的回执还没到就等它（最多 {@link #STREAM_END_RECEIPT_TIMEOUT_MS}）。 */
+    public StreamWrite streamWriteOutcome(String conversationId) {
+        StreamWrite worst = StreamWrite.WRITTEN;
+        for (CompletableFuture<StreamWrite> receipt : streamReceipts.getOrDefault(conversationId, List.of())) {
+            StreamWrite one = receipt.join();
+            if (one.compareTo(worst) > 0) worst = one;
+        }
+        return worst;
     }
 
     /**
@@ -945,7 +1079,9 @@ public class EditorBridgeService {
 
         String requestId = UUID.randomUUID().toString();
         CompletableFuture<EditorActionResult> future = new CompletableFuture<>();
-        pendingRequests.put(requestId, new PendingAction(conversationId, future));
+        PendingAction pending = new PendingAction(conversationId, future);
+        pendingRequests.put(requestId, pending);
+        WriteMark markBefore = writeMarks.get(conversationId);
         long bridgeStartMs = System.currentTimeMillis();
         // Any command may change the document; until its receipt says otherwise the last write is unknown.
         expectWrite(conversationId, requestId);
@@ -967,7 +1103,7 @@ public class EditorBridgeService {
             log.info("Sent editor command: action={}, requestId={}", action, requestId);
 
             // 等待前端执行结果
-            EditorActionResult result = future.get(timeoutSeconds, TimeUnit.SECONDS);
+            EditorActionResult result = awaitResult(pending, action, params, timeoutSeconds);
             noteWriteReceipt(conversationId, requestId, result.isSuccess(), result.getData());
             
             if (result.isSuccess()) {
@@ -985,6 +1121,12 @@ public class EditorBridgeService {
                 recordBridge(action, "booting", conversationId, bridgeStartMs);
                 forgetBulkInsert(conversationId, action, params);
                 return editorBootingResultJson();
+            } else if (result.getData() instanceof Map<?, ?> refused
+                    && EDITOR_NOT_EXECUTED_CODE.equals(String.valueOf(refused.get("code")))) {
+                // 页面收到了命令但没有动手（要写的那份文件已经不在眼前）：原话带给模型，并说明可以重做
+                recordBridge(action, "not_executed", conversationId, bridgeStartMs);
+                forgetUnexecuted(conversationId, requestId, markBefore, action, params);
+                return notExecutedResultJson(result.getError());
             } else {
                 // 这份文档留不下修订痕迹、一个字都没写时，refusal 是给模型的说明（dev-board#2839）
                 String refusal = untrackedRefusal(conversationId, result);
@@ -994,6 +1136,12 @@ public class EditorBridgeService {
                 if (refusal != null) return refusal;
                 return errorJson(result.getError(), action != null && action.startsWith("slide_") ? result.getData() : null);
             }
+
+        } catch (NotExecutedException e) {
+            log.warn("Editor command withdrawn, no page took it: action={}, requestId={}", action, requestId);
+            recordBridge(action, "not_executed", conversationId, bridgeStartMs);
+            forgetUnexecuted(conversationId, requestId, markBefore, action, params);
+            return notExecutedResultJson();
 
         } catch (TimeoutException e) {
             log.warn("Editor command timed out: action={}, requestId={}", action, requestId);
@@ -1006,6 +1154,10 @@ public class EditorBridgeService {
             log.info("Editor command abandoned because the user stopped generation: action={}, requestId={}",
                     action, requestId);
             recordBridge(action, "cancelled", conversationId, bridgeStartMs);
+            if (mayWithdraw(pending, action) && pending.drop()) {
+                forgetUnexecuted(conversationId, requestId, markBefore, action, params);
+                return cancelledNotExecutedResultJson();
+            }
             return cancelledResultJson();
 
         } catch (Exception e) {
@@ -1016,6 +1168,12 @@ public class EditorBridgeService {
         } finally {
             pendingRequests.remove(requestId);
         }
+    }
+
+    /** 这条命令等于没发过：撤掉整段插入的去重登记，并把本轮最后一次写入的回执退回到它之前。 */
+    private void forgetUnexecuted(String conversationId, String requestId, WriteMark before, String action, Map<String, Object> params) {
+        forgetBulkInsert(conversationId, action, params);
+        writeMarks.computeIfPresent(conversationId, (id, current) -> requestId.equals(current.token()) ? before : current);
     }
 
     /**
@@ -1084,6 +1242,14 @@ public class EditorBridgeService {
     public static boolean isEditorBootingOutput(String toolOutput) {
         return toolOutput != null && toolOutput.contains(EDITOR_BOOTING_CODE)
                 && BOOTING_CODE_IN_JSON.matcher(toolOutput).find();
+    }
+
+    private static final java.util.regex.Pattern NOT_EXECUTED_CODE_IN_JSON =
+            java.util.regex.Pattern.compile("\\\\?\"code\\\\?\"\\s*:\\s*\\\\?\"" + EDITOR_NOT_EXECUTED_CODE);
+
+    /** 工具输出里是不是带着 {@link #EDITOR_NOT_EXECUTED_CODE} 码；包一层自己的文案会把这个码弄丢，要原样透传。 */
+    public static boolean isNotExecutedOutput(String toolOutput) {
+        return toolOutput != null && NOT_EXECUTED_CODE_IN_JSON.matcher(toolOutput).find();
     }
 
     /**
@@ -1181,6 +1347,15 @@ public class EditorBridgeService {
      */
     public boolean completeEditorAction(String requestId, String conversationId,
                                         boolean success, Object data, String error) {
+        return completeEditorAction(requestId, conversationId, success, data, error, null);
+    }
+
+    /**
+     * 「没成功」只认两种来源：认领到它的那一方（凭证对得上），或还没有任何人认领——后者先作废再接受，
+     * 之后谁也领不走。别人正在执行时，没认领到的一方说「没有写入」不算数，否则模型会重做，写进两遍。
+     */
+    public boolean completeEditorAction(String requestId, String conversationId,
+                                        boolean success, Object data, String error, String claimToken) {
         PendingAction pending = pendingRequests.get(requestId);
         if (pending == null) {
             log.warn("No pending request found for requestId={}", requestId);
@@ -1188,6 +1363,10 @@ public class EditorBridgeService {
         }
         if (conversationId == null || !conversationId.equals(pending.conversationId())) {
             log.warn("Rejected editor result: requestId={} belongs to another conversation", requestId);
+            return false;
+        }
+        if (!success && !pending.heldBy(claimToken) && !pending.drop()) {
+            log.warn("Ignored editor failure from a page that does not hold the command: requestId={}", LogSafe.chars(requestId));
             return false;
         }
         pending.future().complete(new EditorActionResult(success, data, error));
