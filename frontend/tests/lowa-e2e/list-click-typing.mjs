@@ -16,6 +16,7 @@
 // Run:    node tests/lowa-e2e/list-click-typing.mjs   (from frontend/)
 // Env:    LOWA_DIST_DIR, LOWA_ENGINE_DIR, PUPPETEER_EXECUTABLE_PATH as in _boot.mjs; H5_DIST_DIR; LIST_CLICK_ROUNDS (6);
 //         LIST_CLICK_OUT folder for pictures of failed rounds; LIST_CLICK_ONLY=owner: only whose key it is,
+//         =details: two clicks across the Details button in a tracked Word table;
 //         =menus: only clicks that also close a menu or a dialog (dev-board#3203)
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -656,6 +657,65 @@ try {
       })
     }
   }
+  const notices = (name, on) => page.evaluate((n, patch) => {
+    Object.assign(Object.values(window.__checkbaActiveOverviewVm._libreRefs).find((e) => e?.file?.name === n), patch)
+  }, name, { inputError: on ? 'made-up notice' : '', diskConflictCopyName: on ? 'made-up copy' : '' })
+  const pressNotice = async (name, selector) => {
+    const at = await page.evaluate((n, s) => {
+      const b = Object.values(window.__checkbaActiveOverviewVm._libreRefs).find((e) => e?.file?.name === n).$el.querySelector(s)?.getBoundingClientRect()
+      return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+    }, name, selector)
+    assert.ok(at, `on screen: ${selector}`)
+    await page.mouse.click(at.x, at.y)
+  }
+  if (process.env.LIST_CLICK_ONLY === 'details') {
+    for (const [file, late] of [[B, 0], [A, 420]]) await check(`Details between two clicks on the same tracked cell, first click delayed ${late} ms: no deletion, undo and reopen`, async () => {
+      if (file !== B) { await clickRow(file); await opened(file); await sleep(800) }
+      await notices(file, true); await sleep(400)
+      const editor = await page.evaluateHandle(n => Object.values(window.__checkbaActiveOverviewVm._libreRefs).find(e => e?.file?.name === n), file)
+      const frame = await (await editor.getProperty('webviewEl')).asElement().contentFrame()
+      const run = (a, p = {}) => editor.evaluate((ed, a, p) => ed.executor.executeCommand(a, p), a, p)
+      const cell = async () => (await run('table_read', { tableIndex: 0 })).cells[1][1]
+      await run('set_track_changes', { enabled: false, on: false })
+      await run('ui_command', { name: 'select_all' })
+      await run('replace_selection', { text: 'Tracked amounts\n' })
+      await run('insert_table', { rows: [['item', 'sum'], ['last', '200']] })
+      await run('set_track_changes', { enabled: true, on: true })
+      const found = await run('find_text_locations', { keyword: '200' })
+      await run('set_selection', { anchor: found.matches[0].anchorId })
+      const caret = (await run('get_cursor_rect')).nativeCaret
+      await run('clear_anchors')
+      const rect = await (await frame.$('#qtcanvas')).boundingBox()
+      const scale = rect.width / caret.frameWidth
+      const x = rect.x + caret.x * scale + 12
+      const y = rect.y + Math.max(0, rect.height - caret.frameHeight * scale) + (caret.y + caret.height / 2) * scale
+      const click = () => page.mouse.click(x, y, { delay: 30 })
+      await click(); await sleep(700); await page.keyboard.press('End'); await sleep(200)
+      await page.keyboard.type('previous', { delay: 40 }); await sleep(1000)
+      const before = await cell()
+      assert.equal(before, '200previous')
+      await frame.evaluate(ms => { window.__qtLate = ms }, late)
+      await click(); await frame.evaluate(() => { window.__qtLate = 0 })
+      await sleep(200); await pressNotice(file, '.enr-toggle'); await sleep(30)
+      assert.ok(await page.$('.enr-body.is-panel'))
+      await click(); await sleep(80); await page.keyboard.type('grem', { delay: 16 }); await sleep(1300)
+      const after = await cell()
+      const name = `tracked-copy-${late}.docx`
+      const bytes = await editor.evaluate(async (ed, name) => Array.from((await ed.executor.executeCommand('export_document', { name })).bytes), name)
+      if (OUT) fs.writeFileSync(path.join(OUT, name), Uint8Array.from(bytes))
+      const copy = OUT ? fs.readFileSync(path.join(OUT, name)) : Uint8Array.from(bytes)
+      const xml = await (await JSZip.loadAsync(copy)).file('word/document.xml').async('string')
+      console.log('tracked cell', before, after, xml.match(/<w:delText[^>]*>[^<]*/g))
+      assert.equal(after.replace('grem', ''), before)
+      assert.match(after, /grem/)
+      assert.ok(xml.includes('<w:ins ')); assert.ok(!xml.includes('<w:delText'))
+      for (let i = 0; i < 4 && await cell() !== before; i++) await run('undo')
+      assert.equal(await cell(), before)
+      assert.ok((await run('load_document', { name, bytes: Array.from(copy) })).success); await sleep(1000)
+      assert.equal(await cell(), after)
+    })
+    await browser.close(); process.exit(failures.length ? 1 : 0)
+  }
   if (/^(owner|menus)$/.test(process.env.LIST_CLICK_ONLY || '')) {
     await (process.env.LIST_CLICK_ONLY === 'menus' ? menus() : whoseKey())
     console.log(failures.length ? `${failures.length} FAILED: ${failures.join(' | ')}` : 'PASS' + (notFixed.length ? `, ${notFixed.length} known and not fixed` : ''))
@@ -773,17 +833,6 @@ try {
   })
 
   // ---------- the notices above the document: a button pressed with the mouse, then typing ----------
-  const notices = (name, on) => page.evaluate((n, patch) => {
-    Object.assign(Object.values(window.__checkbaActiveOverviewVm._libreRefs).find((e) => e?.file?.name === n), patch)
-  }, name, { inputError: on ? 'made-up notice' : '', diskConflictCopyName: on ? 'made-up copy' : '' })
-  const pressNotice = async (name, selector) => {
-    const at = await page.evaluate((n, s) => {
-      const b = Object.values(window.__checkbaActiveOverviewVm._libreRefs).find((e) => e?.file?.name === n).$el.querySelector(s)?.getBoundingClientRect()
-      return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 }
-    }, name, selector)
-    assert.ok(at, `on screen: ${selector}`)
-    await page.mouse.click(at.x, at.y)
-  }
   const NOTICE_BUTTONS = [['Details', '.enr-toggle'], ['the close button', '.libre-not-applied:not(.libre-disk-conflict) uni-button']]
   for (const [what, selector] of NOTICE_BUTTONS) {
     for (const pause of [150, 0]) {

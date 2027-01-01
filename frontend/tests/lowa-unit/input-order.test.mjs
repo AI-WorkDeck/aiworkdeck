@@ -83,6 +83,21 @@ test('keys typed behind an unanswered click wait for the answer', async () => {
   assert.equal(t.log.at(-1), 'n')
 })
 
+test('a menu takes the first click, the cell clicked 250 ms later gets its own confirmation', async () => {
+  let answer, now = 0, first = true
+  const t = setup({ now: () => now, seen: async count => {
+    if (first) { first = false; await new Promise(r => { answer = r }) }
+    now += 1100
+    // The first press was on the canvas, but only the second reached Writer.
+    const arrived = t.log.includes('up@90') ? 1 : 0
+    return { success: true, count: arrived, selected: false, missing: count - arrived }
+  } })
+  t.click(7); await tick(5); now = 250
+  t.click(90); const letter = t.key('n'); answer()
+  assert.equal((await letter).success, true)
+  assert.deepEqual(t.log, ['down@7', 'up@7', 'down@90', 'up@90', 'n'])
+})
+
 test('double click and drag stay together; the rest of a drag still held goes straight through', async () => {
   const t = setup()
   t.key('a', true); t.click(7); t.click(7, 2); await tick(2); t.open(); await tick(10)

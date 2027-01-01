@@ -71,7 +71,8 @@ IME 光标定位优先用 `XController.getViewData()` 的实时分号数据与 V
 ## 点击与打字按先后生效（dev-board#3203）
 
 - **病因**：键盘命令走消息通道，鼠标事件由 Qt 代理进引擎线程自己的事件队列，两路互不排序。引擎忙时点击会越过还没执行的「Shift＋方向键」，从点中的格重新拉开选区，第一个字经 `replaceSelection` 把整片格子清空。
-- **排队**在 `zetaOfficeInputOrder.js`（`editor-main.js` 把 `isOrderedInput` 的命令交给它）：没有未答复的键盘命令时，点击与命令都直达，不多等一步；有未答复的，就在 window 捕获阶段扣住主键按下的整组事件，等前面的命令答复后用合成事件（`awdReplayed`）重放。每次画布松开后问一次 `get_click_seen{count}`，引擎处理过这一下，后面的字才执行。30 s 等不到就不写，回 `INPUT_NOT_TAKEN`，宿主说明是哪些字。
+- **排队**在 `zetaOfficeInputOrder.js`（`editor-main.js` 把 `isOrderedInput` 的命令交给它）：普通点击直接送达。前一键或前一次单击还在等回执时，就在 window 捕获阶段扣住主键按下的整组事件，等前面的命令答复后用合成事件（`awdReplayed`）重放。每次画布松开后问一次 `get_click_seen{count}`，引擎处理过这一下，后面的字才执行。30 s 等不到就不写，回 `INPUT_NOT_TAKEN`，宿主说明是哪些字。
+- **单击分别确认**：关菜单的空白点击可能没有回执，250 ms 后点另一格必须另等一次确认。重放按下时，队首的字属于这次点击。点过「详情」再回到原处时，浏览器报两次单击，Writer 仍可能按双击选中整个词；窗口失焦后回到同一点的单击沿用重放间隔，真正的双击、三击仍连续转交。守卫：`LIST_CLICK_ONLY=details node tests/lowa-e2e/list-click-typing.mjs`（修订表格、撤销与另存重开），`ONLY='two distant clicks' node tests/lowa-e2e/click-then-type.mjs`（分别漏前后两击）。
 - **引擎没收到点击和「点在滚动条上」要分清**：`get_click_seen` 带上点击坐标，worker 的 `clicksOnDocument` 逐层找坐标下的子窗口，回 `missing`（落在正文、格子、幻灯片上却还没收到的次数）。`missing` 为 0 直接放行；大于 0 就接着问，引擎能答话之后满 2 s 仍没到，就拒收后面的字，直到有一次点击真的到了。别改回「答得快就当滚动条」：真应用里点击晚几百毫秒进引擎，后打的字把选中的词盖掉，状态栏还写「已保存」。判断不了（回 null）才走旧规则（超过 1 s 且有选区就拒收）。
 - **扣住按下时不能吞掉聚焦**：键盘不在本页时只拦事件传播、不 `preventDefault`，再经 `focusGuard.allow` 取回键盘，否则后面的键全部无声丢失。在窗口外松开的，下一次按下或没按键的移动就当作已松开。扣住期间画布位置、尺寸变了就不按旧坐标重放，报 `click-lost`。拖动选中的文字期间打的字用 `hold()` 等它落好。
 - **收到却没写进文件必须有提示**：编辑页把排队状态报给宿主（`input-waiting{keys,click}`）；`user-input` 带上打给正文的字符，停手 1 s 后 `probeTyping` 若得到「引擎已处理完、文档没变」，宿主就点名这些字（`editor.notApplied.inputNotTaken`）。还在排队或引擎没答话时（`typingUnsure`）状态栏不写「已保存」。点击落在编辑区的宿主页上，同样提示并还焦点。宿主页和编辑页都没收到的键无从提示。

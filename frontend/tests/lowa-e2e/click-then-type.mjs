@@ -270,6 +270,22 @@ try {
     return window.__told.splice(0)
   })
   await told()
+  for (const firstLost of [true, false]) await check('two distant clicks 250 ms apart, only the ' + (firstLost ? 'second' : 'first') + ' arrives', async () => {
+    await mark(); await told()
+    await toQt({ drop: firstLost }); await click(word); await pause(250)
+    await toQt({ drop: !firstLost }); await click(foxtrot)
+    await page.keyboard.type('zjaz', { delay: 20 }); await pause(3000); await settle()
+    await toQt({})
+    const now = await body(), notices = await told()
+    if (firstLost) {
+      assert.equal(now.replace('zjaz', ''), marked); assert.match(now, /foxt[a-z]*zjaz/)
+      assert.deepEqual(notices, [])
+    } else {
+      assert.equal(now, marked); assert.match(notices.join(), /input-error/)
+      await click(foxtrot); await settle() // undo is also held until a click arrives
+    }
+    await undoTo(body, text)
+  })
   const word4 = async (at, where) => { const now = await body(); assert.equal(now.replace('zjaz', ''), marked, now); assert.match(now, where); await undoTo(body, text) }
   for (const ms of [0, 1500]) await check('pressed, typed, released 300 ms later: nothing selected is overwritten' + (ms ? ', the press waited behind a key' : ''), async () => {
     const at = await mark()

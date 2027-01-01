@@ -413,7 +413,11 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     const late = sent.filter(after)
     const firstLate = queue.findIndex(q => after(q.key))
     sent = []
-    if (!late.length && firstLate < 0 && !running && !queue.length && !holds && !(outstanding && e.detail <= 1 && now() - lastDown.at > DOUBLE_CLICK_MS)) { reached = Math.max(reached, e.timeStamp); pressStarts(e); return }
+    // Writer counts clicks across a trip to the host (e.g. Details). The browser starts over at one.
+    // Space those presses like other replayed single clicks. Only a real multiple click shares an answer.
+    const separate = e.detail <= 1 && (outstanding || (lastDown.blurred && now() - lastDown.at < DOUBLE_CLICK_MS &&
+      Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) <= DOUBLE_CLICK_PX))
+    if (!late.length && firstLate < 0 && !running && !queue.length && !holds && !separate) { reached = Math.max(reached, e.timeStamp); pressStarts(e); return }
     const plain = e.detail <= 1 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
     // before the press takes its place: an open composition is committed here, and it was typed first
     takeKeyboard()
@@ -450,7 +454,8 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     outstanding++
     const [left, top, width, height] = box()
     points.push(width ? { x: (lastDown.x - left) / width, y: (lastDown.y - top) / width, h: height / width } : { x: -1, y: -1, h: 0 })
-    if (lost) refuseHead() // typed for the click before this one
+    // On replay the previous click's keys have already left the queue. Its head belongs to this click.
+    if (lost && !replayed.has(lastDown.e)) refuseHead()
     Promise.resolve().then(ask)
   }
   // The caret is where the click put it, or will never be.
@@ -483,7 +488,11 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     points = []
     if (r && Number.isFinite(r.count)) seen = r.count
     if (r && r.success && notArrived(r)) lost = { count, points: where }
-    else if (seen > before) { lost = null; menu = null }
+    else if (seen > before) {
+      // A busy engine may have received the press only now. Its double-click clock starts there.
+      lastDown.at = now()
+      lost = null; menu = null
+    }
     if (!r || !r.success || unsure(r, count) || (seen < count && r.selected && now() - at > SLOW_CLICK_MS)) refuseHead()
     pump()
   }
@@ -519,6 +528,8 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
 
   for (const type of ['mousedown', 'mousemove', 'mouseup']) win.addEventListener(type, onMouse, true)
   canvas.addEventListener('mousedown', onCanvasDown)
+  const onBlur = () => { lastDown.blurred = true }
+  win.addEventListener('blur', onBlur)
   win.addEventListener('mouseup', onRelease)
   win.addEventListener('keydown', onKey, true)
   win.addEventListener('wheel', forgetMenu, { capture: true, passive: true })
@@ -554,6 +565,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
       refuseCommands()
       for (const type of ['mousedown', 'mousemove', 'mouseup']) win.removeEventListener(type, onMouse, true)
       canvas.removeEventListener('mousedown', onCanvasDown)
+      win.removeEventListener('blur', onBlur)
       win.removeEventListener('mouseup', onRelease)
       win.removeEventListener('keydown', onKey, true)
       win.removeEventListener('wheel', forgetMenu, true)
