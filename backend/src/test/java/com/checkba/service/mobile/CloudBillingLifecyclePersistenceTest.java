@@ -154,6 +154,23 @@ class CloudBillingLifecyclePersistenceTest {
   service.process(user);assertTrue(backups.findByUserId(user).isEmpty());
   copier.removeDue();assertFalse(copies.there.containsKey(locator));
  }
+ /** A deleted file can come back for 30 days and is copied again: a cleanup interrupted before that must still take the new copy. */
+ @Test void aCopyMadeAfterAnInterruptedCleanupAndARestoreGoesWithTheFile() {
+  var copies=new CloudBackupCopyTest.FakeCopies();var copier=copier(copies);var tx=new TransactionTemplate(manager);
+  var desktop=new MobileBackupService(users,backups,directories,manifests,quota,blobs,mock(MobileTransferService.class),new ObjectMapper());
+  ReflectionTestUtils.setField(desktop,"deletions",new CloudBackupDeletions(deletions));
+  copier.copyNew();assertTrue(copies.there.containsKey(locator));
+  tx.executeWithoutResult(s->desktop.delete(user,"desktop","42","1"));
+  // Day 29: the copy went on day 28, the file has one day left.
+  var row=backups.findByUserId(user).get(0);row.setPurgeAfter(row.getPurgeAfter().minusDays(29));backups.saveAndFlush(row);
+  var deleted=reasons().get(0);deleted.setPurgeAfter(deleted.getPurgeAfter().minusDays(29));deleted.setCopyDeleteAfter(deleted.getCopyDeleteAfter().minusDays(29));deletions.saveAndFlush(deleted);
+  copier.removeDue();assertFalse(copies.there.containsKey(locator));assertTrue(Files.exists(Path.of(locator)));
+  interruptedCleanup();copier.reconcile();
+  assertEquals(1,tx.execute(s->desktop.restoreDeleted(user,null,null)).get("restoredFiles"));
+  copier.copyNew();assertTrue(copies.there.containsKey(locator),"in use again, so copied again");
+  service.process(user);assertTrue(backups.findByUserId(user).isEmpty());assertFalse(Files.exists(Path.of(locator)));
+  copier.removeDue();assertFalse(copies.there.containsKey(locator),"the file is gone, so its copy must go");
+ }
  /** The second copy follows a cleanup that happened, and stays when the bill was paid before it did. */
  @Test void theSecondCopyGoesOnlyWhenTheCleanupWasCarriedOut() {
   var copies=new CloudBackupCopyTest.FakeCopies();
