@@ -146,7 +146,7 @@ host in the privacy texts of the site before you add it. For the default brand `
 |---|---|
 | `features.darkMode` | you offer a dark theme; `palette.json` then needs `roles.dark`. `new-brand.mjs` has already written one, so the switch is enough |
 | `sites.<id>.legal.crossBorderConsent` | an AI model you use runs outside the country of your users. The app then asks for their consent |
-| `sites.<id>.legal.aigcProducer` | (a company name, not `true`) you offer the phone assistant in mainland China. Its answers then carry the AI-generated content label with this name, once the server also sets `AWD_ASSISTANT_AIGC_LABEL_ENABLED=true` (off by default); absent = no label |
+| `sites.<id>.legal.aigcProducer` | (a company name, not `true`) you offer the phone assistant in mainland China. Its answers then carry the AI-generated content label with this name, once the server also sets `AWD_ASSISTANT_AIGC_LABEL_ENABLED=true` (off by default). The desktop app also writes it as a hidden file property into the Word, PowerPoint, Excel, PDF and PNG files its AI creates from scratch with your platform models, with no server setting. Absent = no label in either place |
 | `features.community`, `.chatRoom`, `.quiz`, `.membershipTiers` | you want our forum, chat room, fun quiz or member levels on your website. Absent = off |
 
 ### Prices
@@ -237,6 +237,10 @@ node brand/tools/snapshot.mjs --record               # write the golden files ag
   must never build a value from `brand.json` itself: both sides would then come from the brand and always agree.
 - `--compare` looks only at texts that name the brand, so other wording changes on master do not disturb it. When you
   replace names in many files, also run `--against` your base: it finds an accident in any other text.
+- The website is always read at the time in `fixtures/golden/website/clock.json`, never at the time of today: some of its
+  legal texts change by themselves on a date, and the comparison must not fail on that day without a change. So it does not
+  see what such a text says later; the website's own `scripts/verify-cn-legal.mts` checks every phase. Move the time only
+  together with `--record`, and say why.
 - A new text is reported and does not fail. A changed or missing text fails, and so does any change to a value.
 - A token that no program replaces fails, in a new text too: a user would see `[[brand]]`.
 - Every check says how much it looked at, and fails when that is nothing.
@@ -317,7 +321,7 @@ resolveTokens('About [[brand]]', brand.tokens.cn['en-US'])
 | `resolveTokens(text, table)`, `resolveDeep(value, table)` | text or nested texts with tokens replaced; an unknown form throws |
 | `assetPath(loaded, 'logo.mark')` | absolute path, or null when the brand has none |
 | `lockupPath(loaded, 'en-US', { onDark })` | absolute path of the lockup for a language |
-| `publicKeys(loaded, 'update' \| 'registry' \| 'pack' \| 'trial')` | PEM text |
+| `publicKeys(loaded, 'update' \| 'updateNext' \| 'registry' \| 'pack' \| 'trial')` | PEM text |
 | `enabledSites(loaded)`, `canonicalLocale(code)`, `brandDir(env)` | small helpers |
 
 Browser code imports `tools/lib/tokens.mjs`, which holds only the token functions and has no Node imports.

@@ -60,6 +60,7 @@ public class CloudStorageQuotaService {
         return plans == null || projectId == null ? 0 : plans.completedFreeBytes(projectId);
     }
     @Value("${storage.postpaid.enabled:false}") private boolean postpaidEnabled;
+    @Value("${" + com.checkba.config.RestoreIsolation.PROPERTY + ":false}") private boolean isolated;
     @Value("${storage.postpaid.safety-limit-bytes:107374182400}") private long safetyLimitBytes;
     @org.springframework.beans.factory.annotation.Autowired private org.springframework.beans.factory.ObjectProvider<CloudStorageMeterService> meters;
     private final MobileBillingService billing;
@@ -80,6 +81,20 @@ public class CloudStorageQuotaService {
         this.users = users;
         this.enabled = enabled;
         this.storage = storage;
+    }
+
+    /**
+     * About how much one project takes up: its files with the trash, and its version objects. For showing to a person,
+     * not for charging. Null when it can't be read just now.
+     */
+    public Long projectBytes(Long projectId) {
+        try {
+            long bytes = files.sumStoredSizeByProjectId(projectId);
+            var objects = localVersionObjects == null ? null : localVersionObjects.getIfAvailable();
+            return objects == null ? bytes : Math.addExact(bytes, Math.max(0, objects.usageBytes(projectId)));
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     public Map<String, Object> usage(Long userId) {
@@ -146,7 +161,10 @@ public class CloudStorageQuotaService {
         }
     }
     public void storageChanging(Long userId) {
-        if(postpaidEnabled && meters!=null && postpaidFor(userId)) meters.getObject().changing(userId);
+        if(!postpaidEnabled || meters==null) return;
+        // dev-board#2715: a server carrying closures out again after a restore can't ask the website. Changes of accounts
+        // metered already are noted here and charged for once it can; anyone else gets a first sample then.
+        if(isolated ? meters.getObject().isMetered(userId) : postpaidFor(userId)) meters.getObject().changing(userId);
     }
     public boolean canWrite(Long userId) { return can(userId,"canWrite"); }
     public boolean canRead(Long userId) { return can(userId,"canRead"); }
@@ -218,7 +236,8 @@ public class CloudStorageQuotaService {
     public void removeRolledBackFile(Long projectId, String path) {
         var project = projects.findById(projectId);
         if (project.isPresent()) {
-            users.lockStorageOwner(project.get().getUserId()).orElseThrow(() -> new IllegalArgumentException("User not found"));
+            // The owner may have closed their account since; the project row then keeps others out.
+            if (users.lockStorageOwner(project.get().getUserId()).isEmpty()) projects.lockForImWrite(projectId);
             if (files.findByProjectId(projectId).stream().anyMatch(file ->
                     path.equals(file.getFilePath()) || path.equals(file.getWpsFileId()))) return;
         }
@@ -296,7 +315,7 @@ public class CloudStorageQuotaService {
         cloudMemorySpaces.findByScopeAndOwnerKey("user",user.toString()).ifPresent(spaces::add);
         for(var project:projects.findByUserIdOrderByCreatedAtDesc(user))if(isBillableProject(project,user)) {
             cloudMemorySpaces.findByScopeAndOwnerKey("project",project.getId().toString()).ifPresent(spaces::add);
-            legacy.addAll(cloudMemoryEntries.findByProjectIdOrderByCreatedAtDesc(project.getId()));
+            legacy.addAll(cloudMemoryEntries.findAccountedByProjectId(project.getId()));
         }
         for(var space:spaces)for(var document:cloudMemoryDocuments.findBySpaceIdOrderByPathAsc(space.getId())) {
             total=Math.addExact(total,utf8Bytes(document.getContent()));
@@ -405,6 +424,19 @@ public class CloudStorageQuotaService {
     public void lockFileForWrite(ProjectFile file) {
         if (!enabled) return;
         lockProjectForWrite(file.getProjectId());
+        if (entityManager != null && entityManager.contains(file)) entityManager.refresh(file);
+    }
+
+    /** For deleting: also works once the owner's account is gone, when nobody's storage is measured any more. */
+    @Transactional
+    public void lockFileForCleanup(ProjectFile file) {
+        if (!enabled) return;
+        Long owner = projects.findById(file.getProjectId()).map(com.checkba.model.entity.Project::getUserId).orElse(null);
+        if (owner == null || users.existsById(owner)) {
+            lockFileForWrite(file);
+            return;
+        }
+        projects.lockForImWrite(file.getProjectId());
         if (entityManager != null && entityManager.contains(file)) entityManager.refresh(file);
     }
 

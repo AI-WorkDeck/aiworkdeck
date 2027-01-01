@@ -192,6 +192,13 @@ class NewFileCloudSpaceTest {
                 .filter(f -> !"旧材料.bin".equals(f.getName())).toList();
     }
 
+    /** 在用文件：名字 → 文字内容。 */
+    private java.util.Map<String, String> contents() throws Exception {
+        var out = new java.util.TreeMap<String, String>();
+        for (ProjectFile f : rows()) out.put(f.getName(), new String(service.getFileBytes(f.getId()), StandardCharsets.UTF_8));
+        return out;
+    }
+
     private void assertNothingWasLeft(String out) throws Exception {
         assertAll(
                 () -> assertFalse(success(out), "没建成必须判失败：" + out),
@@ -304,7 +311,7 @@ class NewFileCloudSpaceTest {
     }
 
     @Test
-    @DisplayName("已登记的同名文件：write_docx 仍然拒绝，write_file 仍然就地更新")
+    @DisplayName("已登记的同名文件：write_docx 仍然拒绝，write_file 另存带编号的一份")
     void registeredNamesBehaveAsBefore() throws Exception {
         space(CloudStorageQuotaService.PRO_BYTES);
         write(Route.DOCX_ROOT, "第一版");
@@ -316,9 +323,10 @@ class NewFileCloudSpaceTest {
         write(Route.TEXT_ROOT, "第一版");
         Long id = files.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(project, null, "稿.txt").orElseThrow().getId();
         String updated = write(Route.TEXT_ROOT, "第二版，更长");
-        assertEquals(id, GeneratedFileLocation.createdId(updated), updated);
-        assertEquals("第二版，更长", Files.readString(root.resolve("稿.txt")));
-        assertEquals("第二版，更长".getBytes(StandardCharsets.UTF_8).length, files.findById(id).orElseThrow().getFileSize());
+        assertNotEquals(id, GeneratedFileLocation.createdId(updated), updated);
+        assertEquals("第一版", Files.readString(root.resolve("稿.txt")));
+        assertEquals("第一版".getBytes(StandardCharsets.UTF_8).length, files.findById(id).orElseThrow().getFileSize());
+        assertEquals("第二版，更长", Files.readString(root.resolve("稿 (1).txt")));
     }
 
     @Test
@@ -444,6 +452,7 @@ class NewFileCloudSpaceTest {
         var members = mock(com.checkba.service.ProjectMemberService.class);
         when(members.hasReadPermission(any(), any())).thenReturn(true);
         when(members.hasWritePermission(any(), any())).thenReturn(true);
+        when(members.hasCleanupPermission(any(), any())).thenReturn(true);
         var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(
                 new com.checkba.controller.ProjectFileController(service, members,
                         mock(com.checkba.service.ProjectFileAccessService.class), null, null, null))
@@ -485,6 +494,23 @@ class NewFileCloudSpaceTest {
         assertEquals(0, rows().stream().filter(f -> !Boolean.TRUE.equals(f.getIsDeleted())).count(), "登记要撤掉");
         assertTheirsIntact(trashed, folder, "关系图.svg");
         assertEquals(1, onDisk().size(), "自己的占位文件不留");
+    }
+
+    @Test
+    @DisplayName("诉讼出图：AI 画的 PNG 带 AIGC 标识，占的空间按实际写的字节算（dev-board#3049）")
+    void aDiagramIsMarkedAsMadeByAi() throws Exception {
+        space(CloudStorageQuotaService.PRO_BYTES);
+        Path src = Files.write(Files.createDirectories(dir.resolve("work")).resolve("关系图.png"),
+                com.checkba.service.aigc.AigcTestLabels.sample("png"));
+        StorageProperties props = new StorageProperties();
+        props.getLocal().setRootPath(dir.toString());
+        ProjectStorageResolver resolver = new ProjectStorageResolver(props, null);
+        LitigationVisualTools diagrams = new LitigationVisualTools(null, null, service, files, resolver, null);
+        diagrams.setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(dir.resolve("home"), true));
+        var made = diagrams.registerArtifact(project, folder, src, "litviz");
+        byte[] saved = Files.readAllBytes(resolver.resolve(made.getFilePath()));
+        com.checkba.service.aigc.AigcTestLabels.entryOf(saved, "png", dir.resolve("home"), "litigation-visual");
+        assertEquals(saved.length, made.getFileSize());
     }
 
     @ParameterizedTest
@@ -550,9 +576,10 @@ class NewFileCloudSpaceTest {
         space(CloudStorageQuotaService.PRO_BYTES);
         write(Route.TEXT_ROOT, "第一版");
         long size = rows().get(0).getFileSize();
+        Long id = rows().get(0).getId();
         for (boolean off : new boolean[]{false, true}) {
             org.junit.jupiter.api.function.Executable update = () -> {
-                assertFalse(success(write(Route.TEXT_ROOT, "第二版，更长")));
+                assertThrows(RuntimeException.class, () -> overwrite(id, "第二版，更长"));
                 assertEquals("第一版", Files.readString(root.resolve("稿.txt")));
                 assertEquals(1, rows().size());
                 assertEquals(size, rows().get(0).getFileSize());
@@ -659,15 +686,21 @@ class NewFileCloudSpaceTest {
         });
     }
 
+    /** 覆盖已有文件只走这一条（write_file 的 mode=overwrite 也落到这里）；新建从不覆盖。 */
+    private void overwrite(Long id, String content) {
+        service.overwriteBinaryContent(project, id, content.getBytes(StandardCharsets.UTF_8), 1L);
+    }
+
     @Test
     @DisplayName("覆盖回滚写回：期间别人已经改过内容 → 不动")
     void rollbackDoesNotRestoreOverANewerEdit() throws Exception {
         space(CloudStorageQuotaService.PRO_BYTES);
         write(Route.TEXT_ROOT, "第一版");
+        Long id = rows().get(0).getId();
         Path file = root.resolve("稿.txt");
         inBothDeployments(() -> {
             commitFailsAfter(() -> Files.write(file, THEIR_BYTES));
-            assertFalse(success(write(Route.TEXT_ROOT, "第二版")));
+            assertThrows(RuntimeException.class, () -> overwrite(id, "第二版"));
             assertArrayEquals(THEIR_BYTES, Files.readAllBytes(file));
         });
     }
@@ -843,8 +876,8 @@ class NewFileCloudSpaceTest {
     }
 
     @Test
-    @DisplayName("官方云：两个会话都在对方提交前开始写同一个新文件名，两份内容都在；提交后再写则就地覆盖")
-    void officialCloudConcurrentWriteBeforeCommitKeepsBothAndSequentialOverwrites() throws Exception {
+    @DisplayName("官方云：两个会话都在对方提交前开始写同一个新文件名，两份内容都在；提交后再写同名，三份都在")
+    void officialCloudConcurrentWriteBeforeCommitKeepsBothAndSequentialKeepsAll() throws Exception {
         assertTrue(quotaService.isEnabled());
         space(CloudStorageQuotaService.PRO_BYTES);
         var firstBeforeCommit = new java.util.concurrent.CountDownLatch(1);
@@ -895,12 +928,15 @@ class NewFileCloudSpaceTest {
             for (ProjectFile f : rows()) all.append(new com.checkba.service.DocumentTextService(storages).extractText(f));
             assertTrue(all.toString().contains("MARK0") && all.toString().contains("MARK1"), "少了一份内容：" + all);
 
-            // 提交后再顺序写同名文件：应对已有文件就地覆盖，不新增第三份
+            // 提交后再顺序写同名文件：前两份不动，另存第三份（dev-board#3122）
             reset(sessions);
             String out3 = assertInstanceOf(String.class, write(Route.TEXT_ROOT, "MARK2"));
             assertTrue(success(out3), out3);
-            assertEquals(2, rows().size(), "对已有文件顺序再写应就地覆盖");
-            assertTrue(Files.readString(root.resolve("稿.txt")).contains("MARK2"));
+            assertEquals(3, rows().size(), "对已有文件顺序再写应另存一份");
+            assertEveryRowHasItsOwnFile();
+            assertTrue(Files.readString(root.resolve("稿.txt")).contains("MARK0"), "第一份不许被盖掉");
+            assertTrue(Files.readString(root.resolve("稿 (1).txt")).contains("MARK1"));
+            assertTrue(Files.readString(root.resolve("稿 (2).txt")).contains("MARK2"));
             clearFiles();
         } finally {
             letFirstCommit.countDown();
@@ -909,8 +945,8 @@ class NewFileCloudSpaceTest {
     }
 
     @Test
-    @DisplayName("同名文件在占用检查窗口内提交：write_file 与 AI 计划都不误报「只差大小写」，只差大小写或 Unicode 写法的仍拒绝")
-    void concurrentCommitDuringNameCheckNeverFalselyRefusesExactName() throws Exception {
+    @DisplayName("同名文件在占用检查窗口内提交：write_file 两份都留、AI 计划更新同一份；只差大小写或 Unicode 写法的，write_file 另存带编号的一份")
+    void aFileCommittedDuringTheNameCheckIsNeverOverwritten() throws Exception {
         space(CloudStorageQuotaService.PRO_BYTES);
         // 1) write_file：根与子文件夹下，在检查磁盘占用那一刻另一个写入刚提交了完全同名的文件
         for (Long parent : new Long[]{null, folder}) {
@@ -927,8 +963,7 @@ class NewFileCloudSpaceTest {
             doCallRealMethod().when(storage).exists(anyString());
             assertTrue(injected.get(), "测试钩子必须命中检查窗口");
             assertTrue(success(out), "完全同名不应误报只差大小写：" + out);
-            assertEquals(1, rows().size());
-            assertEquals("第二份", new String(service.getFileBytes(rows().get(0).getId()), StandardCharsets.UTF_8));
+            assertEquals(java.util.Map.of("稿.txt", "第一份", "稿 (1).txt", "第二份"), contents());
             clearFiles();
         }
 
@@ -950,7 +985,7 @@ class NewFileCloudSpaceTest {
         assertEquals("第二份", new String(service.getFileBytes(plan.getId()), StandardCharsets.UTF_8));
         clearFiles();
 
-        // 3) 反向保护：窗口内提交的是只差大小写或只差 Unicode 组合写法的文件时，仍必须拒绝且原文件不变
+        // 3) 窗口内提交的是只差大小写或只差 Unicode 组合写法的文件时：原文件不变，这一份另存带编号
         for (String[] pair : new String[][]{{"Notes.txt", "notes.txt"}, {"R\u00e9sum\u00e9.txt", "Re\u0301sume\u0301.txt"}}) {
             Path probe = Files.createFile(dir.resolve(pair[0]));
             boolean oneFile = Files.exists(dir.resolve(pair[1]));
@@ -965,39 +1000,36 @@ class NewFileCloudSpaceTest {
                 }
                 return inv.callRealMethod();
             }).when(storage).exists(anyString());
-            String refused = tools.write_file(pair[1], "新内容", project, null, null, null);
+            String out = tools.write_file(pair[1], "新内容", project, null, null, null);
             doCallRealMethod().when(storage).exists(anyString());
             assertTrue(variantInjected.get(), "测试钩子必须命中变体检查窗口：" + pair[1]);
-            assertFalse(success(refused), "只差大小写或 Unicode 写法时仍应拒绝：" + refused);
-            assertEquals(1, rows().size());
-            assertEquals(pair[0], rows().get(0).getName());
-            assertEquals("原内容", new String(service.getFileBytes(rows().get(0).getId()), StandardCharsets.UTF_8));
+            assertTrue(success(out), out);
+            assertEquals(java.util.Map.of(pair[0], "原内容", pair[1].replace(".txt", " (1).txt"), "新内容"), contents());
             clearFiles();
         }
     }
 
     @Test
-    @DisplayName("非官方云：同名文件在 writeFileContent 第二次查磁盘窗口内提交，不误报只差大小写且保留两份内容")
-    void concurrentExactNameCommitDuringSecondDiskCheckInLocalModeKeepsBothFiles() throws Exception {
+    @DisplayName("非官方云：同名文件在 writeFileContent 查磁盘窗口内提交，不误报只差大小写且保留两份内容")
+    void concurrentExactNameCommitDuringDiskCheckInLocalModeKeepsBothFiles() throws Exception {
         quotaOff(() -> {
             for (Long parent : new Long[]{null, folder}) {
-                var hits = new java.util.concurrent.atomic.AtomicInteger();
                 var injected = new java.util.concurrent.atomic.AtomicBoolean(false);
                 doAnswer(inv -> {
                     String path = inv.getArgument(0);
-                    // 第 1 次是 FileTools 锁外预检，第 2 次是 writeFileContent 事务内检查；在第 2 次窗口内由独立事务提交同名文件
-                    if (path != null && path.endsWith("/稿.txt") && hits.incrementAndGet() == 2
+                    // 查磁盘那一刻由独立事务写同名文件并提交：名字已被外层占住，它自己另取编号
+                    if (path != null && path.endsWith("/稿.txt")
                             && injected.compareAndSet(false, true)) {
                         var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
                         tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-                        tx.executeWithoutResult(s -> service.createFileWithContent(project, parent, "稿.txt", "txt", 1L,
-                                ProjectFileService.ConflictPolicy.FAIL, "第一份".getBytes(StandardCharsets.UTF_8), null));
+                        tx.executeWithoutResult(s -> service.writeFileContent(project, parent, "稿.txt", "txt",
+                                "第一份".getBytes(StandardCharsets.UTF_8), 1L));
                     }
                     return inv.callRealMethod();
                 }).when(storage).exists(anyString());
                 String out = tools.write_file("稿.txt", "第二份", project, parent, null, null);
                 doCallRealMethod().when(storage).exists(anyString());
-                assertTrue(injected.get(), "测试钩子必须命中第二次（writeFileContent 内）查磁盘窗口");
+                assertTrue(injected.get(), "测试钩子必须命中 writeFileContent 内的查磁盘窗口");
                 assertTrue(success(out), "完全同名并发新建不应误报只差大小写：" + out);
                 assertEquals(2, rows().size(), "两份并发新建应各自落盘登记");
                 assertEveryRowHasItsOwnFile();
@@ -1147,6 +1179,153 @@ class NewFileCloudSpaceTest {
                 assertInstanceOf(ProjectFile.class, next, "" + next);
                 clearFiles();
             }
+        });
+    }
+
+    // ---- write_file 新建从不覆盖（dev-board#3122）----
+
+    private String writeText(Long parent, String name, String content) {
+        return tools.write_file(name, content, project, parent, null, null);
+    }
+
+    private String contentOf(String receipt) throws Exception {
+        return new String(service.getFileBytes(GeneratedFileLocation.createdId(receipt)), StandardCharsets.UTF_8);
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode json(String receipt) throws Exception {
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(receipt);
+    }
+
+    /** 两种部署 × 根目录与子文件夹。 */
+    private void everywhere(org.junit.jupiter.api.function.ThrowingConsumer<Long> body) throws Exception {
+        inBothDeployments(() -> {
+            for (Long parent : new Long[]{null, folder}) {
+                body.accept(parent);
+                clearFiles();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("write_file 先后写同名：两份都在；回执写明实际文件名与原文件编号，中英文都是")
+    void writingTheSameNameAgainKeepsBoth() throws Exception {
+        everywhere(parent -> {
+            String first = writeText(parent, "稿.txt", "MARK0");
+            assertTrue(json(first).path("message").isMissingNode(), "名字没变就不多说：" + first);
+            String second = writeText(parent, "稿.txt", "MARK1");
+            assertEquals("MARK0", contentOf(first));
+            assertEquals("MARK1", contentOf(second));
+            assertEquals("稿.txt", json(first).path("file_name").asText());
+            assertEquals("稿 (1).txt", json(second).path("file_name").asText());
+            String id = String.valueOf(GeneratedFileLocation.createdId(first));
+            String said = json(second).path("message").asText();
+            assertTrue(said.contains("稿 (1).txt") && said.contains("fileId=" + id) && said.contains("mode=overwrite"), second);
+            String third = AppLanguageScope.call("en-US", () -> writeText(parent, "稿.txt", "MARK2"));
+            said = json(third).path("message").asText();
+            assertEquals("稿 (2).txt", json(third).path("file_name").asText());
+            assertTrue(said.contains("was not changed") && said.contains("fileId=" + id), third);
+            assertEquals("MARK2", contentOf(third));
+            assertEquals(3, rows().size());
+            assertEveryRowHasItsOwnFile();
+        });
+    }
+
+    @Test
+    @DisplayName("write_file 查名字时另一份同名的正好写完：两份都在，都报对自己的名字")
+    void aSameNameWrittenDuringTheNameCheckKeepsBoth() throws Exception {
+        everywhere(parent -> {
+            var other = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<String>>();
+            doAnswer(call -> {
+                if (other.get() == null) {
+                    other.set(new java.util.concurrent.CompletableFuture<>());
+                    var writing = other.get();
+                    new Thread(() -> {
+                        ProjectContextHolder.setProjectId(String.valueOf(project));
+                        try { writing.complete(writeText(parent, "稿.txt", "MARK0")); }
+                        catch (Throwable e) { writing.completeExceptionally(e); }
+                        finally { ProjectContextHolder.clear(); }
+                    }).start();
+                    // 官方云里对方可能正排在这一笔后面，等不到就继续
+                    try { writing.get(1, java.util.concurrent.TimeUnit.SECONDS); }
+                    catch (java.util.concurrent.TimeoutException queued) { /* 对方在排队 */ }
+                }
+                return call.callRealMethod();
+            }).when(storage).exists(anyString());
+            String mine = writeText(parent, "稿.txt", "MARK1");
+            String theirs = other.get().get(30, java.util.concurrent.TimeUnit.SECONDS);
+            doCallRealMethod().when(storage).exists(anyString());
+            assertTrue(success(mine) && success(theirs), mine + theirs);
+            assertEquals("MARK1", contentOf(mine));
+            assertEquals("MARK0", contentOf(theirs));
+            assertEquals(java.util.Set.of("稿.txt", "稿 (1).txt"),
+                    java.util.Set.of(json(mine).path("file_name").asText(), json(theirs).path("file_name").asText()));
+            assertEquals(2, rows().size());
+            assertEveryRowHasItsOwnFile();
+        });
+    }
+
+    @Test
+    @DisplayName("write_file 只差大小写也算同名：另存带编号的一份，磁盘分不分大小写都一样")
+    void aNameDifferingOnlyInCaseIsNumbered() throws Exception {
+        everywhere(parent -> {
+            String first = writeText(parent, "Notes.md", "MARK0");
+            String second = writeText(parent, "notes.md", "MARK1");
+            assertTrue(success(second), second);
+            assertEquals("notes (1).md", json(second).path("file_name").asText());
+            assertTrue(json(second).path("message").asText().contains("fileId=" + GeneratedFileLocation.createdId(first)), second);
+            String third = writeText(parent, "NOTES.md", "MARK2");
+            assertEquals("NOTES (2).md", json(third).path("file_name").asText(), "编号也不与 notes (1).md 只差大小写");
+            assertEquals("MARK0", contentOf(first));
+            assertEquals("MARK1", contentOf(second));
+            assertEquals("MARK2", contentOf(third));
+            assertEveryRowHasItsOwnFile();
+        });
+    }
+
+    @Test
+    @DisplayName("write_file 的名字被磁盘上没登记的文件占着：另存带编号的一份，那个文件不动，回执不给编号")
+    void anUnregisteredFileIsNeverOverwritten() throws Exception {
+        everywhere(parent -> {
+            Path held = (parent == null ? root : root.resolve("文书")).resolve("稿.txt");
+            Files.createDirectories(held.getParent());
+            Files.write(held, THEIR_BYTES);
+            String out = writeText(parent, "稿.txt", "MARK1");
+            assertEquals("稿 (1).txt", json(out).path("file_name").asText());
+            assertTrue(json(out).path("message").asText().contains("稿 (1).txt"), out);
+            assertFalse(out.contains("fileId="), "没有登记就没有编号可给：" + out);
+            assertEquals("MARK1", contentOf(out));
+            assertArrayEquals(THEIR_BYTES, Files.readAllBytes(held));
+            assertEquals(1, rows().size());
+        });
+    }
+
+    @Test
+    @DisplayName("write_file 撞上同名 csv：说清那份没动，不建议 mode=overwrite（那个方式不收 csv），中英文都是")
+    void aCsvIsNotOfferedAnOverwriteThatWouldBeRefused() throws Exception {
+        everywhere(parent -> {
+            String first = writeText(parent, "清单.csv", "a,b");
+            String id = String.valueOf(GeneratedFileLocation.createdId(first));
+            String said = json(writeText(parent, "清单.csv", "c,d")).path("message").asText();
+            assertTrue(said.contains("清单 (1).csv") && said.contains("fileId=" + id) && said.contains("没有改动"), said);
+            assertFalse(said.contains("overwrite"), said);
+            said = json(AppLanguageScope.call("en-US", () -> writeText(parent, "清单.csv", "e,f"))).path("message").asText();
+            assertTrue(said.contains("清单 (2).csv") && said.contains("was not changed"), said);
+            assertFalse(said.contains("overwrite"), said);
+            assertEquals("a,b", contentOf(first));
+        });
+    }
+
+    @Test
+    @DisplayName("write_file 与在用文件夹重名：回执如实说是文件夹，不说成回收站或没登记的旧文件，中英文都是")
+    void aFolderWithTheSameNameIsCalledAFolder() throws Exception {
+        inBothDeployments(() -> {
+            String said = json(writeText(null, "文书", "MARK0")).path("message").asText();
+            assertTrue(said.contains("文书 (1)") && said.contains("文件夹") && said.contains("没有改动"), said);
+            assertFalse(said.contains("回收站") || said.contains("没有登记") || said.contains("overwrite"), said);
+            said = json(AppLanguageScope.call("en-US", () -> writeText(null, "文书", "MARK1"))).path("message").asText();
+            assertTrue(said.contains("文书 (2)") && said.contains("a folder named") && said.contains("was not changed"), said);
+            assertFalse(said.contains("recycle bin") || said.contains("overwrite"), said);
+            clearFiles();
         });
     }
 }

@@ -515,6 +515,8 @@ export default {
   "eventMemberAdded": "{who} 把 {name} 加進了案卷",
   "eventMemberRemoved": "{who} 把 {name} 移出了案卷",
   "eventMemberRoleChanged": "{who} 把 {name} 改為{role}",
+  "eventOwnerTaken": "{who} 接手了專案，成為負責人",
+  "eventOwnerAssigned": "{who} 指定 {name} 為負責人",
   "mergeTabName": "合併比對稿：{name}",
   "mergeHeadline": "合併比對稿 · {name} · {main}改了 {mainCount} 處 · {other}改了 {otherCount} 處 · 同一段兩邊都改了 {conflicts} 處",
   "mergeHeadlineReadonly": "合併稿（只讀）· {name}",

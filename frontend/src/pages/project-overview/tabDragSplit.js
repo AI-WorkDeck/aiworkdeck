@@ -75,7 +75,7 @@ export const tabDragSplitMethods = {
       if (!copy && crossPane) {
         const ok = await this.flushTabBeforePaneMove(payload.fileId, payload.fromPane)
         if (!ok) {
-          uni.showToast({ title: this.$t('editor.moveTabSaveFailed'), icon: 'none' })
+          uni.showToast({ title: this.$t(this.savedToCopyOnly(payload.fileId, payload.fromPane) ? 'editor.copyOnlyLeave' : 'editor.moveTabSaveFailed'), icon: 'none' })
           this.onTabDragEnd()
           return
         }
@@ -83,6 +83,11 @@ export const tabDragSplitMethods = {
       this.moveTabTo(payload.fileId, payload.fromPane, targetPane, beforeFileId, { copy })
       if (blockDual) uni.showToast({ title: this.$t('editor.dualOpenEditableBlocked'), icon: 'none' })
       this.onTabDragEnd()
+    },
+
+    // dev-board#2775: the tab was not let go because its edits went to a copy, all of them; not a failed save
+    savedToCopyOnly(fileId, pane) {
+      return !!(this._libreRefs || {})[pane + ':' + fileId]?.savedCopyName
     },
 
     // 能否在另一侧再开一份：会各自整份写回的可编辑实例都不行——Libre 引擎、纯文本
@@ -451,7 +456,7 @@ export const tabDragSplitMethods = {
           // 落不下来就不关（同 commitTabDrop 那道闸）。
           for (const f of this.rightFiles.slice()) {
             if (!(await this.flushTabBeforePaneMove(f.id, 'right'))) {
-              uni.showToast({ title: this.$t('editor.closeSplitSaveFailed'), icon: 'none' })
+              uni.showToast({ title: this.$t(this.savedToCopyOnly(f.id, 'right') ? 'editor.copyOnlyLeave' : 'editor.closeSplitSaveFailed'), icon: 'none' })
               return
             }
           }

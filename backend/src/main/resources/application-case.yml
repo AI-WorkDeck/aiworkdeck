@@ -38,10 +38,14 @@ server:
   # 只监听回环。对外一律经 nginx 反代（TLS 终结在 nginx）。
   # 9696 已被同机的插件云后端（cloud profile）占用，不能撞。
   address: 127.0.0.1
-  # 反代后还原真实客户端 IP（RemoteIpValve，只信回环来源的 X-Forwarded-For）。
+  # 反代后还原真实客户端 IP，只认同机 nginx 覆盖写入的 X-Real-IP，不读可追加的 X-Forwarded-For。
   # 不开的话 getRemoteAddr() 恒为 127.0.0.1，AuthAbuseGuard 的按 IP 失败锁定
   # 会退化成全站共享一把锁：任何人连错 5 次口令，所有律师的连接都被锁 10 分钟。
   forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      remote-ip-header: X-Real-IP
+      internal-proxies: '127\.\d{1,3}\.\d{1,3}\.\d{1,3}|0:0:0:0:0:0:0:1|::1'
 
 spring:
   datasource:
@@ -139,6 +143,11 @@ version:
 collab:
   eligibility:
     policy: firm-or-team
+
+# 本实例是律所案件库（dev-board#2715）：在这里建的项目记下建案人此刻所属的律所（project.firm_id），
+# 负责人注销后由同一律所的管理员接手。写死在本 profile，别的部署不出现这个键。
+lawfirm:
+  case-library: true
 
 # 插件跨文件参考的内部口（dev-board#720，spec 2026-09-18 §7.1）：只有本实例提供
 # /api/internal/ref/{list,read}，插件云后端（addin 实例）经 127.0.0.1 来问。

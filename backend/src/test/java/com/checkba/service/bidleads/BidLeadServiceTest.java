@@ -4,9 +4,11 @@
 package com.checkba.service.bidleads;
 
 import com.checkba.service.account.AccountService;
+import com.checkba.service.ai.mcp.PluginMcpException;
 import com.checkba.service.platform.ExternalProviderResolver;
 import com.checkba.service.platform.ExternalServiceProvider;
 import com.checkba.service.platform.GatewayException;
+import com.checkba.service.platform.PaidCallScope;
 import com.checkba.service.platform.PaidServicePrices;
 import com.checkba.service.platform.PlatformGatewayClient;
 import com.checkba.service.site.SiteProfileService;
@@ -33,6 +35,7 @@ import static org.mockito.Mockito.*;
 class BidLeadServiceTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String PRICE = "¥0.36 / 次";
 
     private ExternalProviderResolver resolver;
     private PlatformGatewayClient gateway;
@@ -55,7 +58,8 @@ class BidLeadServiceTest {
         when(accountService.payer()).thenReturn("cn:acct-1#gen-1");
 
         prices = mock(PaidServicePrices.class);
-        when(prices.cachedExactOpPriceText(ExternalServiceProvider.QICHACHA, "search_tenders")).thenReturn("¥0.36 / 次");
+        when(prices.cachedExactOpPriceText(ExternalServiceProvider.QICHACHA, "search_tenders")).thenReturn(PRICE);
+        when(prices.cachedExactOpPriceText(ExternalServiceProvider.QICHACHA, "get_tender_detail")).thenReturn(PRICE);
 
         sites = mock(SiteProfileService.class);
         when(sites.currentSite()).thenReturn("cn");
@@ -149,7 +153,7 @@ class BidLeadServiceTest {
                 Map.entry("userRequest", "must-not-be-sent")
         ));
 
-        BidLeadSearchResult res = service.search(8L, q);
+        BidLeadSearchResult res = service.search(8L, q, PRICE);
         assertEquals(15314, res.total());
         assertNull(res.nextCursor());
         assertEquals(1, res.leads().size());
@@ -192,25 +196,25 @@ class BidLeadServiceTest {
         when(gateway.call(eq("qichacha"), eq("get_tender_detail"), eq(Map.of("id", "f79ace25")), eq(60)))
                 .thenReturn(sseResult(detailJson));
 
-        LeadRecord first = service.detail(8L, "f79ace25");
+        LeadRecord first = service.detail(8L, "f79ace25", PRICE);
         assertEquals("完整招标公告正文内容", first.fullText());
         assertEquals("2027-01-15 09:30:00", first.deadline());
         assertEquals("广州市番禺区信访局", first.buyer());
 
         // Repeat call 5 minutes later -> hits 15-min cache, ZERO second billable gateway call!
         clock.addAndGet(5 * 60 * 1000L);
-        LeadRecord second = service.detail(8L, "f79ace25");
+        LeadRecord second = service.detail(8L, "f79ace25", PRICE);
         assertEquals(first, second);
         verify(gateway, times(1)).call(eq("qichacha"), eq("get_tender_detail"), eq(Map.of("id", "f79ace25")), eq(60));
 
         // Different account payer -> isolated cache key, must fetch separately
         when(accountService.payer()).thenReturn("cn:acct-2#gen-2");
-        service.detail(8L, "f79ace25");
+        service.detail(8L, "f79ace25", PRICE);
         verify(gateway, times(2)).call(eq("qichacha"), eq("get_tender_detail"), eq(Map.of("id", "f79ace25")), eq(60));
 
         // After 16 minutes -> cache expired, fetches fresh
         clock.addAndGet(16 * 60 * 1000L);
-        service.detail(8L, "f79ace25");
+        service.detail(8L, "f79ace25", PRICE);
         verify(gateway, times(3)).call(eq("qichacha"), eq("get_tender_detail"), eq(Map.of("id", "f79ace25")), eq(60));
     }
 
@@ -222,7 +226,7 @@ class BidLeadServiceTest {
                 .thenReturn(new PlatformGatewayClient.Result(data, 0, 0, "call"));
 
         GatewayException ex = assertThrows(GatewayException.class,
-                () -> service.search(8L, BidLeadService.queryFromMap(Map.of("keywords", List.of("法律顾问")))));
+                () -> service.search(8L, BidLeadService.queryFromMap(Map.of("keywords", List.of("法律顾问"))), PRICE));
         assertEquals(GatewayException.Kind.UPSTREAM_FAILED, ex.getKind());
     }
 
@@ -261,14 +265,14 @@ class BidLeadServiceTest {
 
         ExecutorService pool = Executors.newFixedThreadPool(3);
         try {
-            Future<LeadRecord> f1 = pool.submit(() -> service.detail(8L, "lead-A"));
+            Future<LeadRecord> f1 = pool.submit(() -> service.detail(8L, "lead-A", PRICE));
             assertTrue(enteredA.await(5, TimeUnit.SECONDS), "first lead-A call must enter gateway");
 
             // Second concurrent call for the SAME key joins the in-flight request
-            Future<LeadRecord> f2 = pool.submit(() -> service.detail(8L, "lead-A"));
+            Future<LeadRecord> f2 = pool.submit(() -> service.detail(8L, "lead-A", PRICE));
 
             // Different key lead-B MUST complete immediately without waiting for lead-A
-            Future<LeadRecord> fB = pool.submit(() -> service.detail(8L, "lead-B"));
+            Future<LeadRecord> fB = pool.submit(() -> service.detail(8L, "lead-B", PRICE));
             LeadRecord recB = fB.get(2, TimeUnit.SECONDS);
             assertEquals("lead-B", recB.leadId());
             assertEquals("B正文", recB.fullText());
@@ -304,9 +308,9 @@ class BidLeadServiceTest {
                     return sseResult(detailC);
                 });
 
-        GatewayException fail = assertThrows(GatewayException.class, () -> service.detail(8L, "lead-C"));
+        GatewayException fail = assertThrows(GatewayException.class, () -> service.detail(8L, "lead-C", PRICE));
         assertEquals(GatewayException.Kind.UPSTREAM_FAILED, fail.getKind());
-        LeadRecord recovered = service.detail(8L, "lead-C");
+        LeadRecord recovered = service.detail(8L, "lead-C", PRICE);
         assertEquals("C正文恢复成功", recovered.fullText());
         assertEquals(2, callsC.get());
     }
@@ -344,12 +348,12 @@ class BidLeadServiceTest {
                     .thenReturn(sseResult(okDetail));
 
             // First call MUST throw structured GatewayException(UPSTREAM_FAILED) and MUST NOT cache
-            GatewayException ex = assertThrows(GatewayException.class, () -> service.detail(8L, leadId),
+            GatewayException ex = assertThrows(GatewayException.class, () -> service.detail(8L, leadId, PRICE),
                     "case #" + i + " must throw GatewayException(UPSTREAM_FAILED)");
             assertEquals(GatewayException.Kind.UPSTREAM_FAILED, ex.getKind(), "case #" + i);
 
             // Second call MUST hit gateway again (proving failure was NOT cached) and recover cleanly
-            LeadRecord recovered = service.detail(8L, leadId);
+            LeadRecord recovered = service.detail(8L, leadId, PRICE);
             assertEquals("正常正文", recovered.fullText(), "case #" + i + " retry must recover");
             verify(gateway, times(2)).call(eq("qichacha"), eq("get_tender_detail"), eq(Map.of("id", leadId)), eq(60));
         }
@@ -360,7 +364,7 @@ class BidLeadServiceTest {
         when(gateway.call(eq("qichacha"), eq("search_tenders"), anyMap(), eq(60)))
                 .thenReturn(new PlatformGatewayClient.Result(badSearchData, 0, 0, "call"));
         GatewayException searchEx = assertThrows(GatewayException.class,
-                () -> service.search(8L, BidLeadService.queryFromMap(Map.of("keywords", List.of("法律顾问")))));
+                () -> service.search(8L, BidLeadService.queryFromMap(Map.of("keywords", List.of("法律顾问"))), PRICE));
         assertEquals(GatewayException.Kind.UPSTREAM_FAILED, searchEx.getKind());
     }
 
@@ -379,10 +383,172 @@ class BidLeadServiceTest {
                 "keywords", List.of("法律顾问"),
                 "regions", List.of("广东省-广州市", "江苏省\u2013苏州市", "浙江省\u2014杭州市", "四川省\uFF0D成都市")
         ));
-        service.search(8L, q);
+        service.search(8L, q, PRICE);
 
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
         verify(gateway).call(eq("qichacha"), eq("search_tenders"), captor.capture(), eq(60));
         assertEquals(List.of("广东省广州市", "江苏省苏州市", "浙江省杭州市", "四川省成都市"), captor.getValue().get("regions"));
+    }
+
+    // ---- 扣费前必须已经看到价格 ----
+
+    private static final BidLeadSearchQuery QUERY = BidLeadService.queryFromMap(Map.of("keywords", List.of("法律顾问")));
+
+    private void noCachedPrice() {
+        when(prices.cachedExactOpPriceText(anyString(), anyString())).thenReturn(null);
+    }
+
+    @Test
+    void statusFetchesThePriceWhenNoneIsStoredAndReportsBothPrices() {
+        noCachedPrice();
+        PaidServicePrices.Quote quote = new PaidServicePrices.Quote("cn", List.of(), true, "cn:acct-1#gen-1");
+        when(prices.lookUp()).thenReturn(quote);
+        when(prices.exactOpPriceText(quote, "qichacha", "search_tenders")).thenReturn("¥0.36 / 次");
+        when(prices.exactOpPriceText(quote, "qichacha", "get_tender_detail")).thenReturn("¥0.40 / 次");
+
+        BidLeadStatus status = service.status(8L);
+
+        assertEquals("¥0.36 / 次", status.priceHint());
+        assertEquals("¥0.40 / 次", status.detailPriceHint());
+        verify(prices, times(1)).lookUp();
+    }
+
+    @Test
+    void unknownPriceMeansNoPaidCallForSearchOrDetail() {
+        noCachedPrice();
+        when(prices.lookUp()).thenReturn(new PaidServicePrices.Quote("cn", List.of(), false, "cn:acct-1#gen-1"));
+
+        assertEquals("", service.status(8L).priceHint());
+        assertEquals("price_unavailable", assertThrows(PluginMcpException.class, () -> service.search(8L, QUERY, PRICE)).code());
+        assertEquals("price_unavailable", assertThrows(PluginMcpException.class, () -> service.detail(8L, "L1", PRICE)).code());
+        verify(gateway, never()).call(anyString(), anyString(), anyMap(), anyInt());
+    }
+
+    @Test
+    void callerThatShowedNoPriceOrAnOldPriceIsNotCharged() {
+        for (String shown : new String[]{null, "", "¥0.10 / 次"}) {
+            assertEquals("price_not_shown", assertThrows(PluginMcpException.class, () -> service.search(8L, QUERY, shown)).code());
+            assertEquals("price_not_shown", assertThrows(PluginMcpException.class, () -> service.detail(8L, "L1", shown)).code());
+        }
+        verify(gateway, never()).call(anyString(), anyString(), anyMap(), anyInt());
+    }
+
+    @Test
+    void detailAlreadyPaidForIsReturnedFreeEvenWhenThePriceIsUnknown() throws Exception {
+        when(gateway.call(eq("qichacha"), eq("get_tender_detail"), anyMap(), eq(60))).thenReturn(sseResult(
+                "{\"基本信息\":{\"标讯ID\":\"L1\",\"标题\":\"T\"},\"正文\":{\"正文内容\":\"正文\"}}"));
+        service.detail(8L, "L1", PRICE);
+        noCachedPrice();
+
+        assertEquals("正文", service.detail(8L, "L1", null).fullText());
+        verify(gateway, times(1)).call(eq("qichacha"), eq("get_tender_detail"), anyMap(), eq(60));
+    }
+
+    // ---- PR #2926 复核后补的几条 ----
+
+    private void livePrice(String price) {
+        PaidServicePrices.Quote quote = new PaidServicePrices.Quote("cn", List.of(), true, "cn:acct-1#gen-1");
+        when(prices.lookUp()).thenReturn(quote);
+        when(prices.exactOpPriceText(eq(quote), eq("qichacha"), anyString())).thenReturn(price);
+    }
+
+    @Test
+    void aPriceChangedOnTheWebsiteIsUsedEvenWhileTheStoredOneIsFresh() throws Exception {
+        livePrice("¥0.50 / 次");
+        when(gateway.call(eq("qichacha"), eq("search_tenders"), anyMap(), eq(60))).thenReturn(sseResult("{\"标讯列表\":[]}"));
+
+        assertEquals("¥0.50 / 次", service.status(8L).priceHint());
+        assertEquals("price_not_shown", assertThrows(PluginMcpException.class, () -> service.search(8L, QUERY, PRICE)).code());
+        assertEquals("price_not_shown", assertThrows(PluginMcpException.class, () -> service.detail(8L, "L1", PRICE)).code());
+        verify(gateway, never()).call(anyString(), anyString(), anyMap(), anyInt());
+
+        service.search(8L, QUERY, "¥0.50 / 次");
+        verify(gateway, times(1)).call(eq("qichacha"), eq("search_tenders"), anyMap(), eq(60));
+    }
+
+    @Test
+    void theAccountThatSawThePriceIsTheOneThatPays() throws Exception {
+        java.util.List<String> paidBy = new java.util.ArrayList<>();
+        when(gateway.call(eq("qichacha"), anyString(), anyMap(), eq(60))).thenAnswer(inv -> {
+            paidBy.add(PaidCallScope.payer());
+            return sseResult("{\"标讯列表\":[]}");
+        });
+        String seen = service.payerSeen(8L, service.status(8L).connectionRevision());
+        PaidCallScope.call(seen, () -> service.search(8L, QUERY, PRICE));
+        assertEquals(List.of("cn:acct-1#gen-1"), paidBy);
+
+        // 看价之后换了账户：旧界面带来的那次查询和详情都不发出去。
+        String before = service.status(8L).connectionRevision();
+        when(accountService.payer()).thenReturn("cn:acct-2#gen-2");
+        for (String revision : new String[]{before, null, "", "guess"}) {
+            String payer = service.payerSeen(8L, revision);
+            assertEquals("price_not_shown", assertThrows(PluginMcpException.class,
+                    () -> PaidCallScope.call(payer, () -> service.search(8L, QUERY, PRICE))).code());
+            assertEquals("price_not_shown", assertThrows(PluginMcpException.class,
+                    () -> PaidCallScope.call(payer, () -> service.detail(8L, "L1", PRICE))).code());
+        }
+        assertEquals(1, paidBy.size());
+    }
+
+    /** 核对过账户之后、发出之前才换账户：不论换在哪一步，都不许由后换上的账户付款。 */
+    @Test
+    void switchingAccountsHalfwayNeverChargesTheOtherAccount() throws Exception {
+        java.util.List<String> paidBy = new java.util.ArrayList<>();
+        when(gateway.call(eq("qichacha"), anyString(), anyMap(), eq(60))).thenAnswer(inv -> {
+            paidBy.add(String.valueOf(PaidCallScope.payer()));
+            return sseResult("{\"标讯列表\":[]}");
+        });
+        for (int step = 1; step <= 8; step++) {
+            int sameUntil = step;
+            for (boolean search : new boolean[]{true, false}) {
+                AtomicInteger asked = new AtomicInteger();
+                when(accountService.payer()).thenAnswer(inv ->
+                        asked.incrementAndGet() <= sameUntil ? "cn:acct-1#gen-1" : "cn:acct-2#gen-2");
+                try {
+                    PaidCallScope.call("cn:acct-1#gen-1", () -> search
+                            ? service.search(8L, QUERY, PRICE) : service.detail(8L, "L" + sameUntil, PRICE));
+                } catch (PluginMcpException refused) {
+                    assertEquals("price_not_shown", refused.code());
+                } catch (RuntimeException emptyAnswer) {
+                    // 空回复读不出详情，不是这里要看的
+                }
+            }
+        }
+        assertTrue(paidBy.stream().allMatch("cn:acct-1#gen-1"::equals), paidBy.toString());
+        assertFalse(paidBy.isEmpty());
+    }
+
+    @Test
+    void identicalSearchesAtTheSameMomentAreChargedOnce() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        when(gateway.call(eq("qichacha"), eq("search_tenders"), anyMap(), eq(60))).thenAnswer(inv -> {
+            calls.incrementAndGet();
+            entered.countDown();
+            assertTrue(release.await(5, TimeUnit.SECONDS));
+            return sseResult("{\"标讯列表\":[{\"标讯ID\":\"A\",\"标题\":\"T\"}]}");
+        });
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        try {
+            Future<BidLeadSearchResult> one = pool.submit(() -> service.search(8L, QUERY, PRICE));
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            Future<BidLeadSearchResult> two = pool.submit(() -> service.search(8L, QUERY, PRICE));
+            Thread.sleep(100);
+            assertEquals(1, calls.get());
+            // 条件不同就是另一次查询。
+            Future<BidLeadSearchResult> other = pool.submit(() ->
+                    service.search(8L, BidLeadService.queryFromMap(Map.of("keywords", List.of("争议解决"))), PRICE));
+            Thread.sleep(100);
+            release.countDown();
+            assertEquals(one.get(5, TimeUnit.SECONDS), two.get(5, TimeUnit.SECONDS));
+            other.get(5, TimeUnit.SECONDS);
+            assertEquals(2, calls.get());
+        } finally {
+            pool.shutdownNow();
+        }
+        // 做完以后再搜是新的一次。
+        service.search(8L, QUERY, PRICE);
+        assertEquals(3, calls.get());
     }
 }

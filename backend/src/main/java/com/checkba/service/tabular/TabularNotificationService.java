@@ -97,6 +97,8 @@ public class TabularNotificationService {
         if (run.getFilesTotal() < 10 || !eligible(run.getProjectId(), run.getUserId())) return;
         emit(run.getPluginId(), run.getProjectId(), run.getTableRef(), null, null, run.getUserId(), List.of(run.getUserId()),
                 "TABLE_RUN_COMPLETED", run.getId(), null);
+        // 消息中心先锁收件人那一行，案卷行只能排在它后面锁：这时案卷已删就整笔作罢（dev-board#3032）
+        if (projects.lockForImWrite(run.getProjectId()).isEmpty()) throw new com.checkba.exception.ProjectDeletedException();
     }
 
     private void emit(String pluginId, Long projectId, String tableId, Long fileId, String columnId,

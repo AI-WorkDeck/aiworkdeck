@@ -8,12 +8,13 @@ import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
 function workerMethods(paragraph) {
-  const realm = vm.createContext({ releaseUno() {},
+  const realm = vm.createContext({ releaseUno() {}, lockModel() {}, unlockModel() {}, isWriterDoc: () => false,
     xModel: { createSearchDescriptor: () => ({ setSearchString() {}, setPropertyValue() {} }),
       findFirst: () => ({ getString: () => '旧' }), findNext: () => null, setPropertyValue() {} },
     anchorBookmark: () => 'anchor', contextAround: () => ({ before: '', after: '' }),
     paragraphTextOf: () => paragraph, finalParagraphTextOf: () => paragraph,   // dev-board#2305: the write's read-back
-    anchorRange: () => ({ getString: () => '旧' }), anchorEditError: () => null, outsideAnchorEcho: () => null, ANCHOR_PREFIX: '__ai_anchor_', selectVisibly: () => true, applyMinimalRedline: () => true, hiddenViewTracked: () => false,
+    tableCellOf: () => null,   // dev-board#3097: no table in this fixture
+    anchorRange: () => ({ getString: () => '旧' }), anchorEditError: () => null, outsideAnchorEcho: () => null, ANCHOR_PREFIX: '__ai_anchor_', selectVisibly: () => true, applyMinimalRedline: () => true, finalViewTracked: () => false,
   })
   vm.runInContext(source.slice(source.indexOf('function rangeCrossesHiddenDeletion'), source.indexOf('// A failed or missing read counts as a break')), realm)   // real range writer, plain path (db#2244)
   const find = source.slice(source.indexOf('  find_text_locations(p) {'), source.indexOf('  // [verified-extend] replace the Nth'))

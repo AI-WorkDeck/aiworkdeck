@@ -423,7 +423,7 @@ class MobileApiContractTest {
     void passwordBridgeAndRestrictedChallengeMatchSpec() throws Exception {
         String sid = register("password_bridge_" + System.nanoTime());
         Long userId = com.checkba.controller.AuthController.getUserIdFromSession(sid);
-        when(accountBridge.loginWithPassword("13800138000", "password-fixture"))
+        when(accountBridge.loginWithPassword("13800138000", "password-fixture", "127.0.0.1"))
                 .thenReturn(new com.checkba.service.account.AwdkLoginService.BridgeSession(
                         "awdt_contract_fixture", userId, "fixture", "Fixture", 1L));
         mvc.perform(post("/api/auth/account-login").contentType(APPLICATION_JSON)
@@ -431,7 +431,7 @@ class MobileApiContractTest {
                 .andExpect(status().isOk()).andExpect(openApi().isValid(validator))
                 .andExpect(jsonPath("$.data.sessionId").value("awdt_contract_fixture"))
                 .andExpect(jsonPath("$.data.user.id").value(userId));
-        when(accountBridge.loginWithPhone("13800138000", "123456"))
+        when(accountBridge.loginWithPhone("13800138000", "123456", "127.0.0.1"))
                 .thenThrow(new com.checkba.service.account.PasswordSetupRequired(Map.of(
                         "passwordSetupRequired", true, "setupToken", "restricted-contract-fixture",
                         "account", "13800138000", "expiresAt", 123456789L)));
@@ -512,6 +512,54 @@ class MobileApiContractTest {
         String other = register("catalog_other_" + System.nanoTime());
         mvc.perform(get("/api/mobile/catalog/" + uid + "/files/" + fileUid + "/content").header("X-Session-Id", other))
                 .andExpect(jsonPath("$.code").value(1)).andExpect(openApi().isValid(validator));
+    }
+
+    @Test
+    void desktopCatalogLocationCarriesTruncatedSignalAndMatchesSpec() throws Exception {
+        // dev-board#2270 (Option A): >1000 entries on one device are truncated to 1000 rows.
+        // Even when two rows share a projectUid so the merged catalog has <1000 projects,
+        // every desktop location from that device carries truncated:true and matches mobile-v1.yaml.
+        String sid = register("catalog_trunc_" + System.nanoTime());
+        Long userId = com.checkba.controller.AuthController.getUserIdFromSession(sid);
+        String sharedUid = java.util.UUID.randomUUID().toString();
+        List<MobileRelayStoreService.DirEntry> entries = new java.util.ArrayList<>(1005);
+        entries.add(new MobileRelayStoreService.DirEntry("0", "Shared 0", sharedUid, null));
+        entries.add(new MobileRelayStoreService.DirEntry("1", "Shared 1", sharedUid, null));
+        for (int i = 2; i < 1005; i++) {
+            entries.add(new MobileRelayStoreService.DirEntry(String.valueOf(i), "Project " + i));
+        }
+        MobileRelayStoreService.DirectoryReplaceResult replaced =
+                relayStore.replaceDirectory(userId, "trunc-dev", "Work Mac", entries);
+        assertTrue(replaced.truncated());
+
+        MvcResult truncatedCatalog = mvc.perform(get("/api/mobile/catalog").header("X-Session-Id", sid))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(validator))
+                .andReturn();
+        JsonNode arr = om.readTree(truncatedCatalog.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertTrue(arr.isArray());
+        assertTrue(arr.size() < 1000, "Merged catalog has 999 entries (<1000) because 2 share a projectUid, actual=" + arr.size());
+        int desktopLocationsChecked = 0;
+        for (JsonNode project : arr) {
+            for (JsonNode loc : project.path("locations")) {
+                if ("desktop".equals(loc.path("kind").asText()) && "trunc-dev".equals(loc.path("deviceId").asText())) {
+                    assertTrue(loc.path("truncated").asBoolean(false),
+                            "Truncated desktop location must carry truncated:true: " + loc);
+                    desktopLocationsChecked++;
+                }
+            }
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(1000, desktopLocationsChecked);
+
+        // Once the device pushes a non-truncated directory (<=1000), truncated disappears and contract stays valid.
+        relayStore.replaceDirectory(userId, "trunc-dev", "Work Mac", List.of(
+                new MobileRelayStoreService.DirEntry("10", "Small Project")));
+        MvcResult fullCatalog = mvc.perform(get("/api/mobile/catalog").header("X-Session-Id", sid))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(validator))
+                .andReturn();
+        JsonNode fullArr = om.readTree(fullCatalog.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertFalse(fullArr.get(0).path("locations").get(0).has("truncated"));
     }
 
     @Test
@@ -649,6 +697,7 @@ class MobileApiContractTest {
         Long userId = om.readTree(mvc.perform(get("/api/auth/me").header("X-Session-Id", sid))
                 .andReturn().getResponse().getContentAsString()).path("data").path("id").asLong();
         relayStore.touchDevice(userId, "dev-transfer");
+        relayStore.replaceDirectory(userId, "dev-transfer", "Mac", java.util.List.of(new com.checkba.service.mobile.MobileRelayStoreService.DirEntry("42", "Synthetic")));
         AccountBinding binding = new AccountBinding();
         binding.setUserId(userId);
         binding.setExternalAccountId("acct-transfer-" + userId);

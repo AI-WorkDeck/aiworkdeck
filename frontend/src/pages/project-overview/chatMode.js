@@ -79,7 +79,7 @@ export function flattenProjectFileTree(nodes, parentPath = '') {
 const SCRATCH_DEFAULT_NAMES = ['临时项目', '臨時項目', '臨時專案', 'Temporary project']
 
 /**
- * 「转为正式项目」弹窗预填的名字（问题 19）：当前对话的标题优先；取不到回落项目名；
+ * 「整体转为新项目」弹窗预填的名字（问题 19）：当前对话的标题优先；取不到回落项目名；
  * 项目名只是临时项目的默认名时留空，让占位提示说话，不再预填「临时项目」。
  */
 export function promoteScratchDefaultName({ conversationTitle, projectName, extraDefaultNames = [] } = {}) {

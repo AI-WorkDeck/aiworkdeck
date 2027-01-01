@@ -25,7 +25,7 @@
       aria-modal="true"
       tabindex="-1"
       :aria-labelledby="labelId"
-      :aria-describedby="kind === 'modal' && content && !editable && title ? bodyId : null"
+      :aria-describedby="describedBy"
     >
       <template v-if="kind === 'sheet'">
         <div v-if="title" :id="titleId" class="awd-dlg__head awd-dlg__title">{{ title }}</div>
@@ -87,10 +87,17 @@
             type="checkbox"
             class="awd-dlg__check-box"
             :checked="optionOn"
+            :aria-describedby="showOptionUncheckedHint ? optionHintId : null"
             @change="optionOn = $event.target.checked"
           />
           <span class="awd-dlg__check-label">{{ optionLabel }}</span>
         </component>
+        <div
+          v-if="showOptionUncheckedHint"
+          :id="optionHintId"
+          class="awd-dlg__option-hint"
+          role="status"
+        >{{ optionUncheckedHint }}</div>
         <div class="awd-dlg__actions">
           <component
             :is="'button'"
@@ -142,9 +149,10 @@ export default {
     placeholderText: { type: String, default: '' },
     // 非空时多一个勾选项，勾上才能确认（不预勾选）
     checkLabel: { type: String, default: '' },
-    // 非空时多一个可选勾选项，结果里带 option（不影响能否确认）
+    // 非空时多一个可选勾选项，结果里带 option（不影响能否确认）；未勾选时按需显示 optionUncheckedHint
     optionLabel: { type: String, default: '' },
     optionChecked: { type: Boolean, default: false },
+    optionUncheckedHint: { type: String, default: '' },
     // 非空时多一个次要按钮（与取消同级的描边按钮），结果里带 secondary
     secondaryText: { type: String, default: '' },
     // 遮罩只压暗、不模糊背景
@@ -160,6 +168,7 @@ export default {
       draft: this.editable ? this.content : '',
       titleId: 'awd-dlg-title-' + uid,
       bodyId: 'awd-dlg-body-' + uid,
+      optionHintId: 'awd-dlg-option-hint-' + uid,
       closed: false,
       restoreFocusTo: null,
       checked: false,
@@ -170,10 +179,19 @@ export default {
     needsCheck() {
       return this.kind === 'modal' && !this.editable && !!this.checkLabel
     },
+    showOptionUncheckedHint() {
+      return this.kind === 'modal' && !!this.optionLabel && !this.editable && !!this.optionUncheckedHint && !this.optionOn
+    },
     labelId() {
       if (this.title) return this.titleId
       if (this.kind === 'modal' && this.content && !this.editable) return this.bodyId
       return null
+    },
+    describedBy() {
+      const ids = []
+      if (this.kind === 'modal' && this.content && !this.editable && this.title) ids.push(this.bodyId)
+      if (this.showOptionUncheckedHint) ids.push(this.optionHintId)
+      return ids.length ? ids.join(' ') : null
     },
   },
   mounted() {
@@ -388,6 +406,16 @@ html[data-theme='dark'] .awd-dlg {
 .awd-dlg__check-box:focus-visible {
   outline: var(--awd-focus-width) solid var(--awd-accent);
   outline-offset: var(--awd-focus-offset);
+}
+.awd-dlg__option-hint {
+  margin: var(--awd-space-2) 0 0;
+  padding: var(--awd-space-2) var(--awd-space-3);
+  border-inline-start: 2px solid var(--awd-warning);
+  border-radius: var(--awd-radius-sm);
+  background: var(--awd-warning-soft);
+  color: var(--awd-warning-text);
+  font: 400 var(--awd-font-size-body)/1.5 var(--awd-font-sans);
+  word-break: break-word;
 }
 .awd-dlg__confirm:disabled {
   opacity: 0.5;

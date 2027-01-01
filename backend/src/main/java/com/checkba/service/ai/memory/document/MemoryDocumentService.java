@@ -31,10 +31,14 @@ import java.util.regex.Pattern;
 @Service
 public class MemoryDocumentService {
     public static final String INDEX_PATH = "remember.md";
+    /** A link to the file of a memory entry: the folder and the id. No marker of a topic list fits in one. */
+    public static final Pattern NOTE_LINK = Pattern.compile("\\]\\((legacy|conversation)/([^)/<>\\r\\n]{1,256})\\.md\\)");
+    /** More characters than {@link #NOTE_LINK} or a marker of a topic list ever has. */
+    public static final int MAX_LINK_CHARS = 300;
     public static final int MAX_INDEX_HOOK_CHARS = 120;
     private static final int MAX_CONTENT_CHARS = 128 * 1024;
-    private static final String LINKS_START = "<!-- memory-topics:start -->";
-    private static final String LINKS_END = "<!-- memory-topics:end -->";
+    public static final String LINKS_START = "<!-- memory-topics:start -->";
+    public static final String LINKS_END = "<!-- memory-topics:end -->";
     private static final Pattern HEADING = Pattern.compile("(?m)^#\\s+(.+?)\\s*$");
     private static final Pattern MARKDOWN_LINK = Pattern.compile("\\[[^\\]]*]\\(([^)]+)\\)");
     private static final Pattern INLINE_MARKDOWN_LINK = Pattern.compile("\\[([^\\]]+)]\\([^)]*\\)");
@@ -54,6 +58,8 @@ public class MemoryDocumentService {
 
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.ProjectMemoryRepository projectMemories;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.service.ProjectOwnershipGuard ownership;
 
     private final long organizationTimeoutMillis;
     private final ExecutorService organizationExecutor = Executors.newFixedThreadPool(2, task -> {
@@ -110,11 +116,16 @@ public class MemoryDocumentService {
             }
             Project project = projects.findById(projectId)
                     .orElseThrow(() -> bad(LangText.of("项目不存在", "Project not found")));
+            boolean ownerless = withoutOwner("project", String.valueOf(projectId));
+            if (ownerless && spaces.findByScopeAndOwnerKey("project", String.valueOf(projectId)).isEmpty()) {
+                result.add(MemorySpaceView.unavailable("project", projectMemoryLabel(), "project_ownerless"));
+                return result;
+            }
             MemoryDocumentSpace projectSpace = ensureSpace("project", String.valueOf(projectId),
                     project.getName() == null || project.getName().isBlank() ? projectMemoryLabel() : project.getName());
             // The label is set when the space is created; follow later renames so Settings and
             // the model's "## <matter> [project]" heading use the current name (patrol 1205-0310).
-            if (project.getName() != null && !project.getName().isBlank()
+            if (!ownerless && project.getName() != null && !project.getName().isBlank()
                     && !project.getName().equals(projectSpace.getLabel())) {
                 projectSpace.setLabel(project.getName());
                 projectSpace = spaces.save(projectSpace);
@@ -130,8 +141,8 @@ public class MemoryDocumentService {
         if (organizations.handles(spaceId)) return organizations.listFiles(requireUser(userId), spaceId);
         return required(FirstCreate.run(transactions, () -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, false, true);
-            ensureIndex(access.space());
-            return documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(spaceId).stream()
+            if (!access.ownerless()) ensureIndex(access.space());
+            return visibleDocuments(access.space()).stream()
                     .map(d -> toView(d, access.writable(), false)).toList();
         }));
     }
@@ -141,10 +152,16 @@ public class MemoryDocumentService {
         if (organizations.handles(spaceId)) return organizations.read(requireUser(userId), spaceId, path);
         return required(FirstCreate.run(transactions, () -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, false, INDEX_PATH.equals(path));
-            if (INDEX_PATH.equals(path)) ensureIndex(access.space());
+            if (INDEX_PATH.equals(path)) {
+                if (access.ownerless() && documents.findBySpaceIdAndPath(spaceId, path).filter(d -> !d.isDeleted()).isEmpty())
+                    return toView(emptyIndex(access.space(), new MemoryDocument()), false, true);
+                if (!access.ownerless()) ensureIndex(access.space());
+            }
             MemoryDocument document = documents.findBySpaceIdAndPath(spaceId, path)
                     .filter(d -> !d.isDeleted()).orElseThrow(() -> bad(LangText.of("记忆文件不存在", "Memory file not found")));
-            return toView(document, access.writable(), true);
+            String source = document.getSourceMemoryUid();
+            if (source != null && conversationOnly(access.space()).contains(source)) throw bad(LangText.of("记忆文件不存在", "Memory file not found"));
+            return shown(access, document);
         }));
     }
 
@@ -159,6 +176,7 @@ public class MemoryDocumentService {
         MemoryFileView saved = required(FirstCreate.run(transactions, () -> {
             before.clear();
             LocalAccess access = requireLocalAccess(userId, spaceId, true);
+            rejectConversationOnly(access.space(), path);
             legacyEntries.findCardSource(spaceId, path).forEach(row -> before.add(MemoryEntry.builder()
                     .projectId((Long) row[0]).memoryKey((String) row[1]).memoryValue((String) row[2]).build()));
             return writeLocal(access.space(), userId, path, content, expectedRevision, null);
@@ -177,6 +195,7 @@ public class MemoryDocumentService {
         List<MemoryEntry> gone = new ArrayList<>(1);
         transactions.executeWithoutResult(status -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, true);
+            rejectConversationOnly(access.space(), path);
             beginReduction(access.space());
             MemoryDocument document = documents.findLockedBySpaceIdAndPath(spaceId, path)
                     .filter(d -> !d.isDeleted()).orElseThrow(() -> bad(LangText.of("记忆文件不存在", "Memory file not found")));
@@ -287,11 +306,11 @@ public class MemoryDocumentService {
         return required(FirstCreate.run(transactions, () -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, false);
             String needle = query.toLowerCase(Locale.ROOT);
-            return documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(spaceId).stream()
-                    .filter(d -> d.getPath().toLowerCase(Locale.ROOT).contains(needle)
-                            || d.getTitle().toLowerCase(Locale.ROOT).contains(needle)
-                            || d.getContent().toLowerCase(Locale.ROOT).contains(needle))
-                    .limit(capped).map(d -> toView(d, access.writable(), true)).toList();
+            return visibleDocuments(access.space()).stream().map(d -> shown(access, d))
+                    .filter(d -> d.path().toLowerCase(Locale.ROOT).contains(needle)
+                            || d.title().toLowerCase(Locale.ROOT).contains(needle)
+                            || d.content().toLowerCase(Locale.ROOT).contains(needle))
+                    .limit(capped).toList();
         }));
     }
 
@@ -302,12 +321,12 @@ public class MemoryDocumentService {
         if (!MemoryEntry.MemoryScope.USER.equals(scope)
                 && !MemoryEntry.MemoryScope.GLOBAL.equals(scope)
                 && !MemoryEntry.MemoryScope.PROJECT.equals(scope)
-                && !MemoryEntry.MemoryScope.FILE.equals(scope)
-                && !MemoryEntry.MemoryScope.CONVERSATION.equals(scope)) return null;
+                && !MemoryEntry.MemoryScope.FILE.equals(scope)) return null; // conversation: never on a page others read
         boolean userScope = MemoryEntry.MemoryScope.USER.equals(scope)
                 || MemoryEntry.MemoryScope.GLOBAL.equals(scope);
         Long owner = userScope ? entry.getUserId() : entry.getProjectId();
         if (owner == null) return null;
+        if (!userScope && ownership != null) ownership.requireWritable(owner);
         beginMutation(userScope ? "user" : "project", String.valueOf(owner));
         if (entry.getUid() == null || entry.getUid().isBlank()) {
             entry.setUid(UUID.randomUUID().toString());
@@ -351,6 +370,35 @@ public class MemoryDocumentService {
             }
         }
         return writeLocal(space, entry.getUserId(), path, content, 0, entry.getUid());
+    }
+
+    /**
+     * Expired notes of one conversation go together with their pages. Once the row is gone nothing marks the page as
+     * hidden, so the page goes in the same transaction and the index loses its link (dev-board#2668). A note that is
+     * no longer expired, unprotected and of one conversation when this runs is left alone, page and all.
+     */
+    @Transactional
+    public void retireConversationNotes(Collection<String> uids) {
+        LocalDateTime now = LocalDateTime.now();
+        Map<String, MemoryDocumentSpace> touched = new LinkedHashMap<>();
+        for (String uid : uids) {
+            if (uid == null) continue;
+            legacyEntries.findFirstByUid(uid).ifPresent(entry -> {
+                if (entry.getProjectId() != null) beginReduction("project", String.valueOf(entry.getProjectId()));
+            });
+            // Checked again here: the note may have been protected, renewed or moved since it was selected.
+            if (legacyEntries.deleteIfStillExpiredConversation(uid, now) == 0) continue;
+            documents.findBySourceMemoryUid(uid).filter(d -> !d.isDeleted()).ifPresent(page -> {
+                MemoryDocumentSpace space = spaces.findById(page.getSpaceId()).orElseThrow();
+                beginReduction(space);
+                page.setDeleted(true);
+                page.setRevision(page.getRevision() + 1);
+                page.setUpdatedAt(LocalDateTime.now());
+                documents.save(page);
+                touched.put(space.getId(), space);
+            });
+        }
+        touched.values().forEach(space -> refreshIndex(space, null, true));
     }
 
     /** Git 墓碑回灌的统一落点：旧行、文档墓碑和索引更新在同一事务中完成。 */
@@ -420,8 +468,8 @@ public class MemoryDocumentService {
             Collections.reverse(spacesHere);
             for (MemorySpaceView space : spacesHere) {
                 if (space.id() == null || !space.readable()) continue;
-                requireLocalAccess(userId, space.id(), false);
-                documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(space.id()).stream()
+                LocalAccess access = requireLocalAccess(userId, space.id(), false);
+                visibleDocuments(access.space()).stream()
                         .filter(d -> d.getPath().startsWith(KEPT))
                         .sorted(Comparator.comparing(MemoryDocument::getUpdatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                         .map(d -> keptPage(d, space))
@@ -577,18 +625,7 @@ public class MemoryDocumentService {
         beginMutation(space.getScope(), space.getOwnerKey());
         current = documents.findLockedBySpaceIdAndPath(space.getId(), INDEX_PATH).orElse(null);
         if (current != null && !current.isDeleted()) return current;
-        MemoryDocument index = current == null ? new MemoryDocument() : current;
-        index.setSpaceId(space.getId());
-        index.setPath(INDEX_PATH);
-        // The heading follows the UI language at creation (the stored space label may be from
-        // another language). Existing files are never rewritten (dev-board#2139).
-        String heading = indexHeading(space);
-        index.setTitle(heading);
-        index.setContent("# " + heading + "\n\n" + LINKS_START + "\n" + LINKS_END + "\n");
-        index.setDeleted(false);
-        index.setRevision(current == null ? 1 : current.getRevision() + 1);
-        index.setUpdatedAt(LocalDateTime.now());
-        MemoryDocument saved = documents.saveAndFlush(index);
+        MemoryDocument saved = documents.saveAndFlush(emptyIndex(space, current == null ? new MemoryDocument() : current));
         if (saved.getSourceMemoryUid() == null) {
             saved.setSourceMemoryUid(UUID.randomUUID().toString());
             saved = documents.saveAndFlush(saved);
@@ -598,14 +635,110 @@ public class MemoryDocumentService {
         return saved;
     }
 
+    private static MemoryDocument emptyIndex(MemoryDocumentSpace space, MemoryDocument index) {
+        index.setSpaceId(space.getId());
+        index.setPath(INDEX_PATH);
+        // The heading follows the UI language at creation (the stored space label may be from
+        // another language). Existing files are never rewritten (dev-board#2139).
+        String heading = indexHeading(space);
+        index.setTitle(heading);
+        index.setContent("# " + heading + "\n\n" + LINKS_START + "\n" + LINKS_END + "\n");
+        index.setDeleted(false);
+        index.setRevision(index.getRevision() + 1); // 1 for a new one
+        index.setUpdatedAt(LocalDateTime.now());
+        return index;
+    }
+
+    /**
+     * 负责人已注销、还没有人接手的项目（dev-board#2715）：成员照常读，不问余额、不锁谁的账户，也不补建任何东西；
+     * 写入由 hasWritePermission 与 {@link com.checkba.service.ProjectWriteGate} 拒绝。
+     */
+    private boolean withoutOwner(String scope, String key) {
+        return "project".equals(scope) && ownership != null && !ownership.hasActiveOwner(parseLong(key));
+    }
+
+    /** The page of a note of one conversation does not exist for anyone else: not to read, not to write, not to delete. */
+    private void rejectConversationOnly(MemoryDocumentSpace space, String path) {
+        String source = documents.findSourceMemoryUid(space.getId(), path).orElse(null);
+        if (source != null && conversationOnly(space).contains(source))
+            throw bad(LangText.of("记忆文件不存在", "Memory file not found"));
+    }
+
+    /**
+     * Notes that belong to one conversation only. Earlier versions copied them into the memory of the project, which every
+     * member and their AI reads; those copies stay in the database but are not shown.
+     */
+    private Set<String> conversationOnly(MemoryDocumentSpace space) {
+        return "project".equals(space.getScope()) ? legacyEntries.findConversationOnlyUids(parseLong(space.getOwnerKey())) : Set.of();
+    }
+
+    private List<MemoryDocument> visibleDocuments(MemoryDocumentSpace space) {
+        Set<String> hidden = conversationOnly(space);
+        return documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(space.getId()).stream()
+                .filter(d -> d.getSourceMemoryUid() == null || !hidden.contains(d.getSourceMemoryUid())).toList();
+    }
+
+    /** With its text. An index saved by an earlier version still names the hidden notes, so its links are made anew. */
+    private MemoryFileView shown(LocalAccess access, MemoryDocument document) {
+        MemoryFileView view = toView(document, access.writable(), true);
+        if (!INDEX_PATH.equals(document.getPath()) || conversationOnly(access.space()).isEmpty()) return view;
+        return new MemoryFileView(view.path(), view.title(), currentIndex(access.space(), document), view.revision(), view.updatedAt(), view.writable());
+    }
+
+    private String currentIndex(MemoryDocumentSpace space, MemoryDocument index) {
+        return replaceManagedLinks(index.getContent(), managedLinks(visibleTopics(space)));
+    }
+
+    private List<MemoryDocument> visibleTopics(MemoryDocumentSpace space) {
+        return visibleDocuments(space).stream().filter(d -> !INDEX_PATH.equals(d.getPath())).toList();
+    }
+
+    /**
+     * An index without the managed links to notes that nobody else has, or to files of one conversation. Text outside
+     * the managed blocks belongs to a person and stays. Used on what goes to and comes from other computers, where an
+     * earlier version may have written the index.
+     */
+    public static String withLinksOnlyTo(String content, java.util.function.Predicate<String> sharedUid) {
+        return withoutLinks(content, link -> "conversation".equals(link.group(1)) || !sharedUid.test(link.group(2)));
+    }
+
+    /**
+     * Without the lines that hold an {@code unwanted} link inside a topic list. Every block between the markers counts,
+     * one that is not closed up to the end of the text; the rest is returned as it is.
+     */
+    private static String withoutLinks(String content, java.util.function.Predicate<Matcher> unwanted) {
+        int start = content == null ? -1 : content.indexOf(LINKS_START);
+        if (start < 0) return content;
+        StringBuilder out = new StringBuilder(content.length());
+        int done = 0;
+        while (start >= 0) {
+            int from = start + LINKS_START.length(), end = content.indexOf(LINKS_END, from);
+            if (end < 0) end = content.length();
+            out.append(content, done, from);
+            for (int line = from; line < end; ) {
+                int next = content.indexOf('\n', line) + 1;
+                if (next == 0 || next > end) next = end;
+                Matcher link = NOTE_LINK.matcher(content).region(line, next);
+                boolean keep = true;
+                while (keep && link.find()) keep = !unwanted.test(link);
+                if (keep) out.append(content, line, next);
+                line = next;
+            }
+            done = end;
+            start = content.indexOf(LINKS_START, end);
+        }
+        return out.append(content, done, content.length()).toString();
+    }
+
     private void refreshIndex(MemoryDocumentSpace space, Long userId) { refreshIndex(space,userId,false); }
     private void refreshIndex(MemoryDocumentSpace space, Long userId, boolean reducing) {
         MemoryDocument index = reducing ? documents.findLockedBySpaceIdAndPath(space.getId(),INDEX_PATH).filter(d->!d.isDeleted()).orElse(null) : ensureIndex(space);
         if(index==null)return; // Deletion never recreates content that cleanup already removed.
-        List<MemoryDocument> topics = documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(space.getId()).stream()
-                .filter(d -> !INDEX_PATH.equals(d.getPath())).toList();
-        String content = replaceManagedLinks(index.getContent(), managedLinks(topics));
+        String content = currentIndex(space, index);
         if (reducing && content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > index.getContent().getBytes(java.nio.charset.StandardCharsets.UTF_8).length) return;
+        Set<String> hidden = conversationOnly(space);
+        // Only a link to a hidden note would go: readers do not see it, and saving would give old text a new time for the sync
+        if (content.equals(withoutLinks(index.getContent(), link -> "legacy".equals(link.group(1)) && hidden.contains(link.group(2))))) return;
         if (!content.equals(index.getContent())) {
             if(!reducing)beginMutation(space.getScope(),space.getOwnerKey());
             index.setContent(content);
@@ -641,13 +774,15 @@ public class MemoryDocumentService {
         if (!readable || (write && !writable)) throw denied(write
                 ? LangText.of("无权修改这个记忆空间", "No permission to modify this memory space")
                 : LangText.of("无权读取这个记忆空间", "No permission to read this memory space"));
+        boolean ownerless = withoutOwner(space.getScope(), space.getOwnerKey());
+        if (ownerless && !write) return new LocalAccess(space, writable, true);
         // 读时要补建索引的（复审第 7 轮）：问云端状态可能先锁所有者写绑定，补建又要锁操作人，所以先整组锁住
         if(mayCreateIndex && documents.findBySpaceIdAndPath(space.getId(),INDEX_PATH).filter(d->!d.isDeleted()).isEmpty())
             lockSpaceWriteSet(space.getScope(),space.getOwnerKey());
         // 写入不在这里问云端状态：它可能顺带锁所有者写绑定，须等 beginMutation/beginReduction 先整组锁住（dev-board#2701）
         if(!write && cloudEnabled(space.getScope(),space.getOwnerKey()) && !cloudQuota.canRead(billingOwner(space.getScope(),space.getOwnerKey())))
             throw denied(com.checkba.service.mobile.CloudBillingText.get("readUnavailable"));
-        return new LocalAccess(space, writable);
+        return new LocalAccess(space, writable, ownerless);
     }
 
     private MemoryDocumentSpace ensureSpace(String scope, String ownerKey, String label) {
@@ -703,7 +838,7 @@ public class MemoryDocumentService {
         if(spaces.findByScopeAndOwnerKey("user",String.valueOf(userId)).isEmpty())owners.add(userId);
         if(projectId!=null && spaces.findByScopeAndOwnerKey("project",String.valueOf(projectId)).isEmpty()
                 && projectMembers.hasReadPermission(projectId,userId) && !projectMembers.isClient(projectId,userId)) {
-            Long owner=spaceOwner("project",String.valueOf(projectId));
+            Long owner=withoutOwner("project",String.valueOf(projectId))?null:spaceOwner("project",String.valueOf(projectId));
             if(owner!=null)owners.add(owner);
         }
         if(!owners.isEmpty())cloudQuota.lockWriteSet(owners);
@@ -817,9 +952,7 @@ public class MemoryDocumentService {
 
     private String canonicalIndexContent(MemoryDocumentSpace space, String content) {
         validateIndexLinks(space, content);
-        List<MemoryDocument> topics = documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(space.getId()).stream()
-                .filter(d -> !INDEX_PATH.equals(d.getPath())).toList();
-        return replaceManagedLinks(content, managedLinks(topics));
+        return replaceManagedLinks(content, managedLinks(visibleTopics(space)));
     }
 
     private void validateIndexLinks(MemoryDocumentSpace space, String content) {
@@ -1088,6 +1221,6 @@ public class MemoryDocumentService {
     private static MemoryDocumentException bad(String message) { return new MemoryDocumentException(400, message); }
     private static MemoryDocumentException denied(String message) { return new MemoryDocumentException(403, message); }
     private static MemoryDocumentException conflict(String message) { return new MemoryDocumentException(409, message); }
-    private record LocalAccess(MemoryDocumentSpace space, boolean writable) {}
+    private record LocalAccess(MemoryDocumentSpace space, boolean writable, boolean ownerless) {}
     private record OrganizationIndex(MemorySpaceView space, MemoryFileView file) {}
 }

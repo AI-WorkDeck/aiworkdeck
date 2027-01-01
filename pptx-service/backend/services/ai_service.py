@@ -7,7 +7,7 @@ import os
 import json
 import re
 import logging
-import requests
+from io import BytesIO
 from typing import List, Dict, Optional, Union
 from textwrap import dedent
 from PIL import Image
@@ -28,8 +28,14 @@ from .prompts import (
 )
 from .ai_providers import get_text_provider, get_image_provider, TextProvider, ImageProvider
 from config import get_config
+from utils import safe_fetch
 
 logger = logging.getLogger(__name__)
+
+
+class EmptyModelResponseError(RuntimeError):
+    """Website gateway returned an empty response; never auto-retried by tenacity (dev-board#3172)."""
+    pass
 
 
 class ProjectContext:
@@ -229,6 +235,8 @@ class AIService:
         # 调用AI生成文本（根据 enable_text_reasoning 配置调整 thinking_budget）
         actual_budget = self._get_text_thinking_budget()
         response_text = self.text_provider.generate_text(prompt, thinking_budget=actual_budget)
+        if getattr(self.text_provider, "is_website_gateway", False) and not (response_text or "").strip():
+            raise EmptyModelResponseError("Website gateway returned an empty response")
         
         try:
             return parse_first_json(response_text)
@@ -273,6 +281,8 @@ class AIService:
             )
         else:
             raise ValueError("text_provider 不支持图片输入")
+        if getattr(self.text_provider, "is_website_gateway", False) and not (response_text or "").strip():
+            raise EmptyModelResponseError("Website gateway returned an empty response")
         
         try:
             return parse_first_json(response_text)
@@ -309,11 +319,11 @@ class AIService:
         """
         try:
             logger.debug(f"Downloading image from URL: {url}")
-            response = requests.get(url, timeout=30, stream=True)
-            response.raise_for_status()
+            # [checkba] dev-board#2624: the URL comes from project material; every hop is address-checked
+            data = safe_fetch.fetch(url, max_bytes=safe_fetch.IMAGE_MAX_BYTES, timeout=30)
             
             # 从响应内容创建 PIL Image
-            image = Image.open(response.raw)
+            image = Image.open(BytesIO(data))
             # 确保图片被加载
             image.load()
             logger.debug(f"Successfully downloaded image: {image.size}, {image.mode}")

@@ -80,6 +80,7 @@ export const REASON_KEYS = {
   no_firm: 'team.memoryNoFirm',
   no_project: 'team.memoryReasonNoProject',
   project_forbidden: 'team.memoryReasonProjectForbidden',
+  project_ownerless: 'team.memoryReasonProjectOwnerless',
   team_unavailable: 'team.memoryReasonTemporarilyUnavailable',
   firm_unavailable: 'team.memoryReasonTemporarilyUnavailable',
   shared_unavailable: 'team.memoryReasonTemporarilyUnavailable',

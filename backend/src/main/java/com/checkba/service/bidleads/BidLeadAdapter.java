@@ -18,9 +18,9 @@ public interface BidLeadAdapter {
     /** Whether this adapter is ready to serve requests for {@code userId}. */
     boolean isAvailable(Long userId);
 
-    /** Search tender/bid announcements. */
-    BidLeadSearchResult search(Long userId, BidLeadSearchQuery query);
+    /** Search tender/bid announcements. {@code priceShown} is the price text the user has on screen. */
+    BidLeadSearchResult search(Long userId, BidLeadSearchQuery query, String priceShown);
 
     /** Fetch full detail for a single tender/bid announcement. */
-    LeadRecord detail(Long userId, String leadId);
+    LeadRecord detail(Long userId, String leadId, String priceShown);
 }

@@ -25,8 +25,10 @@
  * @param {object} libreRefs      形如 { 'left:123': inst }，来自 project-overview 的 _libreRefs
  * @param {object|object[]} plainTextRefs  形如 { left: inst, right: inst }，来自 _plainTextRefs；
  *                                       也可以是这类表的数组（加上 _drawioRefs）
- * @returns {Promise<{flushed: number, failed: number}>}
+ * @returns {Promise<{flushed: number, failed: number, copyOnly?: true}>} copyOnly: every editor counted as failed has
+ *   all its edits in a copy (dev-board#2775); the file itself was not written, so it still counts as failed
  */
+// unsaved: a Set that receives the editors that could not be saved, for a caller that names them.
 // final: the editors are about to go (leaving the workbench, logging out, quitting); a PPT text still being edited is
 // ended so its text is saved (LibreOfficeEditor.settleEngineInput).
 // A clean editor waiting to reload the file from disk (version restore, checkpoint) has nothing of its own to save;
@@ -35,10 +37,9 @@ export function reloadPendingClean(inst) {
   return !!(inst && inst._pendingReload && !inst.dirty && !inst.saving)
 }
 
-export async function flushDirtyEditors(libreRefs, plainTextRefs, { timeoutMs = 10000, final = false } = {}) {
+export async function flushDirtyEditors(libreRefs, plainTextRefs, { timeoutMs = 10000, final = false, unsaved: failed = new Set() } = {}) {
   const textLike = () => [].concat(plainTextRefs || []).flatMap(refs => Object.values(refs || {}))
   let flushed = 0
-  const failed = new Set()
 
   const attempt = async (inst) => {
     try {
@@ -74,5 +75,6 @@ export async function flushDirtyEditors(libreRefs, plainTextRefs, { timeoutMs = 
   for (const inst of textLike()) {
     if (inst && inst.file && (inst.dirty || inst.saving)) failed.add(inst)
   }
-  return { flushed, failed: failed.size }
+  const copyOnly = failed.size > 0 && [...failed].every(inst => inst.savedCopyName && !inst.saving)
+  return { flushed, failed: failed.size, ...(copyOnly ? { copyOnly } : {}) }
 }

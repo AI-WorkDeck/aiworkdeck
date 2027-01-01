@@ -366,4 +366,40 @@ class PlatformGatewayClientTest {
         client.call("pkulaw", "search", Map.of(), 30);
         assertEquals(2, transport.calls.size());
     }
+
+    @Test
+    @DisplayName("dev-board#3172：service_unavailable 的 503 提示暂时不可用，与真正没开通区分开")
+    void serviceUnavailable503IsDistinguishedFromDisabledService() {
+        String updating503 = "{\"error\":\"service_unavailable\",\"message\":\"The service is updating, please try again in a moment.\"}";
+
+        transport.reply(503, updating503);
+        GatewayException unavailableZh = assertThrows(GatewayException.class,
+                () -> client.call("search", "web", Map.of("query", "x"), 30));
+        assertEquals(1, transport.calls.size(), "HTTP 503 不重试");
+        assertEquals(GatewayException.Kind.GATEWAY_UNREACHABLE, unavailableZh.getKind());
+        assertTrue(unavailableZh.getMessage().contains("暂时不可用"), unavailableZh.getMessage());
+        assertFalse(unavailableZh.getMessage().contains("暂未开放"), unavailableZh.getMessage());
+
+        transport.reply(503, updating503);
+        GatewayException unavailableEn = com.checkba.service.AppLanguageScope.call("en-US", () ->
+                assertThrows(GatewayException.class,
+                        () -> client.call("search", "web", Map.of("query", "x"), 30)));
+        assertEquals(GatewayException.Kind.GATEWAY_UNREACHABLE, unavailableEn.getKind());
+        assertTrue(unavailableEn.getMessage().contains("temporarily unavailable"), unavailableEn.getMessage());
+        assertFalse(unavailableEn.getMessage().contains("not available yet"), unavailableEn.getMessage());
+
+        // 真正未开通/未配置仍按 SERVICE_DISABLED 处理，提示不同
+        transport.reply(503, "{\"error\":\"not_configured\"}");
+        GatewayException notConfigured = assertThrows(GatewayException.class,
+                () -> client.call("search", "web", Map.of(), 30));
+        assertEquals(GatewayException.Kind.SERVICE_DISABLED, notConfigured.getKind());
+        assertEquals("该服务暂未开放，请稍后重试", notConfigured.getMessage());
+        assertFalse(notConfigured.getMessage().equals(unavailableZh.getMessage()));
+
+        transport.reply(409, "{\"error\":\"service_disabled\"}");
+        GatewayException disabled = assertThrows(GatewayException.class,
+                () -> client.call("qichacha", "search", Map.of(), 30));
+        assertEquals(GatewayException.Kind.SERVICE_DISABLED, disabled.getKind());
+        assertEquals("该服务暂未开放，请稍后重试", disabled.getMessage());
+    }
 }

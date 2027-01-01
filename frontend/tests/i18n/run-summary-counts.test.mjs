@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { createI18n } from 'vue-i18n'
 
 const LOCALES = fileURLToPath(new URL('../../src/locales/', import.meta.url))
-const KEYS = ['timelineExecuted', 'timelineExecuting', 'timelineExecutionError', 'timelineAwaitingApproval', 'roundsN']
+const KEYS = ['timelineExecuted', 'timelineExecuting', 'timelineExecutionError', 'timelineAwaitingApproval', 'roundsN', 'wroteOnly', 'wroteOnlyNotice']
 const codes = readdirSync(LOCALES).filter(d => /^[a-z]{2}-[A-Z]{2}$/.test(d))
 const messages = {}
 for (const c of codes) messages[c] = { chat: (await import(join(LOCALES, c, 'chat.js'))).default }

@@ -26,6 +26,8 @@ import static org.mockito.Mockito.*;
 public final class AnswerHost {
     public static final String MAIN = "anthropic/claude-opus-5.5", SECOND = "deepseek/deepseek-v4-flash";
 
+    public record RawReply(int status, String contentType, String body) {}
+
     /** The models that were asked, in order. */
     public final List<String> asked = new CopyOnWriteArrayList<>();
     /** The last request as the model got it. */
@@ -50,6 +52,14 @@ public final class AnswerHost {
             lastRequest = request.toString();
             onAsk.accept(model);
             Object what = does.getOrDefault(model, "{\"status\":\"answer\",\"answer\":\"最长六个月。\"}");
+            if (what instanceof RawReply raw) {
+                byte[] reply = raw.body().getBytes(StandardCharsets.UTF_8);
+                x.getResponseHeaders().set("Content-Type", raw.contentType());
+                x.sendResponseHeaders(raw.status(), reply.length);
+                x.getResponseBody().write(reply);
+                x.close();
+                return;
+            }
             boolean stream = request.path("stream").asBoolean() && !(what instanceof Integer);
             Map<String, Object> body = new HashMap<>();
             if (what instanceof Integer) body.put("error", Map.of("message", "refused"));
@@ -98,7 +108,7 @@ public final class AnswerHost {
         models.setAiRegionPolicyForTest(policy);
     }
 
-    public void reset() { asked.clear(); does.clear(); onAsk = model -> { }; tokens = new int[]{10, 2}; }
+    public void reset() { lastRequest = ""; asked.clear(); does.clear(); onAsk = model -> { }; tokens = new int[]{10, 2}; }
 
     public void close() { server.stop(0); }
 }

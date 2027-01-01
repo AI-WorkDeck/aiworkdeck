@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=update", "spring.jpa.show-sql=false"})
@@ -55,6 +56,32 @@ abstract class MeetingOriginalDatabaseTest {
         var m = new MeetingRecording(); m.setProjectId(p.getId()); m.setCreatedBy(1L); m.setTitle("Synthetic recording");
         m.setStatus("TRANSCRIBING"); m.setTranscribingStartedAt(LocalDateTime.now()); m.setTranscriptJson(text);
         return meetings.saveAndFlush(m);
+    }
+
+    /** A recording without attempt or task ID is keyed by its start time; both databases round that to microseconds. */
+    @Test void startTimeRoundedByTheDatabaseIsStillTheSameTranscription() {
+        for (int nanos : new int[]{123_999_600, 123_999_500, 123_999_499, 999_999_600}) {
+            var m = recording(null);
+            var started = LocalDateTime.of(2026, 12, 31, 23, 59, 59, nanos);
+            m.setTranscribingStartedAt(started);
+            m = meetings.saveAndFlush(m);
+            assertEquals(started, m.getTranscribingStartedAt(), "the saved instance keeps its nanoseconds");
+            var stored = meetings.findById(m.getId()).orElseThrow().getTranscribingStartedAt();
+            assertEquals(started.plusNanos(500).truncatedTo(ChronoUnit.MICROS), stored);
+
+            assertNotNull(meetings.updateAutoInterview(m, MeetingRecording.AUTO_PENDING), "workflow update lost at " + nanos);
+            assertEquals("text", meetings.publishTranscript(m, "text", null, false).getTranscriptJson(), "transcript lost at " + nanos);
+            // Keys already in the database were computed from the stored time: same key, so a repeated result adds nothing.
+            meetings.publishTranscript(meetings.findById(m.getId()).orElseThrow(), "again", null, false);
+            var originals = meetings.readOriginals(m.getId());
+            assertEquals(1, originals.size());
+            assertEquals("local:" + stored.truncatedTo(ChronoUnit.MILLIS), originals.get(0).getAttemptKey());
+
+            var submitted = recording(null);
+            submitted.setTranscribingStartedAt(started);
+            submitted = meetings.saveAndFlush(submitted);
+            assertNotNull(meetings.recordSubmittedTask(submitted, "task-" + nanos, true), "task number lost at " + nanos);
+        }
     }
 
     @Test void legacyMigrationIsIdempotentAndDoesNotInventMetadata() {

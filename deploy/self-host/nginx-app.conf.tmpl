@@ -15,6 +15,8 @@ server {
 
     location ^~ /api/internal/ { return 404; }
     location /api/ { proxy_pass http://127.0.0.1:9898; }
+    # 对外分享的表格：页面与它的静态文件都由后端给出
+    location ~ ^/(share/tabular|tabular-share)/ { proxy_pass http://127.0.0.1:9898; }
     location = /zetaoffice/lowa/soffice.wasm {
         types { } default_type application/wasm;
         add_header Cross-Origin-Opener-Policy same-origin always;

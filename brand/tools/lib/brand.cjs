@@ -122,12 +122,13 @@ function lockupPath(loaded, locale, { onDark = false } = {}) {
   return assetPath(loaded, `${at}${onDark && (own || main).lockupOnDark ? 'lockupOnDark' : 'lockup'}`)
 }
 
-/** Public keys as PEM text: 'update' and 'trial' give one or null, 'registry' and 'pack' give a list. */
+/** Public keys as PEM text: 'update', 'updateNext' and 'trial' give one or null, 'registry' and 'pack' give a list. */
 function publicKeys(loaded, kind) {
   const { update, trust } = loaded.brand
   const pem = (rel) => (rel && rel !== 'TODO' ? fs.readFileSync(inside(loaded.dir, rel), 'utf8').trim() : null)
   const list = (rels) => (rels || []).map(pem).filter(Boolean)
   if (kind === 'update') return pem(update.publicKey)
+  if (kind === 'updateNext') return pem(update.nextPublicKey)
   if (kind === 'trial') return pem(trust.trialCodeKey)
   if (kind === 'registry') return list(trust.registryKeys)
   if (kind === 'pack') return list(trust.packKeys || trust.registryKeys)
@@ -195,7 +196,7 @@ function resolveBrand(loaded) {
     theme: loaded.theme,
     pricing: loaded.pricing || null,
     upstreamNotice: UPSTREAM_NOTICE,
-    keys: Object.fromEntries(['update', 'registry', 'pack', 'trial'].map((k) => [k, publicKeys(loaded, k)])),
+    keys: Object.fromEntries(['update', 'updateNext', 'registry', 'pack', 'trial'].map((k) => [k, publicKeys(loaded, k)])),
     tokens: Object.fromEntries(enabledSites(loaded).map((site) => [site, Object.fromEntries(locales.map((l) => [l, tokenValues(loaded, l, site)]))])),
   }
 }

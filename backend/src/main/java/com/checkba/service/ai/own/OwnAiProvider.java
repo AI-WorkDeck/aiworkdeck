@@ -5,6 +5,7 @@ package com.checkba.service.ai.own;
 
 import com.checkba.service.LangText;
 import com.checkba.service.ai.AllowedModels;
+import org.springframework.util.StringUtils;
 
 import java.net.URI;
 import java.util.Arrays;
@@ -74,6 +75,8 @@ public enum OwnAiProvider {
             "",
             List.of()
     );
+
+    private static final int OLLAMA_PORT = 11434;
 
     public record ModelOption(String id, String name, boolean vision) {
     }
@@ -179,6 +182,20 @@ public enum OwnAiProvider {
             if (p.id.equals(needle)) return Optional.of(p);
         }
         return Optional.empty();
+    }
+
+    /**
+     * Ollama's OpenAI-compatible API is under /v1. An Ollama address on this computer that was saved without a path
+     * gets it; every other address is returned exactly as given. An address does not say which service it belongs to,
+     * so only Ollama's own port counts. Same rule: completeOllamaBaseUrl in frontend/src/utils/ownAiAccounts.js.
+     */
+    static String completeOllamaBaseUrl(String baseUrl) {
+        if (!isLocalAddress(baseUrl)) return baseUrl;
+        String trimmed = StringUtils.trimTrailingCharacter(baseUrl.trim(), '/');
+        URI uri = URI.create(trimmed);
+        boolean bareOllama = uri.getPort() == OLLAMA_PORT && uri.getRawPath().isEmpty()
+                && uri.getRawQuery() == null && uri.getRawFragment() == null;
+        return bareOllama ? trimmed + "/v1" : baseUrl;
     }
 
     /** Loopback addresses (localhost, 127.0.0.1, [::1]) are ask-only when used with {@link #CUSTOM}. */

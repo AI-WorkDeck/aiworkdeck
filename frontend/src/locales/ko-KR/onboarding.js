@@ -124,6 +124,10 @@ export default {
     "retry": "다시 시도",
     "bootingLocal": "로컬 서비스를 시작하는 중",
     "bootingEmulated": "가상화/에뮬레이션 환경이 감지되었습니다. 첫 실행에는 몇 분 정도 걸릴 수 있으니 잠시만 기다려 주세요.",
-    "detailLabel": "상세 정보: "
+    "detailLabel": "상세 정보: ",
+    "databaseUnreadable": "이 컴퓨터의 데이터베이스를 열 수 없습니다. 앱은 원본 파일을 비우거나 다른 파일로 바꾸지 않았습니다.",
+    "databaseFile": "데이터베이스 위치:",
+    "databaseBackups": "백업 위치:",
+    "databaseNoBackup": "아직 백업이 없습니다."
   }
 }

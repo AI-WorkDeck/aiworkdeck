@@ -25,6 +25,7 @@ export const EXCLUDED_DIR_PREFIXES = [
   'pptx-service/',
   'brand/aiworkdeck/', // brand data (names, texts, email templates), copied into builds as it is
   'brand/fixtures/',
+  'backend/src/main/java/org/h2/', // H2 (MPL-2.0 OR EPL-1.0), two patched classes; see UPSTREAM.md §9.
   'official-plugins/dpia-workbench/runtime/upstream/', // AGPL-3.0-only vendor; see its UPSTREAM.md.
 ];
 

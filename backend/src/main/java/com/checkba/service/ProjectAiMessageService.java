@@ -15,6 +15,8 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class ProjectAiMessageService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     /** C34 标题清理要去掉的中断标记（每种应用语言的写法，与写入同一来源，审查 2317 R3-1）。 */
     private static final String INTERRUPTION_MARKERS = java.util.stream.Stream.of(
@@ -66,6 +68,13 @@ public class ProjectAiMessageService {
     private com.checkba.service.ai.AgentInboxService agentInboxService;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.InlineContentCache inlineContentCache;
+    /** dev-board#3049: which conversation a marked file came from. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcLabelLedger aigcLabelLedger;
+
+    void setAigcLabelLedgerForTest(com.checkba.service.aigc.AigcLabelLedger ledger) {
+        this.aigcLabelLedger = ledger;
+    }
     /** dev-board#2604: the AI-edit ledger's records go with the conversation. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.EditLedgerFiles editLedgerFiles;
@@ -577,6 +586,46 @@ public class ProjectAiMessageService {
         scope = com.checkba.service.ai.ConversationIssuanceService.normalizeScope(scope);
         List<Object[]> results = scope == null ? repository.findConversationSummaries(projectId, userId)
                 : repository.findScopedConversationSummaries(projectId, userId, scope);
+        return conversationRows(results);
+    }
+
+    /**
+     * 一次取回多个项目里本人的对话：每个项目先给 perProject 条（置顶在前，其余按最近活跃），
+     * {@code always} 认得的对话（正在跑、等你处理的）不受条数限制。没有对话的项目不出现。
+     * 哪些项目能看由调用方决定，这里只按传进来的取。
+     *
+     * @return projectId → { total, conversations }，conversations 的每一行与 {@link #listConversations} 相同
+     */
+    public java.util.Map<Long, java.util.Map<String, Object>> listRecentConversations(java.util.Collection<Long> projectIds, Long userId,
+            int perProject, java.util.function.Predicate<String> always) {
+        java.util.Map<Long, java.util.Map<String, Object>> out = new java.util.LinkedHashMap<>();
+        if (userId == null || projectIds == null || projectIds.isEmpty()) return out;
+        java.util.Map<Long, List<Object[]>> heads = new java.util.LinkedHashMap<>();
+        for (Object[] head : repository.findConversationHeads(projectIds, userId)) {
+            heads.computeIfAbsent((Long) head[0], id -> new java.util.ArrayList<>()).add(head);
+        }
+        java.util.Set<String> picked = new java.util.LinkedHashSet<>();
+        heads.values().forEach(list -> {
+            list.sort(java.util.Comparator.comparing((Object[] head) -> truthy(head[3]) ? 0 : 1));
+            for (int i = 0; i < list.size(); i++) {
+                String id = (String) list.get(i)[1];
+                if (i < perProject || always.test(id)) picked.add(id);
+            }
+        });
+        java.util.Map<Object, java.util.Map<String, Object>> rows = new java.util.HashMap<>();
+        List<String> ids = List.copyOf(picked);
+        // 一条语句的参数个数有上限，分批取
+        for (int i = 0; i < ids.size(); i += 500) {
+            conversationRows(repository.findConversationSummariesByIds(ids.subList(i, Math.min(ids.size(), i + 500)), userId))
+                    .forEach(row -> rows.put(row.get("conversationId"), row));
+        }
+        heads.forEach((projectId, list) -> out.put(projectId, new java.util.LinkedHashMap<>(java.util.Map.of(
+                "total", list.size(),
+                "conversations", list.stream().map(head -> rows.get(head[1])).filter(java.util.Objects::nonNull).toList()))));
+        return out;
+    }
+
+    private List<java.util.Map<String, Object>> conversationRows(List<Object[]> results) {
         // 「分支自 <父标题>」角标的素材（dev-board#779 K18）：父会话不一定在这一页里，
         // 逐条查是 N+1，所以先把这一页引用到的父会话 id 收齐，一次查回标题。
         java.util.Set<String> parentIds = results.stream()
@@ -1060,6 +1109,7 @@ public class ProjectAiMessageService {
         if (conversationSummaries != null) conversationSummaries.deleteByConversationId(conversationId);
         if (inlineContentCache != null) inlineContentCache.evict(conversationId);
         if (editLedgerFiles != null) editLedgerFiles.deleteConversation(conversationId);
+        if (aigcLabelLedger != null) aigcLabelLedger.deleteConversation(conversationId);
         repository.deleteByConversationId(conversationId);
     }
 
@@ -1275,6 +1325,9 @@ public class ProjectAiMessageService {
                 if (name != null) {
                     nameByUserId.put(user.getId(), name);
                 }
+            }
+            for (Long id : ownerIds) {
+                if (!nameByUserId.containsKey(id)) nameByUserId.put(id, com.checkba.service.account.AccountNames.shown(accountNames, id, null));
             }
         }
 

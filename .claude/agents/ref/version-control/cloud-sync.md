@@ -27,6 +27,8 @@
 
 **协作状态口径（PR-E，四处同源同序）**：顶栏 `.collab-chip`、底部 `.status-bar` 一格、版本面板的 `CloudSyncBar` 一行、协作抽屉的状态行，四处显示同一句话，优先级固定为
   `有文件等你做选择 > 暂时连不上案件库 > 同事交了新稿 > 有改动还没交稿 > 和大家的稿一致`。
+  「同事交了新稿」之后还有两种身份状态：只读成员（顶栏、底栏和协作抽屉有，`CloudSyncBar` 没有这一档），然后是项目缺负责人（四处都有，`ownerlessText`，`utils/projectHandover.js`）：有未交的改动说「改动已保存在此电脑，尚未同步」，没有改动说「此项目需要新的负责人」。
+  **无主项目不冻结本机副本**（dev-board#2715）：本机照常能改，由案件库拒收（`project_ownerless`），置 `pendingUpload` 后静默等待，不提示重连；接手成功后本机立即换绑新纪元。只有成员名单里负责人带 `deleted: true` 时才多读一次远端项目详情；老案件库不给字段就不显示接手。
   两条必须记住的判定：① **「有改动还没交稿」同时吃两条独立信号**——`cloudStatus.pendingUpload`（有一次交稿被拒记了待办）与 `/version/status` 的 `working`（手头这段活还没收尾）。只看前者的话，律师改了半天文件还没结束本次工作时会显示「和大家的稿一致」，技术上没错（还没落成版本，确实没什么可交）、律师读起来是假绿灯。② **`remoteAhead` 排在 `pendingUpload` 前面**（两者常常同时为真）——`remoteAhead` 是阻塞条件，不先取回根本交不了稿，状态条要说该做的那件事。J11 里断言 `pendingUpload` 走接口而不是界面文案，就是因为那一刻两者都真、界面显示的是前者。
   数据来源全部是既有端点，没有新增任何协作机制：`GET /api/cloud/projects/{id}/status`（不联网的本地快照）、`POST /api/cloud/projects/{id}/check`（会真 fetch）、`GET /api/projects/{id}/version/status`。
 

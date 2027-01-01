@@ -91,13 +91,17 @@ public class MeetingOriginalPersistenceImpl implements MeetingOriginalPersistenc
         return current;
     }
 
-    /** Rows submitted before attempts existed keep the key their originals were stored under. */
+    /**
+     * Rows submitted before attempts existed keep the key their originals were stored under. The database rounds the
+     * start time to microseconds, so an instance that still has nanoseconds is rounded the same way before the cut to
+     * milliseconds. Stored times have no nanoseconds left: their keys do not change.
+     */
     private String attemptKey(MeetingRecording m) {
         if (m.getAttemptId() != null) return "attempt:" + m.getAttemptId();
         if (m.getGatewayTaskId() != null) return "gateway:" + m.getGatewayTaskId();
         if (m.getTingwuTaskId() != null) return "tingwu:" + m.getTingwuTaskId();
         return "local:" + (m.getTranscribingStartedAt() == null ? "unrecorded"
-                : m.getTranscribingStartedAt().truncatedTo(ChronoUnit.MILLIS));
+                : m.getTranscribingStartedAt().plusNanos(500).truncatedTo(ChronoUnit.MILLIS));
     }
 
     @Override public MeetingRecording recordSubmittedTask(MeetingRecording expected, String taskId, boolean platform) {

@@ -51,16 +51,21 @@ export function formatUndoFiles(names, t) {
  * POST /undo 的结果 → 提示文案与入口的下一状态。
  * done：全部恢复，入口换成「已撤销」；partial / failed：保留入口可重试；
  * gone：快照已不在（过期或新一轮已开始），入口撤掉。
+ * 确定文件没变（failures 全部 unchanged）才说「还是 AI 改过的样子」；没拿到结果就请用户核对 files。
  */
-export function undoResultView(httpStatus, body, t) {
+export function undoResultView(httpStatus, body, t, files = '') {
   const b = body || {}
   if (httpStatus === 404 || b.code === 'NO_CHECKPOINT') {
     return { state: 'gone', message: t('chat.undoRunUnavailable') }
   }
   if (b.code === 'RUN_ACTIVE') return { state: 'idle', message: t('chat.undoRunBusy') }
-  if (b.code === 'UNDO_IN_PROGRESS') return { state: 'running', message: t('chat.undoRunInProgress') }
+  if (b.code === 'UNDO_IN_PROGRESS') return { state: 'idle', message: t('chat.undoRunInProgress') }
+  if (b.code === 'EDITOR_DISCONNECTED') {
+    return { state: 'idle', message: t('chat.undoRunNotUndone', { error: b.message || '' }) }
+  }
   if (httpStatus < 200 || httpStatus >= 300) {
-    return { state: 'idle', message: t('chat.undoRunFailed', { error: b.message || String(httpStatus) }) }
+    return { state: 'idle', message: httpStatus >= 400 && httpStatus < 500 && b.message
+      ? t('chat.undoRunFailed', { error: b.message }) : t('chat.undoRunUnconfirmed', { files }) }
   }
   const failures = Array.isArray(b.failures) ? b.failures : []
   const failureText = failures
@@ -72,7 +77,39 @@ export function undoResultView(httpStatus, body, t) {
   if (b.status === 'partial') {
     return { state: 'idle', message: t('chat.undoRunPartial', { files: formatUndoFiles(b.restored, t), failures: failureText }) }
   }
-  return { state: 'idle', message: t('chat.undoRunFailed', { error: failureText || b.message || '' }) }
+  const key = failures.length && failures.every(f => f.unchanged === true) ? 'chat.undoRunNotUndone' : 'chat.undoRunFailed'
+  return { state: 'idle', message: t(key, { error: failureText || b.message || '' }) }
+}
+
+const UNFINISHED_UNDO = 'awd_undo_unfinished'
+
+/**
+ * 撤销从发出到出结果：挡住点击和按键（这期间打进文档的字会被退回一起抹掉），并在本机记一笔，
+ * 应用中途被关时下次打开能提醒。返回「结束」函数。
+ */
+export function beginUndoHold({ files, title, ui, overlay, win = window }) {
+  const blockKey = event => { event.preventDefault(); event.stopImmediatePropagation() }
+  try { win.localStorage.setItem(UNFINISHED_UNDO, files) } catch (e) { /* 记不下来只是少一次提醒 */ }
+  overlay(true)
+  win.document?.activeElement?.blur?.()          // 焦点在编辑器 iframe 里时按键到不了这个窗口
+  win.focus()
+  win.addEventListener('keydown', blockKey, true)
+  ui.showLoading({ title, mask: true })
+  return () => {
+    win.removeEventListener('keydown', blockKey, true)
+    ui.hideLoading()
+    overlay(false)
+    try { win.localStorage.removeItem(UNFINISHED_UNDO) } catch (e) { /* ignore */ }
+  }
+}
+
+/** 上次撤销没出结果应用就关了：返回涉及的文件（只返回一次），没有就是空串。 */
+export function takeUnfinishedUndo(storage) {
+  try {
+    const files = storage.getItem(UNFINISHED_UNDO) || ''
+    storage.removeItem(UNFINISHED_UNDO)
+    return files
+  } catch (e) { return '' }
 }
 
 /**

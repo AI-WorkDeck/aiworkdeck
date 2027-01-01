@@ -291,7 +291,7 @@ class MeetingTranscriptionPlatformPathTest {
 
         doReturn(false).when(meetingRepository).enterSubmission(any(), anyString());
         service().startTranscription(7L);
-        verify(oss, timeout(3000)).deleteQuietly(any(), anyString());
+        verify(oss, timeout(3000)).delete(any(), any());
         verify(tingwu, times(1)).submitTask(any(), anyString());
     }
 

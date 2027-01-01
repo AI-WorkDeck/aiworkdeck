@@ -58,6 +58,7 @@ import java.util.concurrent.TimeoutException;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -89,9 +90,12 @@ class ProjectDeleteCleanupTest {
 
     /** 每分钟的清扫和自动任务由用例自己叫，不让它们插进来。 */
     @org.springframework.test.context.bean.override.mockito.MockitoBean(name = "taskScheduler") org.springframework.scheduling.TaskScheduler clock;
+    /** 自备钥匙那条路上的中转存储：不连真的。 */
+    @org.springframework.test.context.bean.override.mockito.MockitoBean com.checkba.service.meeting.MeetingOssClient bucket;
 
     @Autowired ProjectService projectService;
     @Autowired ProjectCleanupService cleanups;
+    @Autowired com.checkba.repository.ProjectCleanupRepository records;
     @Autowired ProjectFileService fileService;
     @Autowired ProjectAiMessageService messageService;
     @Autowired ProjectRepository projects;
@@ -99,13 +103,19 @@ class ProjectDeleteCleanupTest {
     @Autowired ProjectAiMessageRepository messages;
     @Autowired AgentTodoListRepository todos;
     @Autowired SystemSettingRepository settings;
+    @Autowired SystemSettingService systemSettings;
     @Autowired ProjectStorageResolver storage;
     @Autowired StorageServiceFactory storages;
     @Autowired ProjectRepoService repos;
     @Autowired EditLedgerFiles editLedger;
+    @Autowired com.checkba.service.aigc.AigcLabelLedger labels;
     @Autowired ProjectRagService rag;
     @Autowired MobileDirectoryPurgeMarkers purgeMarkers;
     @Autowired @Qualifier("memoryEmbeddingStore") EmbeddingStore<TextSegment> vectors;
+    @Autowired com.checkba.service.ocr.OcrExportService ocrExport;
+    @Autowired com.checkba.repository.MobileCaptureOrganizationRepository captures;
+    @Autowired com.checkba.service.mobile.MobileCaptureOrganizationService captureNames;
+    @Autowired com.checkba.repository.UserRepository users;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactions;
     @PersistenceContext EntityManager entityManager;
@@ -135,6 +145,164 @@ class ProjectDeleteCleanupTest {
         for (Path file : ofTheTalk) assertTrue(Files.exists(file), file + " 被误删");
     }
 
+    /** AI 生成的文件的编号对回哪段对话（dev-board#3049），也随案卷删；别处还在用的那段对话留着。 */
+    @Test void labelRecordsOfItsConversationsGoWithTheCase() throws Exception {
+        long gone = project(), kept = project();
+        String goneTalk = talk(gone), keptTalk = talk(kept), shared = talk(gone);
+        message(kept, shared);
+        String a = UUID.randomUUID().toString(), b = UUID.randomUUID().toString(), c = UUID.randomUUID().toString();
+        labels.add(a, 9000L, goneTalk, "write-docx");
+        labels.add(b, 9000L, keptTalk, "write-docx");
+        labels.add(c, 9000L, shared, "write-docx");
+
+        projectService.deleteProject(gone);
+
+        assertNull(labels.find(a));
+        assertEquals(keptTalk, labels.find(b).conversationId());
+        assertEquals(shared, labels.find(c).conversationId());
+    }
+
+    /** 识别过的扫描件文字按文件内容存一份，两个案卷有同一份扫描件时共用（dev-board#3063）。 */
+    @Test void recognizedTextGoesWithTheLastCaseThatUsesIt() {
+        long gone = project(), kept = project();
+        byte[] own = scan(), shared = scan();
+        recognized().put(gone, own, "v", "synthetic");
+        recognized().put(gone, shared, "v", "synthetic");
+        recognized().get(kept, shared, "v");
+
+        projectService.deleteProject(gone);
+        assertFalse(recognizedTextIsKept(own));
+        assertTrue(recognizedTextIsKept(shared), "另一个案卷还在用");
+
+        projectService.deleteProject(kept);
+        assertFalse(recognizedTextIsKept(shared));
+    }
+
+    @Test void recognizedTextThatCouldNotBeDeletedIsDeletedLater() throws Exception {
+        long id = project();
+        byte[] scan = scan();
+        recognized().put(id, scan, "v", "synthetic");
+        Path entry = recognizedFile(scan);
+        Files.delete(entry);
+        Files.createDirectories(entry.resolve("in-the-way"));
+
+        projectService.deleteProject(id);
+        overdue(id);
+        cleanups.sweep();
+        assertEquals(1, registered(id), "没删成却忘了");
+
+        Files.delete(entry.resolve("in-the-way"));
+        Files.delete(entry);
+        Files.writeString(entry, "synthetic");
+        overdue(id);
+        cleanups.sweep();
+        assertFalse(Files.exists(entry));
+        assertEquals(0, registered(id));
+    }
+
+    /** 识别要好几分钟：案卷删掉以后才写进来的，由每分钟的清扫和每天那一遍删。 */
+    @Test void recognizedTextThatArrivesLateIsSweptAway() {
+        long soon = project(), muchLater = project(), kept = project();
+        byte[] first = scan(), second = scan(), live = scan();
+        projectService.deleteProject(soon);
+        recognized().put(soon, first, "v", "synthetic");
+        cleanups.sweep();
+        assertFalse(recognizedTextIsKept(first));
+
+        projectService.deleteProject(muchLater);
+        overdue(muchLater);
+        cleanups.sweep();
+        assertEquals(0, registered(muchLater));
+        recognized().put(muchLater, second, "v", "synthetic");
+        recognized().put(kept, live, "v", "synthetic");
+        cleanups.sweepRecognizedText();
+        assertFalse(recognizedTextIsKept(second));
+        assertTrue(recognizedTextIsKept(live));
+    }
+
+    /** 手机把资料直接传进云端案卷时，取的名字、标签记在 deviceId 为 cloud 的行里（dev-board#3063）。 */
+    @Test void namesGivenToCapturesGoWithTheCloudCase() {
+        long gone = project(), kept = project();
+        capture("cloud", gone);
+        capture("cloud", kept);
+        capture("dev-a", gone); // 某台电脑上恰好同号的案卷
+
+        projectService.deleteProject(gone);
+
+        assertEquals(List.of("cloud " + kept, "dev-a " + gone), jdbc.queryForList(
+                "select device_id || ' ' || project_key from mobile_capture_organization where project_key in (?, ?) order by device_id",
+                String.class, String.valueOf(gone), String.valueOf(kept)));
+    }
+
+    /** 名字是边传边取的：案卷正在删时进来的，等删完再说「项目不存在」，不留下一行名字。 */
+    @Test void aCaptureNamedWhileItsCloudCaseIsBeingDeletedLeavesNothing() throws Exception {
+        var owner = new com.checkba.model.entity.User();
+        owner.setUsername("capture-" + UUID.randomUUID()); owner.setDisplayName("synthetic"); owner.setPassword("synthetic");
+        owner.setRole("USER"); owner.setSubscriptionType("FREE"); owner.setCreatedAt(LocalDateTime.now()); owner.setUpdatedAt(LocalDateTime.now());
+        owner = users.saveAndFlush(owner);
+        long user = owner.getId();
+        Project mine = projects.findById(project()).orElseThrow();
+        mine.setUserId(user);
+        long gone = projects.saveAndFlush(mine).getId();
+        var photo = new org.springframework.mock.web.MockMultipartFile("file", "source.jpg", "image/jpeg", scan());
+        // 这个账户没买云空间、也不真的叫模型：两样都换掉，只看案卷这一道
+        Object space = ReflectionTestUtils.getField(captureNames, "quota"), engine = ReflectionTestUtils.getField(captureNames, "engine");
+        ReflectionTestUtils.setField(captureNames, "quota", org.mockito.Mockito.mock(com.checkba.service.mobile.CloudStorageQuotaService.class));
+        ReflectionTestUtils.setField(captureNames, "engine", org.mockito.Mockito.mock(com.checkba.service.mobile.MobileCaptureOrganizationEngine.class,
+                call -> new com.checkba.service.mobile.MobileCaptureOrganizationEngine.Result("ready", "synthetic.jpg", List.of(), java.util.Map.of())));
+        CountDownLatch deleting = new CountDownLatch(1), release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> deletion = pool.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                projectService.deleteProject(gone);
+                entityManager.flush();
+                deleting.countDown();
+                try {
+                    assertTrue(release.await(8, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            }));
+            assertTrue(deleting.await(20, TimeUnit.SECONDS));
+            Future<?> naming = pool.submit(() -> captureNames.prepare(user, "cloud", String.valueOf(gone),
+                    UUID.randomUUID().toString(), "source.jpg", "image", null, photo, true));
+            assertThrows(TimeoutException.class, () -> naming.get(700, TimeUnit.MILLISECONDS), "没有等案卷删完");
+            release.countDown();
+            deletion.get(20, TimeUnit.SECONDS);
+            var refused = assertThrows(java.util.concurrent.ExecutionException.class, () -> naming.get(20, TimeUnit.SECONDS));
+            assertEquals(LangText.of("项目不存在或无权限", "Project not found or access denied"), refused.getCause().getMessage());
+        } finally {
+            release.countDown();
+            ReflectionTestUtils.setField(captureNames, "quota", space);
+            ReflectionTestUtils.setField(captureNames, "engine", engine);
+            pool.shutdownNow();
+        }
+        assertEquals(0, jdbc.queryForObject("select count(*) from mobile_capture_organization where project_key = ?",
+                Integer.class, String.valueOf(gone)));
+    }
+
+    private void capture(String device, long project) {
+        var row = new com.checkba.model.entity.MobileCaptureOrganization();
+        row.setUserId(9000L); row.setClientMediaId(UUID.randomUUID().toString()); row.setDeviceId(device); row.setProjectKey(String.valueOf(project));
+        row.setOriginalName("source.m4a"); row.setFileName("synthetic.m4a"); row.setMediaType("audio"); row.setFileSize(3);
+        row.setState("ready"); row.setRuleVersion("test"); row.setStartedAt(LocalDateTime.now());
+        captures.save(row);
+    }
+
+    private com.checkba.service.ocr.OcrResultCache recognized() {
+        Object target = org.springframework.test.util.AopTestUtils.getTargetObject(ocrExport);
+        return (com.checkba.service.ocr.OcrResultCache) ReflectionTestUtils.getField(target, "cache");
+    }
+
+    private static byte[] scan() { return UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8); }
+
+    /** 直接看磁盘：读一次缓存会把读的案卷也记上。 */
+    private boolean recognizedTextIsKept(byte[] scan) { return Files.exists(recognizedFile(scan)); }
+
+    private Path recognizedFile(byte[] scan) {
+        return ReflectionTestUtils.invokeMethod(recognized(), "file", scan, "v");
+    }
+
     /** 数据保护评估插件的材料；没删成的下一次清扫接着删，删除时还在跑的评估写回来的也删。 */
     @Test void assessmentsOfTheCaseGoAndAreNotFollowedThroughLinks() throws Exception {
         long gone = project(), kept = project();
@@ -159,6 +327,221 @@ class ProjectDeleteCleanupTest {
         cleanups.sweep();
         assertFalse(Files.exists(mine), "晚到的又留下了");
         assertTrue(Files.exists(other.resolve("state.json")));
+    }
+
+    /** 会议插件的本机清单删不掉时（文件被占用等）：删除照样成立，如实说还有一份，之后的清扫接着删（dev-board#3032）。 */
+    @Test void aMeetingListThatCannotBeRemovedYetIsReportedAndRetried() throws Exception {
+        long gone = project(), kept = project();
+        Path users = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data/tencent-meeting/users");
+        Path held = Files.createDirectories(users.resolve("31/projects/" + gone)), other = Files.createDirectories(users.resolve("32/projects/" + kept));
+        for (Path dir : List.of(held, other)) Files.writeString(dir.resolve("state.json"), "{}");
+        var writable = Files.getPosixFilePermissions(held);
+        Files.setPosixFilePermissions(held, java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
+        try {
+            projectService.deleteProject(gone);
+            assertTrue(Files.exists(held.resolve("state.json")));
+            assertTrue(cleanups.pluginFilesLeft(gone));
+            cleanups.sweep();
+            assertTrue(cleanups.pluginFilesLeft(gone));
+        } finally {
+            Files.setPosixFilePermissions(held, writable);
+        }
+        cleanups.sweep();
+        assertFalse(Files.exists(held));
+        assertFalse(cleanups.pluginFilesLeft(gone));
+        assertTrue(Files.exists(other.resolve("state.json")));
+        projectService.deleteProject(kept);
+        assertFalse(cleanups.pluginFilesLeft(kept));
+    }
+
+    /** 插件任务比清扫的十分钟还晚写完：清掉写回来的，再照看十分钟；没删成的也会再试。 */
+    @Test void whatAPluginWritesLongAfterTheDeletionIsRemovedToo() throws Exception {
+        long gone = project();
+        projectService.deleteProject(gone);
+        records.deleteAll(); // the ten minutes are over
+        Path users = com.checkba.brand.BrandConfig.get().dataDir().resolve("plugin-data/tencent-meeting/users");
+        Path late = Files.createDirectories(users.resolve("33/projects/" + gone));
+        Files.writeString(late.resolve("state.json"), "{}");
+
+        cleanups.cameLate(gone);
+
+        assertFalse(Files.exists(late));
+        Files.createDirectories(late);
+        cleanups.sweep();
+        assertFalse(Files.exists(late));
+        assertTrue(records.existsById(gone));
+    }
+
+    // ---- Windows 不让删只读的版本库对象（dev-board#3137） ----
+
+    @Test void readOnlyRepositoriesGoWithTheCaseAndOnlyWithIt() throws Exception {
+        long gone = project(), kept = project();
+        List<Path> goneRepos = repositories(gone), keptRepos = repositories(kept);
+        try (var disk = new com.checkba.storage.WindowsLikeDisk()) {
+            projectService.deleteProject(gone);
+            for (Path file : disk.cleared) assertTrue(goneRepos.stream().anyMatch(file::startsWith), file + " 不是这个案卷的");
+        }
+        for (Path dir : goneRepos) assertFalse(Files.exists(dir), dir + " 还在");
+        for (Path dir : keptRepos) assertFalse(dir.resolve("objects/ab/cd").toFile().canWrite());
+    }
+
+    /** 被别的程序占着的：先每分钟试，之后一小时一次，警告也跟着少；松开以后接着删掉。 */
+    @Test void aRepositoryInUseIsTriedLessAndLessOften() throws Exception {
+        long gone = project();
+        Path dir = repositories(gone).get(0);
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(ProjectCleanupService.class);
+        var seen = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        seen.start();
+        logger.addAppender(seen);
+        try (var disk = new com.checkba.storage.WindowsLikeDisk()) {
+            disk.inUse.add(dir.resolve("objects/ab/cd"));
+            projectService.deleteProject(gone);
+            int perTry = disk.refused.getAndSet(0);
+            for (int minute = 0; minute < 180; minute++) cleanups.sweep();
+            assertEquals(12, disk.refused.get() / perTry, "三个小时里：头十分钟十次，之后每小时一次");
+            assertEquals(2, seen.list.stream().filter(e -> e.getLevel() == ch.qos.logback.classic.Level.WARN
+                    && e.getFormattedMessage().endsWith("project=" + gone)).count());
+
+            disk.inUse.clear();
+            for (int minute = 0; minute < 60; minute++) cleanups.sweep();
+        } finally {
+            logger.detachAppender(seen);
+        }
+        assertFalse(Files.exists(dir));
+        assertEquals(1, registered(gone));
+        overdue(gone);
+        cleanups.sweep();
+        assertEquals(0, registered(gone));
+    }
+
+    /** 还没删成就换了数据库、又换回来：同号的位置上已经是另一个案卷的版本库。 */
+    @Test void aRepositoryThatNowBelongsToAnotherCaseIsNotSwept() throws Exception {
+        long gone = project();
+        List<Path> dirs = repositories(gone);
+        projectService.deleteProject(gone);
+        for (Path dir : dirs) assertFalse(Files.exists(dir));
+        repositories(gone, "another");
+
+        overdue(gone);
+        cleanups.sweep();
+
+        for (Path dir : dirs) assertTrue(Files.exists(dir.resolve("objects/ab/cd")), dir + " 被误删");
+        assertEquals(0, registered(gone));
+    }
+
+    /** 版本库和项目记忆库：对象只读，config 里写着归属。 */
+    private List<Path> repositories(long project) throws Exception {
+        return repositories(project, projects.findById(project).orElseThrow().getUid());
+    }
+
+    private List<Path> repositories(long project, String owner) throws Exception {
+        List<Path> dirs = List.of(repos.gitDir(project), storage.globalRoot().resolve("repos/project-" + project + "-memory.git"));
+        for (Path dir : dirs) {
+            Path object = Files.createDirectories(dir.resolve("objects/ab")).resolve("cd");
+            Files.writeString(object, "object");
+            assertTrue(object.toFile().setReadOnly());
+            Files.writeString(dir.resolve("config"), "[awd]\n\tprojectUid = " + owner + "\n");
+        }
+        return dirs;
+    }
+
+    // ---- 自备钥匙转写时放在用户自己存储空间里的录音（dev-board#3032） ----
+
+    @Test void recordingsLeftInTheOwnBucketAreRemovedAndOnlyThose() throws Exception {
+        long gone = project(), kept = project();
+        long own = recording(gone, "BYOK", null), old = recording(gone, null, "task-1"), other = recording(gone, "PLATFORM", null);
+        recording(kept, "BYOK", null);
+        ownBucket(true);
+        try {
+            projectService.deleteProject(gone);
+            cleanups.sweep();
+
+            List<String> removed = removedFromTheBucket(gone);
+            assertTrue(removedFromTheBucket(kept).isEmpty(), "别的案卷的被误删");
+            for (long id : new long[]{own, old}) for (String type : List.of("mp3", "webm", "m4a"))
+                assertTrue(removed.contains("awd-meetings/" + gone + "/" + id + "." + type), type + " " + removed);
+            assertTrue(removed.stream().noneMatch(key -> key.startsWith("awd-meetings/" + gone + "/" + other + ".")), "没走过这条路的也去删了");
+        } finally {
+            ownBucket(false);
+        }
+    }
+
+    @Test void aRecordingThatCannotBeRemovedFromTheBucketIsTriedAgain() throws Exception {
+        long gone = project();
+        recording(gone, "BYOK", null);
+        ownBucket(true);
+        org.mockito.Mockito.doThrow(new java.io.IOException("offline")).when(bucket).delete(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        try {
+            projectService.deleteProject(gone);
+            overdue(gone);
+            cleanups.sweep();
+            assertEquals(1, registered(gone), "没删成却忘了");
+
+            org.mockito.Mockito.reset(bucket);
+            cleanups.sweep();
+            assertEquals(3, removedFromTheBucket(gone).size());
+            assertEquals(0, registered(gone));
+        } finally {
+            ownBucket(false);
+        }
+    }
+
+    /** 钥匙被清掉了就没法删：不去连，也不当作删完。 */
+    @Test void withoutTheKeysTheRecordingStaysOnTheList() throws Exception {
+        long gone = project();
+        recording(gone, "BYOK", null);
+        projectService.deleteProject(gone);
+        overdue(gone);
+        cleanups.sweep();
+        assertEquals(List.of(), removedFromTheBucket(gone));
+        assertEquals(1, registered(gone));
+    }
+
+    @Test void aCopyUploadedLongAfterTheDeletionIsRememberedToo() throws Exception {
+        long gone = project(), kept = project();
+        projectService.deleteProject(gone);
+        records.deleteAll(); // the ten minutes are over
+        ownBucket(true);
+        try {
+            cleanups.recordingLeft(kept, "awd-meetings/" + kept + "/1.mp3");
+            cleanups.recordingLeft(gone, "awd-meetings/" + gone + "/1.mp3");
+            cleanups.recordingLeft(gone, "awd-meetings/" + gone + "/2.mp3");
+            assertEquals(0, registered(kept), "案卷还在");
+            cleanups.sweep();
+            assertEquals(java.util.Set.of("awd-meetings/" + gone + "/1.mp3", "awd-meetings/" + gone + "/2.mp3"), java.util.Set.copyOf(removedFromTheBucket(gone)));
+            assertEquals(List.of(), removedFromTheBucket(kept));
+        } finally {
+            ownBucket(false);
+        }
+    }
+
+    private long recording(long project, String provider, String task) {
+        ProjectFile audio = files.save(file(project));
+        jdbc.update("update project_file set file_path = ? where id = ?", "projects/" + project + "/files/" + audio.getId() + ".m4a", audio.getId());
+        var meeting = new com.checkba.model.entity.MeetingRecording();
+        meeting.setProjectId(project);
+        meeting.setTitle("synthetic");
+        meeting.setStatus(com.checkba.model.entity.MeetingRecording.STATUS_RECORDED);
+        meeting.setCreatedBy(9000L);
+        meeting.setAudioFileId(audio.getId());
+        meeting.setTingwuTaskId(task);
+        return new TransactionTemplate(transactions).execute(status -> {
+            entityManager.persist(meeting);
+            if (provider != null) entityManager.persist(com.checkba.model.entity.MeetingTranscriptAttempt.start(meeting, provider, null));
+            return meeting.getId();
+        });
+    }
+
+    private void ownBucket(boolean on) {
+        for (String key : List.of("meeting.asr.access-key-id", "meeting.asr.access-key-secret", "meeting.asr.app-key", "meeting.oss.bucket", "meeting.oss.endpoint"))
+            systemSettings.set(key, on ? "synthetic" : "");
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> removedFromTheBucket(long project) {
+        return org.mockito.Mockito.mockingDetails(bucket).getInvocations().stream().filter(call -> call.getMethod().getName().equals("delete"))
+                .flatMap(call -> ((List<String>) call.getArgument(1)).stream())
+                .filter(key -> key.startsWith("awd-meetings/" + project + "/")).toList(); // 别的用例删掉的案卷也还在照看期里
     }
 
     private static Path assessment(Path root, long user, long project) throws Exception {
@@ -393,6 +776,33 @@ class ProjectDeleteCleanupTest {
         assertTrue(todos.findByConversationId(keptTalk).isPresent());
         assertEquals(0, jdbc.queryForObject("select count(*) from project_file_text_cache where file_id = ?", Integer.class, goneFile));
         assertEquals(1, registered(gone), "刚删完的案卷要再盯一阵");
+    }
+
+    /** 群聊和助手私聊的消息、附件、成员只记会话编号：删完以后才落库的，也凭登记删得到（dev-board#3032）。 */
+    @Test void lateRowsOfTheCasesChatsGoAndThoseOfOtherChatsStay() {
+        long gone = project(), kept = project();
+        List<String> goneChats = List.of(chat(gone, null), chat(null, gone)), keptChats = List.of(chat(kept, null), chat(null, kept), chat(null, null));
+        projectService.deleteProject(gone);
+        for (String chat : goneChats) member(chat);
+        for (String chat : keptChats) member(chat);
+        cleanups.sweep();
+        for (String chat : goneChats) assertEquals(0, members(chat));
+        for (String chat : keptChats) assertEquals(1, members(chat));
+    }
+
+    private String chat(Long projectId, Long agentProjectId) {
+        String id = java.util.UUID.randomUUID().toString();
+        jdbc.update("insert into im_conversation (id, title, type, owner_id, created_at, project_id, agent_project_id) values (?, 'synthetic', 'GROUP', 1, now(), ?, ?)",
+                id, projectId, agentProjectId);
+        return id;
+    }
+
+    private void member(String chat) {
+        jdbc.update("insert into im_member (conversation_id, user_id, role, last_read_id, joined_at) values (?, 1, 'OWNER', 0, now())", chat);
+    }
+
+    private int members(String chat) {
+        return jdbc.queryForObject("select count(*) from im_member where conversation_id = ?", Integer.class, chat);
     }
 
     /** 编号在删除时记下；之后同一段对话在别的案卷里又有了消息，它的东西就不再是被删案卷的。 */

@@ -94,6 +94,8 @@ external:
   # 桌面打包态由 Electron 注入动态端口的 local-base-url；地址为空即视为组件未就绪。
   tts:
     local-base-url: ${EXTERNAL_TTS_LOCAL_BASE_URL:}
+    # 启动后首次朗读需加载语音模型，默认给 180 秒读超时（与 #2817 一致）
+    read-timeout-ms: ${EXTERNAL_TTS_READ_TIMEOUT_MS:180000}
   # 会议录音转写的本地档（asr-service，faster-whisper）。地址由 Electron 按动态端口注入；
   # 档位本身不在这里给默认值——本地档要下一个 GB 级模型，必须由用户主动打开
   # 「录音不出本机」开关，不能像 TTS 那样打包即默认（那边的模型只有 300MB 且随组件预装）
@@ -260,6 +262,13 @@ sms:
   access-key-secret: ${SMS_ACCESS_KEY_SECRET:}
   sign-name: ${SMS_SIGN_NAME:${brand.messaging.sms.signName:}}
   template-code: ${SMS_TEMPLATE_CODE:${brand.messaging.sms.templateCode:}}
+  # 备用阿里云账号（可选）：上面的首选账号没受理或 15 秒没送达时，用同一个码补发（首选密钥要有 QuerySendDetails 权限）。
+  # 四项都填才启用；签名与模板必须是这个账号自己名下的。
+  backup:
+    access-key-id: ${SMS_BACKUP_ACCESS_KEY_ID:}
+    access-key-secret: ${SMS_BACKUP_ACCESS_KEY_SECRET:}
+    sign-name: ${SMS_BACKUP_SIGN_NAME:}
+    template-code: ${SMS_BACKUP_TEMPLATE_CODE:}
   # 境外号码走 Twilio（大陆号仍走上面的阿里云通道，两条独立开关）。
   # 各国 Sender ID / 美国 10DLC / 印度 DLT 等合规在 Twilio 控制台的 Messaging Service
   # 里配置，代码只认 messaging-service-sid——加国家不需要改代码发版。
@@ -562,7 +571,8 @@ ai:
     # 已从信任列表移除；第二块换为 2026-12-22 生成的第三把（8e48da4db652），官网在带它的版本发出后切换签名。
     # 2026-12-23：第三把的私钥在切换前部分显示在一次服务器命令输出里，按规矩不切换到它；第三块为 2026-12-23
     # 生成的第四把（544b019d21aa，私钥单独存文件、不进 .env），0.98.0 发出后官网切到第四把。01-15 之后的版本
-    # 一并去掉第一、第三块，只留第四把（dev-board#2310，item 131）。
+    # 一并去掉 07-27、12-22 两把（dev-board#2310，item 131）。
+    # 2026-12-31：第四块为备用的第五把（7282bc8c2f31），平时不用它签名，离线保存；01-15 之后只留第四、第五把。
     # 公钥文件在品牌目录 keys/ 下，由 brand.json 的 trust.registryKeys 列出。
     registry-public-key: ${brand.keys.registry}
 
@@ -756,13 +766,15 @@ cloud:
     base-url: ${CLOUD_COLLAB_BASE_URL:}
 
 mobile:
-  # 手机个人助理（dev-board#3046）。两项都默认关，生效值在启动日志。
+  # 手机个人助理（dev-board#3046）。三项都默认关，生效值在启动日志。
   assistant:
     # 回答带 AIGC 信息（GB 45438-2025 附录 E）。只在官方国内云端打开；自建、预发、国际站、案件库都不开。
     # 打开后还要同时满足：账户地址是品牌登记的国内站，品牌填了 sites.cn.legal.aigcProducer（见 AigcProvider）。
     aigc-label-enabled: ${AWD_ASSISTANT_AIGC_LABEL_ENABLED:false}
     # 项目摘要保存前过内容审核。现行规则会误拦正常刑案摘要，用测试集校准之前不要打开。
     summary-check-enabled: ${AWD_ASSISTANT_SUMMARY_CHECK_ENABLED:false}
+    # 只认最新一版个人助理说明（dev-board#3088）。关：新旧两版的同意都有效。打开后同意旧版的人要重新确认才能继续用，数据不删，关掉即恢复。
+    latest-consent-only: ${AWD_ASSISTANT_LATEST_CONSENT_ONLY:false}
   relay:
     # 手机与网页远程使用工作台（dev-board#1918）。默认关；远程发起的一轮只读，见 RemoteTurnPolicy。
     workbench-enabled: ${MOBILE_RELAY_WORKBENCH_ENABLED:false}
@@ -900,6 +912,9 @@ security:
   # 缺失直接拒绝启动——明文降级属于潜伏逃生门，不留。
   # local-mode 与未开桥接的团队服务器不受影响：它们走机器级密钥文件，不碰这条路。
   platform-key-secret: ${AWD_PLATFORM_KEY_SECRET:}
+  # 与官网共用的签名密钥（至少 32 个字符）：云后端替用户向官网要验证码、登录、重设密码时，
+  # 带上用户地址并签名，官网据此按用户计次。不配 = 不带这两个头，行为不变；local-mode 恒不带。
+  relay-signature-secret: ${AWD_RELAY_SIG_SECRET:}
   # 按用户限频（UserRateLimiter，令牌桶：桶容量 = 每分钟额度，按额度/60 每秒匀速回填）。
   # 只在 server 模式生效（cloud / case / prod）；local-mode（桌面/dev）整体旁路。超限 → HTTP 429
   # + Retry-After。进程内计数：重启归零、多实例各算各的（那时以 nginx limit_req 为准）。
@@ -994,3 +1009,9 @@ platform:
 # AiRegionProperties.defaultCountries()（附各厂商支持国家页地址与抓取日期），要覆盖时写 ai.region.countries.<family>。
 ai.region:
   cache-ttl-hours: 24
+
+# 「不给 AI 看」的文件标记（dev-board#2801）。0.100.0 先关：界面不显示、不能新设标记，提示不提这个功能；
+# 已有标记、恢复材料与映射表照旧不给 AI 读。
+files:
+  ai-blocked:
+    enabled: ${AWD_AI_BLOCKED_ENABLED:false}

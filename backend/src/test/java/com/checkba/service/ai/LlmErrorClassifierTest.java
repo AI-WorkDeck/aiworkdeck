@@ -345,4 +345,149 @@ class LlmErrorClassifierTest {
         }
         assertEquals("没有给出回答", LlmErrorClassifier.Kind.EMPTY_ANSWER.userFacingReason());
     }
+
+    @Test
+    @DisplayName("dev-board#3172：官网网关 409 service_unavailable 与 nginx 405 不算没扣费、不重试不换模型、走专属提示")
+    void gatewayUncertain409AndNginx405AreNotSurelyUnchargedAndGetOwnNotice() {
+        String unfinished409 = "{\"error\":\"service_unavailable\",\"message\":\"The server did not finish responding. Your request may already have been processed. Please check the result before trying again.\"}";
+        var http409 = new dev.ai4j.openai4j.OpenAiHttpException(409, unfinished409);
+        var wrapped409 = new RuntimeException("Error while streaming response", http409);
+        for (Throwable err : List.of(http409, wrapped409)) {
+            LlmErrorClassifier.Kind kind = LlmErrorClassifier.classify(err);
+            assertEquals(LlmErrorClassifier.Kind.FATAL, kind);
+            assertFalse(kind.retryable());
+            assertFalse(kind.failoverable());
+            assertFalse(LlmErrorClassifier.isSurelyUncharged(err), "gateway 409 service_unavailable may have been charged");
+            assertEquals("requestOutcomeUncertain", AiFailureNotices.keyFor(kind, err));
+        }
+
+        String nginx405 = "<html>\r\n<head><title>405 Not Allowed</title></head>\r\n<body>\r\n<center><h1>405 Not Allowed</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n";
+        var http405 = new dev.ai4j.openai4j.OpenAiHttpException(405, nginx405);
+        LlmErrorClassifier.Kind kind405 = LlmErrorClassifier.classify(http405);
+        assertEquals(LlmErrorClassifier.Kind.FATAL, kind405);
+        assertFalse(kind405.retryable());
+        assertFalse(kind405.failoverable());
+        assertFalse(LlmErrorClassifier.isSurelyUncharged(http405), "legacy nginx 405 on POST may have been processed");
+        assertEquals("requestOutcomeUncertain", AiFailureNotices.keyFor(kind405, http405));
+    }
+
+    @Test
+    @DisplayName("dev-board#3172：别的供应商的 409 与非 nginx 405 行为不变；503 仍按没扣费算")
+    void otherProviders409AndJson405KeepExistingBehavior() {
+        for (Throwable other409 : List.of(
+                new dev.ai4j.openai4j.OpenAiHttpException(409, "{\"error\":\"conflict\",\"message\":\"Resource conflict\"}"),
+                new dev.ai4j.openai4j.OpenAiHttpException(409, "{\"error\":{\"type\":\"conflict\",\"message\":\"Another request in progress\"}}"),
+                new dev.ai4j.openai4j.OpenAiHttpException(405, "{\"error\":\"method_not_allowed\"}"))) {
+            LlmErrorClassifier.Kind kind = LlmErrorClassifier.classify(other409);
+            assertEquals(LlmErrorClassifier.Kind.FATAL, kind);
+            assertTrue(LlmErrorClassifier.isSurelyUncharged(other409), "other provider 409/405 stays uncharged: " + other409);
+            assertEquals("unknown", AiFailureNotices.keyFor(kind, other409), "other provider 409/405 keeps unknown notice: " + other409);
+        }
+
+        var connectRefused503 = new dev.ai4j.openai4j.OpenAiHttpException(
+                503, "{\"error\":\"service_unavailable\",\"message\":\"The service is updating, please try again in a moment.\"}");
+        assertEquals(LlmErrorClassifier.Kind.TRANSIENT, LlmErrorClassifier.classify(connectRefused503));
+        assertTrue(LlmErrorClassifier.isSurelyUncharged(connectRefused503));
+        assertEquals("serverError", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.TRANSIENT, connectRefused503, true),
+                "connect-refused 503.json did not reach upstream -> serverError, not uncertain");
+    }
+
+    @Test
+    @DisplayName("dev-board#3172 Items 11 & 12：网站网关嵌套 JSON（proxy.ts）与扁平 JSON（nginx）均正确识别，流中错误事件同样走可能已处理提示；未发出的网络错仍说检查网络")
+    void websiteGatewayUncertainFailuresVsUnsentNetworkErrorsAndUnchargedAccounting() {
+        // Verbatim nested JSON from aiworkdeck-website lib/platform-ai/proxy.ts:21-40, 259, 288-294
+        String nestedUsagePending = "{\"error\":{\"code\":\"usage_pending\",\"type\":\"usage_pending\",\"message\":\"本次用量待核对，可到账户页查看\"}}";
+        String nestedAlreadySubmitted = "{\"error\":{\"code\":\"request_already_submitted\",\"type\":\"request_already_submitted\",\"message\":\"该请求已受理，请勿重复提交\"}}";
+        String nestedIdConflict = "{\"error\":{\"code\":\"request_id_conflict\",\"type\":\"request_id_conflict\",\"message\":\"请求编号已用于其他内容\"}}";
+        String nestedUpstreamFailed = "{\"error\":{\"code\":\"upstream_failed\",\"type\":\"upstream_failed\",\"message\":\"模型服务暂时不可用\"}}";
+        // Verbatim flat JSON from aiworkdeck-website deploy/nginx/unfinished.json
+        String flatUnfinished = "{\"error\":\"service_unavailable\",\"message\":\"The server did not finish responding. Your request may already have been processed. Please check the result before trying again.\"}";
+
+        var usagePending503Nested = new dev.ai4j.openai4j.OpenAiHttpException(503, nestedUsagePending);
+        var usagePending503Flat = new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"error\":\"usage_pending\",\"message\":\"Usage verification is pending.\"}");
+        var usagePendingSse500 = new dev.ai4j.openai4j.OpenAiHttpException(500, nestedUsagePending);
+        var upstreamFailedSse500 = new dev.ai4j.openai4j.OpenAiHttpException(500, nestedUpstreamFailed);
+        var upstreamFailed502 = new dev.ai4j.openai4j.OpenAiHttpException(502, nestedUpstreamFailed);
+        var unfinished503 = new dev.ai4j.openai4j.OpenAiHttpException(503, flatUnfinished);
+        var alreadySubmitted409Nested = new dev.ai4j.openai4j.OpenAiHttpException(409, nestedAlreadySubmitted);
+        var alreadySubmitted409Flat = new dev.ai4j.openai4j.OpenAiHttpException(409, "{\"error\":\"request_already_submitted\",\"message\":\"This request was already accepted\"}");
+        var idConflict409Nested = new dev.ai4j.openai4j.OpenAiHttpException(409, nestedIdConflict);
+        var badGateway502 = new dev.ai4j.openai4j.OpenAiHttpException(502, "<html>Bad Gateway</html>");
+        var gatewayTimeout504 = new dev.ai4j.openai4j.OpenAiHttpException(504, "<html>Gateway Timeout</html>");
+        var readTimeout = new java.net.SocketTimeoutException("Read timed out");
+        var callTimeout = new java.io.InterruptedIOException("timeout");
+        var connReset = new java.net.SocketException("Connection reset");
+        var brokenPipe = new java.net.SocketException("Broken pipe");
+        var eof = new java.io.EOFException("unexpected end of stream");
+
+        for (Throwable uncertain : List.of(usagePending503Nested, usagePending503Flat,
+                usagePendingSse500, upstreamFailedSse500, upstreamFailed502,
+                unfinished503, alreadySubmitted409Nested, alreadySubmitted409Flat, idConflict409Nested,
+                badGateway502, gatewayTimeout504, readTimeout, callTimeout, connReset, brokenPipe, eof)) {
+            assertFalse(LlmErrorClassifier.isSurelyUncharged(uncertain),
+                    "must NOT treat uncertain failure as surely uncharged: " + uncertain);
+            assertEquals("requestOutcomeUncertain",
+                    AiFailureNotices.keyFor(LlmErrorClassifier.classify(uncertain), uncertain, true),
+                    "website gateway must show requestOutcomeUncertain for: " + uncertain);
+        }
+
+        // Gateway-specific nested & flat error payloads show requestOutcomeUncertain even via 2-arg keyFor
+        for (Throwable gwSpecific : List.of(usagePending503Nested, usagePending503Flat,
+                usagePendingSse500, upstreamFailedSse500, upstreamFailed502,
+                alreadySubmitted409Nested, alreadySubmitted409Flat, idConflict409Nested)) {
+            assertEquals("requestOutcomeUncertain", AiFailureNotices.keyFor(null, gwSpecific),
+                    "2-arg keyFor must recognize website gateway code: " + gwSpecific);
+        }
+
+        // Website 503 codes refused BEFORE running any model (proxy.ts:22-33) stay surely uncharged + serverError
+        for (String code : List.of("not_configured", "client_upgrade_required", "catalog_unavailable",
+                "model_not_activated", "upstream_permission_denied", "reconciliation_required")) {
+            var refused503 = new dev.ai4j.openai4j.OpenAiHttpException(
+                    503, "{\"error\":{\"code\":\"" + code + "\",\"type\":\"" + code + "\",\"message\":\"refused\"}}");
+            assertTrue(LlmErrorClassifier.isSurelyUncharged(refused503), "refused 503 must stay uncharged: " + code);
+            assertEquals("serverError", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.TRANSIENT, refused503, true),
+                    "refused 503 must stay serverError: " + code);
+        }
+
+        // Website 4xx codes refused BEFORE running any model (proxy.ts:22-34) stay surely uncharged & keep their own kind
+        assertTrue(LlmErrorClassifier.isSurelyUncharged(new dev.ai4j.openai4j.OpenAiHttpException(
+                401, "{\"error\":{\"code\":\"unauthorized\",\"type\":\"unauthorized\",\"message\":\"账户凭据无效\"}}")));
+        assertTrue(LlmErrorClassifier.isSurelyUncharged(new dev.ai4j.openai4j.OpenAiHttpException(
+                402, "{\"error\":{\"code\":\"no_credits\",\"type\":\"no_credits\",\"message\":\"平台 AI 可用额度不足\"}}")));
+        assertTrue(LlmErrorClassifier.isSurelyUncharged(new dev.ai4j.openai4j.OpenAiHttpException(
+                402, "{\"error\":{\"code\":\"circle_paid_credits_required\",\"type\":\"circle_paid_credits_required\",\"message\":\"Circle 联盟所赠送额度仅限 DeepSeek 模型使用\"}}")));
+        assertTrue(LlmErrorClassifier.isSurelyUncharged(new dev.ai4j.openai4j.OpenAiHttpException(
+                400, "{\"error\":{\"code\":\"invalid_request\",\"type\":\"invalid_request\",\"message\":\"模型请求参数不受支持\"}}")));
+        assertTrue(LlmErrorClassifier.isSurelyUncharged(new dev.ai4j.openai4j.OpenAiHttpException(
+                413, "{\"error\":{\"code\":\"input_too_large\",\"type\":\"input_too_large\",\"message\":\"输入内容超过模型请求上限\"}}")));
+        assertTrue(LlmErrorClassifier.isSurelyUncharged(new dev.ai4j.openai4j.OpenAiHttpException(
+                404, "{\"error\":{\"code\":\"model_unavailable\",\"type\":\"model_unavailable\",\"message\":\"该模型当前不可用\"}}")));
+        assertTrue(LlmErrorClassifier.isSurelyUncharged(new dev.ai4j.openai4j.OpenAiHttpException(
+                429, "{\"error\":{\"code\":\"busy\",\"type\":\"busy\",\"message\":\"并发请求较多，请稍后重试\"}}")));
+
+        // Direct channel (websiteGateway=false) keeps original notices for timeout/disconnect/502/OpenRouter 500
+        assertEquals("networkUnreachable", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.TRANSIENT, readTimeout, false));
+        assertEquals("networkUnreachable", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.TRANSIENT, connReset, false));
+        assertEquals("serverError", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.TRANSIENT, badGateway502, false));
+        assertEquals("serverError", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.TRANSIENT,
+                new dev.ai4j.openai4j.OpenAiHttpException(500, "{\"error\":{\"code\":500,\"message\":\"Provider returned error\"}}"), false));
+
+        // Unsent failures on website gateway MUST still show networkUnreachable ("检查网络"), never requestOutcomeUncertain
+        for (Throwable unsent : List.of(
+                new java.net.UnknownHostException("workdeck.ai"),
+                new java.net.ConnectException("Connection refused"),
+                new java.net.NoRouteToHostException("No route to host"),
+                new javax.net.ssl.SSLHandshakeException("Remote host terminated the handshake"),
+                new java.net.SocketTimeoutException("connect timed out"))) {
+            assertEquals("networkUnreachable",
+                    AiFailureNotices.keyFor(LlmErrorClassifier.classify(unsent), unsent, true),
+                    "unsent failure must stay networkUnreachable: " + unsent);
+        }
+
+        // Unsent DNS/Connect/NoRoute stay surely uncharged; plain OpenRouter 503 stays surely uncharged
+        assertTrue(LlmErrorClassifier.isSurelyUncharged(new java.net.UnknownHostException("workdeck.ai")));
+        assertTrue(LlmErrorClassifier.isSurelyUncharged(new java.net.ConnectException("Connection refused")));
+        assertTrue(LlmErrorClassifier.isSurelyUncharged(
+                new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"error\":{\"message\":\"refused\"}}")));
+    }
 }

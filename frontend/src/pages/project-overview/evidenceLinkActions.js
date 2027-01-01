@@ -196,7 +196,7 @@ export const evidenceLinkMethods = {
         if (existing) {
           const saved = await this.flushTabBeforePaneMove(existing.id, preview.sourceSide)
           if (!this.isDocumentLinkPreviewCurrent(preview)) return
-          if (!saved) throw new Error(this.$t('editor.moveTabSaveFailed'))
+          if (!saved) throw new Error(this.$t(this.savedToCopyOnly(existing.id, preview.sourceSide) ? 'editor.copyOnlyLeave' : 'editor.moveTabSaveFailed'))
         }
         this.closeDocumentLinkPreview()
         this.splitMode = true
@@ -206,6 +206,7 @@ export const evidenceLinkMethods = {
       this.focusedPane = side === 'right' && this.splitMode ? 'right' : 'left'
       this.openFile(file, { locator: target.locator || null })
       this.focusedPane = old
+      if (target.takeKeyboard) this.giveKeyboardToShownEditor(file)
     } catch (e) {
       if (preview) {
         if (this.isDocumentLinkPreviewCurrent(preview)) preview.error = e.message || this.$t('workbench.openFailed')

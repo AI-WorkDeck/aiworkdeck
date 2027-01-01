@@ -940,6 +940,66 @@ test('a manifest of another brand is refused, whoever signed it', async (t) => {
   assert.match(String(s.error), /验签失败/, 'signed with a key that is not this brand\'s')
 })
 
+// Two built-in keys, two signature files. `old` is brand.keys.update, `next` is brand.keys.updateNext.
+test('either built-in key is enough; .sig2 is read only when .sig is missing or fits no key', async (t) => {
+  const pair = () => crypto.generateKeyPairSync('ed25519')
+  const [old, next, evil] = [pair(), pair(), pair()]
+  const pem = (k) => k.publicKey.export({ type: 'spki', format: 'pem' })
+  const bytes = Buffer.from(JSON.stringify({ schema: 1, latestMajor: '0.11', channels: { '0.11': { latest: '0.11.0', components: [] } } }))
+  const sign = (k) => Buffer.from(crypto.sign(null, bytes, k.privateKey).toString('base64'))
+  const cut = Symbol('connection reset')
+  const run = async ({ sig, sig2, body = bytes, updateNext = pem(next) }) => {
+    asBrand(t, { keys: { ...brand.keys, update: pem(old), updateNext } })
+    const hits = []
+    const routes = { '/manifest.json': body, '/manifest.json.sig': sig, '/manifest.json.sig2': sig2 }
+    const s = http.createServer((req, res) => {
+      const r = routes[req.url]
+      if (req.url !== '/manifest.json') hits.push(req.url.split('.').pop())
+      if (r === cut) return req.socket.destroy()
+      if (typeof r === 'number' || !r) return res.writeHead(r || 404).end()
+      res.end(r)
+    })
+    await new Promise((resolve) => s.listen(0, '127.0.0.1', resolve))
+    t.after(() => s.close())
+    testEnv(t, `http://127.0.0.1:${s.address().port}`, pubPem)
+    delete process.env.CHECKBA_UPDATE_PUBKEY_FILE
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.11.0' }, { extractTar, retryDelaysMs: [], fetchRetryDelaysMs: [1] })
+    const r = await svc.check({ interactive: true })
+    svc.stop()
+    return [r.phase === 'error' ? String(r.error) : 'ok', hits.join(' ')]
+  }
+  assert.deepEqual(await run({ sig: sign(old) }), ['ok', 'sig'], 'only the old signature')
+  assert.deepEqual(await run({ sig: sign(old), sig2: sign(next) }), ['ok', 'sig'], 'both: the second one is not fetched')
+  assert.deepEqual(await run({ sig: sign(next) }), ['ok', 'sig'], 'the new key signs .sig')
+  assert.deepEqual(await run({ sig2: sign(next) }), ['ok', 'sig sig2'], 'only the new signature')
+  assert.deepEqual(await run({ sig: sign(evil), sig2: sign(next) }), ['ok', 'sig sig2'], '.sig fits no key')
+
+  const rejected = async (routes, hits) => {
+    const [error, got] = await run(routes)
+    assert.match(error, /验签失败/)
+    assert.equal(got, hits, 'a rejected signature is not tried again')
+  }
+  await rejected({ sig: sign(evil), sig2: sign(evil) }, 'sig sig2')
+  await rejected({ sig: sign(evil) }, 'sig sig2')
+  await rejected({ sig2: sign(evil) }, 'sig sig2')
+  await rejected({ sig: sign(old), sig2: sign(next), body: Buffer.concat([bytes, Buffer.from(' ')]) }, 'sig sig2')
+  await rejected({ sig: sign(next), sig2: sign(next), updateNext: null }, 'sig sig2')
+
+  let [error, hits] = await run({})
+  assert.match(error, /^(Error: )?HTTP 404: .*\.sig$/, 'no signature at all: as before, no word about verification')
+  assert.equal(hits, 'sig sig2')
+  for (const down of [cut, 503]) {
+    [error, hits] = await run({ sig: down, sig2: sign(next) })
+    assert.doesNotMatch(error, /^ok$|验签失败/)
+    assert.equal(hits, 'sig sig', 'the network failed: the whole check is tried again')
+    ;[error, hits] = await run({ sig: sign(evil), sig2: down })
+    assert.doesNotMatch(error, /^ok$|验签失败/)
+    assert.equal(hits, 'sig sig2 sig sig2')
+  }
+})
+
 test('a clean build rejects a signed standard manifest; standard rejects a clean one', async (t) => {
   let s = await manifestCheck(t, { fields: { profile: 'clean' } })
   assert.match(String(s.error), /profile clean != standard/)
@@ -1019,8 +1079,11 @@ test('public list from CI: clean build rejects it', async (t) => {
   const built = spawnSync(process.execPath, [path.join(__dirname, '../scripts/build-patch-assets.js'),
     '--version', '0.98.0', '--backend', path.join(dir, 'app.jar'), '--h5', path.join(dir, 'h5'),
     '--zeta', path.join(dir, 'zeta'), '--out', path.join(dir, 'out')],
-  { env: { ...process.env, UPDATE_SIGNING_KEY: testKeyPem }, encoding: 'utf8' })
+  { encoding: 'utf8' })
   assert.equal(built.status, 0, built.stderr)
+  const list = path.join(dir, 'out/manifest.json')
+  assert.ok(!fs.existsSync(list + '.sig'), 'the build does not sign')
+  fs.writeFileSync(list + '.sig', crypto.sign(null, fs.readFileSync(list), privateKey).toString('base64'))
 
   asBrand(t, { features: { ...brand.features, buildProfile: 'clean' } })
   const s = await manifestCheck(t, { routes: listRoutes(path.join(dir, 'out')) })

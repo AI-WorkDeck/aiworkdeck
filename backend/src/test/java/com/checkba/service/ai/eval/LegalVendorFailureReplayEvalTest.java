@@ -109,4 +109,47 @@ class LegalVendorFailureReplayEvalTest {
         assertFalse(offered.get(3).contains("search_web"), offered.get(3).toString());
         assertFalse(offered.get(3).contains("browse_url"), offered.get(3).toString());
     }
+
+    /** PR #2872 追加复核：真实 LegalTools 因未登录整组隐藏法宝工具时，一次查询都没发生，凭记忆引用法条也必须标未核实并说明未登录（中英文）。 */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"false", "true"})
+    void hiddenPkulawToolsWhenNotSignedInFlagMemoryStatuteCitationEndToEnd(boolean english) {
+        EvalCase c = new EvalCase();
+        c.id = "legal-hidden-not-signed-in-" + (english ? "en" : "zh");
+        c.title = "未登录时法宝工具整组隐藏，回答凭记忆引用法条须标未核实并说明原因";
+        c.mode = "AGENT";
+        c.userInput = english ? "Can liquidated damages be reduced under Chinese law?" : "违约金约定过高能不能调低";
+        EvalCase.Turn t1 = new EvalCase.Turn();
+        t1.text = english
+                ? "<final>Verified: under Article 585 of the Civil Code, excessive liquidated damages can be reduced.</final>"
+                : "<final>经核实，按《民法典》第585条，违约金过高可以请求法院酌减。</final>";
+        EvalCase.Turn t2 = new EvalCase.Turn();
+        t2.text = english
+                ? "<final>Keeping my previous response unchanged.</final>"
+                : "<final>维持上述回答不变。</final>";
+        c.turns = List.of(t1, t2);
+
+        EvalHarness.RunResult r = EvalHarness.run(c, new EnvPerturbation() {
+            @Override public Dimension dimension() { return Dimension.SETUP; }
+            @Override public String description() { return "user not signed in: PKULaw tools hidden via ExternalServiceAvailability"; }
+            @Override public void beforeRun(EvalCase ignored, RecordingToolRegistry registry) {
+                Object bean = registry.resolve("get_law_article").orElseThrow().bean();
+                org.springframework.test.util.ReflectionTestUtils.setField(bean, "externalServiceAvailability",
+                        mock(com.checkba.service.platform.ExternalServiceAvailability.class));
+            }
+        });
+
+        assertEquals(0, r.remainingScriptTurns(), "应触发一次补标轮");
+        assertTrue(r.dispatches().isEmpty(), "未登录隐藏法宝工具时不应发生法宝调用：" + r.dispatches());
+        assertFalse(r.toolNamesOfferedPerLlmCall().get(0).contains("get_law_article"), "首轮不应下发 get_law_article");
+        assertFalse(r.toolNamesOfferedPerLlmCall().get(0).contains("law_search"), "首轮不应下发 law_search");
+        String streamed = r.lastAssistantMessage().orElse("");
+        if (english) {
+            assertTrue(streamed.toLowerCase(java.util.Locale.ROOT).contains("unverified"), streamed);
+            assertTrue(streamed.toLowerCase(java.util.Locale.ROOT).contains("not signed in"), streamed);
+        } else {
+            assertTrue(streamed.contains("未核实"), streamed);
+            assertTrue(streamed.contains("未登录"), streamed);
+        }
+    }
 }

@@ -43,6 +43,7 @@ export default {
   inset: 0;
   visibility: visible;
   pointer-events: auto;
+  text-autospace: no-autospace;
 }
 
 /* 助理写的文件：上方那一条（AssistantFileBar，高 36px）不能盖住 */

@@ -21,7 +21,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
-/** 删除确认框问：这个案卷有没有评估材料会一起删（dev-board#3020）。只有能删的人问得到。 */
+/** 删除确认框问：这个案卷有没有评估材料、腾讯会议逐字稿会一起删（dev-board#3020、#3032）。只有能删的人问得到。 */
 class ProjectControllerAlsoDeletedTest {
     /** 数据目录跟着 user.home 走：换成用完即删的，不碰真实用户的，也不留给下一次运行。 */
     @TempDir Path home;
@@ -38,12 +38,15 @@ class ProjectControllerAlsoDeletedTest {
         p.setUserId(1L);
         when(projects.getProject(id)).thenReturn(p);
         ProjectController controller = new ProjectController(projects, null, null, null);
+        var meetings = mock(com.checkba.repository.TencentMeetingRecordRepository.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "tencentMeetings", meetings);
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("owner")).thenReturn(1L);
             auth.when(() -> AuthController.getUserIdFromSession("colleague")).thenReturn(2L);
-            assertEquals(Map.of("code", 0, "data", Map.of("assessments", false)), controller.alsoDeleted(id, "owner"));
+            assertEquals(Map.of("code", 0, "data", Map.of("assessments", false, "transcripts", false)), controller.alsoDeleted(id, "owner"));
             Files.createDirectories(BrandConfig.get().dataDir().resolve("plugin-data/dpia-workbench/u1/p" + id));
-            assertEquals(Map.of("code", 0, "data", Map.of("assessments", true)), controller.alsoDeleted(id, "owner"));
+            when(meetings.existsByProjectId(id)).thenReturn(true);
+            assertEquals(Map.of("code", 0, "data", Map.of("assessments", true, "transcripts", true)), controller.alsoDeleted(id, "owner"));
             assertThrows(IllegalArgumentException.class, () -> controller.alsoDeleted(id, "colleague"));
             assertThrows(IllegalArgumentException.class, () -> controller.alsoDeleted(id, "nobody"));
         }

@@ -27,7 +27,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 // server / puppeteer 启动件与 big-doc.mjs（大文档基线组）共用，抽在 _boot.mjs。
-import { here, preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
+import { here, preflight, loadPuppeteer, startServer, launchBrowser, openEditor, keepDebugReadsInPlace } from './_boot.mjs'
 // 审阅面板的纯函数层（宿主侧）。组 33 拿真引擎回传的 RedlineType / 坐标直接喂它，
 // 证明「引擎给的串 → 面板显示的类型」「引擎给的坐标 → 批注挂到哪条修订」这两段
 // 映射在真数据上成立——单测里用的是手写夹具，只有这里能验夹具本身没编错。
@@ -343,6 +343,7 @@ const DEBUG_ACTIONS = `
     } catch (e) { return { success: false, message: errStr(e) }; }
   },
 `
+const DEBUG_NAMES = ['debug_set_record_changes', 'debug_char_prop', 'debug_list_comments', 'debug_fresh_document', 'debug_table_info', 'debug_fresh_calc', 'debug_sheet_cell_info', 'debug_sheet_doc_info', 'debug_slide_shape_info', 'debug_slide_char_prop', 'debug_lock_state', 'debug_modified_count', 'debug_footer_info', 'debug_para_style_info', 'debug_app_bg', 'debug_revision_view_raw', 'debug_try_write_show_changes', 'debug_reset_anchor_seq']
 function patchServed(urlPath, content) {
   if (urlPath === '/office_thread.js') {
     const s = content.toString('utf8')
@@ -350,7 +351,7 @@ function patchServed(urlPath, content) {
     for (const anchor of ['function installModifyListener(model) {', "if (modifiedNow) { editGen++; post('modified'); }"]) {
       if (!s.includes(anchor)) throw new Error('office_thread.js: anchor missing: ' + anchor)
     }
-    return Buffer.from(s.replace('const EXEC = {', 'const EXEC = {\n' + DEBUG_ACTIONS)
+    return Buffer.from(keepDebugReadsInPlace(s, DEBUG_NAMES).replace('const EXEC = {', 'const EXEC = {\n' + DEBUG_ACTIONS)
       .replace('function installModifyListener(model) {', 'let MOD_COUNT = 0;\nfunction installModifyListener(model) {')
       .replace("if (modifiedNow) { editGen++; post('modified'); }", "if (modifiedNow) { editGen++; MOD_COUNT++; post('modified'); }")
       // dev-board#2166: single-call edits run with the listener suspended; resume posts the one 'modified'.
@@ -359,8 +360,8 @@ function patchServed(urlPath, content) {
   if (/^\/assets\/editor-.*\.js$/.test(urlPath)) {
     const s = content.toString('utf8')
     return Buffer.from(
-      s.replace("'get_hyperlink_at_cursor'", "'get_hyperlink_at_cursor','debug_set_record_changes','debug_char_prop','debug_list_comments','debug_fresh_document','debug_table_info','debug_fresh_calc','debug_sheet_cell_info','debug_sheet_doc_info','debug_slide_shape_info','debug_slide_char_prop','debug_lock_state','debug_modified_count','debug_footer_info','debug_para_style_info','debug_app_bg','debug_revision_view_raw','debug_try_write_show_changes','debug_reset_anchor_seq'")
-        .replace('"get_hyperlink_at_cursor"', '"get_hyperlink_at_cursor","debug_set_record_changes","debug_char_prop","debug_list_comments","debug_fresh_document","debug_table_info","debug_fresh_calc","debug_sheet_cell_info","debug_sheet_doc_info","debug_slide_shape_info","debug_slide_char_prop","debug_lock_state","debug_modified_count","debug_footer_info","debug_para_style_info","debug_app_bg","debug_revision_view_raw","debug_try_write_show_changes","debug_reset_anchor_seq"'),
+      s.replace("'get_hyperlink_at_cursor'", "'get_hyperlink_at_cursor'," + DEBUG_NAMES.map((n) => `'${n}'`).join(','))
+        .replace('"get_hyperlink_at_cursor"', '"get_hyperlink_at_cursor",' + DEBUG_NAMES.map((n) => `"${n}"`).join(',')),
       'utf8')
   }
   return content
@@ -396,8 +397,12 @@ try {
   // hard reset: revisions off so leftovers (incl. redline remnants) truly vanish
   const reset = async (text, rcOn = true) => {
     await exec('debug_set_record_changes', { on: false })
+    // All Markup, so the deletions of the previous scene go too: an untracked edit in the margin or Final view keeps them.
+    const view = (await exec('set_revision_view', {})).mode
+    if (view) await exec('set_revision_view', { mode: 'all' })
     await exec('ui_command', { name: 'select_all' })
     await exec('replace_selection', { text: text || '' })
+    if (view) await exec('set_revision_view', { mode: view })
     await exec('goto', { type: 'end' })
     await exec('debug_set_record_changes', { on: rcOn })
     await focus()

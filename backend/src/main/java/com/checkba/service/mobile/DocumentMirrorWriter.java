@@ -150,7 +150,7 @@ public class DocumentMirrorWriter {
         }
     }
 
-    static String keptKey(long projectId, String finalKey) {
+    public static String keptKey(long projectId, String finalKey) {
         String name = finalKey.substring(finalKey.lastIndexOf('/') + 1);
         int dot = name.lastIndexOf('.');
         String extension = dot > 0 && dot < name.length() - 1 ? name.substring(dot) : "";
@@ -158,7 +158,7 @@ public class DocumentMirrorWriter {
     }
 
     /** 哈希后面不是点，不会与任何扩展名的留底重名。 */
-    static String stateKey(long projectId, String finalKey) { return pathHashKey(projectId, finalKey) + "-state"; }
+    public static String stateKey(long projectId, String finalKey) { return pathHashKey(projectId, finalKey) + "-state"; }
 
     private static String pathHashKey(long projectId, String finalKey) {
         return KEPT_ROOT + "/" + projectId + "/"

@@ -4,8 +4,10 @@
 
 ## 「不给 AI 看」：一个判断，处处照它（dev-board#2801，2026-12-27）
 律师给原件设标记后，AI 只能读脱敏后的那份。
+- **总开关（0.100.0 起，默认关）**：`files.ai-blocked.enabled`（环境变量 `AWD_AI_BLOCKED_ENABLED`），读 `AiBlockedFeature.on()`；前端经 `GET /api/app/language` 的 `aiBlockedFiles` 拿到，`aiAccess.js` 的 `aiBlockedFeatureOn()`。关着时界面不出现这项功能、文字不提它，律师不能设或清标记（`PUT …/ai-access` 回 404），已有的标记照样挡 AI，只换中性说法；手机端 OPEN（`DesktopRefHandler`）照 0.99 打开。还原（复敏）出来的文件照样带标记，另记 `aiBlockRestored`（同样 `updatable=false`，写走 `markAiBlockRestored`，副本经 `inheritAiBlock` 继承，不进 tree.json），关着时拒绝用 `restoredNotice()`、对话提示 kind 为 `ai_blocked_restored`、前端令牌 `fileTree.aiAccessRefusalRestored`。测试 JVM 由 pom 的 argLine 设为开；关着的行为见 `AiBlockedFeatureOffTest`。
 - **判断只有一处**：`ProjectFileAccessService.canAiRead(file)`；拒绝用同一句（`aiBlockedNotice` / `aiRefusal`，带脱敏副本的名字和编号，**绝不带原件名**）。`ProjectFile.aiBlocked` 三态：null = 从没设过，true = 不给，false = 律师明确改回（清单里的 true 盖不过它）。`aiRedactedFileId` 指向副本，`aiBlockedAt` 在每次从可看变成不给时重记，已经不给的再设一次不动它。
 - **还有一种按位置的**（dev-board#3009）：放在知识库「只用本机 AI」文件夹里的文件，`canAiRead` 同样为假，但没有标记列，换个位置就变。写永久标记用 `isAiMarked`。规则见 `team-vault.md`。
+- **还在解压的位置**（dev-board#3044）：从开始解压到提交，暂存处和正式位置按路径一律不可读，这时还没有行，也就没有标记可查。直接读盘的代码用 `aiBlockedOnDisk` / `aiRefusalOnDisk` 就已包含；名单要在读盘前现取，别长期留着。规则见 `ref/version-control/local-folders.md`。
 - **标记四列（`aiBlocked` / `aiBlockedAt` / `aiRedactedFileId` / `aiBlockGuessed`）不随 `save()` 走**：映射是 `updatable=false`，改只能走 `ProjectFileAccessService.storeAiBlock`（→ `ProjectFileRepository.updateAiBlock`）。在实体上 set 再 save 不会生效，测试造样本也一样。这样别的线程拿着旧行保存，冲不掉刚设的标记。
 - **查不到记录就拒绝**（`noRecordNotice`），没有检查服务时也拒绝。比路径一律先过 `ProjectFileAccessService.pathKey`（Unicode 写法、斜杠），别自己 `equals`。
 - **本地文件夹的文件会被别的程序挪动**：`LocalFolderAiMarks` 把标记接到改名、换文件夹后的行上；离开过的路径记在 `RememberedAiMark`（存盘，重启还在），回来就接上。改名同时改了内容、认不准是哪份时先设上（`aiBlockGuessed`），由前端问律师一次。

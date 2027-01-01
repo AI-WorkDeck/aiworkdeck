@@ -25,7 +25,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -36,6 +35,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class ProjectService {
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.account.AccountNames accountNames;
 
     private final ProjectRepository projectRepository;
     private final ProjectMemberRepository projectMemberRepository;
@@ -65,6 +66,11 @@ public class ProjectService {
 
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
+    /** 本实例是律所案件库（只有 case profile 打开）：在这里建的项目记下建案人所属的律所。 */
+    @org.springframework.beans.factory.annotation.Value("${lawfirm.case-library:false}")
+    private boolean caseLibrary;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.lawfirm.LawFirmAuthority lawFirmAuthority;
     @org.springframework.beans.factory.annotation.Autowired
     private com.checkba.repository.ProjectRemoteRepository cloudProjectRemotes;
     @org.springframework.beans.factory.annotation.Autowired
@@ -104,8 +110,8 @@ public class ProjectService {
     private static final List<String> PROJECT_SCOPED_ENTITIES = List.of(
             "ProjectTranscriptVocabulary", "ProjectTranscriptConsent",
             "MeetingTranscriptOriginal", "MeetingTranscriptAttempt", "MeetingRecording", "ProjectMember", "ProjectFile", "HandDeletedFile", "RememberedAiMark", "ProjectVariable", "ProjectProfileField",
-            "ProjectMemory", "ProjectInvitation", "ProjectRemote", "ProjectTask",
-            "ProjectAiMessage", "EvidenceLink", "WorkSession",
+            "ProjectMemory", "ProjectInvitation", "ProjectHandoverRequest", "ProjectRemote", "ProjectTask",
+            "ProjectAiMessage", "EvidenceLink", "WorkSession", "TencentMeetingRecord",
             "ContractReviewRun", "ContractReviewStandard", "DdSubmission", "DdNotification", "DdAiJob", "DdMaterialMirror", "DdRequest",
             // The client assistant, the row its own code locks last at the end. What it cost stays (ProjectDeletionRetention).
             "ClientAgentMessage", "ClientAgentEscalation", "ClientAgent",
@@ -113,7 +119,7 @@ public class ProjectService {
             "DocFileLink", "DocInsightFinding", "DocInsightEntity", "DocInsightRun", "ExtractionCell",
             "PluginDoc", "PluginAgentSession", "PluginJob", "TabularBatchSnapshot", "TabularCellComment",
             "TabularRowAssignment", "TabularTableShare", "TabularTemplate", "Tag", "ShareholderMeetingCheck",
-            "AssistantAssignmentRun", "AssistantAssignment", "UserAssistantMatter", "ImageAssetGeneration",
+            "AssistantAssignment", "UserAssistantMatter", "ImageAssetGeneration",
             "ProjectObjectLocalOnly", "ProjectObjectPlan",
             // Append-only only while the case exists; that the case was deleted is in the firm's own audit log.
             "TabularAuditEvent", "CollabEvent", "MessageCenterNotice");
@@ -187,6 +193,8 @@ public class ProjectService {
             project.setCreateRequestId(request.getClientRequestId().strip());
         }
         assignCloudBillingOwner(project, userId);
+        // 只认名录查到的律所，不认请求里带的；查不到就留空，不挡建项目（dev-board#2715）。此时还没有加任何行锁。
+        if (caseLibrary && lawFirmAuthority != null) project.setFirmId(lawFirmAuthority.firmOf(userId).firmId());
 
         if (request.getListedCompanyInfo() != null) {
             project.setListedCompanyInfoJson(JSONUtil.toJsonStr(request.getListedCompanyInfo()));
@@ -354,13 +362,13 @@ public class ProjectService {
 
             // Determine Manager info
             // Owner is the manager
-            userRepository.findById(p.getUserId()).ifPresent(u -> {
+            userRepository.findById(p.getUserId()).ifPresentOrElse(u -> {
                 dto.setManagerId(u.getId());
                 // local-mode 下 owner 可能是库里存了中文哨兵值的本机用户，按界面语言本地化
                 // （项目列表页「Lead: {name}」提示读的就是这个字段）
                 dto.setManagerName(LocalIdentityService.displayNameOf(u.getDisplayName()));
                 dto.setManagerAvatarUrl(u.getAvatarUrl());
-            });
+            }, () -> dto.setManagerName(com.checkba.service.account.AccountNames.shown(accountNames, p.getUserId(), null)));
 
             return dto;
         }).collect(Collectors.toList());
@@ -476,9 +484,15 @@ public class ProjectService {
      * 抽取运行的行留着核对花费（{@link ProjectDeletionRetention}），问题和范围这些内容清空；没跑完的就此结束，
      * 不再占着发起人「同时最多几个」的名额。
      */
-    public static final String CLOSE_EXTRACTION_RUNS = "update ExtractionRun r set r.tableInstructions = null, r.columnsJson = null, r.scopeJson = null, r.error = null, "
-            + "r.finishedAt = case when r.status in ('queued', 'reading', 'awaiting_confirmation', 'running') then :now else r.finishedAt end, "
-            + "r.status = case when r.status in ('queued', 'reading', 'awaiting_confirmation', 'running') then 'cancelled' else r.status end "
+    public static final String CLOSE_EXTRACTION_RUNS = com.checkba.repository.ExtractionRunRepository.CLOSE_WITHOUT_CONTENT + "where r.projectId = :pid";
+    /**
+     * 助理交办的运行同样只留花费：正文、文件名和触发去重用的键清掉，没跑完的就此结束，不再被当作排队或在跑。
+     * 会话与运行编号不动，没结清的费用之后还要靠它们结清。
+     */
+    public static final String CLOSE_ASSIGNMENT_RUNS = "update AssistantAssignmentRun r set r.triggerDetail = null, r.failureMessage = null, r.did = null, "
+            + "r.needs = null, r.remarks = null, r.title = null, r.entryTag = null, r.idempotencyKey = concat('deleted:', cast(r.id as string)), "
+            + "r.finishedAt = case when r.status in ('QUEUED', 'RUNNING') then :now else r.finishedAt end, "
+            + "r.status = case when r.status in ('QUEUED', 'RUNNING') then 'FAILED' else r.status end "
             + "where r.projectId = :pid";
     /**
      * 对话与文件的内容（dev-board#2588 起只管助理工作区，dev-board#3020 起所有项目都删）：没有项目编号、或只删一部分的行。
@@ -571,6 +585,140 @@ public class ProjectService {
             cloudStorageQuota.storageChanging(ownerId);
             deleteProjectLocked(id, true, metadataOnly);
         });
+    }
+
+    /**
+     * What came of deleting a project of a closed account.
+     *
+     * @param done  the project is gone; false when it no longer is plainly that person's alone, and nothing was touched
+     * @param left  under the kept copies of this number, what is not known to be this project's (relative to the storage root)
+     */
+    public record ClosureDeletion(boolean done, List<String> left) {}
+
+    /**
+     * Deletes one project of an account that is already gone (dev-board#2715), after checking everything once more under
+     * the project's lock. There is no account row and no quota to settle any more.
+     *
+     * @param untouched whether still nobody else has had to do with the project; asked inside the same transaction
+     */
+    @Transactional
+    public ClosureDeletion deleteForClosedAccount(Long id, Long ownerId, String expectedUid, java.util.function.BooleanSupplier untouched) {
+        ClosureDeletion[] result = {new ClosureDeletion(false, List.of())};
+        workSessions.runProjectDeletion(id, () -> {
+            Project project = entityManager.find(Project.class, id, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+            if (project == null) {
+                result[0] = new ClosureDeletion(true, List.of());
+                return;
+            }
+            if (!java.util.Objects.equals(expectedUid, project.getUid()) || !ownerId.equals(project.getUserId())
+                    || !Project.OWNER_UNVERIFIED.equals(project.getOwnerState()) || StringUtils.hasText(project.getLocalRoot())
+                    || !project.isHiddenWorkspace() && project.getFirmId() != null
+                    || !untouched.getAsBoolean() || !storedInItsOwnFolder(id)) return;
+            boolean ownsHistory = projectRepoService.ownsRepository(id);
+            String memoryRepoKey = com.checkba.version.memory.MemoryRealm.project(id).repoKey();
+            for (Path path : List.of(storageResolver.projectRoot(id), projectRepoService.gitDir(id), projectRepoService.objects().projectRoot(id),
+                    memoryRepoService.gitDir(memoryRepoKey), memoryRepoService.workTree(memoryRepoKey))) requireCloudPath(path);
+            List<String> only = new java.util.ArrayList<>(), left = new java.util.ArrayList<>();
+            sortKeptCopies(id, ownerId, only, left);
+            sortPluginFiles(project, only, left);
+            if (!ownsHistory) left.add("repos/project-" + id + ".git");
+            cleanups.begin(id);
+            cleanups.register(id, true, ownsHistory, false, true, List.of(), only);
+            deleteRows(id);
+            projectRepository.deleteById(id);
+            storageResolver.invalidate(id);
+            result[0] = new ClosureDeletion(true, left);
+        });
+        return result[0];
+    }
+
+    /** Never follow a persisted storage key into another project or out of the storage root. */
+    private boolean storedInItsOwnFolder(Long id) {
+        return projectFileRepository.findByProjectId(id).stream().map(ProjectService::storageKey).filter(java.util.Objects::nonNull)
+                .allMatch(key -> key.startsWith("projects/" + id + "/") && !key.contains("\\")
+                        && !java.util.Arrays.asList(key.split("/")).contains(".."));
+    }
+
+    /**
+     * The two folders of kept copies are named after the project's number only, and numbers start over with a new
+     * database. The names inside follow from this project's own files; anything else there is not known to be its.
+     */
+    private void sortKeptCopies(Long id, Long ownerId, List<String> own, List<String> others) {
+        java.util.Set<String> files = new java.util.HashSet<>(), inputs = new java.util.HashSet<>(), mirrors = new java.util.HashSet<>();
+        for (var file : projectFileRepository.findByProjectId(id)) {
+            if (StringUtils.hasText(file.getUid())) {
+                files.add(sha256(file.getUid()));
+                inputs.add(sha256(ownerId + ":" + file.getUid()));
+            }
+            String key = storageKey(file);
+            if (key == null) continue;
+            mirrors.add(com.checkba.service.mobile.DocumentMirrorWriter.keptKey(id, key));
+            mirrors.add(com.checkba.service.mobile.DocumentMirrorWriter.stateKey(id, key));
+        }
+        String mirror = com.checkba.service.mobile.DocumentMirrorWriter.KEPT_ROOT + "/" + id, kept = "retained-originals/" + id;
+        for (String name : names(mirror)) (mirrors.contains(mirror + "/" + name) ? own : others).add(mirror + "/" + name);
+        for (String name : names(kept)) {
+            String path = kept + "/" + name;
+            if (name.equals("drafts")) {
+                for (String actor : names(path)) for (String file : names(path + "/" + actor))
+                    (files.contains(file) ? own : others).add(path + "/" + actor + "/" + file);
+            } else if (name.equals("input-recovery")) {
+                for (String input : names(path)) (inputs.contains(input) ? own : others).add(path + "/" + input);
+            } else if (!name.equals(".lock")) {
+                java.util.regex.Matcher file = KEPT_ORIGINAL.matcher(name);
+                (file.matches() && files.contains(file.group(1)) ? own : others).add(path);
+            }
+        }
+    }
+
+    /**
+     * A plugin's folder is named after the person's and the project's number, and both start over with a new database:
+     * it is this project's when it is the owner's and nothing in it is older than the project.
+     */
+    private void sortPluginFiles(Project project, List<String> own, List<String> others) {
+        Path data = com.checkba.brand.BrandConfig.get().dataDir();
+        try {
+            for (Path dir : com.checkba.service.plugin.PluginCaseFiles.of(data, project.getId())) {
+                // u7/p12, or users/7/projects/12
+                Path in = dir.getParent();
+                String person = in.getFileName().toString().equals("projects") ? "u" + in.getParent().getFileName() : in.getFileName().toString();
+                boolean mine = person.equals("u" + project.getUserId()) && project.getCreatedAt() != null;
+                if (mine) try (var all = Files.walk(dir)) {
+                    // File clocks run a little behind the one createdAt comes from.
+                    java.time.Instant created = project.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant().minusSeconds(1);
+                    for (Path path : all.toList())
+                        mine &= !Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS).toInstant().isBefore(created);
+                }
+                if (mine) own.add(dir.toString()); else others.add(data.relativize(dir).toString().replace('\\', '/'));
+            }
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    /** One file's kept original, a damaged copy of it, or the note that it was put back. */
+    private static final java.util.regex.Pattern KEPT_ORIGINAL =
+            java.util.regex.Pattern.compile("(?:\\.damaged-|\\.restored-)?([0-9a-f]{64})(?:-[0-9a-f-]{36})?");
+
+    private List<String> names(String directory) {
+        Path dir = storageResolver.globalRoot().resolve(directory);
+        if (!Files.exists(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return List.of();
+        requireCloudPath(dir);
+        if (!Files.isDirectory(dir)) return List.of("");
+        try (var entries = Files.list(dir)) {
+            return entries.map(p -> p.getFileName().toString()).sorted().toList();
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static String sha256(String value) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private void deleteProjectLocked(Long id) { deleteProjectLocked(id, false, false); }
@@ -693,14 +841,23 @@ public class ProjectService {
                         "delete from ChatSuggestion s where s.conversationId in (select m.conversationId from ProjectAiMessage m where m.projectId = :pid) or s.conversationId = :mark")
                 .setParameter("pid", id).setParameter("mark", "project-" + id)
                 .executeUpdate();
+        // dev-board#484: transcripts of its recordings may have been copied into other cases
+        ProjectFileAccessService.aiBlockedFiles(id, projectFileRepository)
+                .forEach(file -> ProjectFileAccessService.beforePurge(file, projectFileRepository));
         for (String rows : PROJECT_CONTENT) deleteWhere(rows, id);
-        entityManager.createQuery(CLOSE_EXTRACTION_RUNS).setParameter("pid", id).setParameter("now", LocalDateTime.now()).executeUpdate();
+        for (String close : List.of(CLOSE_EXTRACTION_RUNS, CLOSE_ASSIGNMENT_RUNS))
+            entityManager.createQuery(close).setParameter("pid", id).setParameter("now", LocalDateTime.now()).executeUpdate();
         // client_agent_doc（dev-board#3020）只存助手编号，趁 client_agent 还在先删。
         deleteWhere("ClientAgentDoc d where d.agentId in (select a.id from ClientAgent a where a.projectId = :pid)", id);
+        deleteConversations(id);
+        rememberDeletedMeetings(id);
         for (String entity : PROJECT_SCOPED_ENTITIES) deleteWhere(entity + " e where e.projectId = :pid", id);
         entityManager.createQuery("delete from MemoryDocument d where d.spaceId in (select s.id from MemoryDocumentSpace s where s.scope = 'project' and s.ownerKey = :owner)")
                 .setParameter("owner",String.valueOf(id)).executeUpdate();
         entityManager.createQuery("delete from MemoryDocumentSpace s where s.scope = 'project' and s.ownerKey = :owner")
+                .setParameter("owner",String.valueOf(id)).executeUpdate();
+        // 传进云端案卷的影像；电脑上案卷的那些由 MobileRelayStoreService.removeDirectoryEntry 删
+        entityManager.createQuery("delete from MobileCaptureOrganization c where c.deviceId = 'cloud' and c.projectKey = :owner")
                 .setParameter("owner",String.valueOf(id)).executeUpdate();
         // memory_remote 按 repoKey 建索引、没有 projectId 列，上面那套
         // 「delete from E where e.projectId = :pid」批量语句吃不到它。
@@ -721,6 +878,36 @@ public class ProjectService {
         return x.startsWith(y) || y.startsWith(x);
     }
 
+    /**
+     * 项目群和助手私聊（dev-board#3032）。先锁会话行：正在发送的消息要么已经提交、随下面一起删，
+     * 要么等删完后发现会话不在。附件正文就在 im_attachment 里，没有另存的文件。
+     */
+    private void deleteConversations(Long id) {
+        var ids = entityManager.createQuery("select c from ImConversation c where c.projectId = :pid or c.agentProjectId = :pid order by c.id",
+                        com.checkba.model.entity.ImConversation.class)
+                .setParameter("pid", id).setLockMode(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+                .getResultList().stream().map(com.checkba.model.entity.ImConversation::getId).toList();
+        if (ids.isEmpty()) return;
+        for (String entity : java.util.List.of("ImMessage", "ImAttachment", "ImAgentTurn", "ImInvitation", "ImMember")) {
+            entityManager.createQuery("delete from " + entity + " e where e.conversationId in :ids").setParameter("ids", ids).executeUpdate();
+        }
+        entityManager.createQuery("delete from ImConversation c where c.id in :ids").setParameter("ids", ids).executeUpdate();
+    }
+
+    /** 逐字稿随案卷删，记下会议编号，之后的同步不再把它导回来（dev-board#3032）。 */
+    private void rememberDeletedMeetings(Long id) {
+        for (Object[] row : entityManager.createQuery("select distinct r.userId, r.recordFileId from TencentMeetingRecord r "
+                        + "where r.projectId = :pid and not exists "
+                        + "(select d.id from TencentMeetingDeletion d where d.userId = r.userId and d.recordFileId = r.recordFileId)", Object[].class)
+                .setParameter("pid", id).getResultList()) {
+            var deletion = new com.checkba.model.entity.TencentMeetingDeletion();
+            deletion.setUserId((Long) row[0]);
+            deletion.setRecordFileId((String) row[1]);
+            deletion.setDeletedAt(java.time.LocalDateTime.now());
+            entityManager.persist(deletion);
+        }
+    }
+
     private void requireCloudPath(Path path) {
         if (path == null) throw new IllegalStateException("Missing cloud storage path");
         Path root = storageResolver.globalRoot().toAbsolutePath().normalize();
@@ -733,10 +920,9 @@ public class ProjectService {
     }
 
     private void deleteDirectoryStrictly(Path dir) {
-        // A link whose target is gone still has to go: ask about the entry itself, not where it leads.
-        if (dir == null || !Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) return;
-        try (var walk = Files.walk(dir)) {
-            for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
+        if (dir == null) return;
+        try {
+            com.checkba.storage.OwnedTree.delete(dir);
         } catch (IOException e) {
             throw new IllegalStateException("Cloud project deletion failed; retaining its storage records", e);
         }

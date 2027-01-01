@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { localContentUrl } from '../../src/utils/localContentProtocol.js'
 import { withInputPresence, createInputRecorder, updateInputRecovery } from '../../src/utils/officeInputRecovery.js'
+import { pageUrl } from '../../../shared/page-url.mjs'
 
 function fixture() {
   let state = {}, errors = 0
@@ -76,13 +77,20 @@ test('web input stays in browser storage and loopback input rejects a changed ac
   const body = readFileSync(new URL('../../src/services/officeInputRecovery.js', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace('export function officeInputStore', 'function officeInputStore') + '\nreturn officeInputStore'
   let actor = 3, sent = 0, scope
-  const make = download => new Function('getFileBytesUrl', 'getCurrentUser', 'getAuthHeaders', 'localContentUrl', 'requestContent', 'browserInputStore', 'withInputPresence', 'getLocalIdentityStatus', body)(
-    () => download, () => ({ id: actor }), () => ({}), localContentUrl,
+  const make = download => new Function('pageUrl', 'getFileBytesUrl', 'getCurrentUser', 'getAuthHeaders', 'localContentUrl', 'requestContent', 'browserInputStore', 'withInputPresence', 'getLocalIdentityStatus', body)(
+    pageUrl, () => download, () => ({ id: actor }), () => ({}), localContentUrl,
     async () => { sent++; return { status: 200, bytes: new TextEncoder().encode('{"data":[]}') } },
     value => { scope = value; return { list: async () => [], write: async () => {} } }, withInputPresence, async () => { throw Error('unused') })
   const remote = make('https://synthetic.example/api/files/7/download')(9, { id: 7, uid: 'stable' })
   await remote.write({ action: 'write', input: { text: '原文' } })
   assert.equal(sent, 0); assert.deepEqual(JSON.parse(scope), ['https://synthetic.example', '3', '9', 'stable'])
+  globalThis.location = { href: 'https://office.example/#/pages/project-overview/project-overview?id=9' }
+  try {
+    const sameOrigin = make('/api/files/7/download')(9, { id: 7, uid: 'stable' })
+    await sameOrigin.write({ action: 'write', input: { text: '原文' } })
+    assert.deepEqual(await sameOrigin.list(), [])
+    assert.equal(sent, 0); assert.deepEqual(JSON.parse(scope), ['https://office.example', '3', '9', 'stable'])
+  } finally { delete globalThis.location }
   const local = make('http://127.0.0.1:5269/api/files/7/download')(9, { id: 7, uid: 'stable' })
   await local.list(); assert.equal(sent, 1)
   actor = 4
@@ -132,8 +140,8 @@ function desktop({ user = null, identity = { localMode: true, needsSelection: fa
     const data = method === 'GET' ? Object.values(world.disk[key]?.entries || {}) : true
     return { status: 200, bytes: new TextEncoder().encode(JSON.stringify({ data })) }
   }
-  const store = new Function('getFileBytesUrl', 'getCurrentUser', 'getAuthHeaders', 'localContentUrl', 'requestContent', 'browserInputStore', 'withInputPresence', 'getLocalIdentityStatus', body)(
-    () => world.origin + '/api/files/7/download', () => world.user, () => ({}), localContentUrl, send,
+  const store = new Function('pageUrl', 'getFileBytesUrl', 'getCurrentUser', 'getAuthHeaders', 'localContentUrl', 'requestContent', 'browserInputStore', 'withInputPresence', 'getLocalIdentityStatus', body)(
+    pageUrl, () => world.origin + '/api/files/7/download', () => world.user, () => ({}), localContentUrl, send,
     () => ({ list: async () => [], write: async () => {} }), store => store, async () => world.identity)
   return { world, open: metadata => store(9, { id: 7, uid: 'stable' }, metadata) }
 }

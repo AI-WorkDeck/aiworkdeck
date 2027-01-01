@@ -9,6 +9,7 @@ import com.checkba.model.entity.ProjectInvitation;
 import com.checkba.model.entity.User;
 import com.checkba.service.ClientInvitationService;
 import com.checkba.service.LangText;
+import com.checkba.service.ReservedAttempt;
 import com.checkba.service.UserService;
 import com.checkba.util.ClientIp;
 import lombok.Data;
@@ -69,6 +70,9 @@ public class AuthController {
      * 但键上带冒号（注册时用户名不可能撞上），不会误伤同名账号。
      */
     private static final String AWDK_BRIDGE_RATE_KEY = "::awdk-bridge";
+
+    /** 绑定与解绑认证器的限次维度，后接用户编号：换地址不重新计数。 */
+    private static final String TOTP_RATE_KEY = "::totp:";
 
     /** 客户访问码登录的限速维度（dev-board#1050），同上带冒号避开真实用户名空间。 */
     private static final String CLIENT_CODE_RATE_KEY = "::client-code";
@@ -351,8 +355,9 @@ public class AuthController {
                                          jakarta.servlet.http.HttpServletRequest http) {
         String ip = ClientIp.of(http);
         Map<String, Object> result = new HashMap<>();
+        ReservedAttempt attempt;
         try {
-            authAbuseGuard.checkLoginAttempt(ip, AWDK_BRIDGE_RATE_KEY);
+            attempt = authAbuseGuard.reserveAttempt(ip, AWDK_BRIDGE_RATE_KEY, null);
         } catch (IllegalArgumentException e) {
             result.put("code", 1);
             result.put("message", e.getMessage());
@@ -364,7 +369,7 @@ public class AuthController {
             var session = awdkLoginService.login(
                     body == null ? null : body.get("key"),
                     body == null ? null : body.get("deviceName"));
-            authAbuseGuard.recordLoginSuccess(ip, AWDK_BRIDGE_RATE_KEY);
+            attempt.succeed();
             result.put("code", 0);
             // tokenId 让调用方（桌面端官方案件库连接）在断开时撤得掉这枚长期凭据；
             // displayName 供成员列表与合并署名。用 HashMap 而不是 Map.of：tokenId
@@ -380,7 +385,7 @@ public class AuthController {
         } catch (com.checkba.service.account.AccountException e) {
             // 只有官网明确拒绝（Key 无效）才计失败；网络不可达不该消耗尝试次数
             if (e.getKind() == com.checkba.service.account.AccountException.Kind.UNAUTHORIZED) {
-                authAbuseGuard.recordLoginFailure(ip, AWDK_BRIDGE_RATE_KEY);
+                attempt.keep();
             }
             result.put("code", 1);
             result.put("message", e.getMessage());
@@ -388,6 +393,8 @@ public class AuthController {
             // 开关关闭等业务态
             result.put("code", 1);
             result.put("message", e.getMessage());
+        } finally {
+            attempt.close();
         }
         return result;
     }
@@ -403,7 +410,7 @@ public class AuthController {
      * <p><b>与 {@code /sms/send-code?scene=login} 的两处刻意不同</b>：
      * 那条要求先给出正确的用户名密码（本服务器自己的账号体系，端点直通短信网关）；
      * 这条是纯转发，真正的手机号维度冷却/日配额在官网。因此这里的闸只有 IP 维度，
-     * 且<b>把尝试记在出站之前</b>——只记成功的话，拿一串无效手机号刷本服务器
+     * 且<b>把尝试记在出站之前</b>，只有没发成的才退回——只记成功的话，拿一串无效手机号刷本服务器
      * 就能免费换来等量的对官网出站请求，IP 额度永远不会耗尽。
      */
     /**
@@ -430,8 +437,9 @@ public class AuthController {
             jakarta.servlet.http.HttpServletRequest http) {
         Map<String, Object> result = new HashMap<>();
         try {
-            authAbuseGuard.recordCaptchaChallenge(ClientIp.of(http));
-            result.put("data", awdkLoginService.captchaChallenge(body));
+            String ip = ClientIp.of(http);
+            authAbuseGuard.recordCaptchaChallenge(ip);
+            result.put("data", awdkLoginService.captchaChallenge(body, ip));
             result.put("code", 0);
         } catch (com.checkba.service.account.AccountException | IllegalArgumentException e) {
             result.put("code", 1);
@@ -445,9 +453,15 @@ public class AuthController {
                                                     jakarta.servlet.http.HttpServletRequest http) {
         String ip = ClientIp.of(http);
         Map<String, Object> result = new HashMap<>();
+        ReservedAttempt send;
         try {
-            authAbuseGuard.checkCodeSendRate(ip);
-            authAbuseGuard.recordCodeSend(ip);
+            send = authAbuseGuard.reserveCodeSend(ip);
+        } catch (IllegalArgumentException e) {
+            result.put("code", 1);
+            result.put("message", e.getMessage());
+            return result;
+        }
+        try {
             // phone 与 email 二选一：大陆站账号本体是手机号、国际站是邮箱，本服务器不判站点，
             // 用户填了哪个就转发哪条官网路由。phone 优先只是为了让判定顺序确定，
             // 插件端每次也只会填一个。
@@ -455,10 +469,11 @@ public class AuthController {
             String email = trimmedField(body, "email");
             String captchaToken = body == null ? null : body.get("captchaToken");
             if (!phone.isEmpty()) {
-                awdkLoginService.sendLoginCode(phone, captchaToken);
+                awdkLoginService.sendLoginCode(phone, captchaToken, ip);
             } else if (!email.isEmpty()) {
-                awdkLoginService.sendLoginCodeByEmail(email, captchaToken);
+                awdkLoginService.sendLoginCodeByEmail(email, captchaToken, ip);
             } else {
+                send.close();
                 result.put("code", 1);
                 result.put("message", LangText.of("请填写手机号或邮箱", "Please enter a phone number or an email address"));
                 return result;
@@ -467,8 +482,12 @@ public class AuthController {
             result.put("message", LangText.of("验证码已发送", "Verification code sent"));
             result.put("data", Map.of("sent", true));
         } catch (com.checkba.service.account.AccountException | IllegalArgumentException e) {
+            // 不是官网回的错，就是出站之前拒绝的
+            if (!(e instanceof com.checkba.service.account.AccountException refused) || codeNotSent(refused)) send.close();
             result.put("code", 1);
             result.put("message", e.getMessage());
+        } finally {
+            send.keep(); // 尝试即计数，没发成的上面已经退回
         }
         return result;
     }
@@ -495,18 +514,25 @@ public class AuthController {
             jakarta.servlet.http.HttpServletRequest http) {
         String ip = ClientIp.of(http);
         Map<String, Object> result = new HashMap<>();
+        boolean sendsCode = "reset/send-code".equals(operation);
+        ReservedAttempt attempt;
         try {
-            if ("reset/send-code".equals(operation)) {
-                authAbuseGuard.checkCodeSendRate(ip);
-                authAbuseGuard.recordCodeSend(ip);
-            } else {
-                authAbuseGuard.checkLoginAttempt(ip, ACCOUNT_LOGIN_RATE_KEY);
-            }
-            result.put("data", awdkLoginService.passwordOperation(operation, body));
+            attempt = sendsCode ? authAbuseGuard.reserveCodeSend(ip)
+                    : authAbuseGuard.reserveAttempt(ip, ACCOUNT_LOGIN_RATE_KEY, null);
+        } catch (IllegalArgumentException e) {
+            result.put("code", 1);
+            result.put("message", e.getMessage());
+            return result;
+        }
+        try {
+            result.put("data", awdkLoginService.passwordOperation(operation, body, ip));
+            if (sendsCode) attempt.keep();
+            else attempt.succeed();
             result.put("code", 0);
         } catch (com.checkba.service.account.AccountException e) {
-            if (e.getKind() == com.checkba.service.account.AccountException.Kind.UNAUTHORIZED) {
-                authAbuseGuard.recordLoginFailure(ip, ACCOUNT_LOGIN_RATE_KEY);
+            if (sendsCode ? !codeNotSent(e)
+                    : e.getKind() == com.checkba.service.account.AccountException.Kind.UNAUTHORIZED) {
+                attempt.keep();
             }
             result.put("code", 1);
             result.put("reason", e.getReason() == null ? "password_operation_failed" : e.getReason());
@@ -514,8 +540,26 @@ public class AuthController {
         } catch (IllegalArgumentException e) {
             result.put("code", 1);
             result.put("message", e.getMessage());
+        } finally {
+            attempt.close();
         }
         return result;
+    }
+
+    /** 这次账号登录核对的是哪个账号，取字段的顺序与 {@link #accountLogin} 分流的顺序一致；都没填为 null。 */
+    private static String accountOf(Map<String, String> body) {
+        for (String field : java.util.List.of("phone", "email", "account")) {
+            String value = trimmedField(body, field);
+            if (!value.isEmpty()) return field + ":" + value;
+        }
+        return null;
+    }
+
+    /** 官网没能把验证码发出去（不可达、或明确回了发送失败）。其余拒绝都已用掉一次出站，照常计数。 */
+    private static boolean codeNotSent(com.checkba.service.account.AccountException e) {
+        return e.getKind() == com.checkba.service.account.AccountException.Kind.NETWORK
+                || java.util.Set.of("sms_send_failed", "mail_send_failed", "code_send_failed")
+                        .contains(String.valueOf(e.getReason()));
     }
 
     /** 取一个请求体字段并去掉首尾空白；缺字段/整个 body 为空时给空串（便于 isEmpty 判定）。 */
@@ -545,26 +589,28 @@ public class AuthController {
                                             jakarta.servlet.http.HttpServletRequest http) {
         String ip = ClientIp.of(http);
         Map<String, Object> result = new HashMap<>();
+        String phone = trimmedField(body, "phone");
+        String email = trimmedField(body, "email");
+        ReservedAttempt attempt;
         try {
-            authAbuseGuard.checkLoginAttempt(ip, ACCOUNT_LOGIN_RATE_KEY);
+            attempt = authAbuseGuard.reserveAttempt(ip, ACCOUNT_LOGIN_RATE_KEY, accountOf(body));
         } catch (IllegalArgumentException e) {
             result.put("code", 1);
             result.put("message", e.getMessage());
             return result;
         }
-        String phone = trimmedField(body, "phone");
-        String email = trimmedField(body, "email");
+        String code = body == null ? null : body.get("code");
+        String account = body == null ? null : body.get("account");
+        String password = body == null ? null : body.get("password");
         try {
             // 判定顺序：phone+code → email+code → account+password。前两条都用 code 字段，
             // 靠填了哪个标识分流；口令是最后的兜底分支（旧客户端只会送 account/password）。
             var session = !phone.isEmpty()
-                    ? awdkLoginService.loginWithPhone(phone, body.get("code"))
+                    ? awdkLoginService.loginWithPhone(phone, code, ip)
                     : !email.isEmpty()
-                            ? awdkLoginService.loginWithEmail(email, body.get("code"))
-                            : awdkLoginService.loginWithPassword(
-                                    body == null ? null : body.get("account"),
-                                    body == null ? null : body.get("password"));
-            authAbuseGuard.recordLoginSuccess(ip, ACCOUNT_LOGIN_RATE_KEY);
+                            ? awdkLoginService.loginWithEmail(email, code, ip)
+                            : awdkLoginService.loginWithPassword(account, password, ip);
+            attempt.succeed();
             result.put("code", 0);
             // tokenId 让调用方（桌面端官方案件库连接）在断开时撤得掉这枚长期凭据；
             // displayName 供成员列表与合并署名。用 HashMap 而不是 Map.of：tokenId
@@ -587,7 +633,7 @@ public class AuthController {
             // 只有官网明确拒绝凭据（验证码错/口令错）才计失败。网络不可达不该消耗尝试次数；
             // CONFLICT（补绑期已过）也不该——那个用户的凭据本来就是对的，锁他没有意义。
             if (e.getKind() == com.checkba.service.account.AccountException.Kind.UNAUTHORIZED) {
-                authAbuseGuard.recordLoginFailure(ip, ACCOUNT_LOGIN_RATE_KEY);
+                attempt.keep();
             }
             result.put("code", 1);
             result.put("message", e.getMessage());
@@ -596,6 +642,8 @@ public class AuthController {
             // 开关关闭等业务态
             result.put("code", 1);
             result.put("message", e.getMessage());
+        } finally {
+            attempt.close();
         }
         return result;
     }
@@ -632,8 +680,7 @@ public class AuthController {
                                            jakarta.servlet.http.HttpServletRequest http) {
         String ip = ClientIp.of(http);
         Map<String, Object> result = new HashMap<>();
-        try {
-            authAbuseGuard.checkCodeSendRate(ip);
+        try (var send = authAbuseGuard.reserveCodeSend(ip)) {
             String phoneMasked;
             if ("bind".equals(request.getScene())) {
                 Long userId = getUserIdFromSession(sessionId);
@@ -648,7 +695,7 @@ public class AuthController {
                 User user = checkPasswordForCode(ip, request.getUsername(), request.getPassword());
                 phoneMasked = smsAuthService.sendLoginCode(user);
             }
-            authAbuseGuard.recordCodeSend(ip);
+            send.keep();
             result.put("code", 0);
             result.put("message", LangText.of("验证码已发送", "Verification code sent"));
             result.put("data", Map.of("phoneMasked", phoneMasked));
@@ -663,6 +710,9 @@ public class AuthController {
      * 开始绑定认证器（需已登录）：返回手工录入的密钥与扫码用的 otpauth URI。
      * 此时尚未启用，必须再调 activate 验一次码才生效。
      */
+    /** 本人在注销页逐个确认过「没有别人参与过，会一起删除」的项目；旧客户端不传（dev-board#2715）。 */
+    public record AccountClosureRequest(java.util.List<Long> confirmedProjectIds) {}
+
     /**
      * 注销账号：删掉当前会话对应的用户及其云端全部数据。
      *
@@ -675,21 +725,29 @@ public class AuthController {
      */
     @PostMapping("/account/delete")
     public Map<String, Object> deleteAccount(
-            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
+            @RequestBody(required = false) AccountClosureRequest body) {
         Long userId = getUserIdFromSession(sessionId);
         if (userId == null) {
             return Map.of("code", GlobalExceptionHandler.CODE_UNAUTHENTICATED, "message", LangText.of("未登录", "Not signed in"));
         }
         try {
-            var r = accountDeletionService.deleteAccount(userId);
+            var confirmed = body == null || body.confirmedProjectIds() == null ? java.util.List.<Long>of()
+                    : body.confirmedProjectIds().stream().filter(java.util.Objects::nonNull).toList();
+            var r = accountDeletionService.deleteAccount(userId, confirmed);
+            // 各实例都确认删完才算完成；这里只说已受理（dev-board#2715）
+            String message = r.registered()
+                    ? com.checkba.service.account.AccountClosureText.get("closureAccepted", Map.of())
+                    : LangText.of("账号已注销", "Account deleted");
             // 对方服务器上没作废成的云端连接凭据：告诉用户是哪台，好去那边撤（dev-board#2701）
-            String message = r.unrevokedServers().isEmpty()
-                    ? LangText.of("账号已注销", "Account deleted")
-                    : com.checkba.service.account.AccountClosureText.get("remoteTokensNotRevoked",
-                            Map.of("servers", String.join(", ", r.unrevokedServers())));
+            if (!r.unrevokedServers().isEmpty()) {
+                message += "\n" + com.checkba.service.account.AccountClosureText.get("remoteTokensNotRevoked",
+                        Map.of("servers", String.join(", ", r.unrevokedServers())));
+            }
             return Map.of("code", 0,
                     "message", message,
-                    "data", Map.of("media", r.media(), "projects", r.projects(),
+                    "data", Map.of("status", r.registered() ? "PROCESSING" : "DONE",
+                            "media", r.media(), "projects", r.projects(),
                             "devices", r.devices(), "transfers", r.transfers(),
                             "remoteTokensNotRevoked", r.unrevokedServers()));
         } catch (IllegalArgumentException e) {
@@ -719,11 +777,24 @@ public class AuthController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = getUserIdFromSession(sessionId);
         if (userId == null) return Map.of("code", GlobalExceptionHandler.CODE_UNAUTHENTICATED, "message", LangText.of("未登录", "Not signed in"));
-        try {
-            secondFactorService.activate(userId, body == null ? null : body.get("code"));
+        try (var attempt = authAbuseGuard.reserveAttempt(null, TOTP_RATE_KEY + userId, String.valueOf(userId))) {
+            totpAttempt(attempt, () -> {
+                secondFactorService.activate(userId, body == null ? null : body.get("code"));
+                return true;
+            });
             return Map.of("code", 0, "message", LangText.of("认证器已绑定", "Authenticator linked"));
         } catch (IllegalArgumentException e) {
             return Map.of("code", 1, "message", e.getMessage());
+        }
+    }
+
+    /** 按用户限次核对认证器的码，绑定与解绑共用一个计数。check 返回是否真的核对过；没有核对的只退回名额。 */
+    private static void totpAttempt(ReservedAttempt attempt, java.util.function.BooleanSupplier check) {
+        try {
+            if (check.getAsBoolean()) attempt.succeed();
+        } catch (com.checkba.service.auth.SecondFactorService.WrongCodeException e) {
+            attempt.keep();
+            throw e;
         }
     }
 
@@ -734,8 +805,8 @@ public class AuthController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = getUserIdFromSession(sessionId);
         if (userId == null) return Map.of("code", GlobalExceptionHandler.CODE_UNAUTHENTICATED, "message", LangText.of("未登录", "Not signed in"));
-        try {
-            secondFactorService.disable(userId, body == null ? null : body.get("code"));
+        try (var attempt = authAbuseGuard.reserveAttempt(null, TOTP_RATE_KEY + userId, String.valueOf(userId))) {
+            totpAttempt(attempt, () -> secondFactorService.disable(userId, body == null ? null : body.get("code")));
             return Map.of("code", 0, "message", LangText.of("认证器已解绑", "Authenticator unlinked"));
         } catch (IllegalArgumentException e) {
             return Map.of("code", 1, "message", e.getMessage());
@@ -811,8 +882,7 @@ public class AuthController {
                                             jakarta.servlet.http.HttpServletRequest http) {
         String ip = ClientIp.of(http);
         Map<String, Object> result = new HashMap<>();
-        try {
-            authAbuseGuard.checkCodeSendRate(ip);
+        try (var send = authAbuseGuard.reserveCodeSend(ip)) {
             String emailMasked;
             if ("bind".equals(request.getScene())) {
                 Long userId = getUserIdFromSession(sessionId);
@@ -827,7 +897,7 @@ public class AuthController {
                 User user = checkPasswordForCode(ip, request.getUsername(), request.getPassword());
                 emailMasked = mailAuthService.sendLoginCode(user);
             }
-            authAbuseGuard.recordCodeSend(ip);
+            send.keep();
             result.put("code", 0);
             result.put("message", LangText.of("验证码已发送", "Verification code sent"));
             result.put("data", Map.of("emailMasked", emailMasked));
@@ -875,10 +945,9 @@ public class AuthController {
         if (legacyRefusal != null) return legacyRefusal;
         String ip = ClientIp.of(http);
         Map<String, Object> result = new HashMap<>();
-        try {
-            authAbuseGuard.checkCodeSendRate(ip);
+        try (var send = authAbuseGuard.reserveCodeSend(ip)) {
             mailAuthService.sendSigninCode(request.getEmail());
-            authAbuseGuard.recordCodeSend(ip);
+            send.keep();
             result.put("code", 0);
             result.put("message", LangText.of("验证码已发送", "Verification code sent"));
         } catch (IllegalArgumentException e) {
@@ -980,10 +1049,9 @@ public class AuthController {
         if (legacyRefusal != null) return legacyRefusal;
         String ip = ClientIp.of(http);
         Map<String, Object> result = new HashMap<>();
-        try {
-            authAbuseGuard.checkCodeSendRate(ip);
+        try (var send = authAbuseGuard.reserveCodeSend(ip)) {
             smsAuthService.sendSigninCode(request.getPhone());
-            authAbuseGuard.recordCodeSend(ip);
+            send.keep();
             result.put("code", 0);
             result.put("message", LangText.of("验证码已发送", "Verification code sent"));
         } catch (IllegalArgumentException e) {
@@ -1072,8 +1140,9 @@ public class AuthController {
         if (legacyRefusal != null) return legacyRefusal;
         String ip = ClientIp.of(http);
         Map<String, Object> result = new HashMap<>();
+        ReservedAttempt attempt;
         try {
-            authAbuseGuard.checkLoginAttempt(ip, WX_PHONE_LOGIN_RATE_KEY);
+            attempt = authAbuseGuard.reserveAttempt(ip, WX_PHONE_LOGIN_RATE_KEY, null);
         } catch (IllegalArgumentException e) {
             result.put("code", 1);
             result.put("message", e.getMessage());
@@ -1086,15 +1155,16 @@ public class AuthController {
             // 只有「官网拒了这张 code」才计失败：未开通/上游故障是服务器的事，
             // 拿它把这台机器上的一键登录锁十分钟，等于故障期间再踹用户一脚。
             if (e.getKind() == com.checkba.service.mobile.MobileBillingKind.REJECTED) {
-                authAbuseGuard.recordLoginFailure(ip, WX_PHONE_LOGIN_RATE_KEY);
+                attempt.keep();
             }
             result.put("code", 1);
             result.put("message", e.getMessage());
             return result;
+        } finally {
+            attempt.close();
         }
         UserService.PhoneAccount account = userService.findOrCreateByPhone(phone);
         User user = account.user();
-        authAbuseGuard.recordLoginSuccess(ip, WX_PHONE_LOGIN_RATE_KEY);
         String newSessionId = userSessionService.issue(user.getId());
         result.put("code", 0);
         result.put("message", LangText.of("登录成功", "Signed in successfully"));
@@ -1114,6 +1184,22 @@ public class AuthController {
     }
 
     /**
+     * 占到名额再核对访问码。只有「码不对 / 已作废 / 已过期」计失败；后面的业务拒绝（人数上限等）不消耗尝试次数。
+     */
+    private ProjectInvitation checkAccessCode(String ip, String accessCode) {
+        try (var attempt = authAbuseGuard.reserveAttempt(ip, CLIENT_CODE_RATE_KEY, null);
+             var global = authAbuseGuard.reserveClientCodeGlobal()) {
+            try {
+                return clientInvitationService.validateCode(accessCode);
+            } catch (IllegalArgumentException e) {
+                attempt.keep();
+                global.keep();
+                throw e;
+            }
+        }
+    }
+
+    /**
      * 客户登录（使用访问码）。
      *
      * <p>案件库托管客户门户（dev-board#1050）之后，这是公网上唯一一个「凭一串码就换会话」的
@@ -1126,22 +1212,10 @@ public class AuthController {
                                            jakarta.servlet.http.HttpServletRequest http) {
         String ip = ClientIp.of(http);
         try {
-            authAbuseGuard.checkLoginAttempt(ip, CLIENT_CODE_RATE_KEY);
-            authAbuseGuard.checkClientCodeGlobalCeiling();
-        } catch (IllegalArgumentException e) {
-            Map<String, Object> result = new HashMap<>();
-            result.put("code", 1);
-            result.put("message", e.getMessage());
-            return result;
-        }
-        try {
             ProjectInvitation invitation;
             try {
-                invitation = clientInvitationService.validateCode(request.getAccessCode());
+                invitation = checkAccessCode(ip, request.getAccessCode());
             } catch (IllegalArgumentException e) {
-                // 只有「码不对 / 已作废 / 已过期」计失败；后面的业务拒绝（人数上限等）不消耗尝试次数
-                authAbuseGuard.recordLoginFailure(ip, CLIENT_CODE_RATE_KEY);
-                authAbuseGuard.recordClientCodeFailure();
                 if (e instanceof ClientInvitationService.ChatInvitationCodeException) {
                     // The portal shows its own localized explanation and a way into its project chat (B4).
                     Map<String, Object> result = new HashMap<>();
@@ -1157,7 +1231,6 @@ public class AuthController {
             // The code and membership are checked again and the session stored under the code's lock (dev-board#2967).
             ClientInvitationService.SignedIn signedIn = clientInvitationService.signIn(invitation, request.getDisplayName());
             User user = signedIn.user();
-            authAbuseGuard.recordLoginSuccess(ip, CLIENT_CODE_RATE_KEY);
 
             String sessionId = signedIn.sessionId();
             if (firmAudit != null) {

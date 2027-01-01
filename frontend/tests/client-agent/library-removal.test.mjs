@@ -13,7 +13,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { offersLibraryRemoval, colleagueCount, libraryOption, assistantState, libraryAssessmentsKey, confirmProjectDelete, deleteProjectWithLibrary } from '../../src/utils/caseLibraryDelete.js'
+import { offersLibraryRemoval, colleagueCount, clientCount, libraryOption, libraryUncheckedHint, assistantState, libraryAssessmentsKey, confirmProjectDelete, deleteProjectWithLibrary, deleteProjectAndTell } from '../../src/utils/caseLibraryDelete.js'
 import { normalizeModalOptions } from '../../src/utils/dialogCore.js'
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src')
@@ -156,7 +156,8 @@ async function confirmWith(status, getAssistant, answer = { confirm: true, optio
 
 test('the confirm says clients\' questions and the published notes go too, only when there is an assistant', async () => {
   const owner = { linked: true, myRole: 'OWNER' }
-  const plain = 'projects.deleteConfirmContent'
+  const bare = 'projects.deleteConfirmContent'
+  const plain = bare + '\nprojects.deleteChatsAlso'
   for (const remote of [OPEN, { exists: true, status: 'PAUSED' }]) {
     assert.equal((await confirmWith(owner, assistant(remote))).shown.content, plain + '\nprojects.deleteAssistantAlso' + KEEPS)
   }
@@ -167,8 +168,8 @@ test('the confirm says clients\' questions and the published notes go too, only 
     assert.deepEqual(r, { confirm: true, removeFromLibrary: false })
   }
   const never = async () => { throw new Error('not asked') }
-  assert.equal((await confirmWith({ linked: false }, never)).shown.content, plain + KEEPS)
-  assert.equal((await confirmWith({ linked: true, removed: true, myRole: 'OWNER' }, never)).shown.content, plain + KEEPS)
+  assert.equal((await confirmWith({ linked: false }, never)).shown.content, bare + KEEPS, 'no library copy: no chat goes')
+  assert.equal((await confirmWith({ linked: true, removed: true, myRole: 'OWNER' }, never)).shown.content, bare + KEEPS)
 })
 
 // The assessment plugin keeps its material outside the case folder; it goes with the case.
@@ -181,7 +182,7 @@ test('the confirm says assessment material goes too when there is some, or when 
   const asked = []
   const some = async (id) => { asked.push(id); return { data: { assessments: true } } }
   assert.deepEqual(await ask({ linked: false }, some), ['ConfirmContent', 'AssessmentsAlso', 'Keeps'])
-  assert.deepEqual(await ask({ linked: true, myRole: 'OWNER' }, some), ['ConfirmContent', 'AssessmentsAlso', 'AssistantAlso', 'Keeps'])
+  assert.deepEqual(await ask({ linked: true, myRole: 'OWNER' }, some), ['ConfirmContent', 'AssessmentsAlso', 'ChatsAlso', 'AssistantAlso', 'Keeps'])
   assert.deepEqual(asked, [7, 7])
   assert.deepEqual(await ask({ linked: false }, async () => ({ data: { assessments: false } })), ['ConfirmContent', 'Keeps'])
   for (const unreadable of [async () => { throw new Error('offline') }, async () => null]) {
@@ -197,7 +198,7 @@ test('removing the library copy: its own assessment material is asked for and na
     let shown
     const r = await confirmProjectDelete(7, { getStatus: async () => ({ data: status }), getMembers: clientsOnly, getAssistant: assistant({ exists: false }), getAlsoDeleted: here, getLibraryAlsoDeleted: inLibrary, dialog: async (o) => { shown = o; return { confirm: true, option: true } }, t })
     assert.equal(r.confirm, true, 'never blocks the deletion')
-    return shown.content.split('\n').map((k) => k.replace('projects.delete', '')).slice(1, -1)
+    return shown.content.split('\n').map((k) => k.replace('projects.delete', '')).filter((k) => k.startsWith('Assessments'))
   }
   assert.deepEqual(await ask(holds(false), holds(true)), ['AssessmentsInLibrary'])
   assert.deepEqual(await ask(holds(false), holds(false)), [])
@@ -228,7 +229,7 @@ test('the confirm says recording transcripts go too, only when the case has reco
   assert.deepEqual(await ask({ linked: false }, some, '/synthetic/folder'), ['ConfirmContent', 'RecordingsAlso', 'Keeps'], 'also without a library copy')
   assert.deepEqual(await ask({ linked: false }, some, null), ['ConfirmContent', 'RecordingsHere', 'Keeps'], 'no folder to keep')
   assert.deepEqual(await ask({ linked: false }, some, 'unreadable'), ['ConfirmContent', 'RecordingsHere', 'Keeps'])
-  assert.deepEqual(await ask({ linked: true, myRole: 'OWNER' }, some, '/synthetic/folder'), ['ConfirmContent', 'RecordingsAlso', 'AssistantAlso', 'Keeps'])
+  assert.deepEqual(await ask({ linked: true, myRole: 'OWNER' }, some, '/synthetic/folder'), ['ConfirmContent', 'RecordingsAlso', 'ChatsAlso', 'AssistantAlso', 'Keeps'])
   assert.deepEqual(asked, [7, 7, 7, 7])
   for (const none of [async () => ({ meetings: [] }), async () => null, async () => { throw new Error('offline') }, undefined]) {
     assert.deepEqual(await ask({ linked: false }, none), ['ConfirmContent', 'Keeps'])
@@ -236,6 +237,43 @@ test('the confirm says recording transcripts go too, only when the case has reco
 })
 
 // dev-board#3020: on a server's own web pages the case is the library copy itself, so its assistant is read there.
+// A case that only has Tencent Meeting transcripts has no recordings of its own (dev-board#3032).
+test('the confirm says transcripts go too when they came from Tencent Meeting, asking the server once', async () => {
+  const ask = async (also, meetings = []) => {
+    let shown
+    let asked = 0
+    await confirmProjectDelete(7, { getStatus: async () => ({ data: { linked: false } }), getMeetings: async () => ({ meetings }), getProject: async () => ({ localRoot: '/synthetic/folder' }), getAlsoDeleted: async () => { asked++; return also() }, dialog: async (o) => { shown = o; return { confirm: true } }, t })
+    assert.equal(asked, 1)
+    return shown.content.split('\n').map((k) => k.replace('projects.delete', ''))
+  }
+  assert.deepEqual(await ask(async () => ({ data: { assessments: false, transcripts: true } })), ['ConfirmContent', 'RecordingsAlso', 'Keeps'])
+  assert.deepEqual(await ask(async () => ({ data: { assessments: true, transcripts: true } }), [{ id: 1 }]), ['ConfirmContent', 'RecordingsAlso', 'AssessmentsAlso', 'Keeps'], 'said once')
+  assert.deepEqual(await ask(async () => ({ data: { assessments: false, transcripts: false } })), ['ConfirmContent', 'Keeps'])
+  assert.deepEqual(await ask(async () => { throw new Error('offline') }), ['ConfirmContent', 'AssessmentsMaybe', 'Keeps'])
+})
+
+test('when files a plugin kept for the case could not be removed yet, the lawyer is told before moving on', async () => {
+  const run = async (answer) => {
+    const steps = []
+    const r = await deleteProjectAndTell(7, {
+      deleteProject: async (id) => { steps.push(`delete ${id}`); return answer },
+      dialog: async (o) => { steps.push(o); return { confirm: true } },
+      t,
+    })
+    return { r, steps }
+  }
+  for (const nothingLeft of [{ code: 0 }, { data: { pluginFilesLater: false } }, null]) {
+    const { r, steps } = await run(nothingLeft)
+    assert.deepEqual([r, steps], [true, ['delete 7']])
+  }
+  const left = await run({ data: { pluginFilesLater: true } })
+  assert.equal(left.r, true, 'the case itself is deleted')
+  assert.equal(left.steps.length, 2)
+  assert.equal(left.steps[1].content, 'projects.deletePluginFilesLater')
+  assert.equal(left.steps[1].showCancel, false)
+  await assert.rejects(deleteProjectAndTell(7, { deleteProject: async () => { throw new Error('refused') }, dialog: async () => assert.fail('nothing to tell'), t }), /refused/)
+})
+
 test('deleting on the server itself says the assistant goes too', async () => {
   const on = async (status, getServerAssistant) => {
     let shown
@@ -258,7 +296,7 @@ test('deleting on the server itself says the assistant goes too', async () => {
   const down = async () => { throw Object.assign(new Error('down'), { status: 500 }) }
   assert.deepEqual((await on({ linked: false }, down)).lines, ['ConfirmContent', 'AssistantHereMaybe', 'Keeps'])
   const never = async () => { throw new Error('not asked') }
-  assert.deepEqual((await on({ linked: true, myRole: 'OWNER' }, never)).lines, ['ConfirmContent', 'Keeps'], 'a linked computer asks the library instead')
+  assert.deepEqual((await on({ linked: true, myRole: 'OWNER' }, never)).lines, ['ConfirmContent', 'ChatsAlso', 'Keeps'], 'a linked computer asks the library instead')
 })
 
 test('an assistant left on is reported to whoever can turn it off: the owner, or the colleague who published it', async () => {
@@ -266,7 +304,7 @@ test('an assistant left on is reported to whoever can turn it off: the owner, or
   assert.equal((await confirmWith({ linked: true, myRole: 'OWNER' }, assistant({ exists: true, status: 'PAUSED' }))).r.assistantOpen, undefined)
   const colleague = await confirmWith({ linked: true, myRole: 'EDITOR' }, assistant(OPEN))
   assert.equal(colleague.r.assistantOpen, undefined)
-  assert.equal(colleague.shown.content, 'projects.deleteConfirmContent' + KEEPS, 'a colleague cannot remove the library copy')
+  assert.equal(colleague.shown.content, 'projects.deleteConfirmContent\nprojects.deleteLocalOnlyKeepsLibrary' + KEEPS, 'a colleague cannot remove the library copy and is told it stays')
   assert.equal((await confirmWith({ linked: true, myRole: 'EDITOR' }, assistant({ ...OPEN, publishedByMe: true }))).r.assistantOpen, true)
   assert.deepEqual(await assistantState(7, assistant(OPEN)), { state: 'open', mine: false })
 })
@@ -300,16 +338,127 @@ test('keeping the library copy while the assistant is on: turn it off first, lea
 })
 
 test('the dialog carries an optional, pre-checkable option that does not block confirming', () => {
-  const o = normalizeModalOptions({ optionLabel: 'x', optionChecked: true }, t)
+  const o = normalizeModalOptions({ optionLabel: 'x', optionChecked: true, optionUncheckedHint: 'kept' }, t)
   assert.equal(o.optionLabel, 'x')
   assert.equal(o.optionChecked, true)
+  assert.equal(o.optionUncheckedHint, 'kept')
   assert.equal(normalizeModalOptions({}, t).optionChecked, false)
+  assert.equal(normalizeModalOptions({}, t).optionUncheckedHint, '')
   const dlg = read('components/AwdDialog.vue')
   assert.match(dlg, /optionOn: this\.optionChecked/)
   assert.match(dlg, /option: this\.optionOn/)
+  assert.match(dlg, /optionUncheckedHint:/)
+  assert.match(dlg, /v-if="showOptionUncheckedHint"/)
+  assert.match(dlg, /class="awd-dlg__option-hint"/)
   assert.doesNotMatch(dlg, /needsCheck\(\)[^}]*optionLabel/, 'the option must not gate the confirm button')
   assert.match(read('components/AwdDialogHost.vue'), /:option-label="current\.opts\.optionLabel/)
+  assert.match(read('components/AwdDialogHost.vue'), /:option-unchecked-hint="current\.opts\.optionUncheckedHint/)
+  assert.match(read('utils/dialog.js'), /optionUncheckedHint/)
   assert.match(read('utils/dialog.js'), /res\.option = /)
+})
+
+test('unchecked hint distinguishes known clients, unknown list or role, and confirmed zero clients', async () => {
+  assert.equal(clientCount(null), null)
+  assert.equal(clientCount([OWNER_ROW, { userId: 2, role: 'EDITOR' }]), 0)
+  assert.equal(clientCount([OWNER_ROW, { userId: 5, role: 'CLIENT' }, { userId: 6, role: 'CLIENT_NAMED' }]), 2)
+  assert.equal(libraryUncheckedHint(0, t), 'projects.deleteUncheckedKeepLibraryNoClients')
+  assert.equal(libraryUncheckedHint(1, t), 'projects.deleteUncheckedKeepLibraryClients')
+  assert.equal(libraryUncheckedHint(null, t), 'projects.deleteUncheckedKeepLibraryUnknown')
+
+  const ask = async (getMembers, status = { linked: true, myRole: 'OWNER' }, extra = {}) => {
+    let shown
+    await confirmProjectDelete(7, { getStatus: async () => ({ data: status }), getMembers, dialog: async (o) => { shown = o; return { confirm: false } }, t, ...extra })
+    return shown
+  }
+  const hasClients = await ask(clientsOnly)
+  assert.equal(hasClients.optionChecked, true)
+  assert.equal(hasClients.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryClients')
+
+  const colleaguesAndClients = await ask(withColleagues)
+  assert.equal(colleaguesAndClients.optionChecked, false)
+  assert.equal(colleaguesAndClients.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryClients')
+
+  const colleaguesNoClients = await ask(async () => ({ data: { members: [OWNER_ROW, { userId: 2, role: 'EDITOR' }] } }))
+  assert.equal(colleaguesNoClients.optionChecked, false)
+  assert.equal(colleaguesNoClients.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryNoClients')
+
+  const ownerOnly = await ask(async () => ({ data: { members: [OWNER_ROW] } }))
+  assert.equal(ownerOnly.optionChecked, true)
+  assert.equal(ownerOnly.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryNoClients')
+
+  const unreadableMembers = await ask(async () => { throw new Error('offline') })
+  assert.equal(unreadableMembers.optionChecked, false)
+  assert.equal(unreadableMembers.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryUnknown')
+
+  const unknownRoleOffline = await ask(
+    async () => { throw new Error('offline') },
+    { linked: true },
+    { check: async () => { throw new Error('offline') } },
+  )
+  assert.equal(unknownRoleOffline.optionChecked, false)
+  assert.equal(unknownRoleOffline.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryUnknown')
+
+  const unknownRoleWithoutCheck = await ask(clientsOnly, { linked: true })
+  assert.equal(unknownRoleWithoutCheck.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryUnknown')
+
+  const unlinked = await ask(clientsOnly, { linked: false })
+  assert.equal(unlinked.optionUncheckedHint, undefined)
+})
+
+test('unchecked hint locales state access-code validity, shared-content scope, and consistent phrasing', async () => {
+  const loadLocale = async (loc) => (await import(`../../src/locales/${loc}/projects.js`)).default
+  const zh = await loadLocale('zh-CN')
+  assert.match(zh.deleteUncheckedKeepLibraryClients, /访问码有效期/)
+  assert.match(zh.deleteUncheckedKeepLibraryClients, /给他们的内容/)
+  assert.doesNotMatch(zh.deleteUncheckedKeepLibraryClients, /团队案件库里的内容/)
+  assert.match(zh.deleteUncheckedKeepLibraryUnknown, /如有受邀客户/)
+  assert.match(zh.deleteUncheckedKeepLibraryUnknown, /访问码有效期/)
+  assert.match(zh.deleteUncheckedKeepLibraryUnknown, /给他们的内容/)
+
+  const en = await loadLocale('en-US')
+  assert.match(en.deleteUncheckedKeepLibraryClients, /valid/i)
+  assert.match(en.deleteUncheckedKeepLibraryClients, /shared with them/i)
+  assert.match(en.deleteUncheckedKeepLibraryUnknown, /if any clients/i)
+  assert.match(en.deleteUncheckedKeepLibraryUnknown, /valid/i)
+  assert.match(en.deleteUncheckedKeepLibraryUnknown, /shared with them/i)
+
+  const th = await loadLocale('th-TH')
+  for (const k of ['deleteUncheckedKeepLibraryClients', 'deleteUncheckedKeepLibraryUnknown', 'deleteUncheckedKeepLibraryNoClients', 'deleteLocalOnlyKeepsLibrary']) {
+    assert.match(th[k], /โปรเจกต์/, `th-TH ${k} should use โปรเจกต์`)
+    assert.doesNotMatch(th[k], /โครงการ/, `th-TH ${k} should not use โครงการ`)
+  }
+  const ko = await loadLocale('ko-KR')
+  for (const k of ['deleteUncheckedKeepLibraryClients', 'deleteUncheckedKeepLibraryUnknown']) {
+    assert.match(ko[k], /접근 코드/, `ko-KR ${k} should use 접근 코드`)
+    assert.doesNotMatch(ko[k], /액세스 코드/, `ko-KR ${k} should not use 액세스 코드`)
+  }
+  const ja = await loadLocale('ja-JP')
+  for (const k of ['deleteUncheckedKeepLibraryClients', 'deleteUncheckedKeepLibraryUnknown', 'deleteUncheckedKeepLibraryNoClients']) {
+    assert.doesNotMatch(ja[k], /チェックを外すと/, `ja-JP ${k} should also fit default-unchecked`)
+  }
+  const it = await loadLocale('it-IT')
+  for (const k of ['deleteUncheckedKeepLibraryClients', 'deleteUncheckedKeepLibraryUnknown', 'deleteUncheckedKeepLibraryNoClients']) {
+    assert.doesNotMatch(it[k], /Se deselezionata/, `it-IT ${k} should also fit default-unchecked`)
+  }
+  const ar = await loadLocale('ar-SA')
+  for (const k of ['deleteUncheckedKeepLibraryClients', 'deleteUncheckedKeepLibraryUnknown', 'deleteUncheckedKeepLibraryNoClients']) {
+    assert.doesNotMatch(ar[k], /عند إلغاء التحديد/, `ar-SA ${k} should also fit default-unchecked`)
+  }
+})
+
+test('non-owner deleting a linked project is told the Team Case Library copy stays', async () => {
+  for (const myRole of ['EDITOR', 'READ_ONLY']) {
+    let shown
+    const r = await confirmProjectDelete(7, {
+      getStatus: async () => ({ data: { linked: true, myRole } }),
+      dialog: async (o) => { shown = o; return { confirm: true } },
+      t,
+    })
+    assert.equal(shown.optionLabel, undefined)
+    assert.equal(shown.optionUncheckedHint, undefined)
+    assert.equal(shown.content, 'projects.deleteConfirmContent\nprojects.deleteLocalOnlyKeepsLibrary\nprojects.deleteKeeps')
+    assert.deepEqual(r, { confirm: true, removeFromLibrary: false })
+  }
 })
 
 test('both delete entry points and the Clients list use the library removal', () => {
@@ -332,6 +481,7 @@ test('both delete entry points and the Clients list use the library removal', ()
   const collab = read('components/collab/CollabDialog.vue')
   assert.match(collab, /viewerRole === 'OWNER'[^>]*>\s*<text[^>]*@tap="onRemoveFromLibrary"/)
   assert.match(collab, /await removeFromCaseLibrary\(this\.projectId\)/)
+  assert.match(collab, /version\.removeFromLibraryConfirm'\) \+ '\\n' \+ this\.\$t\('projects\.deleteChatsAlso'\)/)
   assert.match(collab, /assistant\.state === 'none' \? '' : /)
   // Not known: say so, never 「将一起删除」 (dev-board#3020)
   assert.match(collab, /assistant\.state === 'unknown' \? 'projects\.deleteAssistantMaybe' : 'projects\.deleteAssistantAlso'/)
@@ -340,4 +490,10 @@ test('both delete entry points and the Clients list use the library removal', ()
   assert.match(collab, /assessments \? '\\n' \+ this\.\$t\(assessments\) : ''/)
   assert.match(read('services/api.js'), /\/api\/cloud\/projects\/\$\{projectId\}\/library-also-deleted`,\s+method: 'GET'/)
   assert.match(read('services/api.js'), /\/api\/cloud\/projects\/\$\{projectId\}\/remove-from-library`, method: 'POST'/)
+  // Every deletion in the app goes through the wrapper that tells about files left behind (dev-board#3032).
+  assert.match(read('components/project-list/ProjectListPane.vue'), /deleteLocal: \(id\) => deleteProjectAndTell\(id, \{ deleteProject, dialog: showDialog,/)
+  const workspace = read('pages/project-overview/project-overview.vue')
+  for (const src of [read('components/project-list/ProjectListPane.vue'), workspace]) assert.match(src, /import \{[^}]*\bdeleteProjectAndTell\b[^}]*\} from '@\/utils\/caseLibraryDelete\.js'/)
+  assert.equal(workspace.match(/deleteProjectAndTell\(id, \{ deleteProject, dialog: showDialog,/g)?.length, 1)
+  assert.doesNotMatch(workspace, /(=> |await )deleteProject\(id\)/)
 })

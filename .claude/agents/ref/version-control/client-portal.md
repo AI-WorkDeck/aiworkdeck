@@ -15,7 +15,7 @@
 - `service/DdCloudMigrationService.java` — 首读清单列表时把本机未迁移的清单推上去；`DdRequest.cloudRequestId` 非空 = 已迁移。
 - `controller/DdController.java` — CLIENT 白名单（`requireStaffBy*` + `ClientForbiddenException` → 真 HTTP 403）；`DdController`/`DdAiController` 的写路由由 `DdClientRouteClassificationTest` 按反射穷举：客户可调的只有其 `CLIENT_WRITE_ROUTES`（上传/提交/说明/申诉/留言/通知已读/核验自己的提交），其余客户调用必须在业务层之前 403，新增写路由不归类就红；`GET /api/dd/items/{itemId}/file`（清单项取件口，`?token=` 兜底）。
 - `service/ClientInvitationService.java` — `issueClientCode`（`Issued{code, expiresAt, clientUserId}`）、30 天有效期、同码同称呼复用、local-mode 一律不签（`IssueViaLibraryException`）。
-- `controller/AuthController.clientLogin` — 接 `AuthAbuseGuard`（维度 真实客户端 IP + `::client-code`，IP 取自 `util/ClientIp`：只在对端为回环时采信 nginx 写入的 `X-Real-IP`，永不看 X-Forwarded-For），同 IP 错 5 次只锁该 IP；另有全站 10 分钟 200 次失败上限（`checkClientCodeGlobalCeiling`）压分布式猜码。
+- `controller/AuthController.clientLogin` — 接 `AuthAbuseGuard`（维度 真实客户端 IP + `::client-code`，IP 取自 `util/ClientIp`：只在对端为回环时采信 nginx 写入的 `X-Real-IP`，永不看 X-Forwarded-For），同 IP 错 5 次只锁该 IP；另有全站 10 分钟 200 次失败上限（`reserveClientCodeGlobal`）压分布式猜码。
 - `controller/ProjectMemberController.getMembers` — 客户（`isClient`）一律拒绝：门户与客户工作区不读成员名单，名单含用户名/官网账户 id/带账户 id 的头像地址/其他客户。
 - 前端：`pages/client-portal/client-portal.vue`、`utils/clientPortal.js`（门户构建的路由收口）、`utils/memberLookup.js` 的 `clientPortalLink`/`codeFromHash`/`expiryDate`、`InviteMemberDialog.vue`（云端轨签码 + 撤销）、`collab/CollabDialog.vue`（参与人「移出」）、`services/api.js` 的 `ddUrl`/`inviteCloudClient`/`removeCloudMember`。
 - 部署：`deploy/case/nginx-case.conf.example`（`location ^~ /client/`、`/api/auth/client-login` 限频）、`deploy/case/README.md`「六之二」。

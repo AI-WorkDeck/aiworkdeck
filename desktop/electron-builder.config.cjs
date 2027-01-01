@@ -126,7 +126,7 @@ function packagedBrand(loaded, env = process.env) {
     ...brand,
     features: { ...brand.features, buildProfile: 'clean' },
     update: /^https:\/\/\S+$/.test(url) ? { ...brand.update, enabled: true, manifestUrls: { default: [url] } } : { enabled: false },
-    keys: key ? { ...brand.keys, update: `-----BEGIN PUBLIC KEY-----\n${key}\n-----END PUBLIC KEY-----` } : brand.keys,
+    keys: key ? { ...brand.keys, updateNext: null, update: `-----BEGIN PUBLIC KEY-----\n${key}\n-----END PUBLIC KEY-----` } : brand.keys,
   }
 }
 

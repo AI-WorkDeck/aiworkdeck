@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -234,5 +235,65 @@ class DocumentEditToolsNewFileFolderTest {
         // createOrUpdateFile 会就地更新同名行（等于覆盖用户已有的文档），新路径不许再走它
         verify(h.fileService(), never()).createOrUpdateFile(anyLong(), any(), anyString(), anyString(),
                 any(), anyString(), anyString(), anyLong());
+    }
+
+    @Test
+    @DisplayName("dev-board#3049：AI 新建的 Word、表格、PPT 从建立起就带 AIGC 标识，对应记录不在项目文件夹里")
+    void newFilesCarryTheAigcRecord(@TempDir Path dir, @TempDir Path home) throws Exception {
+        Harness h = harness(dir);
+        h.tools().setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(home, true));
+        h.tools().doc_start_stream(null, "备忘录.docx", PROJECT_ID, null);
+        h.tools().sheet_create_file("明细", PROJECT_ID, null);
+        h.tools().slide_create_file("汇报", PROJECT_ID, null);
+        for (String name : new String[]{"备忘录.docx", "明细.xlsx", "汇报.pptx"}) {
+            String ext = name.substring(name.lastIndexOf('.') + 1);
+            com.checkba.service.aigc.AigcTestLabels.entryOf(Files.readAllBytes(dir.resolve(name)), ext, home, "create-file");
+        }
+        try (var all = Files.walk(dir)) {
+            assertEquals(3, all.filter(Files::isRegularFile).count(), "nothing but the three files in the project folder");
+        }
+    }
+
+    @Test
+    @DisplayName("dev-board#3049：AI 往律师已有的文件里写，文件不加标识，也不记账")
+    void writingIntoAnExistingFileAddsNoRecord(@TempDir Path dir, @TempDir Path home) throws Exception {
+        Harness h = harness(dir);
+        h.tools().setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(home, true));
+        byte[] lawyers = com.checkba.service.aigc.AigcTestLabels.sample("docx");
+        Files.write(dir.resolve("合同.docx"), lawyers);
+        ProjectFile existing = new ProjectFile();
+        existing.setId(41L);
+        existing.setProjectId(PROJECT_ID);
+        existing.setName("合同.docx");
+        existing.setFileType("docx");
+        existing.setFilePath("projects/" + PROJECT_ID + "/合同.docx");
+        when(h.fileService().getFile(41L)).thenReturn(existing);
+
+        String out;
+        com.checkba.service.ai.context.ProjectContextHolder.setProjectId(String.valueOf(PROJECT_ID));
+        try {
+            out = h.tools().doc_start_stream(41L, null, PROJECT_ID, null);
+        } finally {
+            com.checkba.service.ai.context.ProjectContextHolder.clear();
+        }
+
+        assertFalse(out.startsWith("Error"), out);
+        verify(h.fileService(), never()).createFile(anyLong(), any(), anyString(), anyString(), any(), any(),
+                anyString(), anyLong(), any());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(lawyers, Files.readAllBytes(dir.resolve("合同.docx")));
+        assertFalse(Files.exists(home.resolve("aigc-labels")));
+    }
+
+    @Test
+    @DisplayName("新文件带可见标识时告诉模型别动那一行；不带时不提（dev-board#3062）")
+    void theModelIsToldToLeaveTheLabel(@TempDir Path dir) throws Exception {
+        for (boolean platform : new boolean[]{true, false}) {
+            Path root = Files.createDirectories(dir.resolve("p" + platform));
+            Harness h = harness(root);
+            h.tools().setAigcLabelsForTest(com.checkba.service.aigc.AigcTestLabels.mainland(Files.createDirectories(dir.resolve("l" + platform)), platform));
+            assertEquals(platform, h.tools().doc_start_stream(null, "a.docx", PROJECT_ID, null).contains("AI生成内容"));
+            assertEquals(platform, h.tools().sheet_create_file("b", PROJECT_ID, null).contains("AI生成内容"));
+            assertEquals(platform, h.tools().slide_create_file("c", PROJECT_ID, null).contains("AI生成内容"));
+        }
     }
 }

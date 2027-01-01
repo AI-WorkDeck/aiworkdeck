@@ -86,6 +86,11 @@ export default {
   leaveTeam: '退出团队',
   confirmChangeRole: '把 {name} 从 {from} 改为 {to}？',
   confirmRemove: '确认把该成员移出团队？移出后他的历史统计仍保留。',
+  removeCodeNote: '移除后，原来的邀请码会失效，请把新的邀请码发给还没加入的人。',
+  removeFirmCodeNote: '原来的律所邀请码会失效，请把新的邀请码发给还没加入的团队。',
+  removeInvitesNote: '对方发出的、还没被接受的邀请会一并关闭：{n} 条。',
+  removeDone: '已移除',
+  removeDoneDesc: '原来的邀请码已失效，请使用下面的新邀请码。',
   confirmLeave: '确认退出团队？退出后你看不到团队统计。',
 
   // ---- 项目 ----
@@ -256,6 +261,7 @@ export default {
   memoryNoFirm: '团队尚未加入律所',
   memoryReasonNoProject: '打开项目后可用',
   memoryReasonProjectForbidden: '无权访问该项目',
+  memoryReasonProjectOwnerless: '项目暂无负责人',
   memoryReasonTemporarilyUnavailable: '暂时不可用',
   memoryReasonNotConnected: '尚未连接 [[brand]] 账户',
   memoryReasonSharedUnconfigured: '当前服务器未配置',

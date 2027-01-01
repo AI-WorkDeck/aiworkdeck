@@ -20,10 +20,10 @@ function fixture(connect = async () => true, answer = { resumed: true }) {
   const dialogs = []
   const pending = [{ conversationId: 'original', projectId: 42, activeFileId: 99 }]
   const fn = new Function('currentConversationId', 'props', 'activeDocChip', 'getCloudAccountGeneration',
-    'getPendingAgentRestarts', 'reattachSSE', 'resumeAgentRestart', 'uni', 't', `${body}; return resumeAfterRestart`)(
+    'getPendingAgentRestarts', 'reattachSSE', 'resumeAgentRestart', 'uni', 't', 'aiBlockedFeatureOn', `${body}; return resumeAfterRestart`)(
     currentConversationId, props, activeDocChip, () => generation,
     async () => pending, connect, async payload => { calls.push(payload); return answer },
-    { showModal: options => dialogs.push(options) }, key => key)
+    { showModal: options => dialogs.push(options) }, key => key, () => true)
   return { fn, calls, dialogs, pending, currentConversationId, activeDocChip, switchAccount() { generation++ } }
 }
 

@@ -67,13 +67,14 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   **code 4005** + `{smsRequired, phoneMasked}`（与 4001/4003 同族，前端 api.js 据此切验证码步骤）；
   存量未绑定用户不拦。`POST /api/auth/sms/send-code`（scene=login 须带正确用户名密码且与 /login 共用
   失败锁定，**否则就是免锁定的密码试探口**；scene=bind 须已登录）、`POST /api/auth/sms/bind`。
-  IP 维度限频在 `AuthAbuseGuard.checkCodeSendRate`（20 条/小时，**短信与邮件共用这一把闸**——
+  IP 维度限频在 `AuthAbuseGuard.reserveCodeSend`（20 条/小时，先占一条再发，发出去了 `keep()`、没发成退回，**短信与邮件共用这一把闸**——
   各开一把等于换个通道就能绕过限频）。
 - **密码校验共用一把锁**：`/login`、`/device-token`、`/sms/send-code`、`/mail/send-code`（后两条的 scene=login）
   都在 `AuthAbuseGuard.loginLock(ip, 用户名)` 里完成「查锁定 → 比对（前两条含二次验证码）→ 记失败」，共用一个失败计数。
   **锁不包住发送**：两个发码入口走 `AuthController.checkPasswordForCode()`，出锁后才调短信/邮件通道。
   新增密码入口时同样接这把锁。`/sms-login/verify`、`/mail-login/verify` 用同一把锁，计数键是规范化后的
   手机号/邮箱（`phoneKey` / `emailKey`，与核销同一口径）。护栏 `SignInAttemptLimitConcurrencyTest`。
+  `/totp/activate` 与 `/totp/disable` 按用户共用一个计数（`TOTP_RATE_KEY`，上限同密码登录），走 `reserveAttempt`。
 - **审核账号固定码每日错误次数上限**（`config/ReviewAccountGate`）：设置项 `auth.review-account.max-wrong-codes-per-day`
   （env `AUTH_REVIEW_ACCOUNT_MAX_WRONG_CODES_PER_DAY`）；清零接口 `POST /api/auth/review-account/reset-attempts`（仅管理员）。
   日志原文 `review account: daily wrong-code limit reached (<次数>)`——**线上健康检查按这行字匹配，不要改字面量**。
@@ -108,6 +109,15 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   （旧签名 `京微资易` 已在阿里云控制台删除，2026-08-06 重建为新签名）。
   **签名的运营商报备状态是外部前置条件**：2026-08-07 实测联通已通（真机送达），移动/电信报备中，
   未通的运营商发送会 PORT_NOT_REGISTERED；报备状态用 `GetSmsSign` API 可查。
+- **备用阿里云账号** `sms.backup.*`（`SMS_BACKUP_ACCESS_KEY_ID/SECRET/SIGN_NAME/TEMPLATE_CODE`，默认空，四项齐才启用，
+  不启用时与单账号行为一致；只填了一部分，启动时打一行缺哪几个变量）。首选没受理 → 当场改由备用发，两次合计最多 10 秒；
+  号码不合法（`isv.MOBILE_NUMBER_ILLEGAL`）和发送太频繁（`isv.BUSINESS_LIMIT_CONTROL`）除外，照原提示返回。
+  受理了 → 后台每 3 秒查一次送达回执（`QuerySendDetails`，首选那把密钥要有这个权限），明确失败、或 15 秒时查得到但还没送达，
+  就用**同一个码**补发一次。查询本身出错（没权限、报错、超时、没有流水号）**不补发**，只告警：否则漏配权限时人人收两条。
+  备用账号每发一条都先经 `VerificationCodeStore.claimResend`：码已核销、已换新、已过期，或该号码当日 10 条已满就不发；发了占一个名额。
+  后台最多 4 个线程、100 条在查，排满的不查也不补发。
+  日志字样 `短信两个账号都没有受理`、`短信补发失败`、`短信回执查不到，没有补发`、`短信回执排队已满` 供线上监控匹配，
+  **不要改字面量**；日志不写号码和验证码。
 
 **手机号强制登录与补绑期（2026-08-18）**
 - 设计 `docs/superpowers/specs/2026-08-17-phone-login-design.md` §5。官网侧同一口径的参照实现是

@@ -71,6 +71,19 @@
 - 公网 `POST /api/auth/account-login/send-code`（真实手机号）收到短信；
   `POST /api/auth/account-login`（`{phone, code}`）换 awdt_ 通，错码回 code=1 且**不带 4010**。
   这两条与 awdk-login 共用 `security.awdk-login-enabled`，没有单独的开关。
+- 转发用户地址（可选）：配了 `AWD_RELAY_SIG_SECRET` 后，用户在插件或手机上要验证码、登录、重设密码时，
+  本服务器把用户地址签名后报给官网，官网按用户计次。
+  - 配之前：用户地址由此报给官网，面向用户的隐私说明要先写明并生效，之后才在任何一台服务器上配这个变量。
+  - 官网那边的变量名是 `AWD_RELAY_SECRET`，名字不同，**两边填同一个值**，至少 32 个字符（短了两边都按没配处理）。
+    两边都按原样使用，首尾不要带空格或换行。官网还要把本服务器的出口地址写进来源名单 `AWD_RELAY_SOURCE_IPS`。
+  - 确认生效：发一次验证码，看官网发码记录里 `relayed` 是否为 1。认了的请求官网不记日志。
+  - 没生效看官网日志 `[relay] ignored: <原因>`（不含地址和签名）：`source` 本服务器的地址不在名单里（每分钟最多一条）；
+    `signature_format` 签名头缺失或格式不对；`address_format` 地址格式不对；`timestamp` 两台机器的时钟差超过 60 秒；
+    `signature` 签名不对，多半是两边密钥不一致；`replay` 签名用过。一条都没有且 `relayed` 不是 1：
+    官网没配密钥或名单，或者本服务器没带（密钥没配或太短、取到的是内网或本机地址）。
+  - 北京、新加坡云端均从同机 nginx 取用户地址：每个反代位置须用 `proxy_set_header X-Real-IP $remote_addr` 覆盖写入。
+    cloud/case 的 RemoteIpValve 固定读 `X-Real-IP`、只信回环代理；`X-Forwarded-For` 不参与用户地址判定。
+    nginx 前面若再加 CDN 或负载均衡，要先让 nginx 还原真实来源，否则报给官网的是 CDN 的地址。
 - `GET /api/platform-ai/key/status` 回本账号额度（未分配额度=业务错误，不是 500）。
 - `POST /api/auth/register` 被注册闸拒绝。
 - 非 admin 的 awdt_ 访问 `/api/account/status` 被 MachineAccountGuard 挡下。
@@ -118,6 +131,9 @@
   关掉后新回答不再带标识，已有的保留。
 - 手机项目摘要的内容审核：`AWD_ASSISTANT_SUMMARY_CHECK_ENABLED`（即 `mobile.assistant.summary-check-enabled`），默认关。
   **现行规则会误拦正常刑案摘要，用测试集校准之前任何服务器都不要打开**。核对启动日志「手机项目摘要的内容审核：打开 / 关闭」。
+- 只认最新一版个人助理说明：`AWD_ASSISTANT_LATEST_CONSENT_ONLY`（即 `mobile.assistant.latest-consent-only`），默认关，新旧两版的同意都有效。
+  打开后，同意旧版的人在手机上重新确认之前不能提问，电脑也不再为其生成摘要；已有摘要和对话不删，等待送到电脑的对话暂停、不作废（30 天过期照旧），助理随时可以停用。关掉并重启即恢复。
+  核对启动日志「手机助理说明的版本：都认 … / 只认 …」。**什么时候打开由看板卡 dev-board#3088 定，不要提前打开。**
 - **核对「官网已注销、后端还留着」的账号（只读）**：`GET /api/admin/closed-accounts`，北京、新加坡、案件库三处用法相同，要管理员会话。
   在服务器上走回环，不经公网：
   ```bash
@@ -134,6 +150,13 @@
   有一条问不清就不出报告。它不删任何东西，也没有对应的删除接口；要不要清理由人工看过再定。
   对官网不是完全只读：每个关联各问一次，官网会顺带刷新部分账户的积分快照；账号多时会慢。
   看不到的两类：关联行已经不在的账号（官网注销后，本人又在手机上读过一次余额，关联行就会被清掉）；不带 `user_id` 列的表里的数据（如项目里的文件内容）。
+- **补上漏掉的注销：先数，再开（dev-board#2970）**。`ACCOUNT_CLOSED_LIST_ENABLED=true` 打开后，后端每小时读官网「已注销账户清单」，漏掉的注销按 App 内注销同一套删除。
+  默认关。**第一次会把历史上注销过的账户全过一遍，删掉的账号找不回来**，打开前在每台服务器上先数一次：
+  ```bash
+  curl -s -H "X-Session-Id: $SID" http://127.0.0.1:9696/api/admin/closed-accounts/website-list   # 案件库端口 9797
+  ```
+  它只读，不改数据，也不需要先打开开关。返回 `{"listed":清单上的账户数,"accounts":会被注销的账号数,"linksOnly":只解除旧关联的人数,"projects":这些账号名下的项目数,"firmProjects":其中属于律所的,"hiddenWorkspaces":其中系统自建的个人工作区}`。
+  `projects` 是会失去负责人的项目数，不是会被删的数：之后按 `ACCOUNT_DELETION_EXECUTION_ENABLED` 与归属规则处理。官网清单读不全就不给数字。数字与预期不符，先不要开。
 - **取回桌面端删掉的云端备份（dev-board#3025）**：桌面端逐个文件删除的备份在云端保留 30 天，期间用户看不到、不占空间、不计费。
   只在用户本人要求时做。要管理员会话，在服务器上走回环；国内站、国际站、案件库用法相同（案件库端口 9797）。
   1. 找到账号编号 `userId`：在官网管理后台「用户」里找到这个人（手机号、邮箱打码显示，逐个点开看完整的）和官网账户 id，再按它查 `account_binding` 的 `user_id`；
@@ -246,7 +269,10 @@
 | `<实例>-dbpool` | Hikari 有线程在排队取连接 | 3 |
 | `<标签>-disk` | 可用 <10% 或 <5GB | 2 |
 | `<站点>-ai`（可选，`AWD_HC_AI_SITES`） | 官网 AI 网关 15 分钟内被拒 ≥3 条且 0 条成功 | 1（窗口自带去抖） |
+| `AI 网关检查设置`（同上，启用后才有） | `AWD_HC_AI_SITES` 写错格式 | 2 |
 | `zdr-<模型>` | `AWD_HC_ZDR_MODELS` 里的模型在 OpenRouter 上没有 ZDR 供应商，或清单拉取失败（默认不启用；每 24 小时查一次，故障时每天提醒一次） | 1 |
+| `AWD_HC_HEARTBEATS` 里写的名称 | 别的机器上的每日任务超过 26 小时没往 OSS 报到，或读不到（默认不启用；用于备份的站外核对，见 `deploy/backup/offsite-verify/README.md`） | 30 |
+| `报到检查设置`（同上，启用后才有） | `AWD_HC_HEARTBEATS` 或 `AWD_HC_HEARTBEAT_HOURS` 写错格式 | 30 |
 
 报一次后保持安静直到恢复（恢复只发邮件，短信模板只有「失败」一种），持续故障每 6 小时再提醒。
 `--dry-run` 只打印不发、不写状态；`--test` 发一条测试告警。阈值见 `deploy/ops/health-check.env.example`。
@@ -263,14 +289,16 @@ mkdir -p /etc/systemd/system/awd-health-check.service.d
 printf '[Service]\nUser=www\n' > /etc/systemd/system/awd-health-check.service.d/ai-log.conf
 systemctl daemon-reload
 ```
-离线自测：`python3 -I deploy/ops/awd-health-check_test.py`。
+离线自测：`python3 -I deploy/ops/awd-health-check_test.py`。已经装着旧版的机器换新版，照 `deploy/ops/health-check-upgrade.md`。
 
 安装（每台跑后端的机器各一次，root）：
 ```bash
 install -m 0755 deploy/ops/awd-health-check.py /usr/local/sbin/
 install -m 0644 deploy/ops/awd-health-check.{service,timer} /etc/systemd/system/
 install -m 0600 deploy/ops/health-check.env.example /etc/aiworkdeck/health-check.env  # 再填手机号/目标
-/usr/bin/python3 /usr/local/sbin/awd-health-check.py --dry-run   # 先看一眼判定
+# 先看一眼判定。设置要由系统加载，直接运行程序读不到
+systemd-run --quiet --pipe --wait --collect -p EnvironmentFile=-/opt/aiworkdeck/cloud/env \
+  -p EnvironmentFile=/etc/aiworkdeck/health-check.env /usr/bin/python3 /usr/local/sbin/awd-health-check.py --dry-run
 systemctl daemon-reload && systemctl enable --now awd-health-check.timer
 systemctl start awd-health-check && journalctl -u awd-health-check -n 30
 ```

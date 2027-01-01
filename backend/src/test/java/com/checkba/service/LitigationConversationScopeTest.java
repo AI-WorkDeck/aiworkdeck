@@ -116,4 +116,17 @@ class LitigationConversationScopeTest {
         service.deleteConversation(id);
         org.mockito.Mockito.verify(ledger).deleteConversation(id);
     }
+
+    @Test
+    void deletingAConversationDeletesItsAigcNumbers(@org.junit.jupiter.api.io.TempDir java.nio.file.Path home) throws Exception {
+        // dev-board#3049
+        var ledger = com.checkba.service.aigc.AigcTestLabels.ledger(home);
+        service.setAigcLabelLedgerForTest(ledger);
+        String id = conversation(1L, 7L, null), other = conversation(1L, 7L, null);
+        ledger.add("n1", 7L, id, "write-docx");
+        ledger.add("n2", 7L, other, "write-docx");
+        service.deleteConversation(id);
+        assertNull(ledger.find("n1"));
+        assertNotNull(ledger.find("n2"));
+    }
 }
