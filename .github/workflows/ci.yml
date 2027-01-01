@@ -285,6 +285,9 @@ jobs:
       - name: Text and tracked changes nobody touched survive opening and saving (every PR, dev-board#3141)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-untouched-text.mjs
+      - name: Formulas written in Word nobody edited are saved letter for letter (every PR, dev-board#3197)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-formulas.mjs
       - name: Reading leaves pictures and deleted notes alone (every PR, dev-board#3162)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-read-keeps-content.mjs
@@ -295,6 +298,12 @@ jobs:
       - name: Text typed beside a symbol stays readable, note signs keep their font (every PR, dev-board#3200)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-symbol-fonts.mjs
+      - name: Vertical text boxes still look the same in Word after three saves (every PR, dev-board#3200)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-visible-words.mjs
+      - name: Tables without cell margins are saved without them
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-cell-margins.mjs
       - name: A tall wrapped picture in the page header does not stop the save (every PR, dev-board#3164)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-header-wrap.mjs
@@ -701,6 +710,9 @@ jobs:
       - name: Build H5
         working-directory: frontend
         run: npm run build:h5
+      - name: Nothing is sent while a conversation is still opening, in a real browser (dev-board#3170)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:chat-opening-e2e
       - name: No remote resources fetched by the built app at launch (D7)
         working-directory: frontend
         run: node scripts/check-dist-egress.mjs

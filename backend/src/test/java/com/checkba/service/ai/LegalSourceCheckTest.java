@@ -136,18 +136,22 @@ class LegalSourceCheckTest {
     }
 
     @Test
-    @DisplayName("律师的话：利率算；短短一句里点到的法条不算，贴进来的一大段算")
+    @DisplayName("律师的话：利率算；法条不论短句还是贴进来的一大段都不算")
     void theUsersOwnWords() {
         assertTrue(backed("年利率24%", LegalSourceCheck.fromUser("按年利率24%算")));
         assertFalse(backed("《民法典》第585条", LegalSourceCheck.fromUser("按《民法典》第585条写")));
-        assertTrue(backed("《民法典》第585条", LegalSourceCheck.fromUser("《民法典》第585条" + "，双方对违约金有争议".repeat(60))));
+        // #3050 第六轮 B2：长长一段话里只点到条号、没贴条文，不算出处（贴了条文正文也不算，见下一条）
+        assertFalse(backed("《民法典》第585条", LegalSourceCheck.fromUser("《民法典》第585条" + "，双方对违约金有争议".repeat(60))));
+        // 第八轮复核 BLOCKING 3 起反转：贴了第五百八十五条第二款全文也不算出处——分不出是原文还是律师自己的概括、主张，标未核实
+        assertFalse(backed("《民法典》第585条", LegalSourceCheck.fromUser("《民法典》第585条 约定的违约金低于造成的损失的，人民法院或者仲裁机构可以根据当事人的请求予以增加；约定的违约金过分高于造成的损失的，人民法院或者仲裁机构可以根据当事人的请求予以适当减少。" + "双方对违约金有争议，".repeat(60))));
     }
 
     @Test
     @DisplayName("法律数据库：查到了，参数里的法名条号也算；没查到、不可用都不算")
     void legalDatabases() {
         String args = "{\"title\":\"民法典\",\"number\":\"第五百八十五条\"}";
-        assertTrue(backed("《民法典》第585条", LegalSourceCheck.fromDatabase("get_law_article", args, "当事人可以约定一方违约时应当支付一定数额的违约金。")));
+        // #2924 r11 BLOCKING 1：单条查询的法名取自回执里这一条的抬头（真实回执 get_article.raw 就带），输入补上抬头，断言不变
+        assertTrue(backed("《民法典》第585条", LegalSourceCheck.fromDatabase("get_law_article", args, "《中华人民共和国民法典》第五百八十五条 当事人可以约定一方违约时应当支付一定数额的违约金。")));
         String longEnSkip = "Statute lookup is unavailable this time: " + "detail ".repeat(80);
         for (String none : List.of(
                 "未找到《民法典》第585条",
@@ -162,8 +166,10 @@ class LegalSourceCheckTest {
             assertNull(LegalSourceCheck.fromDatabase("get_law_article", args, none), none);
         }
         // 正文里偶然提到「会员积分不足」或金额「900001元」的真实法条/案例不能误判成法宝积分用完
+        // #2924 r12：单条查询的法名抬头要在一条记录的开头（正文中间顺带提到的不算），输入补上这一条的抬头，断言不变
         assertTrue(backed("《民法典》第585条", LegalSourceCheck.fromDatabase("get_law_article", args,
-                "案情：原告主张其会员积分不足无法兑换，请求赔偿900001元，本院援引《民法典》第五百八十五条予以酌减。")));
+                "《中华人民共和国民法典》第五百八十五条 当事人可以约定一方违约时应当支付一定数额的违约金。\n"
+                        + "案情：原告主张其会员积分不足无法兑换，请求赔偿900001元，本院援引《民法典》第五百八十五条予以酌减。")));
         for (String t : List.of("law_search", "get_law_article", "law_recognition", "case_search", "courtlistener_search", "mcp__legal__find")) assertTrue(LegalSourceCheck.isLegalDatabase(t), t);
         for (String t : List.of("search_web", "browse_url", "qichacha_query", "extract_file_text")) assertFalse(LegalSourceCheck.isLegalDatabase(t), t);
     }
@@ -307,7 +313,8 @@ class LegalSourceCheckTest {
             assertTrue(empty.length() > 400);
             assertNull(LegalSourceCheck.fromDatabase("get_law_article", args, empty), empty);
         }
-        String real = "当事人可以约定一方违约时应当支付一定数额的违约金。" + "受让人未找到债务人的，按照约定处理。".repeat(40);
+        // #2924 r11 BLOCKING 1：单条查询的法名取自回执里这一条的抬头（真实回执 get_article.raw 就带），输入补上抬头，断言不变
+        String real = "《中华人民共和国民法典》第五百八十五条 当事人可以约定一方违约时应当支付一定数额的违约金。" + "受让人未找到债务人的，按照约定处理。".repeat(40);
         assertTrue(backed("《民法典》第585条", LegalSourceCheck.fromDatabase("get_law_article", args, real)));
         assertTrue(backed("《民法典》第585条", LegalSourceCheck.fromDatabase("get_law_article", args, "{\"data\":[{\"text\":\"" + real + "\"}],\"message\":\"\"}")));
     }
@@ -363,7 +370,8 @@ class LegalSourceCheckTest {
         // 1. 查第584条返回的正文偶然提到第五百八十五条：584 算出处，585 不算出处；正文里的利率仍算
         String args584 = "{\"title\":\"中华人民共和国民法典\",\"number\":\"584\"}";
         var doc584 = LegalSourceCheck.fromDatabase("get_law_article", args584,
-                "第五百八十四条 当事人一方不履行合同义务造成损失的，损失赔偿额应当相当于因违约所造成的损失（参见第五百八十五条），年利率不超过24%。");
+                // #2924 r11 BLOCKING 1：输入补上回执里这一条的法名抬头，断言不变
+                "《中华人民共和国民法典》第五百八十四条 当事人一方不履行合同义务造成损失的，损失赔偿额应当相当于因违约所造成的损失（参见第五百八十五条），年利率不超过24%。");
         assertNotNull(doc584);
         assertTrue(backed("《民法典》第584条", doc584));
         assertTrue(backed("年利率24%", doc584));
@@ -390,5 +398,24 @@ class LegalSourceCheckTest {
 
         // 4. 同一句里既写「经核实」又写「其他条文未核实」时，不能当成诚实标了未核实而跳过
         noted("经核实，按《民法典》第585条可以酌减（其他条文未核实）。", "《民法典》第585条");
+    }
+
+    @org.junit.jupiter.api.Test
+    void longPlainTextNotFoundIsJudgedByItsFirstLine() {
+        // dev-board#3050：超过400字的纯文本「查无」回执，查无一词落在首行第30字之后时也不能当出处
+        String args = "{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}";
+        String longNotFound = "关于您本次查询的《中华人民共和国民法典》第9999条，经检索北大法宝法规库，未找到对应条文。\n"
+                + "以下为检索说明：法规库收录现行有效的法律、行政法规与司法解释。".repeat(20);
+        assertTrue(longNotFound.length() >= 400);
+        assertTrue(longNotFound.indexOf("未找到") > 30);
+        assertNull(LegalSourceCheck.fromDatabase("get_law_article", args, longNotFound));
+
+        // 正文找到了，后文才出现「未找到」字样的，仍然算出处
+        // #2924 r11 BLOCKING 1：单条查询的法名取自回执里这一条的抬头（真实回执 get_article.raw 就带），输入补上抬头，断言不变
+        String longFound = "《中华人民共和国民法典》第一千零八十二条 女方在怀孕期间、分娩后一年内或者终止妊娠后六个月内，男方不得提出离婚。\n"
+                + "（条文说明：本条在法规库中未找到修订记录。）".repeat(20);
+        var doc = LegalSourceCheck.fromDatabase("get_law_article",
+                "{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}", longFound);
+        assertNotNull(doc);
     }
 }

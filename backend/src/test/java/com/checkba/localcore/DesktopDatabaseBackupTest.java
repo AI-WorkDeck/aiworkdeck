@@ -16,9 +16,7 @@ import org.springframework.boot.context.event.ApplicationFailedEvent;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
-import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
@@ -551,7 +549,7 @@ class DesktopDatabaseBackupTest {
                 DesktopDatabaseLockGuardTest.url(db.toString().replaceFirst("\\.mv\\.db$", "")), "-1")
                 .redirectErrorStream(true).start();
         holders.add(process);
-        assertEquals("ready", new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8)).readLine());
+        DesktopDatabaseLockGuardTest.awaitReady(process, Duration.ofSeconds(60));
         return process;
     }
 

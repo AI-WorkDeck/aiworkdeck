@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -18,7 +19,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -112,6 +115,19 @@ class DesktopDatabaseLockGuardTest {
         assertTrue(DesktopDatabaseLockGuard.heldElsewhere(db));
     }
 
+    @Test void aHolderThatNeverGetsReadyIsReportedWithWhatItPrinted() throws Exception {
+        String java = ProcessHandle.current().info().command().orElse("java");
+        Process ended = new ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), "no.such.HolderMain")
+                .redirectErrorStream(true).start();
+        holders.add(ended);
+        var failure = assertThrows(AssertionError.class, () -> awaitReady(ended, Duration.ofSeconds(60)));
+        assertTrue(failure.getMessage().contains("exit code 1") && failure.getMessage().contains("no.such.HolderMain"), failure.getMessage());
+
+        Process silent = hold(createDatabase(), -1); // says "ready" once, then nothing more
+        failure = assertThrows(AssertionError.class, () -> awaitReady(silent, Duration.ofMillis(300)));
+        assertTrue(failure.getMessage().contains("not ready after"), failure.getMessage());
+    }
+
     @Test void onlyAbsoluteH2FileUrlsAreGuarded() {
         assertEquals(Path.of("/a/b/local.mv.db"), DesktopDatabaseLockGuard.mvFile("jdbc:h2:file:/a/b/local" + OPTIONS));
         assertNull(DesktopDatabaseLockGuard.mvFile("jdbc:h2:mem:test;DB_CLOSE_DELAY=-1"));
@@ -133,10 +149,33 @@ class DesktopDatabaseLockGuardTest {
                 H2HolderMain.class.getName(), url(db.toString().replaceFirst("\\.mv\\.db$", "")), String.valueOf(releaseAfterMs))
                 .redirectErrorStream(true).start();
         holders.add(process);
-        var reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
-        String line = reader.readLine();
-        assertEquals("ready", line, "holder did not start");
+        awaitReady(process, Duration.ofSeconds(60));
         return process;
+    }
+
+    /** Reads up to the line "ready": with JAVA_TOOL_OPTIONS set, the JVM prints a line of its own first. */
+    static void awaitReady(Process process, Duration limit) throws Exception {
+        var printed = new StringBuffer();
+        var ready = CompletableFuture.supplyAsync(() -> {
+            var reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
+            try {
+                for (String line; (line = reader.readLine()) != null; printed.append(line).append('\n'))
+                    if (line.equals("ready")) return true;
+            } catch (IOException e) {
+                printed.append(e).append('\n');
+            }
+            return false;
+        });
+        boolean started;
+        try {
+            started = ready.get(limit.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            throw new AssertionError("holder not ready after " + limit.toSeconds() + " s; it printed:\n" + printed);
+        }
+        if (!started) {
+            boolean exited = process.waitFor(10, TimeUnit.SECONDS);
+            fail("holder ended before it was ready (exit code " + (exited ? process.exitValue() : "unknown") + "); it printed:\n" + printed);
+        }
     }
 
     private static void record(Path db, Process holder, long parentPid) throws Exception {
