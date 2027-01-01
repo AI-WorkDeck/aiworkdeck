@@ -16,7 +16,9 @@ test('a test backend gets no address outside this computer', () => {
   assert.equal(env.AWD_TEST_LOCAL_ONLY, 'true')
   const addresses = Object.entries(env).filter(([name]) => /_URLS?$/.test(name))
   assert.equal(addresses.length, 10)
-  for (const [name, value] of addresses) assert.ok(['127.0.0.1', 'localhost'].includes(new URL(value).hostname), name)
+  for (const [name, value] of addresses) assert.ok(['127.0.0.1', '[::1]', 'localhost'].includes(new URL(value).hostname), name)
+  // no site may sit on the host of the fake servers, which the backend would then not contact before a site is chosen
+  for (const name of ['AI_ACCOUNT_SITES_CN_BASE_URL', 'AI_ACCOUNT_SITES_INTL_BASE_URL']) assert.ok(new URL(env[name]).hostname !== '127.0.0.1', name)
   assert.equal(env.SECURITY_CORS_ALLOWED_ORIGINS, 'http://127.0.0.1:5174')
   const names = fs.readFileSync(hostsFile, 'utf8').split('\n').filter(line => line && !line.startsWith('#'))
   assert.deepEqual(names, ['127.0.0.1 localhost', '::1 localhost'])

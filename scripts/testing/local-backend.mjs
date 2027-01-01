@@ -50,8 +50,9 @@ export function localOnlyEnv(javaOptions = process.env.JAVA_TOOL_OPTIONS) {
   const hosts = `-Djdk.net.hosts.file=${fileURLToPath(new URL('loopback-hosts', import.meta.url))}`
   return {
     AWD_TEST_LOCAL_ONLY: 'true', ...servicesOffEnv,
-    // Two different addresses keep the two sites apart in the site chooser.
-    AI_ACCOUNT_SITES_CN_BASE_URL: NOWHERE, AI_ACCOUNT_SITES_INTL_BASE_URL: 'http://localhost:9',
+    // Two different addresses keep the two sites apart in the site chooser. Neither host is 127.0.0.1: until a site is
+    // chosen the backend contacts no host of a site, and the fake servers of the tests are on 127.0.0.1.
+    AI_ACCOUNT_SITES_CN_BASE_URL: 'http://[::1]:9', AI_ACCOUNT_SITES_INTL_BASE_URL: 'http://localhost:9',
     NETWORK_PROXY_AUTO_REFRESH: 'false',
     JAVA_TOOL_OPTIONS: [javaOptions, '-Djava.net.useSystemProxies=false', /\s/.test(hosts) ? `"${hosts}"` : hosts,
       // The database takes this computer's name otherwise, which is not in that file.

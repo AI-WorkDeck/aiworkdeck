@@ -2297,8 +2297,9 @@ try {
     // S 是团队服务器：要真实多账号鉴权（lawyer_a/lawyer_b 注册登录、成员管理）。
     // desktop profile 在 PR-A 后默认 security.local-mode=true（一切请求解析为
     // 本机用户），对 S 必须显式关掉，否则两个律师会被折叠成同一个人。
+    // 服务器不按站点取地址，官网地址要直接给；指到本机没人听的端口。
     // B 是同事的桌面：保持 local-mode 免登（与真实拓扑一致），裸 REST 即本机用户。
-    const S = await spawnBackend('server', 9701, ['--security.local-mode=false'])
+    const S = await spawnBackend('server', 9701, ['--security.local-mode=false', '--ai.account.base-url=http://127.0.0.1:9'])
     const B = await spawnBackend('desktopB', 9702)
     sApi = mkApi(S)
     bApi = mkApi(B)
