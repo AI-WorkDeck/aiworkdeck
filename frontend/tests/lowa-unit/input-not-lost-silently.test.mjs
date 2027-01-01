@@ -6,13 +6,14 @@ import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as loadFailure from '../../src/utils/editorLoadFailure.js'
-import { createTypingLedger } from '../../src/utils/unsavedTyping.js'
+import { createTypingLedger, keyMayChangeText } from '../../src/utils/unsavedTyping.js'
+import { eventWall, keyAtControl } from '../../src/utils/hostKeyOwner.js'
 
 const source = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
 const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
   .replace(/^import OfficeNavigation .*$/m, 'const OfficeNavigation = {}')
   .replace(/^import .*$/gm, '').replace(/export default \{/, 'return {')
-const scope = { ...loadFailure, createTypingLedger, ReviewPanel: null, EditorToolbar: null, EvidenceStaleBar: null,
+const scope = { ...loadFailure, createTypingLedger, keyMayChangeText, eventWall, keyAtControl, pressMissedDocument: e => !!e.target.mask, documentPressed() {}, ReviewPanel: null, EditorToolbar: null, EvidenceStaleBar: null,
   editNotAppliedNotice: () => ({ title: 'not applied', reason: 'click first' }),
   uni: { $emit() {}, showToast() {} }, host: { zetaoffice: { getEditor: async () => ({}) } } }
 const options = new Function(...Object.keys(scope), body)(...Object.values(scope))
@@ -99,7 +100,7 @@ test('the keyboard is on the page around the document: the character is handed t
   vm.handleHostPagePointerDown({ button: 0, target: {}, timeStamp: performance.now() - 40 })
   key({ timeStamp: performance.now() - 10 }); key({ key: 'Enter', timeStamp: performance.now() })
   assert.deepEqual(sent.map(m => m.type + ':' + m.key + ':' + m.text), ['host-key:z:z', 'host-key:Enter:'])
-  assert.ok(Math.abs(sent[0].at - sent[0].press - 30) < 15, 'when the key and the press before it were made')
+  assert.ok(Math.abs(sent[0].at - sent[0].press - 30) < 15, sent[0].at - sent[0].press + ' ms: when the key and the press before it were made')
   assert.equal(vm.inputError, ''); assert.equal(vm.focused, 2)
   vm._transportSend = () => { throw new Error('closed') }; key({ timeStamp: performance.now() })
   assert.match(vm.inputError, /inputNotTaken.*"z"/)
@@ -126,4 +127,70 @@ test('part of what was typed is not in the document: how much and which words, a
   assert.match(vm.inputError, /typedShort.*"typed":14,"missing":9,"text":"able bake cave"/); assert.match(vm.saveStateText, /earlierSaved/)
   vm.say({ type: 'modified' }); vm.dirty = false
   assert.match(vm.inputError, /typedShort/); assert.match(vm.saveStateText, /earlierSaved/)
+})
+
+// ---- the key landed on a control of the workbench
+function atControl(t) {
+  const vm = editor(t), sent = []
+  Object.assign(vm, { isEditorOpenFailed: () => false, _transportSend: m => sent.push(m), _hostPressWatch: { times: () => ({ press: 5, focus: 0 }) }, _keyCounts: { n: 0, beside() { this.n++ }, page() {} } })
+  const key = (k, o = {}) => { vm.askWhoseKey({ key: k, timeStamp: performance.now(), target: { tagName: 'UNI-VIEW' }, ...o }); mock.timers.tick(1); return sent.at(-1) }
+  return { vm, sent, key, say: (ask, o) => vm.say({ type: 'host-key-owner', ask, ...o }) }
+}
+
+test('a letter on the file list: the editor page is asked; written there, lost or meant for the list', t => {
+  const { vm, sent, key, say } = atControl(t)
+  const m = key('z'); assert.deepEqual([m.type, m.key, m.text, m.press, m.focus, m.box], ['host-key', 'z', 'z', 5, 0, false])
+  assert.equal(vm.keysAskedAbout(), true); say(m.ask, { written: true, near: true })
+  assert.equal(vm.keysAskedAbout(), false); assert.equal(vm.inputError, ''); assert.equal(vm._typedText, 'z'); assert.equal(vm._keyCounts.n, 1)
+  say(key('q').ask, {}); assert.equal(vm.inputError, ''); assert.equal(vm._keyCounts.n, 1); assert.match(vm.saveStateText, /status\.saved/)
+  say(key('x').ask, { lost: true, near: true }); assert.match(vm.inputError, /inputNotTaken.*"x"/); assert.match(vm.saveStateText, /earlierSaved/)
+  const n = sent.length
+  for (const k of ['ArrowDown', 'F2', 'Escape', 'Shift', 'Tab'].slice(0, 4)) key(k)
+  key('c', { metaKey: true }); vm.canWrite = false; key('z'); assert.equal(sent.length, n, 'keys that write nothing, and a file that cannot be edited')
+})
+
+test('a box, the input method, a shortcut, a key the list acted on: asked without the key, so it can only be told', t => {
+  const { vm, key, say } = atControl(t)
+  const box = { tagName: 'TEXTAREA' }
+  for (const [k, o] of [['z', { target: box }], ['Process', { keyCode: 229 }], ['v', { metaKey: true }], ['Delete', { defaultPrevented: true }], ['Enter', { target: { tagName: 'BUTTON', closest: () => true } }]]) {
+    const m = key(k, o); assert.ok(m && !('key' in m) && !('text' in m), k); say(m.ask, {})
+  }
+  const typed = key('z', { target: box }); assert.equal(typed.box, true); assert.equal(vm.keysAskedAbout(), false, 'saving does not wait for it')
+  say(typed.ask, { lost: true }); assert.match(vm.inputError, /inputNotTaken.*"z"/)
+  vm.inputError = ''; vm._lostInput = null; const secret = key('s', { target: { tagName: 'INPUT', type: 'password' } })
+  say(secret.ask, { lost: true }); assert.equal(vm.inputError, 'click first', 'not what was typed into a password box')
+})
+
+test('a letter went past the input method and a phrase begins right behind it: said, once; a phrase later is not', async t => {
+  const { vm, key, say } = atControl(t)
+  say(key('z').ask, { written: true }); vm.say({ type: 'ime-composing', composing: true })
+  assert.match(vm.inputError, /letterBeforePhrase.*"z"/); assert.match(vm.saveStateText, /earlierSaved/)
+  vm.say({ type: 'ime-composing', composing: false }); vm.inputError = ''; vm._lostInput = null
+  vm.say({ type: 'ime-composing', composing: true }); assert.equal(vm.inputError, ''); vm.say({ type: 'ime-composing', composing: false })
+  say(key('z').ask, { written: true }); await vm.later(1600); vm.inputError = ''; vm.say({ type: 'ime-composing', composing: true }); assert.doesNotMatch(vm.inputError, /letterBeforePhrase/)
+})
+
+test('four letters lost are four letters named, whichever way each of them was lost', async t => {
+  for (const ways of ['cccc', 'pppp', 'cppp', 'ccpp']) { // c: on a control of the workbench, p: refused in the editor page
+    const { vm, key, say } = atControl(t)
+    for (const [i, c] of [...'zwaz'].entries()) { if (ways[i] === 'c') say(key(c).ask, { lost: true }); else vm.say({ type: 'input-error', code: 'INPUT_NOT_TAKEN', text: c }); await vm.later(90) }
+    assert.match(vm.inputError, /inputNotTaken.*"text":"zwaz"/, ways); assert.match(vm.saveStateText, /earlierSaved/, ways)
+    vm.say({ type: 'modified' }); vm.dirty = false; assert.match(vm.inputError, /"zwaz"/, ways); assert.match(vm.saveStateText, /earlierSaved/, ways)
+    mock.timers.reset()
+  }
+})
+
+test('a click on the dark part of a dialog, over the document: what is typed then is named, until the document or a control is pressed', t => {
+  const { vm, sent, key, say } = atControl(t)
+  const at = (target, x = 5) => vm.handleHostPagePointerDown({ button: 0, target, clientX: x, clientY: 5, timeStamp: performance.now() })
+  let shown = true
+  const mask = { mask: true, getClientRects: () => shown ? [1] : [] }
+  vm._onDocumentPage = {}; vm.webviewEl = null; vm.isControl = el => !!el.control
+  at(mask); assert.equal(sent.at(-1).type, 'press-missed'); assert.ok(sent.at(-1).at > 0, 'the editor page refuses what comes after this time')
+  say(key('q').ask, {}); assert.equal(vm.inputError, '', 'the dialog is still there: its key')
+  shown = false; for (const c of 'zwaz') say(key(c).ask, {})
+  assert.match(vm.inputError, /"zwaz"/); assert.match(vm.saveStateText, /earlierSaved/)
+  vm.closeInputError(); at({ control: true }); assert.equal(sent.at(-1).at, 0); say(key('a').ask, {}); assert.equal(vm.inputError, '', 'a button was pressed: its key')
+  at(mask); key('Tab'); say(key('b').ask, {}); assert.equal(vm.inputError, '', 'Tab: the user moved the keyboard there')
+  at(mask); vm.say({ type: 'pointer', down: true }); say(key('c').ask, {}); assert.equal(vm.inputError, '', 'the document was pressed')
 })

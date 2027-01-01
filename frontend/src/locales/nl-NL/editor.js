@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "De laatste klik is niet verwerkt",
     clickLost: "Klik opnieuw op de plek die u wilt bewerken.",
     typedEarly: "“{text}” is geschreven op de plek van vóór uw klik en heeft mogelijk geselecteerde tekst vervangen. Controleer dit; met Ongedaan maken krijgt u die terug.",
+    letterBeforePhrase: "De invoermethode heeft de eerste letter “{text}” niet ontvangen; die is ongewijzigd in het document geschreven. Controleer en verbeter dit.",
     typedShort: "{missing} van de {typed} zojuist getypte tekens staan niet in het document: {text}. Controleer dit en typ de ontbrekende opnieuw.",
     switchDroppedComposition: "Onbevestigde IME-samenstelling vóór het verlaten van \"{name}\" is in geen enkel bestand geschreven: {text}",
   },

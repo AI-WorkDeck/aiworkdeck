@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "Son tıklama işleme alınmadı",
     clickLost: "Düzenlemek istediğiniz yere yeniden tıklayın.",
     typedEarly: "“{text}” tıklamanızdan önceki konuma yazıldı ve seçili metnin yerini almış olabilir. Lütfen kontrol edin; Geri Al ile geri getirebilirsiniz.",
+    letterBeforePhrase: "Giriş yöntemi ilk harfi (“{text}”) almadı; harf belgeye olduğu gibi yazıldı. Lütfen kontrol edip düzeltin.",
     typedShort: "Az önce yazdığınız {typed} karakterden {missing} tanesi belgede yok: {text}. Lütfen kontrol edin ve eksik olanları yeniden yazın.",
     switchDroppedComposition: "\"{name}\" dosyasından ayrılmadan önce onaylanmamış IME girişi hiçbir dosyaya yazılmadı: {text}",
   },

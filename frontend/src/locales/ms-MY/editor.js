@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "Klik terakhir tidak berkesan",
     clickLost: "Klik sekali lagi tempat yang anda mahu sunting.",
     typedEarly: "“{text}” ditulis di kedudukan sebelum klik anda dan mungkin menggantikan teks yang dipilih. Sila semak; gunakan Buat Asal untuk mendapatkannya semula.",
+    letterBeforePhrase: "Kaedah input tidak menerima huruf pertama “{text}”; huruf itu ditulis seadanya ke dalam dokumen. Sila semak dan betulkan.",
     typedShort: "{missing} daripada {typed} aksara yang baru anda taip tiada dalam dokumen: {text}. Sila semak dan taip semula yang hilang.",
     switchDroppedComposition: "Komposisi IME yang belum disahkan sebelum meninggalkan \"{name}\" tidak ditulis ke mana-mana fail: {text}",
   },

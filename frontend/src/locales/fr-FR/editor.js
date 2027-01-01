@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "Le dernier clic n’a pas été pris en compte",
     clickLost: "Cliquez de nouveau à l’endroit à modifier.",
     typedEarly: "« {text} » a été écrit à l’emplacement précédant votre clic et a peut-être remplacé du texte sélectionné. Veuillez vérifier ; Annuler permet de le récupérer.",
+    letterBeforePhrase: "La méthode de saisie n’a pas reçu la première lettre « {text} » ; elle a été écrite telle quelle dans le document. Veuillez vérifier et corriger.",
     typedShort: "{missing} des {typed} caractères que vous venez de saisir ne sont pas dans le document : {text}. Veuillez vérifier et ressaisir ceux qui manquent.",
     switchDroppedComposition: "La composition IME non validée avant de quitter « {name} » n'a été écrite dans aucun fichier : {text}",
   },

@@ -375,6 +375,20 @@ try {
     assert.notEqual(now, text, 'something was written'); if (want && !on) assert.ok(now.includes(want), now)
     assert.deepEqual(says, []); await undoTo(body, text)
   })
+  // A row added while changes are tracked holds a mark of the engine's own that goes when text is typed there.
+  for (const keep of [null, 3]) await check('a row added with Tab while changes are tracked, then typed in: ' + (keep ? 'three of seven letters arrive, the user is told' : 'nothing is said'), async () => {
+    await click(outside); await page.keyboard.press('End'); await page.keyboard.press('Tab'); await settle()
+    const before = await cellTexts()
+    try {
+      await track(true); await page.keyboard.press('Tab'); await settle(); await told()
+      assert.notEqual(await cellTexts(), before, 'a row was added')
+      if (keep) await exec('debug_keep', { n: keep })
+      await page.keyboard.type('new row', { delay: 30 }); await pause(1500); await settle()
+      const says = await told(), now = await cellTexts()
+      if (keep) { assert.equal(says.length, 1, JSON.stringify(says)); assert.match(says[0], /^typed-short:/) }
+      else { assert.match(now, /new row/); assert.deepEqual(says, []) }
+    } finally { await exec('debug_keep', { n: null }); await track(false); await undoTo(cellTexts, before) }
+  })
   await check('six cells marked, clicked, and the letters handed over first: every cell keeps its text', async () => {
     const was = await cellTexts()
     for (const on of [false, true]) for (const before of [400, 0]) {
@@ -397,6 +411,40 @@ try {
     await mark(); await told(); await letter('z', 20, 100); await pause(1500); await settle()
     assert.equal(await body(), marked); assert.match((await told()).join(), /input-error:z/); await click(foxtrot); await settle(); await undoTo(body, text)
   })
+  // The same when it landed on a control over there (the file list, a button, a box). Asked first: whose key is it? press: that control was clicked.
+  const ask = (key, { ago = 20, press = 300, box = false } = {}) => page.evaluate((key, ago, press, box) => {
+    const n = window.__asked = (window.__asked || 0) + 1, text = key.length === 1 ? key : ''
+    if (!window.__owners) { window.__owners = {}; window.addEventListener('message', e => { if (e.data?.type === 'host-key-owner') window.__owners[e.data.ask] = e.data }) }
+    window.postMessage({ __lo: 'lo-relay', type: 'host-key', ask: n, at: Date.now() - ago, press: Date.now() - press, focus: 0, box, ...(box ? {} : { key, text }) }, location.origin)
+    return n
+  }, key, ago, press, box)
+  const owner = n => page.evaluate(async n => { for (let i = 0; i < 60 && !window.__owners[n]; i++) await new Promise(r => setTimeout(r, 50)); const { written, lost } = window.__owners[n] || {}; return { written: !!written, lost: !!lost, answered: !!window.__owners[n] } }, n)
+  await check('the first letter landed on a control of the workbench, the document was clicked before it: in its place', async () => {
+    for (const gap of [50, 150, 400]) {
+      const at = await mark(); await told(); const n = await ask('z'); await pause(gap); assert.equal(await body(), marked, 'waits for the click')
+      await stamped(foxtrot, gap + 120); await page.keyboard.type('jaz', { delay: 8 }); assert.deepEqual(await owner(n), { written: true, lost: false, answered: true }); await settle()
+      assert.deepEqual(await told(), []); await word4(at, /foxt[a-z]*zjaz/)
+    }
+  })
+  await check('the letter went into a box over there: named, not written as well; no click on the document: nothing is said', async () => {
+    await mark(); await told(); const n = await ask('z', { box: true }); await pause(150); await stamped(foxtrot, 270); assert.deepEqual(await owner(n), { written: false, lost: true, answered: true })
+    await settle(); assert.equal(await body(), marked)
+    for (const key of ['z', 'Delete', 'Enter']) assert.deepEqual(await owner(await ask(key, { press: 100 })), { written: false, lost: false, answered: true }, key)
+    await settle(); assert.equal(await body(), marked); assert.deepEqual(await told(), []); await click(foxtrot); await settle(); await undoTo(body, text)
+  })
+  // Closing a tab, saving: the answer may say "all done" only when the letters behind the click are in.
+  const closing = () => page.evaluate(() => window.__loExecutor.executeCommand('get_doc_kind', { settle: true, endTextEdit: true }))
+  for (const [what, held, late] of [['the click is 600 ms late', () => toQt({ late: 600 }), 600], ['the engine is busy', () => busy(800), 800], ['the engine is busy for long', () => busy(4000), 4000], ['the click never comes', () => toQt({ drop: true }), 0]]) {
+    await check(`clicked, typed, closed at once, ${what}: in the document, or not "done"`, async () => {
+      await mark(); await told(); await held(); await click(foxtrot); await page.keyboard.type('zjaz', { delay: 5 })
+      const r = await closing(), at = await body(); await toQt({}); console.log('  settled ' + r.settled + ', in: ' + at.includes('zjaz'))
+      if (r.settled) assert.ok(at.includes('zjaz') && r.changed !== false, JSON.stringify(r)); else assert.equal(r.settled, false)
+      if (late && late < 1000) assert.equal(r.settled, true, 'waits for a short delay: ' + JSON.stringify(r))
+      await pause(late + 2200); await settle(); const now = await body()
+      if (late) { assert.equal(now.replace('zjaz', ''), marked, now); assert.match(now, /foxt[a-z]*zjaz/) } else { assert.equal(now, marked); assert.match((await told()).join(), /input-error/) }
+      await click(foxtrot); await settle(); await undoTo(body, text)
+    })
+  }
   // The engine says which points it reports clicks for. Wrongly saying yes would refuse typing after a click there.
   const hits = async (points, sure) => {
     const c = await page.evaluate(() => { const r = document.getElementById('qtcanvas').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } })
@@ -543,6 +591,15 @@ try {
       assert.match(JSON.stringify(await exec('sheet_read_range', { range: to })), /778/, 'typed in the clicked cell ' + to)
       await undoTo(() => range('A1:J40'), was)
     }
+  })
+  await check('Excel: a digit landed on a control of the workbench behind the click: in the clicked cell; closed at once: in, or not "done"', async () => {
+    await click(p2); await settle(); const to = (await state()).active, was = await range('A1:J40')
+    await click(p1); await settle(); await shiftUp(2); await settle(); await told()
+    const n = await ask('7'); await pause(150); await stamped(p2, 270); await page.keyboard.type('78', { delay: 20 }); assert.equal((await owner(n)).written, true)
+    await page.keyboard.press('Enter'); await settle(); assert.match(JSON.stringify(await exec('sheet_read_range', { range: to })), /778/); assert.deepEqual(await told(), []); await undoTo(() => range('A1:J40'), was)
+    await click(p1); await settle(); await toQt({ late: 600 }); await click(p2); await page.keyboard.type('78', { delay: 5 }); const r = await closing(); await toQt({}); await settle()
+    if (r.settled) assert.match(JSON.stringify(await exec('sheet_read_range', { range: to })), /78/, JSON.stringify(r))
+    await page.keyboard.press('Enter'); await settle(); await undoTo(() => range('A1:J40'), was)
   })
   await check('Excel: the engine knows which clicks it reports', async () => { await hits(GRID, ['0.5,0.5']); await click(p1); await settle() })
   await check('Excel: after a crash the cell is selected again; not known: a click first', async () => {

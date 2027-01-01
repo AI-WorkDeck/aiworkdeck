@@ -42,7 +42,7 @@
         </template>
       </view>
     </view>
-    <view v-if="openId" class="amb-mask" @tap="close"></view>
+    <view v-if="openId" class="amb-mask" v-awd-outside @tap="close"></view>
   </view>
 </template>
 

@@ -416,7 +416,9 @@ function relayModified(d) {
 }
 
 // A key that landed on the page around the document (dev-board#3203). Its time came from another process.
-let takeHostKey = (msg) => refuseTyped(msg.text)
+const tellKeyOwner = (ask, found) => hostTransport.send({ __lo: 'lo-relay', type: 'host-key-owner', ask, ...found })
+let takeHostKey = (msg) => { if (msg.ask) tellKeyOwner(msg.ask, {}); else refuseTyped(msg.text) }
+let takeMissedPress = () => {} // a press on the document that a dialog over it took; 0: no longer
 function refuseTyped(text) {
   try { hostTransport.send({ __lo: 'lo-relay', type: 'input-error', code: 'INPUT_NOT_TAKEN', refused: true, text }) } catch (_) { /* ignore */ }
 }
@@ -515,6 +517,7 @@ try {
     if (msg.type === 'set-theme') { applyTheme(msg.theme); applySkinTokens(msg.tokens); return }
     if (msg.type === 'cover-right') { setCoverRight(msg.px); return }
     if (msg.type === 'host-key') { takeHostKey(msg); return }
+    if (msg.type === 'press-missed') { takeMissedPress(msg.at); return }
     if (msg.type === 'set-active') {
       const nextActive = msg.active !== false
       const incomingEpoch = Number(msg.epoch) || 0
@@ -759,16 +762,23 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
     onRefused: refuseTyped,
   })
   const HOST_KEYS = { Enter: ['insert_paragraph', { replaceSelection: true }], Backspace: ['delete_backward', {}], Delete: ['delete_forward', {}] }
-  takeHostKey = ({ key, text, at, press }) => {
-    const here = wall => performance.now() - (Date.now() - wall)
-    const [action, params] = text ? ['insert_at_cursor', { text, replaceSelection: true }] : HOST_KEYS[key]
-    inputOrder.hostKey({ action, text, at: here(at), press: press ? here(press) : -Infinity,
-      run: id => runCommand(action, { ...params, ...(id ? { __typed: id } : {}) }) })
+  const here = wall => wall ? performance.now() - (Date.now() - wall) : -Infinity
+  takeHostKey = ({ ask, key, text, at, press, focus, box }) => {
+    const [action, params] = text ? ['insert_at_cursor', { text, replaceSelection: true }] : HOST_KEYS[key] || []
+    const write = action && { action, text, run: id => runCommand(action, { ...params, ...(id ? { __typed: id } : {}) }) }
+    const when = { at: here(at), press: here(press) }
+    if (ask) inputOrder.askKey({ ...when, focus: here(focus), write, box }, found => tellKeyOwner(ask, found))
+    else inputOrder.hostKey({ ...write, ...when })
   }
+  takeMissedPress = at => inputOrder.pressMissed(at ? here(at) : Infinity)
   endpoint.executor.executeCommand = (action, params, callOpts) => isOrderedInput(action, params)
     ? inputOrder.run(id => runCommand(action, id ? { ...params, __typed: id } : params, callOpts), { action, text: params?.text }) : runCommand(action, params, callOpts)
   const runCommand = async (action, params, callOpts) => {
-    if (action === 'get_doc_kind' && params?.settle) await overlay?.typedIn?.() // saving or closing: first tell what never arrived
+    if (action === 'get_doc_kind' && params?.settle) { // saving or closing: first what has not reached the engine
+      const until = Date.now() + 1500
+      await overlay?.typedIn?.() // names what never arrived, 1.5 s at most
+      if (!(await inputOrder.emptyBy(until))) return { success: true, settled: false }
+    }
     if (action === 'load_document' && params?.bytes !== undefined) inputRecoveryContext = params.inputRecoveryContext || null
     if (['capture_writing_context', 'accept_writing_suggestion'].includes(action) && semanticWriting?.isComposing())
       return { success: false, available: false, reason: 'composing', error: 'composing', message: '请先完成当前输入，再生成或采用建议。' }

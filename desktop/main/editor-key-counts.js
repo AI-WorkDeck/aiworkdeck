@@ -12,7 +12,7 @@ function count(c) {
 function editorKeyCounts(data) {
   if (!data || typeof data !== 'object' || !/^[a-z0-9]{1,12}$/.test(String(data.open))) return null
   const page = count(data.page), editor = count(data.editor)
-  return page && editor ? { open: String(data.open), page, editor, engine: count(data.engine) } : null
+  return page && editor ? { open: String(data.open), page, editor, beside: count(data.beside), engine: count(data.engine) } : null
 }
 
 module.exports = { editorKeyCounts }

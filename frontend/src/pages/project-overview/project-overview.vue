@@ -42,7 +42,7 @@
               @keyup="handleProjectTitleActivation($event, 'switch')">
               <svg class="switcher-arrow" :class="{ 'is-open': projectSwitcherOpen }" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
             </button>
-            <view v-if="projectSwitcherOpen" class="switcher-mask" @tap.stop="projectSwitcherOpen = false"></view>
+            <view v-if="projectSwitcherOpen" class="switcher-mask" v-awd-outside @tap.stop="projectSwitcherOpen = false"></view>
             <view v-if="projectSwitcherOpen" class="switcher-menu awd-float" v-glass-through @tap.stop @keydown="onSwitcherMenuKeydown">
               <input v-model="projectSwitcherQuery" class="switcher-search" :placeholder="$t('projects.searchPlaceholder')" :aria-label="$t('projects.searchPlaceholder')" />
               <view class="switcher-title"><text>{{ $t('projects.allProjects') }}</text></view>
@@ -208,7 +208,7 @@
               </template>
             </view>
           </view>
-          <view v-if="themeMenuOpen" class="theme-menu-mask" @tap="themeMenuOpen = false"></view>
+          <view v-if="themeMenuOpen" class="theme-menu-mask" v-awd-outside @tap="themeMenuOpen = false"></view>
           <!-- 1. Left Sidebar -->
           <view
             class="top-bar-btn side-panel-btn"
@@ -324,7 +324,7 @@
               </view>
             </view>
           </view>
-          <view v-if="headerMoreOpen" class="theme-menu-mask" @tap="headerMoreOpen = false"></view>
+          <view v-if="headerMoreOpen" class="theme-menu-mask" v-awd-outside @tap="headerMoreOpen = false"></view>
         </view>
         <view v-else>
             <!-- Client View Only Tools -->
@@ -480,7 +480,7 @@
             <text class="theme-menu-text">{{ railLabelOf(p) }}</text>
           </view>
         </view>
-        <view v-if="railMoreOpen" class="theme-menu-mask" @tap="railMoreOpen = false"></view>
+        <view v-if="railMoreOpen" class="theme-menu-mask" v-awd-outside @tap="railMoreOpen = false"></view>
         <!-- 项目操作常驻底部，不随上方工具列表滚动。成员浮层须能向右展开。 -->
         <view class="rail-footer">
 
@@ -684,7 +684,7 @@
       <!-- 左侧文件树（可收起） -->
       <view class="sidebar-left" ref="sidebarLeft" :class="{ collapsed: sidebarCollapsed, 'as-overlay': sidebarOverlay && !sidebarCollapsed }" :style="{ width: sidebarCollapsed ? '0px' : sidebarShownWidth + 'px' }">
         <!-- 批量菜单遮罩：用于点击空白关闭下拉（不弹中间） -->
-        <view v-if="showBatchMenu" class="batch-menu-mask" @tap="closeBatchMenu"></view>
+        <view v-if="showBatchMenu" class="batch-menu-mask" v-awd-outside @tap="closeBatchMenu"></view>
         <!-- 左栏标题的唯一出处。此前各面板还各画各的 header，于是「诉讼可视化」
              「会议录音」这类面板的标题在同一屏里出现两次，而搜索面板靠把自己那份
              注释掉躲过去——四种写法并存。现在一律由这里出，面板自己只画分组头。
@@ -2239,14 +2239,14 @@
                     </view>
                 </scroll-view>
             </view>
-            <view v-if="showHistoryDrawer" class="dropdown-fixed-mask" @tap.stop="toggleHistoryDrawer"></view>
+            <view v-if="showHistoryDrawer" class="dropdown-fixed-mask" v-awd-outside @tap.stop="toggleHistoryDrawer"></view>
             <!-- 交办列表（dev-board#2509）：与历史下拉同一种浮层，仅桌面端正式项目 -->
             <!-- 拍摄走查 F3：交办是管理列表，打开时铺满 AI 面板头部以下（列表在上、下面是空白），不露出下面的对话；
                  对话只是被盖住、没有卸载，关掉后原样回来（滚动位置不变） -->
             <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="ai-dropdown-panel is-sheet" @tap.stop>
                 <AssignmentsPanel :project-id="String(projectId)" can-open-assistant @open-assistant="openAssistantTab($event, { page: 'assignments' })" @close="showAssignmentsDrawer = false" @open-entry="openAssignmentEntry" @start-in-chat="startAssignmentInChat" />
             </view>
-            <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="dropdown-fixed-mask" @tap.stop="showAssignmentsDrawer = false"></view>
+            <view v-if="showAssignmentsDrawer && assignmentsAvailable" class="dropdown-fixed-mask" v-awd-outside @tap.stop="showAssignmentsDrawer = false"></view>
           </view>
         </view>
       </view>
@@ -2606,7 +2606,7 @@
     </view>
 
     <!-- 面板停靠：右键「移到…」小菜单（保底路径，拖拽只是增强）。dev-board#180 -->
-    <view v-if="dockMenu.visible" class="dock-menu-mask" @tap="closeDockMenu" @contextmenu.prevent="closeDockMenu"></view>
+    <view v-if="dockMenu.visible" class="dock-menu-mask" v-awd-outside @tap="closeDockMenu" @contextmenu.prevent="closeDockMenu"></view>
     <view
       v-if="dockMenu.visible"
       class="dock-menu awd-float"
@@ -2630,7 +2630,7 @@
     </view>
 
     <!-- 历史对话行的「⋯」菜单：重命名 / 置顶 / 删除（复用右键菜单的样式） -->
-    <view v-if="convMenu.visible" class="dock-menu-mask" @tap="closeConvMenu" @contextmenu.prevent="closeConvMenu"></view>
+    <view v-if="convMenu.visible" class="dock-menu-mask" v-awd-outside @tap="closeConvMenu" @contextmenu.prevent="closeConvMenu"></view>
     <view v-if="convMenu.visible" class="dock-menu awd-float" :style="{ left: convMenu.x + 'px', top: convMenu.y + 'px' }" @tap.stop>
       <view class="dock-menu-item" @tap="runConvMenu('rename')"><text>{{ $t('workbench.conversationRename') }}</text></view>
       <view class="dock-menu-item" @tap="runConvMenu('pin')"><text>{{ convMenu.chat && convMenu.chat.pinned ? $t('workbench.conversationUnpin') : $t('workbench.conversationPin') }}</text></view>

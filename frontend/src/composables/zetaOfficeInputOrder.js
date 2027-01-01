@@ -19,6 +19,11 @@
 //     it waits here, the engine takes back what those keys did (take_back_typing), and they run again behind the click.
 //   - A key can land on the page around the document although the document was clicked before it. The host sends it here
 //     with its time (hostKey). It is written only when the click before it is known, and in its place among the others.
+//   - The same when it landed on a control over there (the file list, a button, a box) that still had the keyboard: askKey.
+//     Whose key it was is decided by the last press before it, not by where it landed.
+//   - A dialog over the document can take a press that was made on the document. The host says when (pressMissed): what is
+//     typed after it is refused until the document is pressed, never written at the old place.
+//   - Saving and closing wait for what is held here (emptyBy), or hear that it is not in the document yet.
 //   - A click that can no longer be replayed where it was made (the page changed size, the page goes away) is dropped
 //     and the user is told.
 
@@ -54,9 +59,10 @@ const REFUSED = { success: false, refused: true, code: 'INPUT_NOT_TAKEN', error:
  * @param {(items:{id:number,action:string,text:string}[])=>Promise<{success:boolean}>} [o.takeBack] undoes what these
  *        commands did, all of them or none
  * @param {(text:string)=>void} [o.onTypedEarly] those characters stay where the click had not been yet
+ * @param {()=>number} [o.clock] this page's event time
  * @param {(text:string)=>void} [o.onRefused] not written, and nobody waits for the answer: typed again behind a click, or from hostKey
  */
-export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, onClickLost, takeBack, onTypedEarly, onRefused, now = () => Date.now() }) {
+export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, onClickLost, takeBack, onTypedEarly, onRefused, now = () => Date.now(), clock = () => performance.now() }) {
   const doc = canvas.ownerDocument || document
   const win = doc.defaultView || window
   const queue = []            // { run, resolve, at, key } | { mouse: { events, plain, box, late } }
@@ -72,7 +78,10 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
   let sent = []               // commands from keys since the last press, oldest first: { id, action, text, at, run }
   let reached = -Infinity     // when the last press the engine has was made
   let elsewhere = -Infinity   // and the last one on something else of this page
+  let missedAt = Infinity     // a press on the document that something over there took, and none on it since
   let hostTimer = 0
+  const presses = []          // the last ones on this page: { at, got, doc }, made, arrived, on the document
+  let asked = [], askedTimer = 0 // keys of the page around that may have been meant for the document
   let holding = null          // the press being collected
   let lastDown = { at: -Infinity, x: 0, y: 0 }
   let points = []             // where the outstanding clicks were pressed
@@ -107,6 +116,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
   function run(command, what = {}) {
     const key = typedAt ? { id: ++keyId, action: what.action || '', text: what.text || '', at: typedAt.at, run: command } : null
     typedAt = null
+    if (key && key.at > missedAt) return Promise.resolve({ ...REFUSED })
     if (disposed || (!queue.length && !outstanding && !holds && !lost && !pressing)) return send(command, key)
     if (refusing) return Promise.resolve({ ...REFUSED })
     return new Promise((resolve, reject) => {
@@ -224,6 +234,47 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     armWait(); pump()
   }
 
+  /** A key that landed on something over there that takes keys. focus: when the keyboard last went there without the
+   *  user's doing (a dialog opened). write: { action, text, run }, absent when it cannot be written from here.
+   *  box: it went into a text box over there, so nothing has to wait for it.
+   *  tell({ written, lost, near }): written here (or refused through onRefused); lost: to be told to the user; neither: it
+   *  was meant for over there. near: the document was clicked within a second of it. */
+  function askKey(q, tell) {
+    asked.push({ ...q, tell, until: now() + HOST_PRESS_MS })
+    judge()
+  }
+  function judge() {
+    clearTimeout(askedTimer)
+    const all = asked
+    asked = []
+    for (const q of all) {
+      const owner = ownerOf(q)
+      if (!owner) { asked.push(q); continue }
+      const written = owner === 'here' && !!q.write
+      q.tell({ written, lost: owner !== 'there' && !written, near: presses.some(p => p.doc && Math.abs(p.at - q.at) <= HOST_PRESS_MS) })
+      if (written) hostKey({ ...q.write, at: q.at, press: q.press })
+    }
+    if (asked.length && !disposed) askedTimer = setTimeout(judge, Math.max(0, asked[0].until - now()))
+  }
+  // '' while the click before it may still be on its way
+  function ownerOf(q) {
+    const last = presses.filter(p => p.at <= q.at + HOST_CLOCK_MS).pop()
+    const after = last && last.at >= q.press - HOST_CLOCK_MS
+    const since = after && q.focus > last.at
+    if (!after || (since && last.got < q.focus)) return now() >= q.until || disposed || presses.some(p => p.at > q.at + HOST_CLOCK_MS) ? 'there' : ''
+    if (since || !last.doc || last.at > q.at - HOST_CLOCK_MS || last.at <= q.press + HOST_CLOCK_MS) return 'unclear'
+    return 'here'
+  }
+  const keysHeld = () => holds > 0 || asked.some(q => !q.box) || queue.some(q => q.run || q.mouse.late)
+  /** false: at that time (Date.now) keys still wait here. true: all of them are with the engine, or were refused. */
+  async function emptyBy(time) {
+    while (!disposed && keysHeld()) {
+      if (Date.now() >= time) return false
+      await new Promise(r => setTimeout(r, 30))
+    }
+    return true
+  }
+
   function pump() { advance(); tellWaiting() }
   function advance() {
     while (queue.length && !disposed) {
@@ -275,8 +326,14 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
 
   // Window capture: ahead of every other mouse listener of this page and of Qt's own on the canvas.
   function onMouse(e) {
-    if (disposed) return
-    if (!e.isTrusted || replayed.has(e)) return
+    if (disposed || !e.isTrusted || replayed.has(e)) return
+    const press = e.type === 'mousedown' && e.button === 0
+    if (press && e.target === canvas) missedAt = Infinity
+    if (press) { presses.push({ at: e.timeStamp, got: clock(), doc: e.target === canvas }); if (presses.length > 8) presses.shift() }
+    orderMouse(e)
+    if (press && asked.length) judge()
+  }
+  function orderMouse(e) {
     // The button went up where this page could not see it.
     if (holding && ((e.type === 'mousedown' && e.button === 0) || (e.type === 'mousemove' && (e.buttons & 1) === 0))) { letGo(); pump() }
     if (holding) {
@@ -389,11 +446,16 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     run,
     hold,
     hostKey,
+    askKey,
+    emptyBy,
     /** The caret was put somewhere on purpose (a file was loaded, a search result selected): no click to wait for. */
-    caretPlaced() { lost = null },
+    caretPlaced() { lost = null; missedAt = Infinity },
+    /** at: this page's event time; Infinity: the user has pressed something else since */
+    pressMissed(at) { if (at === Infinity || !presses.some(p => p.doc && p.at > at)) missedAt = at },
     destroy() {
       if (queue.some(q => q.mouse)) dropped('closed')
       disposed = true
+      judge()
       clearTimeout(waitTimer); clearTimeout(spaceTimer); clearTimeout(hostTimer)
       refuseCommands()
       for (const type of ['mousedown', 'mousemove', 'mouseup']) win.removeEventListener(type, onMouse, true)

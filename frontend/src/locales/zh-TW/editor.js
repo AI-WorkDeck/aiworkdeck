@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "剛才的點擊沒有生效",
     clickLost: "請再點一下要編輯的位置。",
     typedEarly: "剛輸入的「{text}」寫在了點擊之前的位置，可能取代了選取的內容。請核對；按「復原」可以找回。",
+    letterBeforePhrase: "輸入法沒有接到第一個字母「{text}」，它已照原樣寫進文件。請核對並修正。",
     typedShort: "剛輸入的 {typed} 個字元中有 {missing} 個沒有寫進文件：{text}。請核對，缺的請再輸入一次。",
     switchDroppedComposition: "切離「{name}」時尚未上屏的輸入法組字未寫入任何檔案：{text}",
   },

@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "Lần nhấp vừa rồi không có hiệu lực",
     clickLost: "Hãy nhấp lại vào vị trí cần chỉnh sửa.",
     typedEarly: "“{text}” đã được ghi ở vị trí trước khi bạn nhấp và có thể đã thay thế nội dung được chọn. Vui lòng kiểm tra; dùng Hoàn tác để khôi phục.",
+    letterBeforePhrase: "Bộ gõ không nhận được chữ cái đầu tiên “{text}”; chữ này đã được ghi nguyên vào tài liệu. Vui lòng kiểm tra và sửa lại.",
     typedShort: "{missing} trong số {typed} ký tự bạn vừa nhập không có trong tài liệu: {text}. Vui lòng kiểm tra và nhập lại phần còn thiếu.",
     switchDroppedComposition: "Tổ hợp gõ IME chưa xác nhận trước khi rời \"{name}\" không được ghi vào tệp nào: {text}",
   },

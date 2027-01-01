@@ -376,6 +376,8 @@ import { localContentUrl, localContentCapability, observeLocalContentBackend, do
 import { resolveDocumentSaveOperation } from '@/utils/checkpointSaveBarrier.js'
 import { runCommandById } from '@/utils/appMenuBridge.js'
 import { createTypingLedger, keyMayChangeText } from '@/utils/unsavedTyping.js'
+import { createHostPressWatch, eventWall, keyAtControl } from '@/utils/hostKeyOwner.js'
+import { addDocument, documentPressed, pressMissedDocument } from '@/utils/outsidePress.js'
 import { createEditorKeyCounts, keyCountsOn } from '@/utils/editorKeyCounts.js'
 import { createEngineWatch, commandAllowanceMs, isWholeRead, WATCH_TICK_MS, STALL_ASK_MS, STALL_MIN_MS, STALL_WORK_FACTOR, CLOSE_MIN_MS } from '@/utils/engineWatch.js'
 
@@ -1090,6 +1092,14 @@ export default {
       window.addEventListener('pagehide', this._onPageHide)
       window.addEventListener('keydown', this._onHostPageKeyDown, true)
       window.addEventListener('pointerdown', this._onHostPagePointerDown, true)
+      this._hostPressWatch = createHostPressWatch(window, el => !!el && el === this.webviewEl)
+      this._onDocumentPage = {
+        frame: () => this.webviewEl,
+        root: () => this.$el,
+        usable: () => this.isEditorInputActive() && this.ready && !this.loadingOverlayVisible && !this.isEditorOpenFailed() && !this.presenting && !this._nativeSurface && !!this.webviewEl && !this.webviewEl.inert,
+        focus: () => this.focusEditor(),
+      }
+      this._leaveDocumentPage = addDocument(this._onDocumentPage)
     }
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this._onVisibilityChange)
     this._onThemeChanged = () => this.pushTheme()
@@ -1151,6 +1161,8 @@ export default {
     clearTimeout(this._ceilingGuardTimer)
     clearTimeout(this._typingProbeTimer)
     this._keyCounts?.end()
+    this._hostPressWatch?.stop()
+    this._leaveDocumentPage?.()
     clearInterval(this._engineWatchTimer)
     this._provSeq = (this._provSeq || 0) + 1
     if (this._writingHost) { this._writingHost.destroy(); this._writingHost = null }
@@ -2250,6 +2262,7 @@ export default {
           return
         }
       }
+      this.askWhoseKey(event)
       if (event.isComposing || event.keyCode === 229) return
       if (event.key !== 'PageDown' && event.key !== 'PageUp') return
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
@@ -2271,11 +2284,61 @@ export default {
     // or answers input-error. Times are wall clock, the two pages have clocks of their own.
     passStrayKey(event) {
       const text = Array.from(event.key).length === 1 ? event.key : ''
-      const wall = e => Date.now() - (performance.now() - e.timeStamp)
       if (text) this._strayAt = Date.now()
+      this.handedOver(text)
       this.noteTyping(text)
-      try { this._transportSend({ __lo: 'lo-relay', type: 'host-key', key: event.key, text, at: wall(event), press: this._hostPressAt || 0 }) }
+      try { this._transportSend({ __lo: 'lo-relay', type: 'host-key', key: event.key, text, at: eventWall(event), press: this._hostPressAt || 0 }) }
       catch (e) { this.notifyDroppedHandoffInput({ reason: 'notTaken', text }) }
+    },
+    // The key landed on something here that takes keys (the file list, a button, a box), perhaps because a click on the
+    // document made before it has not been handled yet. Only the editor page knows of that click: it writes the key behind
+    // it, or says that it was lost, or that it was meant for over here. The key itself is left alone; what is typed into
+    // a box stays there and is never written into the document as well (dev-board#3203).
+    askWhoseKey(event) {
+      if (!this._hostPressWatch || !keyMayChangeText(event) || !this.isEditorInputActive() || this.isEditorOpenFailed()) return
+      if (!this.ready || this.loadingOverlayVisible || this.docLoadFailed || !this.canWrite || this.formatReadOnly || this.presenting || this._nativeSurface) return
+      const message = { __lo: 'lo-relay', type: 'host-key', ask: this._askSeq = (this._askSeq || 0) + 1, at: eventWall(event), ...this._hostPressWatch.times() }
+      const plain = !event.isComposing && event.keyCode !== 229 && !event.ctrlKey && !event.metaKey && !event.altKey
+      const text = plain && Array.from(event.key).length === 1 ? event.key : ''
+      const asked = this._askedKeys ||= new Map()
+      asked.set(message.ask, { text, box: false })
+      if (event.key === 'Tab') this._missedPress = null // the keyboard goes where the user takes it
+      const missed = this._missedPress
+      setTimeout(() => { // by then it is known whether the control did something with it
+        const mine = asked.get(message.ask)
+        if (!mine) return
+        const { box, secret, used } = keyAtControl(event)
+        if (secret) mine.text = ''
+        mine.box = message.box = box
+        if (plain && !box && !used && (text || /^(Enter|Backspace|Delete)$/.test(event.key))) { Object.assign(message, { key: event.key, text }); mine.missed = !!missed && !missed.getClientRects().length }
+        try { this._transportSend(message) } catch (e) { asked.delete(message.ask) }
+      }, 0)
+    },
+    keysAskedAbout() { return !!this._askedKeys && [...this._askedKeys.values()].some(k => !k.box) },
+    onKeyOwner({ ask, written, lost, near }) {
+      const key = this._askedKeys?.get(ask)
+      if (!key) return
+      this._askedKeys.delete(ask)
+      if (near) this._keyCounts?.beside()
+      if (written) { this.handedOver(key.text); this.noteTyping(key.text) }
+      else if ((lost || key.missed) && key.text) this.notifyDroppedHandoffInput({ reason: 'notTaken', text: key.text })
+      else if (lost || key.missed) this.notifyKeyNotTaken()
+    },
+    // not over a notice that asks for a click already, or that names characters
+    notifyKeyNotTaken() {
+      if (this.clickToType || this.recentLostInputNotice()) return
+      this.showEditNotApplied({ success: false, code: 'INPUT_NOT_TAKEN' }, { sure: true })
+      this._lostInput = { msg: this.inputError, title: this.inputErrorTitle, reason: 'notTaken', epoch: this._activeEpoch || 0, text: '', at: Date.now() }
+    },
+    // A letter that landed here went past the input method: a phrase begun right behind it is missing its first letter.
+    handedOver(text) { if (/^[a-z]$/i.test(text || '')) this._handedOver = { text, at: Date.now() } },
+    phraseBegins() {
+      const first = this._handedOver
+      this._handedOver = null
+      if (!first || Date.now() - first.at > 1500) return
+      this.inputErrorTitle = this.$t('editor.notApplied.titleUnsure')
+      this.inputError = this.$t('editor.notApplied.letterBeforePhrase', { text: first.text })
+      this._lostInput = { msg: this.inputError, title: this.inputErrorTitle, reason: 'letterBeforePhrase', epoch: this._activeEpoch || 0, text: '', at: Date.now() }
     },
     strayCharacter(event, target) {
       if (!this.canWrite || this.formatReadOnly) return false
@@ -2284,9 +2347,22 @@ export default {
       if (Array.from(event.key || '').length !== 1 && !(/^(Enter|Backspace|Delete)$/.test(event.key) && Date.now() - (this._strayAt || 0) < 1000)) return false
       return !target || target === document.body || target === document.documentElement || target === this.webviewEl || !!this.$el?.contains?.(target)
     },
+    // A press on the document that a dialog over it took (a click on its dark part closes it): the document never hears of
+    // it, and the caret is not where the user thinks. Until the document or a control is pressed nothing typed is written
+    // at the old place, and the user is told. Menus let the press through instead (outsidePress.js).
+    noteMissedPress(event) {
+      if (!this._onDocumentPage) return
+      if (pressMissedDocument(event, this._onDocumentPage)) this._missedPress = event.target
+      else if (this._missedPress && this.isControl(event.target)) this._missedPress = null
+      else return
+      try { this._transportSend?.({ __lo: 'lo-relay', type: 'press-missed', at: this._missedPress ? this._hostPressAt : 0 }) } catch (e) { /* the frame is gone */ }
+    },
+    isControl(el) {
+      return this.isInteractiveFocusOutsideEditor(el, { checkModal: false }) || getComputedStyle(el).cursor === 'pointer'
+    },
     // The document's frame covers its box, so a press that lands on the box itself went past the document.
     handleHostPagePointerDown(event) {
-      if (event && event.button === 0) this._hostPressAt = Date.now() - (performance.now() - event.timeStamp)
+      if (event && event.button === 0) { this._hostPressAt = eventWall(event); this.noteMissedPress(event) }
       if (!event || event.button !== 0 || this._nativeSurface || !this.isEditorInputActive()) return
       if (!this.ready || this.loadingOverlayVisible || this.docLoadFailed || !this.webviewEl) return
       const box = this.webviewEl.parentElement
@@ -3003,10 +3079,12 @@ export default {
             uni.$emit('awd:doc-interaction', { fileId: this.file && this.file.id })
           }
         } else if (msg.type === 'pointer') {
-          if (msg.down) this._pointerDownAt = Date.now()
+          if (msg.down) { this._pointerDownAt = Date.now(); this._missedPress = null; documentPressed(this._onDocumentPage) }
           else this._pointerUpAt = Date.now()
         } else if (msg.type === 'input-held') {
           this.clickToType = msg.held === true
+        } else if (msg.type === 'host-key-owner') {
+          this.onKeyOwner(msg)
         } else if (msg.type === 'input-waiting') {
           this._inputWaiting = msg
         } else if (msg.type === 'click-lost') {
@@ -3077,6 +3155,7 @@ export default {
         } else if (msg.type === 'ime-composing') {
           const wasComposing = this._imeComposing
           this._imeComposing = !!msg.composing
+          if (!wasComposing && this._imeComposing) this.phraseBegins()
           this._lastInteractionAt = Date.now()
           this._userInputSeq = (this._userInputSeq || 0) + 1
           if (wasComposing && !this._imeComposing) {
@@ -3531,7 +3610,7 @@ export default {
         clearTimeout(this._typingProbeTimer)
         this._typingProbeTimer = setTimeout(() => this.probeTyping(), 2000)
       }
-      if (this._inputWaiting?.keys) return again() // the page still holds them behind a click: the engine cannot know
+      if (this._inputWaiting?.keys || this.keysAskedAbout()) return again() // the page still holds them behind a click: the engine cannot know
       const seq = typing.seq()
       let r = null
       try { r = await executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: false }, { background: true, timeoutMs: 5000 }) } catch (e) { /* stays unsure */ }
@@ -3561,11 +3640,12 @@ export default {
       const firstOpen = !this._documentOpened // nothing was on screen yet: no caret to put back, and typing is kept as in any open
       const unsaved = (!!this.dirty && !this.savedCopyName) || !!prev?.unsaved
       const copyName = this._textLossShownName || prev?.copyName || '' // edits kept in a copy are not lost: the notice names it (dev-board#2775)
-      const unsure = !unsaved && !!(this.saving || this._typing?.unsure() || this.latestUnsaved || this.saveUnconfirmed || this._imeComposing ||
+      const unsure = !unsaved && !!(this.saving || this._typing?.unsure() || this.latestUnsaved || this.saveUnconfirmed || this._imeComposing || this.keysAskedAbout() ||
         this.calcCellEditing || this._calcCellEditLive || (!firstOpen && this._inputHandoff?.pendingCount?.() > 0) || this._inputHandoff?.isReplaying?.() || prev?.unsure)
       this._engineRenewal = { kind: 'crashed', firstOpen, unsaved, unsure, copyName, lastSavedAt: this._savedContentAt || this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
         position: last && this.file && last.fileId === this.file.id && !this._inputWaiting?.click ? last.position : null } // a click that never took effect: ask for it again
       this._inputWaiting = null
+      this._askedKeys = null
       this.engineLoss = { unsaved, unsure, copyName, at: this._engineRenewal.lastSavedAt, since: Date.now(), slow: false }
       if (unsaved || unsure) this._lossToTell = true
       if (unsaved || unsure) this.savedThisSession = false // nothing says "saved" over words that may be missing
@@ -4920,6 +5000,7 @@ export default {
     // the engine's own answer reports the cell still being edited (dev-board#2825 r2).
     async settleEngineInput({ final = false, commitCell = false, ime = null } = {}) {
       this._settleCode = null
+      const asked = Date.now()
       if (!this.executor || !this.ready || this.docLoadFailed || this._nativeSurface) return true
       // a composition that has not been committed yet would arrive after the answer
       if (!(await this.waitImeCommitted())) {
@@ -4937,7 +5018,8 @@ export default {
         const commit = !!commitCell && this.docKind === 'calc' && !composedSince
         const r = await this.executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: !!final, ...(commit ? { commitCell: true } : {}) }, { background: true, timeoutMs: 5000 })
         if (r && r.success === true && r.settled === false && typeof r.code === 'string') this._settleCode = r.code
-        const settled = !!(r && r.success === true && r.settled === true)
+        // characters found lost while it settled: not done, so that a closing tab stays and the notice can be read
+        const settled = !!(r && r.success === true && r.settled === true) && !(this._lostInput?.at >= asked)
         // changed: input reached the engine since its last export (PPT native keys report no modified). The host may
         // never have heard of it; mark the document unsaved so the caller's flush saves it (0.98.1).
         if (settled && r.changed === true) this.onDocModified()
@@ -5066,7 +5148,9 @@ export default {
       let settled = true, settleCode = null
       // an explicit save of a dirty sheet settles too, so the cell still being typed into is committed into the save
       // (dev-board#2825); a dirty Word / PPT ordinary flush keeps the old path
-      if (final || !this.dirty || this.savedCopyName || (commitCell && this.docKind === 'calc')) {
+      // keys that wait behind a click are not in an export yet
+      const waiting = !!this._inputWaiting?.keys || this.keysAskedAbout()
+      if (final || !this.dirty || waiting || this.savedCopyName || (commitCell && this.docKind === 'calc')) {
         settled = await this.settleEngineInput({ final, commitCell, ime }); settleCode = this._settleCode
       } else settled = await this.waitImeCommitted()
       if (this._saveDiscarded) return false

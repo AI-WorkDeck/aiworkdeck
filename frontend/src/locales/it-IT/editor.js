@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "L’ultimo clic non ha avuto effetto",
     clickLost: "Fai di nuovo clic nel punto da modificare.",
     typedEarly: "“{text}” è stato scritto nella posizione precedente al clic e potrebbe aver sostituito del testo selezionato. Verifica; con Annulla puoi recuperarlo.",
+    letterBeforePhrase: "Il metodo di immissione non ha ricevuto la prima lettera “{text}”, che è stata scritta così com’è nel documento. Verifica e correggi.",
     typedShort: "{missing} dei {typed} caratteri appena digitati non sono nel documento: {text}. Verifica e digita di nuovo quelli mancanti.",
     switchDroppedComposition: "La composizione IME non confermata prima di lasciare \"{name}\" non è stata scritta in alcun file: {text}",
   },

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// dev-board#3203: three numbers per opened document, written when typing stops. The record carries no key and no name.
+// dev-board#3203: four numbers per opened document, written when typing stops. The record carries no key and no name.
 import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { createEditorKeyCounts, keyCountsOn } from '../../src/utils/editorKeyCounts.js'
@@ -16,9 +16,9 @@ test('off unless the build turns it on', () => assert.equal(keyCountsOn(), false
 
 test('one line with the totals when typing stops, a new segment for the next document', async t => {
   const { lines, keys, later } = counter(t, async () => ({ n: 2, first: 1, last: 2 }))
-  keys.page(); await later(500); keys.editor(); keys.editor(); await later(1900); assert.equal(lines.length, 0)
+  keys.page(); await later(500); keys.editor(); keys.editor(); keys.beside(); await later(1900); assert.equal(lines.length, 0)
   await later(200)
-  assert.deepEqual(lines, [{ open: lines[0].open, page: { n: 1, first: 1000, last: 1000 }, editor: { n: 2, first: 1500, last: 1500 }, engine: { n: 2, first: 1, last: 2 } }])
+  assert.deepEqual(lines, [{ open: lines[0].open, page: { n: 1, first: 1000, last: 1000 }, editor: { n: 2, first: 1500, last: 1500 }, beside: { n: 1, first: 1500, last: 1500 }, engine: { n: 2, first: 1, last: 2 } }])
   keys.end(); assert.equal(lines.length, 1, 'nothing new to write')
   keys.editor(); await later(2000)
   assert.equal(lines[1].editor.n, 1); assert.notEqual(lines[1].open, lines[0].open)

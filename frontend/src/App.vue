@@ -857,6 +857,11 @@ html.is-desktop .workdeck-dialog-mask {
     -webkit-app-region: no-drag;
 }
 
+/* 「点外面就关」的透明遮罩（utils/outsidePress.js）：遮罩自己不收点击，由里面的挡板收，挡板在文档处开洞。 */
+[data-awd-outside] { pointer-events: none !important; }
+[data-awd-outside] > * { pointer-events: auto; }
+[data-awd-outside] > [data-awd-shield] { position: absolute; inset: 0; }
+
 /* 工作台顶栏与项目概览顶栏的让位写在各自的样式表里（消费上面那两个变量），
    不在这里写——它们都有自己的 padding 简写，写在这里就要打权重官司。
    见 pages/project-overview/project-overview.scss 与

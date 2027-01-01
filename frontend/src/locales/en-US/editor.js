@@ -75,6 +75,7 @@ export default {
     clickLostTitle: "Your last click did not take effect",
     clickLost: "Click again where you want to edit.",
     typedEarly: "“{text}” was written where the cursor was before your click and may have replaced selected text. Please check; Undo brings it back.",
+    letterBeforePhrase: "The input method did not get the first letter “{text}”; it was written into the document as it is. Please check and correct it.",
     typedShort: "{missing} of the {typed} characters you just typed are not in the document: {text}. Please check and type the missing ones again.",
     switchDroppedComposition: "Uncommitted IME composition before leaving \"{name}\" was not written to any file: {text}",
   },

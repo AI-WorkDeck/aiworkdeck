@@ -291,3 +291,78 @@ test('the document was not clicked before that key, or the times do not say: not
   t.mouse('mousedown', 90, { timeStamp: 200 }); t.mouse('mouseup', 90, { timeStamp: 210 }); await tick(5); t.host('q', 203, 50); await tick(20)
   assert.deepEqual(refused, ['z', 'q']); assert.ok(!t.log.includes('z') && !t.log.includes('q'))
 })
+
+// ---- a key that landed on a control of the page around (the file list, a button, a box): whose was it?
+// the page's own presses: control() and doc() press the left button there; ask() is the key
+function around(more = {}) {
+  let now = 1000
+  const refused = [], told = [], t = setup({ onRefused: x => refused.push(x), clock: () => now, ...more })
+  const doc = (at, got = at) => { now = got; t.mouse('mousedown', 9, { timeStamp: at }); t.mouse('mouseup', 9, { timeStamp: at + 1 }) }
+  const ask = (name, at, { press = -Infinity, focus = -Infinity, write = true, box = false } = {}) => t.order.askKey({ at, press, focus, box,
+    write: write && { action: 'insert_at_cursor', text: name, run: async () => { t.log.push(name); return { success: true } } } }, found => told.push(name + ':' + (found.written ? 'written' : found.lost ? 'lost' : 'theirs') + (found.near ? ':near' : '')))
+  return { ...t, refused, told, doc, ask }
+}
+
+test('the file list was clicked, then the document, and the first letter still landed on the list: written behind that click, once, before the rest', async () => {
+  for (const late of [50, 150, 400]) {
+    const t = around()
+    t.ask('z', 500, { press: 50 }); await tick(5); assert.deepEqual([t.log, t.told], [[], []], 'the click is not here yet')
+    t.doc(500 - late, 560); t.type('w', 600); t.type('a', 650); await tick(20)
+    assert.deepEqual(t.log, ['down@9', 'up@9', 'z', 'w', 'a']); assert.deepEqual([t.told, t.refused], [['z:written:near'], []])
+  }
+})
+
+test('the key may not be written from here (a box has it, the list acted on it): told as lost, never written', async () => {
+  const t = around()
+  t.ask('z', 500, { press: 100, write: false }); t.doc(300, 560); await tick(20)
+  assert.deepEqual(t.told, ['z:lost:near']); assert.ok(!t.log.includes('z'))
+})
+
+test('typed where it was meant for: nothing written, nothing said', async () => {
+  const t = around()
+  t.doc(100); t.ask('a', 500, { press: 300 }) // the document was clicked first, the box after that
+  t.ask('b', 520, { press: 300 }); await tick(20); assert.deepEqual(t.told, [], 'another click may be on its way')
+  t.doc(900); await tick(5) // made after both keys
+  assert.deepEqual(t.told, ['a:theirs:near', 'b:theirs:near']); assert.ok(!t.log.includes('a') && !t.log.includes('b'))
+  const u = around(); u.ask('c', 500, { press: 300 }); await tick(1100); assert.deepEqual(u.told, ['c:theirs'])
+})
+
+test('a dialog or the find box took the keyboard by itself after the click in the document: its keys are its own', async () => {
+  const t = around()
+  t.doc(100, 110); t.ask('a', 500, { focus: 300 }); await tick(1100)
+  assert.deepEqual(t.told, ['a:theirs:near'])
+  const u = around(); u.ask('b', 500, { focus: 300 }); u.doc(280, 520); await tick(20) // the click came here after that
+  assert.deepEqual(u.told, ['b:lost:near']); assert.ok(!u.log.includes('b'))
+})
+
+test('the times do not say which was first: told, not written', async () => {
+  for (const o of [{ press: 496 }, { press: 100, doc: 497 }]) {
+    const t = around(); t.ask('z', 500, { press: o.press }); t.doc(o.doc || 498, 560); await tick(20)
+    assert.deepEqual(t.told, ['z:lost:near'])
+  }
+})
+
+test('saving and closing wait for what is held here, for a while', async () => {
+  let arrived = false
+  const t = setup({ seen: async count => { for (let i = 0; !arrived && i < 200; i++) await tick(5); return { success: true, count: arrived ? count : 0, missing: arrived ? 0 : 1 } } })
+  assert.equal(await t.order.emptyBy(Date.now()), true, 'nothing held')
+  t.click(7); const typed = t.type('n'); await tick(5)
+  assert.equal(await t.order.emptyBy(Date.now() + 60), false); arrived = true
+  assert.equal(await t.order.emptyBy(Date.now() + 1000), true); await typed; assert.equal(t.log.at(-1), 'n')
+  const u = around(); u.ask('a', 500, { press: 300, box: true }); assert.equal(await u.order.emptyBy(Date.now()), true, 'typed into a box: nothing to wait for')
+  u.ask('b', 510, { press: 300 }); assert.equal(await u.order.emptyBy(Date.now()), false); await tick(1100)
+})
+
+test('a dialog over there took the press on the document: nothing typed after it is written, until the document or a control is pressed', async () => {
+  const t = setup()
+  await t.type('a', 100); t.order.pressMissed(200)
+  for (const c of 'zwaz') assert.equal((await t.type(c, 210)).refused, true)
+  assert.equal((await t.type('b', 190)).success, true, 'typed before that press')
+  assert.deepEqual(t.log, ['a', 'b'])
+  t.mouse('mousedown', 7, { timeStamp: 300 }); t.mouse('mouseup', 7, { timeStamp: 310 }); await tick(5)
+  await t.type('n', 320); assert.equal(t.log.at(-1), 'n')
+  t.order.pressMissed(400); t.order.pressMissed(Infinity); await t.type('m', 410); assert.equal(t.log.at(-1), 'm', 'a control was pressed')
+  t.order.pressMissed(500); t.order.caretPlaced(); await t.type('o', 510); assert.equal(t.log.at(-1), 'o', 'the program put the caret somewhere')
+  t.mouse('mousedown', 9, { timeStamp: 700 }); t.mouse('mouseup', 9, { timeStamp: 710 }); t.order.pressMissed(600); await tick(5)
+  await t.type('p', 720); assert.equal(t.log.at(-1), 'p', 'the word of it came after a later press on the document')
+})

@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "直前のクリックは反映されませんでした",
     clickLost: "編集する位置をもう一度クリックしてください。",
     typedEarly: "「{text}」はクリック前の位置に入力され、選択していた内容を置き換えた可能性があります。確認してください。「元に戻す」で復元できます。",
+    letterBeforePhrase: "最初の文字「{text}」は入力方式に渡らず、そのまま文書に入力されました。確認して修正してください。",
     typedShort: "今入力した {typed} 文字のうち {missing} 文字が文書に書き込まれていません：{text}。確認し、欠けている文字をもう一度入力してください。",
     switchDroppedComposition: "「{name}」を離れる前の未確定IME変換文字はどのファイルにも書き込まれませんでした：{text}",
   },

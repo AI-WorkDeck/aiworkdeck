@@ -19165,9 +19165,12 @@ let userKeys = { model: null, n: 0, first: 0, last: 0 }; // how many, never whic
 // where that is certain: Writer, no selection, no command of somebody else still running. Not counted: characters that
 // can join the one before them (the engine counts what the reader sees as one character) and hidden text.
 const JOINING_CHARS = /[\p{M}\p{Cf}\p{Cc}\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u0900-\u109f\u1100-\u11ff\u1780-\u17ff]/u;
-let typedRun = null;              // { model, base, want, text, timer }
+let typedRun = null;              // { model, base, want, text, timer, cell, marks }
 let countedModel = null, countTimer = 0, lastTypedAt = 0;
 function characterCount() { return Number(xModel.getPropertyValue('CharacterCount')); }
+// A table row added with tracked changes on holds a zero-width mark of the engine's own, which goes when text is typed
+// there: one counted character fewer that the user never had.
+function cellMarks(cell) { return (String(cell.getString()).match(/[\u200b-\u200d]/g) || []).length; }
 // The first count of a long document takes up to some hundred milliseconds: done while nobody types.
 function prepareCharacterCount() {
   if (countTimer || !xModel || countedModel === xModel) return;
@@ -19186,7 +19189,8 @@ function endTypedRun() {
   clearTimeout(run.timer);
   if (run.model !== xModel || !run.want) return;
   try {
-    const grown = characterCount() - run.base;
+    let grown = characterCount() - run.base;
+    if (run.marks && grown < run.want) grown += Math.max(0, run.marks - cellMarks(run.cell));
     if (!(grown >= 0 && grown < run.want) || ctrl.getViewCursor().getPropertyValue('CharHidden') === true) return;
     post('typed-short', { typed: run.want, missing: run.want - grown, text: Array.from(run.text).slice(-200).join('') });
   } catch (e) { /* cannot be counted here */ }
@@ -19203,7 +19207,12 @@ function followTyping(action, p, selected) {
     && !Object.keys(INFLIGHT).some(function (id) { return String(id) !== String(p.__reqId) && !agentOnlyReads(INFLIGHT[id]); });
   if (!countable || (typedRun && typedRun.model !== xModel)) endTypedRun();
   if (!countable) return;
-  try { if (!typedRun) typedRun = { model: xModel, base: characterCount(), want: 0, text: '', timer: 0 }; } catch (e) { return; }
+  try {
+    if (!typedRun) {
+      const at = ctrl.getViewCursor(), cell = at.getPropertyValue('TextTable') ? at.getText() : null;
+      typedRun = { model: xModel, base: characterCount(), want: 0, text: '', timer: 0, cell, marks: cell ? cellMarks(cell) : 0 };
+    }
+  } catch (e) { return; }
   p.__typedRun = typedRun; // insert_at_cursor adds its text when it has reported success; a refusal is told elsewhere
 }
 function typedIntoRun(run, text) {

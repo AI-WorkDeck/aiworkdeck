@@ -9,8 +9,8 @@ const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 
 test('only numbers and the segment id get into the log', () => {
   const c = { n: 3, first: 10, last: 20 }
-  assert.deepEqual(editorKeyCounts({ open: 'ab12', page: { ...c, key: 'z' }, editor: c, engine: null, file: 'contract.docx', text: 'z' }),
-    { open: 'ab12', page: c, editor: c, engine: null })
+  assert.deepEqual(editorKeyCounts({ open: 'ab12', page: { ...c, key: 'z' }, editor: c, beside: { ...c, text: 'z' }, engine: null, file: 'contract.docx', text: 'z' }),
+    { open: 'ab12', page: c, editor: c, beside: c, engine: null })
   for (const bad of [null, 'x', {}, { open: 'contract.docx', page: c, editor: c }, { open: 'ab', page: c }, { open: 'ab', page: { n: 'z' }, editor: c }])
     assert.equal(editorKeyCounts(bad), null)
 })

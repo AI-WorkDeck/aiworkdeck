@@ -265,7 +265,9 @@ export default {
       if (e.target !== e.currentTarget) return
       // 点遮罩不抢走焦点；选项表点遮罩 = 取消（与 uni 原生一致），确认框不响应
       e.preventDefault()
-      if (this.kind === 'sheet') this.cancel()
+      if (this.kind !== 'sheet') return
+      this.restoreFocusTo = null // clicked away: not back to the button that opened it (modalEscape.js)
+      this.cancel()
     },
     finish(result) {
       if (this.closed) return
