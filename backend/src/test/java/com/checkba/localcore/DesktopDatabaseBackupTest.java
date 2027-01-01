@@ -4,6 +4,7 @@ package com.checkba.localcore;
 
 import com.checkba.localcore.DesktopDatabaseBackup.Limits;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.h2.mvstore.MVStore;
 import org.h2.mvstore.MVStoreException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -71,6 +72,30 @@ class DesktopDatabaseBackupTest {
         assertArrayEquals(before, Files.readAllBytes(copy));
         assertArrayEquals(before, Files.readAllBytes(db), "the original must not change");
         assertEquals(1, rows(copy));
+    }
+
+    /** Left by a kill while chunks were moved and a normal close soon after: a chunk that is gone, listed where another one is. */
+    @Test void aNormallyClosedFileThatListsTwoChunksAtTheSamePositionIsCopiedAndOpens() throws Exception {
+        Path db = createDatabase();
+        closeNormally(db);
+        start(db, DAY);
+        try (MVStore store = new MVStore.Builder().fileName(db.toString()).autoCommitDisabled().open()) {
+            var field = org.h2.mvstore.FileStore.class.getDeclaredField("layout");
+            field.setAccessible(true);
+            @SuppressWarnings("unchecked") var layout = (org.h2.mvstore.MVMap<String, String>) field.get(store.getFileStore());
+            String chunk = layout.get(layout.ceilingKey("chunk."));
+            layout.put("chunk.3ff", chunk.replaceFirst("chunk:[0-9a-f]+", "chunk:3ff").replaceFirst(",livePages:[0-9a-f]+", "") + ",livePages:0");
+            store.openMap("other").put("k", "v");
+            store.commit();
+            store.close(0);
+        }
+        assertTrue(DesktopDatabaseBackup.closedNormally(db));
+        byte[] before = Files.readAllBytes(db);
+        start(db, DAY.plusHours(1));
+        assertEquals(List.of("local-20261231-090000-daily.mv.db", "local-20261231-100000-unclean.mv.db"), copies());
+        assertArrayEquals(before, Files.readAllBytes(backups().resolve("local-20261231-100000-unclean.mv.db")));
+        assertArrayEquals(before, Files.readAllBytes(db), "the original must not change");
+        assertEquals(1, rows(db));
     }
 
     @Test void onlyTheLastCopiesOfEachKindStayAndOtherFilesAreLeftAlone() throws Exception {

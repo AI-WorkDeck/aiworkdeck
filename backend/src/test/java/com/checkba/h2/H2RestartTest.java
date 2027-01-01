@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Random;
 import org.h2.mvstore.MVMap;
 import org.h2.mvstore.MVStore;
+import org.h2.mvstore.MVStoreException;
 import org.h2.mvstore.RandomAccessStore;
 import org.h2.store.fs.FileBaseDefault;
 import org.h2.store.fs.FilePath;
@@ -66,36 +67,16 @@ class H2RestartTest {
     @ValueSource(ints = {2, 16, 20})
     void restartKeepsEveryFinishedCommit(int seed) throws IOException {
         List<String> lost = new ArrayList<>();
-        Random random = new Random(seed);
-        int n = 0;
-        int checked = 0;
-        try (Opened s = new Opened("recordstops:" + FILE)) {
-            s.store.setRetentionTime(0);
-            for (int round = 0; round < ROUNDS; round++) {
-                int before = n;
-                recording = true;
-                for (int i = random.nextInt(4); i >= 0; i--) {
-                    s.commit(++n, random.nextInt(4));
-                    finished = n;
+        List<Stop> all = stopsWhileCommittingAndMovingChunks(seed);
+        for (int i = 0; i < all.size(); i++) {
+            put(STOPPED, all.get(i).file);
+            try (Opened again = new Opened(STOPPED)) {
+                if (again.last() < all.get(i).finished) {
+                    lost.add("stop " + i + ": opened commit " + again.last() + " of " + all.get(i).finished);
                 }
-                if (random.nextInt(8) == 0) {
-                    s.moveChunks();
-                }
-                recording = false;
-                for (Stop stop : stops) {
-                    put(STOPPED, stop.file);
-                    int expected = Math.max(before, stop.finished);
-                    try (Opened again = new Opened(STOPPED)) {
-                        if (again.last() < expected) {
-                            lost.add("round " + round + ": opened commit " + again.last() + " of " + expected);
-                        }
-                    }
-                }
-                checked += stops.size();
-                stops.clear();
             }
         }
-        assertEquals(List.of(), lost, "of " + checked + " stops");
+        assertEquals(List.of(), lost, "of " + all.size() + " stops");
     }
 
     @Test
@@ -116,6 +97,41 @@ class H2RestartTest {
             }
         }
         assertEquals(List.of(), lost);
+    }
+
+    /**
+     * 强停在整理文件的途中，重开后很快又正常退出：作废的块还记在位置表里，它原来的位置已经给了别的块。
+     * 种子是挑过的：没有 RandomAccessStore.chunksOverlap() 时，每个都有一些停点从此打不开。
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {7, 12, 14})
+    void normalCloseSoonAfterAStopOpensAgain(int seed) throws IOException {
+        List<String> lost = new ArrayList<>();
+        List<Stop> all = stopsWhileCommittingAndMovingChunks(seed);
+        for (int i = 0; i < all.size(); i++) {
+            put(STOPPED, all.get(i).file);
+            int last;
+            try (Opened s = new Opened(STOPPED)) {
+                last = s.last();
+                for (int n = 0; n < COMMITS; n++) {
+                    s.commit(++last, 1);
+                }
+                s.store.close();
+            }
+            for (int again = 0; again < 5; again++) {
+                try (Opened s = new Opened(STOPPED)) {
+                    if (s.last() != last) {
+                        lost.add("stop " + i + ": opened commit " + s.last() + " of " + last);
+                    }
+                    s.commit(++last, 1);
+                    s.store.close();
+                } catch (MVStoreException e) {
+                    lost.add("stop " + i + ": " + e.getMessage());
+                    break;
+                }
+            }
+        }
+        assertEquals(List.of(), lost, "of " + all.size() + " stops");
     }
 
     /**
@@ -147,6 +163,26 @@ class H2RestartTest {
         }
         assertFalse(stops.isEmpty(), "compacting moved nothing");
         return n;
+    }
+
+    private static List<Stop> stopsWhileCommittingAndMovingChunks(int seed) {
+        Random random = new Random(seed);
+        int n = 0;
+        try (Opened s = new Opened("recordstops:" + FILE)) {
+            s.store.setRetentionTime(0);
+            for (int round = 0; round < ROUNDS; round++) {
+                recording = true;
+                for (int i = random.nextInt(4); i >= 0; i--) {
+                    s.commit(++n, random.nextInt(4));
+                    finished = n;
+                }
+                if (random.nextInt(8) == 0) {
+                    s.moveChunks();
+                }
+                recording = false;
+            }
+        }
+        return stops;
     }
 
     private static String text(Random random) {

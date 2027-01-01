@@ -3,6 +3,8 @@
 package com.checkba.localcore;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.h2.mvstore.MVStore;
+import org.h2.mvstore.RandomAccessStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationEnvironmentPreparedEvent;
@@ -42,8 +44,8 @@ import java.util.regex.Pattern;
 /**
  * Copies of the desktop H2 file (dev-board#3130). {@link DesktopDatabaseLockGuard} calls {@link #beforeOpen} once
  * no process holds the file and before H2 opens it, so a copy is always of a closed database. One is taken when the
- * last run did not close the database (a killed backend can leave tables and indexes from different moments), and
- * one on the first normal start of a day.
+ * last run did not close the database (a killed backend can leave tables and indexes from different moments) or H2
+ * has to scan the whole file, and one on the first normal start of a day.
  *
  * <p>Links are not followed: a linked database file, backup folder or file in it means no copy and nothing deleted.
  *
@@ -109,7 +111,7 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
             // no more, or restart after restart would push the good copies out.
             boolean lastStartFailed = Files.exists(pending);
             String state = lastStartFailed ? Files.readString(pending) : "";
-            boolean unclean = !closedNormally(database);
+            boolean unclean = !closedNormally(database) || needsFullScan(database);
             boolean wanted = unclean ? !state.equals(UNCLEAN)
                     : !lastStartFailed && !hasDailyOf(database, now);
             if (!lastStartFailed) mark(pending, "");
@@ -158,6 +160,17 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
             if (end < 0 || !List.of(text.substring(0, end).split(",")).contains("clean:1")) return false;
         }
         return true;
+    }
+
+    /** Closed normally, but the file lists two chunks at the same position: H2 will scan all of it and correct the list. */
+    private static boolean needsFullScan(Path database) {
+        try (MVStore store = new MVStore.Builder().fileName(database.toString()).readOnly().open()) {
+            if (!((RandomAccessStore) store.getFileStore()).isOverlapping()) return false;
+            log.warn("The local database was closed normally but lists two chunks at the same position: scanning the whole file");
+            return true;
+        } catch (RuntimeException e) {
+            return false; // H2 cannot open it either, and then writes nothing
+        }
     }
 
     private static boolean copy(Path database, Path target, Limits limits) throws IOException {
@@ -247,7 +260,6 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
         }
     }
 
-    /** By name: H2 is a runtime dependency, not on the compile classpath. */
     private static final String STORE_FAILURE = "org.h2.mvstore.MVStoreException";
 
     static boolean unreadable(Throwable failure) {

@@ -3,7 +3,7 @@
  * and the EPL 1.0 (https://h2database.com/html/license.html).
  * Initial Developer: H2 Group
  *
- * Modified by the maintainers of this repository, 2027-01-01: opening a file that was not closed cleanly.
+ * Modified by the maintainers of this repository, 2027-01-01: opening a file that was not closed cleanly or has overlapping chunks.
  * Every change is marked "LOCAL CHANGE"; see UPSTREAM.md.
  */
 package org.h2.mvstore;
@@ -61,6 +61,11 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
      * LOCAL CHANGE: ids of chunks whose position was wrong in the layout map.
      */
     private final Set<Integer> relocatedChunks = new HashSet<>();
+
+    /**
+     * LOCAL CHANGE: see isOverlapping().
+     */
+    private boolean overlapping;
 
     public RandomAccessStore(Map<String, Object> config) {
         super(config);
@@ -323,6 +328,12 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
                         validChunksByLocation.put(test.block, test);
                     }
                 }
+                // LOCAL CHANGE: the layout map can still list a chunk that is gone, at its old position,
+                // where another chunk is now. Only the scan of the whole file below deals with that
+                if (chunksOverlap()) {
+                    overlapping = true;
+                    assumeCleanShutdown = false;
+                }
             } catch(IllegalStateException ignored) {
                 assumeCleanShutdown = false;
             }
@@ -374,6 +385,14 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
                         "File is corrupted - unable to recover a valid set of chunks");
             }
             recoveryChunks = null;
+            // LOCAL CHANGE: this file was closed cleanly, its header refers to the newest version.
+            // Do not settle for another one
+            if (overlapping && (lastChunk.version != newest.version || lastChunk.time != newest.time)) {
+                throw DataUtils.newMVStoreException(
+                        DataUtils.ERROR_FILE_CORRUPT,
+                        "File is corrupted - version {0} can not be opened, only {1}",
+                        newest.version, lastChunk.version);
+            }
         }
 
         clear();
@@ -389,6 +408,34 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
             }
         }
         assert validateFileLength("on open");
+    }
+
+    /**
+     * LOCAL CHANGE: whether the file was closed cleanly, but had two chunks at
+     * the same position, and was therefore scanned completely.
+     *
+     * @return true if so
+     */
+    public boolean isOverlapping() {
+        return overlapping;
+    }
+
+    private boolean chunksOverlap() {
+        ArrayList<SFChunk> sorted = new ArrayList<>();
+        for (SFChunk chunk : getChunks().values()) {
+            if (chunk.isAllocated()) {
+                sorted.add(chunk);
+            }
+        }
+        sorted.sort(Chunk.PositionComparator.instance());
+        long end = 0;
+        for (SFChunk chunk : sorted) {
+            if (chunk.block < end) {
+                return true;
+            }
+            end = chunk.block + chunk.len;
+        }
+        return false;
     }
 
     /**

@@ -223,7 +223,9 @@ back completely: every read of that row fails with `Row "N" not found in primary
 reopened, or half of a committed transaction is kept without any error. 2.4.240 and 2.6.260 behave the same.
 
 Also, after the process was killed, opening the file could settle for an older version although a newer complete
-one was in the file.
+one was in the file. And when it was killed while chunks were moved, then opened and closed normally soon after, the
+layout map could still list a chunk that was gone, at a position where another chunk was by then; every later start
+failed with `Double mark`.
 
 Local changes, each marked `LOCAL CHANGE` in the source; the upstream file headers are kept:
 
@@ -232,10 +234,13 @@ Local changes, each marked `LOCAL CHANGE` in the source; the upstream file heade
   `canStartStoreOperation` refuses to store from inside an update, so a thread never waits for itself.
 - `MVMap`: `operate`, `clear`, `append` and `trimLast` run between `beginUpdate` and `endUpdate`. `beforeWrite()`,
   which may store, comes before that.
-- `RandomAccessStore`, only for files that were not closed cleanly: always scan the whole file instead of trying a
+- `RandomAccessStore`, for files that were not closed cleanly: always scan the whole file instead of trying a
   few chunks first; order the chunks by time and leave out those from before the file was once opened at an older
   version; when the layout map has a wrong position for a chunk, use the copy found by the scan before reading from
   it, and save that position.
+- `RandomAccessStore`, for files that were closed cleanly: if the layout map has two chunks at the same position, scan
+  the whole file as above, and fail rather than open any version but the one in the file header. `isOverlapping()`
+  tells `DesktopDatabaseBackup`, which opens the file read-only first and then keeps a copy.
 
 The file format is unchanged; files written with and without the patch open in both. `MVRTreeMap` (spatial
 indexes, not used here) is not patched.
