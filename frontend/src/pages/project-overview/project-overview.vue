@@ -1095,7 +1095,7 @@
         :project-id="projectId"
         :beside-ids="firmBesideIds"
         :can-split="firmCanSplit"
-        :current-conversation-id="currentConversationId || ''"
+        :current-conversation-id="firmFrontId"
         :conversations="chatHistoryList"
         :assistant-state="assistantState"
         :assistants-available="assistantsAvailable"
@@ -2124,6 +2124,7 @@
             :class="{ 'as-overlay': aiPanelOverlay && showAiPanel }"
             :style="[{ width: aiPanelShownWidth + 'px' }, firmShare('main')]"
             data-column="main"
+            @pointerdown="firmFrontKey = null" @focusin="firmFrontKey = null"
             @dragover.prevent="handleAiDragOver"
             @dragleave="handleAiDragLeave"
             @drop="handleAiDrop"
@@ -2228,7 +2229,7 @@
                 @transcribe-audio="onTranscribeAudio"
               >
                 <template v-if="isFirmMode" #title>
-                  <FirmChatTabs :tabs="firmChatTabs" @select="id => loadHistoryChat({ conversationId: id })" @close="closeFirmTab" @new="startFirmChat(null)" />
+                  <FirmChatTabs :tabs="firmChatTabs" :aside="!!firmFrontPane" @select="id => loadHistoryChat({ conversationId: id })" @close="closeFirmTab" @new="startFirmChat(null)" @drag-tab="$refs.firmTabDrop?.track('main', $event)" />
                 </template>
                 <template v-if="isFirmMode" #home-lead>
                   <FirmStart :projects="switcherProjects" :project-id="projectId" :scratch="isScratchWorkspace" @pick="moveFirmDraft" @new-file="handleChatSidebarCreateDoc('docx')" @new-page="openBrowserTab()" />
@@ -2357,6 +2358,7 @@
           <view
             v-for="pane in firmPanes" v-show="firmPanesShown" :key="pane.key"
             class="firm-pane-col" :class="{ 'is-drop': firmDropPane === pane.key }" :data-column="pane.key" :style="firmShare(pane.key)"
+            @pointerdown="firmFrontKey = pane.key" @focusin="firmFrontKey = pane.key"
             @dragover.prevent="firmDropPane = pane.key" @dragleave="firmDropPane = null" @drop="onFirmPaneDrop(pane, $event)"
           >
             <FirmSeam @start="startFirmDrag(pane.key)" @move="moveFirmDrag" @end="endFirmDrag" @reset="resetFirmWidth(pane.key)" />
@@ -2368,6 +2370,7 @@
               :conversation-id="pane.conversationId"
               :title="firmPaneTitle(pane)"
               :tabs="firmPaneTabs(pane)"
+              :aside="firmFrontKey !== pane.key"
               :visible="firmPanesShown"
               :project-name="pane.matter ? pane.matter.name : isLooseWorkspace ? $t('workbench.looseFiles') : project.name"
               :can-split="firmCanSplit"
@@ -2382,6 +2385,7 @@
               @conversation="onFirmPaneConversation(pane, $event)"
               @select-tab="pickFirmPaneTab(pane, $event)"
               @close-tab="closeFirmPaneTab(pane, $event)"
+              @drag-tab="$refs.firmTabDrop?.track(pane.key, $event)"
               @split="splitFirmPane(pane)"
               @open-link="openFirmPaneLink(pane, $event)"
               @close="closeFirmPane(pane)"
@@ -2403,6 +2407,8 @@
           </view>
         </view>
       </view>
+
+      <FirmTabDrop v-if="isFirmMode" ref="firmTabDrop" :can-split="firmCanSplit" :matter-of="firmColumnMatter" @drop-tab="dropFirmTab" />
 
       <!-- AI 导出为 Word 对话框 -->
       <VaultSaveDialog
@@ -3160,6 +3166,7 @@ import ChatModeSidebar from '@/components/chat/ChatModeSidebar.vue'
 import FirmRail from '@/components/firm/FirmRail.vue'
 import FirmSidebar from '@/components/firm/FirmSidebar.vue'
 import FirmSeam from '@/components/firm/FirmSeam.vue'
+import FirmTabDrop from '@/components/firm/FirmTabDrop.vue'
 import FirmChatTabs from '@/components/firm/FirmChatTabs.vue'
 import FirmStart from '@/components/firm/FirmStart.vue'
 import FirmChatPane from '@/components/firm/FirmChatPane.vue'
@@ -3383,6 +3390,7 @@ export default {
     FirmRail,
     FirmSidebar,
     FirmSeam,
+    FirmTabDrop,
     FirmChatTabs,
     FirmStart,
     FirmChatPane,
@@ -10720,11 +10728,17 @@ export default {
 
     openFirmConversation({ projectId, conversationId }) {
       if (this.firmPaneWith(conversationId)) return this.focusFirmChat(conversationId)
+      const front = this.firmPaneFor?.(projectId)
+      if (front && String(conversationId) !== String(this.currentConversationId || '')) {
+        this.leaveFirmAssistant()
+        return this.pickFirmPaneTab(front, String(conversationId))
+      }
       if (String(projectId) !== String(this.projectId)) {
         this.leaveWorkbench(`/pages/project-overview/project-overview?id=${projectId}&mode=firm&conversationId=${encodeURIComponent(conversationId)}`)
         return
       }
       this.leaveFirmAssistant()
+      this.firmFrontKey = null
       if (String(conversationId) !== String(this.currentConversationId || '')) this.loadHistoryChat({ conversationId })
     },
 
@@ -10747,6 +10761,11 @@ export default {
     },
 
     startFirmChat(projectId) {
+      const front = this.firmPaneFor(projectId)
+      if (front) {
+        this.leaveFirmAssistant()
+        return this._firmPaneRefs.get(front.key)?.newChat()
+      }
       if (projectId != null && String(projectId) !== String(this.projectId)) {
         return this.leaveWorkbench(`/pages/project-overview/project-overview?id=${projectId}&mode=firm&newChat=1`)
       }

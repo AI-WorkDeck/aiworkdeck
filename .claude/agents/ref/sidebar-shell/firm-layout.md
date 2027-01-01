@@ -15,6 +15,8 @@
 | `components/firm/FirmChatPane.vue` | 并排的一格：自己的 `ChatInterface`，自己取历史 |
 | `components/firm/FirmStart.vue`、`FirmFiles.vue` | 空对话里选案件；右侧文件清单 |
 | `components/firm/FirmChatTabs.vue` | 每一格对话顶上的标签，主对话和并排的共用 |
+| `components/firm/FirmSeam.vue`、`pages/project-overview/firmWidths.js` | 分隔线；左栏、各格对话、文件的宽度 |
+| `components/firm/FirmTabDrop.vue`、`pages/project-overview/firmTabDrag.js` | 拖对话标签时的落点提示；落在哪儿算什么 |
 | `components/firm/FirmRail.vue`、`pages/project-overview/firmTrail.js` | 最左边的窄图标栏；后退前进的记录 |
 | `components/AwdFold.vue` | 展开收起的动效，减少动效时直接切换 |
 
@@ -69,6 +71,14 @@
 - 别的案件的标签标题来自 `pane.chats`，开这一格时就取（`loadFirmPaneChats`）。
 - 关最后一个标签就是关这一格；「⋯」里另有「关闭这一栏」。
 
+### 当前格与拖标签
+- 当前格是最后点过、或光标在里面的那一格（`firmFrontKey`，null 是中间的主对话）。照 Orca 不画亮边框，只把其余几格的选中标签变淡。
+- 左栏点的对话、左栏「＋」新开的，放进当前格，前提是当前格就是那个案件的；否则进中间。已经开着的只聚焦过去。
+- 后退前进只记主对话，走之前先把当前格设回主对话。
+- 拖标签照 Orca 的 `tab-drop-zone.ts`：标签排里是排次序，一栏左右各两成宽是在那一边新开一栏，中间是并进那一栏。我们只左右分，最多三格；中间主对话的左边不能开。
+- 对话不换案件：别的案件那一栏不收，只能在它旁边开。没说第一句的新对话不能拖；要收起的格里有没发的话先问。
+- `firmTabDrag.js` 零 import。`firmLayout.js` 被两份测试以 data: 地址载入，再加相对 import 要在 `firm-layout`、`firm-chat-tabs`、`firm-tab-drag` 三份测试里一起换成 file: 地址。
+
 ### 开始页（空对话）
 - `FirmStart.vue` 放进 `ChatInterface` 空状态：标题、一排「在哪里办」、输入框、常用任务。「直接聊」落在临时工作区；当前案件的签再点一次就是直接聊。写了一半的字跟着走（`moveFirmDraft`）。
 - ⌘／Ctrl＋数字按签的位置选，只在这一屏露着、焦点不在右侧文件里时接管。露出哪几个案件由 `startMatters` 定，其余进「还有 n 个」。
@@ -76,6 +86,9 @@
 
 ### 宽度
 - 并排的每条对话最窄 264px，文件列最窄 380px，放不下时中间横滚。事务所页面同时带 `chat-mode`，**写宽度规则时选择器要比 `.chat-mode.chat-canvas-open .workbench-main > …` 那条更具体**，否则会被它的 340px 盖住，1280 宽时右侧被切掉。
+- 三种线都能拖：左栏右边、各格对话之间、对话和文件之间。双击复位，左右键一步 16px。没动过时对话各 1 份、文件 1.4 份，按份数分，窗口变大变小跟着变。
+- 左栏、文件清单、文件那几份存本机 `awd_firm_widths`；各格对话之间的比例只在内存里。
+- 拖的时候直接写元素的宽，松手才换成份数。拖动中 `resizing.active` 为真，文件里的 iframe 才不会吞鼠标。另外两种布局不写这些行内样式。
 - 输入框底栏再窄只缩模型名，右边一组不盖住左边的按钮。
 
 ### 窄图标栏与后退前进

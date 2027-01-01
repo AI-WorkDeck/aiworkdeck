@@ -17,7 +17,7 @@
       @conversation-changed="changed">
       <template #title>
         <text v-if="otherMatter" class="firm-pane-matter" :title="otherMatter">{{ otherMatter }}</text>
-        <FirmChatTabs :tabs="tabs" close-last @select="id => $emit('select-tab', id)" @close="id => $emit('close-tab', id)" @new="newChat" />
+        <FirmChatTabs :tabs="tabs" :aside="aside" close-last @select="id => $emit('select-tab', id)" @close="id => $emit('close-tab', id)" @new="newChat" @drag-tab="step => $emit('drag-tab', step)" />
       </template>
     </ChatInterface>
   </section>
@@ -40,8 +40,9 @@ export default {
     title: { type: String, default: '' },
     otherMatter: { type: String, default: '' },
     tabs: { type: Array, default: () => [] },
+    aside: { type: Boolean, default: false }, // 当前格是另一格
   },
-  emits: ['conversation', 'select-tab', 'close-tab'],
+  emits: ['conversation', 'select-tab', 'close-tab', 'drag-tab'],
   // 里面的 ChatInterface 一建好就会报一次「没有对话」；要恢复的这条先占住，别被它冲掉
   data() { return { restoring: !!this.conversationId, failed: false, shown: !this.conversationId } },
   watch: {

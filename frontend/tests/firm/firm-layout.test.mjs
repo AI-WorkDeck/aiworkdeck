@@ -9,6 +9,7 @@ const source = readFileSync(new URL('../../src/pages/project-overview/firmLayout
 const { firmLayoutData, firmLayoutComputed, firmLayoutMethods, FIRM_SIDE_PANES_MAX } = await import('data:text/javascript,' + encodeURIComponent(source
   .replace("'./chatMode.js'", `'${new URL('../../src/pages/project-overview/chatMode.js', import.meta.url)}'`)
   .replace("'./firmTrail.js'", `'${new URL('../../src/pages/project-overview/firmTrail.js', import.meta.url)}'`)
+  .replace("'./firmTabDrag.js'", `'${new URL('../../src/pages/project-overview/firmTabDrag.js', import.meta.url)}'`)
   .replace("'../../config/icons.js'", `'${new URL('../../src/config/icons.js', import.meta.url)}'`)
   .replace("import { sourceChannelLabel } from '@/utils/conversationSource.js'", 'const sourceChannelLabel = value => value')
   .replace("import { getAiConversations } from '@/services/api.js'", 'const getAiConversations = id => globalThis.firmChats(id)')))
@@ -67,7 +68,7 @@ test('并排的对话：最多三条，同一条不开两份', () => {
   const page = pageOf({ currentConversationId: 'main' })
   const beside = id => page.openFirmBeside({ conversationId: id })
   beside('main'); assert.equal(page.firmPanes.length, 0, '正在看的那条不再开一份')
-  beside('a'); beside('a'); assert.deepEqual(page.firmBesideIds, ['a'])
+  beside('a'); beside('a'); assert.deepEqual([page.firmFrontId, page.firmBesideIds], ['a', ['main']], '新开的那格就是当前格')
   page.addFirmPane(); page.addFirmPane(); beside('b')
   assert.equal(page.firmPanes.length, FIRM_SIDE_PANES_MAX)
   assert.equal(page.firmCanSplit, false)
@@ -83,7 +84,7 @@ test('来自某条对话的动作送回开着它的那一格，没有就给主�
   assert.deepEqual(page.openChats(), [main, side])
 })
 
-test('有没发的话时先问再关', () => {
+test('有没发的话时先问再关', async () => {
   let asked = null
   const before = globalThis.uni
   globalThis.uni = { showModal: options => { asked = options } }
@@ -91,9 +92,10 @@ test('有没发的话时先问再关', () => {
     const page = pageOf()
     let text = '写了一半'
     page.addFirmPane('a'); page.setFirmPane(page.firmPanes[0].key, { chat: () => ({ unsentText: () => text }) })
-    page.closeFirmPane(page.firmPanes[0]); assert.equal(page.firmPanes.length, 1)
-    asked.success({ confirm: false }); assert.equal(page.firmPanes.length, 1)
-    asked.success({ confirm: true }); assert.equal(page.firmPanes.length, 0)
+    let closing = page.closeFirmPane(page.firmPanes[0]); assert.equal(page.firmPanes.length, 1)
+    asked.success({ confirm: false }); await closing; assert.equal(page.firmPanes.length, 1)
+    closing = page.closeFirmPane(page.firmPanes[0])
+    asked.success({ confirm: true }); await closing; assert.equal(page.firmPanes.length, 0)
     page.addFirmPane('b'); text = ''; page.closeFirmPane(page.firmPanes[0]); assert.equal(page.firmPanes.length, 0)
   } finally { globalThis.uni = before }
 })
@@ -231,8 +233,31 @@ test('左栏点一条已经并排开着的：不管哪个案件都只聚焦，�
   page.openFirmBeside(other); did.length = 0
   page.openFirmConversation({ projectId: 9, conversationId: 'x' })
   assert.deepEqual(did, ['x'])
+  page.firmFrontKey = null
   page.openFirmConversation({ projectId: 9, conversationId: 'z' })
   assert.match(did[1], /id=9&mode=firm&conversationId=z$/)
+})
+
+test('左栏点的对话开在当前格；当前格是别的案件的就进中间那条', () => {
+  const { openFirmConversation } = new Function(`return { ${cut(overview, 'openFirmConversation({')} }`)()
+  const did = []
+  const page = pageOf({ projectId: 3, currentConversationId: 'main', openFirmConversation, loadHistoryChat: chat => did.push(chat.conversationId), leaveWorkbench: () => did.push('换页') })
+  page.addFirmPane('a')
+  const [same] = page.firmPanes
+  page.openFirmConversation({ projectId: 3, conversationId: 'b' })
+  assert.deepEqual([did, same.conversationId, same.tabs], [[], 'b', ['a', 'b']])
+  page.openFirmConversation({ projectId: 3, conversationId: 'main' })
+  assert.deepEqual([did, same.conversationId, page.firmFrontId], [[], 'b', 'main'], '已经开在中间的：只是换成看它')
+  page.openFirmConversation({ projectId: 3, conversationId: 'c' })
+  assert.deepEqual(did, ['c'])
+  page.openFirmBeside(other)
+  page.openFirmConversation({ projectId: 9, conversationId: 'z' })
+  assert.deepEqual([did, page.firmPanes[1].conversationId], [['c'], 'z'], '和当前格同一个案件：不整页换')
+  page.openFirmConversation({ projectId: 3, conversationId: 'd' })
+  assert.deepEqual([did, page.firmFrontKey], [['c', 'd'], null])
+  page.firmFrontKey = same.key
+  page.dropFirmPane(same)
+  assert.equal(page.firmFrontPane, null, '当前格收起了，回到中间那条')
 })
 
 test('别的案件的对话：编辑器指令交给它自己案件那一边，版本操作当场回绝；同案的照旧', async () => {

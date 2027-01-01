@@ -2,12 +2,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- 「事务所」对话顶上的标签：这个案件里打开过的几条对话。关掉只是从这一排拿走，对话还在左栏里。左右键在标签间走，Tab 只停一次。 -->
 <template>
-  <div class="firm-tabs">
+  <div class="firm-tabs" :class="{ 'is-aside': aside }">
     <div ref="list" class="firm-tabs-list" role="tablist" :aria-label="$t('workbench.firm.chatTabs')" @keydown="onKey">
       <div v-for="tab in rows" :key="tab.key" class="firm-tab" :class="{ 'is-active': tab.active, 'is-unread': tab.state === 'unread' }" :data-chat-tab="tab.key" @auxclick="onMiddle($event, tab)">
         <component
           :is="'button'" type="button" role="tab" class="firm-tab-main" :aria-selected="tab.active ? 'true' : 'false'" :tabindex="tab.active ? 0 : -1"
-          :title="tab.title" @click="tab.active || $emit('select', tab.id)">
+          :title="tab.title" @click="onPick(tab)"
+          @pointerdown="onDown($event, tab)" @pointermove="onMove" @pointerup="onUp" @pointercancel="stopDrag" @lostpointercapture="stopDrag">
           <span v-if="tab.state" class="firm-tab-mark" :class="'is-' + tab.state" role="img" :aria-label="$t('workbench.firm.state.' + tab.state)"></span>
           <bdi class="firm-tab-title">{{ tab.title }}</bdi>
         </component>
@@ -31,9 +32,10 @@ export default {
   name: 'FirmChatTabs',
   props: {
     tabs: { type: Array, default: () => [] }, // [{ id（空 = 还没说第一句）, title, active, runStatus, unread }]
+    aside: { type: Boolean, default: false }, // 并排时当前格是另一格：这一排淡一点
     closeLast: { type: Boolean, default: false }, // 并排的那几格：只剩一条空的也能关，关了这一格就收起
   },
-  emits: ['select', 'close', 'new'],
+  emits: ['select', 'close', 'new', 'drag-tab'],
   computed: {
     rows() {
       return this.tabs.map(tab => ({
@@ -45,10 +47,49 @@ export default {
   },
   watch: { activeKey: { flush: 'post', handler() { this.reveal() } } },
   mounted() { this.reveal() },
+  beforeUnmount() { this.stopDrag() },
   methods: {
     canClose(tab) { return !!tab.id || this.rows.length > 1 || this.closeLast },
     /** 放不下时整排横着滚：当前那个要看得见 */
     reveal() { this.$refs.list?.querySelector('.is-active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }) },
+    onPick(tab) { if (!this._dragged && !tab.active) this.$emit('select', tab.id) },
+    // ---- 拖标签：排次序、并进另一栏、在边上新开一栏。落在哪儿由页面上的 FirmTabDrop 认 ----
+    onDown(event, tab) {
+      this._dragged = false
+      if (event.button !== 0 || event.pointerType === 'touch' || !tab.id) return // 触屏上横着划是滚动
+      event.currentTarget.setPointerCapture(event.pointerId)
+      this._press = { id: tab.id, title: tab.title, x: event.clientX, y: event.clientY, on: false }
+    },
+    onMove(event) {
+      const press = this._press
+      if (!press) return
+      if (!event.buttons) return this.stopDrag()
+      if (!press.on) {
+        if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < 5) return
+        press.on = this._dragged = true
+        window.addEventListener('keydown', this.onDragKey, true)
+      }
+      this.report('move', event)
+    },
+    onUp(event) {
+      if (!this._press?.on) { this._press = null; return }
+      this.report('move', event)
+      this.report('end', event)
+      this.stopDrag()
+    },
+    onDragKey(event) {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      this.stopDrag()
+    },
+    report(phase, event) { this.$emit('drag-tab', { phase, id: this._press.id, title: this._press.title, x: event.clientX, y: event.clientY }) },
+    stopDrag() {
+      const press = this._press
+      this._press = null
+      window.removeEventListener('keydown', this.onDragKey, true)
+      if (press?.on) this.$emit('drag-tab', { phase: 'cancel' })
+    },
     onMiddle(event, tab) {
       if (event.button !== 1 || !this.canClose(tab)) return
       event.preventDefault()
@@ -82,6 +123,9 @@ export default {
 .firm-tab { position: relative; flex: 0 1 auto; width: max-content; min-width: 88px; max-width: 220px; height: 28px; border-radius: var(--awd-radius-md); color: var(--awd-text-2); transition: background var(--awd-motion-fast) ease; }
 .firm-tab:hover { background: var(--awd-surface-2); color: var(--awd-text); }
 .firm-tab.is-active { background: var(--awd-surface-3); color: var(--awd-text); }
+.firm-tabs.is-aside .firm-tab.is-active { background: color-mix(in srgb, var(--awd-surface-3) 45%, transparent); color: var(--awd-text-2); }
+.firm-tabs.is-aside .firm-tab-new { opacity: .6; }
+.firm-tabs.is-aside .firm-tab-new:is(:hover, :focus-visible) { opacity: 1; }
 .firm-tab-main, .firm-tab-close, .firm-tab-new { margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; line-height: normal; cursor: pointer; }
 .firm-tab-main::after, .firm-tab-close::after, .firm-tab-new::after { display: none; }
 .firm-tab-main { display: flex; align-items: center; gap: 6px; width: 100%; height: 100%; padding-inline: 10px 26px; box-sizing: border-box; border-radius: inherit; text-align: start; }

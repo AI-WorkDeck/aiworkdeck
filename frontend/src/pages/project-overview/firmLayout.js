@@ -3,6 +3,7 @@
 // 「事务所」布局在工作台页面上的那一份：并排开着的几条对话、右侧的文件、新用户默认用哪种布局。
 // 照 headerFold.js 的写法展开进 data / computed / methods，`this` 是 project-overview 页面。
 import { LAYOUT_DEFAULT_KEY, LAYOUT_NUDGED_KEY, USED_BEFORE_KEYS, resolveLayoutDefault } from './chatMode.js'
+import { placeTab } from './firmTabDrag.js'
 import { firmTrail } from './firmTrail.js'
 import { ICONS } from '../../config/icons.js'
 import { sourceChannelLabel } from '@/utils/conversationSource.js'
@@ -20,6 +21,7 @@ export const firmLayoutData = () => ({
   // 并排的对话：[{ key, conversationId, matter, tabs }]。conversationId 空 = 还没说第一句；
   // matter 空 = 就是打开着的案件，否则是另一个案件 { id, name, title, sourceChannel }；tabs 是这一格打开过的几条
   firmPanes: [],
+  firmFrontKey: null, // 当前格：最后点过、或光标在里面的那一格；空 = 主对话。左栏点的对话开在这里
   firmDropPane: null, // 正把文件拖到哪一条上
   firmFilesOpen: false, // 开着文件标签时，点「文件」回到清单
   firmNudge: false, // 老用户升级后提示一次有新布局
@@ -74,7 +76,10 @@ export const firmLayoutComputed = {
     return chatTabs(this.firmTabs.filter(id => id === current || !this.firmPaneWith(id)), current, this.chatHistoryList || [])
   },
   firmPanesShown() { return this.isFirmMode && !this.firmAssistantShown && this.firmPanes.length > 0 },
-  firmBesideIds() { return this.firmPanes.map(pane => pane.conversationId).filter(Boolean).map(String) },
+  firmFrontPane() { return this.firmPanes.find(pane => pane.key === this.firmFrontKey) || null },
+  /** 左栏里标成「正看着」的那条，和另外几格开着的 */
+  firmFrontId() { return String((this.firmFrontPane ? this.firmFrontPane.conversationId : this.currentConversationId) || '') },
+  firmBesideIds() { return [this.currentConversationId, ...this.firmPanes.map(pane => pane.conversationId)].filter(Boolean).map(String).filter(id => id !== this.firmFrontId) },
   firmCanSplit() { return this.firmPanes.length < FIRM_SIDE_PANES_MAX },
   /** 右侧现在是文件清单（而不是某一份打开的文件） */
   firmFilesShown() {
@@ -126,6 +131,11 @@ export const firmLayoutMethods = {
     const id = String(conversationId || '')
     return id ? this.firmPanes.find(pane => pane.tabs.includes(id) || String(pane.conversationId || '') === id) || null : null
   },
+  /** 左栏点的、新开的对话放哪一格：当前格就是这个案件的才放进去，空 = 主对话 */
+  firmPaneFor(projectId) {
+    const pane = this.firmFrontPane
+    return pane && String(pane.matter?.id ?? this.projectId) === String(projectId ?? this.projectId) ? pane : null
+  },
   firmPaneChat(pane) { return (pane && this._firmPaneRefs?.get(pane.key)?.chat()) || null },
   /** 开着这条对话的那一格；没在并排里就是主对话 */
   chatPaneFor(conversationId) {
@@ -135,16 +145,18 @@ export const firmLayoutMethods = {
   openChats() {
     return [this.$refs?.chatInterface, ...this.firmPanes.filter(pane => !pane.matter).map(pane => this.firmPaneChat(pane))].filter(Boolean)
   },
-  addFirmPane(conversationId = null, matter = null) {
+  /** at：插在第几格，不给就放最右 */
+  addFirmPane(conversationId = null, matter = null, at = this.firmPanes.length) {
     if (!this.firmCanSplit) return
     this._firmPaneSeq = (this._firmPaneSeq || 0) + 1
-    this.firmPanes.push({ key: this._firmPaneSeq, conversationId: conversationId || null, matter, tabs: conversationId ? [String(conversationId)] : [] })
-    if (matter) this.loadFirmPaneChats(this.firmPanes[this.firmPanes.length - 1])
+    const key = this._firmPaneSeq
+    this.firmPanes.splice(at, 0, { key, conversationId: conversationId || null, matter, tabs: conversationId ? [String(conversationId)] : [] })
+    this.firmFrontKey = key
+    if (matter) this.loadFirmPaneChats(this.firmPanes[at])
     this.$nextTick(() => {
       this.triggerWorkbenchResize()
       // 窄窗口里整排横着滚：新开的那格要看得见
-      const added = Array.from(this.$el?.querySelectorAll?.('.firm-pane-col') || []).pop()
-      added?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+      this.$el?.querySelector?.(`[data-column="${key}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
     })
   },
   openFirmBeside({ conversationId, projectId, projectName, title, sourceChannel }) {
@@ -159,22 +171,30 @@ export const firmLayoutMethods = {
   focusFirmChat(conversationId) {
     this.leaveFirmAssistant()
     const pane = this.firmPaneWith(conversationId)
+    this.firmFrontKey = pane?.key ?? null
     if (pane) this.pickFirmPaneTab(pane, String(conversationId))
     this.$nextTick(() => this.chatPaneFor(conversationId)?.focusComposer?.())
   },
   dropFirmPane(pane) {
     this.firmPanes = this.firmPanes.filter(item => item !== pane)
+    if (this.firmFrontKey === pane.key) this.firmFrontKey = null
     this.$nextTick(() => this.triggerWorkbenchResize())
   },
   closeFirmPane(pane) {
-    if (!this.firmPaneChat(pane)?.unsentText?.()) return this.dropFirmPane(pane)
-    uni.showModal({
+    const go = this.confirmLeavePane(pane)
+    return go === true ? this.dropFirmPane(pane) : go.then(yes => { if (yes) this.dropFirmPane(pane) })
+  },
+  /** 这一格要收起：里面有没发出去的话先问 */
+  confirmLeavePane(pane) {
+    if (!this.firmPaneChat(pane)?.unsentText?.()) return true
+    return new Promise(resolve => uni.showModal({
       title: this.$t('workbench.firm.closePaneTitle'),
       content: this.$t('workbench.firm.closePaneText'),
       confirmText: this.$t('common.close'),
       cancelText: this.$t('common.cancel'),
-      success: (res) => { if (res.confirm) this.dropFirmPane(pane) },
-    })
+      success: (res) => resolve(!!res.confirm),
+      fail: () => resolve(false),
+    }))
   },
   firmPaneInfo(pane) { return pane.matter || (this.chatHistoryList || []).find(item => item.conversationId === pane.conversationId) || {} },
   firmPaneTitle(pane) { return String(this.firmPaneInfo(pane).title || '').trim() },
@@ -221,6 +241,43 @@ export const firmLayoutMethods = {
     if (tabs.length === 1 && tabs[0].active) return this.dropFirmPane(pane)
     this.closeFirmPaneTab(pane, String(conversationId))
     pane.tabs = pane.tabs.filter(id => id !== String(conversationId))
+  },
+  // ---- 拖标签 ----
+  firmColumnMatter(key) { return String(this.firmPanes.find(pane => pane.key === key)?.matter?.id ?? '') },
+  /** 标签放下了：排次序、并进另一栏，或在那一栏旁边新开一栏。column 空不了：'main' 或某一格 */
+  async dropFirmTab({ column, id, target }) {
+    const paneOf = key => this.firmPanes.find(pane => pane.key === key) || null
+    const source = paneOf(column)
+    const place = (pane, index) => {
+      if (pane) pane.tabs = placeTab(pane.tabs, id, index)
+      else this.keepFirmTabs(placeTab(this.firmTabs, id, this.hiddenTabsBefore(index)))
+    }
+    if (target.kind === 'order' && target.column === column) return place(source, target.index)
+    const tab = (source ? this.firmPaneTabs(source) : this.firmChatTabs).find(item => item.id === id)
+    if (!tab) return
+    if (source) {
+      if (this.firmPaneTabs(source).length === 1 && !(await this.confirmLeavePane(source))) return
+      this.takeFromFirmPane(source, id)
+    } else {
+      this.firmFrontKey = null
+      await this.closeFirmTab(id)
+      if (this.firmTabs.includes(id)) return // 旁边那条没打开成，这条还在原处
+    }
+    if (target.kind === 'split') {
+      const at = target.column === 'main' ? 0 : this.firmPanes.findIndex(pane => pane.key === target.column) + (target.before ? 0 : 1)
+      const chat = (source?.chats || []).find(item => String(item.conversationId) === id)
+      return this.addFirmPane(id, source?.matter ? { ...source.matter, title: tab.title, sourceChannel: chat?.sourceChannel || null } : null, at)
+    }
+    const into = paneOf(target.column)
+    place(into, target.index ?? Infinity)
+    this.firmFrontKey = into?.key ?? null
+    if (into) this.pickFirmPaneTab(into, id)
+    else this.loadHistoryChat({ conversationId: id })
+  },
+  /** 中间那排藏着并排开走的几条：把看得见的第 index 个换成记着的位置 */
+  hiddenTabsBefore(index) {
+    const next = this.firmChatTabs[index]?.id
+    return next ? this.firmTabs.indexOf(next) : this.firmTabs.length
   },
   /** 别的案件的清单：给这一格的标签标题和状态 */
   async loadFirmPaneChats(pane) {
@@ -358,6 +415,7 @@ export const firmLayoutMethods = {
     const place = firmTrail.step(delta)
     this.firmTrailState = firmTrail.state()
     if (!place) return
+    this.firmFrontKey = null // 走过的路记的是主对话
     if (place.assistantId) return this.openAssistantTab(place.assistantId)
     return place.conversationId ? this.openFirmConversation(place) : this.startFirmChat(place.projectId)
   },
