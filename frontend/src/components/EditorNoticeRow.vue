@@ -103,14 +103,15 @@ export default {
 .enr .enr-body.is-line :deep(button) { flex: none; line-height: 20px; font-size: 12px; white-space: nowrap; }
 .enr .enr-body.is-line :deep(.libre-open-notice-text) { display: block; height: 27px; line-height: 27px; overflow: hidden; }
 .enr .enr-body.is-line :deep(.libre-loss-detail) { display: none; }
-/* "the editor is not responding" shares the line with the next notice instead of covering it; the third wraps out of sight */
+/* "the editor is not responding" shares the line with one other notice; where two do not fit, and for the third, the line wraps
+   out of sight, so the first is never squeezed (the state at the end of the row still says "not responding") */
 .enr .enr-body.is-line:has(> .libre-engine-silent) { flex-flow: row wrap; align-content: flex-start; }
-.enr .enr-body.is-line:has(> .libre-engine-silent) > :deep(*) { flex: 1 1 50%; width: auto; min-width: 0; }
+.enr .enr-body.is-line:has(> .libre-engine-silent) > :deep(*) { flex: 1 1 50%; width: auto; min-width: min(260px, 100%); }
 /* the one the single line shows when there are several: first what was just typed and is not in the file */
 .enr .enr-body :deep(.libre-not-applied) { order: -4; }
-.enr .enr-body :deep(.libre-engine-silent) { order: -3; }
 .enr .enr-body :deep(.libre-office-loss) { order: -2; }
 .enr .enr-body :deep(.libre-input-error) { order: -1; }
+.enr .enr-body :deep(.libre-engine-silent) { order: -3; } /* after .libre-input-error, which it also is */
 .enr .enr-body :deep(.libre-author-prompt) { order: 1; }
 
 /* above the review overview (30) and the canvas notices (28), below the toolbar's own menus (40) */

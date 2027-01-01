@@ -290,6 +290,16 @@ try {
         await page.screenshot({ path: path.join(out, `${kind}-silent-and-${name.replace(' ', '-')}-${width}.png`) })
       }
     }
+    // with every notice up these two stay the ones on the line; where they do not fit side by side, the edit that was not
+    // applied has the line and the state says "not responding"
+    for (const width of [1280, 520]) {
+      await page.setViewport({ width, height: 800 }); await page.evaluate(() => { window.__qa.quiet(); window.__qa.open() }); await wait(200)
+      const seen = await page.evaluate(() => { const body = document.querySelector('.enr-body'), row = body.getBoundingClientRect()
+        return { row: row.width, on: [...body.children].filter(el => { const r = el.getBoundingClientRect(); return r.height && r.top < row.bottom - 1 && r.bottom > row.top + 1 }).map(el => ({ order: getComputedStyle(el).order, width: el.getBoundingClientRect().width })) } })
+      const orders = seen.on.map(x => +x.order).sort((a, b) => a - b), want = width === 1280 ? [-4, -3] : [-4]
+      check(String(orders) === String(want) && seen.on.every(x => x.width >= Math.min(259, seen.row - 1)), `${kind} at ${width}: every notice up, the line shows ${JSON.stringify(seen)}`)
+      await page.screenshot({ path: path.join(out, `${kind}-silent-and-all-${width}.png`) })
+    }
     await page.evaluate(() => window.__qa.quiet()); await page.setViewport({ width: 1280, height: 800 }); await wait(150)
 
     // everything at once: the first line of the document is still free
