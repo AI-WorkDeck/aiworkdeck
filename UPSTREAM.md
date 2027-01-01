@@ -207,14 +207,14 @@ decision comes from the AI WorkDeck backend instead of Orca's agent status; the 
 option, Linux, WSL and team policy are left out; the addon is built while the Windows package is
 made and loaded from the app's resources folder. The addon is compiled with `node-addon-api` (MIT).
 
-## 9. H2 Database (two patched storage classes)
+## 9. H2 Database (three patched storage classes)
 
 | Attribute | Details |
 |---|---|
 | Upstream Project | H2 Database Engine by H2 Group |
 | Upstream Repository | `https://github.com/h2database/h2database` (release `version-2.3.232`) |
 | Upstream License | `MPL-2.0 OR EPL-1.0` |
-| Local Paths | `backend/src/main/java/org/h2/mvstore/MVStore.java`, `backend/src/main/java/org/h2/mvstore/MVMap.java` |
+| Local Paths | `backend/src/main/java/org/h2/mvstore/MVStore.java`, `backend/src/main/java/org/h2/mvstore/MVMap.java`, `backend/src/main/java/org/h2/mvstore/RandomAccessStore.java` |
 
 Why (dev-board#3130): when H2 stores a version it reads the current root of each table and index one after the
 other, and writers are not held back in between. The stored version can then hold a table from before a write and
@@ -222,21 +222,28 @@ its index from after it. If the process is killed at that point, the next start 
 back completely: every read of that row fails with `Row "N" not found in primary index`, however often the file is
 reopened, or half of a committed transaction is kept without any error. 2.4.240 and 2.6.260 behave the same.
 
-Local changes, each marked `AI WorkDeck` in the source; the upstream file headers are kept:
+Also, after the process was killed, opening the file could settle for an older version although a newer complete
+one was in the file.
+
+Local changes, each marked `LOCAL CHANGE` in the source; the upstream file headers are kept:
 
 - `MVStore`: a read/write lock (`updateLock`). `storeNow` takes it for writing while it raises the version and
   collects the roots (memory only, no file access). `beginUpdate`/`endUpdate` take it for reading.
   `canStartStoreOperation` refuses to store from inside an update, so a thread never waits for itself.
 - `MVMap`: `operate`, `clear`, `append` and `trimLast` run between `beginUpdate` and `endUpdate`. `beforeWrite()`,
   which may store, comes before that.
+- `RandomAccessStore`, only for files that were not closed cleanly: always scan the whole file instead of trying a
+  few chunks first; order the chunks by time and leave out those from before the file was once opened at an older
+  version; when the layout map has a wrong position for a chunk, use the copy found by the scan before reading from
+  it, and save that position.
 
 The file format is unchanged; files written with and without the patch open in both. `MVRTreeMap` (spatial
 indexes, not used here) is not patched.
 
-How it ships: Maven compiles the two files into the backend jar. The installed app has `lib/*` before `app.jar` on
+How it ships: Maven compiles the three files into the backend jar. The installed app has `lib/*` before `app.jar` on
 its class path, so `desktop/scripts/patched-h2.js` (called by `prepare-backend.js`) moves the compiled classes into
 `lib/h2-2.3.232.jar`; the desktop build then starts the packaged Java and checks which copy loads.
 
-Upgrading H2: `H2StoredVersionTest` and `patched-h2.js` fail on any other version. Take the two files from the new
-release, run `H2StoredVersionTest` with them unchanged; if it still fails, carry the marked changes over, otherwise
-delete `org/h2`, the packaging step and this section. Then change the version in both places.
+Upgrading H2: `H2StoredVersionTest` and `patched-h2.js` fail on any other version. Take the three files from the new
+release, run `H2StoredVersionTest` and `H2RestartTest` with them unchanged; if they still fail, carry the marked
+changes over, otherwise delete `org/h2`, the packaging step and this section. Then change the version in both places.

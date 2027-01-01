@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// The two H2 classes we changed (backend/src/main/java/org/h2/mvstore, dev-board#3130, UPSTREAM.md §9)
+// The three H2 classes we changed (backend/src/main/java/org/h2/mvstore, dev-board#3130, UPSTREAM.md §9)
 // have to end up inside lib/h2-<version>.jar: the installed app runs `-cp lib/*<sep>app.jar`
 // (backend-service.js javaLaunchArgs), so the copy in lib/ is the one that loads, on every system.
 //
@@ -15,7 +15,7 @@ const { execFileSync } = require('child_process');
 
 // The patched sources are based on exactly this version. Upgrading H2 means redoing the patch first (UPSTREAM.md §9).
 const H2_JAR = 'h2-2.3.232.jar';
-const PATCHED = ['org/h2/mvstore/MVMap.class', 'org/h2/mvstore/MVStore.class'];
+const PATCHED = ['org/h2/mvstore/MVMap.class', 'org/h2/mvstore/MVStore.class', 'org/h2/mvstore/RandomAccessStore.class'];
 
 function classFiles(dir, base = dir) {
     return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => d.isDirectory()
@@ -51,7 +51,7 @@ function patchH2Jar({ libDir, classesDir, jarTool }) {
 const PROBE = `
 public class H2PatchProbe {
     public static void main(String[] a) throws Exception {
-        for (String n : new String[] {"org.h2.mvstore.MVStore", "org.h2.mvstore.MVMap"}) {
+        for (String n : new String[] {"org.h2.mvstore.MVStore", "org.h2.mvstore.MVMap", "org.h2.mvstore.RandomAccessStore"}) {
             Class<?> c = Class.forName(n);
             System.out.println(n + " from " + c.getProtectionDomain().getCodeSource().getLocation());
         }
