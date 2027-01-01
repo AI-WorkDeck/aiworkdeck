@@ -21,6 +21,7 @@
     :check-label="current.opts.checkLabel || ''"
     :option-label="current.opts.optionLabel || ''"
     :option-checked="!!current.opts.optionChecked"
+    :option-unchecked-hint="current.opts.optionUncheckedHint || ''"
     :secondary-text="current.opts.secondaryText || ''"
     :clear-backdrop="!!current.opts.clearBackdrop"
     :item-list="current.opts.itemList || []"

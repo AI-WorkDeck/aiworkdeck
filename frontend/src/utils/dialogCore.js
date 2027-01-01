@@ -57,9 +57,10 @@ export function normalizeModalOptions(opts, translate) {
     placeholderText: text(o.placeholderText),
     // 勾上才能确认的告知项（不预勾选）；空串 = 没有
     checkLabel: text(o.checkLabel),
-    // 可选的附带动作勾选项（不挡确认）；optionChecked 是初值
+    // 可选的附带动作勾选项（不挡确认）；optionChecked 是初值，optionUncheckedHint 在未勾选时显示
     optionLabel: text(o.optionLabel),
     optionChecked: o.optionChecked === true,
+    optionUncheckedHint: text(o.optionUncheckedHint),
     // 第三个按钮（如存完文件的「在访达中显示」）：与取消同为次要按钮，结果带 secondary；空串 = 没有
     secondaryText: text(o.secondaryText),
     // 遮罩不做背景模糊：底下还有要看的内容（如插件 iframe 里刚弹出的提示，宿主没法把它提到遮罩之上）

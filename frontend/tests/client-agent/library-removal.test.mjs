@@ -13,7 +13,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { offersLibraryRemoval, colleagueCount, libraryOption, assistantState, libraryAssessmentsKey, confirmProjectDelete, deleteProjectWithLibrary, deleteProjectAndTell } from '../../src/utils/caseLibraryDelete.js'
+import { offersLibraryRemoval, colleagueCount, clientCount, libraryOption, libraryUncheckedHint, assistantState, libraryAssessmentsKey, confirmProjectDelete, deleteProjectWithLibrary, deleteProjectAndTell } from '../../src/utils/caseLibraryDelete.js'
 import { normalizeModalOptions } from '../../src/utils/dialogCore.js'
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src')
@@ -304,7 +304,7 @@ test('an assistant left on is reported to whoever can turn it off: the owner, or
   assert.equal((await confirmWith({ linked: true, myRole: 'OWNER' }, assistant({ exists: true, status: 'PAUSED' }))).r.assistantOpen, undefined)
   const colleague = await confirmWith({ linked: true, myRole: 'EDITOR' }, assistant(OPEN))
   assert.equal(colleague.r.assistantOpen, undefined)
-  assert.equal(colleague.shown.content, 'projects.deleteConfirmContent' + KEEPS, 'a colleague cannot remove the library copy')
+  assert.equal(colleague.shown.content, 'projects.deleteConfirmContent\nprojects.deleteLocalOnlyKeepsLibrary' + KEEPS, 'a colleague cannot remove the library copy and is told it stays')
   assert.equal((await confirmWith({ linked: true, myRole: 'EDITOR' }, assistant({ ...OPEN, publishedByMe: true }))).r.assistantOpen, true)
   assert.deepEqual(await assistantState(7, assistant(OPEN)), { state: 'open', mine: false })
 })
@@ -338,16 +338,74 @@ test('keeping the library copy while the assistant is on: turn it off first, lea
 })
 
 test('the dialog carries an optional, pre-checkable option that does not block confirming', () => {
-  const o = normalizeModalOptions({ optionLabel: 'x', optionChecked: true }, t)
+  const o = normalizeModalOptions({ optionLabel: 'x', optionChecked: true, optionUncheckedHint: 'kept' }, t)
   assert.equal(o.optionLabel, 'x')
   assert.equal(o.optionChecked, true)
+  assert.equal(o.optionUncheckedHint, 'kept')
   assert.equal(normalizeModalOptions({}, t).optionChecked, false)
+  assert.equal(normalizeModalOptions({}, t).optionUncheckedHint, '')
   const dlg = read('components/AwdDialog.vue')
   assert.match(dlg, /optionOn: this\.optionChecked/)
   assert.match(dlg, /option: this\.optionOn/)
+  assert.match(dlg, /optionUncheckedHint:/)
+  assert.match(dlg, /v-if="optionLabel && !editable && optionUncheckedHint && !optionOn"/)
+  assert.match(dlg, /class="awd-dlg__option-hint"/)
   assert.doesNotMatch(dlg, /needsCheck\(\)[^}]*optionLabel/, 'the option must not gate the confirm button')
   assert.match(read('components/AwdDialogHost.vue'), /:option-label="current\.opts\.optionLabel/)
+  assert.match(read('components/AwdDialogHost.vue'), /:option-unchecked-hint="current\.opts\.optionUncheckedHint/)
   assert.match(read('utils/dialog.js'), /res\.option = /)
+})
+
+test('unchecked hint names invited clients when present or unreadable, and omits clients when confirmed zero', async () => {
+  assert.equal(clientCount(null), null)
+  assert.equal(clientCount([OWNER_ROW, { userId: 2, role: 'EDITOR' }]), 0)
+  assert.equal(clientCount([OWNER_ROW, { userId: 5, role: 'CLIENT' }, { userId: 6, role: 'CLIENT_NAMED' }]), 2)
+  assert.equal(libraryUncheckedHint(0, t), 'projects.deleteUncheckedKeepLibraryNoClients')
+  assert.equal(libraryUncheckedHint(1, t), 'projects.deleteUncheckedKeepLibraryClients')
+  assert.equal(libraryUncheckedHint(null, t), 'projects.deleteUncheckedKeepLibraryClients')
+
+  const ask = async (getMembers, status = { linked: true, myRole: 'OWNER' }) => {
+    let shown
+    await confirmProjectDelete(7, { getStatus: async () => ({ data: status }), getMembers, dialog: async (o) => { shown = o; return { confirm: false } }, t })
+    return shown
+  }
+  const hasClients = await ask(clientsOnly)
+  assert.equal(hasClients.optionChecked, true)
+  assert.equal(hasClients.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryClients')
+
+  const colleaguesAndClients = await ask(withColleagues)
+  assert.equal(colleaguesAndClients.optionChecked, false)
+  assert.equal(colleaguesAndClients.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryClients')
+
+  const colleaguesNoClients = await ask(async () => ({ data: { members: [OWNER_ROW, { userId: 2, role: 'EDITOR' }] } }))
+  assert.equal(colleaguesNoClients.optionChecked, false)
+  assert.equal(colleaguesNoClients.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryNoClients')
+
+  const ownerOnly = await ask(async () => ({ data: { members: [OWNER_ROW] } }))
+  assert.equal(ownerOnly.optionChecked, true)
+  assert.equal(ownerOnly.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryNoClients')
+
+  const unreadable = await ask(async () => { throw new Error('offline') })
+  assert.equal(unreadable.optionChecked, false)
+  assert.equal(unreadable.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryClients')
+
+  const unlinked = await ask(clientsOnly, { linked: false })
+  assert.equal(unlinked.optionUncheckedHint, undefined)
+})
+
+test('non-owner deleting a linked project is told the Team Case Library copy stays', async () => {
+  for (const myRole of ['EDITOR', 'READ_ONLY']) {
+    let shown
+    const r = await confirmProjectDelete(7, {
+      getStatus: async () => ({ data: { linked: true, myRole } }),
+      dialog: async (o) => { shown = o; return { confirm: true } },
+      t,
+    })
+    assert.equal(shown.optionLabel, undefined)
+    assert.equal(shown.optionUncheckedHint, undefined)
+    assert.equal(shown.content, 'projects.deleteConfirmContent\nprojects.deleteLocalOnlyKeepsLibrary\nprojects.deleteKeeps')
+    assert.deepEqual(r, { confirm: true, removeFromLibrary: false })
+  }
 })
 
 test('both delete entry points and the Clients list use the library removal', () => {
