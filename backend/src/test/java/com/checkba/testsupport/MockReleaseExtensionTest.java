@@ -3,10 +3,15 @@
 
 package com.checkba.testsupport;
 
+import com.checkba.controller.AuthController;
+import com.checkba.service.UserSessionService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtensionContext;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Proxy;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,6 +36,23 @@ class MockReleaseExtensionTest {
         assertThat(MockReleaseExtension.usesSpring(MockReleaseExtensionTest.class)).isFalse();
         assertThat(MockReleaseExtension.usesSpring(InheritsSpring.Child.class)).isTrue();
         assertThat(MockReleaseExtension.usesSpring(Outer.class)).isTrue();
+    }
+
+    @Test
+    void aSessionServiceLeftBehindByAPlainTestClassIsPutBack() {
+        Object before = ReflectionTestUtils.getField(AuthController.class, "staticUserSessionService");
+        MockReleaseExtension extension = new MockReleaseExtension();
+        ExtensionContext plainClass = (ExtensionContext) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{ExtensionContext.class}, (proxy, method, args) ->
+                        method.getName().equals("getRequiredTestClass") ? MockReleaseExtensionTest.class : null);
+
+        extension.beforeAll(plainClass);
+        AuthController.registerUserSessionService(mock(UserSessionService.class));
+        extension.afterAll(plainClass);
+        Object after = ReflectionTestUtils.getField(AuthController.class, "staticUserSessionService");
+        extension.beforeAll(plainClass); // 本类剩下的方法还要靠它登记 mock
+
+        assertThat(after == before).isTrue(); // 不让断言去打印已经清掉的 mock
     }
 
     @SuppressWarnings("unchecked")
