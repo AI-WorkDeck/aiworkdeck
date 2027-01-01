@@ -8,6 +8,8 @@
 //  - #2212: there, undo then redo after another reviewer's deletion must come back, with the caret at the edit;
 //  - fast typing, Backspace, bold and a table cell selection give in Balloons and Margin what they give inline;
 //  - #2212: what was typed in Final or All is undone after switching to Balloons or Margin, and the editor goes on working;
+//  - there, what Writer's own commands record (menu Cut, Paste, Bold, Centre) is undone and redone, also after the view was
+//    left, left and entered again, or the undo stack was full;
 //  - #2247: Delete before a paragraph whose mark another lawyer deleted takes one paragraph mark and no text.
 //
 // Run:  npm run test:lowa-margin-undo-review-marks   (from frontend/). ONLY=<regex> runs some cases, OUT=<dir> keeps the files.
@@ -168,6 +170,37 @@ for (const from of ['final', 'all']) for (const to of ['balloons', 'margin']) fo
     const end = await saved('end')
     const want = before.map((p, i) => (i === 3 ? typed[3].replace('甲乙丙', '甲丁') : p))
     check('typing goes on, tracked, and nothing else in the file changed', same(want, end), diff(want, end))
+  })
+}
+
+// Writer's own commands record in the margin view itself. Undone in the inline view such a step stopped the editor.
+const NATIVE = {
+  Cut: async () => { await select(3, 4, 3, 6); await native('.uno:Cut') },
+  Paste: async () => { await select(3, 4, 3, 6); await native('.uno:Copy'); await select(1, -1); await native('.uno:Paste') },
+  Bold: async () => { await select(3, 4, 3, 6); await native('.uno:Bold') },
+  CenterPara: async () => { await select(3, 4); await native('.uno:CenterPara') },
+}
+const native = (url) => ok('debug_mur_native', { url })
+// paragraph alignment is not in read(): compare it as well
+const file = async () => { const { bytes } = await ok('export_document', { name: 'saved.docx' }); const raw = Buffer.from(Array.isArray(bytes) ? bytes : Object.values(bytes)); return [...read(raw), `centred ${(new AdmZip(raw).readAsText('word/document.xml').match(/<w:jc w:val="center"/g) || []).length}`] }
+for (const view of ['balloons', 'margin']) for (const op of Object.keys(NATIVE)) for (const how of ['left and back', 'full stack', 'left to all', 'left to final']) {
+  await scenario(`${view}, native ${op}, ${how}`, async () => {
+    await load(PRICE, how === 'full stack' ? 'final' : 'all')
+    if (how === 'full stack') { await select(0, 0); for (let i = 0; i < 104; i++) await ok('insert_at_cursor', { text: '一二三四五六七八九十'[i % 10] }) }
+    await ok('set_revision_view', { mode: view })
+    const before = await file()
+    await NATIVE[op]()
+    const after = await file()
+    check('the command is in the file', !same(before, after))
+    if (how !== 'full stack') await ok('set_revision_view', { mode: how === 'left to final' ? 'final' : 'all' })
+    if (how === 'left and back') await ok('set_revision_view', { mode: view })
+    for (const [step, want] of [['.uno:Undo', before], ['.uno:Redo', after], ['undo', before], ['redo', after], ['.uno:Undo', before]]) {
+      if (step[0] === '.') await native(step); else await ok(step)
+      const got = await file()
+      check(`${step} gives the file as it was`, same(want, got), diff(want, got))
+    }
+    await select(4, -1); await ok('insert_at_cursor', { text: '丁' })
+    check('typing goes on', plain(await file())[4].endsWith('丁'))
   })
 }
 

@@ -122,6 +122,7 @@ export default {
   closeBinnedTab: '关闭',
   restoredFromBin: '已从回收站还原',
   restoreFromBinFailed: '还原失败：{reason}',
+  undoRefused: '无法确认这一步是在哪种修订视图里做的，为避免改错文字，没有撤销或重做，文档未改动。',
   engineRenewed: '为保持编辑流畅，已刷新文档引擎；撤销记录已重置，内容均已保存。',
   engineRecoveredAt: '文档引擎意外停止，已自动恢复到 {time} 保存的内容。',
   engineRecoveredDisk: '文档引擎意外停止，已重新打开磁盘上的最新版本。',

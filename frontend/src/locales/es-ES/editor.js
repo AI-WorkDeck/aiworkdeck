@@ -121,6 +121,7 @@ export default {
   "closeBinnedTab": "Cerrar",
   "restoredFromBin": "Restaurado desde la papelera de reciclaje",
   "restoreFromBinFailed": "No se pudo restaurar: {reason}",
+  "undoRefused": "No se sabe en qué vista de revisiones se hizo este paso. Para no modificar el texto equivocado, no se ha deshecho ni rehecho nada; el documento no ha cambiado.",
   "engineRenewed": "Para que la edición siga fluida, se actualizó el motor del documento. El historial de deshacer se restableció; todo el contenido está guardado.",
   "engineRecoveredAt": "El motor del documento se detuvo inesperadamente y se reinició con el contenido guardado a las {time}.",
   "engineRecoveredDisk": "El motor del documento se detuvo inesperadamente y se volvió a abrir la última versión del disco.",

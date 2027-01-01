@@ -3,7 +3,7 @@
 // PR#819, dev-board#2212: margin/balloon views make Writer's undo fragile, so revision
 // resolutions and every other command that edits run outside them, and their undo entry
 // carries a mark at the end of its title; undo/redo take the same inline detour while such
-// an entry, or one recorded before the margin view was turned on, is on top of the stack.
+// an entry is on top of the stack. Every other entry is undone where it was recorded.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -67,9 +67,14 @@ function rig({ writer = true, mode = 'balloons', undo = [], redo = [], selection
   const failing = (step, name = step) => { if (state.fail === step) throw new Error(name + ' failed') }
   const um = {
     getAllUndoActionTitles: () => [...titles.undo], getAllRedoActionTitles: () => [...titles.redo],
-    enterUndoContext(t) { assert.equal(state.group, null, 'no nested group in these fixtures'); state.group = t; log.push('group{') },
-    leaveUndoContext() { titles.undo.unshift(state.group); titles.redo = []; state.group = null; log.push('}group') },
+    enterUndoContext(t) { assert.equal(state.group, null, 'no nested group in these fixtures'); state.group = t; log.push('group{'); fire('enteredContext') },
+    leaveUndoContext() { push(state.group); state.group = null; log.push('}group'); fire('leftContext') },
+    getCurrentUndoActionTitle: () => titles.undo[0], addUndoManagerListener: l => listeners.add(l), removeUndoManagerListener: l => listeners.delete(l),
   }
+  const listeners = new Set(), posted = [], fire = (name, title) => listeners.forEach(l => l[name]({ UndoActionTitle: title }))
+  const push = t => { titles.undo.unshift(t); titles.undo.length = Math.min(100, titles.undo.length); if (titles.redo.length) { titles.redo = []; fire('redoActionsCleared') } }
+  // what Writer's own command does, one action or a group of them
+  const add = (t, { grouped = false } = {}) => { if (grouped) { fire('enteredContext'); fire('undoActionAdded', t) } push(t); fire(grouped ? 'leftContext' : 'undoActionAdded', t) }
   const makeModel = () => ({ getUndoManager: () => um, lockControllers() { failing('lock'); state.locks++; log.push('lock') }, unlockControllers() { state.locks--; log.push('paint') } })
   let timer = 0
   const range = { getStart: () => 's', getEnd: () => 'e', isCollapsed: () => false }
@@ -79,11 +84,13 @@ function rig({ writer = true, mode = 'balloons', undo = [], redo = [], selection
   }
   const api = new Function('model0', 'isWriterDoc', 'readShowChangesInMargin', 'revisionViewState', 'applyRevisionView', 'setLayoutShowChanges',
     'withViewOnlyChange', 'noteRedlinesMayHaveBeenRemoved', 'suspendModifyListener', 'resumeModifyListener', 'setTimeout', 'clearTimeout', 'Date',
-    'ctrl', 'tableCellSelection', 'cellTextSelection', 'releaseUno', 'tableFail', 'agentOnlyReads', 'agentOnlyComments', 'log', 'errStr',
+    'ctrl', 'tableCellSelection', 'cellTextSelection', 'releaseUno', 'tableFail', 'agentOnlyReads', 'agentOnlyComments', 'log', 'errStr', 'post', 'zetajs', 'css', 'hides',
     `let xModel = model0, agentViewPending = null;
      ${slice('const INLINE_UNDO_MARK', '// reserveGutter: only a user switch')}
      ${slice('const NOT_RECORDED_ACTIONS', '\nconst RESOLVE_REVISION_ACTIONS')}
-     return { undoStep, noteMarginEntered, recordInline, mustRecordInline, holdPainting, paintNow, PAINT_WAIT_MS, NOT_RECORDED_ACTIONS, SELF_GROUPED, inlineTitle,
+     const userRevisionViewState = () => ({ mode: hides.on ? 'final' : revisionViewState().mode });
+     function applyUserRevisionView(m) { const was = readShowChangesInMargin(); hides.on = m === 'final'; applyRevisionView(m === 'final' ? 'all' : m); noteUndoPlaces(was) }
+     return { undoStep, userView: applyUserRevisionView, userMode: () => userRevisionViewState().mode, recordInline, mustRecordInline, holdPainting, paintNow, PAINT_WAIT_MS, NOT_RECORDED_ACTIONS, SELF_GROUPED, inlineTitle,
        waiting: () => paintWaiting, depth: () => inlineRecording + inlineDetour, pending: () => agentViewPending,
        switchTo(m) { xModel = m } }`)(
     makeModel(), () => writer, () => state.mode === 'margin' || state.mode === 'balloons', () => ({ mode: state.mode }),
@@ -93,14 +100,15 @@ function rig({ writer = true, mode = 'balloons', undo = [], redo = [], selection
     fn => { state.timers.set(++timer, fn); return timer }, id => { failing('clearTimeout'); state.timers.delete(id) }, { now: () => state.now },
     { getViewCursor: () => vc, getSelection: () => ({ getRangeName: () => cells }), select: c => log.push('select:' + c) },
     () => !!cells, () => null, (...objects) => { state.released.push(...objects) }, message => ({ success: false, message }),
-    a => /^(get_|list_)/.test(a), a => /comment/.test(a), () => {}, String)
+    a => /^(get_|list_)/.test(a), a => /comment/.test(a), () => {}, String, kind => posted.push(kind), { unoObject: (t, l) => l }, { document: {} }, { on: false })
   const tick = () => { const due = [...state.timers.values()]; state.timers.clear(); due.forEach(f => f()) }
   const settled = () => { tick(); return { mode: state.mode, layout: state.layout, locks: state.locks, listenerOff: state.listenerOff, depth: api.depth() } }
   const move = kind => () => {
     log.push(`${kind}@${state.mode}:${state.listenerOff > 0 ? 'listener off' : 'listener on'}`)
-    titles[kind === 'undo' ? 'redo' : 'undo'].unshift(titles[kind].shift())
+    const title = titles[kind].shift()
+    titles[kind === 'undo' ? 'redo' : 'undo'].unshift(title); fire(kind === 'undo' ? 'actionUndone' : 'actionRedone', title)
   }
-  return { ...api, um, log, titles, state, range, makeModel, tick, settled, step: kind => api.undoStep(um, kind, move(kind)) }
+  return { ...api, um, log, titles, listeners, posted, add, state, range, makeModel, tick, settled, step: kind => api.undoStep(um, kind, move(kind)) }
 }
 const REST = { mode: 'balloons', layout: true, locks: 0, listenerOff: 0, depth: 0 }
 
@@ -117,9 +125,9 @@ test('undo and redo of a marked entry run in the inline view, in both margin vie
   }
 })
 
-test('an entry without the mark, an empty stack, the inline view and other document kinds stay where they are', () => {
+test('an empty stack, the inline view and other document kinds stay where they are', () => {
   for (const [name, opts] of Object.entries({
-    'recorded in this view': { undo: ['输入', '删除' + MARK] }, 'inline view': { mode: 'all', undo: ['删除' + MARK] },
+    'inline view': { mode: 'all', undo: ['删除' + MARK] },
     'not Writer': { writer: false, undo: ['删除' + MARK] },
   })) {
     const r = rig(opts), mode = r.state.mode
@@ -132,41 +140,79 @@ test('an entry without the mark, an empty stack, the inline view and other docum
   assert.deepEqual(empty.settled(), REST)
 })
 
-// dev-board#2212: typed inline, undone in balloons: in place the undo took a character out of another reviewer's deletion.
-test('an unmarked entry recorded before the margin view was turned on is undone and redone inline, a newer one in place', () => {
-  const r = rig({ undo: ['b', 'a'] })
-  r.noteMarginEntered()
-  const where = kind => { r.log.length = 0; r.step(kind); r.tick(); return r.log.find(l => l.startsWith(kind)).split(':')[0] }
-  const add = t => { r.titles.undo.unshift(t); r.titles.redo = [] }
-  add('native')
-  assert.deepEqual(['undo', 'undo', 'undo', 'redo', 'redo', 'redo'].map(where), ['undo@balloons', 'undo@all', 'undo@all', 'redo@all', 'redo@all', 'redo@balloons'])
-  assert.deepEqual(['undo', 'undo'].map(where), ['undo@balloons', 'undo@all'], 'the same after a full round')
-  add('native 2')   // replaces 'b' at its depth
-  assert.deepEqual(['undo', 'undo', 'redo', 'redo'].map(where), ['undo@balloons', 'undo@all', 'redo@all', 'redo@balloons'])
-  r.switchTo(r.makeModel())
-  assert.equal(where('undo'), 'undo@balloons', 'another document: its own stack')
+// dev-board#2212, #3184: where each unmarked entry was recorded decides where it is undone and redone. Undone elsewhere it
+// takes characters out of other reviewers' deletions or hangs the engine.
+const places = (r, list) => list.split(' ').map(kind => {
+  r.log.length = 0; r.step(kind); r.tick()
+  return (r.log.find(l => l.startsWith(kind)) || 'nothing').split(':')[0]
+}).join(' ')
+
+test('an entry recorded before the margin view was turned on is undone and redone inline, a newer one in place', () => {
+  const r = rig({ mode: 'all', undo: ['b', 'a'] })
+  r.userView('balloons')
+  r.add('native')
+  const round = 'undo@balloons undo@all undo@all redo@all redo@all redo@balloons'
+  for (let i = 0; i < 2; i++) assert.equal(places(r, 'undo undo undo redo redo redo'), round)
+  places(r, 'undo undo'); r.add('native 2')   // replaces 'b' and 'native'
+  assert.equal(places(r, 'undo undo redo redo'), 'undo@balloons undo@all redo@all redo@balloons')
+  for (const opts of [{ redo: ['a'] }, { undo: ['a'], redo: ['b'] }]) {
+    const s = rig({ mode: 'all', ...opts }); s.userView('margin')
+    assert.equal(places(s, 'redo undo redo'), 'redo@all undo@all redo@all', 'already undone when the view was turned on')
+    places(s, 'undo'); s.add('native', { grouped: true })
+    assert.equal(places(s, 'undo redo undo'), 'undo@margin redo@margin undo@margin', 'a group is one entry')
+  }
 })
 
-// Review of PR 2904: undone in the inline view, redone in balloons: in place the redo typed into another reviewer's deletion.
-test('entries on the redo stack when the margin view is turned on are older than it too', () => {
-  const where = (r, kind) => { r.log.length = 0; r.step(kind); r.tick(); return r.log.find(l => l.startsWith(kind)).split(':')[0] }
-  const add = (r, t) => { r.titles.undo.unshift(t); r.titles.redo = [] }
-  const run = (r, list) => list.split(' ').map(kind => where(r, kind)).join(' ')
-  const entered = opts => { const r = rig(opts); r.noteMarginEntered(); return r }
+test('an entry recorded in a margin view stays known after leaving it and coming back, and with a full stack', () => {
+  const r = rig({ mode: 'all' })
+  r.userView('balloons'); r.add('cut'); r.userView('all')
+  r.userView('balloons')
+  assert.equal(places(r, 'undo redo undo'), 'undo@balloons redo@balloons undo@balloons')
+  const full = rig({ mode: 'all', undo: Array(100).fill('typed') })
+  full.userView('balloons'); full.add('cut')
+  assert.equal(full.titles.undo.length, 100, 'the oldest one is dropped')
+  assert.equal(places(full, 'undo undo redo redo'), 'undo@balloons undo@all redo@all redo@balloons')
+})
 
-  assert.equal(run(entered({ redo: ['a'] }), 'redo undo redo'), 'redo@all undo@all redo@all', 'undone once, then switched')
-  assert.equal(run(entered({ undo: ['a'], redo: ['b'] }), 'redo undo undo redo redo'), 'redo@all undo@all undo@all redo@all redo@all', 'undone twice, redone once, then switched')
-
-  // a new edit replaces what was undone; the entries still on the stack below it stay older
-  for (const [name, r, below] of [['nothing below', entered({ redo: ['a'] }), 0], ['one below', entered({ undo: ['a'], redo: ['b'] }), 1]]) {
-    add(r, 'native')
-    assert.equal(run(r, 'undo redo undo'), 'undo@balloons redo@balloons undo@balloons', `${name}: a new edit undoes in place`)
-    if (below) assert.equal(run(r, 'undo redo redo'), 'undo@all redo@all redo@balloons', `${name}: the one under it does not`)
+test('an entry recorded in a margin view is undone there when the user has left it', () => {
+  for (const view of ['all', 'final']) {
+    const r = rig({ mode: 'all' })
+    r.userView('balloons'); r.add('cut'); r.userView(view); r.add('typed')
+    assert.equal(places(r, 'undo undo redo redo'), 'undo@all undo@balloons redo@balloons redo@all')
+    assert.equal(r.userMode(), view, 'the user is back in their view')
   }
-  const after = entered({ redo: ['a', 'b'] })
-  assert.equal(run(after, 'redo'), 'redo@all')
-  add(after, 'native')
-  assert.equal(run(after, 'undo undo'), 'undo@balloons undo@all', 'redone in the margin view, then a new edit: the redone one stays older')
+})
+
+test('marked entries come and go without moving the others', () => {
+  const r = rig({ mode: 'all', undo: ['typed'] })
+  r.userView('balloons'); r.add('cut')
+  r.recordInline('delete_backward', {}, () => ({ success: true }))
+  assert.equal(places(r, 'undo undo undo redo redo redo'), 'undo@all undo@balloons undo@all redo@all redo@balloons redo@all')
+  places(r, 'undo undo')
+  r.recordInline('delete_backward', {}, () => ({ success: true }))   // replaces the cut and the first deletion
+  r.add('paste')
+  assert.equal(places(r, 'undo undo undo'), 'undo@balloons undo@all undo@all')
+})
+
+test('when it is not known where an entry was recorded, nothing is done and the host is told', () => {
+  const r = rig({ undo: ['native'] })   // in a margin view from the start, never followed
+  assert.equal(places(r, 'undo'), 'nothing'); assert.deepEqual(r.posted, ['undo-refused']); assert.deepEqual(r.titles.undo, ['native'])
+  const s = rig({ mode: 'all' })
+  s.userView('balloons'); s.titles.undo.unshift('unseen')
+  assert.equal(places(s, 'undo'), 'nothing'); assert.deepEqual(s.posted, ['undo-refused'])
+  s.switchTo(s.makeModel())
+  assert.equal(places(s, 'undo'), 'nothing', 'another document has its own record')
+})
+
+test('the engine is only asked to report entries while that is needed, and never during a command recorded inline', () => {
+  const r = rig({ mode: 'all' })
+  assert.equal(r.listeners.size, 0)
+  r.userView('balloons'); assert.equal(r.listeners.size, 1)
+  r.recordInline('find_replace', {}, () => { assert.equal(r.listeners.size, 0); return { success: true } })
+  assert.equal(r.listeners.size, 1)
+  r.userView('all'); assert.equal(r.listeners.size, 0)
+  r.userView('margin'); r.add('cut'); r.userView('final'); assert.equal(r.listeners.size, 1)
+  places(r, 'undo'); r.add('typed'); r.userView('all'); assert.equal(r.listeners.size, 0, 'no entry of a margin view is left')
 })
 
 test('a failing step brings back the view, the painting and the listener', () => {

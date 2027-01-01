@@ -121,6 +121,7 @@ export default {
   "closeBinnedTab": "닫기",
   "restoredFromBin": "휴지통에서 복원됨",
   "restoreFromBinFailed": "복원 실패: {reason}",
+  "undoRefused": "이 작업이 어느 변경 내용 보기에서 이루어졌는지 확인할 수 없습니다. 잘못된 텍스트가 바뀌지 않도록 실행 취소나 다시 실행을 하지 않았으며 문서는 그대로입니다.",
   "engineRenewed": "원활한 편집을 위해 문서 엔진을 새로 고쳤습니다. 실행 취소 기록은 초기화되었으며 모든 내용은 저장되어 있습니다.",
   "engineRecoveredAt": "문서 엔진이 예기치 않게 중지되어 {time}에 저장된 내용으로 자동 복구했습니다.",
   "engineRecoveredDisk": "문서 엔진이 예기치 않게 중지되어 디스크에 있는 최신 버전을 다시 열었습니다.",

@@ -121,6 +121,7 @@ export default {
   "closeBinnedTab": "Tutup",
   "restoredFromBin": "Dipulihkan daripada tong kitar semula",
   "restoreFromBinFailed": "Gagal memulihkan: {reason}",
+  "undoRefused": "Tidak diketahui dalam paparan semakan mana langkah ini dibuat. Untuk mengelakkan teks yang salah berubah, tiada apa-apa dibuat asal atau dibuat semula; dokumen tidak berubah.",
   "engineRenewed": "Untuk memastikan penyuntingan lancar, enjin dokumen telah dimuat semula. Sejarah buat asal telah ditetapkan semula; semua kandungan telah disimpan.",
   "engineRecoveredAt": "Enjin dokumen berhenti tanpa diduga dan dimulakan semula dengan kandungan yang disimpan pada {time}.",
   "engineRecoveredDisk": "Enjin dokumen berhenti tanpa diduga dan versi terkini pada cakera telah dibuka semula.",
