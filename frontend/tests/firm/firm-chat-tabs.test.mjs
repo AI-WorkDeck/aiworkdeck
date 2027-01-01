@@ -57,7 +57,7 @@ test('删掉的、并排开着的不在这一排；看助理时不记', () => {
   const page = pageOf()
   page.go('a'); page.go('b'); page.go('c')
   page.chatHistoryList = [chat('b'), chat('c')]
-  page.firmPanes = [{ key: 1, conversationId: 'b', matter: null }]
+  page.firmPanes = [{ key: 1, conversationId: 'b', matter: null, tabs: ['b'] }]
   assert.deepEqual(page.ids(), ['*c'])
   page.firmAssistantShown = true
   page.focusedAssistantId = 'x1'

@@ -101,7 +101,7 @@ test('有没发的话时先问再关', () => {
 test('并排打开一条已有对话：里面刚建好时报的「没有对话」不会把它冲掉', () => {
   const sfc = readFileSync(new URL('../../src/components/firm/FirmChatPane.vue', import.meta.url), 'utf8')
   const script = sfc.match(/<script>([\s\S]*)<\/script>/)[1].replace(/^import .*$/gm, '').replace('export default', 'return')
-  const pane = new Function('ChatInterface', 'AwdLoadingBlock', 'getAiHistory', 'errorText', script)()
+  const pane = new Function('ChatInterface', 'FirmChatTabs', 'AwdLoadingBlock', 'getAiHistory', 'errorText', script)()
   const opened = id => { const sent = [], vm = { conversationId: id, $emit: (name, value) => sent.push([name, value]) }; Object.assign(vm, pane.data.call(vm)); return { vm, sent } }
   const old = opened('c1'); pane.methods.changed.call(old.vm, null)
   assert.deepEqual(old.sent, [])
@@ -207,7 +207,7 @@ test('别的案件的对话并排开着：标题、只读看它自己的，不�
   assert.equal(page.firmPaneReadOnly(pane), 'wechat')
   assert.deepEqual(reloaded, ['9'])
   page.splitFirmPane(pane)
-  assert.deepEqual({ ...page.firmPanes[1], key: 0 }, { key: 0, conversationId: null, matter: { id: '9', name: '南桥', title: '', sourceChannel: null } })
+  assert.deepEqual({ ...page.firmPanes[1], key: 0 }, { key: 0, conversationId: null, matter: { id: '9', name: '南桥', title: '', sourceChannel: null }, tabs: [] })
   page.firmPanes.pop()
   page.openFirmBeside({ ...other, conversationId: 'same', projectId: '3' })
   assert.equal(page.firmPanes[1].matter, null, '同一个案件的不算别的案件')
@@ -299,4 +299,66 @@ test('这个案件的文件拖不进别的案件的对话，电脑里的文件�
   assert.deepEqual(run({ external: true, tab: { fileId: 5 } }), refused)
   assert.deepEqual(run({ external: true, stale: { id: 5 } }), refused)
   assert.deepEqual(run({ external: true }), ['电脑里的'])
+})
+
+test('并排的每一格有自己的标签：＋加在这一格，关当前的换到旁边，关最后一条收起这一格', () => {
+  const page = pageOf({ chatHistoryList: ['a', 'b', 'c'].map(id => ({ conversationId: id, title: `对话${id}` })) })
+  page.openFirmBeside({ conversationId: 'a', projectId: null, title: '对话a' })
+  const pane = page.firmPanes[0]
+  const ids = () => page.firmPaneTabs(pane).map(tab => tab.id + (tab.active ? '*' : ''))
+  page.pickFirmPaneTab(pane, 'b')
+  assert.deepEqual(ids(), ['a', 'b*'])
+  page.showInFirmPane(pane, null)
+  assert.deepEqual(ids(), ['a', 'b', '*'])
+  page.pickFirmPaneTab(pane, 'a')
+  assert.deepEqual(ids(), ['a*', 'b'])
+  page.closeFirmPaneTab(pane, 'a')
+  assert.deepEqual(ids(), ['b*'])
+  assert.equal(page.firmPanes.length, 1)
+  page.closeFirmPaneTab(pane, 'b')
+  assert.equal(page.firmPanes.length, 0)
+})
+
+test('删掉的对话从那一格的标签里拿走，只有它一条的连格一起收', () => {
+  const page = pageOf({ chatHistoryList: ['a', 'b'].map(id => ({ conversationId: id, title: id })) })
+  page.openFirmBeside({ conversationId: 'a', projectId: null, title: 'a' })
+  const pane = page.firmPanes[0]
+  page.pickFirmPaneTab(pane, 'b')
+  page.takeFromFirmPane(pane, 'b')
+  assert.equal(pane.conversationId, 'a')
+  assert.deepEqual(pane.tabs, ['a'])
+  page.takeFromFirmPane(pane, 'a')
+  assert.equal(page.firmPanes.length, 0)
+})
+
+test('别的案件那一格：开一条新的再点回去，标题和只读还是它自己的', async () => {
+  const before = globalThis.firmChats
+  globalThis.firmChats = async () => [{ conversationId: 'x', title: '给出租人的回函', sourceChannel: '客户助手' }, { conversationId: 'y', title: '比较续约稿' }]
+  try {
+    const page = pageOf()
+    page.openFirmBeside({ conversationId: 'x', projectId: 9, projectName: '南桥', title: '给出租人的回函', sourceChannel: '客户助手' })
+    const pane = page.firmPanes[0]
+    await new Promise(done => setImmediate(done))
+    page.showInFirmPane(pane, null)
+    assert.equal(page.firmPaneTitle(pane), '')
+    assert.equal(page.firmPaneReadOnly(pane), null)
+    assert.equal(page.firmPaneTabs(pane)[0].title, '给出租人的回函')
+    page.pickFirmPaneTab(pane, 'x')
+    assert.equal(page.firmPaneTitle(pane), '给出租人的回函')
+    assert.equal(page.firmPaneReadOnly(pane), '客户助手')
+    page.pickFirmPaneTab(pane, 'y')
+    assert.equal(page.firmPaneReadOnly(pane), null)
+    assert.equal(pane.matter.name, '南桥')
+  } finally { globalThis.firmChats = before }
+})
+
+test('左栏点一条在某一格标签里、眼下没开着的：换到那一格显示，不在中间再开一份', () => {
+  const page = pageOf({ chatHistoryList: ['a', 'b'].map(id => ({ conversationId: id, title: id })) })
+  page.openFirmBeside({ conversationId: 'a', projectId: null, title: 'a' })
+  const pane = page.firmPanes[0]
+  page.pickFirmPaneTab(pane, 'b')
+  assert.equal(page.firmPaneWith('a'), pane)
+  page.openFirmBeside({ conversationId: 'a', projectId: null, title: 'a' })
+  assert.equal(pane.conversationId, 'a')
+  assert.equal(page.firmPanes.length, 1)
 })

@@ -33,12 +33,12 @@
                 />
                 <div v-else-if="entry.type === 'title'" class="stream-title">{{ bubble.title }}</div>
                 <section v-else-if="entry.type === 'execution' || entry.type === 'plan'" class="activity-entry" :class="{ 'activity-entry--plan': entry.type === 'plan' }">
-                  <button type="button" class="activity-summary" :class="{ 'is-working': isActive(entry, index), 'has-error': hasError(entry) }"
+                  <button v-if="!isSpread(index)" type="button" class="activity-summary" :class="{ 'is-working': isActive(entry, index), 'has-error': hasError(entry) }"
                     :aria-expanded="isExpanded(entry, index)" @click="toggleEntry(entry, index)">
                     <span>{{ activityLabel(entry, index) }}</span>
                     <span class="activity-chevron" :class="{ open: isExpanded(entry, index) }" aria-hidden="true">›</span>
                   </button>
-                  <AwdFold :open="isExpanded(entry, index)">
+                  <AwdFold :open="isSpread(index) || isExpanded(entry, index)">
                     <div class="activity-details">
                       <TodoProgressCard v-if="entry.type === 'plan'" :todos="entry.data" :live="bubble.isStreaming" />
                       <ProcessCard v-else v-for="(proc, pi) in entry.procs" :key="pi" :process="proc" @reading-interaction="emit('reading-interaction')" />
@@ -592,6 +592,8 @@ const workAt = index => works.value.find(work => work.first === index)
 const workOf = index => works.value.find(work => work.members.includes(index))
 const isWorkOpen = work => !!workOpen.value[work.key]
 const isShown = index => { const work = workOf(index); return !work || isWorkOpen(work) }
+// 点开过总述那一行，里面就直接是每一步，不再各带一行总述；计划照旧留着「计划 · 2/3」
+const isSpread = index => { const work = workOf(index); return !!work && work.key in workOpen.value && timeline.value[index].type === 'execution' }
 const toggleWork = work => {
   emit('reading-interaction')
   workOpen.value = { ...workOpen.value, [work.key]: !isWorkOpen(work) }

@@ -103,7 +103,7 @@ function view(items, { streaming = false, reading = false } = {}) {
     t: (key, named, n) => i18n.global.t(key, named || {}, n), defineProps: () => ({ bubble, isLatest: true, fileChanges: [], startFileId: 7 }), defineEmits: () => () => {},
     visibleChatTimeline: () => timeline, isTimelineEntryActive, APPROVAL_PLAN_TYPES, toolDisplayName: () => '编辑', groupTurn, runCounts, ...errors,
   }
-  const api = new Function(...Object.keys(deps), script + '\nstopTicker(); return { workAt, isShown, toggleWork, toggleEntry, workLabel, workHasError, timeline }')(...Object.values(deps))
+  const api = new Function(...Object.keys(deps), script + '\nstopTicker(); return { workAt, isShown, isSpread, toggleWork, toggleEntry, workLabel, workHasError, timeline }')(...Object.values(deps))
   return { ...api, bubble, shown: () => timeline.map((_, i) => api.isShown(i)) }
 }
 
@@ -115,6 +115,19 @@ test('a finished turn shows one sentence and the answer; a click brings the step
   assert.deepEqual(v.shown(), [true, true, true])
   v.toggleWork(v.workAt(0))
   assert.deepEqual(v.shown(), [false, false, true])
+})
+
+test('once the sentence is opened, the steps are listed straight away, without a second summary', () => {
+  const v = view([read(1, 'a'), edit('甲')])
+  const steps = v.timeline.value.findIndex(entry => entry.type === 'execution')
+  assert.equal(v.isSpread(steps), false)
+  v.toggleWork(v.workAt(0))
+  assert.equal(v.isSpread(steps), true)
+  assert.equal(v.timeline.value.some((entry, i) => entry.type !== 'execution' && v.isSpread(i)), false)
+  assert.match(source, /class="activity-summary"[^>]*v-if="!isSpread\(index\)"|v-if="!isSpread\(index\)"[^>]*class="activity-summary"/)
+  // 只有一步、没有外面那一行时，照旧自己写总述
+  const single = view([])
+  assert.equal(single.isSpread(0), false)
 })
 
 test('an edit that was not written, or a step that failed, is said on that line in red', () => {

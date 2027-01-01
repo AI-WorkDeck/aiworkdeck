@@ -39,7 +39,7 @@
               :is="'button'" v-if="item.pendingCount > 0" type="button" class="firm-count" :title="$t('assistants.pendingBadge', { count: item.pendingCount }, item.pendingCount)"
               :aria-label="$t('assistants.pendingBadge', { count: item.pendingCount }, item.pendingCount)" @click="openPending(item)">{{ item.pendingCount > 99 ? '99+' : item.pendingCount }}</component>
             <component
-              :is="'button'" v-if="item.talks.length" type="button" class="firm-icon firm-hover firm-assistant-fold" :aria-expanded="item.open ? 'true' : 'false'"
+              :is="'button'" v-if="item.talks.length" type="button" class="firm-icon firm-assistant-fold" :aria-expanded="item.open ? 'true' : 'false'"
               :title="$t(item.open ? 'workbench.firm.hideChats' : 'workbench.firm.showChats')" :aria-label="$t(item.open ? 'workbench.firm.hideChats' : 'workbench.firm.showChats')" @click="toggleAssistant(item)"><FirmGlyph name="chevronRight" class="firm-chevron" :class="{ open: item.open }" /></component>
           </div>
           <AwdFold :open="item.open">
@@ -523,10 +523,9 @@ export default {
 .firm-assistant.is-unread .firm-assistant-line { color: var(--awd-text); }
 .firm-side .firm-count { position: absolute; inset-inline-end: 8px; top: 7px; min-width: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--awd-accent); color: var(--awd-text-on-accent); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 .firm-assistant:has(.firm-count) .firm-line-row:first-child { padding-inline-end: 32px; }
+/* 一直露着：只在悬停时出现，就看不出这一行能点开 */
 .firm-assistant-fold { position: absolute; inset-inline-end: 5px; bottom: 3px; width: 22px; height: 22px; }
-.firm-assistant.has-chats:is(:hover, .is-open, :has(.firm-hover:focus-visible)) .firm-line-row:nth-child(2) { padding-inline-end: 22px; }
-/* 只认直接的一层：页面最外层在看助理时也带 firm-assistant 这个类名 */
-.firm-assistant:hover > .firm-hover, .firm-assistant.is-open > .firm-hover { opacity: 1; }
+.firm-assistant.has-chats .firm-line-row:nth-child(2) { padding-inline-end: 22px; }
 .firm-chat.is-assistant { padding-inline-start: 32px; }
 
 .firm-split { flex: none; position: relative; height: 1px; margin: 0; background: var(--awd-border-subtle); cursor: row-resize; touch-action: none; }

@@ -5577,7 +5577,8 @@ $color-accent: var(--awd-mint); // Mint Green
   background: transparent;
   border-bottom-color: transparent;
 }
-.page-project-overview.firm-mode .side-panel-ai :deep(.chat-header) { padding: 4px 8px; }
+.page-project-overview.firm-mode .side-panel-ai :deep(.chat-header),
+.page-project-overview.firm-mode .firm-pane-col :deep(.chat-header) { padding: 4px 8px; }
 /* 输入框两边和正文对齐：正文每边留 12px，右边还有 12px 的定位条。单独一条时左边也让出 12px，整列居中。
    定位条第 4 轮才出现，没有它时先把这 12px 空着，出现时版面不跳 */
 .page-project-overview.firm-mode .side-panel-ai :deep(.message-area:not(:has(.chat-turn-rail))),
@@ -5587,7 +5588,8 @@ $color-accent: var(--awd-mint); // Mint Green
 .page-project-overview.firm-mode:not(.firm-split):not(.chat-canvas-open) .side-panel-ai :deep(.message-area) { padding-inline-start: 12px; }
 .page-project-overview.firm-mode:not(.firm-split):not(.chat-canvas-open) .side-panel-ai :deep(.input-area-wrapper) { width: calc(100% - 48px); padding-inline: 0; }
 // 展开的步骤：一步一行字，箭头跟在名字后面。做完的不写「已完成」，在做的和出错的照写；复制指到那一行才出来。
-.page-project-overview.firm-mode .side-panel-ai {
+.page-project-overview.firm-mode .side-panel-ai,
+.page-project-overview.firm-mode .firm-pane-col {
   :deep(.activity-details .process-body) { padding-inline: 0; }
   :deep(.activity-details .process-item) { margin-bottom: 2px; }
   :deep(.activity-details .process-divider) { display: none; }
@@ -5601,7 +5603,16 @@ $color-accent: var(--awd-mint); // Mint Green
   :deep(.tool-row:hover .tool-copy),
   :deep(.tool-row:has(.output-chevron.is-rotated) .tool-copy) { opacity: 1; }
 }
-[dir='rtl'] .page-project-overview.firm-mode .side-panel-ai :deep(.tool-right .output-chevron:not(.is-rotated)) { transform: rotate(90deg); }
+[dir='rtl'] .page-project-overview.firm-mode :is(.side-panel-ai, .firm-pane-col) :deep(.tool-right .output-chevron:not(.is-rotated)) { transform: rotate(90deg); }
+// 回答下面的按钮：只留图标，名字在悬停提示里（读屏照念）；「用到文档」常用，留着字。
+.page-project-overview.firm-mode .side-panel-ai,
+.page-project-overview.firm-mode .firm-pane-col {
+  :deep(.bubble-toolbar) { gap: 2px; margin-inline-start: -5px; }
+  :deep(.bubble-toolbar .msg-act-trigger) { box-sizing: border-box; height: 24px; padding: 0 5px; border-color: transparent; background: transparent; color: var(--awd-text-3); }
+  :deep(.bubble-toolbar .msg-act-trigger:hover),
+  :deep(.bubble-toolbar .msg-act-trigger.active) { background: var(--awd-surface-2); color: var(--awd-text); }
+  :deep(:is(.msg-copy-btn, .msg-vault-btn, .msg-regen-btn) span) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 .page-project-overview.firm-mode .right-dock-tabs { background: transparent; }
 .page-project-overview.firm-mode .right-dock-tab-text { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 

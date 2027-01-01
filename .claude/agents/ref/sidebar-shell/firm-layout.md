@@ -14,7 +14,7 @@
 | `components/firm/FirmSidebar.vue`、`firmModel.js` | 左栏。状态、排序、搜索、展开都是 `firmModel.js` 里的纯函数 |
 | `components/firm/FirmChatPane.vue` | 并排的一格：自己的 `ChatInterface`，自己取历史 |
 | `components/firm/FirmStart.vue`、`FirmFiles.vue` | 空对话里选案件；右侧文件清单 |
-| `components/firm/FirmChatTabs.vue` | 主对话顶上的对话标签 |
+| `components/firm/FirmChatTabs.vue` | 每一格对话顶上的标签，主对话和并排的共用 |
 | `components/firm/FirmRail.vue`、`pages/project-overview/firmTrail.js` | 最左边的窄图标栏；后退前进的记录 |
 | `components/AwdFold.vue` | 展开收起的动效，减少动效时直接切换 |
 
@@ -61,10 +61,13 @@
 
 - 套餐用量（`utils/planUsage.js`）：只在左栏底部、正在用 ChatGPT 套餐时显示，数字来自桌面端 `host.ownAi.planUsage()`。没读到、已过恢复时间、老桌面端没有这个方法：**什么都不放，不放空条**。用到 80% 起把恢复时间一直写出来，其余放在悬停里。
 
-### 主对话顶上的标签
-- `components/firm/FirmChatTabs.vue`，只在事务所的主对话，放进 `ChatInterface` 的 `title` 插槽。存 sessionStorage `awd_firm_chat_tabs`，每个案件各记各的，最多 12 个。
+### 对话标签
+- `components/firm/FirmChatTabs.vue`，只在事务所。主对话的放进 `ChatInterface` 的 `title` 插槽。存 sessionStorage `awd_firm_chat_tabs`，每个案件各记各的，最多 12 个。
 - 「×」只拿走标签，不删对话，在跑的接着跑。关当前的要先把旁边那条打开（`loadHistoryChat` 返回 false 就都留着），不能先拿走标签。
-- 并排开着的、别的案件的对话不进这一排。
+- 已经在某一格标签里的、别的案件的对话，不进主对话这一排。
+- 并排的每一格也有自己的一排，记在 `firmPanes[].tabs`，不存盘。这一格换成哪条一律走 `showInFirmPane`：它同时记标签、换别的案件的标题和只读；直接改 `pane.conversationId`，标题就会留成上一条的。
+- 别的案件的标签标题来自 `pane.chats`，开这一格时就取（`loadFirmPaneChats`）。
+- 关最后一个标签就是关这一格；「⋯」里另有「关闭这一栏」。
 
 ### 开始页（空对话）
 - `FirmStart.vue` 放进 `ChatInterface` 空状态：标题、一排「在哪里办」、输入框、常用任务。「直接聊」落在临时工作区；当前案件的签再点一次就是直接聊。写了一半的字跟着走（`moveFirmDraft`）。
@@ -81,6 +84,8 @@
 
 ### 展开的步骤
 - 事务所里步骤行更轻（`project-overview.scss` 末段）：没有底色，做完的不写「已完成」，出错和进行中照写，复制按钮指到那一行才出来。结构和类名仍是 `ProcessCard.vue` 那一份，另两种布局不变。
+- 收起的那行点开后直接列每一步，里面不再写第二遍总述（`RootBubble.vue` 的 `isSpread`，三种布局都一样）。
+- 回答下面的按钮在事务所里没有边框，只留图标，文字留给读屏和悬停提示；「用到文档」照旧写字。
 
 ### 验证
 `node --test tests/firm/*.test.mjs tests/project-home/chat-mode.test.mjs tests/project-home/chat-opening.test.mjs`、`npm run check:nav`、`npm run check:emits`。改左栏或并排时，浅色、深色、窄窗口各看一遍真界面。

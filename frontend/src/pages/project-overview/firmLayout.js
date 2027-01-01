@@ -17,8 +17,8 @@ const FIRM_TABS_MAX = 12
 const readFirmTabs = () => { try { return JSON.parse(sessionStorage.getItem(FIRM_TABS_KEY)) || {} } catch { return {} } }
 
 export const firmLayoutData = () => ({
-  // 并排的对话：[{ key, conversationId, matter }]。conversationId 空 = 还没说第一句；
-  // matter 空 = 就是打开着的案件，否则是另一个案件 { id, name, title, sourceChannel }
+  // 并排的对话：[{ key, conversationId, matter, tabs }]。conversationId 空 = 还没说第一句；
+  // matter 空 = 就是打开着的案件，否则是另一个案件 { id, name, title, sourceChannel }；tabs 是这一格打开过的几条
   firmPanes: [],
   firmDropPane: null, // 正把文件拖到哪一条上
   firmFilesOpen: false, // 开着文件标签时，点「文件」回到清单
@@ -27,6 +27,16 @@ export const firmLayoutData = () => ({
   firmTrailState: firmTrail.state(), // 顶栏后退 / 前进各能不能走
   firmTabs: [], // 这个案件里打开过的对话，按打开的先后
 })
+
+/** 一排标签：打开过、还在的那几条；正开着的始终在。chats 空 = 清单还没取到，先都留着 */
+const chatTabs = (ids, current, chats, titleOfCurrent = '') => {
+  const known = new Map((chats || []).map(chat => [String(chat.conversationId), chat]))
+  const tabs = ids.filter(id => id === current || !chats || known.has(id))
+    .map(id => ({ id, title: known.get(id)?.title || (id === current ? titleOfCurrent : ''), active: id === current, runStatus: known.get(id)?.runStatus || null, unread: !!known.get(id)?.unread && id !== current }))
+  return tabs.some(tab => tab.active) ? tabs : [...tabs, { id: current, title: known.get(current)?.title || titleOfCurrent, active: true, runStatus: null, unread: false }]
+}
+/** 关掉当前的换到哪条：右边那条，没有就左边 */
+const tabBeside = (tabs, at) => tabs[at + 1] || tabs[at - 1]
 
 /** 窄图标栏里图标库没有的两个 */
 const RAIL_ICONS = {
@@ -61,10 +71,7 @@ export const firmLayoutComputed = {
   /** 对话顶上的标签：打开过、还在、没并排开着的；正开着的那条始终在 */
   firmChatTabs() {
     const current = String(this.currentConversationId || '')
-    const chats = new Map((this.chatHistoryList || []).map(chat => [String(chat.conversationId), chat]))
-    const tabs = this.firmTabs.filter(id => id === current || (chats.has(id) && !this.firmBesideIds.includes(id)))
-      .map(id => ({ id, title: chats.get(id)?.title || '', active: id === current, runStatus: chats.get(id)?.runStatus || null, unread: !!chats.get(id)?.unread && id !== current }))
-    return tabs.some(tab => tab.active) ? tabs : [...tabs, { id: current, title: chats.get(current)?.title || '', active: true, runStatus: null, unread: false }]
+    return chatTabs(this.firmTabs.filter(id => id === current || !this.firmPaneWith(id)), current, this.chatHistoryList || [])
   },
   firmPanesShown() { return this.isFirmMode && !this.firmAssistantShown && this.firmPanes.length > 0 },
   firmBesideIds() { return this.firmPanes.map(pane => pane.conversationId).filter(Boolean).map(String) },
@@ -114,6 +121,11 @@ export const firmLayoutMethods = {
   firmPaneOf(conversationId) {
     return conversationId ? this.firmPanes.find(pane => String(pane.conversationId || '') === String(conversationId)) || null : null
   },
+  /** 标签排里有这条对话的那一格，不一定正开着 */
+  firmPaneWith(conversationId) {
+    const id = String(conversationId || '')
+    return id ? this.firmPanes.find(pane => pane.tabs.includes(id) || String(pane.conversationId || '') === id) || null : null
+  },
   firmPaneChat(pane) { return (pane && this._firmPaneRefs?.get(pane.key)?.chat()) || null },
   /** 开着这条对话的那一格；没在并排里就是主对话 */
   chatPaneFor(conversationId) {
@@ -126,7 +138,8 @@ export const firmLayoutMethods = {
   addFirmPane(conversationId = null, matter = null) {
     if (!this.firmCanSplit) return
     this._firmPaneSeq = (this._firmPaneSeq || 0) + 1
-    this.firmPanes.push({ key: this._firmPaneSeq, conversationId: conversationId || null, matter })
+    this.firmPanes.push({ key: this._firmPaneSeq, conversationId: conversationId || null, matter, tabs: conversationId ? [String(conversationId)] : [] })
+    if (matter) this.loadFirmPaneChats(this.firmPanes[this.firmPanes.length - 1])
     this.$nextTick(() => {
       this.triggerWorkbenchResize()
       // 窄窗口里整排横着滚：新开的那格要看得见
@@ -136,7 +149,7 @@ export const firmLayoutMethods = {
   },
   openFirmBeside({ conversationId, projectId, projectName, title, sourceChannel }) {
     const mainId = this.$refs.chatInterface?.currentConversationId || this.currentConversationId
-    if (this.firmPaneOf(conversationId) || String(conversationId) === String(mainId || '')) return this.focusFirmChat(conversationId)
+    if (this.firmPaneWith(conversationId) || String(conversationId) === String(mainId || '')) return this.focusFirmChat(conversationId)
     this.leaveFirmAssistant()
     const at = this.unreadConversations.indexOf(conversationId)
     if (at >= 0) this.unreadConversations.splice(at, 1)
@@ -145,6 +158,8 @@ export const firmLayoutMethods = {
   },
   focusFirmChat(conversationId) {
     this.leaveFirmAssistant()
+    const pane = this.firmPaneWith(conversationId)
+    if (pane) this.pickFirmPaneTab(pane, String(conversationId))
     this.$nextTick(() => this.chatPaneFor(conversationId)?.focusComposer?.())
   },
   dropFirmPane(pane) {
@@ -167,29 +182,74 @@ export const firmLayoutMethods = {
   /** 从这一格再并排开一条新的：和它同一个案件 */
   splitFirmPane(pane) { this.addFirmPane(null, pane.matter && { ...pane.matter, title: '', sourceChannel: null }) },
   onFirmPaneConversation(pane, id) {
-    pane.conversationId = id || null
+    this.showInFirmPane(pane, id)
     if (id) this.refreshFirmPane(pane)
   },
+
+  // ---- 每一格自己的标签 ----
+  firmPaneTabs(pane) {
+    return chatTabs(pane.tabs, String(pane.conversationId || ''), pane.matter ? pane.chats : this.chatHistoryList || [], this.firmPaneTitle(pane))
+  },
+  /** 这一格换成另一条：记进它的标签，别的案件的标题、只读跟着换 */
+  showInFirmPane(pane, id) {
+    if (pane.matter && String(id || '') !== String(pane.conversationId || '')) {
+      const chat = (pane.chats || []).find(item => String(item.conversationId) === String(id)) || {}
+      pane.matter = { ...pane.matter, title: chat.title || '', sourceChannel: chat.sourceChannel || null }
+    }
+    pane.conversationId = id || null
+    if (id && !pane.tabs.includes(String(id))) pane.tabs = [...pane.tabs, String(id)].slice(-FIRM_TABS_MAX)
+  },
+  pickFirmPaneTab(pane, id) {
+    const at = this.unreadConversations.indexOf(id)
+    if (at >= 0) this.unreadConversations.splice(at, 1)
+    if (id === String(pane.conversationId || '')) return
+    this.showInFirmPane(pane, id)
+    if (pane.matter) this.refreshFirmPane(pane)
+  },
+  /** 关标签不删对话。关的是正开着的就换到旁边那条；最后一条关了，这一格也收起 */
+  closeFirmPaneTab(pane, id) {
+    const tabs = this.firmPaneTabs(pane)
+    const at = tabs.findIndex(tab => tab.id === id)
+    if (at < 0) return
+    if (tabs.length === 1) return this.closeFirmPane(pane)
+    if (tabs[at].active) this.pickFirmPaneTab(pane, tabBeside(tabs, at).id)
+    pane.tabs = pane.tabs.filter(item => item !== id)
+  },
+  /** 这条对话删掉了，或者换到中间去了：从那一格拿走，只有它一条的连格一起收 */
+  takeFromFirmPane(pane, conversationId) {
+    const tabs = this.firmPaneTabs(pane)
+    if (tabs.length === 1 && tabs[0].active) return this.dropFirmPane(pane)
+    this.closeFirmPaneTab(pane, String(conversationId))
+    pane.tabs = pane.tabs.filter(id => id !== String(conversationId))
+  },
+  /** 别的案件的清单：给这一格的标签标题和状态 */
+  async loadFirmPaneChats(pane) {
+    try { pane.chats = await getAiConversations(pane.matter.id) || [] } catch { /* 留着上次的 */ }
+  },
+  /** 随打开着的案件那份清单一起刷新；只有一个标签的用不上 */
+  refreshFirmPaneTabs() { this.firmPanes.forEach(pane => { if (pane.matter && pane.tabs.length > 1) this.loadFirmPaneChats(pane) }) },
   /** 标题、只读按后端的重取：打开着的案件看历史清单，别的案件单独取，并让左栏跟上 */
   async refreshFirmPane(pane) {
     const { matter, conversationId } = pane
     if (!matter) return this.fetchChatHistory(true)
     this.$refs.firmSidebar?.reloadConversations(matter.id)
     if (!conversationId) return
-    try {
-      const chat = (await getAiConversations(matter.id) || []).find(item => item.conversationId === conversationId)
-      // 取的这会儿又换了一条：以后来的为准
-      if (chat && pane.conversationId === conversationId) pane.matter = { ...matter, title: chat.title || '', sourceChannel: chat.sourceChannel || null }
-    } catch { /* 留着现在的标题 */ }
+    await this.loadFirmPaneChats(pane)
+    const chat = (pane.chats || []).find(item => item.conversationId === conversationId)
+    // 取的这会儿又换了一条：以后来的为准
+    if (chat && pane.conversationId === conversationId) pane.matter = { ...matter, title: chat.title || '', sourceChannel: chat.sourceChannel || null }
   },
   /** 换成从原对话分出来的那条：分出来的都能接着聊，不带原来的只读 */
   setFirmPaneBranch(pane, conversationId) {
-    pane.conversationId = conversationId
+    this.showInFirmPane(pane, conversationId)
     if (!pane.matter) return
     pane.matter = { ...pane.matter, sourceChannel: null }
     this.refreshFirmPane(pane)
   },
-  firmPaneLinks(pane) { return pane.matter ? [{ key: 'matter', label: this.$t('workbench.firm.goMatter') }] : [] },
+  firmPaneLinks(pane) {
+    return [...(pane.matter ? [{ key: 'matter', label: this.$t('workbench.firm.goMatter') }] : []), { key: 'close', label: this.$t('workbench.firm.closePane') }]
+  },
+  openFirmPaneLink(pane, key) { return key === 'close' ? this.closeFirmPane(pane) : this.goFirmPaneMatter(pane) },
   /** 换到这一格的案件，这条对话放到中间；带着文件就一起打开 */
   goFirmPaneMatter(pane, fileId = null) {
     const chat = pane.conversationId ? `&conversationId=${encodeURIComponent(pane.conversationId)}` : '&newChat=1'
@@ -287,7 +347,7 @@ export const firmLayoutMethods = {
     const at = tabs.findIndex(tab => tab.id === id)
     if (at < 0) return
     if (tabs[at].active) {
-      const next = tabs[at + 1] || tabs[at - 1]
+      const next = tabBeside(tabs, at)
       // 旁边那条没打开成：这条还开着，标签也留着
       if (next?.id) { if (!(await this.loadHistoryChat({ conversationId: next.id }))) return }
       else if (id) this.startFirmChat(null)

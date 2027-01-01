@@ -354,7 +354,6 @@
        <view class="chat-header-title-row">
           <slot name="title">
           <view class="header-left">
-             <text v-if="otherMatter" class="other-matter-name" :title="otherMatter">{{ otherMatter }}</text>
              <text ref="projectNameEl" class="project-name-display" :title="projectNameOverflow ? chatHeaderTitle : null" @mouseenter="syncProjectNameOverflow">{{ chatHeaderTitle }}</text>
           </view>
           </slot>
@@ -396,7 +395,7 @@
                    @edit-rules="showMoreMenu = false; openBuiltinWorkflowEditor(contractReviewWorkflow, contractReviewWorkflow?.activeVersionId)"
                    @toggle-suggestion="chatSuggestions.toggle" @toggle-decision-assist="toggleDecisionAssist" />
              </view>
-             <view v-if="!assistantMode && pane !== 'main'" class="icon-btn chat-close-btn" @tap="$emit('close')" :title="$t('common.close')">
+             <view v-if="!assistantMode && !pane" class="icon-btn chat-close-btn" @tap="$emit('close')" :title="$t('common.close')">
                 <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
@@ -6999,16 +6998,6 @@ export default {
   flex: 1;
   min-width: 0;
   margin-inline-end: 6px;
-}
-
-.header-left .other-matter-name {
-  flex: 0 1 auto;
-  max-width: 45%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--awd-panel-fs);
-  color: var(--awd-text-2);
 }
 
 .header-left .project-name-display {

@@ -475,6 +475,7 @@ export default {
     openBeside: '并排打开',
     otherMatter: '另一个案件',
     goMatter: '打开这个案件',
+    closePane: '关闭这一栏',
     openMatterFirst: '请先打开案件「{name}」',
     dropOtherMatter: '这条对话属于「{name}」，不能放入这个案件的文件',
     otherMatterRefused: '没有执行：这条对话属于案件「{name}」，版本操作要先打开这个案件才能做。请告诉用户：在这条对话的「⋯」里点「打开这个案件」，再继续。',

@@ -12,7 +12,7 @@
           <bdi class="firm-tab-title">{{ tab.title }}</bdi>
         </component>
         <component
-          :is="'button'" v-if="tab.id || rows.length > 1" type="button" class="firm-tab-close" tabindex="-1"
+          :is="'button'" v-if="canClose(tab)" type="button" class="firm-tab-close" tabindex="-1"
           :title="$t('common.close')" :aria-label="$t('workbench.firm.closeTab', { name: tab.title })" @click="$emit('close', tab.id)">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" /></svg>
         </component>
@@ -31,6 +31,7 @@ export default {
   name: 'FirmChatTabs',
   props: {
     tabs: { type: Array, default: () => [] }, // [{ id（空 = 还没说第一句）, title, active, runStatus, unread }]
+    closeLast: { type: Boolean, default: false }, // 并排的那几格：只剩一条空的也能关，关了这一格就收起
   },
   emits: ['select', 'close', 'new'],
   computed: {
@@ -45,10 +46,11 @@ export default {
   watch: { activeKey: { flush: 'post', handler() { this.reveal() } } },
   mounted() { this.reveal() },
   methods: {
+    canClose(tab) { return !!tab.id || this.rows.length > 1 || this.closeLast },
     /** 放不下时整排横着滚：当前那个要看得见 */
     reveal() { this.$refs.list?.querySelector('.is-active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }) },
     onMiddle(event, tab) {
-      if (event.button !== 1 || (!tab.id && this.rows.length < 2)) return
+      if (event.button !== 1 || !this.canClose(tab)) return
       event.preventDefault()
       this.$emit('close', tab.id)
     },
@@ -58,7 +60,7 @@ export default {
       if (at < 0) return
       if (event.key === 'Delete' || event.key === 'Backspace') {
         event.preventDefault()
-        if (this.rows[at].id || this.rows.length > 1) this.$emit('close', this.rows[at].id)
+        if (this.canClose(this.rows[at])) this.$emit('close', this.rows[at].id)
         return
       }
       const ahead = getComputedStyle(this.$refs.list).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight'

@@ -2359,6 +2359,7 @@
               :more-links="firmPaneLinks(pane)"
               :conversation-id="pane.conversationId"
               :title="firmPaneTitle(pane)"
+              :tabs="firmPaneTabs(pane)"
               :visible="firmPanesShown"
               :project-name="pane.matter ? pane.matter.name : isLooseWorkspace ? $t('workbench.looseFiles') : project.name"
               :can-split="firmCanSplit"
@@ -2371,8 +2372,10 @@
               :read-active-pointer="fileId => readFirmPanePointer(pane, fileId)"
               :external-read-only="firmPaneReadOnly(pane)"
               @conversation="onFirmPaneConversation(pane, $event)"
+              @select-tab="pickFirmPaneTab(pane, $event)"
+              @close-tab="closeFirmPaneTab(pane, $event)"
               @split="splitFirmPane(pane)"
-              @open-link="goFirmPaneMatter(pane)"
+              @open-link="openFirmPaneLink(pane, $event)"
               @close="closeFirmPane(pane)"
               @fork-conversation="forkPluginConversation(pane)"
               @fork-from-message="branchConversationFromMessage($event, pane)"
@@ -10195,6 +10198,7 @@ export default {
       // The drawer should only open when user clicks the toggle button (toggleHistoryDrawer)
       try {
           const res = await getAiConversations(this.projectId)
+          this.refreshFirmPaneTabs?.()
           // 后台任务「跑完未读」检测：上次快照 RUNNING → 本次终态，且不是当前正看的
           // 会话 → 记为未读（蓝点），点开该会话时清除
           const prevStatuses = this.convStatusSnapshot || {}
@@ -10257,14 +10261,14 @@ export default {
         if (this._chatLeft) return false
         // 正在打开的就是它（连点了两下）：还是那一次
         if (this._chatOpening?.id === chat.conversationId) return this._chatOpening.done
-        const beside = this.firmPaneOf?.(chat.conversationId)
+        const beside = this.firmPaneWith?.(chat.conversationId)
         if (beside && this.isFirmMode && !chat.restartRecovery) {
             // 已经并排开着：看那一格，不再开第二份
             this.showHistoryDrawer = false
             this.focusFirmChat(chat.conversationId)
             return true
         }
-        if (beside) this.dropFirmPane(beside)
+        if (beside) this.takeFromFirmPane(beside, chat.conversationId)
         const opening = this.beginChatOpening(chat.conversationId)
         let opened = false
         this.currentConversationId = chat.conversationId
@@ -10410,8 +10414,8 @@ export default {
                 this.cancelChatOpening()
                 this.showOpenConversation()
             }
-            const beside = this.firmPaneOf?.(chat.conversationId)
-            if (beside) this.dropFirmPane(beside)
+            const beside = this.firmPaneWith?.(chat.conversationId)
+            if (beside) this.takeFromFirmPane(beside, chat.conversationId)
             // 新建对话的 ID 由 ChatInterface 持有，宿主只在加载历史时更新自己的 ID。
             // 删除成功后立即读取当前面板，先清理再刷新列表，避免刷新期间切换的新会话被清空。
             const activeId = this.$refs.chatInterface
@@ -10700,7 +10704,7 @@ export default {
     },
 
     openFirmConversation({ projectId, conversationId }) {
-      if (this.firmPaneOf(conversationId)) return this.focusFirmChat(conversationId)
+      if (this.firmPaneWith(conversationId)) return this.focusFirmChat(conversationId)
       if (String(projectId) !== String(this.projectId)) {
         this.leaveWorkbench(`/pages/project-overview/project-overview?id=${projectId}&mode=firm&conversationId=${encodeURIComponent(conversationId)}`)
         return

@@ -29,6 +29,7 @@
 - **对话按时间线分层（2026-09-15，dev-board#646，取代 #584 的固定活动面板）**：`ChatInterface` 仍用 `AgentMessage/chatTurns.mjs` 按 USER 分轮（`.conversation-turn` + `.message-row.user/.assistant`，保留原 bubbles 与全局索引），但思考/执行/任务/产物/正文**全部回到消息流里按发生顺序渲染**，顺序由 `AgentMessage/chatTimeline.mjs` 决定。`TurnActivityPanel.vue` / `TitleCard.vue` / `RootBubble` 的 `hideActivity` / 固定活动面板入口 / 28 个 `chat.activity*` 文案键（只留下 ChatInterface 还在用的 `activityBackToLatest`）**已整体删除**；「待回答/审批的常驻定位入口」以浮条形态补回（dev-board#663，见下条）。后台任务取消仍走输入区与 BackgroundTaskIndicator，不混用生命周期。
   - **答完后中间几步收成一行（dev-board#3182）**：分段与计数都在 `AgentMessage/turnWork.mjs`（纯函数，只用相对 import）。`groupTurn(timeline, content)` 把连着的思考/执行/计划和夹在中间的短旁白（单段、≤120 字）合成一段；只有一步不合，长旁白、标题、产出卡、提问卡会断开，**最后一段正文永远留在外面**。`runCounts(procs, startFileId)` 出「读了 2 份文件，改了 1 份文件」，同一份只算一次，认不出是哪份就归进「另有 N 项操作」，不编数。
     ① 条目**不搬进外层容器**：每条一个 `.turn-row`，里面两个 `AwdFold`（收起行、条目本身），一起开合；搬动会重建组件、丢掉各自的展开状态。行距靠 `.turn-row` 的负外边距加 `.turn-entry` 的内边距，收起后才不留空隙。
+    外面那一行点开后，里面的执行段不再显示自己的 `.activity-summary`，直接列每一步（`isSpread`）；没有外面那一行时照旧。
     ② 正在回答时不收。刚答完那一刻，人往上翻着读（`inject('chatReading')`，由 ChatInterface 提供）、选着里面的字、点开过里面的步骤，就先摊着。
     ③ 没写进去、失败、等确认都写在收起的那一行上，不许因为收起就看不见。
     ④ `RootBubble`/`ThinkingCard` 的 setup 被多处单测去掉单行 import 后用替身跑：import 写单行，新引入的函数要加进替身名单（`tests/chat/turn-writes.test.mjs`、`tests/project-home/root-bubble-awaiting-approval.test.mjs`、`tests/chat/turn-work.test.mjs`）。
