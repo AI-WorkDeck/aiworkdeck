@@ -518,6 +518,8 @@ export default {
     resize: '调整助理区的高度',
     mattersEmpty: '新建一个案件，或打开已有的',
     noChats: '还没有对话',
+    chatTabs: '打开着的对话',
+    closeTab: '关闭「{name}」',
     newChatIn: '在这个案件里新建对话',
     showMore: '还有 {count} 条',
     showLess: '收起',

@@ -352,10 +352,12 @@
     <!-- 1. Header Actions (Round-2 P1: clean two-row header so matter title is never crushed to 5 chars) -->
     <view class="chat-header">
        <view class="chat-header-title-row">
+          <slot name="title">
           <view class="header-left">
              <text v-if="otherMatter" class="other-matter-name" :title="otherMatter">{{ otherMatter }}</text>
              <text ref="projectNameEl" class="project-name-display" :title="projectNameOverflow ? chatHeaderTitle : null" @mouseenter="syncProjectNameOverflow">{{ chatHeaderTitle }}</text>
           </view>
+          </slot>
           <view class="header-window-actions">
              <component :is="'button'" v-if="pane" type="button" class="icon-btn chat-split-btn" :disabled="!canSplit" :title="$t('workbench.firm.splitChat')" :aria-label="$t('workbench.firm.splitChat')" @click="$emit('split')">
                 <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

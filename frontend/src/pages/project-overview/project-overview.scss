@@ -5577,6 +5577,7 @@ $color-accent: var(--awd-mint); // Mint Green
   background: transparent;
   border-bottom-color: transparent;
 }
+.page-project-overview.firm-mode .side-panel-ai :deep(.chat-header) { padding: 4px 8px; }
 /* 输入框两边和正文对齐：正文每边留 12px，右边还有 12px 的定位条。单独一条时左边也让出 12px，整列居中。
    定位条第 4 轮才出现，没有它时先把这 12px 空着，出现时版面不跳 */
 .page-project-overview.firm-mode .side-panel-ai :deep(.message-area:not(:has(.chat-turn-rail))),

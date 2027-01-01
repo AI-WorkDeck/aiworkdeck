@@ -11,6 +11,11 @@ import { getAiConversations } from '@/services/api.js'
 /** 主对话之外还能再开几条：再多每条就窄得读不了 */
 export const FIRM_SIDE_PANES_MAX = 2
 
+/** 每个案件各有一排对话标签，只记在这个窗口里；太多时先拿掉最早打开的 */
+const FIRM_TABS_KEY = 'awd_firm_chat_tabs'
+const FIRM_TABS_MAX = 12
+const readFirmTabs = () => { try { return JSON.parse(sessionStorage.getItem(FIRM_TABS_KEY)) || {} } catch { return {} } }
+
 export const firmLayoutData = () => ({
   // 并排的对话：[{ key, conversationId, matter }]。conversationId 空 = 还没说第一句；
   // matter 空 = 就是打开着的案件，否则是另一个案件 { id, name, title, sourceChannel }
@@ -20,6 +25,7 @@ export const firmLayoutData = () => ({
   firmNudge: false, // 老用户升级后提示一次有新布局
   firmSidePane: '', // 左栏换成了什么：'' = 助理和案件，'market' = 插件
   firmTrailState: firmTrail.state(), // 顶栏后退 / 前进各能不能走
+  firmTabs: [], // 这个案件里打开过的对话，按打开的先后
 })
 
 /** 窄图标栏里图标库没有的两个 */
@@ -51,6 +57,14 @@ export const firmLayoutComputed = {
     if (this.firmAssistantShown) return `a:${this.focusedAssistantId}`
     if (this.projectId == null) return ''
     return this.currentConversationId ? `c:${this.projectId}:${this.currentConversationId}` : `p:${this.projectId}`
+  },
+  /** 对话顶上的标签：打开过、还在、没并排开着的；正开着的那条始终在 */
+  firmChatTabs() {
+    const current = String(this.currentConversationId || '')
+    const chats = new Map((this.chatHistoryList || []).map(chat => [String(chat.conversationId), chat]))
+    const tabs = this.firmTabs.filter(id => id === current || (chats.has(id) && !this.firmBesideIds.includes(id)))
+      .map(id => ({ id, title: chats.get(id)?.title || '', active: id === current, runStatus: chats.get(id)?.runStatus || null, unread: !!chats.get(id)?.unread && id !== current }))
+    return tabs.some(tab => tab.active) ? tabs : [...tabs, { id: current, title: chats.get(current)?.title || '', active: true, runStatus: null, unread: false }]
   },
   firmPanesShown() { return this.isFirmMode && !this.firmAssistantShown && this.firmPanes.length > 0 },
   firmBesideIds() { return this.firmPanes.map(pane => pane.conversationId).filter(Boolean).map(String) },
@@ -249,6 +263,36 @@ export const firmLayoutMethods = {
   noteFirmPlace(place) {
     firmTrail.visit(place)
     this.firmTrailState = firmTrail.state()
+    if (place && !place.startsWith('a:')) this.noteFirmTab()
+  },
+
+  // ---- 对话标签 ----
+  /** 换到哪条就把哪条加进这个案件的标签；刚进这个案件时先拿回上次的 */
+  noteFirmTab() {
+    const matter = String(this.projectId)
+    const id = String(this.currentConversationId || '')
+    if (this._firmTabsOf !== matter) {
+      this._firmTabsOf = matter
+      this.firmTabs = readFirmTabs()[matter] || []
+    }
+    if (id && !this.firmTabs.includes(id)) this.keepFirmTabs([...this.firmTabs, id].slice(-FIRM_TABS_MAX))
+  },
+  keepFirmTabs(ids) {
+    this.firmTabs = ids
+    try { sessionStorage.setItem(FIRM_TABS_KEY, JSON.stringify({ ...readFirmTabs(), [String(this.projectId)]: ids })) } catch { /* 存不了就只在眼前有效 */ }
+  },
+  /** 关标签不删对话，正在跑的接着跑。关的是正开着的：换到旁边那条，没有了就开一条新的 */
+  async closeFirmTab(id) {
+    const tabs = this.firmChatTabs
+    const at = tabs.findIndex(tab => tab.id === id)
+    if (at < 0) return
+    if (tabs[at].active) {
+      const next = tabs[at + 1] || tabs[at - 1]
+      // 旁边那条没打开成：这条还开着，标签也留着
+      if (next?.id) { if (!(await this.loadHistoryChat({ conversationId: next.id }))) return }
+      else if (id) this.startFirmChat(null)
+    }
+    if (id) this.keepFirmTabs(this.firmTabs.filter(item => item !== id))
   },
   stepFirmTrail(delta) {
     const place = firmTrail.step(delta)

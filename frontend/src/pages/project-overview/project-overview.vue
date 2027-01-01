@@ -2220,6 +2220,9 @@
                 @manage-skills="goToPluginMarket"
                 @transcribe-audio="onTranscribeAudio"
               >
+                <template v-if="isFirmMode" #title>
+                  <FirmChatTabs :tabs="firmChatTabs" @select="id => loadHistoryChat({ conversationId: id })" @close="closeFirmTab" @new="startFirmChat(null)" />
+                </template>
                 <template v-if="isFirmMode" #home-lead>
                   <FirmStart :projects="switcherProjects" :project-id="projectId" @pick="moveFirmDraft" />
                 </template>
@@ -3145,6 +3148,7 @@ import ChatInterface from '@/components/ChatInterface.vue'
 import ChatModeSidebar from '@/components/chat/ChatModeSidebar.vue'
 import FirmRail from '@/components/firm/FirmRail.vue'
 import FirmSidebar from '@/components/firm/FirmSidebar.vue'
+import FirmChatTabs from '@/components/firm/FirmChatTabs.vue'
 import FirmStart from '@/components/firm/FirmStart.vue'
 import FirmChatPane from '@/components/firm/FirmChatPane.vue'
 import FirmFiles from '@/components/firm/FirmFiles.vue'
@@ -3365,6 +3369,7 @@ export default {
     ChatModeSidebar,
     FirmRail,
     FirmSidebar,
+    FirmChatTabs,
     FirmStart,
     FirmChatPane,
     FirmFiles,
