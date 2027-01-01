@@ -214,7 +214,7 @@ test('左栏改名、置顶、删除走工作台原有的那一套，做完按�
 const sidebar = () => {
   const sfc = readFileSync(new URL('../../src/components/firm/FirmSidebar.vue', import.meta.url), 'utf8')
   const script = sfc.match(/<script>([\s\S]*)<\/script>/)[1].replace(/^import [\s\S]*? from .*$/gm, '').replace('export default', 'return')
-  const names = ['h', 'ICONS', 'FIRST_CONVERSATIONS', 'AwdFold', 'AiAccountSwitch', 'AwdLoadingBlock', 'AwdInlineError', 'AssistantAvatar', 'AssistantCreateDialog', 'TabContextMenu', 'matterAvatar', 'getAiConversations', 'getRecentAiConversations', 'mergeRecent']
+  const names = ['h', 'ICONS', 'FIRST_CONVERSATIONS', 'AwdFold', 'AiAccountSwitch', 'AwdLoadingBlock', 'AwdInlineError', 'AssistantAvatar', 'AssistantCreateDialog', 'TabContextMenu', 'matterAvatar', 'getAiConversations', 'getRecentAiConversations', 'mergeRecent', 'SHUT_SECTIONS_KEY']
   return deps => new Function(...names, script)(...names.map(name => deps[name]))
 }
 
@@ -514,10 +514,44 @@ test('快捷键各做各的：搜索先把左栏放出来，新对话进当前�
   assert.deepEqual(done, ['focus', ['new', null], ['new', '9'], 'files', 1, -1])
 })
 
+test('左栏两段收放：记住收着哪段，两段高度一起走，收着的那段到最后才隐去，减少动效时直接切换', async () => {
+  const { data, methods, computed } = sidebar()({ SHUT_SECTIONS_KEY: 'shut' })
+  const before = { window: globalThis.window, uni: globalThis.uni }
+  const moves = [], store = {}
+  const box = (name, heights) => ({ name, get offsetHeight() { return heights.length > 1 ? heights.shift() : heights[0] }, querySelector: () => box(name + '-list', [0]),
+    animate(frames, time) { const fold = { name, frames, time, cancel() { fold.cancelled = true } }; moves.push(fold); return fold } })
+  let reduced = false
+  globalThis.window = { matchMedia: () => ({ matches: reduced }) }
+  globalThis.uni = { setStorageSync: (key, value) => { store[key] = value } }
+  try {
+    const vm = { ...data(), searching: false, ...methods, $nextTick: async () => {}, rootElement: () => ({ querySelectorAll: () => [box('助理', [300, 32]), box('案件', [400, 668])] }) }
+    const up = key => computed[key].call(vm)
+    await vm.toggleSection('assistants')
+    assert.deepEqual([up('assistantsUp'), up('mattersUp')], [false, true])
+    assert.deepEqual(moves.map(move => move.name), ['助理', '助理-list', '案件', '案件-list'])
+    assert.deepEqual(moves[0].frames.map(frame => frame.height), ['300px', '32px'])
+    assert.deepEqual(moves[1].frames.display, ['block', 'block'])
+    assert.equal(moves[0].time.duration, 180)
+    // 搜索时两段都摊开，点标题不改记下的
+    vm.searching = true
+    assert.equal(up('assistantsUp'), true)
+    await vm.toggleSection('assistants')
+    vm.searching = false
+    assert.deepEqual(store.shut, { assistants: true })
+    assert.equal(up('assistantsUp'), false)
+    const first = [...moves]
+    reduced = true
+    await vm.toggleSection('assistants')
+    assert.ok(first.every(move => move.cancelled), '中途再点，先停掉上一次')
+    assert.equal(moves.length, 4)
+    assert.equal(up('assistantsUp'), true)
+  } finally { Object.assign(globalThis, before) }
+})
+
 test('上一条、下一条按左栏所见次序走：助理在前，收着的案件跳过，到头绕回，没在看的从头或从尾起', () => {
   const { methods } = sidebar()({})
   const sent = []
-  const vm = { assistantsShown: true, assistantsOpen: true, mattersOpen: true, searching: false, activeAssistantId: null, shownConversationId: 'b', assistantRows: [{ id: 1 }, { id: 2 }],
+  const vm = { assistantsShown: true, assistantsUp: true, mattersUp: true, searching: false, activeAssistantId: null, shownConversationId: 'b', assistantRows: [{ id: 1 }, { id: 2 }],
     shownRows: [{ id: 5, open: true, shown: [{ conversationId: 'a' }, { conversationId: 'b' }] }, { id: 6, open: false, shown: [{ conversationId: 'x' }] }, { id: 7, open: true, shown: [{ conversationId: 'c' }] }],
     $refs: {}, $nextTick() {}, $emit: (name, value) => sent.push(value.conversationId || value), ...methods }
   vm.step(1); vm.step(-1)
@@ -528,7 +562,7 @@ test('上一条、下一条按左栏所见次序走：助理在前，收着的�
   // 搜索时回车打开第一条；没在搜、选字途中不动
   vm.openFirst({}); vm.searching = true; vm.openFirst({ isComposing: true }); vm.openFirst({})
   assert.equal(sent.length, 8)
-  Object.assign(vm, { assistantsShown: false, mattersOpen: false })
+  Object.assign(vm, { assistantsShown: false, mattersUp: false })
   vm.step(1); vm.openFirst({})
   assert.equal(sent.length, 8)
 })

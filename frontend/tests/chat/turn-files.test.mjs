@@ -88,7 +88,7 @@ const deps = {
   requireAccount: () => true, stripEmoji: x => x, t, visibleChatTimeline: bubble => bubble.rows, isTimelineEntryActive: () => false, APPROVAL_PLAN_TYPES,
   shouldShowUseInDocument: () => false, isAssignmentConfirmationReply: () => false, answerPlainText: x => x, copyToClipboard: () => {}, recordAnswerCopied: () => {},
   visibleLabelFor: () => '', withVisibleLabel: x => x, toolDisplayName: code => errors.toolNameOf(code), humanizeToolNames: x => x, ...errors,
-  resolveSavedPath: () => '', vaultCitations: () => [], visibleTop: () => 0, menuPosition: () => ({})
+  isDesktopHost: () => false, vaultDisplayPath: x => x, MarkdownPreview: stub, AwdInlineError: stub, continueDecision: () => null, resolveSavedPath: () => '', vaultCitations: () => [], visibleTop: () => 0, menuPosition: () => ({})
 }
 const RootBubble = new Function('Vue', ...Object.keys(deps), compileScript(parse(source).descriptor, { id: 'x', inlineTemplate: true }).content
   .replace(/^import \{([^}]+)\} from ['"]vue['"].*$/gm, (_, names) => `const {${names.replace(/ as /g, ': ')}} = Vue`)

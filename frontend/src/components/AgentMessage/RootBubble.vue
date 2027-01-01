@@ -965,7 +965,7 @@ function isApprovalPending(art) {
 .activity-chevron.open { transform: rotate(90deg); }
 .activity-summary.is-working > span:first-child { animation: activity-breathe 1.8s ease-in-out infinite; }
 @keyframes activity-breathe { 50% { opacity: .5; } }
-@media (prefers-reduced-motion: reduce) { .activity-summary.is-working > span:first-child { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .activity-summary.is-working > span:first-child { animation: none; } .activity-chevron { transition: none; } }
 .activity-details { margin: 8px 0 0 3px; padding-left: 12px; border-left: 1px solid var(--awd-border); }
 .activity-details :deep(.process-card) { border: 0; background: transparent; box-shadow: none; }
 .activity-details :deep(.process-header) { background: transparent; padding-left: 0; }

@@ -725,4 +725,8 @@ const renderItems = computed(() => {
 .thinking-row {
     margin-bottom: 4px;
 }
+
+@media (prefers-reduced-motion: reduce) {
+    .chevron-wrapper, .output-chevron { transition: none; }
+}
 </style>

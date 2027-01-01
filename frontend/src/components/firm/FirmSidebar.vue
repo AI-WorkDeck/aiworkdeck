@@ -10,16 +10,16 @@
       </label>
       <component :is="'button'" type="button" class="firm-icon" :title="$t('workbench.chatMode.newChat') + ' ' + keyHints.new" :aria-label="$t('workbench.chatMode.newChat')" @click="$emit('new-chat', null)"><FirmGlyph name="pencil" /></component>
     </div>
-    <section v-if="assistantsShown" class="firm-section firm-assistants" :class="{ 'is-shut': !assistantsOpen }" :style="assistantStyle">
+    <section v-if="assistantsShown" class="firm-section firm-assistants" :class="{ 'is-shut': !assistantsUp }" :style="assistantStyle">
       <header class="firm-head">
-        <component :is="'button'" type="button" class="firm-head-toggle" :aria-expanded="assistantsOpen ? 'true' : 'false'" @click="assistantsOpen = !assistantsOpen">
-          <span>{{ $t('assistants.title') }}</span><FirmGlyph name="chevronRight" class="firm-chevron" :class="{ open: assistantsOpen }" />
+        <component :is="'button'" type="button" class="firm-head-toggle" :aria-expanded="assistantsUp ? 'true' : 'false'" @click="toggleSection('assistants')">
+          <span>{{ $t('assistants.title') }}</span><FirmGlyph name="chevronRight" class="firm-chevron" :class="{ open: assistantsUp }" />
         </component>
         <component :is="'button'" type="button" class="firm-icon firm-hover" :class="{ 'is-on': menuFor === 'assistants' }" aria-haspopup="menu" :title="$t('workbench.firm.assistantOptions')" :aria-label="$t('workbench.firm.assistantOptions')" @click="openAssistantOptions"><FirmGlyph name="sort" /></component>
         <component :is="'button'" type="button" class="firm-icon" :title="$t('common.search') + ' ' + keyHints.search" :aria-label="$t('workbench.firm.search')" @click="focusSearch"><FirmGlyph name="search" /></component>
         <component :is="'button'" type="button" class="firm-icon" :title="$t('assistants.create')" :aria-label="$t('assistants.create')" @click="creating = true"><FirmGlyph name="plus" /></component>
       </header>
-      <div v-show="assistantsOpen" ref="assistantList" class="firm-scroll">
+      <div v-show="assistantsUp" ref="assistantList" class="firm-scroll">
         <AwdLoadingBlock v-if="!assistantState.loaded && !assistantState.error" :rows="2" />
         <AwdInlineError v-else-if="!assistantState.loaded" :error="assistantState.error" @action="host.refresh()" />
         <component :is="'button'" v-else-if="!assistantState.items.length" type="button" class="firm-invite" @click="creating = true">{{ $t('workbench.firm.assistantsEmpty') }}</component>
@@ -56,18 +56,18 @@
     </section>
 
     <div
-      v-if="assistantsShown && assistantsOpen && mattersOpen" class="firm-split" role="separator" tabindex="0" aria-orientation="horizontal"
+      v-if="assistantsShown && assistantsUp && mattersUp" class="firm-split" role="separator" tabindex="0" aria-orientation="horizontal"
       :aria-label="$t('workbench.firm.resize')" :aria-valuenow="assistantHeight || null" @pointerdown="startSplit" @dblclick="setAssistantHeight(0)" @keydown="onSplitKey"></div>
 
-    <section class="firm-section firm-matters" :class="{ 'is-shut': !mattersOpen }">
+    <section class="firm-section firm-matters" :class="{ 'is-shut': !mattersUp }">
       <header class="firm-head">
-        <component :is="'button'" type="button" class="firm-head-toggle" :aria-expanded="mattersOpen ? 'true' : 'false'" @click="mattersOpen = !mattersOpen">
-          <span>{{ $t('workbench.firm.matters') }}</span><FirmGlyph name="chevronRight" class="firm-chevron" :class="{ open: mattersOpen }" />
+        <component :is="'button'" type="button" class="firm-head-toggle" :aria-expanded="mattersUp ? 'true' : 'false'" @click="toggleSection('matters')">
+          <span>{{ $t('workbench.firm.matters') }}</span><FirmGlyph name="chevronRight" class="firm-chevron" :class="{ open: mattersUp }" />
         </component>
         <component :is="'button'" type="button" class="firm-icon firm-hover" :class="{ 'is-on': menuFor === 'matters' || only }" aria-haspopup="menu" :title="$t('workbench.firm.matterOptions')" :aria-label="$t('workbench.firm.matterOptions')" @click="openMatterOptions"><FirmGlyph name="sort" /></component>
         <component :is="'button'" type="button" class="firm-icon" :title="$t('assistants.matters.create')" :aria-label="$t('assistants.matters.create')" @click="$emit('create-matter')"><FirmGlyph name="plus" /></component>
       </header>
-      <div v-show="mattersOpen" class="firm-scroll">
+      <div v-show="mattersUp" class="firm-scroll">
         <AwdLoadingBlock v-if="!loaded && !error" :rows="4" />
         <AwdInlineError v-else-if="!loaded" :error="error" @action="loadMatters" />
         <component :is="'button'" v-else-if="!matters.length" type="button" class="firm-invite" @click="$emit('create-matter')">{{ $t('workbench.firm.mattersEmpty') }}</component>
@@ -147,7 +147,7 @@ import AssistantCreateDialog from '@/components/assistants/AssistantCreateDialog
 import { ICONS } from '@/config/icons.js'
 import { getMyProjects, getAiConversations, getRecentAiConversations } from '@/services/api.js'
 import {
-  FIRST_CONVERSATIONS, SEEN_KEY, OPEN_MATTERS_KEY, ASSISTANT_HEIGHT_KEY, AI_ENTRY_HIDDEN_KEY, ASSISTANT_ORDER_KEY, MATTER_ORDER_KEY,
+  FIRST_CONVERSATIONS, SEEN_KEY, OPEN_MATTERS_KEY, SHUT_SECTIONS_KEY, ASSISTANT_HEIGHT_KEY, AI_ENTRY_HIDDEN_KEY, ASSISTANT_ORDER_KEY, MATTER_ORDER_KEY,
   agoOf, assistantState, matterAvatar, onlyRows, sortAssistants, sortMatters, searchRows, clampAssistantHeight, conversationState, conversationTitle, firmMatters, isMatterOpen, matterState, mergeRecent, sortConversations, visibleConversations,
 } from './firmModel.js'
 import { keyHint } from '@/pages/project-overview/firmKeys.js'
@@ -184,7 +184,7 @@ export default {
   emits: ['open-assistant', 'select-conversation', 'open-beside', 'chat-action', 'new-chat', 'create-matter', 'open-in-workbench', 'connect-ai'],
   data: () => ({
     projects: [], byMatter: {}, loaded: false, error: null, creating: false,
-    assistantsOpen: true, mattersOpen: true, choices: {}, showAll: {}, query: '', assistantTalks: {},
+    shut: {}, choices: {}, showAll: {}, query: '', assistantTalks: {},
     assistantHeight: 0, aiEntryShown: true, canSwitchAi: true, seen: { since: 0, ids: {} }, now: Date.now(),
     menuFor: null, renaming: null, assistantOrder: '', matterOrder: '', only: '', openAssistants: {},
   }),
@@ -210,6 +210,9 @@ export default {
       return rows.filter(row => !row.scratch || row.total || this.same(row.id, this.projectId))
     },
     searching() { return !!this.query.trim() },
+    // 搜索时两段都摊开，收着的那段里搜到的也看得见
+    assistantsUp() { return this.searching || !this.shut.assistants },
+    mattersUp() { return this.searching || !this.shut.matters },
     // 搜索时助理一个都没对上，就整段收走，不留空标题。
     assistantsShown() { return this.assistantsAvailable && (!this.searching || this.assistantRows.length > 0) },
     shownRows() { return searchRows(this.matterRows, this.query) || onlyRows(sortMatters(this.matterRows, this.matterOrder), this.only, this.shownConversationId) },
@@ -229,7 +232,7 @@ export default {
     assistantHomes() { return this.assistantState.items.map(item => item.homeProjectId).filter(id => id != null) },
     /** 中间正显示助理时，案件的对话都不算正在看 */
     shownConversationId() { return this.activeAssistantId == null ? this.currentConversationId : '' },
-    assistantStyle() { return this.assistantsOpen && this.mattersOpen && this.assistantHeight ? { height: this.assistantHeight + 'px', maxHeight: 'none' } : null },
+    assistantStyle() { return this.assistantsUp && this.mattersUp && this.assistantHeight ? { height: this.assistantHeight + 'px', maxHeight: 'none' } : null },
   },
   watch: {
     conversations(list) {
@@ -244,6 +247,7 @@ export default {
   },
   created() {
     this.choices = uni.getStorageSync(OPEN_MATTERS_KEY) || {}
+    this.shut = uni.getStorageSync(SHUT_SECTIONS_KEY) || {}
     this.assistantHeight = Number(uni.getStorageSync(ASSISTANT_HEIGHT_KEY)) || 0
     this.assistantOrder = uni.getStorageSync(ASSISTANT_ORDER_KEY) || ''
     this.matterOrder = uni.getStorageSync(MATTER_ORDER_KEY) || ''
@@ -289,8 +293,8 @@ export default {
     },
     /** 左栏现在露着的助理和对话，按所见次序连成一串 */
     stops() {
-      const assistants = this.assistantsShown && this.assistantsOpen ? this.assistantRows : []
-      const chats = this.mattersOpen ? this.shownRows.filter(row => row.open).flatMap(row => row.shown.map(chat => ({ row, chat }))) : []
+      const assistants = this.assistantsShown && this.assistantsUp ? this.assistantRows : []
+      const chats = this.mattersUp ? this.shownRows.filter(row => row.open).flatMap(row => row.shown.map(chat => ({ row, chat }))) : []
       return [
         ...assistants.map(item => ({ current: this.same(item.id, this.activeAssistantId), mark: `[data-assistant="${item.id}"]`, open: () => this.$emit('open-assistant', item.id) })),
         ...chats.map(({ row, chat }) => ({ current: this.isCurrent(chat), mark: `[data-chat="${chat.conversationId}"]`, open: () => this.$emit('select-conversation', { projectId: row.id, conversationId: chat.conversationId }) })),
@@ -478,6 +482,27 @@ export default {
       this.aiEntryShown = false
       uni.setStorageSync(AI_ENTRY_HIDDEN_KEY, true)
     },
+    /** 整段收放：两段的高度一起走，收着的那段到最后一刻才隐去；中途再点，从当时的高度接着走 */
+    async toggleSection(key) {
+      if (this.searching) return
+      const sections = [...(this.rootElement()?.querySelectorAll('.firm-section') || [])]
+      const before = sections.map(section => section.offsetHeight)
+      this._folds?.forEach(fold => fold.cancel())
+      this._folds = []
+      this.shut = { ...this.shut, [key]: !this.shut[key] }
+      uni.setStorageSync(SHUT_SECTIONS_KEY, this.shut)
+      if (!sections.length || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      await this.$nextTick()
+      const time = { duration: 180, easing: 'cubic-bezier(.16, 1, .3, 1)' }
+      sections.forEach((section, index) => {
+        const after = section.offsetHeight
+        if (after === before[index]) return
+        const at = height => ({ height: height + 'px', maxHeight: 'none', flex: 'none', overflow: 'hidden' })
+        this._folds.push(section.animate([at(before[index]), at(after)], time))
+        const list = section.querySelector('.firm-scroll')
+        if (list) this._folds.push(list.animate({ display: ['block', 'block'], overflow: ['hidden', 'hidden'] }, time))
+      })
+    },
     rootElement() { const root = this.$refs.root; return root && (root.$el || root) },
     setAssistantHeight(height) {
       this.assistantHeight = height ? clampAssistantHeight(height, this.rootElement().clientHeight) : 0
@@ -617,7 +642,7 @@ export default {
 .firm-invite { display: block; width: 100%; padding: 8px; border-radius: var(--awd-radius-md); box-sizing: border-box; color: var(--awd-text-2); }
 .firm-invite:hover { background: var(--awd-surface-2); color: var(--awd-text); }
 
-.firm-foot { flex: none; display: flex; align-items: center; height: 40px; padding-inline: 8px; border-top: 1px solid var(--awd-border-subtle); }
+.firm-foot { flex: none; margin-top: auto; display: flex; align-items: center; height: 40px; padding-inline: 8px; border-top: 1px solid var(--awd-border-subtle); }
 .firm-foot-note { padding-inline: 8px; color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); }
 
 @media (prefers-reduced-motion: reduce) {

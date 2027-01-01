@@ -51,6 +51,7 @@
 ### 数据
 - 左栏平时每 6 拍取一次 `GET /api/ai/conversations/recent`（各案件最近几条和总数），中间几拍只取正在看的、点开了全部的、正在回答的案件。窗口看不见时不取。
 - 「未读」只存在本机（`awd_firm_seen`）。第一次用时把以前的对话都当看过。
+- 「助理」「案件」两段的整段收放在 `FirmSidebar.toggleSection`：两段高度一起走 180ms，收着哪段存本机 `awd_firm_shut_sections`；搜索时两段都摊开，不改记下的。
 - 其余本机记录：`awd_firm_open_matters`、`awd_firm_assistant_height`、`awd_firm_ai_entry_hidden`。
 
 ### 对话的改名、置顶、删除

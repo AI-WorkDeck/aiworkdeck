@@ -8,6 +8,7 @@ import { AVATAR_TONES, formatAvatar } from '../../utils/assistantAvatar.js'
 export const FIRST_CONVERSATIONS = 5
 export const SEEN_KEY = 'awd_firm_seen'
 export const OPEN_MATTERS_KEY = 'awd_firm_open_matters'
+export const SHUT_SECTIONS_KEY = 'awd_firm_shut_sections'
 export const ASSISTANT_HEIGHT_KEY = 'awd_firm_assistant_height'
 export const AI_ENTRY_HIDDEN_KEY = 'awd_firm_ai_entry_hidden'
 export const ASSISTANT_ORDER_KEY = 'awd_firm_assistant_order'
