@@ -50,3 +50,15 @@ test('both keep their authors, also when they have the same one', async () => {
   assert.doesNotMatch(saved, /[\u2062\u2063\u2064]/)
   assert.match(await opened(await docx(p(gone(ins(r('加')), '甲')))), /<w:ins [^>]*w:author="甲"[^>]*><w:moveFrom [^>]*w:author="甲\u2062"/)
 })
+
+test('an insertion moved away is told from the one ending the paragraph before, past the marks of the move', async () => {
+  const range = (edge, id, more = '') => `<w:moveFromRange${edge} w:id="${id}"${more}/>`
+  const start = range('Start', 9, ' w:author="甲" w:name="move7"'), added = inner => p(r('段一') + ins(r('段尾加的'), '甲', 5) + inner)
+  for (const body of [
+    added('') + p(start + gone(ins(r('加')), '甲') + range('End', 9) + r('段二')),
+    p(start + gone(r('挪')) + ins(r('段尾加的'), '甲', 5) + range('End', 9)) + p(ins(r('加')) + r('段二')),
+  ]) {
+    const authors = [...(await opened(await docx(body))).matchAll(/<w:ins [^>]*w:author="([^"]*)"/g)].map(m => m[1])
+    assert.deepEqual(authors, ['甲', '甲\u2062'])
+  }
+})

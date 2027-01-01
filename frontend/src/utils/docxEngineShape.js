@@ -24,6 +24,8 @@
 //              different author name.
 //              Text inserted and then moved away comes back as inserted text where the insertion stands inside the move.
 //              Opened with the move inside the insertion (utils/docxMovedInserts.js).
+//              Moved text that was deleted again loses the mark of where it went. Put back in the save, which is refused
+//              with a copy where the place cannot be told (utils/docxMoveRanges.js).
 //              Text one person inserted and another deleted loses the insertion where it ends a paragraph, so rejecting the
 //              deletion makes it plain text. An invisible character (U+2063) goes after it, inside the same deletion.
 //              A floating object or a note's own number that stands right beside a change is saved as part of it, so
@@ -60,6 +62,7 @@ import { markGaps, gapLost } from './docxGridGaps.js'
 import { dropDoubled, dropMarks, hasOwnMarks, marksOf, restoreMarks, restoreSigns } from './docxNoteSign.js'
 import { formulaStore, markFormulas, restoreFormulas } from './docxFormulas.js'
 import { insertsOutside } from './docxMovedInserts.js'
+import { noteMoves, pairMoves } from './docxMoveRanges.js'
 
 const DOCUMENT = 'word/document.xml'
 const MARK = '_awdsec_', MARK_ID = 990000000, REVISION_ID = 980000000
@@ -596,10 +599,10 @@ function nameNestedAuthors(xml) {
 function nameNeighbourAuthors(xml) {
   const edits = []
   let renamed = -1
-  for (const m of xml.matchAll(/<\/w:ins>(?:\s|<w:(?:bookmark|commentRange)(?:Start|End) [^>]*\/>)*<\/w:p>\s*(?=<w:p[ >])/g)) {
+  for (const m of xml.matchAll(/<\/w:ins>(?:\s|<w:(?:bookmark|(?:comment|moveFrom|moveTo)Range)(?:Start|End) [^>]*\/>)*<\/w:p>\s*(?=<w:p[ >])/g)) {
     const before = lastStart(xml, m.index, 'w:ins'), paragraph = lastStart(xml, m.index, 'w:p'), next = m.index + m[0].length
     if (/<w:(?:ins|moveTo) /.test(xml.slice(paragraph, propertiesEnd(xml, paragraph, 'w:pPr')))) continue
-    const first = propertiesEnd(xml, next, 'w:pPr'), at = first + xml.slice(first, first + 2000).match(/^(?:\s|<w:(?:bookmark|commentRange)(?:Start|End) [^>]*\/>)*/)[0].length
+    const first = propertiesEnd(xml, next, 'w:pPr'), at = first + xml.slice(first, first + 2000).match(/^(?:\s|<w:(?:bookmark|(?:comment|moveFrom|moveTo)Range)(?:Start|End) [^>]*\/>)*/)[0].length
     const tag = xml.startsWith('<w:ins ', at) ? xml.slice(at, tagEnd(xml, at)) : '', author = attr(tag, 'w:author')
     if (author === undefined || before === renamed || author !== attr(xml.slice(before, tagEnd(xml, before)), 'w:author')) continue
     const end = at + tag.indexOf('w:author="') + 'w:author="'.length + author.length
@@ -799,7 +802,7 @@ export async function shapeForEngine(source, { formulas = true } = {}) {
     const store = formulaStore(), numbered = part => formulas ? markFormulas(insertsOutside(part), store) : insertsOutside(part)
     let changes = new Set()
     let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
-    const beside = noneBeside(), letters = new Map()
+    const beside = noneBeside(), letters = new Map(), moves = []
     const count = part => {
       for (const [text, look] of lettersOf(part)) letters.set(text, look)
       for (const p of floatingPictures(part)) { if (p.tracked) pictures++; if (p.left >= 0 || p.right >= 0) known = true }
@@ -819,6 +822,7 @@ export async function shapeForEngine(source, { formulas = true } = {}) {
         looks.push(...looksIn(part, false))
         if (editable(part)) {
           count(part)
+          noteMoves(part, moves)
           bendsOf(part, bends)
           elsewhere ||= TRACKS.test(part)
           tables ||= part.includes('</w:tbl>')
@@ -827,6 +831,7 @@ export async function shapeForEngine(source, { formulas = true } = {}) {
       }
       text.set(id, done.get(name))
     }
+    noteMoves(xml, moves)
     looks.push(...boxesOf(xml, true))
     bendsOf(xml, bends)
     const shapes = worthWatching(looks) ? { looks, bends } : null
@@ -840,6 +845,7 @@ export async function shapeForEngine(source, { formulas = true } = {}) {
         const freed = notes.includes(OF_NUMBER) ? notes : freeNumbers(notes)
         numbers ||= freed !== notes
         besideOf(freed, beside)
+        noteMoves(notes, moves)
         elsewhere ||= TRACKS.test(notes)
         bytes = await rewritten(bytes, name, notes, () => named(shapeGaps(dropMarks(plainNoteControls(dropCopiedGoBacks(numbered(freed))), xml, name.slice(5, -5)), gapToken, gaps)))
       }
@@ -859,7 +865,7 @@ export async function shapeForEngine(source, { formulas = true } = {}) {
     bytes = await rewritten(bytes, DOCUMENT, xml, () => next)
     const [name, settings] = tables ? await settingsOf(bytes) : []
     if (name && (mode = olderMode(settings))) bytes = await rewritten(bytes, name, settings, s => s.replace(MODE, ''))
-    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || gaps.length || pictures || formatted || mode || nested || numbers || filled || signs || beside.outside.size || letters.size || shapes || store.kept.size ? { formulas: store.kept.size ? [store] : [], sections, frames, ends, gaps, changes, pictures, known, formatted, mode, nested, numbers, filled, signs, beside, letters, shapes } : null }
+    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || gaps.length || pictures || formatted || mode || nested || numbers || filled || signs || beside.outside.size || letters.size || shapes || moves.length || store.kept.size ? { formulas: store.kept.size ? [store] : [], sections, frames, ends, gaps, changes, pictures, known, formatted, mode, nested, numbers, filled, signs, beside, letters, shapes, moves } : null }
   } catch (error) {
     console.warn('[docx-shape] opened as is:', error)
     return { bytes: source, state: null }
@@ -907,8 +913,8 @@ const placeOldFormats = xml => xml.replace(RECORDED, (all, own, change, style = 
  * parts rewritten. Throws when the added marks cannot all be taken out.
  */
 export async function restoreFromEngine(exported, state, revisions = [], changed = new Set()) {
-  if (state) state.gapLost = false
-  const all = revisions.length || state?.gaps.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size || state?.letters.size || state?.formatted || state?.looks || state?.formulas.length
+  if (state) state.gapLost = state.moveLost = false
+  const all = revisions.length || state?.gaps.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size || state?.letters.size || state?.formatted || state?.looks || state?.moves.length || state?.formulas.length
   if (!all && !state?.sections.length && !state?.frames.length && !state?.ends.length && !state?.mode && !state?.signs) return exported
   let bytes = asBytes(exported)
   if (!isPackage(bytes)) return exported
@@ -934,6 +940,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (state?.gaps.length) next = dropGapMarks(next, state)
     if (state?.ends.length) next = restoreEnds(next, state.ends, state.changes)
     if (state?.sections.length) next = restoreSections(next, state.sections)
+    if (state?.moves.length) next = pairMoves(next, state.moves, () => { state.moveLost = true })
     return state?.formulas.length ? restoreFormulas(next, state.formulas) : next
   }
   for (const name of all ? await storiesOf(bytes, STORIES) : [DOCUMENT]) {
@@ -989,7 +996,7 @@ async function showsTurned({ turned, opened } = {}, bytes) {
 const FILES = { load_document: ['bytes'], compare_document: ['baseBytes'],
   build_comparison_document: ['baseBytes', 'revisedBytes'], build_merge_draft: ['baseBytes', 'otherBytes', 'mainBytes'] }
 
-const NOTHING = () => ({ formulas: [], sections: [], frames: [], ends: [], gaps: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, signs: false, beside: noneBeside(), letters: new Map(), looks: false, shapes: null })
+const NOTHING = () => ({ formulas: [], sections: [], frames: [], ends: [], gaps: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, signs: false, beside: noneBeside(), letters: new Map(), looks: false, shapes: null, moves: [] })
 
 /** The host's executor with both directions applied. Commands sent while a file is being reworded go after it, in order. */
 export function withEngineShape({ executeCommand, dispose }) {
@@ -1039,7 +1046,7 @@ export function withEngineShape({ executeCommand, dispose }) {
     for (const store of exporting.formulas) store.lost = false
     try {
       bytes = await restoreFromEngine(result.bytes, exporting, revisionMarks, changed)
-      const lost = exporting.gapLost
+      const lost = exporting.gapLost || exporting.moveLost
       if (exporting.shapes?.turned) bytes = await putShapesRight(asBytes(bytes), exporting.shapes, changed)
       if (changed.size) refusal = await (await guard()).recheckRewritten(result, bytes, changed)
       if (!refusal && (lost || await showsTurned(exporting.shapes || undefined, bytes))) refusal = await (await guard()).refusedWithCopy({ ...result, bytes }, { checked: true })
@@ -1062,12 +1069,12 @@ export function withEngineShape({ executeCommand, dispose }) {
         files.forEach((key, i) => { next[key] = shaped[i].bytes })
         const states = shaped.map(s => s.state).filter(Boolean)
         // Only the file that is being edited is held to its gaps, not one it is compared with or made from.
-        if (action !== 'load_document') for (const s of states) s.gaps = s.gaps.map(([name]) => [name, []])
+        if (action !== 'load_document') for (const s of states) Object.assign(s, { gaps: s.gaps.map(([name]) => [name, []]), moves: s.moves.map(move => ({ ...move, held: false })) })
         // A comparison against an older version keeps the open document, and so what its export needs.
         if (action === 'compare_document') states.push(state)
         result = run(action, files.length ? next : params, callOpts, files.length ? {
           formulas: states.flatMap(s => s.formulas), sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), ends: states.flatMap(s => s.ends), gaps: states.flatMap(s => s.gaps), changes: new Set(states.flatMap(s => [...s.changes])), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
-          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), signs: states.some(s => s.signs), beside: noneBeside(states.map(s => s.beside)), letters: new Map(states.flatMap(s => [...s.letters])),
+          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), signs: states.some(s => s.signs), beside: noneBeside(states.map(s => s.beside)), letters: new Map(states.flatMap(s => [...s.letters])), moves: states.flatMap(s => s.moves),
           mode: action === 'compare_document' ? state.mode : states[0]?.mode || '',
           shapes: action === 'compare_document' ? state.shapes : action === 'load_document' ? states[0]?.shapes || null : null,
         } : blank)

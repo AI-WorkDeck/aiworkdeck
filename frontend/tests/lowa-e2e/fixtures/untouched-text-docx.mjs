@@ -136,6 +136,10 @@ const settledAgain = async (action, left) => {
 
 /** An insertion inside the move that took it away; and that move settled. */
 const moved = (gone, before = r('前文')) => one(p(before + gone) + sentence(tracked('moveTo', r('挪到这里'))) + p(r('最后一段')))
+/** A move the way Word marks it, with where it starts and where it goes named. */
+const marked = (kind, inner, name = 'move7') => { const id = ++ids; return `<w:${kind}RangeStart w:id="${id}" w:author="张三" w:date="2026-12-01T00:00:00Z" w:name="${name}"/>${inner}<w:${kind}RangeEnd w:id="${id}"/>` }
+const came = (words, name, author) => marked('moveFrom', tracked('moveFrom', r(words), author), name)
+const wentAndGone = (words, name, by, author) => marked('moveTo', tracked('moveTo', tracked('del', d(words), by), author), name)
 const settledMove = async (action, left) => {
   const file = first => { ids = 900; return one(p(r('前文') + first()) + p(r('又一段') + tracked('moveFrom', tracked('ins', r('另一处')), '李四')) + p(r('最后一段'))) }
   return [[`added and moved away: ${action}`, await file(() => tracked('moveFrom', tracked('ins', r('加了又挪')), '李四')), true, [['resolve', { text: '加了又挪', action }]], await file(left)]]
@@ -221,6 +225,14 @@ export const cases = async () => [
   ['partly added, moved away whole', await moved(tracked('moveFrom', r('原有的') + tracked('ins', r('加的')) + r('也是原有的'), '李四')), true],
   ['added at the end of one paragraph, and moved away at the start of the next', await one(p(r('前文') + tracked('ins', r('段尾加的'))) + p(tracked('moveFrom', tracked('ins', r('加了又挪'))) + r('后文')) + p(tracked('moveTo', r('加了又挪'))) + p(r('最后一段'))), true],
   ['added and moved away in a cell and a footnote', await one(p(r('前文') + cite(1)) + table([[p(tracked('moveFrom', tracked('ins', r('格里加了又挪')), '李四') + r('留下')), p(r('乙'))]]) + sentence(tracked('moveTo', r('格里加了又挪'), '李四')) + p(r('最后一段')), { footnotes: { 1: p(FOOT + r('注') + tracked('moveFrom', tracked('ins', r('注里加了又挪')), '李四')) } }), true],
+  // With the move marked between the two insertions: the end of the first paragraph must not count as added.
+  ['added at the end of one paragraph, and moved away at the start of the next, marked', await one(p(r('前文') + tracked('ins', r('段尾加的'))) + p(marked('moveFrom', tracked('moveFrom', tracked('ins', r('加了又挪')))) + r('后文')) + p(marked('moveTo', tracked('moveTo', r('加了又挪')))) + p(r('最后一段'))), true],
+  ['added and moved away, marked', await one(p(r('前文') + marked('moveFrom', tracked('moveFrom', tracked('ins', r('加了又挪')), '李四')) + r('后文')) + p(r('到') + marked('moveTo', tracked('moveTo', r('加了又挪'), '李四')) + r('尾')) + p(r('最后一段'))), true],
+  ['moved away and deleted there', await one(p(r('前文') + came('挪走的话') + r('后文')) + p(r('到') + wentAndGone('挪走的话') + r('尾')) + p(r('最后一段'))), true],
+  ['moved away and deleted there by someone else', await one(p(r('前文') + came('挪走的话') + r('后文')) + p(r('到') + wentAndGone('挪走的话', 'move7', '李四') + r('尾')) + p(r('最后一段'))), true],
+  ['two moved away and deleted there', await one(p(r('前文') + came('第一句', 'move1') + r('中间') + came('第二句', 'move2') + r('后文')) + p(r('到') + wentAndGone('第一句', 'move1') + r('间') + wentAndGone('第二句', 'move2') + r('尾')) + p(r('最后一段'))), true],
+  ['moved away and partly deleted there', await one(p(r('前文') + came('挪走的一整句') + r('后文')) + p(r('到') + marked('moveTo', tracked('moveTo', r('挪走的')) + tracked('moveTo', tracked('del', d('一整句')))) + r('尾')) + p(r('最后一段'))), true],
+  ['added and moved away, other words deleted where it went', await one(p(tracked('del', d('删一')) + wentAndGone('。')) + p(marked('moveFrom', tracked('moveFrom', tracked('ins', r('加了又挪'))))) + p(r('最后一段'))), true],
   ...await settledMove('accept', () => ''), ...await settledMove('reject', () => tracked('ins', r('加了又挪'))),
   ...await settledAgain('accept', () => ''), ...await settledAgain('reject', () => tracked('ins', r('先加后删'))),
   ['blanks to sign on, Word 2007 layout', await signature(12), true],
@@ -242,6 +254,20 @@ export async function doubled(bytes) {
 export async function ours(bytes) {
   const zip = await JSZip.loadAsync(bytes)
   return (await Promise.all(zip.file(/^word\/[^/]*\.xml$/).map(part => part.async('string')))).flatMap(xml => xml.match(/_awd(?:sec|frame|end|row)_[^"]*/g) || [])
+}
+
+/** The moves a file marks, each by the words at its two ends: the engine may give them other names. */
+export async function movesIn(bytes) {
+  const xml = await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')
+  const ends = {}, ranges = new Map(), inside = []
+  for (const [tag, close, kind, side, edge, words] of xml.matchAll(/<(\/?)w:(moveFrom|moveTo)(?:\s(?:[^>]*[^/>])?)?>|<w:move(From|To)Range(Start|End)\s[^>]*>|<w:(?:t|delText)(?:\s[^>]*)?>([^<]+)</g)) {
+    const named = name => tag.match(new RegExp(` w:${name}="([^"]*)"`))?.[1]
+    if (kind) { if (close) inside.pop(); else inside.push(kind.slice(4)) }
+    else if (edge === 'Start') { const range = (ends[named('name')] ||= {}); range[side] = ''; ranges.set(side + named('id'), [range, side]) }
+    else if (edge) ranges.delete(side + named('id'))
+    else for (const [range, at] of ranges.values()) if (inside.includes(at)) range[at] += words
+  }
+  return Object.values(ends).map(({ From = '(nowhere)', To = '(nowhere)' }) => From + ' > ' + To).sort()
 }
 
 /** The file as text, for exact comparison; what is written differently but means the same reads the same. */

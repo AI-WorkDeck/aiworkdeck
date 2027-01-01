@@ -13,7 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
-import { cases, doubled, ours, story } from './fixtures/untouched-text-docx.mjs'
+import { cases, doubled, movesIn, ours, story } from './fixtures/untouched-text-docx.mjs'
 
 const TYPED = 'ZQX改动处', off = process.env.DOCX_SHAPE === 'off', keep = process.env.LOWA_E2E_OUT
 preflight()
@@ -55,6 +55,7 @@ try {
       if (keep) fs.writeFileSync(path.join(keep, `${name}-${step}.docx`), bytes)
       assert.deepEqual(await doubled(bytes), [], step + ': no paragraph with its properties written twice')
       assert.deepEqual(await ours(bytes), [], step + ': no bookmark of ours in the file')
+      assert.deepEqual(await movesIn(bytes), await movesIn(step === 'untouched' ? source : result || source), step + ': every move is marked at both ends')
       return bytes
     }
     let problem = ''
