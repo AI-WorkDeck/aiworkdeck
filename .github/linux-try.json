@@ -1,8 +1,8 @@
 {
   "items": [
     {
-      "commit": "87bac5aad7614400044899fb88139e7a8b5cbf10",
-      "tests": "RecentConversations*Test,ProjectConversationSummaryQueryTest,ClientMemberRoutesTest,AiBlockedReadersTest,ProjectMember*Test"
+      "commit": "55312a7c1cfc3cd3ea8b6f29fb2a665f8a8849d2",
+      "tests": "AiBlockedReadersTest,TextBaselineControllerTest,SaveConflictCopyTest,DocxTextGuardTest,SaveConflictGuard*Test,FileContentCoordinationTest,DocxComparison*Test"
     }
   ]
 }
