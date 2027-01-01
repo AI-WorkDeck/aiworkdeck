@@ -4,7 +4,7 @@
 // Every path uses it: typing and paste refusals, the Word / Excel / PPT toolbar, and AI edits.
 
 // Only part of the edit may be in the document: the title must not say that nothing was applied.
-const PARTIAL = new Set(['SHEET_WRITE_PARTIAL', 'SHEET_CHART_PARTIAL'])
+const PARTIAL = new Set(['SHEET_WRITE_PARTIAL', 'SHEET_CHART_PARTIAL', 'TABLE_CHANGE_PARTIAL'])
 const CJK = /[㐀-鿿]/
 
 // Worker messages without a code are in Chinese or English: show one only in its own language.
@@ -30,11 +30,12 @@ export function editNotAppliedNotice(result, { source = 'user', sure = true } = 
   const code = [result?.code, result?.errorCode, result?.error, result?.message]
     .find((c) => typeof c === 'string' && /^[A-Z][A-Z0-9_]+$/.test(c)) || ''
   const key = ['editor.inputErrors.', 'editor.sheetErrors.'].map((p) => p + code).find((k) => code && te(k))
+  const named = result?.detail && typeof result.detail === 'object' ? result.detail : {}
   const raw = String(result?.message || result?.error || '')
   const readable = raw !== code && isUiLanguage(raw, locale)
   const unsure = !sure || result?.outcomeUnknown === true
   const title = unsure || PARTIAL.has(code) ? 'titleUnsure' : source === 'ai' ? 'titleAi' : 'title'
-  const reason = result?.outcomeUnknown ? t('editor.notApplied.reasonUnsure') : key ? t(key) : result?.localReason ? result.localReason : source === 'ai' ? t('editor.notApplied.reasonAi')
+  const reason = result?.outcomeUnknown ? t('editor.notApplied.reasonUnsure') : key ? t(key, named) : result?.localReason ? result.localReason : source === 'ai' ? t('editor.notApplied.reasonAi')
     : readable ? raw : t('editor.notApplied.' + (unsure ? 'reasonUnsure' : 'reason'))
   return { title: t('editor.notApplied.' + title), reason }
 }

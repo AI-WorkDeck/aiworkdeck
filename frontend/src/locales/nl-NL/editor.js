@@ -73,7 +73,7 @@ export default {
     inputNotTaken: "De zojuist getypte tekst is niet in het document geschreven: {text}. Klik op de gewenste plek en probeer het opnieuw.",
     switchDroppedComposition: "Onbevestigde IME-samenstelling vóór het verlaten van \"{name}\" is in geen enkel bestand geschreven: {text}",
   },
-  inputErrors: { "EDIT_SPANS_CELLS": "De selectie beslaat meerdere tabelcellen terwijl verwijderingen van anderen verborgen zijn. Bewerk één cel tegelijk of schakel over naar de weergave ‘Inline-opmaak’." },
+  inputErrors: { "EDIT_SPANS_CELLS": "De selectie beslaat meerdere tabelcellen terwijl verwijderingen van anderen verborgen zijn. Bewerk één cel tegelijk of schakel over naar de weergave ‘Inline-opmaak’.", "TABLE_COL_MERGED": "De tabel bevat samengevoegde cellen en deze kolom kan niet afzonderlijk worden verwijderd. Er is geen cel verwijderd.", "TABLE_ROW_MERGED": "Deze rij bevat een cel die met de rijen eronder is samengevoegd, en de inhoud daarvan kon niet volledig behouden blijven. Er is geen cel verwijderd.", "TABLE_NOT_CHANGED": "De tabel kon niet worden gewijzigd zoals gevraagd en is hetzelfde als daarvoor. In een tabel met samengevoegde cellen kunnen sommige rijen of kolommen niet afzonderlijk worden ingevoegd of verwijderd.", "TABLE_CHANGE_PARTIAL": "De tabel is gewijzigd en kon niet automatisch worden hersteld: eerst {before}, nu {after} (rijen × kolommen). Ontbrekende inhoud: {lost}. Gebruik ‘Ongedaan maken’ om de tabel te herstellen." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Het sorteerbereik bevat samengevoegde cellen. Maak de samenvoeging ongedaan voordat u sorteert.",
     "SHEET_SORT_FAILED": "Sorteren mislukt. Lees en controleer het werkblad voordat u het opnieuw probeert.",

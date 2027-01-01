@@ -74,7 +74,7 @@ export default {
     inputNotTaken: "刚输入的文字没有写进文档：{text}。请点一下要输入的位置再试。",
     switchDroppedComposition: "切离“{name}”时尚未上屏的输入法拼音未写入任何文件：{text}",
   },
-  inputErrors: { "EDIT_SPANS_CELLS": "选区跨越多个表格单元格，而其他人的删除修订当前被隐藏。请逐个单元格编辑，或切换到“正文内显示修订”视图。" },
+  inputErrors: { "EDIT_SPANS_CELLS": "选区跨越多个表格单元格，而其他人的删除修订当前被隐藏。请逐个单元格编辑，或切换到“正文内显示修订”视图。", "TABLE_COL_MERGED": "表格里有合并过的单元格，这一列不能单独删，所以一格都没删。", "TABLE_ROW_MERGED": "这一行有竖着合并的单元格，里面的内容没法完整留到下面那一行，所以一格都没删。", "TABLE_NOT_CHANGED": "表格没能按要求改成，和改之前一样。表格里有合并过的单元格时，有些位置不能单独插入或删除。", "TABLE_CHANGE_PARTIAL": "表格已经被改动，没能自动放回原样：原来 {before}，现在 {after}（行 × 列），少了的内容：{lost}。请用“撤销”恢复。" },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "排序区域包含合并单元格，请先取消合并后再排序。",
     "SHEET_SORT_FAILED": "排序失败，请重新读取并核对工作表后再试。",

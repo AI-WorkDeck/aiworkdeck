@@ -73,7 +73,7 @@ export default {
     inputNotTaken: "剛輸入的文字沒有寫進文件：{text}。請點一下要輸入的位置再試。",
     switchDroppedComposition: "切離「{name}」時尚未上屏的輸入法組字未寫入任何檔案：{text}",
   },
-  inputErrors: { "EDIT_SPANS_CELLS": "選取範圍跨越多個表格儲存格，而其他人的刪除修訂目前被隱藏。請逐一編輯儲存格，或切換到「正文內顯示修訂」檢視。" },
+  inputErrors: { "EDIT_SPANS_CELLS": "選取範圍跨越多個表格儲存格，而其他人的刪除修訂目前被隱藏。請逐一編輯儲存格，或切換到「正文內顯示修訂」檢視。", "TABLE_COL_MERGED": "表格裡有合併過的儲存格，這一欄不能單獨刪除，所以一格都沒有刪。", "TABLE_ROW_MERGED": "這一列有直向合併的儲存格，裡面的內容無法完整留到下面那一列，所以一格都沒有刪。", "TABLE_NOT_CHANGED": "表格沒能按要求改成，和修改之前一樣。表格裡有合併過的儲存格時，有些位置不能單獨插入或刪除。", "TABLE_CHANGE_PARTIAL": "表格已經被改動，沒能自動放回原樣：原來 {before}，現在 {after}（列 × 欄），少了的內容：{lost}。請用「復原」恢復。" },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "排序範圍包含合併儲存格，請先取消合併後再排序。",
     "SHEET_SORT_FAILED": "排序失敗，請重新讀取並核對工作表後再試。",

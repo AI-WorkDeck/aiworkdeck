@@ -73,7 +73,7 @@ export default {
     inputNotTaken: "Az önce yazdığınız metin belgeye yazılmadı: {text}. Yazmak istediğiniz yere tıklayıp yeniden deneyin.",
     switchDroppedComposition: "\"{name}\" dosyasından ayrılmadan önce onaylanmamış IME girişi hiçbir dosyaya yazılmadı: {text}",
   },
-  inputErrors: { "EDIT_SPANS_CELLS": "Seçim birden çok tablo hücresine yayılıyor ve diğer kişilerin silmeleri gizli. Hücreleri tek tek düzenleyin veya “Satır içi işaretleme” görünümüne geçin." },
+  inputErrors: { "EDIT_SPANS_CELLS": "Seçim birden çok tablo hücresine yayılıyor ve diğer kişilerin silmeleri gizli. Hücreleri tek tek düzenleyin veya “Satır içi işaretleme” görünümüne geçin.", "TABLE_COL_MERGED": "Tabloda birleştirilmiş hücreler var ve bu sütun tek başına silinemiyor; bu nedenle hiçbir hücre silinmedi.", "TABLE_ROW_MERGED": "Bu satırda alttaki satırlarla birleştirilmiş bir hücre var ve içeriği eksiksiz korunamıyordu; bu nedenle hiçbir hücre silinmedi.", "TABLE_NOT_CHANGED": "Tablo istendiği gibi değiştirilemedi ve önceki haliyle aynı. Birleştirilmiş hücreler içeren bir tabloda bazı satır veya sütunlar tek başına eklenemez ya da silinemez.", "TABLE_CHANGE_PARTIAL": "Tablo değişti ve otomatik olarak eski haline getirilemedi: önce {before}, şimdi {after} (satır × sütun). Eksik içerik: {lost}. Geri almak için “Geri Al”ı kullanın." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Sıralama aralığında birleştirilmiş hücreler var. Sıralamadan önce birleştirmeyi kaldırın.",
     "SHEET_SORT_FAILED": "Sıralama başarısız oldu. Yeniden denemeden önce çalışma sayfasını okuyup kontrol edin.",

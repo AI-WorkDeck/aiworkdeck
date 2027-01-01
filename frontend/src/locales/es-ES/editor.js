@@ -73,7 +73,7 @@ export default {
     inputNotTaken: "El texto que acaba de escribir no se guardó en el documento: {text}. Haga clic donde quiera escribir e inténtelo de nuevo.",
     switchDroppedComposition: "La composición IME sin confirmar antes de salir de \"{name}\" no se escribió en ningún archivo: {text}",
   },
-  inputErrors: { "EDIT_SPANS_CELLS": "La selección abarca varias celdas de la tabla mientras las eliminaciones de otras personas están ocultas. Edite una celda cada vez o cambie a la vista «Marcado integrado»." },
+  inputErrors: { "EDIT_SPANS_CELLS": "La selección abarca varias celdas de la tabla mientras las eliminaciones de otras personas están ocultas. Edite una celda cada vez o cambie a la vista «Marcado integrado».", "TABLE_COL_MERGED": "La tabla tiene celdas combinadas y esta columna no se puede eliminar por separado, así que no se ha eliminado ninguna celda.", "TABLE_ROW_MERGED": "Esta fila tiene una celda combinada con las filas inferiores y su contenido no se podía conservar completo, así que no se ha eliminado ninguna celda.", "TABLE_NOT_CHANGED": "No se ha podido modificar la tabla como se pedía y sigue igual que antes. En una tabla con celdas combinadas, algunas filas o columnas no se pueden insertar ni eliminar por separado.", "TABLE_CHANGE_PARTIAL": "La tabla se ha modificado y no se ha podido restaurar automáticamente: antes era de {before} y ahora es de {after} (filas × columnas). Contenido que falta: {lost}. Use «Deshacer» para recuperarla." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "El rango de ordenación contiene celdas combinadas. Sepárelas antes de ordenar.",
     "SHEET_SORT_FAILED": "Error al ordenar. Vuelva a leer y revisar la hoja antes de reintentarlo.",

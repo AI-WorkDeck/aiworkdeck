@@ -36,6 +36,21 @@ test('the title does not claim "not applied" when part of the edit may be in the
   assert.equal(notice({ message: 'index out of range' }, { source: 'ai' }).title, 'editor.notApplied.titleAi')
   assert.equal(notice({ message: 'index out of range' }, { source: 'ai' }).reason, 'editor.notApplied.reasonAi', 'AI messages are written for the model')
 })
+test('a table that was changed and could not be put back says what is missing, never "not applied"', () => {
+  const detail = { before: '5 × 3', after: '4 × 2', lost: '会议设备' }
+  const r = { success: true, code: 'TABLE_CHANGE_PARTIAL', incomplete: true, detail, error: '表格已经被改动', message: '表格已经被改动' }
+  const named = { t: (k, v) => v ? k + JSON.stringify(v) : k, te: (k) => k === 'editor.inputErrors.TABLE_CHANGE_PARTIAL', locale: 'de-DE' }
+  assert.deepEqual(editNotAppliedNotice(r, { source: 'ai' }, named),
+    { title: 'editor.notApplied.titleUnsure', reason: 'editor.inputErrors.TABLE_CHANGE_PARTIAL' + JSON.stringify(detail) })
+  const words = { t: (k, v) => v ? k + JSON.stringify(v) : k, te: (k) => k === 'editor.sheetErrors.SHEET_SORT_FAILED', locale: 'de-DE' }
+  assert.equal(editNotAppliedNotice({ error: 'SHEET_SORT_FAILED', detail: 'boom' }, {}, words).reason, 'editor.sheetErrors.SHEET_SORT_FAILED{}')
+  for (const l of readdirSync(new URL('../../src/locales/', import.meta.url)).filter((d) => /^[a-z]{2}-[A-Z]{2}$/.test(d))) {
+    const line = /inputErrors: \{.*/.exec(read(`src/locales/${l}/editor.js`))[0]
+    for (const k of ['TABLE_COL_MERGED', 'TABLE_ROW_MERGED', 'TABLE_NOT_CHANGED', 'TABLE_CHANGE_PARTIAL']) assert.match(line, new RegExp(`"${k}": "[^"]+"`), l + ' ' + k)
+    const text = /"TABLE_CHANGE_PARTIAL": "([^"]*)"/.exec(line)[1]
+    for (const v of ['{before}', '{after}', '{lost}']) assert.ok(text.includes(v), l + ' ' + v)
+  }
+})
 test('the notice floats over the canvas, "Saved" steps back, and a later edit clears it', () => {
   const vue = read('src/components/LibreOfficeEditor.vue')
   assert.ok(vue.indexOf('class="libre-canvas-wrap"') < vue.indexOf('class="libre-not-applied"'), 'inside the canvas')

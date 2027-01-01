@@ -123,6 +123,7 @@
     "test:lowa-generated": "node tests/lowa-e2e/generated-docx.mjs",
     "test:lowa-reply": "node tests/lowa-e2e/reply-insertion.mjs",
     "test:lowa-table-row-delete": "node tests/lowa-e2e/table-row-delete.mjs",
+    "test:lowa-table-merged-cells": "node tests/lowa-e2e/table-merged-cells.mjs",
     "test:lowa-table-retype": "node tests/lowa-e2e/table-retype.mjs",
     "test:lowa-context-menu": "node tests/lowa-e2e/context-menu.mjs",
     "test:lowa-review-panel-menu": "node tests/lowa-e2e/review-panel-context-menu.mjs",

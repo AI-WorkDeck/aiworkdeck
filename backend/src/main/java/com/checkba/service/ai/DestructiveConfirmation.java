@@ -202,6 +202,7 @@ final class DestructiveConfirmation {
         String zhPosition = letter ? " " + position + " 列" : "第 " + position + " " + zhUnit;
         List<List<String>> content = now == null ? null : now.content();
         // 没有内容可写：请用户自己看一眼
+        String merged = now == null || now.merged() == null ? "" : "\n\n" + now.merged();
         String look = content != null ? "" : "\n\n" + LangText.of(
                 "没能读到内容，请先看一眼这" + (count == 1 ? "一" : "几") + zhUnit + "再确认。",
                 "The content could not be read. Look at " + (count == 1 ? "this " + enUnit : "these " + enUnit + "s")
@@ -211,11 +212,11 @@ final class DestructiveConfirmation {
             String zhText = line == null ? "" : line.isEmpty() ? "（空" + zhUnit + "）" : "：" + line;
             String enText = line == null ? "" : line.isEmpty() ? " (empty " + enUnit + ")" : ": " + line;
             return LangText.of("删除" + zhTable + "的" + zhPosition + zhText + "？",
-                    "Delete " + enUnit + " " + position + " from " + enTable + enText + "?") + look;
+                    "Delete " + enUnit + " " + position + " from " + enTable + enText + "?") + look + merged;
         }
         StringBuilder q = new StringBuilder(LangText.of("删除" + zhTable + zhPosition + "起的 " + count + " " + zhUnit + "？",
                 "Delete " + count + " " + enUnit + "s starting at " + enUnit + " " + position + " from " + enTable + "?"));
-        if (content == null) return q + look;
+        if (content == null) return q + look + merged;
         q.append('\n');
         for (int i = 0; i < Math.min(count, MAX_LINES); i++) {
             String at = letter ? columnLetters(start + i) : String.valueOf(start + i);
@@ -226,11 +227,12 @@ final class DestructiveConfirmation {
         }
         int more = count - MAX_LINES;
         if (more > 0) q.append("\n- ").append(LangText.of("另有 " + more + " " + zhUnit, more + " more " + (more == 1 ? enUnit : enUnit + "s")));
-        return q.toString();
+        return q + merged;
     }
 
-    /** 读到的表格：第几个（0 起）、几行几列；content 是要删的每一行（列）逐格的原文，拿不准时为 null；cells 是读到的全部格子。 */
-    private record TableRead(int tableIndex, int rows, int cols, List<List<String>> content, JSONArray cells) {}
+    /** 读到的表格：第几个（0 起）、几行几列；content 是要删的每一行（列）逐格的原文，拿不准时为 null；cells 是读到的全部格子；
+     * merged 是关于合并单元格的那一句，没有合并时为 null。 */
+    private record TableRead(int tableIndex, int rows, int cols, List<List<String>> content, JSONArray cells, String merged) {}
 
     /** 读一次当前表格；读不到、回来的不是那张表时为 null。 */
     private static TableRead readTable(JSONObject args, TableTarget target, Function<Map<String, Object>, String> tableReader) {
@@ -253,16 +255,53 @@ final class DestructiveConfirmation {
             JSONArray cells = table.getJSONArray("cells");
             if (rows == null || cols == null || readIndex == null || cells == null) return null;
             if (name == null && index != null && !index.equals(readIndex)) return null;
-            return new TableRead(readIndex, rows, cols, targetContent(table, cells, rows, cols, target.row(), target.start(), last), cells);
+            return new TableRead(readIndex, rows, cols, targetContent(table, cells, rows, cols, target.row(), target.start(), last),
+                    cells, mergedNote(table, target.row(), target.start(), last));
         } catch (Exception unreadable) {
             return null;
         }
     }
 
-    /** 要删的每一行（列）逐格的原文；超出表格、没读全、有合并或拆分单元格（格子对不上行列）时为 null。 */
+    /**
+     * 桌面编辑器报了合并单元格（mergedAcross 横着合并过的行号，mergedDown 竖着合并的格：从哪行起、占几行）时，
+     * 卡上要说的那一句。删行只在碰到要删的那几行时说；删列时横着合并的行可能让这一列没法单独删，先说清楚。
+     */
+    private static String mergedNote(JSONObject table, boolean row, int start, int last) {
+        JSONArray across = table.getJSONArray("mergedAcross");
+        JSONArray down = table.getJSONArray("mergedDown");
+        boolean one = start == last;
+        if (!row) {
+            return across == null || across.isEmpty() ? null : LangText.of(
+                    "表格里有合并过的单元格。" + (one ? "这一列" : "这几列") + "如果不能单独删，就不会删，表格保持原样。",
+                    "This table has merged cells. If " + (one ? "this column" : "these columns")
+                            + " cannot be deleted without affecting other cells, nothing is deleted and the table stays as it is.");
+        }
+        boolean touched = false;
+        boolean kept = false;
+        for (int i = 0; across != null && i < across.size(); i++) {
+            touched |= across.getInt(i) >= start && across.getInt(i) <= last;
+        }
+        for (int i = 0; down != null && i < down.size(); i++) {
+            int first = down.getJSONObject(i).getInt("row");
+            int end = first + down.getJSONObject(i).getInt("rows") - 1;
+            touched |= first <= last && end >= start;
+            kept |= first >= start && first <= last && end > last;
+        }
+        if (!touched) return null;
+        return LangText.of((one ? "这一行有合并过的单元格。" : "这几行里有合并过的单元格。")
+                        + (kept ? "合并格里的内容会留到下面那一行；留不住就不删，表格保持原样。" : ""),
+                (one ? "This row has merged cells." : "These rows have merged cells.")
+                        + (kept ? " What a merged cell contains moves to the row below; if it cannot be kept, nothing is deleted." : ""));
+    }
+
+    /**
+     * 要删的每一行（列）逐格的原文；超出表格、没读全、有合并或拆分单元格（格子对不上行列）时为 null。
+     * 例外：桌面编辑器说清了哪些行合并过（mergedAcross），删行就照写这一行——格子都在，只是比别的行少，行尾补了空。
+     */
     private static List<List<String>> targetContent(JSONObject table, JSONArray cells, int rows, int cols,
                                                     boolean row, int start, int last) {
-        if (table.containsKey("note") || last > (row ? rows : cols) || cells.size() < (row ? last : rows)) return null;
+        boolean mergedRows = row && table.containsKey("mergedAcross");
+        if ((table.containsKey("note") && !mergedRows) || last > (row ? rows : cols) || cells.size() < (row ? last : rows)) return null;
         List<List<String>> content = new ArrayList<>();
         for (int i = start - 1; i < last; i++) {
             List<String> line = new ArrayList<>();
@@ -272,6 +311,7 @@ final class DestructiveConfirmation {
                 if (row) for (Object cell : cellsOfRow) line.add(cellText(cell));
                 else line.add(cellText(cellsOfRow.get(i)));
             }
+            while (mergedRows && line.size() > 1 && line.get(line.size() - 1).isEmpty()) line.remove(line.size() - 1);
             content.add(line);
         }
         return content;
@@ -293,6 +333,7 @@ final class DestructiveConfirmation {
         TableRead now = target == null ? null : readTable(args, target, tableReader);
         if (now == null) return null;
         String text = now.content() != null ? "lines" + JSONUtil.toJsonStr(now.content()) : "cells" + now.cells();
+        if (now.merged() != null) text += now.merged();
         return now.tableIndex() + "/" + now.rows() + "x" + now.cols() + "/" + cn.hutool.crypto.digest.DigestUtil.sha256Hex(text);
     }
 

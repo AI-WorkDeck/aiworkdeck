@@ -150,6 +150,32 @@ class ConfirmationCardTextTest {
     }
 
     @Test
+    @DisplayName("这几行（列）有合并过的单元格：卡上写明，并写出行里的内容；没碰到合并格的行不写")
+    void mergedCellsAreSaidOnTheCard() {
+        // 5 行 3 列：第 2 行前两格横着合并；「会议设备」从第 4 行起竖着合并两行
+        doc.readFailure = "{\"success\":true,\"tableIndex\":0,\"tables\":1,\"rows\":5,\"cols\":3,\"cells\":[[\"类别\",\"品名\",\"金额\"],"
+                + "[\"办公用品\",\"300 元\",\"\"],[\"家具\",\"会议桌\",\"2,400 元\"],[\"会议设备\",\"投影仪\",\"5,000 元\"],[\"\",\"白板\",\"800 元\"]],"
+                + "\"note\":\"有 1 个网格位置取不到\",\"mergedAcross\":[2],\"mergedDown\":[{\"cell\":\"A4\",\"row\":4,\"rows\":2}]}";
+        String keep = "合并格里的内容会留到下面那一行；留不住就不删，表格保持原样。";
+        assertTrue(merged("row", "4", 1).startsWith("删除第 1 个表格的第 4 行：会议设备 | 投影仪 | 5,000 元？\n\n这一行有合并过的单元格。" + keep + "\n\n"), merged("row", "4", 1));
+        assertTrue(merged("row", "5", 1).startsWith("删除第 1 个表格的第 5 行： | 白板 | 800 元？\n\n这一行有合并过的单元格。\n\n"), merged("row", "5", 1));
+        assertTrue(merged("row", "2", 1).startsWith("删除第 1 个表格的第 2 行：办公用品 | 300 元？\n\n这一行有合并过的单元格。\n\n"), merged("row", "2", 1));
+        // 整个合并格都在要删的范围里：内容一起删，不说会留下
+        assertTrue(merged("row", "4", 2).contains("- 第 5 行： | 白板 | 800 元\n\n这几行里有合并过的单元格。\n\n"), merged("row", "4", 2));
+        assertTrue(merged("row", "3", 2).contains("这几行里有合并过的单元格。" + keep), merged("row", "3", 2));
+        for (String plain : List.of("1", "3")) assertFalse(merged("row", plain, 1).contains("合并"), plain);
+        assertTrue(merged("col", "B", 1).startsWith("删除第 1 个表格的 B 列？\n\n没能读到内容，请先看一眼这一列再确认。\n\n"
+                + "表格里有合并过的单元格。这一列如果不能单独删，就不会删，表格保持原样。\n\n"), merged("col", "B", 1));
+        String en = english("doc_table_delete", "{\"axis\":\"row\",\"target\":\"4\",\"tableIndex\":0}");
+        assertTrue(en.startsWith("Delete row 4 from table 1: 会议设备 | 投影仪 | 5,000 元?\n\nThis row has merged cells. "
+                + "What a merged cell contains moves to the row below; if it cannot be kept, nothing is deleted.\n\n"), en);
+    }
+
+    private String merged(String axis, String target, int count) {
+        return card("doc_table_delete", "{\"axis\":\"" + axis + "\",\"target\":\"" + target + "\",\"count\":" + count + ",\"tableIndex\":0}");
+    }
+
+    @Test
     @DisplayName("参数不成立（执行时必然报错）：卡照样出，不露参数名")
     void invalidArgumentsStillGiveACard() {
         for (String args : new String[]{"{\"axis\":\"cell\",\"target\":\"5\"}", "{\"axis\":\"row\",\"target\":\"B\"}", "{\"axis\":\"row\"}",

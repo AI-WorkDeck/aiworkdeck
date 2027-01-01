@@ -73,7 +73,7 @@ export default {
     inputNotTaken: "Le texte que vous venez de saisir n’a pas été écrit dans le document : {text}. Cliquez à l’endroit voulu et réessayez.",
     switchDroppedComposition: "La composition IME non validée avant de quitter « {name} » n'a été écrite dans aucun fichier : {text}",
   },
-  inputErrors: { "EDIT_SPANS_CELLS": "La sélection couvre plusieurs cellules de tableau alors que les suppressions d'autres personnes sont masquées. Modifiez une cellule à la fois ou passez à la vue « Balisage intégré »." },
+  inputErrors: { "EDIT_SPANS_CELLS": "La sélection couvre plusieurs cellules de tableau alors que les suppressions d'autres personnes sont masquées. Modifiez une cellule à la fois ou passez à la vue « Balisage intégré ».", "TABLE_COL_MERGED": "Le tableau contient des cellules fusionnées et cette colonne ne peut pas être supprimée seule : aucune cellule n’a été supprimée.", "TABLE_ROW_MERGED": "Cette ligne contient une cellule fusionnée avec les lignes du dessous, dont le contenu ne pouvait pas être conservé en entier : aucune cellule n’a été supprimée.", "TABLE_NOT_CHANGED": "Le tableau n’a pas pu être modifié comme demandé et reste identique. Dans un tableau avec des cellules fusionnées, certaines lignes ou colonnes ne peuvent pas être insérées ou supprimées seules.", "TABLE_CHANGE_PARTIAL": "Le tableau a été modifié et n’a pas pu être rétabli automatiquement : il était de {before}, il est maintenant de {after} (lignes × colonnes). Contenu manquant : {lost}. Utilisez « Annuler » pour le rétablir." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "La plage à trier contient des cellules fusionnées. Annulez leur fusion avant de trier.",
     "SHEET_SORT_FAILED": "Le tri a échoué. Relisez et vérifiez la feuille avant de réessayer.",

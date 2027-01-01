@@ -73,7 +73,7 @@ export default {
     inputNotTaken: "Teks yang baru anda taip tidak ditulis ke dokumen: {text}. Klik tempat yang anda mahu taip dan cuba lagi.",
     switchDroppedComposition: "Komposisi IME yang belum disahkan sebelum meninggalkan \"{name}\" tidak ditulis ke mana-mana fail: {text}",
   },
-  inputErrors: { "EDIT_SPANS_CELLS": "Pilihan merangkumi beberapa sel jadual sementara pemadaman orang lain disembunyikan. Edit satu sel pada satu masa, atau tukar ke paparan “Penanda sebaris”." },
+  inputErrors: { "EDIT_SPANS_CELLS": "Pilihan merangkumi beberapa sel jadual sementara pemadaman orang lain disembunyikan. Edit satu sel pada satu masa, atau tukar ke paparan “Penanda sebaris”.", "TABLE_COL_MERGED": "Jadual mempunyai sel yang dicantumkan dan lajur ini tidak boleh dipadam secara berasingan, jadi tiada sel yang dipadam.", "TABLE_ROW_MERGED": "Baris ini mempunyai sel yang dicantumkan dengan baris di bawahnya dan kandungannya tidak dapat dikekalkan sepenuhnya, jadi tiada sel yang dipadam.", "TABLE_NOT_CHANGED": "Jadual tidak dapat diubah seperti yang diminta dan kekal seperti sebelumnya. Dalam jadual yang mempunyai sel dicantumkan, sesetengah baris atau lajur tidak boleh disisipkan atau dipadam secara berasingan.", "TABLE_CHANGE_PARTIAL": "Jadual telah berubah dan tidak dapat dipulihkan secara automatik: dahulu {before}, kini {after} (baris × lajur). Kandungan yang hilang: {lost}. Gunakan “Buat Asal” untuk memulihkannya." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Julat pengisihan mengandungi sel yang digabungkan. Nyahgabungkan sel sebelum mengisih.",
     "SHEET_SORT_FAILED": "Pengisihan gagal. Baca semula dan semak helaian sebelum mencuba lagi.",

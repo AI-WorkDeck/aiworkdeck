@@ -73,7 +73,7 @@ export default {
     inputNotTaken: "O texto que você acabou de digitar não foi gravado no documento: {text}. Clique onde deseja digitar e tente novamente.",
     switchDroppedComposition: "A composição IME não confirmada antes de sair de \"{name}\" não foi gravada em nenhum arquivo: {text}",
   },
-  inputErrors: { "EDIT_SPANS_CELLS": "A seleção abrange várias células da tabela enquanto as exclusões de outras pessoas estão ocultas. Edite uma célula por vez ou mude para a visualização “Marcação embutida”." },
+  inputErrors: { "EDIT_SPANS_CELLS": "A seleção abrange várias células da tabela enquanto as exclusões de outras pessoas estão ocultas. Edite uma célula por vez ou mude para a visualização “Marcação embutida”.", "TABLE_COL_MERGED": "A tabela tem células mescladas e esta coluna não pode ser excluída sozinha; por isso, nenhuma célula foi excluída.", "TABLE_ROW_MERGED": "Esta linha tem uma célula mesclada com as linhas abaixo, e o conteúdo dela não poderia ser mantido por inteiro; por isso, nenhuma célula foi excluída.", "TABLE_NOT_CHANGED": "Não foi possível alterar a tabela como pedido, e ela continua igual. Em uma tabela com células mescladas, algumas linhas ou colunas não podem ser inseridas ou excluídas sozinhas.", "TABLE_CHANGE_PARTIAL": "A tabela foi alterada e não pôde ser restaurada automaticamente: era {before} e agora é {after} (linhas × colunas). Conteúdo que falta: {lost}. Use “Desfazer” para recuperá-la." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "O intervalo de classificação contém células mescladas. Desfaça a mesclagem antes de classificar.",
     "SHEET_SORT_FAILED": "Falha ao ordenar. Leia e confira a planilha antes de tentar novamente.",
