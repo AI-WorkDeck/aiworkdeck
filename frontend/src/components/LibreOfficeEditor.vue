@@ -17,6 +17,8 @@
           <text v-if="openFailed" class="libre-strip-text libre-strip-error">{{ $t('editor.openFailed.previewNotice', { code: openFailCode }) }}</text>
           <text v-else-if="stuck" class="libre-strip-text" role="status">{{ $t('editor.loadStalled') }}</text>
           <text v-else class="libre-strip-text">{{ bootStageText }} {{ Math.round(bootPct) }}% — {{ $t('editor.previewReadableHint') }}</text>
+          <!-- 引擎中途停掉、又没能重新打开（dev-board#3196）：磁盘上是几点的内容、哪些字可能没存进去 -->
+          <text v-if="engineLossText" class="libre-strip-text libre-strip-error" role="alert">{{ engineLossText }}</text>
           <!-- 预览显示时加载卡片是藏着的：装载卡住或判定打不开时，出路放在这一行上（dev-board#2545） -->
           <view v-if="stripReloadVisible" class="libre-loading-retry libre-strip-reload" @click="retryLoad">
             <text>{{ openFailed ? $t('editor.openFailed.retry') : $t('editor.reloadEditor') }}</text>
@@ -43,6 +45,7 @@
         </view>
         <text v-if="!passwordPromptVisible" class="libre-loading-error">{{ openFailCode === 'DOC_ENCRYPTED' ? $t('editor.openFailed.encryptedTitle') : (openFailLegacy && openFailCode === 'DOC_REJECTED' ? $t('editor.openFailed.legacyTitle') : $t('editor.openFailed.title')) }}</text>
         <text v-if="!passwordPromptVisible" class="libre-loading-dl">{{ $t('editor.openFailed.code', { code: openFailCode }) }}</text>
+        <text v-if="engineLossText" class="libre-loading-error" role="alert">{{ engineLossText }}</text>
         <view v-if="canReadOnlyPreview && openFailCode !== 'DOC_ENCRYPTED'" class="libre-loading-retry" @click="openReadOnlyPreview">
           <text>{{ $t('editor.openFailed.readOnlyPreview') }}</text>
         </view>
@@ -62,6 +65,7 @@
         <text class="libre-loading-name">{{ loadingTitle }}</text>
         <text class="libre-loading-error">{{ $t('editor.status.' + statusKey) }}</text>
         <text v-if="readRetryable" class="libre-loading-dl">{{ $t('editor.readFailed.autoRetry') }}</text>
+        <text v-if="engineLossText" class="libre-loading-error">{{ engineLossText }}</text>
         <view v-if="readRetryable" class="libre-loading-retry" @click="retryLoad">
           <text>{{ $t('editor.readFailed.retry') }}</text>
         </view>
@@ -89,6 +93,7 @@
         <!-- 引擎 boot 失败：说清楚原因，否则用户只看得到一根不动的进度条。 -->
         <text v-if="bootFailReason" class="libre-loading-error">{{ $t('editor.bootFailedHint', { reason: bootFailReason }) }}</text>
         <text v-if="chromeInitFailed" class="libre-loading-error">{{ $t('editor.toolbar.viewPrefsFailed') }}</text>
+        <text v-if="engineLossText" class="libre-loading-error" role="alert">{{ engineLossText }}</text>
         <!-- 同一阶段长时间无进展（大概率是下载/装载卡住）：给出可点的出路，
              而不是让用户对着一根不动的进度条干等。 -->
         <view v-if="stuck || chromeInitFailed" class="libre-loading-retry" @click="retryLoad">
@@ -369,6 +374,7 @@ import { alignProvenance, provenanceSummary } from '@/utils/provenanceAlign.js'
 import { localContentUrl, localContentCapability, observeLocalContentBackend, downloadLocalContent, createLocalContentSave, saveLocalContent, cancelLocalContent } from '@/utils/localContentProtocol.js'
 import { resolveDocumentSaveOperation } from '@/utils/checkpointSaveBarrier.js'
 import { runCommandById } from '@/utils/appMenuBridge.js'
+import { createTypingLedger } from '@/utils/unsavedTyping.js'
 
 let seq = 0
 
@@ -569,6 +575,9 @@ export default {
       assignmentDraftActive: false,
       // 引擎意外停止后已自动恢复：告诉用户恢复到了哪一刻、哪些改动没保存上（R-086）
       engineNotice: '',
+      noticeWordsLost: false, // that notice says words may be missing
+      // 引擎停掉、文件还没重新打开（dev-board#3196）：{ at 盘上内容的时间, unsaved 有改动没存上, unsure 可能少了最后几个字 }
+      engineLoss: null,
       // 原文件里有修订、打开后的文档里没有（dev-board#3136）：屏幕上的部分文字可能是已删除的内容
       revisionsNotShown: false,
       // dev-board#2775: what the open-time text check found ({ kinds, copyName }; null = nothing to say), and whether
@@ -777,6 +786,8 @@ export default {
       if (this.statusKey !== 'ready') return ''
       if (this.dirty && this.savedCopyName) return this.$t('editor.status.savedToCopy', { name: this.savedCopyName })
       if (this.dirty) return this.$t('editor.status.pendingSave')
+      // beside the notice that words may be missing, "saved" would read as those words (dev-board#3196)
+      if (this.engineNotice && this.noticeWordsLost && !this.inputError) return this.$t('editor.status.noPendingChanges')
       // 提示「修改未生效」时，这里说的是之前的内容，不能让人读成刚才那处改动已保存（V01）
       if (this.inputError) return this.$t('editor.notApplied.earlierSaved')
       return this.$t('editor.status.' + (this.savedThisSession ? 'saved' : 'noPendingChanges'))
@@ -843,6 +854,16 @@ export default {
       if (!this.previewReady || this.noWebGL || this.chromeInitFailed) return false
       return this.openFailed ? this.openFailCode !== 'DOC_ENCRYPTED' : this.stuck
     },
+    // 重新打开失败时说清楚：磁盘上是几点的内容、之后打的字可能没存进去、文件能关掉再打开（dev-board#3196）
+    engineLossText() {
+      const loss = this.engineLoss
+      if (!loss || !(loss.slow || this.stuck || this.openFailed || this.readFailed)) return ''
+      const parts = [loss.at ? this.$t('editor.engineReopenAt', { time: new Date(loss.at).toLocaleTimeString() }) : this.$t('editor.engineReopenDisk')]
+      if (loss.unsaved || loss.unsure) parts.push(this.$t(loss.unsaved ? 'editor.engineUnsavedLost' : 'editor.engineWordsUnsure'))
+      if (loss.copyName) parts.push(this.$t('editor.engineCopyKept', { name: loss.copyName }))
+      parts.push(this.$t('editor.engineReopenClose'))
+      return parts.join(/[。！？]$/.test(parts[0]) ? '' : ' ')
+    },
     // 读取失败（D2）：盖住空白原型画布，说清原因并给重试；本机服务恢复后自动重读。
     readFailed() {
       return isReadFailure(this.docLoadFailed, this.statusKey)
@@ -878,7 +899,7 @@ export default {
       if (this.readFailed) return true
       // 「仅桌面版可用」是终态（h5 预览等场景），不是加载中——不展示进度面板。
       // boot 失败是唯一保留面板的失败态：原因与重试按钮都只有这块地方能放。
-      if (this.statusKey === 'bootFailed') return !this.ready
+      if (this.statusKey === 'bootFailed' || (this.statusKey === 'initFailed' && this.engineLoss)) return !this.ready
       return !this.ready && !this.isError && this.statusKey !== 'desktopOnly'
     },
     loadingTitle() {
@@ -1096,6 +1117,7 @@ export default {
     clearTimeout(this._heapTimer)
     clearTimeout(this._heapWatchTimer)
     clearTimeout(this._ceilingGuardTimer)
+    clearTimeout(this._typingProbeTimer)
     this._provSeq = (this._provSeq || 0) + 1
     if (this._writingHost) { this._writingHost.destroy(); this._writingHost = null }
     if (this._inlineReviewHost) { this._inlineReviewHost.destroy(); this._inlineReviewHost = null }
@@ -2423,6 +2445,9 @@ export default {
       this._bootTimer = setInterval(() => {
         if (this.ready || this.isError) { clearInterval(this._bootTimer); return }
         if (this.bootPct < this.bootCap) this.bootPct = Math.min(this.bootCap, this.bootPct + 0.6)
+        // Opening again can move from step to step (a load that timed out starts the engine once more) without any one
+        // step stalling: after 30 s in all, say what is on disk and which words may be missing (dev-board#3196).
+        if (this.engineLoss && !this.engineLoss.slow && Date.now() - this.engineLoss.since > 30000) this.engineLoss.slow = true
         // 同一阶段停了太久（典型是文档下载挂起）：亮出重试按钮，别让用户对着
         // 一根不动的进度条干等——超时/下载失败已有 fetchArrayBuffer 的 reject
         // 路径兜底，这里是给"没有报错、就是卡住"的情形一个出路。
@@ -2459,7 +2484,7 @@ export default {
       if (this.chromeInitFailed) { this.prepareInitialChrome(); return }
       this.stuck = false
       this._stageChangedAt = Date.now()
-      if (!this._endpointUp && this.statusKey === 'bootFailed') {
+      if (!this._endpointUp && (this.statusKey === 'bootFailed' || (this.statusKey === 'initFailed' && this.engineLoss))) {
         this.remountEditor()
         return
       }
@@ -2536,6 +2561,7 @@ export default {
         await this.mountEditor(info)
       } catch (e) {
         this.statusKey = 'initFailed'
+        if (this.engineLoss) this.stuck = true // say what is on disk and offer the retry
         this.appendLog('init failed: ' + (e && e.message ? e.message : e))
       }
     },
@@ -2686,6 +2712,7 @@ export default {
       // 表现就是「界面还在，命令全部石沉大海」——下一次装载撞 180s 超时，
       // 用户看到空白页。这里立刻重启引擎并重装当前文档。
       wv.addEventListener('render-process-gone', (e) => {
+        if (this.webviewEl !== wv) return // a late signal from the one already replaced
         const d = (e && e.details) || {}
         this.onGuestProcessGone(String(d.reason || (e && e.reason) || 'unknown'))
       })
@@ -2838,6 +2865,7 @@ export default {
         } else if (msg.type === 'composition-aborted') {
           this.notifyDroppedHandoffInput({ reason: 'compositionAborted', text: msg.text || '' })
         } else if (msg.type === 'user-input') {
+          if (msg.edit) this.noteTyping()
           if (!this.isEditorInputActive()) return
           this._userInputSeq = (this._userInputSeq || 0) + 1 // every real input, including those inside the activity throttle
           if (this._inputHandoff && this._inputHandoff.pendingCount() === 0 && !this._inputHandoff.isReplaying()) {
@@ -2910,7 +2938,10 @@ export default {
           this._imeComposing = !!msg.composing
           this._lastInteractionAt = Date.now()
           this._userInputSeq = (this._userInputSeq || 0) + 1
-          if (wasComposing && !this._imeComposing) this._imeEndedAt = this._lastInteractionAt // IME_END_COMMIT_GUARD_MS
+          if (wasComposing && !this._imeComposing) {
+            this._imeEndedAt = this._lastInteractionAt // IME_END_COMMIT_GUARD_MS
+            this.noteTyping()
+          }
           if (this._imeComposing) {
             this._imeComposingAt = this._lastInteractionAt
             this._imeCompositionSeq = (this._imeCompositionSeq || 0) + 1 // a save started before it never commits the cell
@@ -2919,7 +2950,10 @@ export default {
           this.$emit('engine-failed')
           // 已装着文档的实例：引擎中止后画布还停在最后一帧，看着能编辑其实已经死了（R-086）。
           // 立刻换引擎重装，别留一个假的可编辑标签。备胎（无文件）由工作台回收。
+          // 还在启动时就中止：客体页只发这一条，自己的 boot-failed 不再发。不管它，进度条会空转，「重新加载」也不会换引擎。
+          // 不按崩溃处理：启动超过 10 秒的机器会没完没了地重启；重开途中少了什么，engineLoss 里已经记着（dev-board#3196）。
           if (this.file && this._endpointUp) this.onGuestProcessGone('engine aborted')
+          else this.onBootFailed('LibreOffice engine stopped')
         } else if (msg.type === 'boot-failed') {
           this.$emit('engine-failed')
           if (msg.code === EDITOR_NO_WEBGL) this.onNoWebGL()
@@ -3294,10 +3328,32 @@ export default {
       // the original was opened again; edits saved to a copy are in that copy, not on screen
       if (renewal.copyName) parts.push(this.$t('editor.engineCopyKept', { name: renewal.copyName }))
       if (renewal.unsaved) parts.push(this.$t('editor.engineUnsavedLost'))
+      else if (renewal.unsure) parts.push(this.$t('editor.engineWordsUnsure'))
+      this._noticeLoss = { unsaved: !!renewal.unsaved, unsure: !!renewal.unsure, copyName: renewal.copyName || '' }
+      this.noticeWordsLost = !!(renewal.unsaved || renewal.unsure)
+      this.engineLoss = null
       // 中日文句号后不加空格
       this.engineNotice = parts.join(/[。！？]$/.test(parts[0]) ? '' : ' ')
       // 硬上限换引擎途中引擎没了：记下的字接在提示后面，不丢
       if (this.memoryRenewing) await this.finishCeilingRenew(false)
+    },
+    // dev-board#3196: a key that may change the text reached the page. It counts as "may be missing" until a save that
+    // was exported after it lands, or the engine says it changed nothing (Backspace at the start of the document).
+    noteTyping() {
+      if (!this.ready || !this.file || this.docLoadFailed || this.canWrite === false || this.formatReadOnly) return
+      if (!this._typing) this._typing = createTypingLedger()
+      this._typing.typed()
+      clearTimeout(this._typingProbeTimer)
+      this._typingProbeTimer = setTimeout(() => this.probeTyping(), 1000)
+    },
+    // Only asks; it never marks the document unsaved. A change that is there is reported by the engine as before.
+    async probeTyping() {
+      const typing = this._typing, executor = this.executor
+      if (!typing?.unsure() || !executor || this.dirty || this.saving || this._imeComposing || this._calcCellEditLive) return
+      const seq = typing.seq()
+      let r = null
+      try { r = await executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: false }, { background: true, timeoutMs: 5000 }) } catch (e) { /* stays unsure */ }
+      if (r?.success === true && r.settled === true && r.changed === false && !this.dirty && !this.saving && this.executor === executor) typing.confirm(seq)
     },
     // webview 的渲染进程没了（被系统回收 / OOM / 崩溃）。引擎连同文档一起消失，
     // 界面上却什么都看不出来——不重启的话下一条命令要等到 relay 超时才报错。
@@ -3307,23 +3363,42 @@ export default {
       if (this._loadInFlight) this._loadInFlight.crashed = true
       // Even a second crash must settle pending commands before restart throttling.
       if (this.executor && typeof this.executor.dispose === 'function') this.executor.dispose()
-      // 崩溃风暴防抖：起不来的引擎会连着 gone 好几次，别陷进重启循环。
+      // 重装后告诉用户恢复到了哪一刻、有没有没保存上的改动（不能静默丢改动）。
+      // 说不准最后打的字是否都在文件里，就按可能少了说；上一次停掉时少的字，还没让用户看过的也要接着说（dev-board#3196）。
+      const last = this._lastViewPosition
+      const prev = this._engineRenewal?.kind === 'crashed' ? this._engineRenewal : this.engineNotice ? this._noticeLoss : null
+      const unsaved = (!!this.dirty && !this.savedCopyName) || !!prev?.unsaved
+      const copyName = this._textLossShownName || prev?.copyName || '' // edits kept in a copy are not lost: the notice names it (dev-board#2775)
+      const unsure = !unsaved && !!(this.saving || this._typing?.unsure() || this.latestUnsaved || this.saveUnconfirmed || this._imeComposing ||
+        this.calcCellEditing || this._calcCellEditLive || this._inputHandoff?.pendingCount?.() > 0 || this._inputHandoff?.isReplaying?.() || prev?.unsure)
+      this._engineRenewal = { kind: 'crashed', unsaved, unsure, copyName, lastSavedAt: this._savedContentAt || this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
+        position: last && this.file && last.fileId === this.file.id ? last.position : null }
+      this.engineLoss = { unsaved, unsure, copyName, at: this._engineRenewal.lastSavedAt, since: Date.now(), slow: false }
+      if (unsaved || unsure) this.savedThisSession = false // nothing says "saved" over words that may be missing
+      this._typing = null
+      // 崩溃风暴防抖：起不来的引擎会连着 gone 好几次，别陷进重启循环。停在可重试的面板上，不留一块不会动的画面。
       if (this._guestGoneAt && Date.now() - this._guestGoneAt < 10000) {
-        this.dropBaselineVerdict() // dev-board#3186: this path skips dropSaveStateOfLostEngine
         this.appendLog('render-process-gone 再次发生（10s 内），不再重启：' + reason)
+        this.dirty = false
+        this.forgetTextLossCopy?.()
+        this.dropSaveStateOfLostEngine?.()
+        this._docLoadSeq = (this._docLoadSeq || 0) + 1
+        this._loadInFlight = null
+        clearInterval(this._bootTimer)
+        this._endpointUp = false
+        this.ready = false
+        this.chromeInitialized = false
+        this.docLoadFailed = false
+        this.statusKey = 'bootFailed'
+        this.stuck = true
         return
       }
       this._guestGoneAt = Date.now()
-      // 重装后告诉用户恢复到了哪一刻、有没有没保存上的改动（不能静默丢改动）。
-      const last = this._lastViewPosition
-      this._engineRenewal = { kind: 'crashed', unsaved: (!!this.dirty && !this.savedCopyName) || !!this.saving, copyName: this._textLossShownName || '',
-        lastSavedAt: this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
-        position: last && this.file && last.fileId === this.file.id ? last.position : null }
       this.appendLog('render-process-gone（' + reason + '）→ 重启引擎并重装当前文档')
       // 进程里的文档已经没了：脏标记与预取字节都作废，保存闸等重装结果说话。
       this.dirty = false
-      this.forgetTextLossCopy()
-      this.dropSaveStateOfLostEngine()
+      this.forgetTextLossCopy?.()
+      this.dropSaveStateOfLostEngine?.()
       this.docLoadFailed = false
       this._bytesPromise = null
       this.dlLoaded = 0
@@ -3363,6 +3438,7 @@ export default {
     noteLateCopy(name) {
       if (!name) return
       this.appendLog('  ← the save from before the crash is in ' + name)
+      if (this.engineLoss) this.engineLoss.copyName = name
       if (this._engineRenewal) { this._engineRenewal.copyName = name; return }
       const line = this.$t('editor.engineCopyKept', { name })
       if (!this.engineNotice.includes(line)) this.engineNotice = [this.engineNotice, line].filter(Boolean).join(' ')
@@ -4115,6 +4191,11 @@ export default {
         this._checkpointInvalidated = false
         this._savePaused = false
         cancelAutoSave()
+        // 换进来的不是本编辑器存的那一份：之后再崩，不报旧的保存时刻，也不算换掉之前打的字（dev-board#3196）。
+        this._savedContentAt = 0
+        this._lastSavedAt = 0
+        this._typing = null
+        clearTimeout(this._typingProbeTimer)
         // 它还把 LO 原生那套 chrome（菜单栏 / 工具栏 / 状态栏 / 标尺）重新拉了出来，
         // 而自建工具栏的 bootstrap 只在 executor 变化时跑——正常打开那条路藏过一次，
         // 就地重载这条路没人藏，编辑区顶上就露出整条原生菜单栏和标尺（真机反馈 B5）。
@@ -5025,6 +5106,8 @@ export default {
       let officeExport = null, officeInputCheck = null, officeInputKind = null, officeCounted = false
       const inputRecorder = this._inputRecorder
       let inputRevision = 0
+      const typing = this._typing
+      let typedSeq = 0, contentAt = 0
       let textLossKept = false
       this.backendFailedUpload = null
       this.versionSaveBusy = false
@@ -5069,6 +5152,8 @@ export default {
         const tExp = Date.now()
         const exportOnce = async () => {
           inputRevision = inputRecorder?.snapshot() || 0
+          typedSeq = typing?.seq() || 0
+          contentAt = Date.now()
           const params = { name, fileType: f.fileType }
           if (trackSnapshot) {
             params.saveSnapshotId = this._saveSnapshotSeq = (this._saveSnapshotSeq || 0) + 1
@@ -5219,6 +5304,7 @@ export default {
             this._saveRetryKind = 'copy' // written again by the caller's retry, on the same back-off as a failed save
             return false
           }
+          typing?.confirm(typedSeq) // what was typed before this export is in the copy, which the recovery notice names
           this._savePaused = false
           this._saveRetryAttempt = 0
           this._keptInCopy = true
@@ -5231,6 +5317,9 @@ export default {
         this._officeLossAsked = false
         this.countOfficeBaseline(officeCounted ? null : edit)
         inputRecorder?.saved(inputRevision, check)
+        if (check === 'ok' || check === 'none') typing?.confirm(typedSeq)
+        this._savedContentAt = contentAt
+        this._noticeLoss = null // the words typed below that notice are saved: a later stop does not say it again
         this._savedOnce = true
         // dev-board#3186: written while the second check was still running. If it finds a loss, its notice says this save
         // already wrote the file (kept as opened for "恢复原件"); every later save goes to the copy.
