@@ -71,7 +71,8 @@ class RefusedKeysTest {
     @Test
     void theQueueStaysLimitedAfterTheNextOneTakesOver() throws Exception {
         assertEquals(RefusedKeys.Turn.ASK, refused.begin("a", "d"));
-        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+        var threads = Executors.newCachedThreadPool();
+        try {
             CompletionService<RefusedKeys.Turn> line = new ExecutorCompletionService<>(threads);
             for (int i = 0; i < RefusedKeys.MAX_WAITING; i++) line.submit(() -> refused.begin("a", "d"));
             untilWaiting(RefusedKeys.MAX_WAITING);
@@ -87,6 +88,10 @@ class RefusedKeysTest {
             for (int i = 0; i < RefusedKeys.MAX_WAITING; i++) {
                 assertEquals(RefusedKeys.Turn.REFUSED, line.poll(5, TimeUnit.SECONDS).get());
             }
+            threads.shutdown();
+            assertTrue(threads.awaitTermination(5, TimeUnit.SECONDS));
+        } finally {
+            threads.shutdownNow();
         }
         assertEquals(0, refused.waiting("a"));
     }
@@ -96,7 +101,8 @@ class RefusedKeysTest {
     void differentKeysFromOneSourceShareOneQueue() throws Exception {
         int keys = RefusedKeys.MAX_PER_SOURCE;
         for (int k = 0; k < keys; k++) assertEquals(RefusedKeys.Turn.ASK, refused.begin("a", "d" + k));
-        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+        var threads = Executors.newCachedThreadPool();
+        try {
             CompletionService<RefusedKeys.Turn> line = new ExecutorCompletionService<>(threads);
             int more = 80 * keys;
             for (int i = 0; i < more; i++) {
@@ -120,6 +126,10 @@ class RefusedKeysTest {
                 refused.remember("a", "d" + k);
                 refused.done("d" + k);
             }
+            threads.shutdown();
+            assertTrue(threads.awaitTermination(5, TimeUnit.SECONDS));
+        } finally {
+            threads.shutdownNow();
         }
         assertEquals(0, refused.waiting("a"));
     }
