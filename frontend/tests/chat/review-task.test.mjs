@@ -86,6 +86,7 @@ async function runStart({ rename, siblings = [] }) {
   const tried = [], opened = [], reviewRuns = {}, pendingTaskMessage = { value: null }
   let sent = null
   const deps = {
+    currentConversationId: { value: 'c' },
     ...reviewTaskUtils, reviewTask, reviewRuns, pendingTaskMessage,
     props: { projectId: 1 }, reviewRunSeq: 0, reviewTreeCache: [{ id: 7, name: file.name, parentId: 3 }],
     isLocalOnlyProvider: { value: false }, builtinQuickWorkflows: { value: [] }, pendingWorkflowSkillId: { value: '' },
