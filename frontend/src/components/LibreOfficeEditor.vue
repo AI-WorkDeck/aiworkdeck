@@ -2932,6 +2932,8 @@ export default {
           this.onDocModified()
         } else if (msg.type === 'changes-withdrawn') {
           announceAiChangesWithdrawn()
+        } else if (msg.type === 'undo-refused') {
+          uni.showToast({ title: this.$t('editor.undoRefused'), icon: 'none', duration: 4000 })
         } else if (msg.type === 'structure-changed') {
           if (this.ready && this.docKind === 'impress' && msg.documentSeq != null
               && msg.documentSeq === this.$refs.toolbar?.state?.documentSeq) this.navigationStructureKey++

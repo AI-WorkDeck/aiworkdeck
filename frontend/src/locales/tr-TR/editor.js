@@ -121,6 +121,7 @@ export default {
   "closeBinnedTab": "Kapat",
   "restoredFromBin": "Geri dönüşüm kutusundan geri yüklendi",
   "restoreFromBinFailed": "Geri yükleme başarısız: {reason}",
+  "undoRefused": "Bu adımın hangi düzeltme görünümünde yapıldığı bilinmiyor. Yanlış metni değiştirmemek için hiçbir şey geri alınmadı veya yinelenmedi; belge değişmedi.",
   "engineRenewed": "Düzenlemenin akıcı kalması için belge motoru yenilendi. Geri alma geçmişi sıfırlandı; tüm içerik kaydedildi.",
   "engineRecoveredAt": "Belge motoru beklenmedik şekilde durdu ve {time} saatinde kaydedilen içerikle yeniden başlatıldı.",
   "engineRecoveredDisk": "Belge motoru beklenmedik şekilde durdu ve diskteki en son sürüm yeniden açıldı.",

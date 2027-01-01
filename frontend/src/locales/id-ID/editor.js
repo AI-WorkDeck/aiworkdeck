@@ -121,6 +121,7 @@ export default {
   "closeBinnedTab": "Tutup",
   "restoredFromBin": "Dipulihkan dari tempat sampah",
   "restoreFromBinFailed": "Gagal memulihkan: {reason}",
+  "undoRefused": "Tidak diketahui di tampilan revisi mana langkah ini dibuat. Agar teks yang salah tidak berubah, tidak ada yang diurungkan atau diulangi; dokumen tidak berubah.",
   "engineRenewed": "Agar pengeditan tetap lancar, mesin dokumen telah dimuat ulang. Riwayat urungkan diatur ulang; semua konten sudah tersimpan.",
   "engineRecoveredAt": "Mesin dokumen berhenti secara tak terduga dan dijalankan ulang dengan konten yang disimpan pada {time}.",
   "engineRecoveredDisk": "Mesin dokumen berhenti secara tak terduga dan versi terbaru di disk dibuka kembali.",

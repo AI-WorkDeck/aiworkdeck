@@ -121,6 +121,7 @@ export default {
   "closeBinnedTab": "Chiudi",
   "restoredFromBin": "Ripristinato dal cestino",
   "restoreFromBinFailed": "Ripristino non riuscito: {reason}",
+  "undoRefused": "Non è noto in quale visualizzazione delle revisioni sia stata eseguita questa operazione. Per non modificare il testo sbagliato, non è stato annullato né ripristinato nulla; il documento è invariato.",
   "engineRenewed": "Per mantenere fluida la modifica, il motore del documento è stato aggiornato. La cronologia degli annullamenti è stata azzerata; tutto il contenuto è salvato.",
   "engineRecoveredAt": "Il motore del documento si è arrestato in modo imprevisto ed è stato riavviato con il contenuto salvato alle {time}.",
   "engineRecoveredDisk": "Il motore del documento si è arrestato in modo imprevisto ed è stata riaperta l’ultima versione su disco.",

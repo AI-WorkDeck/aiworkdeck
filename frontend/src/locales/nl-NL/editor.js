@@ -121,6 +121,7 @@ export default {
   "closeBinnedTab": "Sluiten",
   "restoredFromBin": "Hersteld uit de prullenbak",
   "restoreFromBinFailed": "Herstellen mislukt: {reason}",
+  "undoRefused": "Het is niet bekend in welke revisieweergave deze stap is gedaan. Om geen verkeerde tekst te wijzigen is niets ongedaan gemaakt of opnieuw uitgevoerd; het document is ongewijzigd.",
   "engineRenewed": "Om soepel te blijven bewerken is de documentengine vernieuwd. De geschiedenis voor ongedaan maken is gewist; alle inhoud is opgeslagen.",
   "engineRecoveredAt": "De documentengine is onverwacht gestopt en opnieuw gestart met de inhoud die om {time} is opgeslagen.",
   "engineRecoveredDisk": "De documentengine is onverwacht gestopt; de nieuwste versie op schijf is opnieuw geopend.",

@@ -121,6 +121,7 @@ export default {
   "closeBinnedTab": "閉じる",
   "restoredFromBin": "ゴミ箱から復元しました",
   "restoreFromBinFailed": "復元に失敗しました: {reason}",
+  "undoRefused": "この操作がどの変更履歴表示で行われたか確認できません。誤った文字の変更を防ぐため、元に戻す／やり直しは実行されず、文書は変更されていません。",
   "engineRenewed": "編集を快適に保つため、文書エンジンを更新しました。元に戻す履歴はリセットされましたが、内容はすべて保存されています。",
   "engineRecoveredAt": "文書エンジンが予期せず停止したため、{time} に保存された内容で自動的に復元しました。",
   "engineRecoveredDisk": "文書エンジンが予期せず停止したため、ディスク上の最新版を開き直しました。",

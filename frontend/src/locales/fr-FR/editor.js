@@ -121,6 +121,7 @@ export default {
   "closeBinnedTab": "Fermer",
   "restoredFromBin": "Restauré depuis la corbeille",
   "restoreFromBinFailed": "Échec de la restauration : {reason}",
+  "undoRefused": "Impossible de savoir dans quel affichage des révisions cette étape a été faite. Pour ne pas modifier le mauvais texte, rien n’a été annulé ni rétabli ; le document est inchangé.",
   "engineRenewed": "Pour garder une édition fluide, le moteur du document a été actualisé. L’historique d’annulation a été réinitialisé ; tout le contenu est enregistré.",
   "engineRecoveredAt": "Le moteur du document s’est arrêté de manière inattendue et a été relancé avec le contenu enregistré à {time}.",
   "engineRecoveredDisk": "Le moteur du document s’est arrêté de manière inattendue ; la dernière version sur le disque a été rouverte.",

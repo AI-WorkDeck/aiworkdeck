@@ -122,6 +122,7 @@ export default {
   closeBinnedTab: 'Close',
   restoredFromBin: 'Restored from the recycle bin',
   restoreFromBinFailed: 'Restore failed: {reason}',
+  undoRefused: 'It is not known in which revision view this step was made. To avoid changing the wrong text, nothing was undone or redone; the document is unchanged.',
   engineRenewed: 'To keep editing smooth, the document engine was refreshed. Undo history was reset; all content is saved.',
   engineRecoveredAt: 'The document engine stopped unexpectedly and was restarted with the content saved at {time}.',
   engineRecoveredDisk: 'The document engine stopped unexpectedly and the latest version on disk was reopened.',

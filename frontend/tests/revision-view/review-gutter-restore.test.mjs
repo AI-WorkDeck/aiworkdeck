@@ -32,7 +32,7 @@ function view() {
         getByName: n => ({ n, setName(to) { state.bookmarks[state.bookmarks.indexOf(n)] = to } }),
       }),
       getText: () => ({ removeTextContent({ n }) { state.bookmarks = state.bookmarks.filter(b => b !== n) } }),
-      getUndoManager: () => ({ isLocked: () => false, lock() {}, unlock() {} }),
+      getUndoManager: () => ({ isLocked: () => false, lock() {}, unlock() {}, getAllUndoActionTitles: () => [], getAllRedoActionTitles: () => [], addUndoManagerListener() {}, removeUndoManagerListener() {} }),
       isSetModifiedEnabled: () => true, disableSetModified() {}, enableSetModified() {},
       refresh() { state.refreshes++ },
       // No pictures and no notes: hiding the changes puts nothing at risk (dev-board#3162, covered by lowa-e2e).
@@ -46,6 +46,7 @@ function view() {
       getPropertyValue(name) { assert.equal(name, 'AwdReviewSidebarWidth'); return state.width },
       setPropertyValue(name, value) { assert.equal(name, 'AwdReviewSidebarWidth'); state.writes.push(value); state.width = value },
     },
+    zetajs: { unoObject: (t, l) => l }, css: { document: {} },
     shortAny: n => ({ val: n }), errStr: String, releaseUno() {}, log() {}, dispatchUno() { throw new Error('toggle not expected') },
     installReviewCommentInterceptor: () => true, supportsReviewGeometry: () => true, invalidateParaIndex() {}, retireParkedParaIndexes() { state.retired = (state.retired || 0) + 1 },
     isWriterDoc: () => true, isReviewWritable: () => true, viewChangeInFlight: 0,

@@ -121,6 +121,7 @@ export default {
   "closeBinnedTab": "Fechar",
   "restoredFromBin": "Restaurado da lixeira",
   "restoreFromBinFailed": "Falha ao restaurar: {reason}",
+  "undoRefused": "Não é possível saber em qual exibição de revisões esta etapa foi feita. Para não alterar o texto errado, nada foi desfeito nem refeito; o documento não mudou.",
   "engineRenewed": "Para manter a edição fluida, o mecanismo do documento foi atualizado. O histórico de desfazer foi redefinido; todo o conteúdo está salvo.",
   "engineRecoveredAt": "O mecanismo do documento parou inesperadamente e foi reiniciado com o conteúdo salvo às {time}.",
   "engineRecoveredDisk": "O mecanismo do documento parou inesperadamente e a versão mais recente no disco foi reaberta.",

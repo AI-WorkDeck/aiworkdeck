@@ -121,6 +121,7 @@ export default {
   "closeBinnedTab": "Đóng",
   "restoredFromBin": "Đã khôi phục từ thùng rác",
   "restoreFromBinFailed": "Khôi phục thất bại: {reason}",
+  "undoRefused": "Không xác định được bước này được thực hiện ở chế độ xem bản sửa đổi nào. Để tránh thay đổi nhầm văn bản, không có gì được hoàn tác hoặc làm lại; tài liệu không thay đổi.",
   "engineRenewed": "Để việc chỉnh sửa luôn mượt mà, công cụ tài liệu đã được làm mới. Lịch sử hoàn tác đã được đặt lại; toàn bộ nội dung đã được lưu.",
   "engineRecoveredAt": "Công cụ tài liệu đã dừng bất ngờ và được khởi động lại với nội dung đã lưu lúc {time}.",
   "engineRecoveredDisk": "Công cụ tài liệu đã dừng bất ngờ và phiên bản mới nhất trên ổ đĩa đã được mở lại.",

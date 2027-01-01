@@ -369,6 +369,11 @@ function relayModified(d) {
     try { hostTransport.send({ __lo: 'lo-relay', type: 'changes-withdrawn' }) } catch (e) { /* ignore */ }
     return
   }
+  // it is not known in which revision view the step was recorded, so it was not undone (office_thread.js undoPlace)
+  if (d.cmd === 'undo-refused') {
+    try { hostTransport.send({ __lo: 'lo-relay', type: 'undo-refused' }) } catch (e) { /* ignore */ }
+    return
+  }
   // a Calc cell holds typed input the model does not have yet, or no longer does (dev-board#2825)
   if (d.cmd === 'cell-edit') {
     try { hostTransport.send({ __lo: 'lo-relay', type: 'cell-edit', editing: d.editing === true, documentSeq: d.documentSeq }) } catch (e) { /* ignore */ }

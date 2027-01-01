@@ -121,6 +121,7 @@ export default {
   "closeBinnedTab": "Schließen",
   "restoredFromBin": "Aus dem Papierkorb wiederhergestellt",
   "restoreFromBinFailed": "Wiederherstellen fehlgeschlagen: {reason}",
+  "undoRefused": "Es ist nicht bekannt, in welcher Änderungsansicht dieser Schritt erfolgt ist. Um keinen falschen Text zu ändern, wurde nichts rückgängig gemacht oder wiederholt; das Dokument ist unverändert.",
   "engineRenewed": "Damit die Bearbeitung flüssig bleibt, wurde die Dokument-Engine neu gestartet. Der Rückgängig-Verlauf wurde zurückgesetzt; alle Inhalte sind gespeichert.",
   "engineRecoveredAt": "Die Dokument-Engine wurde unerwartet beendet und mit dem um {time} gespeicherten Inhalt neu gestartet.",
   "engineRecoveredDisk": "Die Dokument-Engine wurde unerwartet beendet; die neueste Version auf dem Datenträger wurde erneut geöffnet.",

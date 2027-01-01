@@ -121,6 +121,7 @@ export default {
   "closeBinnedTab": "關閉",
   "restoredFromBin": "已從資源回收筒還原",
   "restoreFromBinFailed": "還原失敗：{reason}",
+  "undoRefused": "無法確認這一步是在哪種修訂檢視中進行的，為避免改錯文字，未復原或重做，文件沒有變動。",
   "engineRenewed": "為保持編輯流暢，已重新整理文件引擎；復原記錄已重設，內容均已儲存。",
   "engineRecoveredAt": "文件引擎意外停止，已自動恢復到 {time} 儲存的內容。",
   "engineRecoveredDisk": "文件引擎意外停止，已重新開啟磁碟上的最新版本。",
