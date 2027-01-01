@@ -6,7 +6,7 @@ import { addEntry, rewriteEntry } from './docxAppProps.js'
 // what the data says, whatever words the control holds, and the engine (r17) does three things to them on a save:
 //  - it leaves out customXml/_rels/itemN.xml.rels, without which Word shows "[Pick the date]" for the data of a cover page;
 //  - it writes the words it shows into the data: a date in its display form, a placeholder as if it were a value;
-//  - of a control in a header, or bound to a document property, it writes no words, so Word shows the old ones again.
+//  - it counts words of a tracked deletion as still there, and writes nothing to a document property, so Word shows the old words.
 // So the data goes out as it was in the opened file, with the words of the controls the user has changed. The engine also
 // puts the data in place of the words a control held; those come back too when nobody typed there.
 
