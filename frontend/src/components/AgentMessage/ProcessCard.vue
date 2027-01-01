@@ -71,6 +71,7 @@
             <div v-else-if="item.type === 'thinking'" class="thinking-row">
                 <ThinkingCard
                    variant="inline"
+                   :quiet="!!quietThinking"
                    :status="item.status"
                    :content="item.content"
                    :duration="item.duration || 0"
@@ -154,7 +155,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import ThinkingCard from './ThinkingCard.vue'
 import SubtaskResultCard from './SubtaskResultCard.vue'
 import FileTypeIcon from '../FileTypeIcon.vue'
@@ -173,6 +174,7 @@ const props = defineProps({
   process: { type: Object, required: true }
 })
 
+const quietThinking = inject('quietThinking', null)
 const isExpanded = ref(false)
 
 const isSystemActions = computed(() => {

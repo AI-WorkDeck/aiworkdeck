@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
   <!-- Inline Variant (Nested) -->
-  <div v-if="variant === 'inline'" class="thinking-inline">
+  <div v-if="variant === 'inline' && !quiet" class="thinking-inline">
      <component :is="'button'" type="button" class="h-wrap" :aria-expanded="isExpanded" @click="toggle">
         <!-- Removed Emoji Icon -->
          <span class="label">
@@ -19,8 +19,8 @@
      </AwdFold>
   </div>
 
-  <!-- Standard Card Variant (Root) -->
-  <div v-else class="thinking-card" :class="{ 'is-working': status === 'thinking', 'is-done': status === 'done', 'is-opened': status === 'done' && isExpanded, 'ghost': variant === 'ghost' }">
+  <!-- Standard Card Variant (Root)；quiet（事务所）时步骤里的那一种也画成它，一处一个样 -->
+  <div v-else class="thinking-card" :class="{ 'is-working': status === 'thinking', 'is-done': status === 'done', 'is-opened': status === 'done' && isExpanded, 'ghost': variant === 'ghost' || quiet, 'is-quiet': quiet }">
     <button type="button" class="header" :aria-expanded="isExpanded" @click="toggle">
       <div class="left">
         <div class="status-indicator">
@@ -34,7 +34,7 @@
         </span>
       </div>
       <div class="right">
-        <span class="chevron-icon" :class="{ 'expanded': isExpanded }"></span>
+        <span v-if="!quiet || content" class="chevron-icon" :class="{ 'expanded': isExpanded }"></span>
       </div>
     </button>
 
@@ -44,7 +44,7 @@
     </div>
 
     <AwdFold :open="isExpanded && !!content">
-      <div class="body">
+      <div ref="scroller" class="body" @scroll="onScroll">
         <div class="content">
           <MarkdownPreview :content="content" />
         </div>
@@ -69,7 +69,9 @@ const props = defineProps({
   // 是否给「停止」按钮（只有本轮仍在流式的最新气泡给，停止走 ChatInterface 现有的 abort）
   receivedDelta: { type: Boolean, default: false },
   providerRetried: { type: Boolean, default: false },
-  stoppable: { type: Boolean, default: false }
+  stoppable: { type: Boolean, default: false },
+  // 一行字、默认收起、点开才看，落定时不替人收；正文最高 320px，自己滚
+  quiet: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['stop', 'reading-interaction'])
@@ -78,7 +80,7 @@ const emit = defineEmits(['stop', 'reading-interaction'])
 // 还没收到任何增量（只有保活）= 排在服务商队里；换过家还没字 = 已换一家重试；已在收思考 = 模型仍在推理。
 const LONG_WAIT_SECONDS = 60
 
-const isExpanded = ref(true)
+const isExpanded = ref(!props.quiet)
 const liveSeconds = ref(0)
 let timerInterval = null
 
@@ -120,10 +122,10 @@ const startTimer = () => {
 // true，ghost 卡永远摊开显示模型的原始思维链，而不是折成一行"Thought for Ns"。
 watch(() => props.status, (newVal) => {
   if (newVal === 'done') {
-    isExpanded.value = false
+    if (!props.quiet) isExpanded.value = false
     stopTimer()
   } else if (newVal === 'thinking') {
-    isExpanded.value = true
+    if (!props.quiet) isExpanded.value = true
     startTimer()
   }
 }, { immediate: true })
@@ -136,7 +138,25 @@ onMounted(() => {
 
 onUnmounted(() => {
     stopTimer()
+    if (sizeObserver) sizeObserver.disconnect()
 })
+
+// 点开时还在想：停在最新一行跟着往下走；人往上翻就不拽，翻回底再接着跟
+const scroller = ref(null)
+let sizeObserver = null
+let followsEnd = false
+const onScroll = event => {
+  const el = event.currentTarget
+  followsEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 8
+}
+watch(scroller, el => {
+  if (sizeObserver) sizeObserver.disconnect()
+  sizeObserver = null
+  if (!el || !props.quiet || typeof ResizeObserver === 'undefined') return
+  followsEnd = props.status === 'thinking'
+  sizeObserver = new ResizeObserver(() => { if (followsEnd) el.scrollTop = el.scrollHeight })
+  sizeObserver.observe(el.firstElementChild)
+}, { flush: 'post' })
 
 const displayDuration = computed(() => {
     // If actively thinking, show live timer
@@ -569,4 +589,15 @@ defineExpose({ liveSeconds, longWaitKey })
 @media (prefers-reduced-motion: reduce) { .thinking-card.is-working .title { animation: none; } }
 .thinking-card.ghost .body { margin-top: 8px; padding-left: 14px; border-left: 1px solid var(--awd-border); }
 .thinking-card.ghost :deep(.markdown-body) { font-size: var(--awd-panel-fs); line-height: 1.65; }
+
+.thinking-card.is-quiet { transition: none; }
+.thinking-card.is-quiet .header { max-width: 100%; gap: 6px; border-radius: var(--awd-radius-sm); color: var(--awd-text-2); text-align: start; line-height: 1.6; }
+.thinking-card.is-quiet .header:hover { color: var(--awd-text); }
+.thinking-card.is-quiet .title { min-width: 0; color: inherit; font-family: inherit; font-weight: 400; transition: color var(--awd-motion-fast) ease; }
+.thinking-card.is-quiet .chevron-icon { width: 5px; height: 5px; color: inherit; transition: transform .18s ease-out; }
+[dir='rtl'] .thinking-card.is-quiet .chevron-icon:not(.expanded) { transform: rotate(135deg); }
+.thinking-card.is-quiet .long-wait { padding: 2px 0 4px; }
+.thinking-card.is-quiet .body { max-height: 320px; margin: 4px 0; padding: 0; padding-inline-start: 14px; overflow-y: auto; border-left: 0; border-inline-start: 1px solid var(--awd-border); }
+.thinking-card.is-quiet .content, .thinking-card.is-quiet :deep(.markdown-body) { text-align: start; }
+@media (prefers-reduced-motion: reduce) { .thinking-card.is-quiet :is(.title, .chevron-icon) { transition: none; } }
 </style>

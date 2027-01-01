@@ -1925,6 +1925,8 @@ export default {
       useChatReadingPosition(messageList, messageContent, () => syncAttentionLocator())
     // 气泡答完要不要马上把步骤收起来：人正往上翻着读时先不收
     provide('chatReading', () => !followLatest.value)
+    // 事务所里思考一律是收着的一行字；另外两种布局照旧
+    provide('quietThinking', computed(() => !!props.pane))
     watch(attentionTarget, syncAttentionLocator, { flush: 'post' })
     const attentionNotice = computed(() => {
       const target = attentionOffscreen.value ? attentionTarget.value : null

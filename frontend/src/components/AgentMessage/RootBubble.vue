@@ -28,6 +28,7 @@
                   :provider-retried="!!entry.data.providerRetried"
                   :stoppable="!!(isLatest && bubble.isStreaming)"
                   variant="ghost"
+                  :quiet="!!quietThinking"
                   @stop="$emit('stop-generation')"
                   @reading-interaction="emit('reading-interaction')"
                 />
@@ -586,6 +587,7 @@ const activityLabel = (entry, index) => {
 // 正在回答时一步一步摊着；答完收成一句，点一下再展开。没写进去、出错、等确认照样写在这一行上。
 const bubbleRoot = ref(null)
 const chatReading = inject('chatReading', null)
+const quietThinking = inject('quietThinking', null)
 const works = computed(() => (props.bubble.isStreaming ? [] : groupTurn(timeline.value, props.bubble.content)))
 const workOpen = ref({})
 const workAt = index => works.value.find(work => work.first === index)
