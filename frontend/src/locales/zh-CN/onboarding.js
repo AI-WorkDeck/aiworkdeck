@@ -137,5 +137,8 @@ export default {
     databaseFile: '数据库的位置：',
     databaseBackups: '备份的位置：',
     databaseNoBackup: '还没有备份。',
+    databaseCopying: '正在备份数据，请不要关闭',
+    databaseNoSpace: '打开之前要先备份一份数据，磁盘空间不够，还差 {size}。腾出空间后重新打开软件即可。您的数据没有改动。',
+    databaseCopyFailed: '打开之前要先备份一份数据，这次备份没有成功。您的数据没有改动，可以重试。',
   },
 }

@@ -9,10 +9,10 @@
         <view class="launch-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(progress * 100)">
           <view class="launch-progress-fill" :style="{ width: (progress * 100).toFixed(1) + '%' }"></view>
         </view>
-        <text class="launch-status">{{ statusText }}</text>
+        <text class="launch-status">{{ copying ? $t('onboarding.launch.databaseCopying') : statusText }}</text>
       </view>
       <view v-else class="launch-error">
-        <text class="launch-error-text">{{ database ? $t('onboarding.launch.databaseUnreadable') : errorText }}</text>
+        <text class="launch-error-text">{{ database ? databaseText : errorText }}</text>
         <view v-if="database" class="launch-database">
           <text class="launch-error-detail">{{ $t('onboarding.launch.databaseFile') }}</text>
           <text class="launch-path" user-select>{{ database.file }}</text>
@@ -39,6 +39,7 @@ import { startBackendWait, waitBackend } from './shellBoot.js'
 import { hasRailPluginCache } from '../project-overview/railPluginCache.js'
 import { uniStorage } from '@/utils/uniStorage.js'
 import { createLocalServiceRetry } from '@/utils/localServiceRetry.js'
+import { databaseMessage } from '@/utils/databaseNote.js'
 
 // dev-board#2364: one probe may not hang longer than this (same as the desktop's own health probe), and the
 // wait matches the desktop's 120 s backend start timeout (×8 on emulated Windows ARM, as there).
@@ -51,6 +52,9 @@ export default {
     logo() {
       return brandLogo(this.$i18n.locale)
     },
+    databaseText() {
+      return databaseMessage(this.database, this.$t)
+    },
   },
   data() {
     return {
@@ -62,8 +66,10 @@ export default {
       // 后端启动失败的诊断信息（desktop 端 backend.onStatus 推送），浏览器态始终为空
       backendDetail: '',
       unsubscribeBackendStatus: null,
-      // dev-board#3130: { file, backupDir } when the backend cannot read the local database (desktop database-note.js)
+      // dev-board#3130: { file, backupDir, stopped?, missingBytes? } when the backend cannot read the local database, or
+      // could not copy it before correcting it; copying while it makes that copy (desktop database-note.js)
       database: null,
+      copying: false,
       // 进度条（0–1）：按本机上次启动耗时估算，后端可达才置满（见 launchProgress.js）
       progress: 0,
       progressTimer: null,
@@ -81,7 +87,8 @@ export default {
     if (query && query.failed === '1') {
       this.bootCount = 1
       this.failed = true
-      this.readDatabaseNote()
+      // Still copying: wait here, with the progress bar, where the page can say so.
+      this.readDatabaseNote().then((found) => { if (found === 'wait') this.boot() })
       if (this._serviceRetry) this._serviceRetry.failed()
       return
     }
@@ -108,10 +115,13 @@ export default {
         this._databaseUnsubscribe = host.backend.onHealthChanged((health) => { if (health && health.database) this.database = health.database })
       }
     },
-    // True when the backend said it cannot read the local database: another two minutes of waiting would not help.
+    // True when the backend said it cannot open the local database: another two minutes of waiting would not help.
+    // 'wait' while it copies the database, however long that takes.
     async readDatabaseNote() {
       try {
         const health = await host.backend.getHealth()
+        this.copying = !!(health && health.copying)
+        if (this.copying) return 'wait'
         if (!health || !health.database) return false
         this.database = health.database
         return true
@@ -132,7 +142,9 @@ export default {
     async retry() {
       if (this.bridgeMissing) { location.reload(); return }
       if (this.isDesktop() && host.backend && host.backend.restart) {
-        try { await host.backend.restart() } catch (e) { /* 忽略，照常重新轮询 */ }
+        const restarted = Promise.resolve().then(() => host.backend.restart()).catch(() => { /* 忽略，照常重新轮询 */ })
+        // The next start may copy the database for minutes: show that instead of the old failure.
+        if (!this.database) await restarted
       }
       this.boot()
     },
@@ -162,6 +174,7 @@ export default {
     async runBoot() {
       this.failed = false
       this.database = null
+      this.copying = false
       this.statusText = this.$t('onboarding.launch.starting')
       const firstBoot = this.bootCount++ === 0
 
@@ -236,7 +249,8 @@ export default {
         stepMs: 1500,
         probeTimeoutMs: PROBE_TIMEOUT_MS,
         onWaiting,
-        giveUp: () => this.readDatabaseNote(),
+        // The workbench (no onWaiting) cannot say that the database is being copied: hand over to this page at once.
+        giveUp: async () => { const found = await this.readDatabaseNote(); return onWaiting ? found : !!found },
       }
     },
     async waitLicenseStatus() {

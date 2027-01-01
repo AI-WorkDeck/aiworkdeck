@@ -3,7 +3,9 @@
 package com.checkba.localcore;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.h2.mvstore.DataUtils;
 import org.h2.mvstore.MVStore;
+import org.h2.mvstore.MVStoreException;
 import org.h2.mvstore.RandomAccessStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,6 +39,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -45,30 +48,34 @@ import java.util.regex.Pattern;
  * Copies of the desktop H2 file (dev-board#3130). {@link DesktopDatabaseLockGuard} calls {@link #beforeOpen} once
  * no process holds the file and before H2 opens it, so a copy is always of a closed database. One is taken when the
  * last run did not close the database (a killed backend can leave tables and indexes from different moments) or H2
- * has to scan the whole file, and one on the first normal start of a day.
+ * has to correct something in the file, and one on the first normal start of a day.
  *
- * <p>Links are not followed: a linked database file, backup folder or file in it means no copy and nothing deleted.
+ * <p>Without a copy a complete database is opened all the same. One that H2 would correct, or that cannot be judged, is
+ * not: the start ends before anything is written, and a note next to the file tells the desktop shell why. Such a copy
+ * may take as long as it needs; the shell waits while {@link #copyingFile} keeps changing.
  *
- * <p>A copy never stops or fails a start. Nothing here repairs, replaces or restores the database: when it cannot be
- * read, a note next to it tells the desktop shell where the file and the copies are.
+ * <p>A linked database file is copied from where it is. Links in the backup folder, or in its place, are not followed:
+ * nothing is written or deleted there. Nothing here repairs, replaces or restores the database.
  */
 public final class DesktopDatabaseBackup implements ApplicationListener<SpringApplicationEvent>, Ordered {
     private static final Logger log = LoggerFactory.getLogger(DesktopDatabaseBackup.class);
     static final String FOLDER = "database-backups";
-    /** Exists from {@link #beforeOpen} until the application is ready; {@link #UNCLEAN} once such a copy was taken. */
+    /** Exists from {@link #beforeOpen} until the application is ready; names the unclean copy it took. */
     private static final String PENDING = ".start-pending";
     private static final String DAILY = "daily", UNCLEAN = "unclean";
     private static final int KEEP_DAILY = 3, KEEP_UNCLEAN = 2;
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
     /** H2 writes its file header twice, one 4096-byte block each. */
     private static final int HEADER_BLOCK = 4096;
+    /** Left on the disk next to a copy that has to be made: H2 writes too. */
+    private static final long MIN_FREE_TO_REPAIR = 256L << 20;
     /** H2: file corrupted, row missing from an index (read / delete), I/O error, internal error. */
     private static final Set<Integer> UNREADABLE = Set.of(90030, 90143, 90112, 90028, 90031, 50000);
     private static final int IN_USE = 90020;
 
     /**
      * {@code fastCopy}: APFS clones a file of any size at once (the JDK does it only with COPY_ATTRIBUTES);
-     * elsewhere the bytes are copied until {@code maxTime}.
+     * elsewhere the bytes are copied until {@code maxTime}. Both limits are for a database that is complete.
      */
     record Limits(long minFreeAfter, Duration maxTime, boolean fastCopy) {
         // The shell gives the backend 120 s to start; a normal start takes under 20 s.
@@ -86,7 +93,7 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
             if (!env.acceptsProfiles(Profiles.of("desktop"))
                     || !env.getProperty("security.local-mode", Boolean.class, false)) return;
             database = DesktopDatabaseLockGuard.mvFile(env.getProperty("spring.datasource.url"));
-            if (database != null) delete(noteFile(database));
+            if (database != null) { delete(noteFile(database)); delete(copyingFile(database)); }
         } else if (event instanceof ApplicationReadyEvent && database != null) {
             ready(database);
         } else if (event instanceof ApplicationFailedEvent failed && database != null && unreadable(failed.getException())) {
@@ -97,33 +104,90 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
     static void beforeOpen(Path database) { beforeOpen(database, LocalDateTime.now(), Limits.DEFAULT); }
 
     static void beforeOpen(Path database, LocalDateTime now, Limits limits) {
+        Look look = new Look(database);
         try {
-            Path folder = folder(database);
-            Path pending = folder.resolve(PENDING);
-            for (Path path : List.of(database, folder, pending)) {
-                if (!linked(path)) continue;
-                log.warn("No copy of the local database: {} is a link", path);
-                return;
-            }
-            createPrivate(folder);
-            clearHalfCopies(folder, prefix(database));
-            // The last start never became ready: the database may be the reason. Keep one copy of that state and
-            // no more, or restart after restart would push the good copies out.
-            boolean lastStartFailed = Files.exists(pending);
-            String state = lastStartFailed ? Files.readString(pending) : "";
-            boolean unclean = !closedNormally(database) || needsFullScan(database);
-            boolean wanted = unclean ? !state.equals(UNCLEAN)
-                    : !lastStartFailed && !hasDailyOf(database, now);
-            if (!lastStartFailed) mark(pending, "");
-            if (!wanted) return;
-            String kind = unclean ? UNCLEAN : DAILY;
-            if (copy(database, folder.resolve(prefix(database) + STAMP.format(now) + "-" + kind + ".mv.db"), limits)) {
-                if (unclean) mark(pending, UNCLEAN);
-                prune(database, kind, unclean ? KEEP_UNCLEAN : KEEP_DAILY);
-            }
+            keepCopy(database, now, limits, look);
         } catch (IOException | RuntimeException e) {
-            log.warn("Could not copy the local database before opening it: {}", e.toString());
+            if (look.kept) {
+                log.warn("Copied the local database, but could not tidy up: {}", e.toString());
+            } else if (!look.repairNeeded()) {
+                log.warn("The local database is opened without a copy, it is complete: {}", e.toString());
+            } else {
+                stop(database, e);
+            }
+        } finally {
+            delete(copyingFile(database));
         }
+    }
+
+    private static void keepCopy(Path database, LocalDateTime now, Limits limits, Look look) throws IOException {
+        Path folder = folder(database);
+        Path pending = folder.resolve(PENDING);
+        boolean unclean = !closedNormally(database) || look.repairNeeded();
+        for (Path path : List.of(folder, pending)) {
+            if (linked(path)) throw new IOException(path + " is a link");
+        }
+        createPrivate(folder);
+        clearHalfCopies(folder, prefix(database));
+        // The last start never became ready: the database may be the reason. Keep one copy of that state and
+        // no more, or restart after restart would push the good copies out.
+        boolean lastStartFailed = Files.exists(pending);
+        String state = lastStartFailed ? Files.readString(pending) : "";
+        boolean wanted = unclean ? copies(database, UNCLEAN).stream().noneMatch(file -> state.equals(copied(file)))
+                : !lastStartFailed && !hasDailyOf(database, now);
+        if (!lastStartFailed) mark(pending, "");
+        if (!wanted) return;
+        String kind = unclean ? UNCLEAN : DAILY;
+        Path target = folder.resolve(prefix(database) + STAMP.format(now) + "-" + kind + ".mv.db");
+        copy(database, target, limits, look);
+        look.kept = true;
+        if (unclean) mark(pending, copied(target));
+        prune(database, kind, unclean ? KEEP_UNCLEAN : KEEP_DAILY);
+    }
+
+    private static String copied(Path copy) { return UNCLEAN + " " + copy.getFileName(); }
+
+    /** Whether H2 would correct something in the file; reads it once, without writing, and only when asked. */
+    private static final class Look {
+        private final Path database;
+        private Boolean repairNeeded;
+        private boolean kept;
+
+        private Look(Path database) { this.database = database; }
+
+        private boolean repairNeeded() {
+            if (repairNeeded == null) repairNeeded = look();
+            return repairNeeded;
+        }
+
+        private boolean look() {
+            try {
+                if (Files.size(database) == 0) return false;
+            } catch (IOException e) { /* H2 says more */ }
+            try (MVStore store = new MVStore.Builder().fileName(database.toString()).readOnly().open()) {
+                if (!((RandomAccessStore) store.getFileStore()).isRepairNeeded()) return false;
+                log.warn("The local database has to be corrected when it is opened");
+            } catch (MVStoreException e) {
+                if (e.getErrorCode() == DataUtils.ERROR_FILE_LOCKED) return false; // H2 will not open it either
+                log.warn("The local database could not be looked at: {}", e.toString());
+            } catch (RuntimeException e) {
+                log.warn("The local database could not be looked at: {}", e.toString());
+            }
+            return true;
+        }
+    }
+
+    /** Nothing was written to the database, and without this exception H2 would. */
+    private static void stop(Path database, Exception reason) {
+        long missing = 0;
+        try {
+            missing = Files.size(database) + MIN_FREE_TO_REPAIR - Files.getFileStore(database.toAbsolutePath().getParent()).getUsableSpace();
+        } catch (IOException | RuntimeException e) { /* then the reason is not the space */ }
+        log.error("The local database has to be corrected and could not be copied first. It was not opened or changed: {}", database, reason);
+        boolean space = missing > 0;
+        note(database, space ? Map.of("stopped", "space", "missingBytes", missing) : Map.of("stopped", "copy"));
+        throw new IllegalStateException("The local database could not be copied before correcting it ("
+                + (space ? (missing >> 20) + 1 + " MB more are needed on the disk" : reason) + "). It was not changed: " + database);
     }
 
     /** Checked again here: a copy may have taken half a minute since the first check. */
@@ -162,30 +226,15 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
         return true;
     }
 
-    /** Closed normally, but the file lists two chunks at the same position: H2 will scan all of it and correct the list. */
-    private static boolean needsFullScan(Path database) {
-        try (MVStore store = new MVStore.Builder().fileName(database.toString()).readOnly().open()) {
-            if (!((RandomAccessStore) store.getFileStore()).isOverlapping()) return false;
-            log.warn("The local database was closed normally but lists two chunks at the same position: scanning the whole file");
-            return true;
-        } catch (RuntimeException e) {
-            return false; // H2 cannot open it either, and then writes nothing
-        }
-    }
-
-    private static boolean copy(Path database, Path target, Limits limits) throws IOException {
+    private static void copy(Path database, Path target, Limits limits, Look look) throws IOException {
         long size = Files.size(database);
         var modified = Files.getLastModifiedTime(database);
-        long free = Files.getFileStore(target.getParent()).getUsableSpace();
-        if (free - size < limits.minFreeAfter()) {
-            log.warn("No copy of the local database: {} MB free, the file has {} MB", free >> 20, size >> 20);
-            return false;
+        long free = Files.getFileStore(target.getParent()).getUsableSpace(), left = free - size;
+        if (left < limits.minFreeAfter() && !(left >= MIN_FREE_TO_REPAIR && look.repairNeeded())) {
+            throw new IOException((free >> 20) + " MB free, the file has " + (size >> 20) + " MB");
         }
-        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-            log.warn("No copy of the local database: {} already exists", target.getFileName());
-            return false;
-        }
-        if (DesktopDatabaseLockGuard.heldElsewhere(database)) return false;
+        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) throw new FileAlreadyExistsException(target.toString());
+        if (DesktopDatabaseLockGuard.heldElsewhere(database)) throw new IOException("the file is in use");
         Path half = target.resolveSibling(target.getFileName() + ".tmp");
         long start = System.nanoTime();
         boolean ours = true;
@@ -194,19 +243,16 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
             if (limits.fastCopy() && "apfs".equals(store.type()) && store.equals(Files.getFileStore(target.getParent()))) {
                 Files.copy(database, half, StandardCopyOption.COPY_ATTRIBUTES);
                 Files.setPosixFilePermissions(half, PosixFilePermissions.fromString("rw-------"));
-            } else if (!copyBytes(database, half, start + limits.maxTime().toNanos())) {
-                log.warn("No copy of the local database: not finished after {} s", limits.maxTime().toSeconds());
-                return false;
+            } else {
+                copyBytes(database, half, start + limits.maxTime().toNanos(), look);
             }
             if (DesktopDatabaseLockGuard.heldElsewhere(database) || Files.size(database) != size || Files.size(half) != size
                     || !Files.getLastModifiedTime(database).equals(modified)) {
-                log.warn("No copy of the local database: the file changed meanwhile");
-                return false;
+                throw new IOException("the file changed while it was copied");
             }
             Files.move(half, target, StandardCopyOption.ATOMIC_MOVE);
             log.info("Copied the local database ({} MB) to {} in {} ms", size >> 20, target.getFileName(),
                     (System.nanoTime() - start) / 1_000_000);
-            return true;
         } catch (FileAlreadyExistsException e) {
             ours = false;
             throw e;
@@ -215,18 +261,32 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
         }
     }
 
-    private static boolean copyBytes(Path from, Path to, long deadline) throws IOException {
+    private static void copyBytes(Path from, Path to, long deadline, Look look) throws IOException {
         try (FileChannel in = FileChannel.open(from, StandardOpenOption.READ);
              FileChannel out = FileChannel.open(to, Set.<OpenOption>of(StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW),
                      ownerOnly(to.getParent(), "rw-------"))) {
-            long size = in.size();
+            long size = in.size(), told = System.nanoTime();
             for (long done = 0; done < size; ) {
-                if (System.nanoTime() >= deadline) return false;
-                long moved = in.transferTo(done, Math.min(8L << 20, size - done), out);
-                if (moved <= 0) return false;
+                long now = System.nanoTime();
+                if ((now >= deadline || look.repairNeeded == Boolean.TRUE) && now - told >= 1_000_000_000L) {
+                    told = now;
+                    tellCopying(from, done, size);
+                }
+                if (now >= deadline && !look.repairNeeded()) throw new IOException("the copy was not finished in time");
+                long moved = in.transferTo(done, Math.min(1L << 20, size - done), out);
+                if (moved <= 0) throw new IOException("the file became shorter while it was copied");
                 done += moved;
             }
-            return true;
+        }
+    }
+
+    /** Read by the desktop shell, which waits for this backend as long as the file is a fresh one. */
+    private static void tellCopying(Path database, long done, long size) {
+        try {
+            Files.writeString(copyingFile(database), new ObjectMapper().writeValueAsString(
+                    Map.of("at", Instant.now().toString(), "done", done, "size", size)));
+        } catch (IOException | RuntimeException e) {
+            log.warn("Could not say that the local database is being copied: {}", e.toString());
         }
     }
 
@@ -274,8 +334,13 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
         return found;
     }
 
-    /** Read by the desktop shell (desktop/main/services/database-note.js). */
     static void noteUnreadable(Path database) {
+        note(database, Map.of());
+        log.error("The local database cannot be read. The app did not clear or replace it: {}. Copies: {}", database, folder(database));
+    }
+
+    /** Read by the desktop shell (desktop/main/services/database-note.js). */
+    private static void note(Path database, Map<String, ?> more) {
         try {
             var latest = copies(database, DAILY + "|" + UNCLEAN).stream().findFirst();
             var note = new LinkedHashMap<String, Object>();
@@ -283,14 +348,16 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
             note.put("file", database.toString());
             note.put("backupDir", folder(database).toString());
             note.put("latestBackup", latest.map(file -> file.getFileName().toString()).orElse(null));
+            note.putAll(more);
             Files.writeString(noteFile(database), new ObjectMapper().writeValueAsString(note));
-            log.error("The local database cannot be read. The app did not clear or replace it: {}. Copies: {}", database, folder(database));
         } catch (IOException | RuntimeException e) {
-            log.warn("Could not note the unreadable local database: {}", e.toString());
+            log.warn("Could not leave a note about the local database: {}", e.toString());
         }
     }
 
     static Path noteFile(Path database) { return database.resolveSibling(prefix(database).replaceFirst("-$", "") + ".unreadable.json"); }
+
+    static Path copyingFile(Path database) { return database.resolveSibling(prefix(database).replaceFirst("-$", "") + ".copying.json"); }
 
     static Path folder(Path database) { return database.resolveSibling(FOLDER); }
 

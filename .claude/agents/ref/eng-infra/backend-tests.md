@@ -22,12 +22,19 @@
 - **桌面 H2 的自动备份（dev-board#3130）**：`DesktopDatabaseBackup.beforeOpen` 由锁守卫在确认没人占用之后、H2 打开库之前调用，
   所以复制的总是关着的库；不要挪到连接池之后，也不要在库开着时直接拷文件。文件头两个 4096 字节块都带 `clean:1` 才算上次正常关库。
   没正常关库 → `local-<时间>-unclean.mv.db`（留 2 份）；当天第一次正常启动 → `-daily`（留 3 份），都在 `<数据目录>/database-backups/`。
-  `.start-pending` 从备份前留到 `ApplicationReadyEvent`：起不来时反复重启不会再备份，免得把好的那几份挤掉。
-  复制后剩余空间不足 2 GB、或 30 s 内拷不完就不备份，任何错误只记日志，不影响启动。
-  库文件、备份文件夹或里面的文件是链接（含 Windows junction）就不备份、不删除；副本在 Mac/Linux 上只给本人读写。
+  `.start-pending` 从备份前留到 `ApplicationReadyEvent`，里面记着这次留下的 unclean 副本名：那份还在就不再备份，
+  起不来时反复重启不会把好的那几份挤掉。拷到一半被结束的只叫 `….tmp`，不算副本，下次启动先删。
+  **要修的库留不成副本就不打开**：复制前后用 H2 只读打开看一眼（`RandomAccessStore.isRepairNeeded()`，不写一个字节）。
+  「正常」＝最新一版完整，打开什么都不用改（刚被强停但完整的也算）；「要修」＝正常关过但内部登记对不上、登记着已经没有的块或
+  记错位置、只能退回更早一版，或者根本读不出没法判断；被别的程序占着不算要修。
+  正常的库：复制后剩余不足 2 GB、30 s 内拷不完或任何错误都只记日志，照常启动。
+  要修的库：复制后剩 256 MB 就复制，不设时限，拷多久等多久；真的拷不成就写 `local.unreadable.json`（`stopped`: `space`＋`missingBytes`，
+  或 `copy`）并结束启动，库一个字节不动。拷的时候每秒更新 `local.copying.json`；桌面壳据此不计启动时限（一分钟没更新就当卡住，照原时限停），
+  停下的那次不换系统 Java 再试、也不记成补丁启动失败——退回旧补丁就没有这层保护了。
+  库文件是链接就复制它指向的真文件；备份文件夹或里面的文件是链接（含 Windows junction）就不写、不删除；副本在 Mac/Linux 上只给本人读写。
   APFS 上 `Files.copy` 必须带 `COPY_ATTRIBUTES`，JDK 才走克隆（4 GB 几毫秒；不带要一两秒）。
   库读不出时写 `<数据目录>/local.unreadable.json`，桌面壳 `services/database-note.js` 把它附在后端健康快照的 `database` 上，
-  启动页据此提前结束等待，并显示库和备份的位置。这里不修复、不替换、不自动换回备份。
+  启动页据此提前结束等待，显示原因（打不开／还差多少空间／没备份成）和库、备份的位置。这里不修复、不替换、不自动换回备份。
 - **改跨类 `public static final String` 常量的值必须 `mvn clean test`**：这类常量在编译期被内联进
   调用方的字节码，maven 增量编译不重编未改动的测试类，于是出现「源码一致、字节码不一致」的假失败
   （2026-08 改 Ollama 设置键时踩过：测试报 expected qwen3:14b but was qwen3-vl:8b，`javap` 确认

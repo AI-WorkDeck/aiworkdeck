@@ -128,6 +128,9 @@ export default {
     "databaseUnreadable": "이 컴퓨터의 데이터베이스를 열 수 없습니다. 앱은 원본 파일을 비우거나 다른 파일로 바꾸지 않았습니다.",
     "databaseFile": "데이터베이스 위치:",
     "databaseBackups": "백업 위치:",
-    "databaseNoBackup": "아직 백업이 없습니다."
+    "databaseNoBackup": "아직 백업이 없습니다.",
+    "databaseCopying": "데이터를 백업하는 중입니다. 앱을 닫지 마세요",
+    "databaseNoSpace": "열기 전에 데이터를 백업해야 하는데 디스크 공간이 {size} 부족합니다. 공간을 확보한 뒤 앱을 다시 여세요. 데이터는 변경되지 않았습니다.",
+    "databaseCopyFailed": "열기 전에 데이터를 백업해야 하는데 이번 백업에 실패했습니다. 데이터는 변경되지 않았습니다. 다시 시도할 수 있습니다."
   }
 }

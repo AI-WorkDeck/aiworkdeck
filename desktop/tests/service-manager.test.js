@@ -323,3 +323,45 @@ test('dev-board#2266 review: the pptx descriptor asks the backend in-use endpoin
   assert.strictEqual(await backendSaysInUse({ ports: { backend: 1 } }, 'pptx-runtime'), true, 'unreachable counts as busy')
   assert.strictEqual(await backendSaysInUse({ ports: {} }, 'pptx-runtime'), false, 'no backend in this process')
 })
+
+// dev-board#3130: a backend that has to copy the database first may need longer than the start limit.
+const LATE_SERVICE = (ms) => `setTimeout(() => { ${FAKE_SERVICE} }, ${ms})`
+const commandsOf = (...sources) => (ctx) => sources.map((source) => ({ cmd: process.execPath, args: ['-e', source],
+  env: { ...process.env, PORT: String(ctx.ports.fake) }, cwd: ctx.dataDir }))
+
+test('the start limit does not run while the service says it is working, and starts again after that', async (t) => {
+  const mgr = makeManager(t)
+  const until = Date.now() + 2500
+  let spawned = 0
+  mgr.register(fakeDescriptor({ startTimeoutMs: () => 1200, working: () => Date.now() < until,
+    commands: (ctx) => { spawned++; return commandsOf(LATE_SERVICE(3000))(ctx) }, moreCommandsAfterFailure: () => assert.fail('no other Java') }))
+  await mgr.allocatePorts()
+  const started = mgr.start('fake')
+  await new Promise((resolve) => setTimeout(resolve, 1800))
+  assert.ok(mgr.getLaunch('fake').deadline > Date.now(), 'requests held for the start see the longer limit too')
+  assert.equal((await started).ok, true)
+  assert.equal(spawned, 1)
+})
+
+test('a service that stopped working and does not answer is still ended at the limit', async (t) => {
+  const mgr = makeManager(t)
+  const begun = Date.now()
+  mgr.register(fakeDescriptor({ startTimeoutMs: () => 600, working: () => Date.now() < begun + 1000, commands: commandsOf('setInterval(() => {}, 1000)') }))
+  await mgr.allocatePorts()
+  await assert.rejects(mgr.start('fake'), /failed to start/)
+  assert.ok(Date.now() - begun >= 1200 && Date.now() - begun < 8000)
+  assert.equal(mgr.procs.has('fake'), false, 'nothing left running')
+})
+
+test('a service that ended on purpose is not started again with another command; one that crashed is', async (t) => {
+  for (const purpose of [true, false]) {
+    const mgr = makeManager(t)
+    let tried = 0
+    mgr.register(fakeDescriptor({ endedOnPurpose: (launch) => purpose && launch.startedAt <= Date.now(), commands: commandsOf('process.exit(1)'),
+      moreCommandsAfterFailure: (ctx) => { tried++; return commandsOf(FAKE_SERVICE)(ctx).map((c) => ({ ...c, cmd: 'node' })) } }))
+    await mgr.allocatePorts()
+    if (purpose) await assert.rejects(mgr.start('fake'), /failed to start/)
+    else assert.equal((await mgr.start('fake')).ok, true)
+    assert.equal(tried, purpose ? 0 : 1)
+  }
+})

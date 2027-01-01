@@ -40,6 +40,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class DesktopDatabaseBackupTest {
     private static final LocalDateTime DAY = LocalDateTime.of(2026, 12, 31, 9, 0);
 
+    /** No room to spare and no time at all. */
+    private static final Limits FULL = new Limits(Long.MAX_VALUE / 2, Duration.ZERO, false);
+
     @TempDir Path dir;
     private final List<Process> holders = new ArrayList<>();
 
@@ -77,25 +80,85 @@ class DesktopDatabaseBackupTest {
     /** Left by a kill while chunks were moved and a normal close soon after: a chunk that is gone, listed where another one is. */
     @Test void aNormallyClosedFileThatListsTwoChunksAtTheSamePositionIsCopiedAndOpens() throws Exception {
         Path db = createDatabase();
-        closeNormally(db);
         start(db, DAY);
-        try (MVStore store = new MVStore.Builder().fileName(db.toString()).autoCommitDisabled().open()) {
-            var field = org.h2.mvstore.FileStore.class.getDeclaredField("layout");
-            field.setAccessible(true);
-            @SuppressWarnings("unchecked") var layout = (org.h2.mvstore.MVMap<String, String>) field.get(store.getFileStore());
-            String chunk = layout.get(layout.ceilingKey("chunk."));
-            layout.put("chunk.3ff", chunk.replaceFirst("chunk:[0-9a-f]+", "chunk:3ff").replaceFirst(",livePages:[0-9a-f]+", "") + ",livePages:0");
-            store.openMap("other").put("k", "v");
-            store.commit();
-            store.close(0);
-        }
-        assertTrue(DesktopDatabaseBackup.closedNormally(db));
-        byte[] before = Files.readAllBytes(db);
+        byte[] before = listAChunkThatIsGone(db);
         start(db, DAY.plusHours(1));
         assertEquals(List.of("local-20261231-090000-daily.mv.db", "local-20261231-100000-unclean.mv.db"), copies());
         assertArrayEquals(before, Files.readAllBytes(backups().resolve("local-20261231-100000-unclean.mv.db")));
         assertArrayEquals(before, Files.readAllBytes(db), "the original must not change");
         assertEquals(1, rows(db));
+    }
+
+    @Test void lookingAtADatabaseDoesNotChangeIt() throws Exception {
+        Path db = createDatabase();
+        for (boolean normally : new boolean[] {true, false}) {
+            if (normally) closeNormally(db); else kill(db);
+            byte[] before = Files.readAllBytes(db);
+            var modified = Files.getLastModifiedTime(db);
+            DesktopDatabaseBackup.beforeOpen(db, DAY, FULL);
+            assertEquals(List.of(), copies());
+            assertArrayEquals(before, Files.readAllBytes(db));
+            assertEquals(modified, Files.getLastModifiedTime(db));
+            assertFalse(Files.exists(DesktopDatabaseBackup.noteFile(db)), "a complete database is opened without a copy");
+        }
+    }
+
+    @Test void aDatabaseToBeCorrectedStaysClosedWhileItCannotBeCopied() throws Exception {
+        Path db = createDatabase();
+        byte[] before = listAChunkThatIsGone(db);
+        Files.writeString(backups(), "a file, not a folder");
+        for (int i = 0; i < 2; i++) {
+            var stopped = assertThrows(IllegalStateException.class, () -> DesktopDatabaseBackup.beforeOpen(db, DAY, Limits.DEFAULT));
+            assertFalse(DesktopDatabaseBackup.unreadable(stopped), "must not replace the note");
+            var note = new ObjectMapper().readTree(DesktopDatabaseBackup.noteFile(db).toFile());
+            assertEquals("copy", note.path("stopped").asText());
+            assertEquals(db.toString(), note.path("file").asText());
+            assertArrayEquals(before, Files.readAllBytes(db));
+        }
+        Files.delete(backups());
+        start(db, DAY);
+        assertArrayEquals(before, Files.readAllBytes(backups().resolve(copies().get(0))));
+        assertEquals(1, rows(db));
+    }
+
+    /** One copy of the state before the correction is enough, also when that start never became ready. */
+    @Test void aCopyKeptByAnEarlierStartCountsOnlyWhileItIsThere() throws Exception {
+        Path db = createDatabase();
+        listAChunkThatIsGone(db);
+        DesktopDatabaseBackup.beforeOpen(db, DAY, Limits.DEFAULT); // never ready
+        DesktopDatabaseBackup.beforeOpen(db, DAY.plusHours(1), FULL);
+        assertEquals(List.of("local-20261231-090000-unclean.mv.db"), copies());
+        Files.delete(backups().resolve(copies().get(0)));
+        DesktopDatabaseBackup.beforeOpen(db, DAY.plusHours(2), FULL);
+        assertEquals(List.of("local-20261231-110000-unclean.mv.db"), copies());
+    }
+
+    /** Neither a file that was cut short nor one that is no database can be judged. */
+    @Test void aDatabaseThatCannotBeJudgedIsNotOpenedWithoutACopyEither() throws Exception {
+        Path db = createDatabase();
+        byte[] whole = Files.readAllBytes(db);
+        Files.writeString(backups(), "a file, not a folder");
+        for (byte[] broken : List.of(java.util.Arrays.copyOf(whole, 9000), new byte[20000])) {
+            Files.write(db, broken);
+            assertThrows(IllegalStateException.class, () -> DesktopDatabaseBackup.beforeOpen(db, DAY, Limits.DEFAULT));
+            assertArrayEquals(broken, Files.readAllBytes(db));
+        }
+        Files.write(db, new byte[0]);
+        assertDoesNotThrow(() -> DesktopDatabaseBackup.beforeOpen(db, DAY, Limits.DEFAULT), "an empty file holds nothing");
+    }
+
+    /** The limits are for complete databases: this one is copied with less room left, and for as long as it takes. */
+    @Test void theCopyOfADatabaseToBeCorrectedIsFinished() throws Exception {
+        Path db = createDatabase();
+        byte[] before = listAChunkThatIsGone(db);
+        // The start before this one was killed while it copied: half a copy counts as none.
+        Files.createDirectories(backups());
+        Files.writeString(backups().resolve(".start-pending"), "");
+        Files.write(backups().resolve("local-20261231-080000-unclean.mv.db.tmp"), java.util.Arrays.copyOf(before, before.length / 2));
+        start(db, DAY, FULL);
+        assertEquals(List.of("local-20261231-090000-unclean.mv.db"), copies());
+        assertArrayEquals(before, Files.readAllBytes(backups().resolve(copies().get(0))));
+        assertFalse(Files.exists(DesktopDatabaseBackup.copyingFile(db)));
     }
 
     @Test void onlyTheLastCopiesOfEachKindStayAndOtherFilesAreLeftAlone() throws Exception {
@@ -156,8 +219,10 @@ class DesktopDatabaseBackupTest {
     @Test void aDatabaseAnotherProcessHoldsIsNeverCopied() throws Exception {
         Path db = createDatabase();
         hold(db);
+        // It cannot be looked at either, which does not make it one to be corrected: H2 says that it is in use.
         DesktopDatabaseBackup.beforeOpen(db, DAY, Limits.DEFAULT);
         assertEquals(List.of(), copies());
+        assertFalse(Files.exists(DesktopDatabaseBackup.noteFile(db)));
     }
 
     @Test void onlyTheOwnerCanReadTheCopies() throws Exception {
@@ -251,12 +316,19 @@ class DesktopDatabaseBackupTest {
         }
     }
 
-    @Test void aLinkedDatabaseFileIsNotCopied() throws Exception {
+    @Test void aLinkedDatabaseFileIsCopiedFromWhereItIs() throws Exception {
         Path db = createDatabase();
+        byte[] before = listAChunkThatIsGone(db);
         Path linked = Files.createDirectory(dir.resolve("linked")).resolve("local.mv.db");
         if (!link(linked, db)) return;
-        DesktopDatabaseBackup.beforeOpen(linked, DAY, Limits.DEFAULT);
-        assertFalse(Files.exists(DesktopDatabaseBackup.folder(linked)));
+        for (boolean fastCopy : new boolean[] {true, false}) {
+            start(linked, fastCopy ? DAY : DAY.plusHours(1), new Limits(0, Duration.ofSeconds(30), fastCopy));
+            Path copy = DesktopDatabaseBackup.folder(linked).resolve("local-20261231-" + (fastCopy ? "09" : "10") + "0000-unclean.mv.db");
+            assertFalse(Files.isSymbolicLink(copy));
+            assertArrayEquals(before, Files.readAllBytes(copy));
+        }
+        assertTrue(Files.isSymbolicLink(linked));
+        assertEquals(1, rows(linked));
     }
 
     /** False where the account may not make links (Windows without developer mode). */
@@ -323,6 +395,29 @@ class DesktopDatabaseBackupTest {
     private void start(Path db, LocalDateTime at) {
         DesktopDatabaseBackup.beforeOpen(db, at, Limits.DEFAULT);
         DesktopDatabaseBackup.ready(db);
+    }
+
+    private void start(Path db, LocalDateTime at, Limits limits) {
+        DesktopDatabaseBackup.beforeOpen(db, at, limits);
+        DesktopDatabaseBackup.ready(db);
+    }
+
+    /** As if it was closed normally, with a chunk in its list that is gone and another one in its place. */
+    private byte[] listAChunkThatIsGone(Path db) throws Exception {
+        closeNormally(db);
+        try (Connection c = open(db)) { c.createStatement().execute("delete from t"); c.createStatement().execute("insert into t values (1)"); }
+        try (MVStore store = new MVStore.Builder().fileName(db.toString()).autoCommitDisabled().open()) {
+            var field = org.h2.mvstore.FileStore.class.getDeclaredField("layout");
+            field.setAccessible(true);
+            @SuppressWarnings("unchecked") var layout = (org.h2.mvstore.MVMap<String, String>) field.get(store.getFileStore());
+            String chunk = layout.get(layout.ceilingKey("chunk."));
+            layout.put("chunk.3ff", chunk.replaceFirst("chunk:[0-9a-f]+", "chunk:3ff").replaceFirst(",livePages:[0-9a-f]+", "") + ",livePages:0");
+            store.openMap("other").put("k", "v");
+            store.commit();
+            store.close(0);
+        }
+        assertTrue(DesktopDatabaseBackup.closedNormally(db));
+        return Files.readAllBytes(db);
     }
 
     private Path backups() { return dir.resolve(DesktopDatabaseBackup.FOLDER); }

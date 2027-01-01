@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { waitBackend, startBackendWait, backendWait, resetBackendWait } from '../../src/pages/launch/shellBoot.js'
 import { createLocalServiceRetry } from '../../src/utils/localServiceRetry.js'
+import { databaseMessage, roomText } from '../../src/utils/databaseNote.js'
 import { loadSfcOptions, makeVm } from '../_lib/sfc-options.mjs'
 
 const clock = () => { let t = 0; return { now: () => t, sleep: async (ms) => { t += ms } } }
@@ -34,6 +35,13 @@ test('dev-board#3130: the wait ends early once waiting cannot help, and not befo
   assert.equal(asked, 3)
   assert.equal(c.now(), 3000)
   assert.deepEqual(await waitBackend({ ...clock(), probe: async () => ({ ok: 1 }), giveUp: () => assert.fail('the backend answered') }), { ok: 1 })
+})
+
+test('dev-board#3130: the limit starts again while the backend copies the database, and still ends the wait after that', async () => {
+  const c = clock()
+  const status = await waitBackend({ ...c, probe: async () => { throw new Error('refused') }, giveUp: async () => c.now() < 600000 && 'wait' })
+  assert.equal(status, null)
+  assert.ok(c.now() >= 718500 && c.now() < 723000, String(c.now()))
 })
 
 test('dev-board#2364: a probe that hangs is cut off by its own timeout and the next probe answers', { timeout: 3000 }, async () => {
@@ -188,7 +196,7 @@ function launchHarness({ desktop = true, backend = fakeBackend() } = {}) {
     host: desktop ? { backend } : {},
     launchProgress: () => 0, loadExpectedLaunchMs: () => 0, saveLaunchMs: () => {},
     resolveLaunchHost: async () => (desktop ? 'desktop' : 'browser'),
-    startBackendWait: () => {}, waitBackend: (opts) => {
+    startBackendWait: () => {}, databaseMessage, waitBackend: (opts) => {
       let settle; const p = new Promise((r) => { settle = r }); waits.push({ opts, settle }); return p
     },
     hasRailPluginCache: () => false,
@@ -357,5 +365,51 @@ test('launch: a local database that cannot be opened ends the wait and shows whe
   assert.deepEqual(vm.database, database, 'the note may come after the page is shown')
 
   const template = launch.slice(0, launch.indexOf('<script>'))
-  for (const part of ['databaseUnreadable', 'database.file', 'databaseBackups', 'database.backupDir', 'databaseNoBackup']) assert.ok(template.includes(part), part)
+  for (const part of ['databaseText', 'database.file', 'databaseBackups', 'database.backupDir', 'databaseNoBackup']) assert.ok(template.includes(part), part)
+})
+
+test('launch: while the database is copied the page says so and waits; a failure page that finds a copy running waits too (dev-board#3130)', async () => {
+  const h = launchHarness()
+  let health = { state: 'starting', ok: false, copying: true }
+  h.backend.getHealth = async () => health
+  h.load({ failed: '1' }); await flush()
+  assert.equal(h.waits.length, 1, 'back to waiting')
+  assert.equal(h.vm.failed, false)
+  const { giveUp } = h.waits[0].opts
+  assert.equal(await giveUp(), 'wait')
+  assert.equal(h.vm.copying, true)
+  health = { state: 'starting', ok: false }
+  assert.equal(await giveUp(), false)
+  assert.equal(h.vm.copying, false, 'copied: starting as usual')
+  assert.match(launch, /copying \? \$t\('onboarding\.launch\.databaseCopying'\) : statusText/)
+
+  health = { state: 'starting', ok: false, copying: true }
+  assert.equal(await h.vm.backendWaitOptions().giveUp(), true, 'the workbench hands over to this page')
+  h.unmount()
+})
+
+test('launch: Retry after the database could not be copied shows the wait at once, not the old failure (dev-board#3130)', async () => {
+  const h = launchHarness()
+  const database = { file: '/data/local.mv.db', backupDir: '', stopped: 'space', missingBytes: 1.01e9 }
+  let restarts = 0
+  h.backend.getHealth = async () => ({ state: 'failed', ok: false, database })
+  h.backend.restart = () => { restarts++; return new Promise(() => {}) } // copies for minutes
+  h.load({ failed: '1' }); await flush()
+  assert.deepEqual(h.vm.database, database)
+  h.vm.retry(); await flush()
+  assert.equal(restarts, 1)
+  assert.equal(h.waits.length, 1)
+  assert.equal(h.vm.failed, false)
+  assert.equal(h.vm.database, null)
+  h.unmount()
+})
+
+test('the message for a database that was not opened names the missing space, never less than is missing (dev-board#3130)', () => {
+  const t = (key, values) => key.split('.').pop() + (values ? ' ' + values.size : '')
+  assert.equal(databaseMessage({ stopped: 'space', missingBytes: 1.01e9 }, t), 'databaseNoSpace \u20661.1 GB\u2069')
+  assert.equal(databaseMessage({ stopped: 'copy', missingBytes: 0 }, t), 'databaseCopyFailed')
+  assert.equal(databaseMessage({}, t), 'databaseUnreadable')
+  assert.equal(roomText(1), '\u20661 MB\u2069')
+  assert.equal(roomText(300000001), '\u2066301 MB\u2069')
+  assert.equal(roomText(1e9), '\u20661 GB\u2069')
 })

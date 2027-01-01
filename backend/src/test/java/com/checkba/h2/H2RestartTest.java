@@ -131,8 +131,8 @@ class H2RestartTest {
                     if (s.last() != last) {
                         lost.add("stop " + i / 3 + ", " + commits + " commits: opened commit " + s.last() + " of " + last);
                     }
-                    if (((RandomAccessStore) s.store.getFileStore()).isOverlapping()) {
-                        lost.add("stop " + i / 3 + ", " + commits + " commits: read the whole file");
+                    if (((RandomAccessStore) s.store.getFileStore()).isRepairNeeded()) {
+                        lost.add("stop " + i / 3 + ", " + commits + " commits: still to be corrected");
                     }
                     s.commit(++last, 1);
                     s.store.close();

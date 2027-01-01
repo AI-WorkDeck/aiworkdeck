@@ -135,5 +135,8 @@ export default {
     databaseFile: 'Database location:',
     databaseBackups: 'Backup location:',
     databaseNoBackup: 'There is no backup yet.',
+    databaseCopying: 'Backing up your data. Please do not close the app',
+    databaseNoSpace: 'Your data has to be backed up before it is opened, and the disk needs {size} more free space. Free up the space, then open the app again. Your data has not been changed.',
+    databaseCopyFailed: 'Your data has to be backed up before it is opened, and this backup did not succeed. Your data has not been changed. You can try again.',
   },
 }

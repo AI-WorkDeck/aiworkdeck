@@ -127,6 +127,9 @@ export default {
     "databaseUnreadable": "Die Datenbank auf diesem Computer kann nicht geöffnet werden. Die App hat die Originaldatei weder geleert noch ersetzt.",
     "databaseFile": "Speicherort der Datenbank:",
     "databaseBackups": "Speicherort der Sicherungen:",
-    "databaseNoBackup": "Es gibt noch keine Sicherung."
+    "databaseNoBackup": "Es gibt noch keine Sicherung.",
+    "databaseCopying": "Ihre Daten werden gesichert. Bitte schließen Sie die App nicht",
+    "databaseNoSpace": "Ihre Daten müssen vor dem Öffnen gesichert werden, aber auf dem Datenträger fehlen {size} freier Speicherplatz. Geben Sie Speicherplatz frei und öffnen Sie die App erneut. Ihre Daten wurden nicht geändert.",
+    "databaseCopyFailed": "Ihre Daten müssen vor dem Öffnen gesichert werden, aber diese Sicherung ist fehlgeschlagen. Ihre Daten wurden nicht geändert. Sie können es erneut versuchen."
   }
 }

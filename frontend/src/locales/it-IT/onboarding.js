@@ -127,6 +127,9 @@ export default {
     "databaseUnreadable": "Impossibile aprire il database su questo computer. L’app non ha svuotato né sostituito il file originale.",
     "databaseFile": "Posizione del database:",
     "databaseBackups": "Posizione dei backup:",
-    "databaseNoBackup": "Non c’è ancora alcun backup."
+    "databaseNoBackup": "Non c’è ancora alcun backup.",
+    "databaseCopying": "Backup dei dati in corso. Non chiudere l’app",
+    "databaseNoSpace": "Prima dell’apertura è necessario eseguire un backup dei dati, ma sul disco mancano {size} di spazio libero. Liberare spazio, poi riaprire l’app. I dati non sono stati modificati.",
+    "databaseCopyFailed": "Prima dell’apertura è necessario eseguire un backup dei dati, ma questo backup non è riuscito. I dati non sono stati modificati. È possibile riprovare."
   }
 }

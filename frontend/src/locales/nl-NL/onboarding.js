@@ -127,6 +127,9 @@ export default {
     "databaseUnreadable": "De database op deze computer kan niet worden geopend. De app heeft het oorspronkelijke bestand niet leeggemaakt of vervangen.",
     "databaseFile": "Locatie van de database:",
     "databaseBackups": "Locatie van de back-ups:",
-    "databaseNoBackup": "Er is nog geen back-up."
+    "databaseNoBackup": "Er is nog geen back-up.",
+    "databaseCopying": "Er wordt een back-up van uw gegevens gemaakt. Sluit de app niet",
+    "databaseNoSpace": "Voor het openen moet er een back-up van uw gegevens worden gemaakt, maar op de schijf ontbreekt {size} vrije ruimte. Maak ruimte vrij en open de app opnieuw. Uw gegevens zijn niet gewijzigd.",
+    "databaseCopyFailed": "Voor het openen moet er een back-up van uw gegevens worden gemaakt, maar deze back-up is mislukt. Uw gegevens zijn niet gewijzigd. U kunt het opnieuw proberen."
   }
 }

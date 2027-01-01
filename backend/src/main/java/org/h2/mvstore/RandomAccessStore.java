@@ -68,9 +68,14 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
     private boolean goneChunks;
 
     /**
-     * LOCAL CHANGE: see isOverlapping().
+     * LOCAL CHANGE: whether the file was closed cleanly, but has two chunks at the same position.
      */
     private boolean overlapping;
+
+    /**
+     * LOCAL CHANGE: see isRepairNeeded().
+     */
+    private boolean incomplete;
 
     public RandomAccessStore(Map<String, Object> config) {
         super(config);
@@ -376,6 +381,8 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
         }
 
         if (!assumeCleanShutdown) {
+            // LOCAL CHANGE: closed cleanly, and yet something in it does not fit
+            incomplete = DataUtils.readHexInt(storeHeader, FileStore.HDR_CLEAN, 0) != 0;
             // LOCAL CHANGE: now we know, that previous shutdown did not go well. Do not try to recover
             // from just the chunks found so far, that can settle for an older version:
             // scan whole file and try to fetch chunk header and/or footer out of every block
@@ -406,6 +413,9 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
                         "File is corrupted - version {0} can not be opened, only {1}",
                         newest.version, lastChunk.version);
             }
+            for (SFChunk chunk : validChunksByLocation.values()) {
+                incomplete |= chunk.version > lastChunk.version;
+            }
         }
 
         clear();
@@ -434,13 +444,14 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
     }
 
     /**
-     * LOCAL CHANGE: whether the file was closed cleanly, but had two chunks at
-     * the same position, and was therefore scanned completely.
+     * LOCAL CHANGE: whether opening the file for writing corrects something in
+     * it or leaves something out. Not so for a file that is complete, a process
+     * that was killed is no reason by itself. Ask a store opened read-only.
      *
      * @return true if so
      */
-    public boolean isOverlapping() {
-        return overlapping;
+    public boolean isRepairNeeded() {
+        return incomplete || goneChunks || !relocatedChunks.isEmpty();
     }
 
     private boolean chunksOverlap() {

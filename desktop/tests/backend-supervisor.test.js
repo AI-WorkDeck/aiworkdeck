@@ -9,7 +9,7 @@ const path = require('node:path')
 const { BackendSupervisor } = require('../main/services/backend-supervisor')
 const { probeBackendHealth, probeBackendStartupHealth } = require('../main/services/backend-service')
 const { ServiceManager, findFreePort } = require('../main/services/service-manager')
-const { withDatabaseNote, NOTE } = require('../main/services/database-note')
+const { withDatabaseNote, databaseCopying, databaseStopped, NOTE, COPYING } = require('../main/services/database-note')
 
 function harness(overrides = {}, options = {}) {
   let now = 0, healthy = true, restarts = 0
@@ -588,7 +588,7 @@ function startupHarness(services, sourceOverride, withDatabaseNote = (health) =>
     start() { this.started = true }
     recover() { this.publish('healthy', ''); return Promise.resolve({ ok: true }) }
   }
-  const context = vm.createContext({ services, withDatabaseNote, BackendSupervisor: FakeSupervisor, powerMonitor: {},
+  const context = vm.createContext({ services, withDatabaseNote, databaseStopped: () => false, BackendSupervisor: FakeSupervisor, powerMonitor: {},
     BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: { send: (...args) => sent.push(JSON.parse(JSON.stringify(args))) } }] },
     ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, logDesktopEvent() {}, console: { error() {} }, Date,
     createMainWindow: () => { windows++ }, retireFirstLaunchSplash() {} })
@@ -712,4 +712,30 @@ test('a healthy backend, no note, an unreadable note and a note of an earlier ru
   for (const content of [undefined, '{', 'null', note({ at: '2026-12-31T01:58:00Z' }), note({ at: undefined }), note({ file: undefined })]) {
     assert.equal(withDatabaseNote(down, { dir: folder(t, content), since }), down)
   }
+})
+
+test('a backend that could not copy the database first: why, and how much space is missing', (t) => {
+  const dir = folder(t, note({ stopped: 'space', missingBytes: 5e8 }))
+  assert.deepEqual(withDatabaseNote(down, { dir, since }).database,
+    { file: '/data/local.mv.db', backupDir: '/data/database-backups', stopped: 'space', missingBytes: 5e8 })
+  assert.equal(withDatabaseNote(down, { dir: folder(t, note({ stopped: 'copy' })), since }).database.stopped, 'copy')
+  assert.equal(databaseStopped({ dir, since }), true)
+  assert.equal(databaseStopped({ dir, since: Date.parse('2026-12-31T02:00:01Z') }), false, 'an earlier start')
+  assert.equal(databaseStopped({ dir: folder(t, note()), since }), false, 'that one could not be read, which may be the overlay')
+  const restarting = { ...down, state: 'restarting' }
+  assert.equal(withDatabaseNote(restarting, { dir, since }), restarting, 'the note is from before the restart')
+})
+
+test('a backend that copies the database says so until it is done or stuck', (t) => {
+  const dir = folder(t, note({ stopped: 'copy' }))
+  const at = (ago) => fs.writeFileSync(path.join(dir, COPYING), JSON.stringify({ at: new Date(Date.now() - ago).toISOString(), done: 1, size: 2 }))
+  const restarting = { ...down, state: 'restarting' }
+  assert.equal(databaseCopying({ dir }), false)
+  at(0)
+  assert.equal(databaseCopying({ dir }), true)
+  assert.deepEqual(withDatabaseNote(restarting, { dir, since }), { ...restarting, copying: true })
+  at(61000)
+  assert.equal(databaseCopying({ dir }), false, 'nothing copied for a minute')
+  fs.writeFileSync(path.join(dir, COPYING), '{')
+  assert.equal(databaseCopying({ dir }), false)
 })
