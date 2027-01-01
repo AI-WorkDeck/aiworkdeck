@@ -285,7 +285,7 @@ test('Q R2: crash recovery also returns to the revision view; non-Writer documen
 })
 
 test('Q R3: a later edit that lands clears a stale editor-timeout bar', () => {
-  assert.match(src, /msg\.type === 'modified'(?: \|\| msg\.type === 'input-committed')?\) \{\n(?:\s+\/\/[^\n]*\n)+\s+if \(this\.inputError\) this\.inputError = ''/)
+  assert.match(src, /msg\.type === 'modified'(?: \|\| msg\.type === 'input-committed')?\) \{\n(?:\s+\/\/[^\n]*\n)+(?:\s+const lostNotice = [^\n]*\n)?\s+if \(this\.inputError\) this\.inputError = ''/)
 })
 
 test('lane E v9: after the 2-minute guard, the ceiling waits 30 s and a re-entered run never wakes the stalled one', async () => {
