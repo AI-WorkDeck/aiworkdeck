@@ -214,3 +214,78 @@ test('long and broken input is read in one go', () => {
   for (const xml of ['<v:shape ' + '"'.repeat(200000), '<v:shapetype'.repeat(50000), '<!--'.repeat(100000) + '<v:shape', '<v:shape ' + 'a="<'.repeat(50000), '<w:pict><v:shape type="a"'.repeat(50000)]) shapeTypesIn(xml)
   assert.ok(Date.now() - start < 2000, String(Date.now() - start))
 })
+
+// Sizes, as the engine writes them for real files: the height anew from its font, the centre as margins, the order in the stacking gone.
+const CENTRED = ';mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin'
+const word = (id, words, width, height, turn = ';rotation:315') => pict(ART, `<v:shape id="${id}" o:spid="_x0000_s2050" type="#_x0000_t136" style="position:absolute;left:0;text-align:left;margin-left:0;margin-top:0;width:${width}pt;height:${height}pt${turn};z-index:-251657216${CENTRED}" fillcolor="silver"><v:textpath style="font-family:&quot;宋体&quot;;font-size:1pt" string="${words}"/></v:shape>`)
+const engine = (id, words, width, height, { turn = ';rotation:315', margins = 'margin-left:1.45pt;margin-top:66.15pt', place = CENTRED } = {}) => pict(ART, `<v:shape id="${id}" fillcolor="silver" style="position:absolute;${margins};width:${width}pt;height:${height}pt;mso-wrap-style:none;v-text-anchor:middle${turn}${place}" type="_x0000_t136"><v:textpath on="t" string="${words}" style="font-family:&quot;宋体&quot;;font-size:1pt"/></v:shape>`)
+const NAME = 'PowerPlusWaterMarkObject357831064'
+const sizes = async (bytes, name = 'header1') => shapeTypesIn(await part(bytes, name)).art.map(({ geometry }) => ['width', 'height', 'rotation', 'margin-top'].map(key => geometry.get(key)).join(' '))
+/** What is saved after `before` was opened, where the engine wrote `first` right then and `later` afterwards. */
+async function saved(before, first, later = first, more = {}) {
+  const { open, save } = editor(await file({ document: text('合同，改过'), ...later }))
+  const loaded = await open(await file({ document: text('合同'), ...before }), { baseline: await file({ document: text('合同'), ...first }), ...more })
+  const result = await save()
+  assert.equal(result.success, true)
+  return { bytes: result.bytes, loaded }
+}
+
+test('a watermark nobody touched keeps its size, place and turn, however often it is saved', async () => {
+  for (const [width, height, made] of [[397.65, 238.6, 147.9], [439.9, 219.95, 129.1], [326.25, 84, 72.25], [599.9, 36.35, 62.55], [412.4, 247.45, 565.5], [369.6, 215.6, 282.75]]) {
+    let now = { header1: word(NAME, '草稿', width, height) }
+    for (let round = 0; round < 3; round++) {
+      const written = { header1: engine(NAME, '草稿', (width - 0.05).toFixed(2), made, { margins: `margin-left:${round}pt;margin-top:${round * 118.9}pt` }) }
+      const { bytes, loaded } = await saved(now, written)
+      assert.deepEqual(await sizes(bytes), [`${width}pt ${height}pt 315 0`], `${width}, round ${round}`)
+      assert.deepEqual(await sizes(loaded.baselineBytes), [`${width}pt ${height}pt 315 0`], 'what the save is compared with has it too')
+      const xml = await part(bytes, 'header1')
+      assert.match(xml, /mso-wrap-style:none;v-text-anchor:middle"/, 'what does not place it stays as the engine has it')
+      now = { header1: xml.replace(/^.*?<w:hdr[^>]*>|<\/w:hdr>$/gs, '') }
+    }
+  }
+})
+
+test('one that was resized, moved, turned or given other words stays as the user made it', async () => {
+  const before = { header1: word(NAME, '草稿', 412.4, 247.45) }, first = { header1: engine(NAME, '草稿', 412.35, 565.5) }
+  for (const now of [engine(NAME, '草稿', 412.35, 300), engine(NAME, '草稿', 200, 565.5), engine(NAME, '草稿', 412.35, 565.5, { turn: ';rotation:10' }), engine(NAME, '草稿', 412.35, 565.5, { turn: '' }),
+    engine(NAME, '机密', 412.35, 565.5), engine(NAME, '草稿', 412.35, 565.5, { place: '' })]) {
+    const written = { header1: now }, { bytes } = await saved(before, first, written)
+    assert.equal(await part(bytes, 'header1'), await part(await file(written), 'header1'))
+  }
+  // Other page margins move the centre, which is not the user moving the watermark.
+  assert.deepEqual(await sizes((await saved(before, first, { header1: engine(NAME, '草稿', 412.35, 565.5, { margins: 'margin-left:-20pt;margin-top:90pt' }) })).bytes), ['412.4pt 247.45pt 315 0'])
+})
+
+test('the headers of an export have other numbers, and the engine has one name for all _x0000_s ones', async () => {
+  const { bytes } = await saved({ header1: word('_x0000_s2064', 'DRAFT', 412.4, 247.45) + word(NAME, 'DRAFT', 397.65, 238.6), header2: word('_x0000_s2070', '草稿', 300, 90) },
+    { header1: engine('shape_0', '草稿', 299.95, 70), header2: engine('shape_0', 'DRAFT', 412.35, 153.4) + engine(NAME, 'DRAFT', 397.6, 147.9) })
+  assert.deepEqual([await sizes(bytes), await sizes(bytes, 'header2')], [['300pt 90pt 315 0'], ['412.4pt 247.45pt 315 0', '397.65pt 238.6pt 315 0']])
+})
+
+test('not certain which one it was: nothing is put back', async () => {
+  const two = { header1: word('_x0000_s1', '草稿', 400, 100), header2: word('_x0000_s2', '草稿', 400, 200) }, written = { header1: engine('shape_0', '草稿', 399.95, 150), header2: engine('shape_0', '草稿', 399.95, 150) }
+  assert.deepEqual(await sizes((await saved(two, written)).bytes), ['399.95pt 150pt 315 66.15pt'])
+  const before = { header1: word(NAME, '草稿', 412.4, 247.45) }, now = { header1: engine(NAME, '草稿', 412.35, 565.5) }
+  assert.deepEqual(await sizes((await saved(before, now, now, { baseline: undefined })).bytes), ['412.35pt 565.5pt 315 66.15pt'], 'no export from right after opening')
+  for (const other of [word(NAME, '机密', 412.4, 247.45), word(NAME, '草稿', 380, 247.45), word(NAME, '草稿', 412.4, 247.45, ';rotation:45'), word('PowerPlusWaterMarkObject9', '草稿', 412.4, 247.45), fallback(word(NAME, '草稿', 412.4, 247.45))])
+    assert.deepEqual(await sizes((await saved({ header1: other }, now)).bytes), ['412.35pt 565.5pt 315 66.15pt'])
+})
+
+test('WordArt in the line gets its size only; a turn in 65536ths is the same turn', async () => {
+  const line = pict(ART, '<v:shape id="_x0000_i1070" type="#_x0000_t136" style="width:150.75pt;height:19.5pt"><v:textpath string="甲"/></v:shape>')
+  const { bytes } = await saved({ header1: line }, { header1: engine('shape_0', '甲', 150.7, 24, { turn: '', place: ';mso-position-vertical:top', margins: 'margin-left:0pt;margin-top:-19.55pt' }) })
+  assert.deepEqual(await sizes(bytes), ['150.75pt 19.5pt  -19.55pt'])
+  assert.deepEqual(await sizes((await saved({ header1: word(NAME, '草稿', '412.4', 200, ';rotation:-2949120fd') }, { header1: engine(NAME, '草稿', 412.35, 500) })).bytes), ['412.4pt 200pt -2949120fd 0'])
+})
+
+test('a changed author name and a comparison keep the sizes, another document does not', async () => {
+  const before = await file({ header1: word(NAME, '草稿', 412.4, 247.45), document: text('一') }), now = await file({ header1: engine(NAME, '草稿', 412.35, 565.5), document: text('一') })
+  const { open, save, run } = editor(now), height = async () => (await sizes((await save()).bytes))[0].split(' ')[1]
+  await open(before, { baseline: now })
+  await run('load_document', { authorName: '李四' })
+  await run('compare_document', { baseBytes: await file({ document: text('旧') }) })
+  await open(await file({ document: text('坏') }), { fail: true })
+  assert.equal(await height(), '247.45pt')
+  await open(await file({ document: text('新') }))
+  assert.equal(await height(), '565.5pt')
+})

@@ -5,13 +5,15 @@
 // a <v:shapetype> in the same part. The engine writes each definition once per file, so the watermark of a second header
 // has none, and at times writes it only into mc:Fallback, which Word does not read. Without it Word draws nothing and says
 // nothing. An export gets it back: from the opened file, or else from where the export itself has it.
+// The engine also works out the height of such a shape anew from the font it has, so a watermark comes back flatter, or runs
+// off the page. One that is still as opening left it gets the size, place and turn the opened file gave it.
 
 import JSZip from 'jszip'
 import { rewriteZipPart } from './docxAppProps.js'
 
 const PART = /^word\/[^/]+\.xml$/
 const STORY = /^word\/(?:document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/
-const TOKEN = /<(\/?)(mc:Fallback|w:pict|w:object|v:shapetype|v:shape)(?=[\s/>])((?:"[^"<]*"|'[^'<]*'|[^<>"'])*)>/g
+const TOKEN = /<(\/?)(mc:Fallback|w:pict|w:object|v:shapetype|v:shape|v:textpath)(?=[\s/>])((?:"[^"<]*"|'[^'<]*'|[^<>"'])*)>/g
 const SPACES = {
   v: 'urn:schemas-microsoft-com:vml', o: 'urn:schemas-microsoft-com:office:office', w10: 'urn:schemas-microsoft-com:office:word',
   w: 'http://schemas.openxmlformats.org/wordprocessingml/2006/main',
@@ -37,12 +39,45 @@ function plain(xml) {
 const sameForm = xml => xml.replace(/<([\w:]+)((?:\s+[\w:]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>/g, (all, name, attributes, end) =>
   '<' + [name, ...[...attributes.matchAll(/([\w:]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(([, key, a, b]) => `${key}="${a ?? b}"`).sort()].join(' ') + end + '>').replace(/>\s+</g, '><')
 
-/** What a part holds: definitions and references that Word reads, and the definitions in mc:Fallback. */
+const GEOMETRY = /^(?:position|left|top|margin-left|margin-top|width|height|rotation|flip|mso-position-(?:horizontal|vertical)(?:-relative)?|mso-(?:width|height)-(?:percent|relative))$/
+const UNITS = { pt: 1, in: 72, cm: 72 / 2.54, mm: 72 / 25.4, pc: 12 }
+const points = value => { const found = /^(-?[\d.]+)(pt|in|cm|mm|pc)$/.exec(value || ''); return found ? found[1] * UNITS[found[2]] : NaN }
+const turn = ({ geometry }) => { const value = geometry.get('rotation') || '0'; return ((parseFloat(value) / (value.endsWith('fd') ? 65536 : 1)) % 360 + 360) % 360 }
+const written = pairs => [...pairs].map(pair => pair.join(':'))
+/** The style of a shape made of words: what places it and gives it its size, and the rest. */
+function artOf(tag, text) {
+  const geometry = new Map(), rest = [], style = attribute(tag, 'style') || ''
+  for (const piece of style.split(';').filter(piece => piece.trim())) {
+    const at = piece.indexOf(':'), name = piece.slice(0, at).trim()
+    if (GEOMETRY.test(name)) geometry.set(name, piece.slice(at + 1).trim())
+    else rest.push(piece)
+  }
+  return { id: attribute(tag, 'id') || '', text, style, geometry, rest }
+}
+/** The same for a shape as long as nobody touches it. A centred one has margins too, which nothing reads and which follow the page. */
+function looksLike({ id, text, geometry }) {
+  const counts = ([name]) => !(name === 'margin-left' && geometry.has('mso-position-horizontal') || name === 'margin-top' && geometry.has('mso-position-vertical'))
+  return JSON.stringify([id, text, written([...geometry].filter(counts)).sort()])
+}
+/** looksLike of every shape in `baseline`, what the engine writes right after opening -> that shape in the opened file, or null when that is not certain. */
+function originals(opened, baseline) {
+  const own = id => id.startsWith('PowerPlusWaterMarkObject'), found = new Map()
+  for (const shape of baseline) {
+    // The engine keeps the width and the turn, and the name unless it is one of the kind _x0000_s1031.
+    const fits = opened.filter(was => was.text === shape.text && (was.id === shape.id || !own(was.id) && !own(shape.id)) && points(was.geometry.get('height')) > 0 &&
+      Math.abs(points(was.geometry.get('width')) - points(shape.geometry.get('width'))) < 0.15 && Math.abs(turn(was) - turn(shape)) < 0.1)
+    const key = looksLike(shape), one = new Set(fits.map(was => written(was.geometry).join(';'))).size === 1 ? fits[0] : null
+    found.set(key, found.has(key) && found.get(key)?.style !== one?.style ? null : one)
+  }
+  return found
+}
+
+/** What a part holds: definitions and references that Word reads, the definitions in mc:Fallback, and the shapes made of words that Word reads. */
 export function shapeTypesIn(source) {
-  const read = [], fallback = [], references = []
-  if (!source.includes('<v:shape')) return { read, fallback, references }
+  const read = [], fallback = [], references = [], art = []
+  if (!source.includes('<v:shape')) return { read, fallback, references, art }
   const xml = plain(source), boxes = []
-  let hidden = 0, open = null
+  let hidden = 0, open = null, shape = null
   for (const match of xml.matchAll(TOKEN)) {
     const [tag, close, name, attributes] = match, end = match.index + tag.length, empty = attributes.endsWith('/')
     if (name === 'mc:Fallback') hidden += close ? -1 : empty ? 0 : 1
@@ -51,12 +86,17 @@ export function shapeTypesIn(source) {
       if (!close) open = { id: attribute(tag, 'id'), at: match.index, list: hidden ? fallback : read }
       if (open?.id && (close || empty)) open.list.push({ id: open.id, xml: xml.slice(open.at, end) })
       if (close || empty) open = null
-    } else if (!close && !hidden) {
+    } else if (name === 'v:textpath') {
+      const text = attribute(tag, 'string')
+      if (!close && !open && shape && text !== undefined) { art.push({ ...shape, ...artOf(shape.tag, text) }); shape = null }
+    } else if (close) shape = null
+    else if (!hidden) {
+      shape = { tag, at: match.index }
       const id = attribute(tag, 'type')?.replace(/^#/, '')
       if (id) references.push({ id, at: boxes.at(-1) })
     }
   }
-  return { read, fallback, references }
+  return { read, fallback, references, art }
 }
 
 /** The references of a part that Word finds no definition for: id -> where the definition belongs, at the start of the first w:pict that needs it. */
@@ -80,6 +120,7 @@ async function partsOf(source, which) {
 /** The definitions of an opened file, and the references that have none in it. */
 const typesIn = parts => ({
   layers: [parts.flatMap(({ found }) => found.read), parts.flatMap(({ found }) => found.fallback)],
+  art: parts.flatMap(({ name, found }) => STORY.test(name) ? found.art : []),
   without: new Set(parts.flatMap(({ found }) => [...missingIn(found).keys()])),
 })
 
@@ -139,6 +180,37 @@ export async function addShapeTypes(bytes, opened = []) {
   return { bytes: changed.size ? out : bytes, changed, unsure }
 }
 
+/** `bytes` where each shape that still looks as it did right after opening has the size, place and turn of the opened file. */
+async function putBackSizes(bytes, sizes) {
+  const changed = new Set()
+  if (![...sizes.values()].some(Boolean)) return { bytes, changed }
+  let out = asBytes(bytes)
+  for (const { name, xml, found } of await partsOf(bytes, STORY)) {
+    let next = '', copied = 0
+    for (const shape of found.art) {
+      const was = sizes.get(looksLike(shape))
+      if (!was) continue
+      // One that stood in the line has a size only.
+      const geometry = was.geometry.get('position') === 'absolute' ? was.geometry
+        : new Map([...shape.geometry, ...['width', 'height'].map(key => [key, was.geometry.get(key)])])
+      const tag = shape.tag.replace(shape.style, () => [...written(geometry), ...shape.rest].join(';'))
+      next += xml.slice(copied, shape.at) + tag
+      copied = shape.at + shape.tag.length
+    }
+    if (!copied || next + xml.slice(copied) === xml) continue
+    const made = await rewriteZipPart(out, name, () => next + xml.slice(copied))
+    if (made === out) throw Error('not written: ' + name)
+    out = made
+    changed.add(name)
+  }
+  return { bytes: changed.size ? out : bytes, changed }
+}
+/** Both: the sizes, then the definitions. */
+async function complete(bytes, types, sizes) {
+  const sized = await putBackSizes(bytes, sizes), typed = await addShapeTypes(sized.bytes, types)
+  return { ...typed, changed: new Set([...sized.changed, ...typed.changed]) }
+}
+
 const FILES = { load_document: ['bytes'], compare_document: ['baseBytes'],
   build_comparison_document: ['baseBytes', 'revisedBytes'], build_merge_draft: ['baseBytes', 'otherBytes', 'mainBytes'] }
 
@@ -147,16 +219,16 @@ const FILES = { load_document: ['bytes'], compare_document: ['baseBytes'],
  * opens it, or the engine would read the watermark as a plain text box and shrink it; later commands wait for that.
  */
 export function withShapeTypes({ executeCommand, dispose }) {
-  let types = [], waiting = null
-  const finish = async (result, held) => {
+  let types = [], sizes = new Map(), waiting = null
+  const finish = async (result, held, sizes) => {
     const guard = () => import('./docxSaveGuard.js')
     if (!result.success) {
       if (!result.copy) return result
-      const copy = await addShapeTypes(result.copy, held).catch(() => null)
+      const copy = await complete(result.copy, held, sizes).catch(() => null)
       return copy?.changed.size ? { ...result, copy: copy.bytes } : result
     }
     try {
-      const { bytes, changed, unsure } = await addShapeTypes(result.bytes, held)
+      const { bytes, changed, unsure } = await complete(result.bytes, held, sizes)
       if (!changed.size && !unsure) return result
       const own = { ...result, bytes, ...(result.size !== undefined && { size: bytes.length }) }
       const { recheckRewritten, refusedWithCopy } = await guard()
@@ -171,9 +243,14 @@ export function withShapeTypes({ executeCommand, dispose }) {
     types = held
     const result = await executeCommand(action, params, callOpts)
     if (opened && types === opened && result?.success === false && !result.outcomeUnknown) types = previous
-    if (action === 'export_document' && (result?.bytes || result?.copy)) return finish(result, held)
-    if (action !== 'load_document' || !result?.success || !result.baselineBytes) return result
-    const baseline = await addShapeTypes(result.baselineBytes, held).catch(() => null)
+    if (action === 'export_document' && (result?.bytes || result?.copy)) return finish(result, held, sizes)
+    if (!opened || action === 'compare_document' || !result?.success && !result?.outcomeUnknown) return result
+    // What nobody touched is known by what the engine writes right after opening. Without that, nothing is put back.
+    const current = sizes = new Map()
+    if (action !== 'load_document' || !result.baselineBytes) return result
+    const art = held.flatMap(file => file?.art || [])
+    if (art.length) for (const [key, was] of originals(art, (await partsOf(result.baselineBytes, STORY).catch(() => [])).flatMap(({ found }) => found.art))) current.set(key, was)
+    const baseline = await complete(result.baselineBytes, held, current).catch(() => null)
     return baseline?.changed.size ? { ...result, baselineBytes: baseline.bytes } : result
   }
   return {
