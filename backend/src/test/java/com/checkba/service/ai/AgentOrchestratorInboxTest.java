@@ -1019,6 +1019,9 @@ class AgentOrchestratorInboxTest {
 
     private static final String LAW_ZH = "未核实：下列法条或利率在能读到的文件和法律数据库结果里没有找到出处，引用前请核对。";
 
+    private static final String LAW_UNFINISHED_ZH = "这次没能核对完法条出处，引用前请自行核实。";
+    private static final String LAW_UNFINISHED_EN = "The sources of the cited legal provisions could not be fully checked this time. Please verify them yourself before relying on them.";
+
     /** 同 lateChargeTurn，法条账本也清掉；提醒绝不在正文与正文增量里。 */
     private String lawTurn(String key, String said, com.checkba.service.assignment.MatterAmounts matter, AiMessage... replies) {
         var ledger = FileReadLedger.legal(CONV);
@@ -1028,9 +1031,10 @@ class AgentOrchestratorInboxTest {
             ledger.written().clear();
         }
         String shown = lateChargeTurn(key, said, matter, replies);
-        for (String e : sseEvents) if (!e.startsWith("bubble_end:")) assertFalse(e.contains("没有找到出处") || e.contains("no source was found"), e);
+        for (String e : sseEvents) if (!e.startsWith("bubble_end:")) assertFalse(e.contains("没有找到出处") || e.contains("no source was found") || e.contains(LAW_UNFINISHED_ZH) || e.contains(LAW_UNFINISHED_EN), e);
         for (var i : mockingDetails(messageService).getInvocations()) if (i.getMethod().getName().equals("upsertAssistantMessage"))
-            assertFalse(i.getArgument(4, String.class).contains("没有找到出处"), "never part of the answer");
+            assertFalse(i.getArgument(4, String.class).contains("没有找到出处") || i.getArgument(4, String.class).contains(LAW_UNFINISHED_ZH)
+                    || i.getArgument(4, String.class).contains(LAW_UNFINISHED_EN), "never part of the answer");
         return shown;
     }
 
@@ -1041,7 +1045,7 @@ class AgentOrchestratorInboxTest {
         return matter;
     }
 
-    /** dev-board#2969：法条、利率没有出处时另给一句，正文一字不动；案件文件里有、没查完、查文件出错都不说；与违约金那句并存。 */
+    /** dev-board#2969：法条、利率没有出处时另给一句，正文一字不动；案件文件里有的不说；没查完、查文件出错只说没核对完，不点名；与违约金那句并存。 */
     @Test
     void anArticleOrRateWithoutASourceGetsANote() {
         String said = "违约金会不会被调低";
@@ -1050,10 +1054,10 @@ class AgentOrchestratorInboxTest {
         assertTrue(mockingDetails(messageService).getInvocations().stream().filter(i -> i.getMethod().getName().equals("upsertAssistantMessage"))
                 .anyMatch(i -> i.getArgument(4, String.class).contains("按《民法典》第585条可以酌减，上限约年利率24%。")), "the answer is kept as written");
         assertEquals("", lawTurn("law-matter", said, matterSaying(5L, "《民法典》第五百八十五条；年利率24%"), answer), "a file nobody opened");
-        assertEquals("", lawTurn("law-unclear", said, matterWith(false), answer));
+        assertEquals(LAW_UNFINISHED_ZH, lawTurn("law-unclear", said, matterWith(false), answer));
         var broken = mock(com.checkba.service.assignment.MatterAmounts.class);
         when(broken.of(any(), any(), anyBoolean(), anyBoolean())).thenThrow(new IllegalStateException("disk"));
-        assertEquals("", lawTurn("law-broken", said, broken, answer));
+        assertEquals(LAW_UNFINISHED_ZH, lawTurn("law-broken", said, broken, answer));
         assertEquals(LAW_ZH + "（《民法典》第585条）", lawTurn("law-said", "按《民法典》第585条、年利率24%写一句", matterWith(true), answer), "a rate the lawyer gave counts, an article they only named does not");
         assertEquals(LATE_ZH + "（指：2,265元）\n" + LAW_ZH + "（《民法典》第585条）", lawTurn("law-both", said, matterWith(true), AiMessage.from("违约金合计2,265元。《民法典》第585条允许酌减。")));
         assertTrue(lawTurn("law-en", "can it be reduced", matterWith(true), AiMessage.from("Under Article 585 of the Civil Code it can be reduced."))
@@ -1069,37 +1073,76 @@ class AgentOrchestratorInboxTest {
 
     /**
      * #3050 第五轮 B3：只是没查的带条号引用交给回答下方的出处提醒；出处提醒真点了名的，正文不再说一遍；
-     * 出处提醒没点名（没找完、交办运行不出出处提醒）的，由正文补上「未核实」。
+     * 没核对完的，也由那一行说，正文不补；交办由回报最前面那一行说（AssignmentEngine），正文补了会写进草稿文件。
      */
     @Test
-    void anUnverifiedArticleTheSourceNoteDoesNotNameIsMarkedInTheAnswer() {
+    void anUnverifiedArticleIsLeftToTheLineUnderTheAnswerOrTheReport() {
         String said = "违约金会不会被调低";
         AiMessage answer = AiMessage.from("按《民法典》第585条可以酌减。");
         assertEquals(LAW_ZH + "（《民法典》第585条）", lawTurn("b3-named", said, matterWith(true), answer));
         assertFalse(lastSavedAnswer().contains("未核实"), "the source note names it: " + lastSavedAnswer());
 
-        assertEquals("", lawTurn("b3-unclear", said, matterWith(false), answer));
-        assertTrue(lastSavedAnswer().contains("585") && lastSavedAnswer().contains("未核实"),
-                "the source note said nothing, so the answer must: " + lastSavedAnswer());
+        assertEquals(LAW_UNFINISHED_ZH, lawTurn("b3-unclear", said, matterWith(false), answer));
+        assertFalse(lastSavedAnswer().contains("未核实"), "the line under the answer says it: " + lastSavedAnswer());
 
         when(messageService.conversationScopeOf(CONV)).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
         try {
             lawTurn("b3-assignment", said, matterWith(true), answer);
-            assertTrue(lastSavedAnswer().contains("585") && lastSavedAnswer().contains("未核实"),
-                    "an assignment run has no source note: " + lastSavedAnswer());
+            assertTrue(lastSavedAnswer().contains("按《民法典》第585条可以酌减。"), lastSavedAnswer());
+            assertFalse(lastSavedAnswer().contains("未核实"), "the report says it; anything added here would reach the draft: " + lastSavedAnswer());
         } finally {
             FileReadLedger.forget(CONV); // the assignment run armed the shared ledger for CONV
         }
     }
 
-    /** #3050 第六轮：查文件出错时法条一条都没拿定，正文照样补「未核实」。 */
+    /** #3050 第六轮：查文件出错时法条一条都没拿定，下方那一行说没核对完，正文不补。 */
     @Test
-    void anArticleIsMarkedWhenCheckingTheFilesFails() {
+    void anArticleGetsTheUnfinishedLineWhenCheckingTheFilesFails() {
         var matter = mock(com.checkba.service.assignment.MatterAmounts.class);
         when(matter.of(any(), any(), anyBoolean(), anyBoolean())).thenThrow(new IllegalStateException("files unreadable"));
-        lawTurn("r6-catch", "违约金会不会被调低", matter, AiMessage.from("按《民法典》第585条可以酌减。"));
-        assertTrue(lastSavedAnswer().contains("585") && lastSavedAnswer().contains("未核实"),
-                "checking the files failed, so nothing was settled: " + lastSavedAnswer());
+        assertEquals(LAW_UNFINISHED_ZH, lawTurn("r6-catch", "违约金会不会被调低", matter, AiMessage.from("按《民法典》第585条可以酌减。")));
+        assertFalse(lastSavedAnswer().contains("未核实"), lastSavedAnswer());
+    }
+
+    /** dev-board#3050：法条出处没核对完（文件没查完、出处账记满、核对出错）时下方照实说一句；没引条号、只有利率、这一条本轮已查到的不说。 */
+    @Test
+    void anUnfinishedCheckOfTheSourcesIsSaidUnderTheAnswer() throws Exception {
+        String said = "违约金会不会被调低";
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.unusableToolNames()).thenReturn(java.util.Set.of());
+        String found1082 = cn.hutool.json.JSONUtil.parseObj(
+                java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article.raw")))
+                .getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+        when(tools.execute(eq("get_law_article"), any(), any())).thenReturn(new ToolRegistry.ToolResult(found1082, null, true));
+        AiMessage call1082 = AiMessage.from(List.of(ToolExecutionRequest.builder().id("c1082").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}").build()));
+        AiMessage zh = AiMessage.from("按《民法典》第585条可以酌减。"), en = AiMessage.from("Under Article 585 of the Civil Code it can be reduced.");
+        AiMessage found = AiMessage.from("经核实，按《民法典》第1082条，女方怀孕期间男方不得提出离婚。");
+        AiMessage mixed = AiMessage.from("按《民法典》第1082条，女方怀孕期间男方不得提出离婚；按《民法典》第585条可以酌减。");
+        var broken = mock(com.checkba.service.assignment.MatterAmounts.class);
+        when(broken.of(any(), any(), anyBoolean(), anyBoolean())).thenThrow(new IllegalStateException("disk"));
+        try {
+            for (String state : List.of("files", "error", "full")) {
+                var matter = state.equals("files") ? matterWith(false) : state.equals("error") ? broken : matterWith(true);
+                if (state.equals("full")) {   // 一份份不同的材料记到满为止
+                    FileReadLedger.arm(CONV);   // 记在用完能清掉的那本账上
+                    for (int i = 1; i <= 2_000; i++)
+                        FileReadLedger.noteLegal(CONV, null, LegalSourceCheck.collect("《民法典》第" + i + "条", false));
+                    assertNull(FileReadLedger.legal(CONV), "the ledger is full");
+                }
+                assertEquals(LAW_UNFINISHED_ZH, lawTurn("uf-zh-" + state, said, matter, zh), state);
+                assertFalse(lastSavedAnswer().contains("未核实"), state + ": " + lastSavedAnswer());
+                assertEquals(LAW_UNFINISHED_EN, lawTurn("uf-en-" + state, "can it be reduced", matter, en), state);
+                assertFalse(lastSavedAnswer().contains("nverified"), state + ": " + lastSavedAnswer());
+                assertEquals(LAW_UNFINISHED_ZH, lawTurn("uf-mixed-" + state, said, matter, call1082, mixed), state);
+                assertEquals("", lawTurn("uf-found-" + state, said, matter, call1082, found), state + ": this article was looked up");
+                assertFalse(lastSavedAnswer().contains("未核实"), state + ": " + lastSavedAnswer());
+                assertEquals("", lawTurn("uf-none-" + state, said, matter, AiMessage.from("可以先和对方协商付款安排。")), state);
+                assertEquals("", lawTurn("uf-rate-" + state, said, matter, AiMessage.from("上限约年利率24%。")), state + ": no article cited");
+            }
+        } finally {
+            FileReadLedger.forget(CONV);
+        }
     }
 
     /** #3050 第六轮 B2：一大段案情加一句提问（617 字），端到端不算出处，第584条照样点名。 */
@@ -1825,14 +1868,14 @@ class AgentOrchestratorInboxTest {
         return AiMessage.from(List.of(ToolExecutionRequest.builder().id("r").name("ref_read").arguments("{\"ref\":\"" + ref + "\"}").build()));
     }
 
-    /** 金额与法条各查各的：一样没查完，另一样照说；只查还没有出处的那一样。 */
+    /** 金额与法条各查各的：一样没查完，另一样照说，法条没查完的说没核对完；只查还没有出处的那一样。 */
     @Test
     void oneUnfinishedCheckDoesNotSilenceTheOther() {
         String said = "违约金会不会被调低";
         AiMessage both = AiMessage.from("违约金合计2,265元。《民法典》第585条允许酌减。");
         var noLaws = mock(com.checkba.service.assignment.MatterAmounts.class);
         when(noLaws.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new com.checkba.service.assignment.MatterAmounts.Found(new java.util.TreeSet<>(), true, Map.of(), false));
-        assertEquals(LATE_ZH + "（指：2,265元）", lawTurn("law-half-a", said, noLaws, both));
+        assertEquals(LATE_ZH + "（指：2,265元）\n" + LAW_UNFINISHED_ZH, lawTurn("law-half-a", said, noLaws, both));
         var noAmounts = mock(com.checkba.service.assignment.MatterAmounts.class);
         when(noAmounts.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new com.checkba.service.assignment.MatterAmounts.Found(new java.util.TreeSet<>(), false, Map.of(), true));
         assertEquals(UNFINISHED_ZH + "（指：2,265元）\n" + LAW_ZH + "（《民法典》第585条）", lawTurn("law-half-b", said, noAmounts, both), "amounts first, then statutes, each once");

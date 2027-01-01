@@ -29,6 +29,8 @@ const calcReportSrc = cut('let calcCellEditReported = false, calcCellEditModel =
 const settleSrc = cut('function settleInput(', 'let nativeKeyRefreshTimer = 0;')
 const postSrc = cut('function postNativeKeys(keys) {', '// 全屏标志在引擎处理完')
 const kindSrc = cut('  get_doc_kind(p) {', '  // housekeeping: drop the hidden anchor bookmarks.')
+const clipSrc = cut('function calcClipboardSelection()', '// Impress 当前幻灯片')
+const replaceSrc = cut('  replace_selection(p) {', '  // [verified] model-native search')
 const loadSrc = cut('  load_document(p) {', '  // [Track E] export the current document')
 
 // A model of the engine: Calc cells (a cell edit holds typed text until Return/Tab commits it) and Impress text.
@@ -115,11 +117,14 @@ function worker(kind, opts = {}) {
     ${endedSrc}
     ${settleSrc}
     ${postSrc}
+    ${clipSrc}
+    const activeCalcSelection = () => null, colLetterOf = c => String.fromCharCode(65 + c);
     const EXEC = {
     ${kindSrc}
+    ${replaceSrc}
     ${loadSrc}
     };
-    return { EXEC, postNativeKeys, noteCalcResume, dropCalcResumeElsewhere, setCtrl(c) { ctrl = c }, get model() { return xModel } };
+    return { EXEC, postNativeKeys, noteCalcResume, dropCalcResumeElsewhere, setCtrl(c) { ctrl = c }, getCtrl: () => ctrl, get model() { return xModel } };
   })()`
   // (byte arrays are passed as plain Arrays: a Uint8Array from this realm fails the worker's instanceof checks)
   const w = vm.runInContext(script, env)
@@ -340,15 +345,16 @@ test('Impress, no text edit: Return enters the shape text, then final close (end
 
 // The retry link committed the cell being typed into: typing on must go on with its text, not replace what was saved.
 // view data: zoom; active sheet; tab bar; then a sheet each, starting with the cursor's column/row.
-function afterRetry(text, content) {
+function afterRetry(text, content, percent, before) {
   const opts = {}, { st, w } = worker('calc', opts)
   const at = { place: '$Sheet.$B$3', view: '100/60/0;0;tw:270;1/2/0/0/0/0/2/0/0/0/0', content }
   w.setCtrl({
     getFrame: () => ({ getComponentWindow: () => ({}), getContainerWindow: () => ({ isActive: () => true }) }),
     getViewData: () => at.view, getSelection: () => ({ getPropertyValue: () => at.place }),
-    getActiveSheet: () => ({ getCellByPosition: (col, row) => { assert.deepEqual([col, row], at.view.split(';')[3].split('/').slice(0, 2).map(Number)); return { getFormula: () => at.content } } }),
+    getActiveSheet: () => ({ getCellByPosition: (col, row) => { assert.deepEqual([col, row], at.view.split(';')[3].split('/').slice(0, 2).map(Number)); return { getFormula: () => at.content, getPropertyValue: () => percent ? 11 : 0 } } }),
   })
-  w.noteCalcResume(text)
+  w.model.getNumberFormats = () => ({ getByKey: key => ({ getPropertyValue: () => key ? 129 : 17 }) })
+  w.noteCalcResume(text, before)
   const type = (...keys) => { st.applied.length = 0; const r = w.postNativeKeys(keys.map(k => k.length > 1 ? { key: k } : { ch: k })); return [st.applied.join(' '), r.code] }
   return { st, w, at, opts, type }
 }
@@ -358,12 +364,43 @@ test('Calc, typing on after the retry link: the text typed before goes in front,
   assert.deepEqual(a.type('6'), ['6', undefined])
   assert.deepEqual(afterRetry('abc', 'abc').type('BACKSPACE'), ['a b c BACKSPACE', undefined])
 })
+test('Calc, typing on after the retry link in a cell the commit made a percent cell: the % the engine adds is taken out', () => {
+  const typed = (...a) => { const t = afterRetry(...a), all = [], push = t.st.applied.push; t.st.applied.push = function (k) { all.push(k); return push.call(this, k) }; t.type('0'); return all.join(' ') }
+  assert.equal(typed('5%', '5%', true, { percent: false }), '5 % DELETE 0')
+  assert.equal(typed('5%', '5%', true, { percent: true }), '5 % 0') // it was one before: typed in one go it ends the same
+  assert.equal(typed('5', '5%', true, { percent: true }), '5 0')
+  const a = afterRetry('5%', '5%', true, { percent: false })
+  a.opts.refuses = true
+  assert.equal(a.type('0')[1], 'INPUT_NOT_TAKEN')
+  assert.ok(!a.st.applied.includes('DELETE'), 'no Delete on a closed cell: it would clear it')
+  a.opts.refuses = false
+  assert.equal(a.type('0')[1], undefined)
+  assert.equal(a.st.applied.join(' '), '5 % DELETE 0')
+})
 test('Calc, after the retry link: a first letter the engine refuses does not lose the text typed before', () => {
   const a = afterRetry('abc', 'abc')
   a.opts.refuses = true
   assert.equal(a.type('d')[1], 'INPUT_NOT_TAKEN')
   a.opts.refuses = false
   assert.deepEqual(a.type('e'), ['a b c e', undefined])
+})
+test('Calc, a paste right after the retry link goes on in the cell; several rows or columns are refused, once', () => {
+  const paste = (a, text) => { a.st.applied.length = 0; const r = a.w.EXEC.replace_selection({ text, clipboard: true }); return [a.st.applied.join(' '), r.code || r.success] }
+  const ready = () => { const a = afterRetry('abc', 'abc'), cells = []
+    a.w.EXEC.sheet_write_cells = args => { cells.push(args.rows); return { success: true } }
+    a.w.model.getSheets = () => ({ getByIndex: () => ({ getName: () => 'Sheet' }) })
+    const sel = a.w.getCtrl().getSelection
+    a.w.getCtrl().getSelection = () => Object.assign(sel(), { getRangeAddress: () => ({ Sheet: 0, StartColumn: 1, EndColumn: 1, StartRow: 2, EndRow: 2 }) })
+    return Object.assign(a, { cells }) }
+  let a = ready()
+  assert.deepEqual(paste(a, 'de\n'), ['a b c d e', true]); assert.equal(a.cells.length, 0)
+  for (const text of ['x\ty', 'x\ny']) {
+    a = ready()
+    assert.deepEqual(paste(a, text), ['', 'INPUT_NOT_TAKEN']); assert.equal(a.cells.length, 0)
+    assert.deepEqual(paste(a, text), ['', true]); assert.equal(a.cells.length, 1)
+  }
+  a = ready(); a.at.content = 'x'
+  assert.deepEqual(paste(a, 'de'), ['', true]); assert.equal(a.cells.length, 1)
 })
 test('Calc, after the retry link: another key, another cell, other content or a cell being edited starts as always', () => {
   const other = [(a) => a.type('LEFT'), (a) => { a.at.place = '$Sheet.$D$6'; a.at.view = a.at.view.replace('1/2', '3/5') },
