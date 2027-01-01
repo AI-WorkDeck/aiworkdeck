@@ -180,10 +180,6 @@
       :file-id="file.id"
       @draft-state="onAssignmentDraftState"
     />
-    <view v-if="engineNotice" class="libre-input-error libre-engine-notice" role="alert">
-      <text user-select>{{ engineNotice }}</text>
-      <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="engineNotice = ''">×</button>
-    </view>
     <!-- One notice per opened file (dev-board#2775 B10): what the open-time check found, merged with #3136's -->
     <view v-if="openNoticeLines.length" class="libre-input-error libre-engine-notice libre-open-notice" role="alert">
       <view class="libre-open-notice-text">
@@ -205,31 +201,38 @@
       />
       <view class="libre-canvas-wrap">
         <view :id="hostId" class="libre-host" :class="{ 'libre-host-loading': loadingOverlayVisible }"></view>
-        <!-- 修改未生效（V01）：浮在画布顶部，不占版面，标尺、正文和选区都不动 -->
-        <view v-if="inputError" class="libre-not-applied" role="alert">
-          <view class="libre-not-applied-text">
-            <text class="libre-not-applied-title">{{ inputErrorTitle || $t('editor.notApplied.title') }}</text>
-            <text class="libre-not-applied-reason" user-select>{{ inputError }}</text>
+        <view class="libre-canvas-notices">
+          <!-- 修改未生效（V01）：浮在画布顶部，不占版面，标尺、正文和选区都不动 -->
+          <view v-if="inputError" class="libre-not-applied" role="alert">
+            <view class="libre-not-applied-text">
+              <text class="libre-not-applied-title">{{ inputErrorTitle || $t('editor.notApplied.title') }}</text>
+              <text class="libre-not-applied-reason" user-select>{{ inputError }}</text>
+            </view>
+            <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="closeInputError">×</button>
           </view>
-          <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="closeInputError">×</button>
-        </view>
-        <!-- dev-board#2775: the file was changed outside the editor; the save went to a copy and the editor reloaded -->
-        <view v-else-if="diskConflictCopyName" class="libre-not-applied libre-disk-conflict" role="alert">
-          <view class="libre-not-applied-text">
-            <text class="libre-not-applied-title">{{ $t('editor.diskConflict.title') }}</text>
-            <text class="libre-not-applied-reason" user-select>{{ $t('editor.diskConflict.copySaved', { name: diskConflictCopyName }) }}</text>
+          <!-- dev-board#2775: the file was changed outside the editor; the save went to a copy and the editor reloaded -->
+          <view v-else-if="diskConflictCopyName" class="libre-not-applied libre-disk-conflict" role="alert">
+            <view class="libre-not-applied-text">
+              <text class="libre-not-applied-title">{{ $t('editor.diskConflict.title') }}</text>
+              <text class="libre-not-applied-reason" user-select>{{ $t('editor.diskConflict.copySaved', { name: diskConflictCopyName }) }}</text>
+            </view>
+            <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="diskConflictCopyName = ''">×</button>
           </view>
-          <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="diskConflictCopyName = ''">×</button>
-        </view>
-        <!-- dev-board#2775: the save would have changed text nobody edited; it went to a copy, the file is unchanged -->
-        <view v-else-if="textLossCopyName && !openNoticeHoldsCopy" class="libre-not-applied libre-text-loss" role="alert">
-          <view class="libre-not-applied-text">
-            <text class="libre-not-applied-title">{{ $t('editor.textLoss.title') }}</text>
-            <text class="libre-not-applied-reason" user-select>{{ textLossMessage() }}</text>
-            <text v-for="(line, i) in textLossLines()" :key="i" class="libre-not-applied-reason libre-text-loss-line" user-select>{{ line }}</text>
-            <text v-if="textLossPreviousName" class="libre-not-applied-reason" user-select>{{ $t('editor.textLoss.previousLeft', { previous: textLossPreviousName }) }}</text>
+          <!-- dev-board#2775: the save would have changed text nobody edited; it went to a copy, the file is unchanged -->
+          <view v-else-if="textLossCopyName && !openNoticeHoldsCopy" class="libre-not-applied libre-text-loss" role="alert">
+            <view class="libre-not-applied-text">
+              <text class="libre-not-applied-title">{{ $t('editor.textLoss.title') }}</text>
+              <text class="libre-not-applied-reason" user-select>{{ textLossMessage() }}</text>
+              <text v-for="(line, i) in textLossLines()" :key="i" class="libre-not-applied-reason libre-text-loss-line" user-select>{{ line }}</text>
+              <text v-if="textLossPreviousName" class="libre-not-applied-reason" user-select>{{ $t('editor.textLoss.previousLeft', { previous: textLossPreviousName }) }}</text>
+            </view>
+            <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="textLossCopyName = ''">×</button>
           </view>
-          <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="textLossCopyName = ''">×</button>
+          <!-- After the engine was replaced. In the flow above the page, it moved the text when a click took it away -->
+          <view v-if="engineNoticeText" class="libre-not-applied libre-engine-notice" role="alert">
+            <view class="libre-not-applied-text"><text class="libre-not-applied-reason" user-select>{{ engineNoticeText }}</text></view>
+            <button v-if="engineNotice || engineDroppedText" :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="closeEngineNotice">×</button>
+          </view>
         </view>
         <!-- 改字 stale 提示条：绝对定位叠在画布顶部，非阻塞；不依赖审阅面板开着 -->
         <EvidenceStaleBar
@@ -375,7 +378,10 @@ import { alignProvenance, provenanceSummary } from '@/utils/provenanceAlign.js'
 import { localContentUrl, localContentCapability, observeLocalContentBackend, downloadLocalContent, createLocalContentSave, saveLocalContent, cancelLocalContent } from '@/utils/localContentProtocol.js'
 import { resolveDocumentSaveOperation } from '@/utils/checkpointSaveBarrier.js'
 import { runCommandById } from '@/utils/appMenuBridge.js'
-import { createTypingLedger } from '@/utils/unsavedTyping.js'
+import { createTypingLedger, keyMayChangeText } from '@/utils/unsavedTyping.js'
+import { createHostPressWatch, eventWall, keyAtControl } from '@/utils/hostKeyOwner.js'
+import { addDocument, documentPressed, pressMissedDocument } from '@/utils/outsidePress.js'
+import { createEditorKeyCounts, keyCountsOn } from '@/utils/editorKeyCounts.js'
 import { createEngineWatch, commandAllowanceMs, isWholeRead, WATCH_TICK_MS, STALL_ASK_MS, STALL_MIN_MS, STALL_WORK_FACTOR, CLOSE_MIN_MS } from '@/utils/engineWatch.js'
 
 let seq = 0
@@ -581,6 +587,9 @@ export default {
       assignmentDraftActive: false,
       // 引擎意外停止后已自动恢复：告诉用户恢复到了哪一刻、哪些改动没保存上（R-086）
       engineNotice: '',
+      typingUnsure: false, // keys reached the page and the engine has not said what became of them
+      engineDroppedText: '', // typed while the engine was being replaced, not written
+      clickToType: false, // the caret could not be put back: the worker refuses typing until a click
       noticeWordsLost: false, // that notice says words may be missing
       // 引擎停掉、文件还没重新打开（dev-board#3196）：{ at 盘上内容的时间, unsaved 有改动没存上, unsure 可能少了最后几个字 }
       engineLoss: null,
@@ -712,6 +721,13 @@ export default {
     }
   },
   computed: {
+    // One notice after the engine was replaced: what came back, what was typed meanwhile, whether a click is needed.
+    engineNoticeText() {
+      const parts = [this.engineNotice]
+      if (this.engineDroppedText) parts.push(this.$t('editor.notApplied.inputNotTaken', { text: this.engineDroppedText.trim() || '␣' }))
+      else if (this.clickToType) parts.push(this.$t('editor.engineClickToType'))
+      return parts.filter(Boolean).reduce((all, part) => all + (!all || /[。！？]$/.test(all) ? '' : ' ') + part, '')
+    },
     formatReadOnly() {
       return this.embeddedReadOnly || (!!this.file && !isOfficeSaveSupported(this.file.name || this.file.fileName, this.file.fileType))
     },
@@ -794,9 +810,9 @@ export default {
       if (this.dirty && this.savedCopyName) return this.$t('editor.status.savedToCopy', { name: this.savedCopyName })
       if (this.dirty) return this.$t('editor.status.pendingSave')
       // beside the notice that words may be missing, "saved" would read as those words (dev-board#3196)
-      if (this.engineNotice && this.noticeWordsLost && !this.inputError) return this.$t('editor.status.noPendingChanges')
+      if (((this.engineNotice && this.noticeWordsLost) || this.engineDroppedText) && !this.inputError) return this.$t('editor.status.noPendingChanges')
       // 提示「修改未生效」时，这里说的是之前的内容，不能让人读成刚才那处改动已保存（V01）
-      if (this.inputError) return this.$t('editor.notApplied.earlierSaved')
+      if (this.inputError || this.typingUnsure) return this.$t('editor.notApplied.earlierSaved')
       return this.$t('editor.status.' + (this.savedThisSession ? 'saved' : 'noPendingChanges'))
     },
     // 未编辑过的新开文档保持安静，隐藏冗余的「无待保存更改」条；一旦发生编辑/保存/异常或受保护只读则立刻显示
@@ -1060,7 +1076,12 @@ export default {
       if (this.dirty && !this._saveDiscarded && !this._savePaused && this.ready && !this.docLoadFailed && !this._reloading) this.flushSave().catch(() => {})
     }
     this._onVisibilityChange = () => { if (typeof document !== 'undefined' && document.visibilityState === 'hidden') this._onPageHide() }
+    if (keyCountsOn() && host.editorKeys) this._keyCounts = createEditorKeyCounts({
+      write: (data) => host.editorKeys.log(data),
+      ask: async () => (await this.executor?.executeCommand('get_doc_kind', { keys: true }, { background: true, timeoutMs: 5000 }))?.keys,
+    })
     this._onHostPageKeyDown = (event) => this.handleHostPageKeyDown(event)
+    this._onHostPagePointerDown = (event) => this.handleHostPagePointerDown(event)
     this._activeEpoch = 0
     this._inputHandoff = createTabInputHandoff({
       onDropped: (info) => this.notifyDroppedHandoffInput(info),
@@ -1074,6 +1095,15 @@ export default {
     if (typeof window !== 'undefined') {
       window.addEventListener('pagehide', this._onPageHide)
       window.addEventListener('keydown', this._onHostPageKeyDown, true)
+      window.addEventListener('pointerdown', this._onHostPagePointerDown, true)
+      this._hostPressWatch = createHostPressWatch(window, el => !!el && el === this.webviewEl)
+      this._onDocumentPage = {
+        frame: () => this.webviewEl,
+        root: () => this.$el,
+        usable: () => this.isEditorInputActive() && this.ready && !this.loadingOverlayVisible && !this.isEditorOpenFailed() && !this.presenting && !this._nativeSurface && !!this.webviewEl && !this.webviewEl.inert,
+        focus: () => this.focusEditor(),
+      }
+      this._leaveDocumentPage = addDocument(this._onDocumentPage)
     }
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this._onVisibilityChange)
     this._onThemeChanged = () => this.pushTheme()
@@ -1131,8 +1161,12 @@ export default {
     clearTimeout(this._renewTimer)
     clearTimeout(this._heapTimer)
     clearTimeout(this._heapWatchTimer)
+    clearTimeout(this._viewNoteTimer)
     clearTimeout(this._ceilingGuardTimer)
     clearTimeout(this._typingProbeTimer)
+    this._keyCounts?.end()
+    this._hostPressWatch?.stop()
+    this._leaveDocumentPage?.()
     clearInterval(this._engineWatchTimer)
     this._provSeq = (this._provSeq || 0) + 1
     if (this._writingHost) { this._writingHost.destroy(); this._writingHost = null }
@@ -1148,6 +1182,7 @@ export default {
     if (typeof window !== 'undefined') {
       window.removeEventListener('pagehide', this._onPageHide)
       if (this._onHostPageKeyDown) window.removeEventListener('keydown', this._onHostPageKeyDown, true)
+      if (this._onHostPagePointerDown) window.removeEventListener('pointerdown', this._onHostPagePointerDown, true)
     }
     if (this._paintSyncResolvers) {
       for (const resolve of this._paintSyncResolvers.values()) { try { resolve(false) } catch (_) {} }
@@ -1930,6 +1965,18 @@ export default {
       handoff.activate({ fileId: this.file?.id, epoch: this._activeEpoch, armed: handoff.getState().armed })
       this.syncFrameInert()
     },
+    // The engine is replaced before the document was ever shown (the open-time check broke it, or it stopped while
+    // loading): still an ordinary open, so the keys typed meanwhile stay and are written once the document is there.
+    // Only the old page's answer to "take the keys" no longer counts.
+    keepHandoffForFirstOpen() {
+      clearTimeout(this._activeAckTimer)
+      this._activeAckTimer = null
+      this._awaitingActiveAck = false
+      this.stopHandoffWait()
+      this.stopFocusRetry()
+      this._guestActiveAckedEpoch = 0
+      this._guestActiveSentCount = 0
+    },
     // In-place reload over (or refused). Keys typed meanwhile were aimed at the old text and caret: report them too.
     resumeHandoffAfterReload() {
       if (!this._activeEpoch || this._reloading || this._pendingReload) return
@@ -1967,6 +2014,10 @@ export default {
         }
         if (!this.canWrite || this.formatReadOnly) {
           this._inputHandoff.failAndDrop('unavailable')
+        } else if (this._engineLostKeys) {
+          // Typed while a crashed engine was being replaced: aimed at a document and a caret that are gone. An
+          // ordinary open or switch replays them (below); here they would land wherever the new caret is.
+          this._inputHandoff.failAndDrop('engineLost', { keepArmed: !this.isHostFrameFocused() })
         } else if (this.docKind !== 'writer') {
           // Word replays buffered keys via direct UNO cursor commands; Calc/Impress alert clearly
           // if keys arrived before editor focus rather than risking silent loss in native key dispatch.
@@ -2001,6 +2052,7 @@ export default {
         }
       }
       this.syncFrameInert()
+      this._engineLostKeys = false
       if (activeEpoch) this._handoffCompletedEpoch = activeEpoch
       if (!alreadyCompleted || (hasPending && this._inputHandoff && !this._inputHandoff.getState().guestFocused)) {
         this.focusEditorIfSafe()
@@ -2012,11 +2064,19 @@ export default {
       const lost = this._lostInput
       return lost && lost.msg === this.inputError && Date.now() - lost.at < 10000 ? lost.msg : ''
     },
+    closeEngineNotice() {
+      this.engineNotice = ''
+      this.engineDroppedText = '' // the request to click stays until the click
+    },
     closeInputError() {
       this.inputError = ''
       this._lostInput = null // read and closed: later edits do not bring it back
     },
     notifyDroppedHandoffInput(info = {}) {
+      if (info.reason === 'engineLost' || this.clickToType) {
+        this.engineDroppedText += info.text || ''
+        return
+      }
       let reason = info.reason || 'failed'
       // Typed right after a toolbar button, not while switching files: say it that way.
       if (reason === 'needsFocus' && info.text && this._activeEpoch && this._handoffCompletedEpoch === this._activeEpoch) reason = 'notTaken'
@@ -2195,6 +2255,7 @@ export default {
           target = document.activeElement
         }
         const external = this.isInteractiveFocusOutsideEditor(target, { respectSiblingFrame: true })
+        if (this._keyCounts && !external && keyMayChangeText(event)) this._keyCounts.page()
         // Keys already waiting in the page keep arriving here after the editor has the keyboard: they never reached it.
         const queuedBefore = Date.now() - (this._toolbarReturnAt || 0) < 1000 && !!this.webviewEl && document.activeElement === this.webviewEl
         if ((fromToolbar || queuedBefore) && !external) this.armAfterToolbar()
@@ -2210,7 +2271,14 @@ export default {
           }
           return
         }
+        if (editorReady && !external && this.strayCharacter(event, target)) {
+          // The keyboard was on the page around the document, with nothing there to type into (dev-board#3203).
+          this.passStrayKey(event)
+          this.focusEditorIfSafe()
+          return
+        }
       }
+      this.askWhoseKey(event)
       if (event.isComposing || event.keyCode === 229) return
       if (event.key !== 'PageDown' && event.key !== 'PageUp') return
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
@@ -2227,6 +2295,116 @@ export default {
       const name = event.key === 'PageUp' ? 'page_up' : 'page_down'
       this.focusEditor()
       Promise.resolve(this.executor.executeCommand('ui_command', { name })).catch(() => {})
+    },
+    // The document may have been clicked just before this key: the editor page knows, and puts the key behind that click
+    // or answers input-error. Times are wall clock, the two pages have clocks of their own.
+    passStrayKey(event) {
+      const text = Array.from(event.key).length === 1 ? event.key : ''
+      if (text) this._strayAt = Date.now()
+      this.handedOver(text)
+      this.noteTyping(text)
+      try { this._transportSend({ __lo: 'lo-relay', type: 'host-key', key: event.key, text, at: eventWall(event), press: this._hostPressAt || 0 }) }
+      catch (e) { this.notifyDroppedHandoffInput({ reason: 'notTaken', text }) }
+    },
+    // The key landed on something here that takes keys (the file list, a button, a box), perhaps because a click on the
+    // document made before it has not been handled yet. Only the editor page knows of that click: it writes the key behind
+    // it, or says that it was lost, or that it was meant for over here. The key itself is left alone; what is typed into
+    // a box stays there and is never written into the document as well (dev-board#3203).
+    askWhoseKey(event) {
+      if (!this._hostPressWatch || !keyMayChangeText(event) || !this.isEditorInputActive() || this.isEditorOpenFailed()) return
+      if (!this.ready || this.loadingOverlayVisible || this.docLoadFailed || !this.canWrite || this.formatReadOnly || this.presenting || this._nativeSurface) return
+      const message = { __lo: 'lo-relay', type: 'host-key', ask: this._askSeq = (this._askSeq || 0) + 1, at: eventWall(event), ...this._hostPressWatch.times() }
+      const plain = !event.isComposing && event.keyCode !== 229 && !event.ctrlKey && !event.metaKey && !event.altKey
+      const text = plain && Array.from(event.key).length === 1 ? event.key : ''
+      const asked = this._askedKeys ||= new Map()
+      asked.set(message.ask, { text, box: false })
+      if (event.key === 'Tab') this._missedPress = null // the keyboard goes where the user takes it
+      const missed = this._missedPress
+      setTimeout(() => { // by then it is known whether the control did something with it
+        const mine = asked.get(message.ask)
+        if (!mine) return
+        const { box, secret, used } = keyAtControl(event)
+        if (secret) mine.text = ''
+        mine.box = message.box = box
+        if (plain && !box && !used && (text || /^(Enter|Backspace|Delete)$/.test(event.key))) { Object.assign(message, { key: event.key, text }); mine.missed = !!missed && !missed.getClientRects().length }
+        try { this._transportSend(message) } catch (e) { asked.delete(message.ask) }
+      }, 0)
+    },
+    keysAskedAbout() { return !!this._askedKeys && [...this._askedKeys.values()].some(k => !k.box) },
+    onKeyOwner({ ask, written, lost, near }) {
+      const key = this._askedKeys?.get(ask)
+      if (!key) return
+      this._askedKeys.delete(ask)
+      if (near) this._keyCounts?.beside()
+      if (written) { this.handedOver(key.text); this.noteTyping(key.text) }
+      else if ((lost || key.missed) && key.text) this.notifyDroppedHandoffInput({ reason: 'notTaken', text: key.text })
+      else if (lost || key.missed) this.notifyKeyNotTaken()
+    },
+    // not over a notice that asks for a click already, or that names characters
+    notifyKeyNotTaken() {
+      if (this.clickToType || this.recentLostInputNotice()) return
+      this.showEditNotApplied({ success: false, code: 'INPUT_NOT_TAKEN' }, { sure: true })
+      this._lostInput = { msg: this.inputError, title: this.inputErrorTitle, reason: 'notTaken', epoch: this._activeEpoch || 0, text: '', at: Date.now() }
+    },
+    // A letter that landed here went past the input method: a phrase begun right behind it is missing its first letter.
+    handedOver(text) { if (/^[a-z]$/i.test(text || '')) this._handedOver = { text, at: Date.now() } },
+    phraseBegins() {
+      const first = this._handedOver
+      this._handedOver = null
+      if (!first || Date.now() - first.at > 1500) return
+      this.inputErrorTitle = this.$t('editor.notApplied.titleUnsure')
+      this.inputError = this.$t('editor.notApplied.letterBeforePhrase', { text: first.text })
+      this._lostInput = { msg: this.inputError, title: this.inputErrorTitle, reason: 'letterBeforePhrase', epoch: this._activeEpoch || 0, text: '', at: Date.now() }
+    },
+    strayCharacter(event, target) {
+      if (!this.canWrite || this.formatReadOnly) return false
+      if (this.presenting || this._nativeSurface || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey) return false
+      // Enter and the like may be meant for something else here: only right behind a character
+      if (Array.from(event.key || '').length !== 1 && !(/^(Enter|Backspace|Delete)$/.test(event.key) && Date.now() - (this._strayAt || 0) < 1000)) return false
+      return !target || target === document.body || target === document.documentElement || target === this.webviewEl || !!this.$el?.contains?.(target)
+    },
+    // A press on the document that a dialog over it took (a click on its dark part closes it): the document never hears of
+    // it, and the caret is not where the user thinks. Until the document or a control is pressed nothing typed is written
+    // at the old place, and the user is told. Menus let the press through instead (outsidePress.js).
+    noteMissedPress(event) {
+      if (!this._onDocumentPage) return
+      if (pressMissedDocument(event, this._onDocumentPage)) this._missedPress = event.target
+      else if (this._missedPress && this.isControl(event.target)) this._missedPress = null
+      else return
+      try { this._transportSend?.({ __lo: 'lo-relay', type: 'press-missed', at: this._missedPress ? this._hostPressAt : 0 }) } catch (e) { /* the frame is gone */ }
+    },
+    isControl(el) {
+      return this.isInteractiveFocusOutsideEditor(el, { checkModal: false }) || getComputedStyle(el).cursor === 'pointer'
+    },
+    // The document's frame covers its box, so a press that lands on the box itself went past the document.
+    handleHostPagePointerDown(event) {
+      if (event && event.button === 0) { this._hostPressAt = eventWall(event); this.noteMissedPress(event) }
+      if (!event || event.button !== 0 || this._nativeSurface || !this.isEditorInputActive()) return
+      if (!this.ready || this.loadingOverlayVisible || this.docLoadFailed || !this.webviewEl) return
+      const box = this.webviewEl.parentElement
+      if (!box || (event.target !== box && event.target !== box.parentElement)) return
+      this.syncFrameInert()
+      this.notifyClickLost()
+      setTimeout(() => this.focusEditorIfSafe(), 0)
+    },
+    notifyClickLost() {
+      if (this.clickToType || this.recentLostInputNotice()) return // it already asks for a click
+      this.inputErrorTitle = this.$t('editor.notApplied.clickLostTitle')
+      this.inputError = this.$t('editor.notApplied.clickLost')
+    },
+    // Written before a click that was made first, and it could not be taken back.
+    notifyTypedEarly(text) {
+      this._typedText = ''
+      this.inputErrorTitle = this.$t('editor.notApplied.titleUnsure')
+      this.inputError = this.$t('editor.notApplied.typedEarly', { text: String(text || '').trim() || '…' })
+      this._lostInput = { msg: this.inputError, title: this.inputErrorTitle, reason: 'typedEarly', epoch: this._activeEpoch || 0, text: '', at: Date.now() }
+    },
+    // The engine wrote part of what was typed and lost the rest (dev-board#3203).
+    notifyTypedShort({ typed, missing, text }) {
+      this._typedText = ''
+      this.inputErrorTitle = this.$t('editor.notApplied.titleUnsure')
+      this.inputError = this.$t('editor.notApplied.typedShort', { typed: Number(typed) || 0, missing: Number(missing) || 0, text: String(text || '').trim() || '…' })
+      this._lostInput = { msg: this.inputError, title: this.inputErrorTitle, reason: 'typedShort', epoch: this._activeEpoch || 0, text: '', at: Date.now() }
     },
     isAssignmentDraftOrigin() {
       const raw = this.file && this.file.metaJson
@@ -2542,7 +2720,8 @@ export default {
     // 引擎重启：拆掉 boot 失败的那个 webview/iframe，重新走一遍 mounted 里的
     // 建元素流程。文档字节的预取结果仍然有效（失败的是引擎不是下载），留着。
     async remountEditor() {
-      this.abandonHandoffForReload?.()
+      if (this._documentOpened) this.abandonHandoffForReload?.()
+      else this.keepHandoffForFirstOpen?.()
       const native = this._nativeSurface
       this._nativeSurface = null
       const nativeClosed = native?.dispose()
@@ -2816,6 +2995,7 @@ export default {
           if (this.docKind === 'calc' && this.ready && !staleDoc) {
             this._calcCellEditLive = msg.editing === true
             this.calcCellEditing = this._calcCellEditLive
+            if (msg.editing) this._typedText = ''
           }
         } else if (msg.type === 'review-changed' && this._nativeSurface) {
           const owner = this._nativeSurface
@@ -2892,14 +3072,16 @@ export default {
             this._inputHandoff?.markGuestFocused(this._activeEpoch)
           }
         } else if (msg.type === 'stale-input') {
+          this._typedText = ''
           this.notifyDroppedHandoffInput({ reason: msg.late ? 'notTaken' : 'stale', text: msg.text || '' })
         } else if (msg.type === 'composition-aborted') {
           this.notifyDroppedHandoffInput({ reason: 'compositionAborted', text: msg.text || '' })
         } else if (msg.type === 'user-input') {
-          if (msg.edit) this.noteTyping()
+          if (msg.edit) { this.noteTyping(msg.text); this._keyCounts?.editor() }
           this._engineWatch?.gave()
           if (!this.isEditorInputActive()) return
           this._userInputSeq = (this._userInputSeq || 0) + 1 // every real input, including those inside the activity throttle
+          if (msg.moved) this.viewPositionMoved()
           if (this._inputHandoff && this._inputHandoff.pendingCount() === 0 && !this._inputHandoff.isReplaying()) {
             this._inputHandoff.markGuestFocused(this._activeEpoch)
           }
@@ -2913,16 +3095,35 @@ export default {
             uni.$emit('awd:doc-interaction', { fileId: this.file && this.file.id })
           }
         } else if (msg.type === 'pointer') {
-          if (msg.down) this._pointerDownAt = Date.now()
+          if (msg.down) { this._pointerDownAt = Date.now(); this._missedPress = null; documentPressed(this._onDocumentPage) }
           else this._pointerUpAt = Date.now()
+        } else if (msg.type === 'input-held') {
+          this.clickToType = msg.held === true
+        } else if (msg.type === 'host-key-owner') {
+          this.onKeyOwner(msg)
+        } else if (msg.type === 'input-waiting') {
+          this._inputWaiting = msg
+        } else if (msg.type === 'click-lost') {
+          this.notifyClickLost()
+        } else if (msg.type === 'typed-early') {
+          this.notifyTypedEarly(msg.text)
+        } else if (msg.type === 'typed-short') {
+          this.notifyTypedShort(msg)
         } else if (msg.type === 'input-error') {
+          this._typedText = ''
+          if (msg.code === 'INPUT_NOT_TAKEN' && !msg.text && this.clickToType) return // the notice already asks for a click
           if (msg.code === 'INPUT_NOT_TAKEN' && msg.text) this.notifyDroppedHandoffInput({ reason: 'notTaken', text: msg.text })
-          else this.showEditNotApplied(msg, { sure: msg.refused === true })
+          else if (msg.code !== 'INPUT_NOT_TAKEN' || !this.recentLostInputNotice()) { // not over the one naming characters
+            this.showEditNotApplied(msg, { sure: msg.refused === true })
+            if (msg.code === 'INPUT_NOT_TAKEN') this._lostInput = { msg: this.inputError, title: this.inputErrorTitle, reason: 'notTaken', epoch: this._activeEpoch || 0, text: '', at: Date.now() }
+          }
         } else if (msg.type === 'modified' || msg.type === 'input-committed') {
           // 之前某个键「等待编辑器结果超时」，但引擎又报改动落地了：那条提示已经过时（R3）
           // input-committed：输入法上屏成功（不节流）。PPT 的上屏走原生按键，引擎不报 modified，
           // 而 modified 的中继有 500ms 前沿节流，这里不能只等它（0.98.1）。
           if (this.inputError) this.inputError = ''
+          this._typedText = ''
+          this.typingUnsure = false
           if (lostNotice) this.inputError = lostNotice
           // the cell being typed into was committed (Enter, another cell): the hint no longer applies, unless the engine
           // still reports a cell being typed into (dev-board#2825); an IME text commit alone does not commit the cell
@@ -2970,6 +3171,7 @@ export default {
         } else if (msg.type === 'ime-composing') {
           const wasComposing = this._imeComposing
           this._imeComposing = !!msg.composing
+          if (!wasComposing && this._imeComposing) this.phraseBegins()
           this._lastInteractionAt = Date.now()
           this._userInputSeq = (this._userInputSeq || 0) + 1
           if (wasComposing && !this._imeComposing) {
@@ -3043,6 +3245,7 @@ export default {
           if ((action === 'slide_show_control' && params?.operation === 'state') || action === 'export_document' || ['get_ui_state', 'office_get_navigation', 'slide_get_thumbnail', 'list_fonts', 'list_styles'].includes(action) || (callOpts && callOpts.background)) return innerExec(action, params, callOpts) // 保存自身与后台只读溯源不算「活跃编辑」
           this._cmdBusy++
           this._lastCmdAt = Date.now()
+          if (!params?.__agent && !/^(get_|list_)/.test(action)) this.viewPositionMoved()
           try { return await innerExec(action, params, callOpts) }
           finally { this._cmdBusy--; this._lastCmdAt = Date.now() }
         }
@@ -3219,12 +3422,20 @@ export default {
     },
     // dev-board#2193：引擎崩溃后已经问不到光标在哪，所以平时（每次保存成功、每次量堆）顺手记一笔，
     // 崩溃重装后放回去。worker 只在段落索引现成时才答（ifIndexed），不会为记位置重建索引。
+    // The caret went somewhere else: a crash before it is noted again must not put it back at the old place.
+    viewPositionMoved() {
+      this._viewMoves = (this._viewMoves || 0) + 1
+      this._lastViewPosition = null
+      clearTimeout(this._viewNoteTimer)
+      this._viewNoteTimer = setTimeout(() => { if (!this._backendHealthDisposed && this.ready) this.noteViewPosition() }, 350)
+    },
     async noteViewPosition() {
-      const executor = this.executor, fileId = this.file && this.file.id
+      const executor = this.executor, fileId = this.file && this.file.id, moves = this._viewMoves
       if (!executor || fileId == null || this.memoryRenewing || this._engineRenewal) return
       let r = null
       try { r = await executor.executeCommand('get_view_position', { ifIndexed: true }, { background: true }) } catch (e) { return }
-      if (executor !== this.executor || !this.file || this.file.id !== fileId || !r || !r.success || r.indexed === false) return
+      if (executor !== this.executor || !this.file || this.file.id !== fileId || !r || !r.success || (r.indexed === false && !r.place)) return
+      if (moves !== this._viewMoves) return // moved on while the engine was answering
       this._lastViewPosition = { fileId, position: r }
     },
     // 硬上限（dev-board#2174）：不等 8 秒安静。顺序决定不丢字——
@@ -3346,27 +3557,35 @@ export default {
       this._loadSelfHealed = false
       await this.remountEditor()
     },
+    // Same revision view and caret as before the engine was replaced. When the caret cannot be put back the worker
+    // refuses typing until a click in the document ('input-held'): its caret is at the start, in front of the title.
+    async putCaretBack(renewal) {
+      const opts = { background: true, timeoutMs: 10000 }
+      // 换新/恢复后回到用户原来的修订视图（最终稿不能变回所有标记，R2）；先切视图再恢复光标
+      if (renewal.revisionView && this.docKind === 'writer') {
+        let v = null
+        try { v = await this.executor.executeCommand('set_revision_view', { mode: renewal.revisionView }, opts) } catch (e) { v = null }
+        this.appendLog('  revision view restored: ' + renewal.revisionView + ' ' + !!(v && v.success))
+        this.uiRefreshKey++
+      }
+      // 换新与崩溃恢复都把光标放回原处，视图随光标滚过去（dev-board#2193；崩溃时用最近一次记下的位置）
+      let r = null
+      try {
+        r = await this.executor.executeCommand('restore_view_position', { ...renewal.position,
+          crashed: renewal.kind === 'crashed', hold: !!this.canWrite && !this.formatReadOnly && !renewal.firstOpen }, opts)
+      } catch (e) { /* 位置恢复失败不影响编辑 */ }
+      this.appendLog('  view position restored: ' + !!(r && r.restored))
+      renewal.placed = r && r.restored ? 'restored' : 'lost'
+    },
     async afterEngineRenewed() {
       const renewal = this._engineRenewal
       this._engineRenewal = null
       this.appendLog('engine renewed (' + renewal.kind + ')')
       // 旧引擎上超时的输入提示不再成立（R3）
       this.inputError = ''
-      // 换新/恢复后回到用户原来的修订视图（最终稿不能变回所有标记，R2）；先切视图再恢复光标
-      if (renewal.revisionView && this.docKind === 'writer') {
-        let v = null
-        try { v = await this.executor.executeCommand('set_revision_view', { mode: renewal.revisionView }, { background: true }) } catch (e) { v = null }
-        this.appendLog('  revision view restored: ' + renewal.revisionView + ' ' + !!(v && v.success))
-        this.uiRefreshKey++
-      }
-      // 换新与崩溃恢复都把光标放回原处，视图随光标滚过去（dev-board#2193；崩溃时用最近一次记下的位置）
-      let restored = false
-      if (renewal.position) {
-        let r = null
-        try { r = await this.executor.executeCommand('restore_view_position', renewal.position, { background: true }) } catch (e) { /* 位置恢复失败不影响编辑 */ }
-        this.appendLog('  view position restored: ' + JSON.stringify(r))
-        restored = !!(r && r.success)
-      }
+      if (!renewal.placed) await this.putCaretBack(renewal)
+      const restored = renewal.placed === 'restored'
+      if (!this.isEditorInputActive()) this._engineLostKeys = false // recovered in the background: nothing typed meant this file
       if (renewal.kind === 'renew') {
         if (renewal.ceiling) await this.finishCeilingRenew(restored && this.docKind === 'writer')
         uni.showToast({ title: this.$t('editor.engineRenewed'), icon: 'none', duration: 4000 })
@@ -3389,10 +3608,11 @@ export default {
     },
     // dev-board#3196: a key that may change the text reached the page. It counts as "may be missing" until a save that
     // was exported after it lands, or the engine says it changed nothing (Backspace at the start of the document).
-    noteTyping() {
+    noteTyping(text) {
       if (!this.ready || !this.file || this.docLoadFailed || this.canWrite === false || this.formatReadOnly) return
-      if (!this._typing) this._typing = createTypingLedger()
+      if (!this._typing) { this._typing = createTypingLedger(); this._typedText = '' }
       this._typing.typed()
+      if (text) this._typedText = (this._typedText || '') + text
       clearTimeout(this._typingProbeTimer)
       this._typingProbeTimer = setTimeout(() => this.probeTyping(), 1000)
     },
@@ -3400,10 +3620,26 @@ export default {
     async probeTyping() {
       const typing = this._typing, executor = this.executor
       if (!typing?.unsure() || !executor || this.dirty || this.saving || this._imeComposing || this._calcCellEditLive) return
+      const again = () => {
+        if (this._typing !== typing || this.executor !== executor || !typing.unsure()) return
+        this.typingUnsure = true // nothing says "saved" over them
+        clearTimeout(this._typingProbeTimer)
+        this._typingProbeTimer = setTimeout(() => this.probeTyping(), 2000)
+      }
+      if (this._inputWaiting?.keys || this.keysAskedAbout()) return again() // the page still holds them behind a click: the engine cannot know
       const seq = typing.seq()
       let r = null
       try { r = await executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: false }, { background: true, timeoutMs: 5000 }) } catch (e) { /* stays unsure */ }
-      if (r?.success === true && r.settled === true && r.changed === false && !this.dirty && !this.saving && this.executor === executor) typing.confirm(seq)
+      if (this._typing !== typing || this.executor !== executor || this.dirty || this.saving) return
+      if (!(r?.success === true && r.settled === true)) return again()
+      if (r.changed !== false) return
+      if (typing.seq() !== seq || this._inputWaiting?.keys) return // typed on meanwhile: that has a timer of its own
+      typing.confirm(seq)
+      this.typingUnsure = false
+      // Characters reached the page, the engine has done all it was given and the document is as it was: they are gone.
+      const text = this._typedText
+      this._typedText = ''
+      if (text) this.notifyDroppedHandoffInput({ reason: 'notTaken', text })
     },
     // webview 的渲染进程没了（被系统回收 / OOM / 崩溃）。引擎连同文档一起消失，
     // 界面上却什么都看不出来——不重启的话下一条命令要等到 relay 超时才报错。
@@ -3417,16 +3653,22 @@ export default {
       // 说不准最后打的字是否都在文件里，就按可能少了说；上一次停掉时少的字，还没让用户看过的也要接着说（dev-board#3196）。
       const last = this._lastViewPosition
       const prev = this._engineRenewal?.kind === 'crashed' ? this._engineRenewal : this.engineNotice ? this._noticeLoss : null
+      const firstOpen = !this._documentOpened // nothing was on screen yet: no caret to put back, and typing is kept as in any open
       const unsaved = (!!this.dirty && !this.savedCopyName) || !!prev?.unsaved
       const copyName = this._textLossShownName || prev?.copyName || '' // edits kept in a copy are not lost: the notice names it (dev-board#2775)
-      const unsure = !unsaved && !!(this.saving || this._typing?.unsure() || this.latestUnsaved || this.saveUnconfirmed || this._imeComposing ||
-        this.calcCellEditing || this._calcCellEditLive || this._inputHandoff?.pendingCount?.() > 0 || this._inputHandoff?.isReplaying?.() || prev?.unsure)
-      this._engineRenewal = { kind: 'crashed', unsaved, unsure, copyName, lastSavedAt: this._savedContentAt || this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
-        position: last && this.file && last.fileId === this.file.id ? last.position : null }
+      const unsure = !unsaved && !!(this.saving || this._typing?.unsure() || this.latestUnsaved || this.saveUnconfirmed || this._imeComposing || this.keysAskedAbout() ||
+        this.calcCellEditing || this._calcCellEditLive || (!firstOpen && this._inputHandoff?.pendingCount?.() > 0) || this._inputHandoff?.isReplaying?.() || prev?.unsure)
+      this._engineRenewal = { kind: 'crashed', firstOpen, unsaved, unsure, copyName, lastSavedAt: this._savedContentAt || this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
+        position: last && this.file && last.fileId === this.file.id && !this._inputWaiting?.click ? last.position : null } // a click that never took effect: ask for it again
+      this._inputWaiting = null
+      this._askedKeys = null
       this.engineLoss = { unsaved, unsure, copyName, at: this._engineRenewal.lastSavedAt, since: Date.now(), slow: false }
       if (unsaved || unsure) this._lossToTell = true
       if (unsaved || unsure) this.savedThisSession = false // nothing says "saved" over words that may be missing
       this._typing = null
+      this.typingUnsure = false
+      if (!firstOpen) this._engineLostKeys = true // what is typed from here on is not written into the reloaded document
+      this.clickToType = false
       // 崩溃风暴防抖：起不来的引擎会连着 gone 好几次，别陷进重启循环。停在可重试的面板上，不留一块不会动的画面。
       if (this._guestGoneAt && Date.now() - this._guestGoneAt < 10000) {
         this.appendLog('render-process-gone 再次发生（10s 内），不再重启：' + reason)
@@ -3612,6 +3854,7 @@ export default {
       // 重试装好的文档连同其间的编辑整个换掉。世代号让被取代的那条在每个 await
       // 之后自行退场：只有最新一次尝试有权推命令、改状态、发 ready。
       const seq = this._docLoadSeq = (this._docLoadSeq || 0) + 1
+      this.clickToType = false
       this._loadStartedAt = Date.now()
       if (this.file) {
         try {
@@ -3675,11 +3918,14 @@ export default {
       // D12 / Round-4 Bug #5：首开（含备胎过继）揭开画布前先适配页宽；热重载保留现有缩放与菜单
       const initialFitted = (!this.docLoadFailed && this.file && !hadToolbar && typeof this.fitInitialPaneWidth === 'function')
         ? await this.fitInitialPaneWidth(seq) : false
+      // before anything can be typed: until then the caret of the new engine is at the start of the document
+      if (this._engineRenewal && this.file && !this.docLoadFailed) await this.putCaretBack(this._engineRenewal)
       if (seq !== this._docLoadSeq) return
       if (!initialFitted && !this.docLoadFailed && this.file && !hadToolbar && typeof this.fitPaneWidth === 'function') this.fitPaneWidth(300)
       this.bootPct = 100
       clearInterval(this._bootTimer)
       this.ready = true
+      if (this.file && !this.docLoadFailed) this._documentOpened = true // from here on a lost engine takes a document and a caret with it
       if (!this.statusKey.endsWith('Failed')) this.statusKey = 'ready'
       if (this._perfOpenAt && this._perfLoad) {
         this.appendLog('[perf] open kind=' + (this.docKind || '?') + ' bytes=' + this._perfLoad.bytes +
@@ -3914,6 +4160,7 @@ export default {
     // （新建/未保存文件），保留 boot 出来的空白文档。reloadFromBackend 靠这个
     // 区分「换成功了」和「什么都没换」——后者在重载语境下必须当失败处理。
     async loadDocument() {
+      this._keyCounts?.end()
       this._interactionAnnounced = false
       const f = this.file
       const fileId = f.id // 数字主键（dev-board#1035）
@@ -4312,6 +4559,7 @@ export default {
         this._savedContentAt = 0
         this._lastSavedAt = 0
         this._typing = null
+        this.typingUnsure = false
         clearTimeout(this._typingProbeTimer)
         // 它还把 LO 原生那套 chrome（菜单栏 / 工具栏 / 状态栏 / 标尺）重新拉了出来，
         // 而自建工具栏的 bootstrap 只在 executor 变化时跑——正常打开那条路藏过一次，
@@ -4769,6 +5017,7 @@ export default {
     // the engine's own answer reports the cell still being edited (dev-board#2825 r2).
     async settleEngineInput({ final = false, commitCell = false, ime = null } = {}) {
       this._settleCode = null
+      const asked = Date.now()
       if (!this.executor || !this.ready || this.docLoadFailed || this._nativeSurface) return true
       // a composition that has not been committed yet would arrive after the answer
       if (!(await this.waitImeCommitted())) {
@@ -4786,7 +5035,8 @@ export default {
         const commit = !!commitCell && this.docKind === 'calc' && !composedSince
         const r = await this.executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: !!final, ...(commit ? { commitCell: true } : {}) }, { background: true, timeoutMs: 5000 })
         if (r && r.success === true && r.settled === false && typeof r.code === 'string') this._settleCode = r.code
-        const settled = !!(r && r.success === true && r.settled === true)
+        // characters found lost while it settled: not done, so that a closing tab stays and the notice can be read
+        const settled = !!(r && r.success === true && r.settled === true) && !(this._lostInput?.at >= asked)
         // changed: input reached the engine since its last export (PPT native keys report no modified). The host may
         // never have heard of it; mark the document unsaved so the caller's flush saves it (0.98.1).
         if (settled && r.changed === true) this.onDocModified()
@@ -4915,7 +5165,9 @@ export default {
       let settled = true, settleCode = null
       // an explicit save of a dirty sheet settles too, so the cell still being typed into is committed into the save
       // (dev-board#2825); a dirty Word / PPT ordinary flush keeps the old path
-      if (final || !this.dirty || this.savedCopyName || (commitCell && this.docKind === 'calc')) {
+      // keys that wait behind a click are not in an export yet
+      const waiting = !!this._inputWaiting?.keys || this.keysAskedAbout()
+      if (final || !this.dirty || waiting || this.savedCopyName || (commitCell && this.docKind === 'calc')) {
         settled = await this.settleEngineInput({ final, commitCell, ime }); settleCode = this._settleCode
       } else settled = await this.waitImeCommitted()
       if (this._saveDiscarded) return false
@@ -6184,8 +6436,9 @@ export default {
 .libre-memory-renew-card { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(420px, calc(100% - 32px)); padding: 16px; border-radius: 8px; background: var(--awd-surface); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); }
 .libre-memory-renew-title { font-size: 14px; color: var(--awd-text); text-align: center; }
 .libre-memory-renew-input { box-sizing: border-box; width: 100%; height: 72px; padding: 6px 8px; font-size: 14px; border: 1px solid var(--awd-border); border-radius: 6px; background: var(--awd-surface); color: var(--awd-text); }
-.libre-not-applied { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 28; box-sizing: border-box;
-  display: flex; align-items: flex-start; gap: 8px; width: max-content; max-width: min(560px, calc(100% - 24px)); padding: 8px 12px;
+.libre-canvas-notices { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 28; display: flex; flex-direction: column;
+  align-items: center; gap: 8px; width: max-content; max-width: min(560px, calc(100% - 24px)); pointer-events: none; }
+.libre-not-applied { box-sizing: border-box; display: flex; align-items: flex-start; gap: 8px; max-width: 100%; padding: 8px 12px; pointer-events: auto;
   border: 1px solid var(--awd-border); border-inline-start: 3px solid var(--awd-danger); border-radius: 6px;
   background: var(--awd-surface); box-shadow: var(--awd-shadow-md); font-size: 13px; line-height: 1.5; }
 .libre-not-applied-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
@@ -6193,8 +6446,8 @@ export default {
 .libre-not-applied-reason { color: var(--awd-text); }
 .libre-text-loss-line { margin-top: 2px; padding-inline-start: 12px; }
 .libre-not-applied button { flex-shrink: 0; margin: 0; padding: 0 6px; font-size: 18px; line-height: 20px; background: transparent; color: var(--awd-text-2); }
-.libre-body.review-overview-open .libre-not-applied { left: calc(50% - 160px); max-width: min(560px, calc(100% - 344px)); }
-.libre-body.review-overview-open.review-en .libre-not-applied { left: calc(50% - 216px); max-width: min(560px, calc(100% - 456px)); }
+.libre-body.review-overview-open .libre-canvas-notices { left: calc(50% - 160px); max-width: min(560px, calc(100% - 344px)); }
+.libre-body.review-overview-open.review-en .libre-canvas-notices { left: calc(50% - 216px); max-width: min(560px, calc(100% - 456px)); }
 .libre-input-error button { margin: 0 0 0 auto; padding: 0 8px; font-size: 18px; line-height: 24px; background: transparent; color: inherit; }
 .libre-open-notice-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .libre-editor-wrapper { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--awd-surface); }

@@ -31,7 +31,7 @@ function workerHarness() {
   const model = { name: 'doc-1' }
   const deps = {
     self: { crypto: { randomUUID: (() => { let n = 0; return () => 'session-' + (++n) })() } },
-    formatReadOnlyModel: null, CANCELLED: {}, INFLIGHT: {}, post: (cmd, payload) => posted.push({ cmd, ...payload }),
+    formatReadOnlyModel: null, inputHeldRefuses: () => false, CANCELLED: {}, INFLIGHT: {}, post: (cmd, payload) => posted.push({ cmd, ...payload }),
     releaseRetiredParaRanges() {}, noteRedlinesMayHaveBeenRemoved() {}, setRedlineAuthor() {}, agentAuthor: () => 'AI',
     humanAuthor: 'me', AGENT_UNTRACKED_ACTIONS: new Set(), RESOLVE_REVISION_ACTIONS: new Set(),
     FINAL_TEXT_READ_ACTIONS: new Set(['get_document_text']), FINAL_TEXT_ACTIONS: new Set(), SINGLE_EDIT_ACTIONS: new Set(),
@@ -88,7 +88,7 @@ test('export_document reads the generation before storing and returns it with th
   let gen = 4
   const order = []
   const deps = {
-    officeFileExtension, formatReadOnlyModel: null, IMPORT_FILTERS: {}, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
+    officeFileExtension, formatReadOnlyModel: null, inputHeldRefuses: () => false, IMPORT_FILTERS: {}, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
     mkProp: (name, value) => ({ name, value }),
     xModel: { isModified: () => true, storeToURL(_url, props) {
       gen++ // an edit that is not in these bytes must not raise the reported generation

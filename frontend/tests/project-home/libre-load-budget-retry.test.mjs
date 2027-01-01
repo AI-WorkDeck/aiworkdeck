@@ -393,7 +393,7 @@ test('装载在途时点「重新加载」：只重建本实例的引擎、记�
   const vm = makeVm(() => hang.promise)
   vm.logLoadEvent = METHODS.logLoadEvent.bind(vm)
   vm.finishDocLoad()
-  await tick(); await tick()
+  for (let i = 0; i < 200 && !vm._loadInFlight; i++) await tick() // after a broken check the load first waits for the file's hash
   vm.stuck = true
   vm.retryLoad()
   await tick()
@@ -409,9 +409,10 @@ const loads = (vm) => vm.calls.filter(c => c.action === 'load_document').map(c =
 const fileWith = (vm, id, text) => { vm.file = { id, name: 'a.docx', fileType: 'docx', fileSize: text.length }; vm.fetchDocumentBytes = async () => new TextEncoder().encode(text).buffer }
 function checkVm(id, text, answer) {
   const vm = makeVm((action, params) => action === 'load_document' ? answer(params, vm) : { success: true })
-  for (const name of ['startBaselineVerdict', 'dropBaselineVerdict', 'recheckBaseline', 'awaitBaselineVerdict', 'onGuestProcessGone', 'currentRevisionView', 'forgetTextLossCopy', 'dropSaveStateOfLostEngine']) vm[name] = METHODS[name].bind(vm)
+  for (const name of ['startBaselineVerdict', 'dropBaselineVerdict', 'recheckBaseline', 'awaitBaselineVerdict', 'onGuestProcessGone', 'currentRevisionView', 'forgetTextLossCopy', 'dropSaveStateOfLostEngine', 'keysAskedAbout']) vm[name] = METHODS[name].bind(vm)
   vm.checkBaseline = async () => ({ verdict: 'clean', kinds: [], sha: 'x' })
   vm.afterEngineRenewed = () => {}
+  vm.putCaretBack = async () => {}
   vm.$refs = {}
   fileWith(vm, id, text)
   return vm

@@ -14,6 +14,7 @@
 //    have focus stolen or keys buffered; shortcuts are never buffered for delayed replay.
 // 6. Dual-visible split panes stay unlocked for direct clicks while only the focused pane
 //    arms host-level handoff buffering.
+import { createTypingLedger } from '../../src/utils/unsavedTyping.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -529,13 +530,13 @@ function createPairedHostGuestHarness() {
       nextInputSwitchEpoch: () => (++ep),
       nowWallMs: () => performance.timeOrigin + performance.now(),
       isExternalInteractiveFocus: (a, b, o = {}) => isInteractiveFocusOutsideEditor(a, b, { ...o, document: doc, window: hw, checkModal: false }),
-      createTabInputHandoff,
+      createTabInputHandoff, createTypingLedger,
       document: doc, window: hw,
     }
     const opts = new Function(...Object.keys(env), body)(...Object.values(env))
     const vm = {
       file: { id: 'doc-a', name: 'doc-a.docx' },
-      active, ready: true, loadingOverlayVisible: false, docLoadFailed: false, noWebGL: false,
+      active, ready: true, _documentOpened: true, loadingOverlayVisible: false, docLoadFailed: false, noWebGL: false,
       statusKey: 'ready', docKind, canWrite: true, formatReadOnly: false, paneFocused: true,
       inputError: '', inputErrorTitle: '', webviewEl: el, $el: el,
       $t: (k, p) => k + (p ? JSON.stringify(p) : ''),
@@ -618,6 +619,7 @@ function createPairedHostGuestHarness() {
         dead = true
         clearTimeout(stallTimer)
         clearTimeout(vm._handoffWaitTimer)
+        clearTimeout(vm._typingProbeTimer)
         vm._backendHealthDisposed = true
         guest.overlay.destroy()
         clearTimeout(vm._activeAckTimer)
@@ -960,6 +962,71 @@ test('an engine remount reports keys buffered before it; keys typed during the r
     h.close()
   }
 })
+
+// The engine can also be lost before the document was ever shown: the open-time check breaks it and the file is opened
+// again without the check, or its page goes away while loading. That is still an ordinary open, so everything typed
+// meanwhile is written in order. Once the document was on screen, a lost engine is a crash and nothing is replayed.
+for (const [how, opened] of [['check', false], ['page gone', false], ['page gone', true]]) {
+  test(`engine lost ${opened ? 'after' : 'before'} the document was shown (${how}): keys typed meanwhile are ${opened ? 'named, not written' : 'written in order'}`, async () => {
+    const h = createPairedHostGuestHarness()
+    try {
+      const e = h.makePairedEditor({ active: false })
+      try {
+        const { vm } = e
+        let loads = 0
+        const nothing = async () => {}
+        Object.assign(vm, { appendLog() {}, startBootTrickle() {}, mountEditor: nothing, prepareInitialChrome: nothing, fitInitialPaneWidth: nothing,
+          initEvidence() {}, initWritingAssistance() {}, countOfficeBaseline() {}, logLoadFailure() {}, currentRevisionView: () => null,
+          engineNotice: '', engineDroppedText: '', clickToType: false, engineLoss: null, dirty: false,
+          loadDocument: async () => {
+            loads++
+            if (how === 'check' && loads === 1) throw Object.assign(new Error('unreachable'), { reopenUnchecked: true })
+          } })
+        const cover = (visible) => {
+          vm.loadingOverlayVisible = visible
+          vm._watch.loadingOverlayVisible.call(vm, visible, !visible)
+        }
+        if (!opened) Object.assign(vm, { ready: false, _documentOpened: false, loadingOverlayVisible: true, statusKey: 'loadingDoc' })
+        e.setActive(true)
+        await new Promise(r => setTimeout(r, 60))
+        if (!opened) for (const ch of 'ab') e.userKey(ch)
+
+        const { executor, webviewEl, _transportSend: send } = vm
+        const mounts = webviewEl.parentNode
+        const lost = how === 'check' ? vm.finishDocLoad() : vm.onGuestProcessGone('crashed')
+        e.el.blur() // the frame is gone, so the page has the keyboard
+        if (opened) cover(true)
+        await lost
+        assert.equal(vm.ready, false)
+        assert.equal(vm.executor, null, 'the engine was replaced')
+        vm.statusKey = 'booting' // no desktop host here, so mounting itself fails
+        for (const ch of 'cd') e.userKey(ch)
+        // an answer from the page that is gone must not start the replay
+        e.fromGuest({ __lo: 'lo-relay', type: 'active-ack', active: true, epoch: vm._activeEpoch, focused: false })
+        await new Promise(r => setTimeout(r, 30))
+        assert.deepEqual(e.ops, [])
+
+        mounts.appendChild(webviewEl)
+        Object.assign(vm, { executor, webviewEl, _transportSend: send, statusKey: 'loadingDoc' })
+        await vm.onEndpointReady()
+        assert.equal(vm.ready, true)
+        cover(false)
+        await new Promise(r => setTimeout(r, 200))
+        assert.equal(e.written(), opened ? '' : 'abcd')
+        assert.equal(vm.engineDroppedText, opened ? 'cd' : '')
+        assert.equal(vm.inputError, '')
+        assert.deepEqual(e.toasts, [])
+        const put = e.ops.find(([a]) => a === 'restore_view_position')
+        assert.equal(put ? put[1].hold : 'not asked', how === 'check' ? 'not asked' : opened, 'typing is held for a click only after a crash')
+        if (!opened) assert.doesNotMatch(vm.engineNotice, /engineWordsUnsure|engineUnsavedLost/)
+      } finally {
+        e.destroy()
+      }
+    } finally {
+      h.close()
+    }
+  })
+}
 
 test('the editor frame is inert while buffered keys are replayed, and closing a waiting file shows a notice', async () => {
   const h = createPairedHostGuestHarness()

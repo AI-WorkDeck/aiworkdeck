@@ -39,8 +39,11 @@ test('the title does not claim "not applied" when part of the edit may be in the
 test('the notice floats over the canvas, "Saved" steps back, and a later edit clears it', () => {
   const vue = read('src/components/LibreOfficeEditor.vue')
   assert.ok(vue.indexOf('class="libre-canvas-wrap"') < vue.indexOf('class="libre-not-applied"'), 'inside the canvas')
-  assert.match(vue, /\.libre-not-applied \{ position: absolute;/)
-  assert.match(vue, /if \(this\.inputError\) return this\.\$t\('editor\.notApplied\.earlierSaved'\)\n\s+return this\.\$t\('editor\.status\.'/)
+  assert.match(vue, /\.libre-canvas-notices \{ position: absolute;/)
+  const notices = vue.slice(vue.indexOf('<view class="libre-canvas-notices">'), vue.indexOf('<EvidenceStaleBar'))
+  for (const shown of ['inputError', 'engineNoticeText']) assert.ok(notices.includes(`v-if="${shown}" class="libre-not-applied`), shown)
+  assert.equal(vue.split('v-if="engineNoticeText"').length, 2, 'nowhere else: above the page it would move the text')
+  assert.match(vue, /if \(this\.inputError \|\| this\.typingUnsure\) return this\.\$t\('editor\.notApplied\.earlierSaved'\)\n\s+return this\.\$t\('editor\.status\.'/)
   assert.match(vue, /@changed="inputError = ''; onDocModified\(\)"\n\s+@not-applied="showEditNotApplied"/)
 })
 test('undo with nothing left to undo is not a failed edit', () => {

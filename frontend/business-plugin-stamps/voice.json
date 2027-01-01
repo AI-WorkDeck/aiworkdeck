@@ -18,9 +18,9 @@
     "16252c537e917d14df3892f8fd01e553a4f5c5544271a77fe42480df8c5d0610  frontend/scripts/panel-messages.mjs",
     "36dea0cfff90082784b9fdf123e6a0e5fab6fd73e442a7c489035d0ca12f6d79  frontend/scripts/patch-uni-compiler-shared.mjs",
     "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
-    "f38851ccee4d696b1b5ef165606bdc15667a91629c5d93ca175201e84598e04d  frontend/src/components/AwdDialog.vue",
+    "2d1b7652dcc0128e263bd35980449b43b505680163b8f3cb3d9541c2425e6f57  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
-    "5881b71c294ab38f349ae42060f3e5f0ce0d4f80d285c5e0fb3f42c8d07dff51  frontend/src/components/AwdSelect.vue",
+    "3d078cc21b3dfd99a85713f0e11e847e3c302f09d77fa38c933c1c16a9a6ec10  frontend/src/components/AwdSelect.vue",
     "af8c0ef05a853f4e31844ea0ef6a311b997b524ec8703ba4dd165ecbcd19be72  frontend/src/components/AwdSwitch.vue",
     "e08e5c86661e9743f2a9b833050e4a4d5ae8fc924d71bffd323dead3cf2a19b7  frontend/src/components/EasyVoicePane.vue",
     "d9def36d72140a941cfdf5ba58022980b00df8c10db537ad218239be6f06cc67  frontend/src/components/MeetingRecordingPanel.vue",
@@ -211,7 +211,7 @@
     "478ce3f14793d89f3332adef7ebb538befb14cbac280cd465ad203efeb40f19f  frontend/src/utils/dialogCore.js",
     "4b84ecb0ec16c7a758b037d0212daded3105746b5026ee41b2239c1bf86c48bc  frontend/src/utils/errorToast.js",
     "b2140998ea801cb0d32fb768b057f66b51720a0040dacbdec0b08a7c57629e95  frontend/src/utils/media/speakerColors.js",
-    "6d955cb5d227902fa9d07922eb6fb2504f7de0cbd3fb42a3150c06b5130ac685  frontend/src/utils/modalEscape.js",
+    "dc99d67f422260d0086f2f13778735d23917ea0c775a995c50e3ebfef5ad1186  frontend/src/utils/modalEscape.js",
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
     "f688b0da649687ab6ca10914b8dff651f4f79587d6baeeb59024d20d106cfe78  frontend/src/utils/ownAiAccounts.js",
     "a58524034ccf5230bcc584e60c264c069d4716e5163d666efb3667a17cfe38d4  frontend/src/utils/requireAccountCore.js",
@@ -237,11 +237,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/voice/web/assets/index-B0ekNl3o.css",
-    "859cc7a2d3573170701a36983437b15394a1327c0a22612d4ff421ca0a24bb20  official-plugins/voice/web/assets/index-BdehUMJk.js",
-    "7fa1e72d3ddab459b44ccaa88b475400686076143a125163610086be8aadd5fd  official-plugins/voice/web/assets/pages-panel.BR9rJxY-.js",
-    "f0184d41cd8655f5f5d399aef6b9beeba8296b043c46757c386a1abd94999202  official-plugins/voice/web/assets/panel-BpCXEBd7.css",
+    "fd071e8acd902be7b9be25db9f3cc958cbff3bf9d8688fc70edfa2f5c25cec57  official-plugins/voice/web/assets/index-DIVZXLzt.js",
+    "eef1479e30ec0c92850df1bef90540582cf38d309e91e212e48d1720f4f8244b  official-plugins/voice/web/assets/index-DKbZAWjf.css",
+    "64bafbd5abe32ec9ba66304af62bc2086d768f939f1aa227a05a677ef36cf4ff  official-plugins/voice/web/assets/pages-panel.wZnaDJWQ.js",
+    "168bf055d13e573c4d089624ab42eea1b88e421c4828256fa471bbc64304f8c5  official-plugins/voice/web/assets/panel-Cgs1u1_s.css",
     "f018971312b7d872b368202f6fa190567df9aaf1bc2906317fb6e834037a46bd  official-plugins/voice/web/assets/uni.96623763.css",
-    "a5f9d6c4a69250da8fc20f531956268a6f0b2d356d7d44a0b7ca9a9765f2bf8a  official-plugins/voice/web/index.html"
+    "fd7c39443c3ed14736011ebb52a297c301a54d460f32d06d38e711ea567f6ec2  official-plugins/voice/web/index.html"
   ]
 }

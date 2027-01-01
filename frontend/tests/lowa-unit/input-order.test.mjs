@@ -1,0 +1,422 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Keys and clicks keep the order the user made them (src/composables/zetaOfficeInputOrder.js). The engine side is a
+// log here; tests/lowa-e2e/click-then-type.mjs runs the same on the real engine.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createInputOrder, isOrderedInput } from '../../src/composables/zetaOfficeInputOrder.js'
+import { clickAndMenu } from '../../src/composables/zetaOfficeEngineMenu.js'
+
+const tick = (ms = 0) => new Promise(r => setTimeout(r, ms))
+class Node extends EventTarget {
+  constructor(parent) { super(); this.parent = parent; this.seen = [] }
+}
+function page() {
+  const win = new Node(), canvas = new Node(win)
+  win.MouseEvent = class { constructor(type, o) { Object.assign(this, o, { type }) } }
+  canvas.ownerDocument = { defaultView: win }
+  const log = [], capture = {}, own = {}, up = {}
+  win.addEventListener = (t, f, c) => { ((c ? capture : up)[t] ||= []).push(f) }
+  win.removeEventListener = () => {}
+  canvas.addEventListener = (t, f) => { (own[t] ||= []).push(f) }
+  canvas.removeEventListener = () => {}
+  canvas.dispatchEvent = e => {
+    let stopped = false
+    e.target = canvas
+    e.preventDefault = () => { e.defaultPrevented = true }
+    e.stopImmediatePropagation = () => { stopped = true }
+    for (const f of capture[e.type] || []) { f(e); if (stopped) return e }
+    for (const f of own[e.type] || []) f(e)
+    if (e.type !== 'mousemove') log.push(e.type.slice(5) + '@' + e.clientX + (e.detail > 1 ? 'x' + e.detail : ''))
+    for (const f of up[e.type] || []) f(e)
+    return e
+  }
+  let time = 0
+  const mouse = (type, x, o = {}) => canvas.dispatchEvent({ type, isTrusted: true, timeStamp: time += 20, clientX: x, clientY: 5, button: 0, buttons: 1, detail: 1, ...o })
+  const click = (x, detail = 1) => { mouse('mousedown', x, { detail }); mouse('mouseup', x, { detail }) }
+  const keydown = (key, at) => { for (const f of capture.keydown || []) f({ type: 'keydown', isTrusted: true, key, timeStamp: at ?? (time += 20) }) }
+  return { canvas, log, mouse, click, keydown }
+}
+function setup({ seen, ...more } = {}) {
+  const p = page()
+  let releases = 0
+  const order = createInputOrder({ canvas: p.canvas, clickSeen: seen || (async count => ({ success: true, count: releases = Math.max(releases, count), selected: false })), ...more })
+  const gates = []
+  const key = (name, wait = false) => order.run(async () => {
+    p.log.push(name)
+    if (wait) await new Promise(r => gates.push(r))
+    return { success: true }
+  })
+  // a real key: the keydown, then the command it causes. at: when it was pressed
+  const type = (name, at, result = { success: true }) => { p.keydown(name, at); return order.run(async () => { p.log.push(name); return result }, { action: 'insert_at_cursor', text: name }) }
+  const host = (name, at, press = -Infinity) => order.hostKey({ action: 'insert_at_cursor', text: name, at, press, run: async () => { p.log.push(name); return { success: true } } })
+  return { ...p, order, key, type, host, open: () => gates.shift()() }
+}
+
+test('which commands are ordered: the user\'s keys and toolbar, not reads and not the AI', () => {
+  assert.ok(isOrderedInput('insert_at_cursor', { text: 'a' }) && isOrderedInput('ui_command', { name: 'bold' }))
+  assert.ok(isOrderedInput('get_selection', { clipboard: true }))
+  assert.ok(!isOrderedInput('insert_at_cursor', { __agent: true }) && !isOrderedInput('get_cursor_rect', {}) && !isOrderedInput('get_selection', {}))
+})
+
+test('nothing pending: keys and clicks go through at once', () => {
+  const t = setup()
+  t.key('a'); assert.deepEqual(t.log, ['a'])
+  const u = setup(); u.click(3); assert.deepEqual(u.log, ['down@3', 'up@3'])
+})
+
+test('a click made while a key is unanswered waits for it, and the next key waits for the click', async () => {
+  const t = setup()
+  t.key('shift-up', true); t.click(7); t.key('n'); t.key('m')
+  await tick(5)
+  assert.deepEqual(t.log, ['shift-up'])
+  t.open(); await tick(10)
+  assert.deepEqual(t.log, ['shift-up', 'down@7', 'up@7', 'n', 'm'])
+})
+
+test('keys typed behind an unanswered click wait for the answer', async () => {
+  let answer
+  const t = setup({ seen: count => new Promise(r => { answer = () => r({ success: true, count, selected: true }) }) })
+  t.click(7); t.key('n'); await tick(5)
+  assert.deepEqual(t.log, ['down@7', 'up@7'])
+  answer(); await tick(5)
+  assert.equal(t.log.at(-1), 'n')
+})
+
+test('double click and drag stay together; the rest of a drag still held goes straight through', async () => {
+  const t = setup()
+  t.key('a', true); t.click(7); t.click(7, 2); await tick(2); t.open(); await tick(10)
+  assert.deepEqual(t.log, ['a', 'down@7', 'up@7', 'down@7x2', 'up@7x2'])
+  const u = setup()
+  u.key('a', true); u.mouse('mousedown', 1); u.mouse('mousemove', 20); await tick(2); u.open(); await tick(10)
+  assert.deepEqual(u.log, ['a', 'down@1'])
+  u.mouse('mousemove', 30); u.mouse('mouseup', 40)
+  assert.deepEqual(u.log, ['a', 'down@1', 'up@40'])
+})
+
+test('the click never arrived and something is selected: the keys are refused, not written over it', async () => {
+  let now = 0
+  const p = page()
+  const order = createInputOrder({ canvas: p.canvas, now: () => now, clickSeen: async () => { now += 4000; return { success: true, count: 0, selected: true } } })
+  p.click(7)
+  const r = await order.run(async () => { p.log.push('n'); return { success: true } })
+  assert.equal(r.code, 'INPUT_NOT_TAKEN'); assert.ok(!p.log.includes('n'))
+})
+
+test('a quick answer without the click (scrollbar, ruler) lets the keys through', async () => {
+  const t = setup({ seen: async () => ({ success: true, count: 0, selected: true, missing: 0 }) })
+  t.click(7); assert.equal((await t.key('n')).success, true)
+})
+
+test('the engine is gone: waiting keys are answered and the mouse works again', async () => {
+  const t = setup({ seen: async () => ({ success: false }) })
+  t.click(7); assert.equal((await t.key('n')).code, 'INPUT_NOT_TAKEN')
+  await t.key('m'); await tick(5); t.click(9)
+  assert.ok(t.log.includes('down@9'))
+})
+
+test('a key that timed out still counts as ahead of the click until the engine answers', async () => {
+  const answers = []
+  const t = setup({ seen: count => new Promise(r => answers.push(() => r({ success: true, count, selected: false }))) })
+  t.order.run(async () => ({ success: false, outcomeUnknown: true })); await tick(2)
+  t.click(7); await tick(5)
+  assert.deepEqual(t.log, [])
+  answers.shift()(); await tick(5)
+  assert.deepEqual(t.log, ['down@7', 'up@7'])
+})
+
+// ---- the page keeps the keyboard, and no press is left half done ----
+test('a held press takes the keyboard to the document when something else had it', async () => {
+  const p = page(); let focused = false, asked = 0
+  p.canvas.ownerDocument.hasFocus = () => focused
+  const order = createInputOrder({ canvas: p.canvas, clickSeen: async count => ({ success: true, count }), onPressHeld: () => { asked++ } })
+  let open; order.run(() => new Promise(r => { open = () => r({ success: true }) }))
+  // what a browser does with a press nobody cancelled: the page gets the keyboard
+  const down = p.mouse('mousedown', 7); if (!down.defaultPrevented) focused = true
+  p.mouse('mouseup', 7); await tick(5)
+  assert.equal(focused, true); assert.ok(asked >= 2, 'asked again once the page has the keyboard')
+  open(); await tick(10); assert.deepEqual(p.log, ['down@7', 'up@7'])
+})
+
+test('released outside the window: the next click is whole, and so is the lost one', async () => {
+  const t = setup()
+  t.key('a', true); t.mouse('mousedown', 1); t.mouse('mousedown', 300); t.mouse('mouseup', 300); await tick(2); t.open(); await tick(10)
+  assert.deepEqual(t.log.filter(x => x !== 'a').slice(-2), ['down@300', 'up@300'])
+  assert.equal(t.log.filter(x => x.startsWith('down')).length, t.log.filter(x => x.startsWith('up')).length)
+  const u = setup()
+  u.key('a', true); u.mouse('mousedown', 1); u.mouse('mousemove', 50, { buttons: 0 }); u.key('n'); await tick(2); u.open(); await tick(10)
+  assert.deepEqual(u.log, ['a', 'down@1', 'up@1', 'n'])
+})
+
+test('a click on the text that never reaches Writer: keys are refused, selected text or not, until a click arrives', async () => {
+  let now = 0, arrived = 0, dead = true
+  const p = page()
+  const order = createInputOrder({ canvas: p.canvas, now: () => now, clickSeen: async (count, points = []) => {
+    now += 220
+    if (!dead) arrived = Math.max(arrived, count)
+    return { success: true, count: arrived, selected: false, missing: Math.max(0, points.length - (arrived - (count - points.length))) }
+  } })
+  const key = name => order.run(async () => { p.log.push(name); return { success: true } })
+  p.click(7)
+  assert.equal((await key('n')).code, 'INPUT_NOT_TAKEN')
+  assert.ok(now >= 2000 && now < 4000, 'asked for about two seconds, not once')
+  assert.equal((await key('m')).code, 'INPUT_NOT_TAKEN', 'the rest of the word does not go to the old place either')
+  dead = false; now += 5000; p.click(9)
+  assert.equal((await key('o')).success, true)
+  assert.deepEqual(p.log.filter(x => /^[nmo]$/.test(x)), ['o'])
+})
+
+test('a click that arrives late lets the keys through', async () => {
+  let now = 0
+  const t = page(); let calls = 0
+  const order = createInputOrder({ canvas: t.canvas, now: () => now, clickSeen: async count => { now += 220; return ++calls < 4 ? { success: true, count: 0, missing: 1 } : { success: true, count, missing: 0 } } })
+  t.click(7)
+  assert.equal((await order.run(async () => ({ success: true }))).success, true)
+})
+
+test('the page changed size while a click waited: it is not replayed somewhere else, and the user is told', async () => {
+  const p = page(), lost = []; let width = 800
+  p.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width, height: 600 })
+  const order = createInputOrder({ canvas: p.canvas, clickSeen: async count => ({ success: true, count }), onClickLost: why => lost.push(why) })
+  let open; order.run(() => new Promise(r => { open = () => r({ success: true }) }))
+  p.click(7); const n = order.run(async () => { p.log.push('n'); return { success: true } })
+  width = 500; open()
+  assert.equal((await n).code, 'INPUT_NOT_TAKEN'); assert.deepEqual(p.log, []); assert.deepEqual(lost, ['moved'])
+  p.click(9); assert.equal((await order.run(async () => ({ success: true }))).success, true)
+})
+
+test('the host is told while a click waits, so a reload can say it was lost', async () => {
+  const p = page(), waiting = []
+  const order = createInputOrder({ canvas: p.canvas, clickSeen: async count => ({ success: true, count }), onWaiting: w => waiting.push(w.click) })
+  p.click(3); await tick(5); assert.deepEqual(waiting, [])
+  let open; order.run(() => new Promise(r => { open = () => r({ success: true }) }))
+  p.click(90); assert.deepEqual(waiting, [true])
+  open(); await tick(10); assert.deepEqual(waiting, [true, false])
+})
+
+test('keys typed while a dragged selection is being moved wait for the move', async () => {
+  const t = setup(); let done
+  t.order.hold(new Promise(r => { done = r })); t.key('n'); await tick(5)
+  assert.deepEqual(t.log, [])
+  done(); await tick(5); assert.deepEqual(t.log, ['n'])
+})
+
+// ---- from the press to the engine's answer is one thing (dev-board#3203)
+test('pressed, typed, released: the keys come after the click', async () => {
+  const t = setup()
+  t.mouse('mousedown', 7); t.type('z'); t.type('j'); t.type('a'); await tick(5)
+  assert.deepEqual(t.log, ['down@7'])
+  t.mouse('mouseup', 7); await tick(10)
+  assert.deepEqual(t.log, ['down@7', 'up@7', 'z', 'j', 'a'])
+})
+
+test('a waiting click whose release comes 300 ms after its press: keys typed in between come after it', async () => {
+  const t = setup()
+  t.key('a', true); t.mouse('mousedown', 7); t.type('z'); await tick(2); t.open(); await tick(20)
+  assert.deepEqual(t.log, ['a', 'down@7'])
+  t.type('b'); await tick(280); assert.deepEqual(t.log, ['a', 'down@7'])
+  t.mouse('mouseup', 7); await tick(10)
+  assert.deepEqual(t.log, ['a', 'down@7', 'up@7', 'z', 'b'])
+})
+
+test('the button stays down: after the limit the keys are refused, never written, and the next click works', async () => {
+  let skip = 0
+  const t = setup({ now: () => Date.now() + skip })
+  t.mouse('mousedown', 7); skip = 4950
+  const z = t.type('z')
+  assert.equal((await z).code, 'INPUT_NOT_TAKEN'); assert.equal((await t.type('j')).code, 'INPUT_NOT_TAKEN')
+  t.mouse('mouseup', 7); await tick(10); assert.deepEqual(t.log, ['down@7', 'up@7'])
+  t.click(90); await t.type('k'); assert.equal(t.log.at(-1), 'k')
+})
+
+test('the engine cannot tell whether the click was on the text and something is selected: asked again, then refused', async () => {
+  let now = 0, asked = 0
+  const t = setup({ now: () => now, seen: async () => { asked++; now += 220; return { success: true, count: 0, selected: true } } })
+  t.click(7)
+  assert.equal((await t.type('z')).code, 'INPUT_NOT_TAKEN'); assert.ok(asked > 5, 'asked ' + asked); assert.ok(!t.log.includes('z'))
+})
+
+// ---- the key was handed over first although the click was made first
+const taking = (ok = true) => { const asked = []; return { asked, takeBack: async items => { asked.push(items.map(i => i.text).join('')); return { success: ok } } } }
+test('clicked first, typed second, handed over the other way round: the keys go behind the click', async () => {
+  const k = taking(), t = setup(k)
+  t.type('z', 110); t.type('j', 130); await tick(2)
+  t.mouse('mousedown', 7, { timeStamp: 100 }); t.mouse('mouseup', 7, { timeStamp: 105 }); t.type('a', 150); await tick(20)
+  assert.deepEqual(k.asked, ['zj'])
+  assert.deepEqual(t.log, ['z', 'j', 'down@7', 'up@7', 'z', 'j', 'a'])
+})
+
+test('typed first over the selection, then clicked elsewhere: what was typed stays', async () => {
+  const k = taking(), early = [], t = setup({ ...k, onTypedEarly: x => early.push(x) })
+  t.type('z', 90); await tick(2); t.mouse('mousedown', 7, { timeStamp: 100 }); t.mouse('mouseup', 7, { timeStamp: 105 }); await tick(10)
+  t.type('q', 120); await tick(10)
+  assert.deepEqual(k.asked, []); assert.deepEqual(early, []); assert.deepEqual(t.log, ['z', 'down@7', 'up@7', 'q'])
+  const u = setup(k); u.key('a', true); u.type('z', 90); u.mouse('mousedown', 7, { timeStamp: 100 }); u.mouse('mouseup', 7, { timeStamp: 105 }); await tick(2); u.open(); await tick(10)
+  assert.deepEqual(k.asked, [], 'nor while the engine was busy'); assert.deepEqual(u.log, ['a', 'z', 'down@7', 'up@7'])
+})
+
+test('those keys cannot be taken back: they stay, they are named, and the click still counts', async () => {
+  const k = taking(false), early = [], t = setup({ ...k, onTypedEarly: x => early.push(x) })
+  t.type('z', 110); await tick(2); t.mouse('mousedown', 7, { timeStamp: 100 }); t.mouse('mouseup', 7, { timeStamp: 105 }); t.type('a', 150); await tick(20)
+  assert.deepEqual(early, ['z']); assert.deepEqual(t.log, ['z', 'down@7', 'up@7', 'a'])
+})
+
+test('a key that wrote nothing is not taken back', async () => {
+  const k = taking(), t = setup(k)
+  t.type('z', 110, { success: false }); await tick(2); t.mouse('mousedown', 7, { timeStamp: 100 }); t.mouse('mouseup', 7, { timeStamp: 105 }); await tick(10)
+  assert.deepEqual(k.asked, [])
+})
+
+// ---- a key that landed on the page around the document
+test('the first letter landed on the page around: written behind the click, in front of the letters typed after it', async () => {
+  const refused = [], t = setup({ onRefused: x => refused.push(x) })
+  t.mouse('mousedown', 3, { timeStamp: 10 }); t.mouse('mouseup', 3, { timeStamp: 20 }); await tick(5)
+  t.host('z', 130, 50) // a menu over there was clicked at 50, so the document must have been clicked after that
+  await tick(20); assert.deepEqual(t.log, ['down@3', 'up@3'], 'the click is not here yet')
+  t.mouse('mousedown', 90, { timeStamp: 100 }); t.type('h', 150); t.mouse('mouseup', 90, { timeStamp: 140 }); await tick(20)
+  assert.deepEqual(t.log.slice(2), ['down@90', 'up@90', 'z', 'h']); assert.deepEqual(refused, [])
+})
+
+test('it comes when the letters typed after it are written already: they are taken back and all go in order', async () => {
+  const k = taking(), t = setup(k)
+  t.mouse('mousedown', 90, { timeStamp: 100 }); t.mouse('mouseup', 90, { timeStamp: 110 }); await tick(5)
+  t.type('h', 150); await tick(5); t.host('z', 130, 50); t.type('a', 170); await tick(20)
+  assert.deepEqual(k.asked, ['h']); assert.deepEqual(t.log, ['down@90', 'up@90', 'h', 'z', 'h', 'a'])
+})
+
+test('the document was not clicked before that key, or the times do not say: not written, and named', async () => {
+  const refused = [], t = setup({ onRefused: x => refused.push(x) })
+  t.mouse('mousedown', 3, { timeStamp: 10 }); t.mouse('mouseup', 3, { timeStamp: 20 }); await tick(5)
+  t.host('z', 130, 50); await tick(1100)
+  assert.deepEqual(refused, ['z'])
+  t.mouse('mousedown', 90, { timeStamp: 200 }); t.mouse('mouseup', 90, { timeStamp: 210 }); await tick(5); t.host('q', 203, 50); await tick(20)
+  assert.deepEqual(refused, ['z', 'q']); assert.ok(!t.log.includes('z') && !t.log.includes('q'))
+})
+
+// ---- a key that landed on a control of the page around (the file list, a button, a box): whose was it?
+// the page's own presses: control() and doc() press the left button there; ask() is the key
+function around(more = {}) {
+  let now = 1000
+  const refused = [], told = [], t = setup({ onRefused: x => refused.push(x), clock: () => now, ...more })
+  const doc = (at, got = at) => { now = got; t.mouse('mousedown', 9, { timeStamp: at }); t.mouse('mouseup', 9, { timeStamp: at + 1 }) }
+  const ask = (name, at, { press = -Infinity, focus = -Infinity, write = true, box = false } = {}) => t.order.askKey({ at, press, focus, box,
+    write: write && { action: 'insert_at_cursor', text: name, run: async () => { t.log.push(name); return { success: true } } } }, found => told.push(name + ':' + (found.written ? 'written' : found.lost ? 'lost' : 'theirs') + (found.near ? ':near' : '')))
+  return { ...t, refused, told, doc, ask }
+}
+
+test('the file list was clicked, then the document, and the first letter still landed on the list: written behind that click, once, before the rest', async () => {
+  for (const late of [50, 150, 400]) {
+    const t = around()
+    t.ask('z', 500, { press: 50 }); await tick(5); assert.deepEqual([t.log, t.told], [[], []], 'the click is not here yet')
+    t.doc(500 - late, 560); t.type('w', 600); t.type('a', 650); await tick(20)
+    assert.deepEqual(t.log, ['down@9', 'up@9', 'z', 'w', 'a']); assert.deepEqual([t.told, t.refused], [['z:written:near'], []])
+  }
+})
+
+test('the key may not be written from here (a box has it, the list acted on it): told as lost, never written', async () => {
+  const t = around()
+  t.ask('z', 500, { press: 100, write: false }); t.doc(300, 560); await tick(20)
+  assert.deepEqual(t.told, ['z:lost:near']); assert.ok(!t.log.includes('z'))
+})
+
+test('typed where it was meant for: nothing written, nothing said', async () => {
+  const t = around()
+  t.doc(100); t.ask('a', 500, { press: 300 }) // the document was clicked first, the box after that
+  t.ask('b', 520, { press: 300 }); await tick(20); assert.deepEqual(t.told, [], 'another click may be on its way')
+  t.doc(900); await tick(5) // made after both keys
+  assert.deepEqual(t.told, ['a:theirs:near', 'b:theirs:near']); assert.ok(!t.log.includes('a') && !t.log.includes('b'))
+  const u = around(); u.ask('c', 500, { press: 300 }); await tick(1100); assert.deepEqual(u.told, ['c:theirs'])
+})
+
+test('a dialog or the find box took the keyboard by itself after the click in the document: its keys are its own', async () => {
+  const t = around()
+  t.doc(100, 110); t.ask('a', 500, { focus: 300 }); await tick(1100)
+  assert.deepEqual(t.told, ['a:theirs:near'])
+  const u = around(); u.ask('b', 500, { focus: 300 }); u.doc(280, 520); await tick(20) // the click came here after that
+  assert.deepEqual(u.told, ['b:lost:near']); assert.ok(!u.log.includes('b'))
+})
+
+test('the times do not say which was first: told, not written', async () => {
+  for (const o of [{ press: 496 }, { press: 100, doc: 497 }]) {
+    const t = around(); t.ask('z', 500, { press: o.press }); t.doc(o.doc || 498, 560); await tick(20)
+    assert.deepEqual(t.told, ['z:lost:near'])
+  }
+})
+
+test('saving and closing wait for what is held here, for a while', async () => {
+  let arrived = false
+  const t = setup({ seen: async count => { for (let i = 0; !arrived && i < 200; i++) await tick(5); return { success: true, count: arrived ? count : 0, missing: arrived ? 0 : 1 } } })
+  assert.equal(await t.order.emptyBy(Date.now()), true, 'nothing held')
+  t.click(7); const typed = t.type('n'); await tick(5)
+  assert.equal(await t.order.emptyBy(Date.now() + 60), false); arrived = true
+  assert.equal(await t.order.emptyBy(Date.now() + 1000), true); await typed; assert.equal(t.log.at(-1), 'n')
+  const u = around(); u.ask('a', 500, { press: 300, box: true }); assert.equal(await u.order.emptyBy(Date.now()), true, 'typed into a box: nothing to wait for')
+  u.ask('b', 510, { press: 300 }); assert.equal(await u.order.emptyBy(Date.now()), false); await tick(1100)
+})
+
+test('a dialog over there took the press on the document: nothing typed after it is written, until the document or a control is pressed', async () => {
+  const t = setup()
+  await t.type('a', 100); t.order.pressMissed(200)
+  for (const c of 'zwaz') assert.equal((await t.type(c, 210)).refused, true)
+  assert.equal((await t.type('b', 190)).success, true, 'typed before that press')
+  assert.deepEqual(t.log, ['a', 'b'])
+  t.mouse('mousedown', 7, { timeStamp: 300 }); t.mouse('mouseup', 7, { timeStamp: 310 }); await tick(5)
+  await t.type('n', 320); assert.equal(t.log.at(-1), 'n')
+  t.order.pressMissed(400); t.order.pressMissed(Infinity); await t.type('m', 410); assert.equal(t.log.at(-1), 'm', 'a control was pressed')
+  t.order.pressMissed(500); t.order.caretPlaced(); await t.type('o', 510); assert.equal(t.log.at(-1), 'o', 'the program put the caret somewhere')
+  t.mouse('mousedown', 9, { timeStamp: 700 }); t.mouse('mouseup', 9, { timeStamp: 710 }); t.order.pressMissed(600); await tick(5)
+  await t.type('p', 720); assert.equal(t.log.at(-1), 'p', 'the word of it came after a later press on the document')
+})
+
+// ---- the engine's own right-button menu: drawn in the canvas, and it takes the click that closes it ----
+// A page 80 by 60 squares; a menu at columns 20-45, rows 10-40, white with a frame and two lines of text.
+function picture({ menu = false, caret = false, selected = false } = {}) {
+  const width = 800, height = 600, data = new Uint8ClampedArray(width * height * 4).fill(255)
+  const fill = (x0, y0, x1, y1, v) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data.fill(v, (y * width + x) * 4, (y * width + x) * 4 + 3) }
+  if (selected) fill(0, 450, 700, 500, 120)
+  if (caret) fill(190, 90, 192, 104, 0)
+  if (menu) { fill(200, 100, 460, 410, 255); fill(200, 100, 460, 101, 150); fill(200, 409, 460, 410, 150); fill(200, 100, 201, 410, 150); fill(459, 100, 460, 410, 150); fill(230, 120, 300, 130, 60); fill(230, 300, 330, 310, 60) }
+  return { width, height, data }
+}
+const at = (x, y) => ({ x: x / 800, y: y / 800 })
+test('a click while the engine\'s menu was open: next to it, on an item, or it cannot be told', () => {
+  const before = picture({ selected: true }), open = picture({ menu: true, caret: true }), after = picture()
+  const where = (x, y, more = {}) => clickAndMenu({ before, open, after, at: at(x, y), ...more })
+  assert.equal(where(100, 50), 'outside'); assert.equal(where(600, 250), 'outside')
+  assert.equal(where(300, 470), 'outside', 'on what was selected until the right button went down')
+  assert.equal(where(300, 86), 'outside', 'the table row right above it')
+  assert.equal(where(260, 125), 'item'); assert.equal(where(400, 250), 'item', 'an empty part of an item')
+  assert.equal(where(197, 102), '', 'right next to its frame, where the caret is')
+  assert.equal(where(100, 50, { after: open }), '', 'still open')
+  assert.equal(where(100, 50, { open: picture({ caret: true }) }), '', 'there was none')
+  assert.equal(where(100, 50, { before: null }), '', 'no picture')
+})
+// the menu takes the first click after the right button; every later one arrives
+function withMenu(x, taken = 1) {
+  let shown = false, releases = 0, asked = 0
+  const s = setup({ picture: () => picture({ menu: shown }), seen: async (count) => { asked++; if (asked > 1) shown = false; releases = Math.max(releases, count - taken); return { success: true, count: releases, selected: false, missing: count - releases } } })
+  s.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 600 })
+  s.mouse('mousedown', 210, { button: 2, buttons: 2 }); shown = true
+  return { ...s, press: (o) => { s.mouse('mousedown', x, { clientY: 250, ...o }); s.mouse('mouseup', x, { clientY: 250, ...o }) }, arrives: () => { taken = 0 } }
+}
+test('next to the engine\'s menu: the click is made again, and what was typed is behind it', async () => {
+  const s = withMenu(600)
+  s.press()
+  const typed = s.type('z'); await tick(200); s.arrives()
+  assert.deepEqual(await typed, { success: true }); assert.deepEqual(s.log.slice(-5), ['down@600', 'up@600', 'down@600', 'up@600', 'z'])
+  s.order.destroy()
+})
+test('on an item of the engine\'s menu: typing goes on, and the click is not made again', async () => {
+  const s = withMenu(300)
+  s.press()
+  assert.deepEqual(await s.type('z'), { success: true }); assert.deepEqual(s.log.slice(-3), ['down@300', 'up@300', 'z'])
+  s.order.destroy()
+})
+test('next to the engine\'s menu with Shift, or after a key closed it: refused, nothing is written', async () => {
+  const s = withMenu(600)
+  s.press({ shiftKey: true })
+  assert.equal((await s.type('z')).code, 'INPUT_NOT_TAKEN'); assert.ok(!s.log.includes('z')); s.order.destroy()
+  const t = withMenu(600)
+  t.keydown('Escape'); t.press()
+  assert.equal((await t.type('z')).code, 'INPUT_NOT_TAKEN'); assert.ok(!t.log.includes('z')); t.order.destroy()
+})

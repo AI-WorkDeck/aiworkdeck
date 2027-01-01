@@ -7,7 +7,7 @@
      再给 filter（{ label, empty }）且超过 12 项时，顶上多一个筛选框。项目多了菜单自己滚，不超出窗口。 -->
 <template>
   <div v-if="visible" class="tab-ctx-layer" @mousedown.stop @click.stop @contextmenu.prevent.stop="close()">
-    <div class="tab-ctx-mask" @click="close()"></div>
+    <div class="tab-ctx-mask" v-awd-outside @click="close(false)"></div>
     <div ref="menu" class="tab-ctx-menu awd-float" :class="{ 'has-filter': filter }" role="menu" :aria-label="label || $t('workbenchOps.tabMenu.aria')"
       :style="{ left: position.x + 'px', top: position.y + 'px', ...size }" @keydown.stop="onKey">
       <component :is="'input'" v-if="filter" ref="filter" type="text" class="tab-ctx-filter" autocomplete="off" spellcheck="false"
@@ -97,11 +97,11 @@ export default {
     onScroll(event) {
       if (!this.$refs.menu || !this.$refs.menu.contains(event.target)) this.close()
     },
-    close() {
+    close(restoreFocus) {
       this.detach()
       this.visible = false
       setGlobalOverlay(false, this.overlayHolder)
-      if (this.anchor && this.anchor.isConnected) this.anchor.focus({ preventScroll: true })
+      if (restoreFocus !== false && this.anchor && this.anchor.isConnected) this.anchor.focus({ preventScroll: true })
       this.anchor = null
     },
     choose(item) {
@@ -139,7 +139,8 @@ export default {
 </script>
 
 <style scoped>
-.tab-ctx-layer { position: fixed; inset: 0; z-index: 2200; }
+.tab-ctx-layer { position: fixed; inset: 0; z-index: 2200; pointer-events: none; }
+.tab-ctx-layer > * { pointer-events: auto; }
 .tab-ctx-mask { position: absolute; inset: 0; }
 .tab-ctx-menu {
   position: fixed; display: flex; flex-direction: column; min-width: 200px; max-width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 16px); padding: 4px;

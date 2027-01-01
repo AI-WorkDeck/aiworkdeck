@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="ihc-mask" @tap="close" @contextmenu.prevent="close">
+  <view class="ihc-mask" v-awd-outside @tap="close" @contextmenu.prevent="close">
     <view
       ref="card"
       class="ihc"

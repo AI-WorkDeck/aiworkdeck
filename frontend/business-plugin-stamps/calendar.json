@@ -19,9 +19,9 @@
     "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
     "ad85ba40ba5ca94f502d6af4ff8f92408044b58f3ce757510f662f39ce512fec  frontend/src/components/AgentMessage/MentionPicker.vue",
     "ac36f36c8d1439d7aa5fdd39493f869f9097b210de8f3fb563e68dfb64c41d42  frontend/src/components/AwdDatePicker.vue",
-    "f38851ccee4d696b1b5ef165606bdc15667a91629c5d93ca175201e84598e04d  frontend/src/components/AwdDialog.vue",
+    "2d1b7652dcc0128e263bd35980449b43b505680163b8f3cb3d9541c2425e6f57  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
-    "5881b71c294ab38f349ae42060f3e5f0ce0d4f80d285c5e0fb3f42c8d07dff51  frontend/src/components/AwdSelect.vue",
+    "3d078cc21b3dfd99a85713f0e11e847e3c302f09d77fa38c933c1c16a9a6ec10  frontend/src/components/AwdSelect.vue",
     "af8c0ef05a853f4e31844ea0ef6a311b997b524ec8703ba4dd165ecbcd19be72  frontend/src/components/AwdSwitch.vue",
     "64ab4ac532efc7918133104e1952a630a2749987f94aafca368011012bcaec83  frontend/src/components/calendar/MentionInput.vue",
     "128a1c6025db96fb54beb17f1ade9f85e56e212baa5b13dff31e17ed6846ba94  frontend/src/components/calendar/TaskRow.vue",
@@ -160,7 +160,7 @@
     "de6737505bf3a816a4392e937022a1cf6d66171f0074850a7b0cba6086f28c43  frontend/src/utils/dialog.js",
     "478ce3f14793d89f3332adef7ebb538befb14cbac280cd465ad203efeb40f19f  frontend/src/utils/dialogCore.js",
     "ae51c78da4ed46d5154b980bc4690dd3cebd6bcfe225a1cf7f014e4ec38785cc  frontend/src/utils/fileTreeBuild.js",
-    "6d955cb5d227902fa9d07922eb6fb2504f7de0cbd3fb42a3150c06b5130ac685  frontend/src/utils/modalEscape.js",
+    "dc99d67f422260d0086f2f13778735d23917ea0c775a995c50e3ebfef5ad1186  frontend/src/utils/modalEscape.js",
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
     "aab76978ffd3a00a0fe3a65e6d768c4515c3b5360532faf476b832ff9f2ccdee  frontend/src/utils/personalCollections.js",
     "d6fe5b7a3674125626191996494e15a458e713e1ad0ac8e998defb1a877307fa  frontend/src/utils/taskStore.js",
@@ -189,11 +189,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/calendar/web/assets/index-B0ekNl3o.css",
-    "37eb86d00eee31b48fa2a640b4b57eafa6c3e7480d49da8fd1e162d20a700ab3  official-plugins/calendar/web/assets/index-B1LZZUTC.js",
-    "c526446c18c263984b3a5f20ac829a34df207b94024f88b2ea86c12ce5a15236  official-plugins/calendar/web/assets/pages-panel.Ce_QSRMr.js",
-    "5d1942b64341278e3e97d82a5ca2aa6edeb6d5d7e5459a5015a2d5caca3894ad  official-plugins/calendar/web/assets/panel-DMMPXaBw.css",
+    "eef1479e30ec0c92850df1bef90540582cf38d309e91e212e48d1720f4f8244b  official-plugins/calendar/web/assets/index-DKbZAWjf.css",
+    "6c55463025fba1c291f8db5efd6a38a83b125e8e393df51ce123458742ff7ffa  official-plugins/calendar/web/assets/index-qSyuo6ab.js",
+    "011a3d048461369c3587423c63f9a88f69939e801f69e5620b02978fb858e352  official-plugins/calendar/web/assets/pages-panel.B27IgF8x.js",
+    "063c19056247a8f15999e70ca2462a3e765b5819b6a5835f62c04fb834334f97  official-plugins/calendar/web/assets/panel-CnYXnjAD.css",
     "e7b6a7c5d9d6898d81f6c75f1fa40bf39fd2849ad0945e95d924b2f3816fbca1  official-plugins/calendar/web/assets/uni.47840af3.css",
-    "d3c100391ba002381d5de878d158fbdee71bd907f79eb2672b68599fcfd89f70  official-plugins/calendar/web/index.html"
+    "d71a62ef1a78fc9f9418b34908681de83b433fc12e7a216bf06438d90c6a2c58  official-plugins/calendar/web/index.html"
   ]
 }

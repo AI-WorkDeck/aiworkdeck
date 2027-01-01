@@ -109,6 +109,7 @@ function setup(t, api = {}, host = {}) {
     app.config.globalProperties.$t = $t
     app.config.warnHandler = message => { if (!/Failed to resolve component: (view|text)/.test(message)) throw new Error(message) }
     app.directive('awd-modal', {})
+    app.directive('awd-outside', {})
     app.provide('assistantHost', assistantHost)
     app.mount(el)
     let up = true

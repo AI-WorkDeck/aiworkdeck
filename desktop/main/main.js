@@ -2042,6 +2042,12 @@ ipcMain.on('checkba:app-language', (_evt, lang) => {
   try { require('./app-language').setAppLanguage(String(lang || '')) } catch (e) { /* ignore */ }
 })
 
+// Test builds: key counts of the editor go to desktop.log (dev-board#3203).
+ipcMain.on('checkba:editor-keys', (_evt, data) => {
+  const keys = require('./editor-key-counts').editorKeyCounts(data)
+  if (keys) logDesktopEvent('editor-keys', keys)
+})
+
 // 外观主题：渲染层是权威源，这里只把它写进 nativeTheme 并回报系统当前深浅
 // （system 态下渲染层拿不准——见 applyNativeTheme 的注释）。
 ipcMain.handle('checkba:set-glass', (_evt, mode) => {

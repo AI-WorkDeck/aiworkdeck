@@ -77,7 +77,7 @@
               <text>{{ $t('calendar.filter') }}</text>
               <text v-if="activeFilterCount" class="cal-filter-count">{{ activeFilterCount }}</text>
             </view>
-            <view v-if="filterOpen" class="cal-filter-mask" @tap="filterOpen = false"></view>
+            <view v-if="filterOpen" class="cal-filter-mask" v-awd-outside @tap="filterOpen = false"></view>
             <view v-if="filterOpen" class="cal-filter-pop awd-float" @tap.stop>
               <view v-if="!scopedProjectId" class="fp-section">
                 <text class="fp-label">{{ $t('calendar.filterProjects') }}</text>

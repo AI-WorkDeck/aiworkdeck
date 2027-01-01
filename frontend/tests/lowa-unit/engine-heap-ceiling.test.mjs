@@ -26,7 +26,7 @@ const timer = (fn, ms) => { const t = setTimeout(fn, ms); if (ms >= 10000) t.unr
 const ctx = vm.createContext({ setTimeout: timer, clearTimeout, Promise, Date, JSON, Math, Number, globalThis: {} })
 vm.runInContext(moduleSlice('const ENGINE_HEAP_HARD_AT', '\n}\n'), ctx)
 const methods = vm.runInContext('({' + ['engineHeapPolicy', 'scheduleEngineHeapCheck', 'checkEngineHeap', 'watchEngineHeap', 'engineRenewBlocked',
-  'renewAtCeiling', 'finishCeilingRenew', 'afterEngineRenewed', 'currentRevisionView', 'noteViewPosition', 'onGuestProcessGone',
+  'renewAtCeiling', 'finishCeilingRenew', 'putCaretBack', 'afterEngineRenewed', 'currentRevisionView', 'noteViewPosition', 'onGuestProcessGone',
   'forgetTextLossCopy', 'dropSaveStateOfLostEngine', 'dropBaselineVerdict'].map(body).join(',\n') + '})', ctx)
 ctx.uni = { showToast() {} }
 
@@ -36,8 +36,8 @@ function editor(o = {}) {
   const v = {
     calls, ready: true, file: { id: 7 }, docKind: 'writer', dirty: true, saving: false, docLoadFailed: false, statusKey: 'ready',
     memoryRenewing: false, renewTyped: '', engineNotice: '', inputError: '', uiRefreshKey: 0, $refs: {}, _cmdBusy: 0, _heapCheckedAt: 0, heapUsed: 600 * MB,
-    log: [], appendLog(m) { this.log.push(m) }, $t: (k, p) => k + (p ? JSON.stringify(p) : ''),
-    focusRenewInput() { calls.push('blockInput') }, focusEditor() { calls.push('focusEditor') },
+    canWrite: true, formatReadOnly: false, log: [], appendLog(m) { this.log.push(m) }, $t: (k, p) => k + (p ? JSON.stringify(p) : ''),
+    _documentOpened: true, isEditorInputActive: () => true, focusRenewInput() { calls.push('blockInput') }, focusEditor() { calls.push('focusEditor') },
     tryRenewEngine() { calls.push('tryRenewEngine') }, watchEngineHeap(ms) { calls.push('watch'); this.nextProbeMs = ms },
     async flushSave() { calls.push('flushSave'); this.dirty = false; return true },
     async remountEditor() { calls.push('remount') },
@@ -48,6 +48,7 @@ function editor(o = {}) {
       calls.push(action)
       if (action === 'get_engine_heap') return { success: true, usedBytes: v.heapUsed, limitBytes: 1024 * MB }
       if (action === 'get_view_position') return { success: true, paragraph: 40, offset: 3 }
+      if (action === 'restore_view_position') return { success: true, restored: Number.isInteger(params.paragraph) }
       if (action === 'insert_at_cursor') { v.inserted = (v.inserted || '') + params.text; return { success: true } }
       return { success: true }
     },
@@ -281,7 +282,7 @@ test('Q R2: the revision view (Final) is carried through the swap and restored b
 test('Q R2: crash recovery also returns to the revision view; non-Writer documents have none', async () => {
   const v = editor({ _engineRenewal: { kind: 'crashed', unsaved: true, lastSavedAt: Date.now(), revisionView: 'final' } })
   await v.afterEngineRenewed()
-  assert.deepEqual(v.calls, ['set_revision_view'])
+  assert.deepEqual(v.calls, ['set_revision_view', 'restore_view_position'], 'no place known: still asked, so that typing waits for a click')
   assert.equal(editor({ docKind: 'calc', $refs: { toolbar: { state: { view: { revisionView: 'all' } } } } }).currentRevisionView(), null)
 })
 
@@ -361,7 +362,7 @@ test('db#2193: a crash carries the last position of this file; recovery restores
   v.executor = { async executeCommand(a, p) { sent.push([a, p]); return { success: true, restored: true } } }
   await v.afterEngineRenewed()
   assert.deepEqual(sent.map(x => x[0]), ['set_revision_view', 'restore_view_position'])
-  assert.deepEqual(sent[1][1], { success: true, paragraph: 1500, offset: 2 })
+  assert.deepEqual({ ...sent[1][1] }, { success: true, paragraph: 1500, offset: 2, crashed: true, hold: true })
   assert.match(v.engineNotice, /engineRecoveredAt.*engineUnsavedLost/, 'the crash notice is unchanged')
   const other = editor({ _lastViewPosition: { fileId: 99, position: { paragraph: 3 } } })
   other.executor.dispose = () => {}

@@ -90,7 +90,7 @@
     </view>
     </template>
 
-    <view v-if="menuOpen" class="account-entry-mask" @tap.stop="menuOpen = false"></view>
+    <view v-if="menuOpen" class="account-entry-mask" v-awd-outside @tap.stop="menuOpen = false"></view>
     <view v-if="menuOpen" class="avatar-menu account-entry-menu awd-float" role="group" :aria-label="$t('workbench.accountMenu')">
       <view class="avatar-menu-user">
         <text class="avatar-menu-name">{{ shownName }}</text>

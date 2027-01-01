@@ -18,9 +18,10 @@ test('App.vue 在 onLaunch 里装一次弹窗键盘守卫', () => {
   assert.match(body, /\n\s+installModalFocusGuard\(\)/)
 })
 
-test('守卫模块不许有 import（lowa-e2e 的壳直接按原文件加载它）', () => {
+test('守卫模块只许引 outsidePress.js，后者不许有 import（lowa-e2e 的壳直接按原文件加载这两个）', () => {
   const src = readFileSync(new URL('../../src/utils/modalFocusGuard.js', import.meta.url), 'utf8')
-  assert.doesNotMatch(src, /^import /m)
+  assert.deepEqual(src.match(/^import .*$/gm), ["import { hasOpening, menuOver } from './outsidePress.js'"])
+  assert.doesNotMatch(readFileSync(new URL('../../src/utils/outsidePress.js', import.meta.url), 'utf8'), /^import /m)
 })
 
 test('客体页窗口拿回焦点且页内无焦点时，覆盖层接住键盘（弹窗关闭后的焦点归还）', () => {

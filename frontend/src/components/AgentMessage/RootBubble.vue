@@ -143,7 +143,7 @@
                   <div class="msg-act-item" @click="pickAction('replace')">{{ $t('chat.replaceSelection') }}</div>
                   <div class="msg-act-item" @click="pickAction('export')">{{ $t('chat.exportAsWord') }}</div>
                </div>
-               <div v-if="showActions" class="msg-act-mask" @click.stop="showActions = false"></div>
+               <div v-if="showActions" class="msg-act-mask" v-awd-outside @click.stop="showActions = false"></div>
             </div>
             </div>
 

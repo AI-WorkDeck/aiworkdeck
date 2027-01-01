@@ -877,7 +877,7 @@
                            <text class="file-name-text">{{ fileChangeLabel(f) }}</text>
                        </view>
                    </view>
-                   <view v-if="showModifiedPopup" class="popup-mask-transparent" @tap.stop="showModifiedPopup = false"></view>
+                   <view v-if="showModifiedPopup" class="popup-mask-transparent" v-awd-outside @tap.stop="showModifiedPopup = false"></view>
                </view>
 
                <!-- New Files -->
@@ -895,8 +895,8 @@
                            <text class="file-name-text">{{ fileChangeLabel(f) }}</text>
                        </view>
                    </view>
-                   <view v-if="showNewPopup" class="popup-mask-transparent"
-                         :style="{ pointerEvents: draggingCreatedFile ? 'none' : '' }" @tap.stop="showNewPopup = false"></view>
+                   <view v-if="showNewPopup" class="popup-mask-transparent" v-awd-outside
+                         :style="{ visibility: draggingCreatedFile ? 'hidden' : '' }" @tap.stop="showNewPopup = false"></view>
                </view>
                <view v-if="legacyFileChanges.length" class="status-btn-wrapper">
                  <button type="button" class="status-btn" @click="showLegacyFilesPopup = !showLegacyFilesPopup">{{ $t('chat.earlierFiles') }}</button>
@@ -1125,7 +1125,7 @@
     <!-- 内置常驻工作流右键菜单：快速切换当前项目版本 / 打开规则与版本编辑器（dev-board#1438） -->
     <Teleport to="body">
     <view v-if="builtinWorkflowMenu.visible && activeMenuWorkflow"
-          class="bw-context-mask"
+          class="bw-context-mask" v-awd-outside
           @tap="closeBuiltinWorkflowContextMenu"
           @contextmenu.prevent="closeBuiltinWorkflowContextMenu">
       <view class="bw-context-menu awd-float"

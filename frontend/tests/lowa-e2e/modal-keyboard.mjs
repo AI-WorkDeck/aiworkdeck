@@ -83,6 +83,7 @@ const hostFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'awd-modal-')),
 fs.writeFileSync(hostFile, HOST_HTML)
 const extraFiles = { '/modal-host.html': hostFile }
 if (fs.existsSync(GUARD_SRC)) extraFiles['/modalFocusGuard.js'] = GUARD_SRC
+extraFiles['/outsidePress.js'] = path.resolve(here, '../../src/utils/outsidePress.js') // the only thing it imports
 const server = await startServer({ extraFiles })
 const browser = await launchBrowser(await loadPuppeteer())
 let failures = 0

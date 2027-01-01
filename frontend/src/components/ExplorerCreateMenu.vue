@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
   <div v-if="visible" class="explorer-create-layer" @mousedown.stop @click.stop @contextmenu.prevent.stop>
-    <div class="explorer-create-mask" @click="close()"></div>
+    <div class="explorer-create-mask" v-awd-outside @click="close(false)"></div>
     <div ref="menu" class="explorer-create-menu awd-float" role="menu" :aria-label="$t('fileTree.newItem')"
       :style="{ left: position.x + 'px', top: position.y + 'px' }" @keydown.stop="onKey($event, false)">
       <div v-for="item in rootItems" :key="item.key" role="menuitem" tabindex="-1"
@@ -174,7 +174,8 @@ export default {
 </script>
 
 <style scoped>
-.explorer-create-layer { position: fixed; inset: 0; z-index: 2200; }
+.explorer-create-layer { position: fixed; inset: 0; z-index: 2200; pointer-events: none; }
+.explorer-create-layer > * { pointer-events: auto; }
 .explorer-create-mask { position: absolute; inset: 0; }
 .explorer-create-menu {
   position: fixed; min-width: 172px; max-width: calc(100vw - 16px); padding: 4px;
