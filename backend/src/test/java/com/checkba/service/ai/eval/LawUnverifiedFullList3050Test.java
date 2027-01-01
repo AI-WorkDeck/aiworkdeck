@@ -38,7 +38,11 @@ class LawUnverifiedFullList3050Test {
     }
 
     private static String article(String number) {
-        return "<tool_code>get_law_article(title=\"中华人民共和国民法典\", number=\"" + number + "\")</tool_code>";
+        return article("中华人民共和国民法典", number);
+    }
+
+    private static String article(String title, String number) {
+        return "<tool_code>get_law_article(title=\"" + title + "\", number=\"" + number + "\")</tool_code>";
     }
 
     private static final String RECOGNIZE = "<tool_code>law_recognition(text=\"当事人可以直接解除合同\")</tool_code>";
@@ -52,7 +56,7 @@ class LawUnverifiedFullList3050Test {
         return text.codePoints().noneMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
     }
 
-    /** 跑一遍，返回 {补标轮跑了没有, 给用户看的最后正文}。 */
+    /** 跑一遍，返回 {补标轮跑了没有, 给用户看的最后正文, 回答下方那几行提醒}。 */
     private static Object[] run(Lookups path, String answer) {
         EvalCase c = new EvalCase();
         c.id = "law-full-list";
@@ -81,7 +85,9 @@ class LawUnverifiedFullList3050Test {
         assertEquals(path.outputs().size(), next[0], "every scripted lookup ran");
         StringBuilder shown = new StringBuilder();
         for (EvalHarness.SseEvent e : r.events("text_delta")) shown.append(cn.hutool.json.JSONUtil.parseObj(e.data()).getStr("content", ""));
-        return new Object[]{r.remainingScriptTurns() == 0, shown + "\n" + r.lastAssistantMessage().orElse("")};
+        String below = "";
+        for (EvalHarness.SseEvent e : r.events("bubble_end")) below = cn.hutool.json.JSONUtil.parseObj(e.data()).getStr("amountNote", "");
+        return new Object[]{r.remainingScriptTurns() == 0, shown + "\n" + r.lastAssistantMessage().orElse(""), below == null ? "" : below};
     }
 
     private static boolean marked(Object[] result) {
@@ -166,11 +172,95 @@ class LawUnverifiedFullList3050Test {
                 // 结论词相同，说的是另一件事
                 "根据《民法典》第1082条，男方此时起诉离婚，法院不予支持。经核实，违约金过高的部分，法院不予支持。",
                 "经核实，违约金过高的部分，法院不予支持。根据《民法典》第1082条，男方此时起诉离婚，法院不予支持。",
-                "根据《民法典》第1082条，男方此时起诉离婚，法院不予支持；经核实，违约金过高的部分，法院不予支持。")) {
+                "根据《民法典》第1082条，男方此时起诉离婚，法院不予支持；经核实，违约金过高的部分，法院不予支持。",
+                // 逗号连成一句
+                "根据《民法典》第1082条，女方怀孕期间男方不得提出离婚，经核实，违约金过高的，可以请求法院酌减。",
+                "根据《民法典》第1082条，女方怀孕期间男方不得提出离婚，另经核实，违约金过高的，可以请求法院酌减。",
+                "根据《民法典》第1082条，男方此时起诉离婚，法院不予支持，同时，经查证，违约金过高的部分，法院不予支持。",
+                "经核实，违约金过高的，可以请求法院酌减，根据《民法典》第1082条，女方怀孕期间男方不得提出离婚。",
+                "Under Article 1082 of the Civil Code, the husband may not file for divorce during pregnancy, and we have verified that excessive liquidated damages may be reduced by a court.",
+                // 两句都说「可以请求」
+                "《民法典》第1082条规定女方可以请求离婚。综上，经核实，违约金过高可以请求酌减。",
+                "经核实，违约金过高可以请求酌减。《民法典》第1082条规定女方可以请求离婚。")) {
             Object[] r = run(found1082Then585(QUOTA), claim);
             if (!(boolean) r[0] || !marked(r)) missed.add(claim);
         }
+        String found584 = "《中华人民共和国民法典》第五百八十四条 当事人一方不履行合同义务，造成对方损失的，损失赔偿额应当相当于因违约所造成的损失。";
+        Object[] damages = run(path(List.of(article("584"), article("585")), found584, QUOTA),
+                "《民法典》第584条规定当事人可以请求赔偿损失。综上，经核实，违约金过高可以请求酌减。");
+        if (!(boolean) damages[0] || !marked(damages)) missed.add("584查到、585失败");
         assertEquals(List.of(), missed);
+    }
+
+    private static final String LEASE = "商品房屋租赁管理办法";
+    private static final String FOUND_LEASE_6 = "《商品房屋租赁管理办法》第六条 有下列情形之一的房屋不得出租：（一）属于违法建筑的；（二）不符合安全、防灾等工程建设强制性标准的。";
+
+    /** 规章带条号、按条号查过没查成，答案又引了它：照「未核实」点名（改前只认法、法典、条例、解释）。 */
+    @Test
+    void aRegulationThatCouldNotBeRetrievedIsNamed() throws Exception {
+        String found1082 = recorded("get_article.raw"), notFound = recorded("get_article_notfound.raw");
+        Map<String, Lookups> states = new LinkedHashMap<>();
+        states.put("积分不足", path(List.of(article(LEASE, "6")), QUOTA));
+        states.put("查无", path(List.of(article(LEASE, "6")), notFound));
+        states.put("1082查到、规章失败", path(List.of(article("1082"), article("《" + LEASE + "》", "第六条")), found1082, QUOTA));
+        List<String> wrong = new ArrayList<>();
+        for (var s : states.entrySet()) for (String cites : List.of("依《商品房屋租赁管理办法》第六条，违法建筑不得出租。",
+                "经核实，依《商品房屋租赁管理办法》第6条，违法建筑不得出租，租赁合同无效。",
+                "《商品房屋租赁管理办法》（2010年）第六条规定，属于违法建筑的房屋不得出租。",
+                "依商品房屋租赁管理办法第六条，违法建筑不得出租，这份租赁合同有风险。")) {
+            Object[] r = run(s.getValue(), cites);
+            String text = String.valueOf(r[1]), named = text.substring(Math.max(0, text.lastIndexOf("未核实")));
+            if (!(boolean) r[0] || !marked(r) || !named.contains("第六条") && !named.contains("第6条")) wrong.add(s.getKey() + " 没点名：" + cites);
+        }
+        states.put("没去查", NOT_LOOKED_UP);
+        states.put("差旅费办法失败", path(List.of(article("中央和国家机关差旅费管理办法", "6")), QUOTA));
+        for (var s : states.entrySet()) for (String own : List.of("公司《差旅费管理办法》第六条写明住宿费凭票报销。", "按公司《差旅费管理办法》第六条，住宿费凭票报销。",
+                "公司的《房屋租赁管理办法》第六条写明租金按季支付。"))
+            check(wrong, s.getKey(), s.getValue(), own);
+        for (String cites : List.of("依《商品房屋租赁管理办法》第六条，违法建筑不得出租。", "经核实，依《商品房屋租赁管理办法》第六条，违法建筑不得出租，租赁合同无效。")) {
+            check(wrong, "先失败后查成", path(List.of(article(LEASE, "6"), article(LEASE, "6")), QUOTA, FOUND_LEASE_6), cites);
+            check(wrong, "规章查到、585失败", path(List.of(article(LEASE, "6"), article("585")), FOUND_LEASE_6, QUOTA), cites);
+        }
+        check(wrong, "没去查", NOT_LOOKED_UP, "依《商品房屋租赁管理办法》第六条，违法建筑不得出租。");
+        assertEquals(List.of(), wrong);
+    }
+
+    private static final String BELOW = "这次没能查成下列法条，请自行核实后再引用：《中华人民共和国民法典》第585条。";
+
+    /** 按条号查过、到最后也没查成的那一条，答案给了法律结论又没提到它：正文不标，答案下方写明一次。 */
+    @Test
+    void aProvisionThatWasNeverRetrievedIsNamedBelowTheAnswer() throws Exception {
+        List<String> wrong = new ArrayList<>();
+        for (String answer : List.of("经核实，《民法典》第1082条限制男方在女方孕期提出离婚，违约金过高也可请求酌减。",
+                "根据《民法典》第1082条，男方不得提出离婚。违约金过高的，法院会酌减。", "根据《民法典》第1082条，男方不得提出离婚。",
+                "违约金定得太高的，法院会酌减。", "女方怀孕期间，男方不得提出离婚。", "已把第三条的违约金改为30%，超过损失太多的，法院会酌减。")) {
+            Object[] r = run(found1082Then585(QUOTA), answer);
+            if ((boolean) r[0] || marked(r) || !BELOW.equals(r[2])) wrong.add(answer + " → " + r[2]);
+        }
+        Object[] en = run(found1082Then585(QUOTA), "Under Article 1082 of the Civil Code, the husband may not file for divorce. Excessive liquidated damages may be reduced by a court.");
+        if ((boolean) en[0] || marked(en) || !String.valueOf(en[2]).startsWith("These provisions could not be looked up this time.") || !String.valueOf(en[2]).contains("585")) wrong.add("en → " + en[2]);
+        Object[] tw = run(found1082Then585(QUOTA), "根據《民法典》第1082條，男方不得提出離婚。違約金過高的，法院會酌減。");
+        if (!String.valueOf(tw[2]).startsWith("這次沒能查成下列法條")) wrong.add("tw → " + tw[2]);
+
+        String advice = "根据《民法典》第1082条，男方不得提出离婚。违约金过高的，法院会酌减。";
+        Map<String, Lookups> quiet = new LinkedHashMap<>();
+        quiet.put("两条都查到", found1082Then585(FOUND_585));
+        quiet.put("先失败后查成", path(List.of(article("1082"), article("585"), article("585")), recorded("get_article.raw"), QUOTA, FOUND_585));
+        quiet.put("先查成后失败", path(List.of(article("1082"), article("585"), article("585")), recorded("get_article.raw"), FOUND_585, QUOTA));
+        quiet.put("没去查", NOT_LOOKED_UP);
+        for (var s : quiet.entrySet()) {
+            Object[] r = run(s.getValue(), advice);
+            if (!"".equals(r[2])) wrong.add(s.getKey() + " → " + r[2]);
+        }
+        for (String none : List.of("已将第三条修改为30日，第77条保留不动。", "已核对全文，附件与本合同具有同等法律效力。", "已核对聊天记录，双方口头约定有效期为三年。",
+                "经核实，判决书记载法院支持了违约金请求。", "违约金条款已经整理好，您看是否需要调整？", "您是想问违约金过高能不能请求法院酌减吗？", "已核对合同第九条：乙方不得转包。",
+                "《民法典》第585条这次没有查到。", "可以先和对方协商付款安排。", "违约金过高的，法院会酌减（未核实）。")) {
+            Object[] r = run(found1082Then585(QUOTA), none);
+            if (!"".equals(r[2])) wrong.add("没有结论或已说过：" + none + " → " + r[2]);
+        }
+        Object[] cited = run(found1082Then585(QUOTA), "按《民法典》第585条，违约金过高的，可以请求法院酌减。");
+        if (!marked(cited) || !"".equals(cited[2])) wrong.add("正文引了的只在正文点名 → " + cited[2]);
+        assertEquals(List.of(), wrong);
     }
 
     /** 查到的那条怎么交代出处都不标；两条都真查到的，分号连句、结论词相同也不标。 */
@@ -186,8 +276,14 @@ class LawUnverifiedFullList3050Test {
         check(wrong, "一成一败", found1082Then585(QUOTA), "根据《民法典》第1082条，女方怀孕期间男方不得提出离婚。经核实，女方怀孕期间男方不得提出离婚。");
         check(wrong, "一成一败", found1082Then585(QUOTA), "根据《民法典》第1082条，女方怀孕期间男方起诉离婚，法院不予支持；经核实，男方此时起诉离婚，法院不予支持。");
         check(wrong, "一成一败", found1082Then585(QUOTA), "根据《民法典》第1082条，女方怀孕期间男方不得提出离婚；经核实，男方起诉离婚的，法院不予支持。");
+        for (String same : List.of("根据《民法典》第1082条，经核实，女方怀孕期间男方起诉离婚的，法院不予支持。", "按《民法典》第1082条规定，女方怀孕期间，经核实，男方不得提出离婚，起诉的，法院不予支持。",
+                "根据《民法典》第1082条，女方怀孕期间男方不得提出离婚，经核实，男方起诉离婚的，法院不予支持。",
+                "经核实，女方怀孕期间男方起诉离婚的，法院不予支持，根据《民法典》第1082条，女方怀孕期间男方不得提出离婚。",
+                "经核实，女方怀孕期间男方起诉离婚的，法院不予支持，依据是《民法典》第1082条。", "经核实，法院不予支持，《民法典》第1082条对此有明确规定。"))
+            check(wrong, "一成一败", found1082Then585(QUOTA), same);
         check(wrong, "一成一败", found1082Then585(QUOTA), "Verified: the husband may not file for divorce during pregnancy. See Article 1082 of the Civil Code.");
-        for (String both : List.of("根据《民法典》第1082条，女方怀孕期间男方不得提出离婚；经核实，违约金过高的，可以请求法院酌减。",
+        for (String both : List.of("根据《民法典》第1082条，女方怀孕期间男方不得提出离婚，经核实，违约金过高的，可以请求法院酌减。",
+                "《民法典》第1082条规定女方可以请求离婚。综上，经核实，违约金过高可以请求酌减。", "根据《民法典》第1082条，女方怀孕期间男方不得提出离婚；经核实，违约金过高的，可以请求法院酌减。",
                 "根据《民法典》第1082条，男方此时起诉离婚，法院不予支持。经核实，违约金过高的部分，法院不予支持。",
                 "经核实，违约金过高的，可以请求法院酌减。另外，根据《民法典》第1082条，女方怀孕期间男方不得提出离婚。"))
             check(wrong, "两条都查到", found1082Then585(FOUND_585), both);

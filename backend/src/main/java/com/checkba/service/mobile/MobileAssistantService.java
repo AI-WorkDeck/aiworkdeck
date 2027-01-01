@@ -706,11 +706,15 @@ public class MobileAssistantService {
         var basis=new LegalSourceCheck.Basis(given);
         cited.removeIf(c -> !policy.isExplicitlyFailed(c) && LegalSourceCheck.known(c,basis,Map.of()));
         var notes=new ArrayList<String>();
-        if(!cited.isEmpty()) {
-            notes.add(com.checkba.service.assignment.AssignmentTexts.legalSourceNotice(answer,LegalSourceCheck.named(cited),List.of()));
+        var named=new ArrayList<>(LegalSourceCheck.named(cited));
+        named.addAll(policy.unretrievedRegulations(answer));
+        if(!named.isEmpty()) {
+            notes.add(com.checkba.service.assignment.AssignmentTexts.legalSourceNotice(answer,named,List.of()));
         } else if(policy.hasUnverifiedClaim(answer)) {
             notes.add(policy.mobileClaimFallbackNotice(answer));
         }
+        String neverRetrieved=policy.neverRetrievedNotice(answer,cited);
+        if(!neverRetrieved.isEmpty()) notes.add(neverRetrieved);
         if(content!=null) {
             String mismatch=content.notice(answer);
             if(!mismatch.isEmpty()) notes.add(mismatch);

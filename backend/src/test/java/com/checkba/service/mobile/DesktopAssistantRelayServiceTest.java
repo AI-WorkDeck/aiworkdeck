@@ -678,6 +678,8 @@ class DesktopAssistantRelayServiceTest {
             laws.add(AssignmentTexts.legalCheckUnfinishedNotice(text));
             laws.add(AssignmentTexts.lawContentMismatchNotice(text, List.of("30%")));
         }
+        laws.addAll(List.of("这次没能查成下列法条，请自行核实后再引用：《民法典》第585条。", "這次沒能查成下列法條，請自行核實後再引用：《民法典》第585條。",
+                "These provisions could not be looked up this time. Please verify them yourself before relying on them: Article 585 of the Civil Code."));
         laws.add(laws.get(0) + "\n" + laws.get(2));
         String conversation = null;
         List<String> expected = new ArrayList<>();

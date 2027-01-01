@@ -375,10 +375,30 @@ public final class AssignmentTexts {
                 "The sources of the cited legal provisions could not be fully checked this time. Please verify them yourself before relying on them.");
     }
 
-    /** 上面两句和条文对不上那一句的开头（简、繁、英）。 */
+    /**
+     * 这一轮按条号查过、到最后也没查成的条文（名字、条号），回答给了法律结论又没提到它时写在回答下方，最多五条（dev-board#3050）。
+     * 只进对话，**绝不写进草稿文件或修订建议的改动**。
+     */
+    public static String neverRetrievedNotice(String text, java.util.List<java.util.Map.Entry<String, String>> articles) {
+        java.util.List<String> zh = new java.util.ArrayList<>(), en = new java.util.ArrayList<>();
+        for (var a : articles.subList(0, Math.min(5, articles.size()))) {
+            String[] no = a.getValue().split("\\.", 2);
+            boolean han = a.getKey().codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN);
+            String law = han ? "《" + a.getKey() + "》" : a.getKey();
+            zh.add((han ? law : law + " ") + "第" + no[0] + "条" + (no.length > 1 ? "之" + com.checkba.service.legal.cn.ChineseNumerals.toChinese(Integer.parseInt(no[1])) : ""));
+            en.add("Article " + String.join("-", no) + " of " + (han ? "" : "the ") + law);
+        }
+        boolean more = articles.size() > 5;
+        String named = String.join("、", zh) + (more ? "等" : "") + "。";
+        return inTextLanguage(text, "这次没能查成下列法条，请自行核实后再引用：" + named,
+                "這次沒能查成下列法條，請自行核實後再引用：" + ZhHantConverter.toTraditional(named),
+                "These provisions could not be looked up this time. Please verify them yourself before relying on them: " + String.join("; ", en) + (more ? "; and others." : "."));
+    }
+
+    /** 上面几句和条文对不上那一句的开头（简、繁、英）。 */
     private static final java.util.regex.Pattern LEGAL_NOTICE = java.util.regex.Pattern.compile(
             "(?m)^(?:未核实：下列法条或利率|未核實：下列法條或利率|Not verified: no source was found|这次没能核对完法条出处|這次沒能核對完法條出處"
-                    + "|The sources of the cited legal provisions|请核对条文内容：|請核對條文內容：|Please check the statute text:)");
+                    + "|The sources of the cited legal provisions|这次没能查成下列法条|這次沒能查成下列法條|These provisions could not be looked up this time|请核对条文内容：|請核對條文內容：|Please check the statute text:)");
 
     /** 回答下方那几行提醒里说法条的部分；金额的总在最前（AgentOrchestrator.sourceNotice），不带。没有就是空串。 */
     public static String legalPart(String note) {

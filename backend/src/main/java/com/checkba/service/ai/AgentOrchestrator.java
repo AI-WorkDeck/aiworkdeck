@@ -314,8 +314,10 @@ public class AgentOrchestrator {
             guard.writtenTexts.forEach(t -> written.addAll(LegalSourceCheck.find(t)));
         }
         List<LegalSourceCheck.Item> citedAll = List.copyOf(cited);
+        boolean looksAtLaw = !amountsOnly && !LegalSourceCheck.machineRead(answer);
         if (amounts.isEmpty() && cited.isEmpty() && written.isEmpty()
-                && (amountsOnly || guard.lawContent.notice(answer).isEmpty())) return "";
+                && (amountsOnly || guard.lawContent.notice(answer).isEmpty())
+                && (!looksAtLaw || guard.lawSource.neverRetrievedNotice(answer, written).isEmpty())) return "";
         guard.opinionInstructions.forEach(s -> {
             FileReadLedger.noteGiven(conversationId, s);
             FileReadLedger.noteLegal(conversationId, null, LegalSourceCheck.fromUser(s));
@@ -366,6 +368,9 @@ public class AgentOrchestrator {
         if (!cited.isEmpty() || !written.isEmpty()) notes.add(com.checkba.service.assignment.AssignmentTexts.legalSourceNotice(
                 answer, LegalSourceCheck.named(cited), LegalSourceCheck.named(written)));
         if (unfinished) notes.add(com.checkba.service.assignment.AssignmentTexts.legalCheckUnfinishedNotice(answer));
+        // 按条号查过、到最后也没查成的，回答里没提到也要说（dev-board#3050）
+        String neverRetrieved = looksAtLaw ? guard.lawSource.neverRetrievedNotice(answer, written) : "";
+        if (!neverRetrieved.isEmpty()) notes.add(neverRetrieved);
         if (!amountsOnly) {
             String mismatch = guard.lawContent.notice(answer);
             if (!mismatch.isEmpty()) notes.add(mismatch);
