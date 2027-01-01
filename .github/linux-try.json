@@ -1,8 +1,8 @@
 {
   "items": [
     {
-      "commit": "49b83fd026b277ad6cec49900cfffd094b57bf7c",
-      "tests": "ExtractionRunServicePostgresTest,ExtractionColumnTypeRepairPostgresTest"
+      "commit": "9b69399080fdf4d03d0488e1356cc7e530b18438",
+      "tests": "H2*Test,DesktopDatabase*Test"
     }
   ]
 }
