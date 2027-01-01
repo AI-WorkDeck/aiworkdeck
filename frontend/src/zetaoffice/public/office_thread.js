@@ -5571,14 +5571,14 @@ function readTableShape(table) {
   try { return tableShape(table); } catch (e) { return { error: '读取表格失败: ' + errStr(e) }; }
 }
 // Deleting a row renumbers the footnotes and fields that stay. A cell of `now` whose text is new to the table gets `like`, its
-// text with those numbers left open, and sameText takes either. They are found in the flat ODF (cellEdges): a field that the
-// API has handed out makes that export fail once its row is deleted and brought back.
-function openNumbers(name, before, now) {
+// text with those numbers left open, and sameText takes either. They are found in the docx (cellEdges), not by
+// asking the API for the fields.
+function openNumbers(before, now) {
   const known = new Set();
   before.grid.forEach(function (l) { l.forEach(function (c) { known.add(c.t); }); });
   if (now.grid.every(function (l) { return l.every(function (c) { return known.has(c.t); }); })) return now;
   try {
-    const rows = cellEdges(name, now);
+    const rows = cellEdges(now);
     now.grid.forEach(function (l, r) {
       l.filter(function (c) { return c.s > 0; }).forEach(function (c, i) { if (!known.has(c.t)) c.like = openParts(rows, rows[r][i]); });
     });
@@ -5586,22 +5586,17 @@ function openNumbers(name, before, now) {
   return now;
 }
 function openParts(rows, cell) {
-  const parts = (rows.docx ? docxParts : numbersLeftOpen)(rows.xml.slice(cell[2], cell[3]));
+  const parts = docxParts(rows.xml.slice(cell[2], cell[3]));
   return parts.length < 2 ? null : parts;
 }
-// The text of a cell without white space, cut at the numbers the document fills in and at a table.
-function numbersLeftOpen(xml) {
-  const parts = xml.replace(/<office:annotation[ >][^]*?<\/office:annotation>/g, '').replace(/<table:table[ >][^]*<\/table:table>/, '\uFFFC')
-    .replace(/<text:note [^]*?<\/text:note>|<(text:(?!(?:p|h|a|span|ruby|ruby-base)[ >])[\w-]+)(?: [^>]*)?>[^<]*<\/\1>|<text:change [^>]*>/g, '\uFFFC')
-    .split(/<[^>]*>/).join('').replace(/\s+/g, '').split('\uFFFC');
-  return parts.map(function (k) { return k.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'); });
-}
-// The same for a cell in a docx. Everything in it that is not plain text is left open.
+// The text of a cell of a docx without white space, cut at the numbers the document fills in, at a table and at all else that is not plain text.
 function docxParts(xml) {
   const field = /<w:fldChar (?=[^>]*"begin")[^>]*>(?:(?!<w:fldChar [^>]*"begin")[^])*?<w:fldChar (?=[^>]*"end")[^>]*>/g;
-  let x = xml.replace(/<w:tbl>[^]*<\/w:tbl>|<(mc:AlternateContent|w:drawing|w:pict|w:object|w:fldSimple|w:del|w:moveFrom)[ >][^]*?<\/\1>/g, '\uFFFC');
+  let x = xml.replace(/<w:tbl>[^]*<\/w:tbl>|<(mc:AlternateContent|w:drawing|w:pict|w:object|w:fldSimple|w:instrText|w:del|w:moveFrom|w:rt|m:oMath)[ >][^]*?<\/\1>/g, '\uFFFC');
   for (let last = ''; last !== x;) { last = x; x = x.replace(field, '\uFFFC'); }
-  return numbersLeftOpen(x.replace(/<w:(?:footnoteReference|endnoteReference|sym|noBreakHyphen|softHyphen|pgNum)(?: [^>]*)?\/>/g, '\uFFFC'));
+  const parts = x.replace(/<w:(?:footnoteReference|endnoteReference|sym|noBreakHyphen|softHyphen|pgNum)(?: [^>]*)?\/>/g, '\uFFFC')
+    .split(/<[^>]*>/).join('').replace(/\s+/g, '').split('\uFFFC');
+  return parts.map(function (k) { return k.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'); });
 }
 function fits(parts, text) {
   const t = text.replace(/\s+/g, ''), last = parts[parts.length - 1], end = t.length - last.length;
@@ -5644,53 +5639,49 @@ function mergedCellsRefusal() {
   return tableRefusal('TABLE_MERGED_CELLS', '这张表有合并单元格，没有删除，请手动处理。（表格一格都没有改动。请把这句话告诉用户，不要说已经删除，也不要换别的办法去删。）');
 }
 // Left and right edge of every cell, row by row, without the cells covered from above. Rows can have the same number of cells and
-// still be merged at different places, and nothing in the API shows it; the flat ODF of the document does. null: not found out.
+// still be merged at different places, and nothing in the API shows it; the docx of the document does. null: not found out.
 // Each cell also has where its content begins and ends in .xml.
-// The engine (r17) often cannot write the flat ODF any more once a row or column with a field in it was deleted and brought back,
-// in this table or another one; it still writes a docx, which has the merges too.
-function cellEdges(name, before) {
-  try { return odfCellEdges(name, before); }
-  catch (e) { log('cellEdges: ' + errStr(e)); return docxCellEdges(before); }
-}
-function storeAside(url, args) {
-  const wasModified = xModel.isModified();
-  exportInFlight = true;   // as in export_pdf: storing reports the document modified
-  try { xModel.storeToURL(url, args); }
-  finally {
-    try { if (!!xModel.isModified() !== !!wasModified) xModel.setModified(!!wasModified); } catch (e) { /* ignore */ }
-    exportInFlight = false;
-  }
-}
-// A docx has no table names: it is the table with as many cells in every row, and of several such the one with the same text.
-// null when those are merged at different places.
-function docxCellEdges(before) {
+// Never from the flat ODF, which has the merges by table name: once a row or column with a field in it was deleted and brought back,
+// the engine (r17) breaks off in the middle of that export, and the document is left with "modified" and change tracking switched off:
+// nothing is saved by itself any more. The docx is what the document is saved as anyway.
+function cellEdges(before) {
   const url = 'file:///tmp/awd_cell_edges.docx', sfa = css.ucb.SimpleFileAccess.create(context);
   const grid = before.grid.map(function (l) { return l.filter(function (c) { return c.s > 0; }); });
   let found = [];
   try {
-    storeAside(url, [mkProp('Overwrite', true), mkProp('FilterName', 'MS Word 2007 XML')]);
+    const wasModified = xModel.isModified();
+    exportInFlight = true;   // as in export_pdf: storing reports the document modified
+    try { xModel.storeToURL(url, [mkProp('Overwrite', true), mkProp('FilterName', 'MS Word 2007 XML')]); }
+    finally {
+      try { if (!!xModel.isModified() !== !!wasModified) xModel.setModified(!!wasModified); } catch (e) { /* ignore */ }
+      exportInFlight = false;
+    }
     const names = Array.from(css.packages.zip.ZipFileAccess.createWithURL(context, url).getElementNames());
-    for (const part of names.filter(function (n) { return /^word\/(document|header\d+|footer\d+)\.xml$/.test(n); })) {
+    for (const part of names.filter(function (n) { return /^word\/(document|header\d+|footer\d+|footnotes|endnotes)\.xml$/.test(n); })) {
       const xml = new TextDecoder().decode(byteStringToU8(zipEntryByteString(url, part)));
       for (const rows of docxTables(xml.replace(/<w:(tblGrid|trPr|tcPr)Change[ >][^]*?<\/w:\1Change>/g, ''))) {   // how it was before a tracked change
         if (rows.length === grid.length && rows.every(function (l, r) { return l.length === grid[r].length && l.every(function (k) { return k[1] > k[0]; }); })) found.push(rows);
       }
     }
   } finally { try { sfa.kill(url); } catch (e) { /* not written */ } }
-  if (found.length > 1) {
+  // A docx has no table names. The only table with as many cells in every row is the one; of several it is the one with the same text.
+  const all = xModel.getTextTables(), cells = [].concat.apply([], grid).filter(function (c) { return c.s > 0; }).length;
+  let alike = 0;
+  for (let i = all.getCount() - 1; i >= 0; i--) if (all.getByIndex(i).getCellNames().length === cells) alike++;
+  if (alike !== 1 || found.length !== 1) {
     found = found.filter(function (rows) {
       return rows.every(function (l, r) { return l.every(function (k, i) { return fits(docxParts(rows.xml.slice(k[2], k[3])), grid[r][i].t); }); });
     });
   }
   const places = function (rows) { return JSON.stringify(rows.map(function (l) { return l.map(function (k) { return [k[0], k[1]]; }); })); };
-  return found.length && found.every(function (rows) { return places(rows) === places(found[0]); }) ? found[0] : null;
+  return found.length && found.every(function (rows) { return places(rows) === places(found[0]); }) ? found[0] : null;   // merged at different places: no telling which
 }
 // Every table of a part of a docx, as cellEdges has them.
 function docxTables(xml) {
   const all = [], open = [], tags = /<(\/?)w:(tbl|tr|tc|gridCol|gridBefore|gridSpan|vMerge)(?=[ \/>])([^>]*)>/g;
   for (let m; (m = tags.exec(xml));) {
     const t = open[open.length - 1], val = Number((/ w:(?:val|w)="(\d+)"/.exec(m[3]) || [])[1]);
-    if (m[2] === 'tbl') { if (m[1]) all.push(open.pop().rows); else open.push({ edges: [0], rows: Object.assign([], { xml: xml, docx: true }), col: 0, cell: null }); }
+    if (m[2] === 'tbl') { if (m[1]) all.push(open.pop().rows); else open.push({ edges: [0], rows: Object.assign([], { xml: xml }), col: 0, cell: null }); }
     else if (!t) continue;
     else if (m[2] === 'gridCol') t.edges.push(t.edges[t.edges.length - 1] + val);
     else if (m[2] === 'gridBefore') t.col += val;
@@ -5706,45 +5697,6 @@ function docxTables(xml) {
   }
   return all;
 }
-function odfCellEdges(name, before) {
-  const chunks = [];
-  const sink = zetajs.unoObject([css.io.XOutputStream], {
-    writeBytes(seq) {
-      const b = new Uint8Array(seq.buffer ? seq.buffer.slice(seq.byteOffset, seq.byteOffset + seq.byteLength) : seq);
-      if (b.includes(60) || b.includes(62)) chunks.push(b);   // neither < nor >: the inside of a picture, not kept
-    },
-    flush() {},
-    closeOutput() {},
-  });
-  storeAside('private:stream', [mkProp('OutputStream', sink), mkProp('Overwrite', true), mkProp('FilterName', 'OpenDocument Text Flat XML')]);
-  const utf8 = new TextDecoder();
-  const xml = chunks.map(function (b) { return utf8.decode(b, { stream: true }); }).join('') + utf8.decode();
-  const attr = function (tag, key) { const m = new RegExp(' ' + key + '="([^"]*)"').exec(tag); return m && m[1]; };
-  const escaped = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const from = xml.lastIndexOf('<table:table table:name="' + escaped + '"');
-  if (from < 0) return null;
-  const widths = {}, edges = [0], rows = [], tags = /<(\/?)table:(table|table-column|table-row|table-cell|covered-table-cell)(?=[ \/>])[^>]*>/g;
-  for (const m of xml.matchAll(/<style:style style:name="([^"]*)" style:family="table-column"[^>]*>\s*<style:table-column-properties [^>]*?style:column-width="([\d.]+)/g)) widths[m[1]] = Number(m[2]);
-  tags.lastIndex = from;
-  for (let m, depth = 0, col = 0; (m = tags.exec(xml));) {
-    if (m[2] === 'table') { depth += m[1] ? -1 : 1; if (!depth) break; continue; }
-    if (depth !== 1) continue;
-    if (m[1]) { if (m[2] === 'table-cell') rows[rows.length - 1].slice(-1)[0][3] = m.index; continue; }
-    if (m[2] === 'table-column') {
-      const w = widths[attr(m[0], 'table:style-name')];
-      if (!w) return null;
-      for (let n = Number(attr(m[0], 'table:number-columns-repeated')) || 1; n > 0; n--) edges.push(edges[edges.length - 1] + w);
-    } else if (m[2] === 'table-row') { rows.push([]); col = 0; }
-    else {
-      const end = col + (Number(attr(m[0], 'table:number-columns-spanned')) || 1);
-      if (m[2] === 'table-cell') rows[rows.length - 1].push([edges[col], edges[end], tags.lastIndex, tags.lastIndex]);
-      col++;
-    }
-  }
-  if (rows.length !== before.rows || rows.some(function (l) { return l.some(function (k) { return !(k[1] > k[0]); }); })) return null;
-  rows.xml = xml;
-  return rows;
-}
 // Does every row have cells of its own exactly at the columns [c, c + count) of the widest row? Edges a little apart (dragged by
 // hand in Word) are the same column.
 function columnsLineUp(rows, before, c, count) {
@@ -5759,10 +5711,10 @@ function columnsLineUp(rows, before, c, count) {
   });
 }
 // Is any cell of the table merged? What cannot be found out counts as merged.
-function mayHaveMergedCells(name, shape) {
+function mayHaveMergedCells(shape) {
   if (hasMergedCells(shape)) return true;
   try {
-    const rows = cellEdges(name, shape);
+    const rows = cellEdges(shape);
     for (let c = 0; rows && c < shape.cols; c++) if (!columnsLineUp(rows, shape, c, 1)) return true;
     return !rows;
   } catch (e) { log('cellEdges: ' + errStr(e)); return true; }
@@ -5772,7 +5724,7 @@ function mayHaveMergedCells(name, shape) {
 // wrongly, those whose cell in the first column or row (`heads`) begins with a table. Returns the reply, or null.
 function innerTableRefusal(r, before, title, heads) {
   if (!r.inner) return null;
-  if (mayHaveMergedCells(r.name, before)) return mergedCellsRefusal();
+  if (mayHaveMergedCells(before)) return mergedCellsRefusal();
   return heads.some(function (name) { return !r.table.getCellByName(name).createEnumeration().nextElement().supportsService('com.sun.star.text.Paragraph'); })
     ? tableFail(title + '未生效，表格没有改动：格子里还有一张表，这里删不准，请手动处理') : null;
 }
@@ -5798,7 +5750,7 @@ function changeTable(p, r, before, title, attempts, check, refusal) {
     let now = null;
     try { now = tableShape(r.table, before.walked); }
     catch (e) { now = tableShape(xModel.getTextTables().getByName(r.name), before.walked); }   // gone and brought back by undo
-    return openNumbers(r.name, before, now);
+    return openNumbers(before, now);
   };
   let why = '';
   for (let i = 0; i < attempts.length; i++) {
@@ -13750,7 +13702,7 @@ const EXEC = {
     try {
       merged = !tableIsPlain(r.table, dims.rows, dims.cols);
       if (merged) dims.cols = widestRow(r.table, dims.cols, maxRows);
-      else if (p.checkMerged) merged = mayHaveMergedCells(r.name, tableShape(r.table));
+      else if (p.checkMerged) merged = mayHaveMergedCells(tableShape(r.table));
     } catch (e) { merged = true; log('table_read: ' + errStr(e)); }
     const maxCols = Math.min(dims.cols, Math.max(1, Number(p.maxCols) || 30));
     const cells = [];
@@ -13959,7 +13911,7 @@ const EXEC = {
     if (strict && before.grid.some(function (l) { return l.length === before.cols && l.slice(c, c + count).some(function (k) { return k.s !== 1; }); })) return mergedCellsRefusal();
     if (!r.inner && (strict || !merged)) {
       let edges = null;
-      try { edges = cellEdges(r.name, before); } catch (e) { log('cellEdges: ' + errStr(e)); }
+      try { edges = cellEdges(before); } catch (e) { log('cellEdges: ' + errStr(e)); }
       if (!edges || !columnsLineUp(edges, before, c, count)) return mergedCellsRefusal();   // not found out: as if merged
     }
     const attempts = [];
