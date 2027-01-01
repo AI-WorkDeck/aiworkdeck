@@ -572,3 +572,58 @@ test('how many characters a key puts in', () => {
   for (const k of ['z', 'Z', 'y', 'b']) assert.equal(n(k, { metaKey: true }), 0, k)
   for (const [k, o] of [['Enter'], ['Backspace'], ['Process', { keyCode: 229 }], ['v', { ctrlKey: true }], ['a', { isComposing: true }]]) assert.equal(n(k, o), null, k)
 })
+
+// The whole page process stopped: it cannot even report its keys. The desktop shell says that there was one.
+const desk = (answer, extra) => typist(answer, { webviewEl: { getWebContentsId: () => 7 }, ...extra })
+test('the page itself stopped and keys are typed: not "saved" after three seconds, told after ten, a minute and five minutes as ever', async () => {
+  const vm = desk(() => undefined, { realRecovery: true, remountEditor: async () => { vm.remounts++; vm.ready = false } })
+  await pass(vm, 30); assert.equal(bar(vm), 'saved', 'nobody typed')
+  vm.onEditorKey(7)
+  await pass(vm, 2); assert.equal(bar(vm), 'saved')
+  await pass(vm, 1); assert.equal(bar(vm), 'processing')
+  await pass(vm, 6); assert.equal(!!vm.engineSilent, false)
+  await pass(vm, 1); assert.equal(vm.engineSilent, true); assert.equal(bar(vm), 'notResponding')
+  await pass(vm, 50); assert.equal(vm.engineSilentLong, true)
+  await pass(vm, 238); assert.equal(vm.remounts, 0)
+  await pass(vm, 4); assert.equal(vm.remounts, 1)
+  vm.ready = true; vm.statusKey = 'ready'
+  await vm.afterEngineRenewed()
+  assert.match(vm.engineNotice, /editor\.engineWordsUnsure/); assert.notEqual(bar(vm), 'saved')
+})
+test('the page runs: typing for a minute shows nothing, whether or not the page reports the key', async () => {
+  for (const reported of [true, false]) {
+    const vm = desk(() => ({ success: true }))
+    await pass(vm, 60, () => { vm.onEditorKey(7); if (reported) vm.say({ type: 'user-input' }); assert.equal(!!vm.engineSilent, false); assert.equal(!!vm.engineWaiting, false) })
+    await pass(vm, 4); assert.equal(bar(vm), 'saved'); assert.equal(vm._keysUnseen, false); assert.deepEqual(vm.gone, [])
+  }
+})
+test('a key in another editor, or before the page is there, is not a key in this one', async () => {
+  const vm = desk(() => undefined)
+  vm.onEditorKey(8)
+  vm.webviewEl = { getWebContentsId() { throw new Error('not attached') } }; vm.onEditorKey(7)
+  vm.webviewEl = null; vm.onEditorKey(7); vm.onEditorKey(undefined)
+  await pass(vm, 30)
+  assert.equal(bar(vm), 'saved'); assert.deepEqual(vm.asked, [])
+})
+test('the page goes on: its keys come in and are saved, the notice goes; they never come, and it says to check', async () => {
+  for (const arrive of [true, false]) {
+    let up = false
+    const vm = desk(() => (up ? { success: true } : undefined))
+    vm.onEditorKey(7); await pass(vm, 12); assert.equal(vm.engineSilent, true)
+    up = true; vm._engineAsked = false
+    await pass(vm, 1)
+    if (arrive) { vm.type('a'); vm.dirty = true }
+    await pass(vm, 5); assert.equal(vm.engineSilent, true)
+    assert.equal(bar(vm), arrive ? 'pendingSave' : 'wordsNotSaved')
+    if (!arrive) continue
+    vm.dirty = false; vm._typing.confirm(vm._typing.seq()); await pass(vm, 1)
+    assert.equal(vm.engineSilent, false); assert.equal(bar(vm), 'saved')
+  }
+})
+test('the page reported three characters, then stopped with more typed: it says words are missing, not "three"', async () => {
+  const vm = desk(() => undefined, { realRecovery: true, remountEditor: async () => { vm.remounts++; vm.ready = false } })
+  vm.type('abc'); vm.onEditorKey(7); await pass(vm, 301)
+  assert.equal(vm.remounts, 1); vm.ready = true; vm.statusKey = 'ready'
+  await vm.afterEngineRenewed()
+  assert.ok(vm.engineNotice.startsWith('editor.engineWordsLost'), vm.engineNotice); assert.doesNotMatch(vm.engineNotice, /Count/)
+})

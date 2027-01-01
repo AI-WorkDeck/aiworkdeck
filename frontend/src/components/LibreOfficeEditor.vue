@@ -1065,6 +1065,7 @@ export default {
     this._onIdentityUpdated = () => { authorNames().refresh(); currentUserIdCache = null; this.resolveRedlineAuthor() }
     uni.$on('awd:identity-updated', this._onIdentityUpdated)
     this._engineWatchTimer = setInterval(() => this.watchEngine(), WATCH_TICK_MS)
+    this._editorKeyUnsubscribe = host.zetaoffice?.onEditorKey?.(id => this.onEditorKey(id))
     this.watchBackendHealth()
     this._onEvidenceDragStart = () => {
       this.evidenceDropArmed = true
@@ -1159,6 +1160,7 @@ export default {
     clearTimeout(this._ceilingGuardTimer)
     clearTimeout(this._typingProbeTimer)
     clearInterval(this._engineWatchTimer)
+    this._editorKeyUnsubscribe?.()
     this._provSeq = (this._provSeq || 0) + 1
     if (this._writingHost) { this._writingHost.destroy(); this._writingHost = null }
     if (this._inlineReviewHost) { this._inlineReviewHost.destroy(); this._inlineReviewHost = null }
@@ -2923,6 +2925,7 @@ export default {
         } else if (msg.type === 'composition-aborted') {
           this.notifyDroppedHandoffInput({ reason: 'compositionAborted', text: msg.text || '' })
         } else if (msg.type === 'user-input') {
+          this._keysUnseen = false
           if (msg.edit) this.noteTyping(msg.characters)
           this._engineWatch?.gave()
           if (!this.isEditorInputActive()) return
@@ -3427,6 +3430,15 @@ export default {
       clearTimeout(this._typingProbeTimer)
       this._typingProbeTimer = setTimeout(() => this.probeTyping(), 1000)
     },
+    // dev-board#3178: the desktop shell saw a key go to an editor page. A page that runs reports the key itself and
+    // knows what it was; a page whose process has stopped reports nothing, and this is all there is to go by.
+    onEditorKey(id) {
+      let own = null
+      try { own = this.webviewEl?.getWebContentsId?.() } catch (e) { /* not attached yet */ }
+      if (own == null || id !== own) return
+      this._keysUnseen = true
+      this._engineWatch?.gave()
+    },
     // Only asks; it never marks the document unsaved. A change that is there is reported by the engine as before.
     async probeTyping() {
       const typing = this._typing, executor = this.executor
@@ -3457,11 +3469,12 @@ export default {
       const exporting = this.saving ? this._exporting : null
       const unsaved = (!!this.dirty && !this.savedCopyName) || !!exporting?.changes || !!prev?.unsaved
       const copyName = this._textLossShownName || prev?.copyName || '' // edits kept in a copy are not lost: the notice names it (dev-board#2775)
-      const unsure = !unsaved && !!(this.saving || this._typing?.unsure() || this.latestUnsaved || this.saveUnconfirmed || this._imeComposing ||
+      const unsure = !unsaved && !!(this.saving || this._typing?.unsure() || this._keysUnseen || this.latestUnsaved || this.saveUnconfirmed || this._imeComposing ||
         this.calcCellEditing || this._calcCellEditLive || this._inputHandoff?.pendingCount?.() > 0 || this._inputHandoff?.isReplaying?.() || prev?.unsure)
       // Typed on an engine that did not answer: not in the file, and that is certain unless a save was on its way.
       // How many, when each key was a character.
-      const gone = silent && (!this.saving || exporting) && !this.saveUnconfirmed ? this._typing?.missingAfter(0) || 0 : 0
+      const counted = silent && (!this.saving || exporting) && !this.saveUnconfirmed ? this._typing?.missingAfter(0) || 0 : 0
+      const gone = counted && this._keysUnseen ? -1 : counted // more keys than the page could report
       const wordsGone = prev?.wordsGone ? (gone ? -1 : prev.wordsGone) : gone
       this.engineWaiting = this.engineSilent = this.engineSilentLong = this.engineWordsMissing = false
       this._engineRenewal = { kind: 'crashed', unsaved, unsure, wordsGone, copyName, lastSavedAt: this._savedContentAt || this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
@@ -3470,6 +3483,7 @@ export default {
       if (unsaved || unsure) this._lossToTell = true
       if (unsaved || unsure) this.savedThisSession = false // nothing says "saved" over words that may be missing
       this._typing = null
+      this._keysUnseen = false
       // 崩溃风暴防抖：起不来的引擎会连着 gone 好几次，别陷进重启循环。停在可重试的面板上，不留一块不会动的画面。
       if (this._guestGoneAt && Date.now() - this._guestGoneAt < 10000) {
         this.appendLog('render-process-gone 再次发生（10s 内），不再重启：' + reason)
@@ -3539,14 +3553,18 @@ export default {
       if (this.engineWaiting) {
         if (silent >= Math.max(STALL_TELL_MS, Math.min(STALL_CLOSE_MS, STALL_TELL_FACTOR * (this._fileWorkMs || 0)), watch.inHandMs()) && watch.waitedMs() >= STALL_DOUBT_MS) {
           this.engineSilent = true
+          this._unseenLooks = 0
           if (silent >= STALL_CLOSE_MS) this.engineSilentLong = true
           this.engineWordsMissing = this._changedSinceTold = false
         }
         return
       }
       if (this.dirty || this.saving) this._changedSinceTold = true
+      if (!this.engineSilent && !watch.owes()) this._keysUnseen = false // the page runs and had nothing to report
       if (!this.engineSilent || this.engineWordsMissing || watch.owes() || this.dirty || this.saving || this._imeComposing) return
       if (this._typing?.unsure()) this.probeTyping()
+      // it answers, but the keys never came out of the page: a moment for them to arrive, then they are missing
+      else if (this._keysUnseen) { if (++this._unseenLooks > 2) { this._keysUnseen = false; this.engineWordsMissing = true } }
       else this.engineSilent = this.engineSilentLong = false
     },
     /** Closing and quitting ask the user sooner than the engine is given up. */

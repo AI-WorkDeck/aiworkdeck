@@ -723,6 +723,8 @@ function createMainWindow() {
     sendOpenTab: (url) => guardedContents.send('checkba:browser-open-new-tab', { id: 'renderer', url }),
     log: (kind, detail) => console.warn('[navigation-guard]', kind, detail),
   })
+  require('./editor-keys').reportEditorKeys(guardedContents,
+    (guest) => guest.session === require('electron').session.fromPartition(require('./zetaoffice-session').ZETAOFFICE_PARTITION))
 
   // 启动时恢复用户上次手动最大化的状态（问题 18）——唯一一处打在主窗口上的几何 setter
   if (restored.maximized) mainWindow.maximize()
