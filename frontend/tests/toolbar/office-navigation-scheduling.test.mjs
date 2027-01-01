@@ -205,8 +205,7 @@ test('visible detection uses geometry, not image-inflated rows, and prefetches o
   // Row heights are inflated the way an unsized img would do; the loop must still
   // trust viewport geometry and render only visible rows plus one.
   h.vm.$refs.list = { clientHeight: 100, scrollTop: 250, querySelectorAll: () => h.vm.items.map((_, i) => ({ offsetTop: i * 100, offsetHeight: 100 })) }
-  h.vm.loadVisibleThumbnails()
-  await new Promise(resolve => setTimeout(resolve, 10))
+  await h.vm.loadVisibleThumbnails() // all of the batch: it gives way after every page, which no fixed time covers
   assert.deepEqual(h.calls.map(c => c.params.slideNumber), [3,4,5], 'only rows overlapping the viewport plus one adjacent item render')
 })
 
