@@ -21,11 +21,12 @@ final class OwnServices {
     /**
      * @param name      for the log and the startup check
      * @param key       the setting of its address; a list for the packs
-     * @param switchKey the setting that turns it off, null when there is none
+     * @param switchKey the setting that stops every request to it, null when there is none. The phone sync has a switch, but
+     *                  the connection check in the settings contacts its server all the same
      */
     record Service(String name, String key, String switchKey) { }
 
-    static final Service RELAY = new Service("手机同步", "mobile.relay.base-url", "mobile.relay.enabled");
+    static final Service RELAY = new Service("手机同步", "mobile.relay.base-url", null);
     static final Service CASE_LIBRARY = new Service("案件库", "cloud.collab.base-url", null);
     static final Service FEEDBACK = new Service("反馈上传", "feedback.upload.url", "feedback.upload.enabled");
     static final Service STATISTICS = new Service("使用统计", "telemetry.ingest-url", null);

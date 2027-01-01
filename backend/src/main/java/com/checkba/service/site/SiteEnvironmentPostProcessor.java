@@ -112,10 +112,12 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
         if (!Boolean.parseBoolean(environment.getProperty("security.local-mode", "false"))) {
             return;
         }
-        boolean legacy = legacyInstall(environment);
         String siteId = resolveSiteId(environment);
-        if (siteId == null) return;
+        if (siteId != null) apply(environment, siteId);
+    }
 
+    private static void apply(ConfigurableEnvironment environment, String siteId) {
+        boolean legacy = legacyInstall(environment);
         if (environment.getProperty("ai.account.sites." + siteId + ".base-url") == null) return; // 站点表没配，别插一个空源
 
         Map<String, Object> values = new LinkedHashMap<>();
@@ -140,9 +142,21 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
      * 只在允许切站时调用（{@link SiteProfileService#isPinned()} 为 false）。
      */
     static void switchTo(ConfigurableEnvironment environment, String siteId) {
-        apply(environment);
+        apply(environment, siteId);
         choose(environment, siteId);
         closeUnset(environment);
+    }
+
+    /** The configuration as it will be after the switch, without touching the one in use. */
+    static ConfigurableEnvironment afterSwitch(ConfigurableEnvironment environment, String siteId) {
+        StandardEnvironment after = new StandardEnvironment();
+        after.getPropertySources().forEach(source -> after.getPropertySources().remove(source.getName()));
+        for (PropertySource<?> source : environment.getPropertySources()) {
+            if (!ConfigurationPropertySources.isAttachedConfigurationPropertySource(source)) after.getPropertySources().addLast(source);
+        }
+        ConfigurationPropertySources.attach(after);
+        switchTo(after, siteId);
+        return after;
     }
 
     private static void choose(ConfigurableEnvironment environment, String siteId) {

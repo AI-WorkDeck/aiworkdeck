@@ -35,53 +35,92 @@ class LocalOnlyStartTest {
             "FEEDBACK_UPLOAD_URL", "反馈上传", "TELEMETRY_INGEST_URL", "使用统计", "AI_PLUGINS_REGISTRY_URL", "插件目录",
             "AI_SKILLS_REGISTRY_URL", "技能目录", "AI_PACKS_BASE_URLS", "安装包目录", "AI_PACKS_REVOKED_URL", "安装包撤销名单");
 
+    private static final String[] PROFILES = {"desktop", "cloud", "case"};
+
     @TempDir
     Path home;
 
     @Test
     void startsWithEveryAddressOnThisComputer() {
-        for (String profile : new String[]{"desktop", "cloud", "case"}) assertDoesNotThrow(() -> start(profile, all()));
+        for (String profile : PROFILES) assertDoesNotThrow(() -> start(profile, all()));
     }
 
     @Test
     void everyAddressThatIsLeftOutStopsTheStartAndIsNamed() {
-        ADDRESSES.forEach((variable, name) -> {
-            Map<String, String> set = all();
-            set.remove(variable);
-            String message = refused(set);
-            assertTrue(message.contains("漏了没设：" + name + "（" + variable + "）。"), message);
-            assertFalse(message.contains("指到了外面"), message);
+        for (String profile : PROFILES) ADDRESSES.forEach((variable, name) -> {
+            for (String nothing : new String[]{null, "", " "}) {
+                Map<String, String> set = all();
+                if (nothing == null) set.remove(variable);
+                else set.put(variable, nothing);
+                String message = refused(profile, set);
+                assertTrue(message.contains("漏了没设：" + name + "（" + variable + "）。"), profile + " " + message);
+                assertFalse(message.contains("指到了外面"), profile + " " + message);
+            }
         });
     }
 
     @Test
     void everyAddressOutsideStopsTheStartAndIsNamed() {
-        ADDRESSES.forEach((variable, name) -> {
-            for (String outside : new String[]{"https://www.aiworkdeck.com/x", "https://127.0.0.1.example.test"}) {
+        for (String profile : PROFILES) ADDRESSES.forEach((variable, name) -> {
+            for (String outside : new String[]{"https://www.aiworkdeck.com/x", "https://127.0.0.1.example.test",
+                    LOCAL + ",https://www.aiworkdeck.com/x", "https://www.aiworkdeck.com/x," + LOCAL}) {
                 Map<String, String> set = all();
                 set.put(variable, outside);
-                String message = refused(set);
-                assertTrue(message.contains("指到了外面：" + name + "（" + variable + "）。"), message);
+                String message = refused(profile, set);
+                assertTrue(message.contains("指到了外面：" + name + "（" + variable + "）。"), profile + " " + message);
             }
         });
     }
 
     @Test
     void nothingSetNamesAll() {
-        String message = refused(new HashMap<>());
+        String message = refused("desktop", new HashMap<>());
         ADDRESSES.forEach((variable, name) -> assertTrue(message.contains(name + "（" + variable + "）"), message));
     }
 
     @Test
-    void aServiceThatIsSwitchedOffOrSetToNothingNeedsNoAddress() {
+    void onlyTheFeedbackNeedsNoAddressWhileItIsSwitchedOff() {
         Map<String, String> set = all();
-        set.remove("MOBILE_RELAY_BASE_URL");
-        set.put("MOBILE_RELAY_ENABLED", "false");
         set.remove("FEEDBACK_UPLOAD_URL");
         set.put("FEEDBACK_UPLOAD_ENABLED", "false");
-        set.put("AI_PLUGINS_REGISTRY_URL", "");
-        set.put("AI_PACKS_BASE_URLS", "");
         assertDoesNotThrow(() -> start("desktop", set));
+        set.remove("MOBILE_RELAY_BASE_URL");
+        set.put("MOBILE_RELAY_ENABLED", "false"); // its connection check still contacts the server
+        String message = refused("desktop", set);
+        assertTrue(message.contains("漏了没设：手机同步（MOBILE_RELAY_BASE_URL）。"), message);
+    }
+
+    /** The usual address of one site stands for "the list of the user's site", so the program would read the official list of the other site. */
+    @Test
+    void aListOfWithdrawnPacksThatBecomesAnOfficialOneStopsTheStart() {
+        Map<String, String> set = all();
+        set.remove("AI_ACCOUNT_BASE_URL");
+        set.put("AI_ACCOUNT_SITES_CN_BASE_URL", LOCAL);
+        set.put("AI_ACCOUNT_SITES_INTL_REGISTRY_BASE_URL", LOCAL + "/registry");
+        set.put("AI_PACKS_REVOKED_URL", LOCAL + "/registry/packs/revoked");
+        String message = refused("desktop", set);
+        assertTrue(message.contains("指到了外面：安装包撤销名单（AI_PACKS_REVOKED_URL）。"), message);
+        set.put("AI_ACCOUNT_SITES_CN_REGISTRY_BASE_URL", LOCAL + "/cn");
+        assertDoesNotThrow(() -> start("desktop", set));
+    }
+
+    /** The app starts on one site and the user goes to the other; a refusal leaves everything as it was. */
+    @Test
+    void theOtherSiteIsCheckedBeforeASwitch() throws Exception {
+        Map<String, String> set = all();
+        set.remove("AI_ACCOUNT_BASE_URL");
+        set.put("AI_ACCOUNT_SITES_CN_BASE_URL", LOCAL);
+        SiteProbe app = start("desktop", set);
+        Map<String, String> before = app.addresses();
+        String message = assertThrows(IllegalStateException.class, () -> app.switchTo("intl")).getMessage();
+        assertTrue(message.contains("没有切换站点") && message.contains("官网账户（AI_ACCOUNT_BASE_URL）"), message);
+        assertEquals(before, app.addresses());
+        assertEquals(before, app.restart().addresses());
+
+        set.put("AI_ACCOUNT_SITES_INTL_BASE_URL", "http://localhost:9");
+        SiteProbe both = start("desktop", set);
+        assertTrue(both.switchTo("intl"));
+        assertEquals("http://localhost:9", both.addresses().get("account"));
     }
 
     /** An installed app never has the switch, and starts whatever is set. */
@@ -95,7 +134,7 @@ class LocalOnlyStartTest {
     @Test
     void aTestReadsTheWithdrawnPluginsFromThisComputerOnly() throws Exception {
         Map<String, String> test = Map.of("AWD_TEST_LOCAL_ONLY", "true", "AWD_TEST_LOCAL_ADDRESSES", "true");
-        for (String profile : new String[]{"desktop", "cloud", "case"}) {
+        for (String profile : PROFILES) {
             for (String site : new String[]{"cn", "intl"}) {
                 assertEquals(List.of(LOCAL + "/revoked"), SiteProbe.start(home, profile, site, test).readsOfTheWithdrawnPlugins(), profile + " " + site);
             }
@@ -113,18 +152,19 @@ class LocalOnlyStartTest {
 
     private static Map<String, String> all() {
         Map<String, String> out = new HashMap<>();
+        out.put("FEEDBACK_UPLOAD_ENABLED", "true"); // off on a server unless set
         ADDRESSES.keySet().forEach(variable -> out.put(variable, LOCAL));
         return out;
     }
 
-    private String refused(Map<String, String> set) {
-        return assertThrows(IllegalStateException.class, () -> start("desktop", set)).getMessage();
+    private String refused(String profile, Map<String, String> set) {
+        return assertThrows(IllegalStateException.class, () -> start(profile, set)).getMessage();
     }
 
-    private void start(String profile, Map<String, String> set) throws Exception {
+    private SiteProbe start(String profile, Map<String, String> set) throws Exception {
         Map<String, String> variables = new HashMap<>(set);
         variables.put("AWD_TEST_LOCAL_ONLY", "true");
-        SiteProbe.start(home, profile, "", variables);
+        return SiteProbe.start(home, profile, "", variables);
     }
 
     /** On a Mac the proxy of the system is in the JVM from its first moment; here it is set by hand, as on any system. */
@@ -153,7 +193,7 @@ class LocalOnlyStartTest {
     @Test
     void noProxyWhenTheStartIsRefused() throws Exception {
         withAProxy(() -> {
-            refused(new HashMap<>());
+            refused("desktop", new HashMap<>());
             assertEquals(Proxy.NO_PROXY, route("https://www.aiworkdeck.com"));
         });
     }

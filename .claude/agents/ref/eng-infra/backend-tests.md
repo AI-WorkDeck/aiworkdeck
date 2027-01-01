@@ -21,7 +21,10 @@
 
 1. **地址默认指本机，漏了就不启动。** 开关 `awd.test.local-only`（环境变量 `AWD_TEST_LOCAL_ONLY=true`），只给测试用，正式包不设。
    打开后 `LocalOnlyEnvironmentPostProcessor` 在建任何连接之前逐项看：官网账户、手机同步、案件库、反馈上传、使用统计、插件目录、技能目录、
-   安装包目录、安装包撤销名单。有一项没设、又会落到内置的官方地址，或解析成本机以外的地址，就启动失败，报错里点名是哪几项、该设哪个变量。
+   安装包目录、安装包撤销名单。有一项没设（空字符串也算没设），或有一个地址在本机以外，就启动失败，报错里点名是哪几项、该设哪个变量。
+   只有反馈上传关着时免设；手机同步关着也要设，设置页的连接检查照样会连它。某个站点的默认撤销名单地址会换成当前站的，查的是换过以后的。
+   运行中切换站点前按切换后的设置再查一遍，不合格就不切，站点和 `site.json` 都不变。
+   它只看这张清单：清单以外的服务、后端另外起的程序不归它管，靠下面两层和系统层拦截。
 2. **不用代理**（代理会替我们查域名，第 3 层就拦不住了）：第 1 层的开关打开时，`LocalOnlyEnvironmentPostProcessor` 从启动起就清掉代理。
    只靠启动参数不够：macOS 上 JVM 一启动就把系统代理写进 `http(s).proxyHost`，`-Djava.net.useSystemProxies=false` 挡不住，
    `NETWORK_PROXY_AUTO_REFRESH=false` 只管以后的更换。清掉以后 `SystemProxyRefresher` 也不会再启用。**不打开开关就没有这一层**，
@@ -38,7 +41,7 @@
 - **`mvn test`**：`backend/pom.xml` 的 `test.local-only.args` 给 surefire 和 failsafe 都加了上面的参数，
   `LocalAddressesEnvironmentPostProcessor`（测试类路径）把各项地址默认成 `http://127.0.0.1:9`。用例要看内置的默认地址，
   就设 `awd.test.local-only=false` 和 `awd.test.local-addresses=false`（照 `SiteProbe`），并且不许真的发请求。
-- 守着的测试：`LocalOnlyStartTest`（每次只漏一项，逐项启动失败并点名；开关打开时从启动起就没有代理，正式包照旧用系统代理；启动时自动读的插件封禁名单只去本机，正式包照旧读自己站点的）、`SystemProxyRefresherTest`（启动参数写明了代理的，一分钟后也不会被换成系统代理）、`LocalOnlyTestJvmTest`（pom 里的参数真的生效）、
+- 守着的测试：`LocalOnlyStartTest`（桌面、云端、案件三种配置下每次只漏一项，逐项启动失败并点名，设成空的、两个地址里有一个在外面的也一样；切换站点前再查；开关打开时从启动起就没有代理，正式包照旧用系统代理；启动时自动读的插件封禁名单只去本机，正式包照旧读自己站点的）、`SystemProxyRefresherTest`（启动参数写明了代理的，一分钟后也不会被换成系统代理）、`LocalOnlyTestJvmTest`（pom 里的参数真的生效）、
   `UnknownAccountServerTest`（正式包把官网地址指到别处时，没单独设的各项关闭）、`node --test scripts/testing/local-backend.test.mjs`。
 
 ## 已知地雷（节选）

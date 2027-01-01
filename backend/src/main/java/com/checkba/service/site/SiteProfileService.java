@@ -257,6 +257,20 @@ public class SiteProfileService {
         return configured;
     }
 
+    /** 组件包封禁表此刻的地址。某个站点的默认地址跟当前站走；自定义地址原样用。 */
+    public String revokedPacksAddress(String startup) {
+        String configured = address("ai.packs.revoked-url", startup);
+        if (configured == null || configured.isBlank()) return configured;
+        for (SiteProfile site : availableSites()) {
+            String registry = site.registryBaseUrl();
+            if (registry != null && !registry.isBlank() && configured.equals(trimTrailingSlash(registry) + "/packs/revoked")) {
+                String current = profile().registryBaseUrl();
+                return current == null || current.isBlank() ? "" : trimTrailingSlash(current) + "/packs/revoked";
+            }
+        }
+        return configured;
+    }
+
     /** 来自环境变量、命令行、系统属性或安装目录里的配置文件，而不是程序自带的 application*.yml。 */
     private boolean isSetByOperator(String key) {
         if (environment == null) return false;
@@ -382,6 +396,7 @@ public class SiteProfileService {
         if (site == null || !site.isEnabled() || site.getBaseUrl() == null || site.getBaseUrl().isBlank()) {
             throw new IllegalArgumentException(LangText.of("站点不存在或未启用：", "Site does not exist or is not enabled: ") + siteId);
         }
+        if (environment != null) LocalOnlyEnvironmentPostProcessor.checkSwitch(environment, siteId); // tests only
         try {
             SiteStateFile.write(stateDir,
                     new SiteStateFile.State(siteId, Instant.now().toString(), "user",

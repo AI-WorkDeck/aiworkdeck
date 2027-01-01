@@ -90,6 +90,19 @@ class UnknownAccountServerTest {
         assertFalse(output.getAll().contains("技能目录：没有设置"), output.getAll());
     }
 
+    /** A site can have further domains (aiworkdeck.us); an account there uses the same services as one on the main domain. */
+    @Test
+    void anExtraDomainOfASiteIsOfficial() throws Exception {
+        Map<String, String> main = SiteProbe.start(home, "desktop", "intl", Map.of("AI_ACCOUNT_BASE_URL", "https://workdeck.ai")).addresses();
+        for (String extra : new String[]{"https://www.aiworkdeck.us", "https://aiworkdeck.us", "https://AIWorkDeck.us:443/"}) {
+            Map<String, String> found = SiteProbe.start(home, "desktop", "intl", Map.of("AI_ACCOUNT_BASE_URL", extra)).addresses();
+            found.put("account", main.get("account"));
+            assertEquals(main, found, extra);
+            assertEquals("intl", BrandConfig.get().siteOf(extra));
+        }
+        assertEquals(null, BrandConfig.get().declaredSiteOf("https://aiworkdeck.us.example.test"));
+    }
+
     /** An installed app with its own settings, also of another brand: everything comes from the brand as before. */
     @Test
     void theOfficialSitesAreUntouched() throws Exception {
