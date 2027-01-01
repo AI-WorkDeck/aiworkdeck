@@ -68,6 +68,14 @@ test('a box without a name in its properties gets its direction back', () => {
   assert.match(restoreDirections(named.replace(' vert="vert"', '')), /<wps:cNvPr id="9" name=""\/>.*vert="vert"/)
 })
 
+/** The milliseconds of processor time `times` calls take: waiting for other programs is not in it, as it is on the clock. */
+function cpu(work, xml, times) {
+  const from = process.cpuUsage()
+  for (let i = 0; i < times; i++) work(xml)
+  const { user, system } = process.cpuUsage(from)
+  return (user + system) / 1000
+}
+
 // Broken or odd parts must not hold up opening or saving: four times the length may take about four times as long, not sixteen.
 test('long stretches of spaces and tags left open take time in proportion', () => {
   const own = 'w:customMarkFollows="1"', reference = `<w:footnoteReference ${own} w:id="2"/>`, old = inner => `<v:group id="g"><w:txbxContent>${inner}`
@@ -86,10 +94,17 @@ test('long stretches of spaces and tags left open take time in proportion', () =
     ['open properties', n => ' vert="_awdvert_<w:drawing>' + '<wps:bodyPr '.repeat(n) + '<a:xfrm '.repeat(n), box],
     ['open boxes', n => ' vert="_awdvert_' + '<w:drawing><wps:wsp>'.repeat(n), box],
   ]) for (const [i, work] of all.entries()) {
-    // The best of several, so that a busy machine does not count.
-    const time = xml => Math.min(...Array.from({ length: 5 }, () => { const from = performance.now(); work(xml); return performance.now() - from }))
-    const [short, long] = [time(text(4000)), time(text(16000))]
-    assert.ok(long < Math.max(short, 0.5) * 6, `${what}, ${i}: ${short.toFixed(1)} ms, then ${long.toFixed(1)} ms`)
+    const short = text(4000), long = text(16000)
+    // Once is under a millisecond, which a compiled pattern or a collection of garbage can double: as often as takes 15 ms.
+    let times = 1, once
+    while ((once = cpu(work, short, times)) < 15) times *= 2
+    // The best of several: what the machine adds is not the same each time, sixteen times as long is.
+    let four = Infinity
+    for (let round = 0; round < 5 && four >= once * 6; round++) {
+      four = Math.min(four, cpu(work, long, times))
+      once = Math.min(once, cpu(work, short, times))
+    }
+    assert.ok(four < once * 6, `${what}, ${i}: ${once.toFixed(1)} ms, then ${four.toFixed(1)} ms (${times} times)`)
   }
 })
 
