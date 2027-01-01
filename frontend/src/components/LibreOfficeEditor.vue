@@ -331,6 +331,7 @@ import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFi
 import { isNameTaken } from '@/utils/reviewTask.js'
 import { createInputRecorder } from '@/utils/officeInputRecovery.js'
 import { officeInputStore } from '@/services/officeInputRecovery.js'
+import { pageUrl } from '../../../shared/page-url.mjs'
 import { getAuthHeaders, getCurrentUser } from '@/utils/auth.js'
 import { findRevisionsNotShown } from '@/utils/docxRevisionCheck.js'
 import { draftLoadOptions, resolveCurrentUserId } from '@/utils/ownBlankDraft.js'
@@ -4318,7 +4319,7 @@ export default {
         })
         this._officeLossDecision.open(documentKey)
       }
-      const scope = `${new URL(getFileBytesUrl(file.id)).origin}/${draft.context.actorId}/${projectId}/${draft.context.fileUid}`
+      const scope = `${pageUrl(getFileBytesUrl(file.id)).origin}/${draft.context.actorId}/${projectId}/${draft.context.fileUid}`
       this.officeLossWaiting = true
       this.dirty = true
       this.officeRecoveryError = ''

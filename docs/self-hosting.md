@@ -72,8 +72,8 @@ The editor needs two extra steps beyond `build:h5`: `npm run build:zetaoffice` a
 stays on the loading screen (observed 2026-12-22).
 
 4. nginx 配置以 [`deploy/web/nginx.conf.example`](../deploy/web/nginx.conf.example) 为模板，改域名和证书。
-   它把 `/api/` 反代到 `127.0.0.1:9696`，并加上编辑器需要的 COOP/COEP 头。
-   Use `deploy/web/nginx.conf.example` as the nginx template; it proxies `/api/` to the backend and adds COOP/COEP headers.
+   它把 `/api/` 和表格分享页（`/share/tabular/`、`/tabular-share/`）反代到 `127.0.0.1:9696`，并加上编辑器需要的 COOP/COEP 头。
+   Use `deploy/web/nginx.conf.example` as the nginx template; it proxies `/api/` and shared tables (`/share/tabular/`, `/tabular-share/`) to the backend and adds COOP/COEP headers.
 5. 生产上建议用 systemd 托管后端进程（参考 `deploy/cloud/aiworkdeck-cloud.service` 的写法，按需改路径与环境变量）。
    Run the backend under systemd; `deploy/cloud/aiworkdeck-cloud.service` is a starting point.
 
