@@ -24,7 +24,7 @@ const PAGE = n => `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:ins
 const change = n => `<w:sectPrChange w:id="${n}" w:author="甲"><w:sectPr><w:titlePg/></w:sectPr></w:sectPrChange>`
 
 // A file: one object for each section, { 'header even': content, …, titlePg, extra }; content written twice is one part.
-async function docx(sections, { alternating = false, rels = {}, prefix = 'x' } = {}) {
+async function docx(sections, { alternating = false, rels = {}, prefix = 'x', background = '', shown = false } = {}) {
   const zip = new JSZip(), ids = []
   const all = sections.map(({ titlePg, type, extra = '', ...refs }) => '<w:sectPr>' + Object.entries(refs).map(([kind, content]) => {
     const [part, of] = kind.split(' '), name = part + (ids.length + 1), tag = part === 'header' ? 'hdr' : 'ftr'
@@ -37,8 +37,8 @@ async function docx(sections, { alternating = false, rels = {}, prefix = 'x' } =
   zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>')
   zip.file('word/_rels/document.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${ids.map(([id, name]) => `<Relationship Id="${id}" Type="t" Target="${name}.xml"/>`).join('')}</Relationships>`)
   zip.file('word/styles.xml', STYLES)
-  zip.file('word/settings.xml', `<w:settings ${NS}>${alternating ? '<w:evenAndOddHeaders/>' : ''}</w:settings>`)
-  zip.file('word/document.xml', `<w:document ${NS}><w:body>${all.map((x, i) => i < all.length - 1 ? `<w:p><w:pPr>${x}</w:pPr></w:p>` : x).join('')}</w:body></w:document>`)
+  zip.file('word/settings.xml', `<w:settings ${NS}>${shown ? '<w:displayBackgroundShape/>' : ''}${alternating ? '<w:evenAndOddHeaders/>' : ''}</w:settings>`)
+  zip.file('word/document.xml', `<w:document ${NS}>${background}<w:body>${all.map((x, i) => i < all.length - 1 ? `<w:p><w:pPr>${x}</w:pPr></w:p>` : x).join('')}</w:body></w:document>`)
   return zip.generateAsync({ type: 'uint8array' })
 }
 async function kindsOf(bytes) {
@@ -147,6 +147,16 @@ test('nothing to take out: the same bytes; saved again: the same file', async ()
     bytes = (await guard(await docx([all]), await readDocxBaseline(bytes))).bytes
     assert.deepEqual(await kindsOf(bytes), ['header default, footer default'], 'save ' + (i + 1))
   }
+})
+test('a page colour the file does not show is still in it: with it Word draws the line of an empty header', async () => {
+  const white = '<w:background w:color="FFFFFF" w:themeColor="background1"/>', body = [{ 'footer default': FOOT }]
+  const after = async (opened, exported) => (await (await JSZip.loadAsync((await guard(exported, await readDocxBaseline(opened))).bytes)).file('word/document.xml').async('string')).match(/^<w:document[^>]*>([\s\S]*?)<w:body>/)[1]
+  const opened = await docx(body, { background: white }), plain = await docx(body)
+  assert.equal(await after(opened, plain), white)
+  assert.equal(await after(opened, await docx([{ 'footer even': BLANK.footer, ...body[0] }])), white, 'with a footer taken out as well')
+  assert.equal(await after(opened, await docx(body, { background: '<w:background w:color="00FF00"/>', shown: true })), '<w:background w:color="00FF00"/>', 'a colour somebody chose')
+  assert.equal(await after(await docx(body, { background: white, shown: true }), plain), '', 'one that was shown was taken away by somebody')
+  assert.equal(await after(plain, plain), '')
 })
 test('files compared or merged: only if none of them had it', async () => {
   const own = { 'header default': HEAD }, exported = await docx([{ ...own, 'header even': BLANK.header }])

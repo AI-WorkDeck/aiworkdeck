@@ -6,6 +6,8 @@
 // one. Word shows nothing where a file has none, so a save added a line to every even page (the "header" style of WPS
 // has one) or a whole header to a first page. Here the references to those Writer made go out of word/document.xml
 // again; the parts stay in the file without one. What somebody put there since stays.
+// The other way round: the page colour of a file whose settings do not show it. Writer does not read it and writes none,
+// and with it Word draws the line of the "header" style on pages without a header, and keeps the room for it.
 import { readZipEntryText, rewriteEntry } from './docxAppProps.js'
 
 const DOCUMENT = 'word/document.xml', GIVEN = 'awdBlank_' // GIVEN: the empty ones docxEngineShape.js opens a file with
@@ -18,16 +20,17 @@ const alternating = settings => on(settings?.match(/<w:evenAndOddHeaders(?=[\s/>
 // own or those of the section before. Kept beside the baseline, whose names are the damage the file had.
 const known = new WeakMap()
 
-/** Keeps that for `baseline`; `sections` come from pageWatch (docxPageFormats.js). True if the pages could show one the file has not. */
+/** Keeps that for `baseline`; `sections` come from pageWatch (docxPageFormats.js). True if a save without it could change the pages. */
 export async function watchUnwritten(baseline, zip, sections) {
   const current = {}
   const shown = (sections.length ? sections : [{ refs: {} }]).map(({ refs, titlePg }) => {
     for (const [kind, id] of Object.entries(refs)) current[kind] = id?.startsWith(GIVEN) ? 'given' : 'own'
     return { titlePg: !!titlePg, ...current }
   })
-  const was = { alternating: alternating(await zip.file('word/settings.xml')?.async('string')), sections: shown }
+  const settings = await zip.file('word/settings.xml')?.async('string')
+  const was = { alternating: alternating(settings), sections: shown, ...(sections.background && !on(settings?.match(/<w:displayBackgroundShape(?=[\s/>])[^>]*>/)?.[0]) && { background: `<w:background${sections.background}/>` }) }
   known.set(baseline, JSON.stringify(was))
-  return was.alternating || shown.some(one => one.titlePg || ['header', 'footer'].some(part => !one[part + ' default'] && (one[part + ' first'] || one[part + ' even'])))
+  return !!was.background || was.alternating || shown.some(one => one.titlePg || ['header', 'footer'].some(part => !one[part + ' default'] && (one[part + ' first'] || one[part + ' even'])))
 }
 /** One baseline for several files knows it only if they are all alike in this. */
 export function shareUnwritten(baseline, baselines) {
@@ -108,7 +111,7 @@ function plain(part, rels) {
     .replace(/\s(?:w:id|id|name|w:name|relativeHeight|o:spid|w14:\w+|wp14:\w+)="[^"]*"/g, '')
 }
 
-/** A checked save without the headers and footers only Writer knows of; the same bytes if it has none, or if that is not certain. */
+/** A checked save without the headers and footers only Writer knows of, and with the page colour it does not; the same bytes if it has none, or if that is not certain. */
 export async function withoutUnwritten(bytes, opened) {
   if (!known.has(opened)) return bytes
   try {
@@ -120,6 +123,8 @@ export async function withoutUnwritten(bytes, opened) {
     const text = async name => parts.get(name) ?? parts.set(name, await read(name)).get(name)
     const compared = async name => plain(await text(name), await read(name.replace(/^word\//, 'word/_rels/') + '.rels'))
     const same = async (one, other) => one && other && await text(one) && await compared(one) === await compared(other)
+    const body = xml.indexOf('<w:body>')
+    if (was.background && body > 0 && !/<w:background[\s/>]/.test(xml.slice(0, body))) out.push([body, body, was.background])
     // Even pages of their own since: what they show is what the user saw there.
     if (!was.alternating && alternating(settings)) stays.add('header even').add('footer even')
     for (const [i, section] of sections.entries()) {
