@@ -180,15 +180,17 @@ function pairs(now, was) {
 
 // The fields of an entry whose title the user edited, when everything from the tab before its number on is as it was.
 function fieldsAfter(now, was) {
-  if (!was?.whole || !was.fields.length || now.target && now.target !== was.target) return undefined
+  if (!was?.whole || now.target && now.target !== was.target) return undefined
+  // Writer puts a page field around the title of an entry that had none.
+  if (!was.fields.length) return now.fields.every(({ to, code }) => to === now.text.length && /^\s*PAGEREF\s/i.test(code)) && now.text.endsWith(was.text) ? [] : undefined
   const end = was.text.slice(Math.min(...was.fields.map(field => field.from)) - 1), by = now.text.length - was.text.length
   return end.startsWith('\t') && now.text.endsWith(end) ? was.fields.map(({ from, to, code }) => ({ from: from + by, to: to + by, code })) : undefined
 }
 
-// A page field that starts with the tab, in an entry with revisions: the tab goes in front, in the same revision.
+// A page field with the tab in it, in an entry with revisions: the tab and the title before it go in front, in the same revision.
 const FORMAT = String.raw`(?:<w:rPr>(?:(?!</w:r>|<w:(?:t|tab|fldChar|instrText|delInstrText)[ >/])[\s\S])*</w:rPr>)?`, RUN = `<w:r(?: [^>]*)?>${FORMAT}`
-const TAB_INSIDE = new RegExp(String.raw`(${RUN}<w:fldChar\b[^>]*?w:fldCharType="begin"[^>]*?(?:/>|></w:fldChar>)</w:r>${RUN}<w:(instrText|delInstrText)\b[^>]*>\s*PAGEREF\s[^<]*</w:\2></w:r>${RUN}<w:fldChar\b[^>]*?w:fldCharType="separate"[^>]*?(?:/>|></w:fldChar>)</w:r>)(${RUN})<w:tab/>((?:<w:(t|delText)\b[^>]*>[^<]*</w:\5>)?)</w:r>`, 'g')
-const tabsOut = paragraph => paragraph.replace(TAB_INSIDE, (all, field, kind, run, number) => `${run}<w:tab/></w:r>${field}${number && `${run}${number}</w:r>`}`)
+const TAB_INSIDE = new RegExp(String.raw`(${RUN}<w:fldChar\b[^>]*?w:fldCharType="begin"[^>]*?(?:/>|></w:fldChar>)</w:r>${RUN}<w:(instrText|delInstrText)\b[^>]*>\s*PAGEREF\s[^<]*</w:\2></w:r>${RUN}<w:fldChar\b[^>]*?w:fldCharType="separate"[^>]*?(?:/>|></w:fldChar>)</w:r>)(${RUN})((?:<w:tab/>|<w:(?:t|delText)\b[^>]*>[^<]*</w:(?:t|delText)>)*<w:tab/>)((?:<w:(t|delText)\b[^>]*>[^<]*</w:\6>)?)</w:r>`, 'g')
+const tabsOut = paragraph => paragraph.replace(TAB_INSIDE, (all, field, kind, run, title, number) => `${run}${title}</w:r>${field}${number && `${run}${number}</w:r>`}`)
 
 // Two lists in one content control: Writer keeps their entries and drops the fields around them. Such a field goes back
 // around paragraphs that are exactly the entries of the opened list, in its order.

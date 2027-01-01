@@ -212,6 +212,20 @@ test('the tab leaves the page field of an entry inside a revision', async () => 
     }
   }
 })
+test('the title leaves the page field of an entry inside a deletion, when one run holds title, tab and number', async () => {
+  const was = [link('_Toc1', change('del', text('1') + tab + text('总则') + tab + page('_Toc1', text('3')))), entry('_Toc2', '定义', '4'), entry('_Toc3', '价款', '4')]
+  const words = (...parts) => parts.map(part => part === '\t' ? '<w:tab/>' : `<w:t xml:space="preserve">${part}</w:t>`).join('')
+  for (const [before, inside] of [['', ['1', '\t', '总则', '\t']], [text('1'), ['\t', '总则', '\t']]]) {
+    const now = [link('_Toc1', change('del', before + page('_Toc1', run(words(...inside, '3'))))), written('_Toc2', '定义', '4'), written('_Toc3', '价款', '4')]
+    const own = [link('_Toc1', change('del', before + run(words(...inside)) + page('_Toc1', text('3')))), ...was.slice(1)]
+    await restored(list(TOC, ...was), list(WRITER, ...now), list(TOC, ...own))
+  }
+})
+test('an edited entry that had no page field gets none', async () => {
+  const was = list(TOC, link('_Toc1', text('图一')), entry('_Toc2', '图二', '2')), own = list(TOC, text('新') + link('_Toc1', text('图一')), entry('_Toc2', '图二', '2'))
+  const now = list(WRITER, text('新') + link('_Toc1', page('_Toc1', text('图一'))), written('_Toc2', '图二', '2'))
+  assert.equal((await save(was, now, { listsUpdated: false })).shape, shape(own))
+})
 test('a list whose only entry was edited keeps its code when the editor knows that it was not updated', async () => {
   const was = list(TOC, entry('_Toc1', '总则', '1')), now = list(WRITER, written('_Toc1', '总则（改）', '1')), own = list(TOC, entry('_Toc1', '总则（改）', '1'))
   assert.equal((await save(was, now, { listsUpdated: false })).shape, shape(own))
