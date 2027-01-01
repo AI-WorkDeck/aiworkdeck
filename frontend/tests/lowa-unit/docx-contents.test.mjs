@@ -341,6 +341,22 @@ test('a new table of contents with links is not one without', async () => {
   await untouched(bare, linked + bare)
   await untouched(bare, linked)
 })
+test('a link whose target stands in another part is the one Writer saves with its target', async () => {
+  const outward = (...xml) => `<w:hyperlink r:id="rId7" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${xml.join('')}</w:hyperlink>`
+  const words = [['总则', '1'], ['定义', '2'], ['价款', '2']], now = words.map(([title, number], i) => link(REF + i, page(REF + i, text(title) + tab + text(number))))
+  const own = made => list(TOC, ...words.map(([title, number]) => made(text(title), tab, text(number))))
+  await restored(own(outward), list(WRITER, ...now), own((...xml) => link('_Toc', ...xml)).replace(/_Toc(?=")/g, (all, i, s) => REF + (s.slice(0, i).match(/_Toc(?=")/g) || []).length))
+  // One title edited: the field Writer put around it goes as well.
+  const edited = [link(REF + 0, page(REF + 0, text('新总则') + tab + text('1'))), ...now.slice(1)]
+  assert.doesNotMatch((await save(own(outward), list(WRITER, ...edited), { listsUpdated: false })).shape, /PAGEREF/)
+})
+test('a table of contents moved elsewhere is given back at both places', async () => {
+  const gone = xml => change('del', xml), moved = one => link(one[0], gone(text(one[1])), gone(mark('begin') + code(` PAGEREF ${one[0]} \\h `) + mark('separate') + run(`<w:tab/><w:t>${one[2]}</w:t>`)) + mark('end'))
+  const from = list(TOC, ...four.map(one => change('moveFrom', entry(...one)))), to = list(TOC, ...four.map(one => change('moveTo', entry(...one))))
+  const { shape: saved } = await save(from + to, list(WRITER, ...four.map(moved)) + list(WRITER, ...four.map(one => change('ins', written(...one)))), { listsUpdated: false })
+  assert.equal(saved.split(shape(code(TOC))).length, 3)
+  assert.doesNotMatch(saved, /\[s\]<w:tab\/>/)
+})
 test('in a comparison a table of contents and the comments on one count only if all files had the same', async () => {
   const names = async (...file) => readDocxBaseline(await docx(...file)), one = { baseline: null, log() {} }
   const base = list(' TOC \\o &quot;1-3&quot; \\h \\z ', ...four.map(one => entry(...one)))

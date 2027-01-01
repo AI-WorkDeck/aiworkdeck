@@ -36,7 +36,8 @@ function paragraphAt(xml, at) {
 }
 
 // The lists of a document: { code, at, to, entries }, the code standing from `at` to `to`; it is null when there is more
-// than text in it. An entry is a paragraph: { text, target, fields: [{ from, to, code }], whole, start, end }; `whole` if nothing in it is in doubt.
+// than text in it. An entry is a paragraph: { text, target, fields: [{ from, to, code }], whole, start, end }; `whole` if nothing in it is in doubt,
+// `target` null for a link whose target stands in another part: Writer saves it in the document part.
 // The paragraphs of a text box in an entry are neither entries nor words of it.
 function listsOf(xml) {
   const lists = [], open = [], around = [] // around: the paragraphs with the text box we are in
@@ -92,7 +93,7 @@ function listsOf(xml) {
     else if (!entry) continue
     else if (words !== undefined) { if (!field?.reading) entry.text += plain(words) }
     else if (special) { if (!field?.reading) entry.text += SHOWN[special] }
-    else if (token.startsWith('<w:hyperlink')) entry.target ??= token.match(/\sw:anchor="([^"]*)"/)?.[1]
+    else if (token.startsWith('<w:hyperlink')) entry.target ??= token.match(/\sw:anchor="([^"]*)"/)?.[1] || (/\sr:id="/.test(token) ? null : undefined)
     else entry.whole = false
   }
   for (const one of lists) one.entries = one.entries.filter(e => e && !e.outside && e.end > e.start && (e.text || e.fields.length))
@@ -182,7 +183,7 @@ function withFields(paragraph, fields) {
   return pieces.map(piece => piece.xml).join('')
 }
 
-const alike = (now, was) => now.text === was.text && (!now.target || now.target === was.target)
+const alike = (now, was) => now.text === was.text && (!now.target || was.target === null || now.target === was.target)
 // The entry of `was` for every one of `now`, or undefined: the same words, and as many of them or the same target.
 function pairs(now, was) {
   const byText = new Map()
@@ -200,7 +201,7 @@ function pairs(now, was) {
 
 // The fields of an entry whose title the user edited, when everything from the tab before its number on is as it was.
 function fieldsAfter(now, was) {
-  if (!was?.whole || now.target && now.target !== was.target) return undefined
+  if (!was?.whole || now.target && was.target !== null && now.target !== was.target) return undefined
   // Writer puts a page field around the title of an entry that had none.
   if (!was.fields.length) return now.fields.every(({ to, code }) => to === now.text.length && /^\s*PAGEREF\s/i.test(code)) && now.text.endsWith(was.text) ? [] : undefined
   const end = was.text.slice(Math.min(...was.fields.map(field => field.from)) - 1), by = now.text.length - was.text.length
@@ -250,7 +251,11 @@ function matches(lists, opened) {
   const best = new Map()
   for (const [key, fits] of claims) {
     const own = copies.get(key), next = fits.sort((a, b) => b.rank - a.rank)[own.length]
-    for (const fit of fits.filter(fit => !next || fit.rank > next.rank).sort((a, b) => a.index - b.index)) best.set(fit.index, { ...fit, was: own.shift() })
+    for (const fit of fits.filter(fit => !next || fit.rank > next.rank).sort((a, b) => a.index - b.index)) {
+      // Of lists that say the same, the one at the same place: another list may be the other one, with all its words deleted.
+      const at = own.indexOf(opened[fit.index])
+      best.set(fit.index, { ...fit, was: own.splice(at < 0 ? 0 : at, 1)[0] })
+    }
   }
   return best
 }
@@ -268,7 +273,7 @@ function restore(xml, opened, kept) {
   const same = (list, i) => {
     if (!kept || lists.length !== opened.length || (best.has(i) ? best.get(i).was !== opened[i] : !left.has(opened[i]))) return undefined
     const now = targets(list), was = targets(opened[i])
-    return (now.size ? [...now].some(target => was.has(target)) : list.entries.length === opened[i].entries.length) ? opened[i] : undefined
+    return (now.size ? [...now].some(target => was.has(target)) || opened[i].entries.some(one => one.target === null) : list.entries.length === opened[i].entries.length) ? opened[i] : undefined
   }
   for (const { was } of best.values()) left.delete(was)
   for (const [index, list] of lists.entries()) {
