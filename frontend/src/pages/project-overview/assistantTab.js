@@ -241,6 +241,8 @@ export const assistantTabMethods = {
   tabProjectId(file) { return (file && file.workspaceProjectId) || this.projectId },
   /** 文档上方有没有 AssistantFileBar 那一条：助理还在，或说得出存到了哪。 */
   hasAssistantBar(file) { return !!(file && file.workspaceProjectId && (this.assistantById(file.assistantId) || file.savedToMatter)) },
+  /** 助理清单晚到、或「已存到」撤掉时，那一条会出现或消失：给编辑器留着它的高度，文档不跟着动。PDF 与图片预览自己让位，不用留。 */
+  assistantBarSpace(file) { return !!(file && file.workspaceProjectId && this.useLibreEditor(file)) },
   canWriteTab(file) { return file && file.workspaceProjectId ? !this.isClientView : this.canWriteProject },
 
   /**

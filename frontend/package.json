@@ -95,6 +95,7 @@
     "test:lowa-aigc-record": "node tests/lowa-e2e/aigc-record-save.mjs",
     "test:lowa-engine-stack": "node tests/lowa-e2e/engine-stack-kept.mjs",
     "test:lowa-no-webgl": "node tests/lowa-e2e/no-webgl.mjs",
+    "test:lowa-notices": "node tests/lowa-e2e/notices-do-not-move-document.mjs",
     "test:lowa-load-hang": "node tests/lowa-e2e/load-hang.mjs",
     "test:lowa-locator-no-write": "node tests/lowa-e2e/locator-no-write.mjs",
     "test:lowa-default-font-size": "node tests/lowa-e2e/default-font-size.mjs",
