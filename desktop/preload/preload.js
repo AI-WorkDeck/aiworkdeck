@@ -415,7 +415,8 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
     planSignIn: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-sign-in', { provider }),
     planCancelSignIn: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-cancel-sign-in', { provider }),
     planSignOut: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-sign-out', { provider }),
-    planRecheck: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-recheck', { provider })
+    planRecheck: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-recheck', { provider }),
+    planUsage: () => ipcRenderer.invoke('checkba:own-ai-plan-usage')
   },
   // Keep this computer awake (dev-board#1918): apply a changed setting now -> { mode, active }, active = really held
   keepAwake: {

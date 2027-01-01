@@ -9,6 +9,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const {
   isAllowedCodexAuthUrl,
+  parseCodexRateLimits,
   createPlanSignInManager,
 } = require('../main/own-ai/plan-sign-in')
 const { brand } = require('../main/brand')
@@ -87,6 +88,13 @@ rl.on('line', (line) => {
         account: st.signedIn ? { type: 'chatgpt', email: st.email || 'lawyer@firm.example', planType: st.planType || 'pro' } : null,
       },
     });
+    return;
+  }
+  if (msg.method === 'account/rateLimits/read') {
+    const st = readState();
+    record({ event: 'rateLimits/read' });
+    if (st.usageMode === 'hang') return;
+    send({ id: msg.id, result: { rateLimits: st.rateLimits || null } });
     return;
   }
   if (msg.method === 'account/logout') {
@@ -320,6 +328,71 @@ test('Codex sign-in succeeds, opens auth.openai.com, keeps email out of backend 
   assert.strictEqual(out['chatgpt-plan'].email, undefined)
   assert.strictEqual(manager.getBackendPayload().plans['chatgpt-plan'].state, 'signed_out')
   assert.strictEqual(manager.activeProcessCount(), 0)
+})
+
+test('parseCodexRateLimits keeps windows that carry a number and drops the rest', () => {
+  assert.deepStrictEqual(parseCodexRateLimits({
+    rateLimits: {
+      planType: 'pro',
+      primary: { usedPercent: 42.5, windowDurationMins: 300, resetsAt: 1798700000 },
+      secondary: { usedPercent: 130, windowDurationMins: 10080, resetsAt: null },
+    },
+  }), [
+    { usedPercent: 42.5, minutes: 300, resetsAt: 1798700000000 },
+    { usedPercent: 100, minutes: 10080, resetsAt: null },
+  ])
+  assert.deepStrictEqual(parseCodexRateLimits({ rateLimits: { primary: { usedPercent: '42' }, secondary: { usedPercent: 0 } } }),
+    [{ usedPercent: 0, minutes: null, resetsAt: null }])
+  for (const bad of [null, {}, { rateLimits: null }, { rateLimits: {} }, { rateLimits: { primary: {} } }]) {
+    assert.strictEqual(parseCodexRateLimits(bad), null)
+  }
+})
+
+test('plan use is asked only while signed in, never changes the sign-in, and is never sent to the backend', async (t) => {
+  const { dataDir, manager, stateChanges } = createHarness(t)
+  const home = path.join(dataDir, 'ai-plans', 'codex')
+  const stateFile = path.join(home, 'fake-codex-state.json')
+  const asked = () => fs.readFileSync(path.join(home, 'fake-codex-events.log'), 'utf8').split('rateLimits/read').length - 1
+  await manager.recheckAll()
+  assert.deepStrictEqual(await manager.usage(), {})
+  assert.strictEqual(asked(), 0)
+
+  const rateLimits = { primary: { usedPercent: 81, windowDurationMins: 300, resetsAt: 1798700000 } }
+  fs.writeFileSync(stateFile, JSON.stringify({ signedIn: true, rateLimits }))
+  await manager.recheck('chatgpt-plan')
+  const before = JSON.stringify(manager.getPlansStatus())
+  const changes = stateChanges.length
+  const [first, second] = await Promise.all([manager.usage(), manager.usage()])
+  assert.deepStrictEqual(first, { 'chatgpt-plan': [{ usedPercent: 81, minutes: 300, resetsAt: 1798700000000 }] })
+  assert.deepStrictEqual(second, first)
+  assert.strictEqual(asked(), 1, 'two readers share one question')
+
+  // The program answers without any figures: nothing to show, still signed in.
+  fs.writeFileSync(stateFile, JSON.stringify({ signedIn: true }))
+  assert.deepStrictEqual(await manager.usage(), {})
+  assert.strictEqual(JSON.stringify(manager.getPlansStatus()), before)
+  assert.strictEqual(stateChanges.length, changes)
+  assert.ok(!JSON.stringify(manager.getBackendPayload()).includes('usedPercent'))
+  assert.strictEqual(manager.activeProcessCount(), 0)
+})
+
+test('signing out while plan use is being asked stops the question first and is not refused as busy', async (t) => {
+  const { dataDir, manager } = createHarness(t)
+  const home = path.join(dataDir, 'ai-plans', 'codex')
+  fs.mkdirSync(home, { recursive: true })
+  fs.writeFileSync(path.join(home, 'fake-codex-state.json'), JSON.stringify({ signedIn: true, usageMode: 'hang' }))
+  await manager.recheck('chatgpt-plan')
+  const reading = manager.usage()
+  const log = path.join(home, 'fake-codex-events.log')
+  for (let i = 0; i < 150 && !fs.readFileSync(log, 'utf8').includes('rateLimits/read'); i++) await new Promise((r) => setTimeout(r, 20))
+  const pid = Number(fs.readFileSync(path.join(home, 'fake-codex.pid'), 'utf8'))
+  const out = await manager.signOut('chatgpt-plan')
+  assert.deepStrictEqual(await reading, {})
+  assert.strictEqual(isPidAlive(pid), false)
+  assert.strictEqual(out['chatgpt-plan'].signedIn, false)
+  const events = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l).event)
+  assert.ok(events.lastIndexOf('logout') > events.indexOf('rateLimits/read'))
+  assert.deepStrictEqual(await manager.usage(), {})
 })
 
 test('Codex cancel sends account/login/cancel and ignores trailing success:false', async (t) => {

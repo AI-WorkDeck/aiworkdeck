@@ -194,6 +194,7 @@ function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000, p
       await requirePlans().planRecheck(provider)
       return exclusive(status)
     },
+    planUsage: () => requirePlans().planUsage(),
     /** Call for every backend child that becomes fully ready: it starts with no keys or plan paths. */
     backendReady: async () => {
       const [accountsOk, plansOk] = await Promise.all([
@@ -239,6 +240,7 @@ function registerOwnAiIpc(ipcMain, getAccounts, isMainWindow) {
   handle('checkba:own-ai-plan-cancel-sign-in', ({ provider }) => getAccounts().planCancelSignIn(provider))
   handle('checkba:own-ai-plan-sign-out', ({ provider }) => getAccounts().planSignOut(provider))
   handle('checkba:own-ai-plan-recheck', ({ provider }) => getAccounts().planRecheck(provider))
+  handle('checkba:own-ai-plan-usage', () => getAccounts().planUsage())
 }
 
 /** Electron safeStorage, minus the Linux fallback that only obfuscates with a fixed password. */

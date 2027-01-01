@@ -181,6 +181,7 @@ test('IPC enforces main window, rejects save/clear for plan providers, and expos
     'checkba:own-ai-plan-cancel-sign-in',
     'checkba:own-ai-plan-sign-out',
     'checkba:own-ai-plan-recheck',
+    'checkba:own-ai-plan-usage',
   ]) {
     assert.deepStrictEqual(await handlers[ch]({ main: false }, { provider: 'chatgpt-plan' }), { ok: false, code: 'denied' })
   }

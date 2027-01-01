@@ -99,6 +99,24 @@ function parseCodexAccountReply(reply) {
 }
 
 /**
+ * Codex `account/rateLimits/read`: how much of each plan window is used. Percentages and reset times only.
+ * Returns the windows that carry a number, or null when the program gave none.
+ */
+function parseCodexRateLimits(reply) {
+  const limits = reply && typeof reply === 'object' ? reply.rateLimits : null
+  if (!limits || typeof limits !== 'object') return null
+  const number = (value) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null)
+  const windows = [limits.primary, limits.secondary]
+    .filter((w) => w && typeof w.usedPercent === 'number' && Number.isFinite(w.usedPercent))
+    .map((w) => ({
+      usedPercent: Math.min(100, Math.max(0, w.usedPercent)),
+      minutes: number(w.windowDurationMins),
+      resetsAt: number(w.resetsAt) && w.resetsAt * 1000, // the program reports seconds
+    }))
+  return windows.length ? windows : null
+}
+
+/**
  * Claude subscription check: parses `claude auth status --json`.
  * Rejects API-key or third-party cloud (`apiProvider !== 'firstParty'`) auth so billing stays on subscription.
  * Exact subscription `authMethod` value will be tightened once confirmed by real sign-in before release.
@@ -162,6 +180,7 @@ function createPlanSignInManager({
   const activeSignInPromises = new Map() // provider -> Promise<void>
   const busyOps = new Set() // provider currently running signOut/recheck
   const disposeController = new AbortController()
+  let usageRead = null // { controller, promise } while the official program is asked about plan use
   let disposed = false
 
   const states = Object.fromEntries(
@@ -576,6 +595,33 @@ function createPlanSignInManager({
     }
   }
 
+  /**
+   * Plan use, asked from the official program. Claude has no such question, so only Codex answers.
+   * Never changes what is known about the sign-in: no answer is just "no usage to show".
+   */
+  async function usage() {
+    const state = states['chatgpt-plan']
+    if (usageRead) return usageRead.promise
+    if (disposed || state.program !== 'ok' || !state.signedIn || state.signingIn || busyOps.has('chatgpt-plan')) return {}
+    const controller = new AbortController()
+    const read = { controller }
+    read.promise = runCodexRpcSession(state, { timeoutMs: statusTimeoutMs, signal: controller.signal }, async (rpc) =>
+      rpc.request('account/rateLimits/read', {}, { timeoutMs: statusTimeoutMs })
+    ).then(parseCodexRateLimits, () => null).then((windows) => {
+      if (usageRead === read) usageRead = null
+      return windows && !controller.signal.aborted ? { 'chatgpt-plan': windows } : {}
+    })
+    usageRead = read
+    return read.promise
+  }
+
+  /** A sign-in, sign-out or check must not share the folder with a usage question that may refresh the login. */
+  async function stopUsageRead(provider) {
+    if (provider !== 'chatgpt-plan' || !usageRead) return
+    usageRead.controller.abort()
+    await usageRead.promise
+  }
+
   function applyProgramResult(state, probe) {
     state.program = probe.program
     state.version = probe.version
@@ -608,6 +654,7 @@ function createPlanSignInManager({
     if (state.signingIn || busyOps.has(provider)) throw fail('busy')
     busyOps.add(provider)
     try {
+      await stopUsageRead(provider)
       const probe = await runProgramProbe(provider)
       const sameKnownOkTimedOut = Boolean(
         probe.timedOut
@@ -807,6 +854,7 @@ function createPlanSignInManager({
     })
 
     try {
+      await stopUsageRead(provider)
       if (!state.probed || state.program !== 'ok') {
         const probe = await runProgramProbe(provider, controller.signal)
         if (controller.signal.aborted || disposed) {
@@ -865,6 +913,7 @@ function createPlanSignInManager({
     if (state.signingIn || busyOps.has(provider)) throw fail('busy')
     busyOps.add(provider)
     try {
+      await stopUsageRead(provider)
       if (!state.probed || !state.command.length) {
         const probe = await runProgramProbe(provider)
         applyProgramResult(state, probe)
@@ -926,6 +975,7 @@ function createPlanSignInManager({
     cancelSignIn,
     signOut,
     waitForSignIn,
+    usage,
     dispose,
     activeProcessCount: () => activeProcesses.size,
   }
@@ -937,6 +987,7 @@ module.exports = {
   CLAUDE_LOGIN_TIMEOUT_MS,
   isAllowedCodexAuthUrl,
   parseCodexAccountReply,
+  parseCodexRateLimits,
   parseClaudeStatusOutput,
   terminateProcessTree,
   createPlanSignInManager,

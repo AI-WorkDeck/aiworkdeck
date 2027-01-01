@@ -202,6 +202,8 @@ function createOwnAiPlansBridge({
       }
       return snapshot()
     },
+    /** Plan use for the accounts signed in to, as the official program reports it. Stays on this computer. */
+    planUsage: async () => ({ usage: await manager.usage() }),
     /** Every new backend child starts without plan paths. Only plans this user signed in to are looked at here. */
     async backendReady() {
       delivered = false

@@ -236,6 +236,7 @@ test('IPC answers only the main window, with codes and without keys', async (t) 
     'checkba:own-ai-plan-recheck',
     'checkba:own-ai-plan-sign-in',
     'checkba:own-ai-plan-sign-out',
+    'checkba:own-ai-plan-usage',
     'checkba:own-ai-save',
     'checkba:own-ai-status',
   ])
