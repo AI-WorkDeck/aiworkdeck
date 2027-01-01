@@ -19,7 +19,7 @@ async function docx(settings) {
 }
 const mode = '<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>'
 const ENGINE = `<w:zoom w:percent="100"/><w:defaultTabStop w:val="420"/><w:compat><w:doNotExpandShiftReturn/>${mode}</w:compat><w:themeFontLang w:val="en-US"/>`
-const WPS = `<w:zoom w:percent="100"/><w:defaultTabStop w:val="420"/><w:characterSpacingControl w:val="compressPunctuation"/><w:noLineBreaksAfter w:lang="zh-CN" w:val="$([{"/><w:noLineBreaksBefore w:lang="zh-CN" w:val="!),.:;"/><w:compat><w:spaceForUL/><w:balanceSingleByteDoubleByteWidth/><w:ulTrailSpace w:val="0"/><w:doNotExpandShiftReturn/><w:adjustLineHeightInTable/><w:useFELayout/>${mode}</w:compat>`
+const WPS = `<w:zoom w:percent="100"/><w:defaultTabStop w:val="420"/><w:noPunctuationKerning w:val="1"/><w:characterSpacingControl w:val="compressPunctuation"/><w:noLineBreaksAfter w:lang="zh-CN" w:val="$([{"/><w:noLineBreaksBefore w:lang="zh-CN" w:val="!),.:;"/><w:compat><w:spaceForUL/><w:balanceSingleByteDoubleByteWidth/><w:ulTrailSpace w:val="0"/><w:doNotExpandShiftReturn/><w:adjustLineHeightInTable/><w:useFELayout/>${mode}</w:compat>`
 
 /** The real relay on an engine that answers each command from `answers`. */
 function editor(...answers) {
@@ -40,7 +40,7 @@ async function saved(opened, engine = settingsOf(ENGINE)) {
   assert.equal(result.size, result.bytes.length)
   return inside(result.bytes)
 }
-const FULL = `<w:zoom w:percent="100"/><w:defaultTabStop w:val="420"/><w:characterSpacingControl w:val="compressPunctuation"/><w:noLineBreaksAfter w:lang="zh-CN" w:val="$([{"/><w:noLineBreaksBefore w:lang="zh-CN" w:val="!),.:;"/><w:compat><w:spaceForUL/><w:balanceSingleByteDoubleByteWidth/><w:ulTrailSpace w:val="0"/><w:doNotExpandShiftReturn/><w:adjustLineHeightInTable/><w:useFELayout/>${mode}</w:compat><w:themeFontLang w:val="en-US"/>`
+const FULL = `<w:zoom w:percent="100"/><w:defaultTabStop w:val="420"/><w:noPunctuationKerning w:val="1"/><w:characterSpacingControl w:val="compressPunctuation"/><w:noLineBreaksAfter w:lang="zh-CN" w:val="$([{"/><w:noLineBreaksBefore w:lang="zh-CN" w:val="!),.:;"/><w:compat><w:spaceForUL/><w:balanceSingleByteDoubleByteWidth/><w:ulTrailSpace w:val="0"/><w:doNotExpandShiftReturn/><w:adjustLineHeightInTable/><w:useFELayout/>${mode}</w:compat><w:themeFontLang w:val="en-US"/>`
 
 test('what the engine leaves out comes back as written, in the order Word wants', async () => {
   assert.equal(await saved(settingsOf(WPS)), FULL)
@@ -59,7 +59,7 @@ test('nothing is added that the opened file did not have, and a value the engine
   assert.equal(await saved(settingsOf('<w:characterSpacingControl w:val="compressPunctuation"/><w:compat><w:doNotExpandShiftReturn w:val="0"/></w:compat>'), settingsOf(engine)), engine)
 })
 test('tracked changes, mail merge and other settings are not touched', async () => {
-  assert.equal(await saved(settingsOf('<w:mailMerge><w:query w:val="x"/></w:mailMerge><w:trackRevisions/><w:noPunctuationKerning/><w:rsids/>')), ENGINE)
+  assert.equal(await saved(settingsOf('<w:mailMerge><w:query w:val="x"/></w:mailMerge><w:trackRevisions/><w:drawingGridVerticalSpacing w:val="156"/><w:rsids/>')), ENGINE)
 })
 test('a saved file without w:compat, or with an empty one, gets one', async () => {
   const opened = settingsOf('<w:compat><w:useFELayout/><w:spaceForUL/></w:compat>'), compat = '<w:compat><w:spaceForUL/><w:useFELayout/></w:compat>'

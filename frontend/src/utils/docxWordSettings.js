@@ -11,7 +11,7 @@ import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.j
 
 const SETTINGS = 'word/settings.xml'
 const WORD = new Set(['http://schemas.openxmlformats.org/wordprocessingml/2006/main', 'http://purl.oclc.org/ooxml/wordprocessingml/main'])
-const KEPT = ['characterSpacingControl', 'noLineBreaksAfter', 'noLineBreaksBefore']
+const KEPT = ['noPunctuationKerning', 'characterSpacingControl', 'noLineBreaksAfter', 'noLineBreaksBefore']
 
 // The order the schema gives (ECMA-376, CT_Settings up to w:compat, and CT_Compat). Everything else comes after these.
 const SETTINGS_ORDER = `writeProtection view zoom removePersonalInformation removeDateAndTime doNotDisplayPageBoundaries
