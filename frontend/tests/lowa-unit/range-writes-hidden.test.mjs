@@ -93,8 +93,11 @@ test('a command that opens its own undo group marks it while recorded for a marg
 test('every self-grouped command opens its group through enterUndoGroup', () => {
   assert.doesNotMatch(source, /\.isInContext\(/)
   const listed = [...source.match(/const SELF_GROUPED = new Set\(\[([^\]]*)\]/)[1].matchAll(/'(\w+)'/g)].map(m => m[1])
-  for (const name of listed) assert.match(body(name), /enterUndoGroup\(um, |completionEdit\(/, name)
-  assert.match(source.slice(source.indexOf('function completionEdit('), source.indexOf('function completionEdit(') + 400), /enterUndoGroup\(um, title\)/)
+  for (const name of listed) assert.match(body(name), /enterUndoGroup\(um, |completionEdit\(|changeTable\(/, name)
+  for (const shared of ['completionEdit', 'changeTable']) {
+    const at = source.indexOf('\nfunction ' + shared + '(')
+    assert.match(source.slice(at, source.indexOf('\n}', at)), /enterUndoGroup\(um, title\)/, shared)
+  }
 })
 
 // Every worker command that writes over an existing body range goes through writeRangeTracked (or the selection

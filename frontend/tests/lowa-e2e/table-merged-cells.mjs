@@ -180,12 +180,14 @@ await session(served(), async page => {
   async function deletion(rows, before, axis, at, n, agent) {
     const cut = axis === 'row' ? { rows: withoutRows(rows, at, n) } : withoutCols(rows, at, n), expected = tidy(cut.rows)
     const what = `删第 ${at + 1} ${axis === 'row' ? '行' : '列'}${n > 1 ? `起 ${n} ${axis === 'row' ? '行' : '列'}` : ''}`
-    const r = await call('table_delete_' + axis, { tableIndex: 0, position: axis === 'row' ? at + 1 : COLS[at], count: n, ...(agent ? { __agent: true } : {}) })
+    // the toolbar says in which row the cursor is (here one without cells merged across, where there is one); the AI counts by the first row
+    const widest = Math.max(...rows.map(row => row.length)), unclear = agent && axis === 'col' && at + n > 1 && rows[0].length < widest
+    const r = await call('table_delete_' + axis, { tableIndex: 0, position: axis === 'row' ? at + 1 : COLS[at], count: n, ...(agent ? { __agent: true } : { row: rows.findIndex(row => row.length === widest) + 1 }) })
     const after = await save(), problems = []
     const same = (a, b, name) => { if (JSON.stringify(a) !== JSON.stringify(b)) problems.push(`${name}：要 ${JSON.stringify(b)}，是 ${JSON.stringify(a)}`) }
     const { touches, loses } = meets(rows, axis, at, n), hidden = cells(rows).every((row, i, all) => row.length === all[0].length) && cells(rows).some(row => row.some(c => c.s > 1))
     // hidden: a whole row goes as asked (nothing else is lost); a column is refused also when the user deletes it
-    const refuse = hidden && (axis === 'col' || !rows.slice(at, at + n).some(row => row.some(c => c.v))) ? axis === 'col' && touches : agent ? touches : loses
+    const refuse = hidden && (axis === 'col' || !rows.slice(at, at + n).some(row => row.some(c => c.v))) ? axis === 'col' && touches : agent ? touches || unclear : loses
     if (!refuse && (r.success || !cut.mayRefuse)) {
       if (r.success !== true) problems.push('报没成：' + (r.error || JSON.stringify(r)))
       same(show(after.rows), show(expected), '文件里的表格')
@@ -233,6 +235,40 @@ await session(served(), async page => {
       assert.equal(problems.join('\n'), '')
     })
   }
+
+  // The same column has another number in a row with merged cells. What the button sends is taken from the toolbar itself.
+  const vue = fs.readFileSync(new URL('../../src/components/EditorToolbar.vue', import.meta.url), 'utf8')
+  const method = (from, to) => vue.slice(vue.indexOf(from), vue.indexOf(to, vue.indexOf(from)))
+  const { cellPos, tableOp } = Function('return ({' + method('    cellPos() {', '    // 超链接') + method('    async tableOp(op) {', '    startLink() {') + '})')()
+  const deleteColumnAt = async cellName => {
+    let reply = null
+    const bar = { call: async (action, params) => (reply = await call(action, { tableIndex: 0, ...params })), showOpFailure() {}, after: r => r }
+    bar.cellPos = cellPos.call({ state: { selection: { cellName } } })
+    await tableOp.call(bar, 'delCol')
+    return reply
+  }
+  const body = r => ['a', 'b', 'c', 'd'].map(c => c + r), titled = [[H('标的', 2), '数量', '备注'], body(1), body(2), body(3)], subtotal = [['序号', '品名', '数量', '备注'], body(1), [H('小计', 2), 'c2', 'd2'], body(3)]
+  for (const [what, rows, remove] of [
+    ['光标在第一行「备注」', titled, () => deleteColumnAt('C1')],
+    ['光标在第三行「d2」', subtotal, () => deleteColumnAt('C3')],
+    ['AI 照读到的第一行数，说第 3 列', titled, () => call('table_delete_col', { tableIndex: 0, position: 3, __agent: true })],
+    ['AI 照读到的第一行数，说前 2 列', titled, () => call('table_delete_col', { tableIndex: 0, position: 1, count: 2, __agent: true })],
+    ['插件说第 3 列，没说按哪一行数', titled, () => call('table_delete_col', { tableIndex: 0, position: 3 })],
+  ]) await check('列号按有合并的那一行数的，认不准是哪一列：' + what + '，一格不动', async () => {
+    await load(rows)
+    const before = await save(), r = await remove(), after = await save()
+    assert.deepEqual([r.success, r.code, show(after.rows)], [false, 'TABLE_MERGED_CELLS', show(before.rows)], JSON.stringify(r))
+    assert.ok(r.error.includes(REFUSED), r.error)
+    assert.equal(after.xml, before.xml)
+  })
+  await check('同一张表，光标在没有合并的那一行：照删光标所在的列', async () => {
+    for (const [rows, cell, at] of [[titled, 'D2', 3], [titled, 'C4', 2], [subtotal, 'D1', 3], [subtotal, 'C2', 2]]) {
+      await load(rows)
+      const r = await deleteColumnAt(cell)
+      assert.equal(r.success, true, cell + ': ' + JSON.stringify(r))
+      assert.deepEqual(show((await save()).rows), show(withoutCols(rows, at, 1).rows), cell)
+    }
+  })
 
   await check('存盘再打开：没叫删的都在', async () => {
     await load(TABLES.竖着合并)

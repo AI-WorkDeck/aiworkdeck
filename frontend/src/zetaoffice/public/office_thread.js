@@ -13799,6 +13799,7 @@ const EXEC = {
     };
   },
   // [表格·改] 删除列。position = 列字母或 1 开始的列号，count 连删几列。
+  // row = 列号是按哪一行的格子数的（工具栏传光标所在行）；缺省按第一行，读表的人就是照它数的。
   // 与删除行同样的修订口径（API 路线直接删除，不留修订痕迹）。
   table_delete_col(p) {
     const r = resolveWriterTable(p);
@@ -13817,6 +13818,8 @@ const EXEC = {
       return tableFail('要删的列数超出表格范围（从第 ' + colLetterOf(c) + ' 列起删 ' + count + ' 列，表格只有 ' + before.cols + ' 列）');
     }
     if (count >= before.cols) return tableFail('不能删掉表格的全部列——表格至少要留一列');
+    // a row with merged cells has fewer cells: from the second one on, its numbers may stand for other columns
+    if (c + count > 1 && (before.grid[Number(p.row) - 1] || before.grid[0]).length < before.cols) return mergedCellsRefusal();
     const strict = !!p.__agent, merged = hasMergedCells(before);
     if (strict && before.grid.some(function (l) { return l.length === before.cols && l.slice(c, c + count).some(function (k) { return k.s !== 1; }); })) return mergedCellsRefusal();
     if (strict || !merged) {
