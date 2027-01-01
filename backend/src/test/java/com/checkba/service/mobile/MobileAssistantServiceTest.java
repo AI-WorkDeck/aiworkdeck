@@ -1685,7 +1685,7 @@ class MobileAssistantServiceTest {
         doReturn(new ChatModelFactory.PlatformChatModel(direct, "direct-model")).when(models).getPlatformChatModel(any(), eq(2200));
         when(direct.generate(any(ChatMessage[].class))).thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(502, "{\"error\":\"bad gateway\"}"));
         Instant t0 = Instant.now().minus(Duration.ofMinutes(25));
-        assertThrows(IllegalArgumentException.class, () -> service.snapshot(user,
+        assertThrows(dev.ai4j.openai4j.OpenAiHttpException.class, () -> service.snapshot(user,
                 new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.toString(), "未变更的案卷资料")));
         var next = service.snapshot(user,
                 new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(10)).toString(), "未变更的案卷资料"));
