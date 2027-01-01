@@ -6,7 +6,7 @@
      the document only when asked for, and closes once the user is back in the document, so it never hides the caret. -->
 <template>
   <view class="enr">
-    <component :is="'button'" v-if="count || detail" type="button" class="enr-toggle" :aria-expanded="open ? 'true' : 'false'" @click="open = !open">
+    <component :is="'button'" v-if="count || detail" type="button" class="enr-toggle" :aria-expanded="open ? 'true' : 'false'" @click="toggle">
       {{ $t(open ? 'workbench.shellStart.hideDetails' : 'workbench.shellStart.details') }}{{ count > 1 ? ' (' + count + ')' : '' }}
     </component>
     <view class="enr-body" :class="open ? 'is-panel' : 'is-line'">
@@ -79,6 +79,12 @@ export default {
     },
     /** On a busy page the next keys arrive before the document has the keyboard: the editor takes them for the document. */
     isReturningFocus() { return !!this._returnFocus },
+    /** Asked for by hand: an earlier click in the document that is still waiting for its second half no longer closes it. */
+    toggle() {
+      clearTimeout(this._release)
+      this._pressed = this._showAfter = false
+      this.open = !this.open
+    },
     /** A notice was asked for in full. Not while the mouse is down in the document, or between two clicks. */
     show() {
       if (this._pressed) this._showAfter = true
