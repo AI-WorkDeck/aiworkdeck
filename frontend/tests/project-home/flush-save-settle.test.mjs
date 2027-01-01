@@ -14,6 +14,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { confirmOfficeDraft } from '../../src/utils/officeLossDecision.js'
 import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
+import { createTypingLedger, keyMayChangeText } from '../../src/utils/unsavedTyping.js'
 import { createInputRecorder } from '../../src/utils/officeInputRecovery.js'
 import { storedZip } from '../_lib/stored-zip.mjs'
 
@@ -25,8 +26,8 @@ const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</scri
 // guest(msg, emit): the fake editor page; emit(m) delivers a lo-relay message to the host asynchronously, in order.
 function makeVm(guest, extra = {}) {
   const options = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'getFileWriteUrl',
-    'stampApplication', 'documentStampApplication', 'observeLocalContentBackend', 'uni', 'setTimeout', 'exportHasLatestInput', 'confirmOfficeDraft', body)(...Object.values(barriers),
-    null, null, null, id => '/upload/' + id, async (bytes) => bytes, async () => null, observeLocalContentBackend, { $emit() {} }, setTimeout, exportHasLatestInput, confirmOfficeDraft)
+    'stampApplication', 'documentStampApplication', 'observeLocalContentBackend', 'uni', 'setTimeout', 'exportHasLatestInput', 'confirmOfficeDraft', 'createTypingLedger', body)(...Object.values(barriers),
+    null, null, null, id => '/upload/' + id, async (bytes) => bytes, async () => null, observeLocalContentBackend, { $emit() {} }, setTimeout, exportHasLatestInput, confirmOfficeDraft, createTypingLedger)
   const subscribers = new Set()
   const queue = []
   let draining = false
@@ -605,7 +606,7 @@ function attachEditorMainInput(vm) {
   const listeners = {}
   const document = { addEventListener: (type, fn) => { listeners[type] = fn } }
   const hostTransport = { send: msg => vm.__emit(msg) }
-  new Function('document', 'hostTransport', 'Date', main.slice(start, end))(document, hostTransport, { now: () => 1000 })
+  new Function('document', 'hostTransport', 'Date', 'keyMayChangeText', main.slice(start, end))(document, hostTransport, { now: () => 1000 }, keyMayChangeText)
   return listeners
 }
 
@@ -1066,7 +1067,7 @@ test('2825 review: real editor-main throttling still counts a second input withi
   let now = 1000
   const sent = []
   const hostTransport = { send: msg => { sent.push(msg); vm.__emit(msg) } }
-  new Function('document', 'hostTransport', 'Date', main.slice(start, end))(document, hostTransport, { now: () => now })
+  new Function('document', 'hostTransport', 'Date', 'keyMayChangeText', main.slice(start, end))(document, hostTransport, { now: () => now }, keyMayChangeText)
   assert.equal(typeof listeners.keydown, 'function')
   listeners.keydown({ isTrusted: true })
   await new Promise(r => setTimeout(r, 10))
