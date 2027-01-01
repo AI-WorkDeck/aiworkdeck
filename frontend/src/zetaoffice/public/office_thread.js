@@ -5558,6 +5558,15 @@ function tableIsPlain(table, rows, cols) {
   for (let c = 0; c < cols; c++) last.add(boxName(c, 0).slice(0, -1));
   return names.every(function (n) { return last.has(n.replace(/\d+$/, '')); });
 }
+// The cells of the widest row among the first `upTo`: tableShape().cols at a fraction of its cost.
+function widestRow(table, cols, upTo) {
+  for (const n of table.getCellNames()) {
+    const at = [].reduce.call(n.replace(/\d+$/, ''), function (k, l) { const i = l.charCodeAt(0); return k * 52 + (i > 96 ? i - 70 : i - 64); }, 0);
+    if (at > cols) cols = at;
+  }
+  for (let r = 0; r < upTo; r++) for (let cell; (cell = table.getCellByName(boxName(cols, r))); cols++) releaseUno(cell);   // covered from above: no name
+  return cols;
+}
 function readTableShape(table) {
   try { return tableShape(table); } catch (e) { return { error: '读取表格失败: ' + errStr(e) }; }
 }
@@ -5588,13 +5597,15 @@ function hasMergedCells(shape) { return shape.grid.some(function (l) { return l.
 function mergedCellsRefusal() {
   return tableRefusal('TABLE_MERGED_CELLS', '这张表有合并单元格，没有删除，请手动处理。（表格一格都没有改动。请把这句话告诉用户，不要说已经删除，也不要换别的办法去删。）');
 }
-// Does every row have cells of its own exactly at the columns [c, c + count) of the widest row? Rows can have the same number of
-// cells and still be merged at different places, and nothing in the API shows it; the flat ODF of the document does. Edges a
-// little apart (dragged by hand in Word) are the same column. null: not found out.
-function columnsLineUp(name, before, c, count) {
+// Left and right edge of every cell, row by row, without the cells covered from above. Rows can have the same number of cells and
+// still be merged at different places, and nothing in the API shows it; the flat ODF of the document does. null: not found out.
+function cellEdges(name, before) {
   const chunks = [], wasModified = xModel.isModified();
   const sink = zetajs.unoObject([css.io.XOutputStream], {
-    writeBytes(seq) { chunks.push(new Uint8Array(seq.buffer ? seq.buffer.slice(seq.byteOffset, seq.byteOffset + seq.byteLength) : seq)); },
+    writeBytes(seq) {
+      const b = new Uint8Array(seq.buffer ? seq.buffer.slice(seq.byteOffset, seq.byteOffset + seq.byteLength) : seq);
+      if (b.includes(60) || b.includes(62)) chunks.push(b);   // neither < nor >: the inside of a picture, not kept
+    },
     flush() {},
     closeOutput() {},
   });
@@ -5628,15 +5639,29 @@ function columnsLineUp(name, before, c, count) {
     }
   }
   if (rows.length !== before.rows || rows.some(function (l) { return l.some(function (k) { return !(k[1] > k[0]); }); })) return null;
+  return rows;
+}
+// Does every row have cells of its own exactly at the columns [c, c + count) of the widest row? Edges a little apart (dragged by
+// hand in Word) are the same column.
+function columnsLineUp(rows, before, c, count) {
   const wide = before.grid.findIndex(function (l) { return l.length === before.cols; });
   // the cells covered from above are in the grid and not in rows
   const i = before.grid[wide].slice(0, c).filter(function (k) { return k.s > 0; }).length, first = rows[wide][i], last = rows[wide][i + count - 1];
-  if (!first || !last) return null;
+  if (!first || !last) return false;
   const near = function (a, b, edge) { return Math.abs(a[edge] - b[edge]) <= Math.min(a[1] - a[0], b[1] - b[0]) / 4; };
   return rows.every(function (l) {
     const at = l.findIndex(function (k) { return near(k, first, 0); });
     return at >= 0 && !!l[at + count - 1] && near(l[at + count - 1], last, 1);
   });
+}
+// Is any cell of the table merged? What cannot be found out counts as merged.
+function mayHaveMergedCells(name, shape) {
+  if (hasMergedCells(shape)) return true;
+  try {
+    const rows = cellEdges(name, shape);
+    for (let c = 0; rows && c < shape.cols; c++) if (!columnsLineUp(rows, shape, c, 1)) return true;
+    return !rows;
+  } catch (e) { log('cellEdges: ' + errStr(e)); return true; }
 }
 // Runs the attempts one after the other until check(grid) holds for one: each is one undo step, taken back when it does not.
 // Returns { after }, or { failed: reply }: `refusal` (or a plain failure) once the table is as it was, TABLE_CHANGE_PARTIAL when it is not.
@@ -13589,7 +13614,15 @@ const EXEC = {
     if (r.error) return tableFail(r.error);
     const dims = tableDims(r.table);
     if (dims.error) return tableFail(dims.error);
+    // The engine counts the cells of the first row: with cells merged there it is too few. checkMerged (the confirmation card):
+    // also find merges that only the document file shows.
     const maxRows = Math.min(dims.rows, Math.max(1, Number(p.maxRows) || 200));
+    let merged = true;
+    try {
+      merged = !tableIsPlain(r.table, dims.rows, dims.cols);
+      if (merged) dims.cols = widestRow(r.table, dims.cols, maxRows);
+      else if (p.checkMerged) merged = mayHaveMergedCells(r.name, tableShape(r.table));
+    } catch (e) { merged = true; log('table_read: ' + errStr(e)); }
     const maxCols = Math.min(dims.cols, Math.max(1, Number(p.maxCols) || 30));
     const cells = [];
     let missing = 0;
@@ -13597,7 +13630,7 @@ const EXEC = {
       const line = [];
       for (let c = 0; c < maxCols; c++) {
         let v = null;
-        try { const cell = r.table.getCellByName(cellName(c, rw)); if (cell) v = String(cell.getString()); } catch (e) {}
+        try { const cell = r.table.getCellByName(boxName(c, rw)); if (cell) v = String(cell.getString()); } catch (e) {}
         if (v === null) missing++;
         line.push(v === null ? '' : v);
       }
@@ -13611,6 +13644,7 @@ const EXEC = {
     // 合并/拆分过的单元格不叫 A1 这种名字，按网格取会取空——明说，否则模型会
     // 以为那些格真是空的，然后 table_set_cell 打在不存在的名字上。
     if (missing) out.note = '有 ' + missing + ' 个网格位置按 A1 式单元格名取不到（表格存在合并或拆分单元格），这些位置以空串返回；对它们做单元格级修改会失败。';
+    else if (merged) out.note = '这张表有（或可能有）合并单元格：每行按从左到右的格子列出，同一个列号在各行不一定是同一列，被合并盖住的格子以空串返回。';
     return out;
   },
   // [表格·改] 改一格文本。修订模式下走字符级最小修订（同 replace_selection 的口径），
@@ -13622,7 +13656,10 @@ const EXEC = {
     if (!ref) return tableFail('单元格定位非法: ' + p.cell + '（应形如 B2：列字母 + 行号，行号 1 开始）');
     const dims = tableDims(r.table);
     let cell = null;
-    try { cell = r.table.getCellByName(ref.name); } catch (e) {}
+    try { cell = r.table.getCellByName(boxName(ref.col, ref.row)); } catch (e) {}
+    if (cell && cell.getPropertyValue('RowSpan') < 0) {
+      return tableFail('没有写入：' + ref.name + ' 被上面的合并单元格盖住，写进去也看不见。要改这块内容，请写合并单元格最上面那一格。');
+    }
     if (!cell) {
       return tableFail('单元格不存在: ' + ref.name + '（表格「' + r.name + '」共 '
         + (dims.rows || '?') + ' 行 × ' + (dims.cols || '?') + ' 列；合并或拆分过的格子不叫这种名字，先用 doc_table_read 看清）');
@@ -13738,9 +13775,13 @@ const EXEC = {
     const dims = tableDims(r.table);
     if (dims.error) return tableFail(dims.error);
     const count = Math.max(1, Math.min(Number(p.count) || 1, 20));
+    let hidden = 0;   // columns the first row does not count
+    try { hidden = widestRow(r.table, dims.cols, dims.rows) - dims.cols; } catch (e) { return tableFail('读取表格失败，没有插入: ' + errStr(e)); }
     let at = dims.cols;
     if (p.position != null && String(p.position) !== '') {
       const c = parseColumnRef(p.position);
+      // the engine takes the index in the first row: it would go to another place than the one asked for
+      if (p.__agent && hidden && c > 0) return tableFail('这张表第一行有合并单元格，认不准要插在哪一列，没有插入，请手动处理。（表格一格都没有改动，请照实告诉用户。）');
       if (c == null || c > dims.cols) {
         return tableFail('列定位非法或越界: ' + p.position + '（表格共 ' + dims.cols + ' 列；position 用列字母如 B 或 1 开始的列号，新列插在该列之前，缺省追加到最右）');
       }
@@ -13754,7 +13795,7 @@ const EXEC = {
     }
     return {
       success: true, table: r.name, tableIndex: r.index,
-      insertedAt: colLetterOf(at), count: count, rows: after.rows, cols: after.cols,
+      insertedAt: colLetterOf(at === dims.cols ? at + hidden : at), count: count, rows: after.rows, cols: after.cols + hidden,
     };
   },
   // [表格·改] 删除列。position = 列字母或 1 开始的列号，count 连删几列。
@@ -13779,10 +13820,9 @@ const EXEC = {
     const strict = !!p.__agent, merged = hasMergedCells(before);
     if (strict && before.grid.some(function (l) { return l.length === before.cols && l.slice(c, c + count).some(function (k) { return k.s !== 1; }); })) return mergedCellsRefusal();
     if (strict || !merged) {
-      let lineUp = null;
-      try { lineUp = columnsLineUp(r.name, before, c, count); } catch (e) { log('columnsLineUp: ' + errStr(e)); }
-      if (lineUp === null) return tableFail('读取表格失败，没有删除，表格没有改动');
-      if (!lineUp) return mergedCellsRefusal();
+      let edges = null;
+      try { edges = cellEdges(r.name, before); } catch (e) { log('cellEdges: ' + errStr(e)); }
+      if (!edges || !columnsLineUp(edges, before, c, count)) return mergedCellsRefusal();   // not found out: as if merged
     }
     const attempts = [];
     for (const i of columnIndexes(before, c)) {

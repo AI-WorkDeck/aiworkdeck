@@ -150,6 +150,17 @@ class ConfirmationCardTextTest {
     }
 
     @Test
+    @DisplayName("第一行合并过前两格的表，删没有合并的第 2 行：只写位置，请先看一眼，不写认不全的内容")
+    void tableWithMergedCellsElsewhere() {
+        doc.readFailure = "{\"success\":true,\"tableIndex\":0,\"tables\":1,\"rows\":3,\"cols\":3,\"cells\":[[\"合并标题\",\"备注\",\"\"],"
+                + "[\"子项一\",\"内容一\",\"说明一\"]],\"truncated\":true,\"note\":\"有 1 个网格位置取不到\"}";
+        String one = card("doc_table_delete", "{\"axis\":\"row\",\"target\":\"2\",\"tableIndex\":0}");
+        assertTrue(one.startsWith("删除第 1 个表格的第 2 行？\n\n没能读到内容，请先看一眼这一行再确认。\n\n") && !one.contains("子项一"), one);
+        // 读表时要求核对有没有合并单元格：有些合并只有这样才看得出来
+        assertEquals(true, doc.reads.get(0).get("checkMerged"));
+    }
+
+    @Test
     @DisplayName("参数不成立（执行时必然报错）：卡照样出，不露参数名")
     void invalidArgumentsStillGiveACard() {
         for (String args : new String[]{"{\"axis\":\"cell\",\"target\":\"5\"}", "{\"axis\":\"row\",\"target\":\"B\"}", "{\"axis\":\"row\"}",

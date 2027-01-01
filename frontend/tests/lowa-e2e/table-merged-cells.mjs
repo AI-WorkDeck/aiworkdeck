@@ -52,13 +52,15 @@ function tableXml(rows, widths) {
 const MARK = 'w:author="对方律师" w:date="2026-12-01T09:00:00Z"'
 const BEFORE = para(`<w:commentRangeStart w:id="0"/>${run('表格前面的文字')}<w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r><w:ins w:id="90" ${MARK}>${run('新加的字')}</w:ins>`)
 const AFTER = para(`${run('表格后面的文字')}<w:del w:id="91" ${MARK}><w:r><w:delText>删掉的字</w:delText></w:r></w:del>`)
-async function docx(rows, widths) {
+// rows: a table as in TABLES, or the body itself
+async function docx(rows, widths, header) {
   const zip = new JSZip()
-  zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/></Types>')
+  zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/>' + (header ? '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' : '') + '</Types>')
   zip.file('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
-  zip.file('word/_rels/document.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/></Relationships>')
+  zip.file('word/_rels/document.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/>' + (header ? '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>' : '') + '</Relationships>')
+  if (header) zip.file('word/header1.xml', `<w:hdr ${NS}>${header}${para('')}</w:hdr>`)
   zip.file('word/comments.xml', `<w:comments ${NS}>${[0, 1].map(i => `<w:comment w:id="${i}" ${MARK} w:initials="D">${para(run('批注 ' + i))}</w:comment>`).join('')}</w:comments>`)
-  zip.file('word/document.xml', `<w:document ${NS}><w:body>${BEFORE}${tableXml(rows, widths)}${AFTER}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>`)
+  zip.file('word/document.xml', `<w:document ${NS}><w:body>${BEFORE}${typeof rows === 'string' ? rows : tableXml(rows, widths)}${AFTER}<w:sectPr>${header ? '<w:headerReference w:type="default" r:id="rId2" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>' : ''}<w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>`)
   return Array.from(await zip.generateAsync({ type: 'uint8array' }))
 }
 // a table as [{ t, s, v }] rows: read from a saved file, or what is expected
@@ -144,8 +146,8 @@ const served = change => (url, bytes) => {
 const tools = page => {
   const call = (action, params = {}) => page.evaluate((a, p) => window.__loExecutor.executeCommand(a, p), action, params)
   const ok = async (action, params) => { const r = await call(action, params); assert.equal(r.success, true, action + ': ' + JSON.stringify(r)); return r }
-  const load = async (rows, { mode = 'all', recording = true, widths } = {}) => {
-    await ok('load_document', { name: 't.docx', bytes: Array.isArray(rows) ? await docx(rows, widths) : rows.bytes, authorName: '用户甲' })
+  const load = async (rows, { mode = 'all', recording = true, widths, header } = {}) => {
+    await ok('load_document', { name: 't.docx', bytes: rows.bytes || await docx(rows, widths, header), authorName: '用户甲' })
     await ok('set_revision_view', { mode })
     await call('debug_set_record_changes', { on: recording })
   }
@@ -248,6 +250,107 @@ await session(served(), async page => {
       assert.deepEqual((await save()).rows.map(r => r.map(c => c.t)), [1, 2, 3].map(r => ['A', 'B', 'C'].filter((_, i) => i !== at).map(c => c + r)))
     }
   })
+  // ---- Tables without merged cells: every deletion goes through, none is refused ----
+  await check('没有合并单元格的各种表：每次都照删，一次不误拦', async () => {
+    const grid = (r, c, t = 'r') => Array.from({ length: r }, (_, i) => Array.from({ length: c }, (_, j) => `${t}${i}c${j}`))
+    const plain = tableXml(grid(3, 3)), cell = xml => ({ t: '', s: 1, xml })
+    const PLAIN = {
+      四行三列: [TABLES.无合并], 两行两列: [grid(2, 2)], 一列: [grid(3, 1)], 五十行六列: [grid(50, 6)], 三十列: [grid(2, 30)], 一列很窄: [grid(3, 3), { widths: [300, 7000, 1500] }],
+      边线略不齐: [[[H('A1', 2), H('B1', 2), 'C1'], [H('A2', 3), 'B2', 'C2'], ['A3', H('B3', 3), 'C3']], { widths: [2900, 100, 200, 1800, 2500] }],
+      全是空格子: [[['', '', ''], ['', '', ''], ['', '', '']]],
+      格里有多段和换行: [[['A1', cell(para(run('一段')) + para('<w:r><w:t>二</w:t><w:br/><w:t>段</w:t><w:tab/><w:t>尾</w:t></w:r>')), 'C1'], ['A2', 'B2', 'C2']]],
+      格里有修订: [[['A1', cell(para(`${run('原')}<w:ins w:id="95" ${MARK}>${run('加')}</w:ins><w:del w:id="96" ${MARK}><w:r><w:delText>删</w:delText></w:r></w:del>`)), 'C1'], ['A2', 'B2', 'C2']]],
+      // The inner table is number 0. Opened again every time: after undoing the deletion of a row or column with a table in it
+      // the engine (r17) cannot save the document any more.
+      格里有表格: [[['A1', cell(para(run('前')) + tableXml(TABLES.横着合并) + para(run('后'))), 'C1'], ['A2', 'B2', 'C2']], { tableIndex: 1, reopen: true }],
+      没写列宽: [plain.replace(/<w:tblW [^>]*>/, '<w:tblW w:w="0" w:type="auto"/>').replace(/<w:tblLayout[^>]*>/, '').replace(/<w:gridCol [^>]*>/g, '<w:gridCol/>').replace(/<w:tcW [^>]*>/g, '')],
+      按百分比: [plain.replace(/<w:tblW [^>]*>/, '<w:tblW w:w="5000" w:type="pct"/>').replace(/<w:tcW [^>]*>/g, '<w:tcW w:w="1666" w:type="pct"/>')],
+      居中带边框: [plain.replace(/<w:tblLayout[^>]*>/, '<w:jc w:val="center"/><w:tblBorders><w:insideV w:val="single" w:sz="4"/></w:tblBorders>')],
+      从右到左: [plain.replace('<w:tblW', '<w:bidiVisual/><w:tblW')],
+      后面还有一张合并的表: [plain + para('') + tableXml(TABLES.两种都有)],
+      前面有一张合并的表: [tableXml(TABLES.两种都有) + para('') + plain, { tableIndex: 1 }],
+      页眉里的表: [para(''), { header: plain }],
+    }
+    const count = { 删了: 0, 误拦: 0 }, problems = []
+    for (const [name, [body, { tableIndex = 0, reopen, ...options } = {}]] of [...Object.entries(PLAIN), ['软件里插入的表', [null]]]) {
+      await load(body || para(''), options)
+      if (!body) await ok('insert_table', { rows: grid(3, 3) })
+      // by name: an outer table changes its number when the inner one goes
+      const tableName = (await ok('table_read', { tableIndex })).table, read = () => ok('table_read', { tableName, maxCols: 60, checkMerged: true })
+      const before = await read(), { rows, cols, cells } = before
+      if (before.note) problems.push(name + ' 读表说有合并：' + before.note)
+      for (const axis of ['row', 'col']) {
+        const total = axis === 'row' ? rows : cols
+        for (const at of total > 10 ? [0, 1, total >> 1, total - 1] : Array.from({ length: total > 1 ? total : 0 }, (_, i) => i)) for (const agent of [true, false]) {
+          const r = await call('table_delete_' + axis, { tableName, position: at + 1, ...(agent ? { __agent: true } : {}) })
+          count[r.success ? '删了' : '误拦']++
+          const want = axis === 'row' ? cells.filter((_, i) => i !== at) : cells.map(l => l.filter((_, i) => i !== at))
+          if (!r.success || JSON.stringify((await read()).cells) !== JSON.stringify(want)) problems.push(`${name} 删第 ${at + 1} ${axis}，${agent ? 'AI' : '用户'}：${r.error || '别的格子变了'}`)
+          if (r.success) await (reopen ? load(body, options) : ok('undo'))
+        }
+      }
+      if (JSON.stringify((await read()).cells) !== JSON.stringify(cells)) problems.push(name + ' 撤销后不一样')
+    }
+    console.log('  没有合并的表 ' + JSON.stringify(count))
+    assert.equal(problems.join('\n'), '')
+  })
+
+  await check('格子一开头就是另一张表，删这一列：引擎会删成里面那张的列，所以两张都不动，也不说删了', async () => {
+    for (const agent of [true, false]) {
+      await load([['A1', { t: '', s: 1, xml: tableXml([['i1', 'i2'], ['i3', 'i4']]) + para('') }, 'C1'], ['A2', 'B2', 'C2']])
+      const before = await save(), r = await call('table_delete_col', { tableIndex: 1, position: 'B', ...(agent ? { __agent: true } : {}) })
+      assert.equal(r.success, false, JSON.stringify(r)); assert.match(r.error, /没有改动/)
+      assert.equal((await save()).xml, before.xml)
+    }
+  })
+
+  // ---- Reading: the confirmation card shows only the position when the reply has a note ----
+  await check('读表：有合并单元格的都注明，列数按最宽的一行', async () => {
+    const problems = []
+    for (const [name, rows] of Object.entries(TABLES)) {
+      await load(rows)
+      const widest = Math.max(...rows.map(r => r.length)), merged = name !== '无合并', card = await ok('table_read', { tableIndex: 0, checkMerged: true }), plain = await ok('table_read', { tableIndex: 0 })
+      if (!!card.note !== merged) problems.push(name + ' 确认卡读表：' + (card.note || '没有注明'))
+      // without checkMerged: what the editor itself can see
+      if (!!plain.note !== (merged && !['每行格数相同但错开', '格数相同四列错开'].includes(name))) problems.push(name + ' 读表：' + (plain.note || '没有注明'))
+      if (card.cols !== widest || card.cells.some((l, r) => JSON.stringify(l) !== JSON.stringify(Array.from({ length: widest }, (_, c) => cells(rows)[r][c]?.t || '')))) problems.push(name + '：' + card.cols + ' 列 ' + JSON.stringify(card.cells))
+    }
+    assert.equal(problems.join('\n'), '')
+  })
+  await check('读表：第一行合并了前两格，第三格的字也读得到', async () => {
+    await load([[H('合并标题', 2), '备注'], ['子项一', '内容一', '说明一'], ['子项二', '内容二', '说明二']])
+    const r = await ok('table_read', { tableIndex: 0, maxRows: 2, maxCols: 500, checkMerged: true })
+    assert.deepEqual([r.rows, r.cols, r.cells[1], !!r.note], [3, 3, ['子项一', '内容一', '说明一'], true])
+  })
+
+  // ---- Too few columns counted: nothing may be written or inserted at another place ----
+  await check('写被合并盖住的格子：不写，也不说写了', async () => {
+    await load(TABLES.竖着合并)
+    const before = await save(), r = await call('table_set_cell', { tableIndex: 0, cell: 'A4', text: '看不见的字', __agent: true })
+    assert.equal(r.success, false, JSON.stringify(r)); assert.match(r.error, /^没有写入：A4/)
+    assert.equal((await save()).xml, before.xml)
+    await ok('table_set_cell', { tableIndex: 0, cell: 'A3', text: '会议用品', __agent: true })
+  })
+  await check('第一行有合并的表，AI 插入列：认不准位置就不插；插到最左、最右照做，位置报对', async () => {
+    for (const position of ['B', 'C', 'D']) {
+      await load(TABLES.表头合并)
+      const before = await save(), r = await call('table_add_col', { tableIndex: 0, position, __agent: true })
+      assert.equal(r.success, false, JSON.stringify(r)); assert.match(r.error, /没有插入，请手动处理/)
+      assert.equal((await save()).xml, before.xml)
+    }
+    for (const [position, at, cols] of [['A', 'A', 4], [undefined, 'D', 4]]) {
+      await load(TABLES.表头合并)
+      const r = await ok('table_add_col', { tableIndex: 0, ...(position ? { position } : {}), __agent: true })
+      assert.deepEqual([r.insertedAt, r.cols], [at, cols])
+      assert.deepEqual(show((await save()).rows)[1], position ? ' | A2 | B2 | C2' : 'A2 | B2 | C2 | ')
+    }
+  })
+  await check('六十列的表：第 27 列往后读写的是同一列', async () => {
+    const wide = [0, 1].map(r => Array.from({ length: 60 }, (_, c) => `r${r}c${c}`))
+    await load(wide)
+    assert.deepEqual((await ok('table_read', { tableIndex: 0, maxCols: 60 })).cells, wide)
+    assert.equal((await ok('table_set_cell', { tableIndex: 0, cell: 'AA2', text: '新', __agent: true })).oldText, 'r1c26')
+  })
   await check('列数多的表（30 列）照删', async () => {
     const wide = [0, 1].map(r => Array.from({ length: 30 }, (_, c) => `r${r}c${c}`))
     await load(wide)
@@ -316,7 +419,7 @@ await session(served(src => {
   const at = src.indexOf('function changeTable('), cut = "undoStep(um, 'undo', function () { um.undo(); });"
   const i = at < 0 ? -1 : src.indexOf(cut, at)
   // and the merge is not noticed beforehand
-  return i < 0 ? src : (src.slice(0, i) + src.slice(i + cut.length)).replace('lineUp = columnsLineUp(r.name, before, c, count);', 'lineUp = true;')
+  return i < 0 ? src : (src.slice(0, i) + src.slice(i + cut.length)).replace('if (!edges || !columnsLineUp(edges, before, c, count)) return', 'if (false) return')
 }), async page => {
   const { call, load, save } = tools(page)
   for (const agent of [true, false]) await check(`放不回原样，${agent ? 'AI' : '用户'}：如实说少了什么`, async () => {
@@ -328,6 +431,18 @@ await session(served(src => {
     const undone = await call('undo')
     assert.equal(undone.success, true)
     assert.deepEqual(show((await save()).rows), ['A1 | B1 | C1', 'A2B2×2 | C2', 'A3 | B3 | C3'])
+  })
+})
+// Where the cells are cannot be found out.
+await session(served(src => src.replace(/(function cellEdges\(name, before\) \{)/, '$1 return null;')), async page => {
+  const { call, load, save } = tools(page)
+  await check('认不准有没有合并：AI 删列一格不动并提示，读表注明', async () => {
+    await load(TABLES.无合并)
+    const before = await save(), r = await call('table_delete_col', { tableIndex: 0, position: 'B', __agent: true })
+    assert.deepEqual([r.success, r.code], [false, 'TABLE_MERGED_CELLS'], JSON.stringify(r))
+    assert.ok(r.error.includes(REFUSED), r.error)
+    assert.equal((await save()).xml, before.xml)
+    assert.ok((await call('table_read', { tableIndex: 0, checkMerged: true })).note)
   })
 })
 await browser.close()
