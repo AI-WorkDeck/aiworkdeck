@@ -14,6 +14,7 @@
 | `components/firm/FirmSidebar.vue`、`firmModel.js` | 左栏。状态、排序、搜索、展开都是 `firmModel.js` 里的纯函数 |
 | `components/firm/FirmChatPane.vue` | 并排的一格：自己的 `ChatInterface`，自己取历史 |
 | `components/firm/FirmStart.vue`、`FirmFiles.vue` | 空对话里选案件；右侧文件清单 |
+| `components/firm/FirmChatTabs.vue` | 主对话顶上的对话标签 |
 | `components/AwdFold.vue` | 展开收起的动效，减少动效时直接切换 |
 
 ### 默认布局
@@ -56,6 +57,13 @@
 - 读不到正在用哪个时写「AI 账户」，选着的账户用不了时标红要用户重选，两种都**绝不显示成官方**；换账户只在用户点了之后发生。
 - 一个都没接：左栏底部是「接入自己的 AI」，输入框旁不显示。网页版、服务器版（404）、非管理员（403）整处不显示。
 - 换成后发 `awd:ai-config-changed`；设置页存了或移除了某家发 `awd:own-ai-accounts-changed`，左下角跟着变。
+
+- 套餐用量（`utils/planUsage.js`）：只在左栏底部、正在用 ChatGPT 套餐时显示，数字来自桌面端 `host.ownAi.planUsage()`。没读到、已过恢复时间、老桌面端没有这个方法：**什么都不放，不放空条**。用到 80% 起把恢复时间一直写出来，其余放在悬停里。
+
+### 主对话顶上的标签
+- `components/firm/FirmChatTabs.vue`，只在事务所的主对话，放进 `ChatInterface` 的 `title` 插槽。存 sessionStorage `awd_firm_chat_tabs`，每个案件各记各的，最多 12 个。
+- 「×」只拿走标签，不删对话，在跑的接着跑。关当前的要先把旁边那条打开（`loadHistoryChat` 返回 false 就都留着），不能先拿走标签。
+- 并排开着的、别的案件的对话不进这一排。
 
 ### 验证
 `node --test tests/firm/*.test.mjs tests/project-home/chat-mode.test.mjs tests/project-home/chat-opening.test.mjs`、`npm run check:nav`、`npm run check:emits`。改左栏或并排时，浅色、深色、窄窗口各看一遍真界面。

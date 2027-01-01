@@ -213,6 +213,12 @@ Chat voice input (dev-board#3182), from commit `5295be1d143c49f3fa2756b27820b05b
 recording, a spinner while the speech is turned into text, `Cmd/Ctrl+E`), rewritten in Vue with
 AI WorkDeck's tokens. Recording and recognition are AI WorkDeck's own and use the local engine only.
 
+Plan usage beside the account name (dev-board#3182), from the same commit: the meter size, its grey
+fill, the two-unit reset time and the 80% threshold in `frontend/src/components/firm/AiAccountSwitch.vue`
+and `frontend/src/utils/planUsage.js` follow `src/renderer/src/components/status-bar/usage/`
+(`StatusBarProviderSegment.tsx`, `usage-meter.tsx`, `usage-reset-caption.ts`, `usage-health-tone.ts`).
+Only the figures the official Codex program reports are shown; Claude usage is not read.
+
 ## 9. H2 Database (two patched storage classes)
 
 | Attribute | Details |
