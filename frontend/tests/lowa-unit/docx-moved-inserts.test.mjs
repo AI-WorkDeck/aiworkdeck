@@ -12,6 +12,7 @@ import { docx } from '../lowa-e2e/fixtures/untouched-text-docx.mjs'
 
 const r = text => `<w:r><w:t>${text}</w:t></w:r>`
 const tag = (kind, author, id) => `<w:${kind} w:id="${id}" w:author="${author}" w:date="2026-12-01T00:00:00Z">`
+const mark = (kind, author, id) => `<w:${kind} w:id="${id}" w:author="${author}"/>`
 const ins = (inner, author = '甲', id = 1) => tag('ins', author, id) + inner + '</w:ins>'
 const gone = (inner, author = '乙', id = 2, kind = 'moveFrom') => tag(kind, author, id) + inner + `</w:${kind}>`
 const p = inner => `<w:p>${inner}</w:p>`
@@ -30,10 +31,10 @@ test('the insertion goes outside, and what stands next to it stays moved away', 
 test('everything else stays as it is', () => {
   const box = inner => `<w:r><w:pict><v:textbox><w:txbxContent>${inner}</w:txbxContent></v:textbox></w:pict></w:r>`
   for (const xml of [
-    p(ins(gone(r('加')))), p(ins(r('加')) + gone(r('挪'))), p(gone(r('挪'), '乙', 2, 'moveTo').replace(r('挪'), ins(r('加')))),
+    p(ins(gone(r('加')))), p(ins(r('加')) + gone(r('挪'))), p(gone(ins(r('加')), '乙', 2, 'moveTo')),
     p(gone(box(p(ins(r('框里加的')))))),                                                  // the insertion is the text box's own
-    `<w:p><w:pPr><w:rPr>${tag('ins', '甲', 1).replace('>', '/>')}${tag('moveFrom', '乙', 2).replace('>', '/>')}</w:rPr></w:pPr>${gone(r('挪'))}</w:p>`,
-    p(gone(ins(r('加')))).replace('</w:moveFrom>', '</w:del>'),                           // not closed the way it was opened
+    `<w:p><w:pPr><w:rPr>${mark('ins', '甲', 1)}${mark('moveFrom', '乙', 2)}</w:rPr></w:pPr>${gone(r('挪'))}</w:p>`,
+    p(tag('moveFrom', '乙', 2) + ins(r('加')) + '</w:del>'),                           // not closed the way it was opened
   ]) assert.equal(insertsOutside(xml), xml)
 })
 
