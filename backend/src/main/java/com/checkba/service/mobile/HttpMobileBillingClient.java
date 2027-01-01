@@ -717,7 +717,10 @@ public class HttpMobileBillingClient implements MobileBillingClient {
         log.warn("统一账户记账口调用失败: {}", LogSafe.upstream(status, resp.body(), null));
         // machineError 带上：5xx 也可能是官网明确的业务状态（如 wx-phone 的 503
         // wx_not_configured），调用方要据它翻文案；对其余 5xx 它本来就是 null。
-        throw unavailable(machineError);
+        MobileBillingException failed = unavailable(machineError);
+        // The caller must be able to tell a 502 (may have been processed) from "not reached" (dev-board#3198)
+        if (status == 502) failed.initCause(new IOException("HTTP 502"));
+        throw failed;
     }
 
     /** 解析不出 JSON（空体、HTML 错误页）就回 null——判据本身要能区分"没有 body"与"body 里没有 error"。 */

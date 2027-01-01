@@ -23,6 +23,7 @@ import {
   DIAG_DOC_REJECTED, DIAG_LOAD_TIMEOUT, DIAG_DOC_ENCRYPTED, isEncryptedOoxml,
 } from '../../src/utils/editorLoadFailure.js'
 import { createAuthorNameResolver } from '../../src/utils/editorAuthor.js'
+import { isNameTaken } from '../../src/utils/reviewTask.js'
 
 const SRC = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
 
@@ -33,19 +34,19 @@ function loadOptions() {
     .replace(/import\('@\/utils\/officeEncryption\.js'\)/g, '__officeEncryption()')
     .replace(/import\('@\/utils\/legacyOfficeDecrypt\.js'\)/g, '__legacyDecrypt()')
     .replace(/export default \{/, 'return {')
-  const factory = new Function('__officeEncryption', '__legacyDecrypt', 'createFile', 'getFileWriteUrl', ...Object.keys(barriers),
+  const factory = new Function('__officeEncryption', '__legacyDecrypt', 'errorText', 'createFile', 'getProjectFiles', 'isNameTaken', 'getFileWriteUrl', ...Object.keys(barriers),
     'getFileBytesUrl', 'getCurrentUser', 'createRelayExecutor',
     'webviewTransport', 'iframeTransport', 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar',
     'getAuthHeaders', 'host', 'classifyLoadFailure', 'shouldSelfHealLoadFailure',
     'createAuthorNameResolver', 'loadBudgetMs', 'openFailureOf', 'STATUS_OPEN_FAILED', 'DIAG_DOC_REJECTED', 'DIAG_DOC_ENCRYPTED', 'isEncryptedOoxml', body)
   return factory(() => import('../../src/utils/officeEncryption.js'), () => import('../../src/utils/legacyOfficeDecrypt.js'),
-    (...args) => HARNESS.createFile(...args), (id) => '/upload/' + id, ...Object.values(barriers), (id) => '/download/' + id, () => ({ name: '测试用户' }),
+    (e) => e.message, (...args) => HARNESS.createFile(...args), (...args) => HARNESS.getProjectFiles(...args), isNameTaken, (id) => '/upload/' + id, ...Object.values(barriers), (id) => '/download/' + id, () => ({ name: '测试用户' }),
     null, null, null, null, null, null, null,
     { zetaoffice: { getEditor: async () => ({ kind: 'iframe', url: 'about:blank' }) } },
     classifyLoadFailure, shouldSelfHealLoadFailure, createAuthorNameResolver,
     loadBudgetMs, openFailureOf, STATUS_OPEN_FAILED, DIAG_DOC_REJECTED, DIAG_DOC_ENCRYPTED, isEncryptedOoxml)
 }
-const HARNESS = { createFile: async () => { throw new Error('createFile not stubbed') } }
+const HARNESS = { createFile: async () => { throw new Error('createFile not stubbed') }, getProjectFiles: async () => [] }
 const OPTIONS = loadOptions()
 const METHODS = OPTIONS.methods
 const tick = () => new Promise((r) => setTimeout(r, 0))
@@ -291,7 +292,7 @@ test('带密码的旧格式（O14b）：输对密码后引擎拿到解开的 .xl
   vm.file = { id: 21, parentId: 5, name: '旧台账.xls', fileType: 'xls', fileSize: encrypted.length }
   Object.assign(vm, { passwordInput: '', passwordState: '', passwordAttempts: 0, legacyProtected: '', legacyCopyBusy: false, projectId: 3, dirty: false,
     $t: (k, p) => k + (p ? JSON.stringify(p) : ''), stampGeneratorMetadata: async (u8) => u8 })
-  for (const name of ['submitPassword', 'sealForStorage', 'scheduleAutoSave', 'saveDocument', 'saveProtectedCopy']) vm[name] = METHODS[name].bind(vm)
+  for (const name of ['submitPassword', 'sealForStorage', 'scheduleAutoSave', 'saveDocument', 'saveProtectedCopy', 'createCopyFile']) if (METHODS[name]) vm[name] = METHODS[name].bind(vm)
   vm._bytesPromise = Promise.resolve(encrypted.slice().buffer)
   const loads = () => vm.calls.filter(c => c.action === 'load_document' && c.params.bytes)
 
@@ -334,6 +335,98 @@ test('带密码的旧格式（O14b）：输对密码后引擎拿到解开的 .xl
   assert.ok(takeHandedOffSession(99), '副本的编辑器拿到会话，不再问密码')
   assert.equal(takeHandedOffSession(99), null, '会话只交一次')
   assert.deepEqual(globalThis.__emits.at(-1), ['awd:open-evidence-target', { fileId: 99 }])
+})
+
+// ---- dev-board#3198：新建副本的请求得了 502（可能已经建好）时，不多建、也不丢律师的字 ----
+// 旧 Word / Excel / PPT 走同一个「另存副本」。folder 模拟服务器上的文件夹，creates 记它真收到几次新建。
+function copyScene(ext) {
+  const folder = [{ id: 1, name: '旧稿 - 附件.' + ext }], creates = [], replies = [], uploads = [], list = { fail: 0 }
+  const answer = (status) => Object.assign(new Error('HTTP ' + status), { status }, status === 502 ? { maybeProcessed: true } : status === 503 ? { maintenance: {} } : null)
+  // 一次新建的回答：'made-502' = 建好了但回答丢了；数字 = 没建成；没有 = 正常
+  HARNESS.createFile = async (projectId, parentId, name) => {
+    creates.push(name)
+    const reply = replies.shift()
+    if (typeof reply === 'number') throw answer(reply)
+    const row = { id: 100 + creates.length, name, isFolder: false }
+    folder.push(row)
+    if (reply === 'made-502') throw answer(502)
+    return row
+  }
+  HARNESS.getProjectFiles = async () => { if (list.fail) throw answer(list.fail); return folder.map(x => ({ ...x })) }
+  globalThis.uni = { showToast() {}, $emit() {} }
+  const vm = { file: { id: 21, parentId: 5, name: '旧稿.' + ext.slice(0, 3) }, projectId: 3, legacyProtected: ext, legacyImport: true, legacyCopyBusy: false,
+    dirty: true, $t: (k) => k, $emit() {}, appendLog() {}, stampGeneratorMetadata: async (u8) => u8, uploadFails: 0,
+    executor: { executeCommand: async () => ({ success: true, bytes: new Uint8Array([1, 2, 3]) }) },
+    uploadBytes: async (url) => { if (vm.uploadFails) throw answer(vm.uploadFails); uploads.push(url) } }
+  for (const name of ['saveProtectedCopy', 'createCopyFile']) if (METHODS[name]) vm[name] = METHODS[name].bind(vm)
+  return { vm, folder, creates, replies, uploads, list, save: () => vm.saveProtectedCopy() }
+}
+
+test('另存副本得了 502：文件夹里已经有那一份就用它，不再建', async () => {
+  for (const ext of ['docx', 'xlsx', 'pptx']) {
+    const c = copyScene(ext)
+    c.replies.push('made-502')
+    assert.equal(await c.save(), true, ext)
+    assert.deepEqual(c.creates, ['旧稿.' + ext])
+    assert.deepEqual(c.uploads, ['/upload/101'])
+    assert.equal(c.folder.length, 2, ext + '：只多出一份')
+    assert.equal(c.vm.dirty, false)
+  }
+})
+
+test('另存副本得了 502、文件夹里没有：再建一次；又是 502 就停，字还在', async () => {
+  const c = copyScene('docx')
+  c.replies.push(502)
+  assert.equal(await c.save(), true)
+  assert.deepEqual(c.creates, ['旧稿.docx', '旧稿.docx'])
+  assert.equal(c.folder.length, 2)
+  const twice = copyScene('docx')
+  twice.replies.push(502, 502, 502, 502)
+  assert.equal(await twice.save(), false)
+  assert.equal(twice.creates.length, 2)
+  assert.equal(twice.vm.dirty, true)
+})
+
+test('另存副本遇到维护中或别的错误：只发一次就停，恢复后再点能存上', async () => {
+  for (const status of [503, 500]) {
+    const c = copyScene('xlsx')
+    c.replies.push(status)
+    assert.equal(await c.save(), false)
+    assert.equal(c.creates.length, 1, String(status))
+    assert.equal(c.vm.dirty, true)
+    assert.equal(await c.save(), true)
+    assert.deepEqual(c.folder.map(x => x.name), ['旧稿 - 附件.xlsx', '旧稿.xlsx'])
+  }
+})
+
+test('另存副本得了 502、列表也读不到：停下；再点时先看列表，用已经建好的那份', async () => {
+  const c = copyScene('pptx')
+  const create = HARNESS.createFile
+  HARNESS.createFile = async (...args) => { c.list.fail = 502; return create(...args) }
+  c.replies.push('made-502')
+  assert.equal(await c.save(), false)
+  assert.equal(c.creates.length, 1)
+  c.list.fail = 0
+  assert.equal(await c.save(), true)
+  assert.deepEqual(c.uploads, ['/upload/101'])
+  assert.equal(c.folder.length, 2, '没有多建')
+})
+
+test('副本建好了、内容没传上去：再点还用那一份；那份被删了就重新建', async () => {
+  const c = copyScene('docx')
+  c.vm.uploadFails = 503
+  assert.equal(await c.save(), false)
+  c.vm.uploadFails = 0
+  assert.equal(await c.save(), true)
+  assert.deepEqual([c.creates.length, c.uploads], [1, ['/upload/101']])
+
+  const gone = copyScene('docx')
+  gone.vm.uploadFails = 503
+  await gone.save()
+  gone.folder.splice(1)
+  gone.vm.uploadFails = 0
+  assert.equal(await gone.save(), true)
+  assert.deepEqual(gone.uploads, ['/upload/102'])
 })
 
 // ---- dev-board#2545：只读预览显示时，卡住/打不开也要有出路 ----

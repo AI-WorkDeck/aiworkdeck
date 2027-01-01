@@ -345,7 +345,7 @@ public class KeepAskService {
         }
     }
 
-    /** 律师明说了以后照办，却一条也没拆出来，或第一次问超时/出错：直连通道再问一次（最多两次）；网站网关只问一次（dev-board#3172）。 */
+    /** 律师明说了以后照办，却一条也没拆出来，或第一次问超时/出错：直连通道再问一次（最多两次）；网站网关只问一次（dev-board#3172），502 可能已经答完并计费，也不再问（dev-board#3198）。 */
     private List<Line> split(Turn turn, String conversationId) {
         ChatLanguageModel chat = splitModel(conversationId);
         if (ChatModelFactory.isWebsiteGateway(chat)) {
@@ -358,7 +358,8 @@ public class KeepAskService {
     private List<Line> trySplitOnce(ChatLanguageModel chat, Turn turn, String conversationId) {
         try {
             return splitOnce(chat, turn, conversationId);
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
+            if (com.checkba.service.ai.LlmErrorClassifier.isMaybeProcessed(e)) throw e;
             log.warn("First split failed, trying once more: {}", LogSafe.why(e));
             return List.of();
         }

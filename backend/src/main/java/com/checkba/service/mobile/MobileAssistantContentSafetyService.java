@@ -131,14 +131,15 @@ public class MobileAssistantContentSafetyService {
         }, "model");
     }
 
-    /** Asked at most twice. Anything but the three words counts as a failure. */
+    /** Asked at most twice, once after a 502. Anything but the three words counts as a failure. */
     private Action judge(Stage stage, String text) {
         for (int attempt = 1; ; attempt++) {
             try {
                 return Action.valueOf(platform.contentCheck(stage == Stage.INPUT ? "question" : "answer", text));
             } catch (RuntimeException failed) {
                 log.warn("个人助理内容检查没有完成（第 {} 次，{}）：{}", attempt, stage, failed.getClass().getSimpleName());
-                if (attempt == 2) throw new Unfinished();
+                // 502: the check may have run and been charged, so it is not sent again (dev-board#3198)
+                if (attempt == 2 || com.checkba.service.ai.LlmErrorClassifier.isMaybeProcessed(failed)) throw new Unfinished();
             }
         }
     }

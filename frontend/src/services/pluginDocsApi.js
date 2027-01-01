@@ -17,7 +17,9 @@ async function call(url, method, data, extra) {
     return res && typeof res === 'object' && res.data !== undefined ? res.data : (res || {})
   } catch (err) {
     if (err && typeof err === 'object' && !err.reason) {
-      if (err.data && typeof err.data.reason === 'string' && err.data.reason) {
+      if (err.maybeProcessed || err.maintenance) { // not an ordinary failure: the panel must not send it again by itself
+        err.reason = err.maybeProcessed ? 'maybe_processed' : 'maintenance'
+      } else if (err.data && typeof err.data.reason === 'string' && err.data.reason) {
         err.reason = err.data.reason
       } else if (err.status === 403) {
         err.reason = 'permission_denied'

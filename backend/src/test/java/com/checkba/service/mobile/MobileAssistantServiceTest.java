@@ -1482,6 +1482,12 @@ class MobileAssistantServiceTest {
         verify(platform,times(2)).contentCheck(any(),any());verifyNoInteractions(model);
         assertTrue(auditRows().isEmpty());assertEquals(tickets,feedback.count());assertTrue(turns.findByUserIdAndRequestId(user,input.requestId()).isEmpty());
     }
+    /** dev-board#3198: a 502 may have run and been charged. */
+    @Test void aCheckThatMayHaveRunIsNotAskedAgain() {
+        judged("ALLOW","ALLOW");when(platform.contentCheck(eq("question"),anyString())).thenThrow(new IllegalStateException("check failed",new java.io.IOException("HTTP 502")));
+        assertEquals(UNFINISHED,refused(chat("合成问题")));
+        verify(platform,times(1)).contentCheck(any(),any());verifyNoInteractions(model);
+    }
     @Test void aCheckThatFailsOnceIsAskedAgain() throws Exception {
         judged("ALLOW","ALLOW");when(platform.contentCheck(eq("answer"),anyString())).thenThrow(new IllegalStateException("synthetic timeout")).thenReturn("ALLOW");
         assertEquals("合成回答",service.chat(user,chat("合成问题")).get("answer"));verify(platform,times(3)).contentCheck(any(),any());recorded(1);
@@ -1670,6 +1676,21 @@ class MobileAssistantServiceTest {
         assertEquals("ready", changed.get("status"));
         assertEquals("第三版资料的新摘要", changed.get("summary"));
         verify(gatewayModel, times(4)).generate(any(ChatMessage[].class));
+    }
+
+    /** dev-board#3198: on any channel the next sync must not ask again for material whose summary may have been made and charged. */
+    @Test void aSummaryThatMayHaveBeenMadeIsNotAskedForAgainByTheNextSync() {
+        enable();
+        var direct = mock(dev.langchain4j.model.chat.ChatLanguageModel.class);
+        doReturn(new ChatModelFactory.PlatformChatModel(direct, "direct-model")).when(models).getPlatformChatModel(any(), eq(2200));
+        when(direct.generate(any(ChatMessage[].class))).thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(502, "{\"error\":\"bad gateway\"}"));
+        Instant t0 = Instant.now().minus(Duration.ofMinutes(25));
+        assertThrows(IllegalArgumentException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.toString(), "未变更的案卷资料")));
+        var next = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(10)).toString(), "未变更的案卷资料"));
+        assertEquals("failed", next.get("status"));
+        verify(direct, times(1)).generate(any(ChatMessage[].class));
     }
 
     @Test void websiteGatewaySummaryFailurePreservesPriorReadySummaryAndSources() throws Exception {

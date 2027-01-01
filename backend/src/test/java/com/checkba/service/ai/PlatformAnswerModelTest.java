@@ -159,6 +159,16 @@ class PlatformAnswerModelTest {
     }
 
     @Test
+    @DisplayName("Opus answers 502: it may have been answered and charged, so nothing else is asked (dev-board#3198)")
+    void maybeProcessedIsNotAskedAgain() {
+        host.put(OPUS, 502);
+        var model = answerModel();
+        var failure = assertThrows(RuntimeException.class, () -> model.model().generate("x"));
+        assertEquals(List.of(OPUS), asked());
+        assertTrue(LlmErrorClassifier.isMaybeProcessed(failure));
+    }
+
+    @Test
     @DisplayName("an empty answer is counted even when the second model fails too")
     void bothFail() {
         host.put(OPUS, "");

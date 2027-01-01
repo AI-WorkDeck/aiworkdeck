@@ -50,12 +50,13 @@ public class AiConfiguration {
             if (orCfg.getApiKey() != null && !orCfg.getApiKey().isBlank()) {
                 log.info("Using OpenRouter-compatible chat model: baseUrl={} model={}",
                         orCfg.getBaseUrl(), orCfg.getDefaultModel());
-                return com.checkba.service.ai.DsmlSafeChatModel.of(dev.langchain4j.model.openai.OpenAiChatModel.builder()
+                return com.checkba.service.ai.DsmlSafeChatModel.of(new com.checkba.service.ai.RetryingChatModel(dev.langchain4j.model.openai.OpenAiChatModel.builder()
                         .apiKey(orCfg.getApiKey())
                         .baseUrl(orCfg.getBaseUrl())
                         .modelName(orCfg.getDefaultModel())
                         .timeout(orCfg.getTimeout())
-                        .build(), orCfg.getDefaultModel());
+                        .maxRetries(0) // RetryingChatModel decides what is sent again (dev-board#3198)
+                        .build()), orCfg.getDefaultModel());
             }
             log.warn("provider={} 但 yml 未提供静态 OpenRouter key，兜底 bean 退回 Ollama 占位实例；"
                     + "实际对话由 ChatModelFactory 按 system_setting 里的密钥路由", provider);

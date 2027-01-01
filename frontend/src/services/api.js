@@ -4265,6 +4265,7 @@ export function getCheckpointRestoreWriteState(conversationId, fileId, restoreId
 
 /** requestId -> 认领到它时用的凭证。之后回报这条指令的结果都要带上，后端只认持有凭证的一方说「没有写入」。 */
 const wonClaims = new Map()
+const unansweredSuccesses = new Set()
 
 /**
  * 执行一条编辑器指令前向后端认领。返回 false = 不许执行：后端已经不等它了，或同一条已经认领过。
@@ -4286,7 +4287,7 @@ export async function claimEditorCommand(conversationId, requestId) {
       wonClaims.set(requestId, claimToken)
       return true
     } catch (e) {
-      if (e?.maybeProcessed || e?.status === 502) break // 可能已经处理：不再自动发第二次（dev-board#3198）
+      if (e?.maybeProcessed || e?.status === 502 || e?.maintenance) break // 可能已经处理，或正在维护：不再自动发第二次（dev-board#3198）
       /* 没连上，再试一次 */
     }
   }
@@ -4296,6 +4297,9 @@ export async function claimEditorCommand(conversationId, requestId) {
 }
 
 /**
+ * 一条指令只有一个结果：「做成了」那次回报得了 502 或维护中，执行处的 catch 随后报的「没做成」不发，
+ * 否则后端会以为没写入、让 AI 再写一遍（dev-board#3198）。
+ *
  * 发送编辑器操作结果到后端（双轨迁移：新路由 /editor-result；后端同版本起
  * 保留旧路由 /wps-result 别名供旧前端使用，见 docs/AI_ARCHITECTURE.md Phase 3）
  * @param {string} conversationId - 会话 ID
@@ -4306,6 +4310,7 @@ export async function claimEditorCommand(conversationId, requestId) {
  * @param {string} claimToken - 认领凭证；默认用认领时记下的那张
  */
 export function sendEditorResult(conversationId, requestId, success, data, error = null, claimToken = wonClaims.get(requestId)) {
+  if (!success && unansweredSuccesses.has(requestId)) return Promise.resolve(null)
   const sent = request({
     url: '/api/ai/agent/editor-result',
     method: 'POST',
@@ -4320,7 +4325,7 @@ export function sendEditorResult(conversationId, requestId, success, data, error
     header: { 'Content-Type': 'application/json' }
   })
   // 后端收下以后凭证就没用了；没送到的留着，重发还要带
-  sent.then(() => wonClaims.delete(requestId), () => {})
+  sent.then(() => wonClaims.delete(requestId), e => { if (success && (e?.maybeProcessed || e?.maintenance)) unansweredSuccesses.add(requestId) })
   return sent
 }
 

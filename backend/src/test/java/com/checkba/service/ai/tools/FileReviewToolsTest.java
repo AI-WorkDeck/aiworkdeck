@@ -610,5 +610,17 @@ class FileReviewToolsTest {
         when(models.getAuxChatModel(any(Duration.class))).thenReturn(direct503);
         tools.review_files("控制权变更条款", null);
         assertEquals(5, directCalls.get(), "direct channel keeps per-file fallback (1 pack + 4 singles)");
+
+        // 4) Direct channel + 502 -> the pack may have been answered and charged: 1 call, all 4 files listed as unread (dev-board#3198)
+        var calls502 = new java.util.concurrent.atomic.AtomicInteger();
+        ChatLanguageModel direct502 = msgs -> {
+            calls502.incrementAndGet();
+            throw new dev.ai4j.openai4j.OpenAiHttpException(502, "{\"error\":\"bad gateway\"}");
+        };
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(direct502);
+        String out502 = tools.review_files("控制权变更条款", null);
+        assertEquals(1, calls502.get(), "a 502 must not be sent again file by file");
+        for (String name : List.of("合同A.docx", "合同B.docx", "合同C.docx", "合同D.docx")) assertTrue(out502.contains(name), name + "\n" + out502);
+        assertTrue(out502.contains("核查未完成") || out502.contains("not completed"), out502);
     }
 }

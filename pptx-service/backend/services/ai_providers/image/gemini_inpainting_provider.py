@@ -6,9 +6,10 @@ import logging
 from typing import Optional
 from PIL import Image, ImageDraw
 import numpy as np
-from tenacity import retry, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 from .genai_provider import GenAIImageProvider
 from config import get_config
+from . import image_policy
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +107,7 @@ class GeminiInpaintingProvider:
     @retry(
         stop=stop_after_attempt(3),  # 最多重试3次
         wait=wait_exponential(multiplier=1, min=2, max=10),  # 指数避让: 2s, 4s, 8s
+        retry=retry_if_exception(image_policy.may_resend),  # [checkba] never after a 502
         reraise=True
     )
     def inpaint_image(

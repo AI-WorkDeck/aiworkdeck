@@ -600,5 +600,13 @@ class KeepAskServiceTest {
         KeepAskService.Question qDirectEmpty = service.question(user, "c");
         assertTrue(qDirectEmpty.none());
         verify(directEmpty, times(2)).generate(any(ChatMessage[].class));
+
+        // 5) Direct channel + 502 -> may have been answered and charged: 1 call only (dev-board#3198)
+        var direct502 = mock(dev.langchain4j.model.chat.ChatLanguageModel.class);
+        when(direct502.generate(any(ChatMessage[].class))).thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(502, "{\"error\":\"bad gateway\"}"));
+        when(models.getChatModel(any(), any(), any())).thenReturn(direct502);
+        said("以后写函一律用贵公司");
+        assertTrue(service.question(user, "c").none());
+        verify(direct502, times(1)).generate(any(ChatMessage[].class));
     }
 }

@@ -3,6 +3,7 @@
 
 package com.checkba.service.optimizer;
 
+import com.checkba.service.ai.LlmErrorClassifier;
 import com.checkba.model.entity.FeedbackAttachment;
 import com.checkba.model.entity.UserFeedback;
 import com.checkba.service.LangText;
@@ -178,7 +179,7 @@ public class OptimizerAgentService {
                             "A human must verify the report and conversation ownership, take appropriate action and respond. Notification delivery is not resolution."),
                     "{}") : triageService.triage(fb, attachments, props.getModel());
         } catch (Exception e) {
-            return fail(fb, "分诊失败: " + e.getMessage(), null);
+            return fail(fb, "分诊失败: " + e.getMessage(), null, LlmErrorClassifier.isMaybeProcessed(e));
         }
 
         recordTriage(fb, triage);
@@ -214,7 +215,7 @@ public class OptimizerAgentService {
                     return notifyOrFail(fb, triage, attachments, outcome.detail());
                 }
                 default -> {
-                    return fail(fb, outcome.detail(), triage);
+                    return fail(fb, outcome.detail(), triage, LlmErrorClassifier.isMaybeProcessed(outcome.detail()));
                 }
             }
         }
@@ -243,13 +244,13 @@ public class OptimizerAgentService {
     private ItemResult notifyOrFail(UserFeedback fb, FeedbackTriageService.TriageResult triage,
                                     List<FeedbackAttachment> attachments, String note) {
         if (!notifier.isAvailable()) {
-            return fail(fb, "需要通知出口但它不可用：" + notifier.unavailableReason(), triage);
+            return fail(fb, "需要通知出口但它不可用：" + notifier.unavailableReason(), triage, false);
         }
         String url;
         try {
             url = notifier.notify(fb, triage, attachments, source, note);
         } catch (Exception e) {
-            return fail(fb, "通知失败: " + e.getMessage(), triage);
+            return fail(fb, "通知失败: " + e.getMessage(), triage, LlmErrorClassifier.isMaybeProcessed(e));
         }
         fb.setStatus(UserFeedback.STATUS_EMAILED);
         // prUrl 存的是「去向地址」：开 PR 时是 PR，开 Issue 时是 Issue（列名沿用不改库）
@@ -268,9 +269,13 @@ public class OptimizerAgentService {
         return result;
     }
 
-    /** 本轮没成：没到重试上限就退回 NEW 等下一轮，到了上限停在 FAILED 等人看。 */
-    private ItemResult fail(UserFeedback fb, String reason, FeedbackTriageService.TriageResult triage) {
-        fb.setStatus(fb.getAttempts() >= props.getMaxAttempts()
+    /**
+     * 本轮没成：没到重试上限就退回 NEW 等下一轮，到了上限停在 FAILED 等人看。
+     *
+     * @param maybeProcessed 502：模型可能已经答完并计费，PR 或 Issue 也可能已经建好，下一轮不自动再来，直接等人看（dev-board#3198）
+     */
+    private ItemResult fail(UserFeedback fb, String reason, FeedbackTriageService.TriageResult triage, boolean maybeProcessed) {
+        fb.setStatus(maybeProcessed || fb.getAttempts() >= props.getMaxAttempts()
                 ? UserFeedback.STATUS_FAILED : UserFeedback.STATUS_NEW);
         fb.setLastError(reason);
         source.save(fb);

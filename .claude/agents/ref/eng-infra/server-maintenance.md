@@ -51,6 +51,12 @@
   这个标记只决定显示哪句；**不自动重发对两种 502 都一样**，判断重发要看状态码 502，不能只看 `maybeProcessed`。
 - 会新建、改动或扣费的请求收到 502 **不自动重发，AI 也不换备用模型再问**，提示用户先刷新确认。只读请求照平常的出错提示；
   只读却用 POST 的地址列在两处 `READ_ONLY_POST`（网页、插件），新增这类接口要补进去。
+- 后端直连模型的客户端一律 `maxRetries(0)`，由 `service/ai/RetryingChatModel` 决定要不要再试：断线、超时、429 和 502 以外的 5xx 最多 3 次、间隔逐次拉长；
+  502 与其他 4xx 只发一次。新建 langchain4j 模型不要用库里自带的重试，它不分状态码。拆小重发、换模型、分段合并前先问 `LlmErrorClassifier.isMaybeProcessed`。
+  「维护中」要 503 加 `maintenance` 对象两样都对才算。pptx 服务同一规则在 `services/ai_providers/image_policy.py`（`stop_resend_after_502`、`may_resend`）。
+- 插件面板从桥上收到 `maybe_processed` / `maintenance` 两个错误码（`PluginPane.vue` 的 `stopCode`、`pluginDocsApi.js`），新增桥方法也要给；面板见到就停，不自动再发。
+- 编辑器「另存副本」（带密码的旧格式 Word、Excel、PPT）：建文件得 502 时先读列表，有刚建的那份就用它，没有再建一次；维护中停下，内容留在编辑器里可再点（`LibreOfficeEditor.vue` `createCopyFile`）。
+- 编辑器指令「做成了」的回报得 502 或维护时，同一条不再补报「没做成」，否则 AI 会再写一遍（`api.js` `sendEditorResult`）。
 - 只有下面两类例外，因为重复发一次结果仍只有一份：
   1. **编辑器自动再存、录音分段补传**：见 ref/doc-editor/saving.md 与 ref/utility-tools/recording.md 的 #3198 条。
   2. **后台补报**：靠编号、校验值或整份覆盖认重复。花费编号（官网按编号）、反馈（安装编号 + `clientRef`）、统计日汇总与团队用量（按日期覆盖）、

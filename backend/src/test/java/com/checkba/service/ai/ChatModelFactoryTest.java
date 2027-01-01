@@ -470,6 +470,12 @@ class ChatModelFactoryTest {
         assertNotEquals(AiModelProperties.Provider.MOCK, factory.resolveProvider());
     }
 
+    /** The model that sends, below the DSML guard and the retry rule (dev-board#3198). */
+    private static ChatLanguageModel channelModel(ChatLanguageModel model) {
+        ChatLanguageModel inner = DsmlSafeChatModel.unwrap(model);
+        return inner instanceof RetryingChatModel r ? r.delegate() : inner;
+    }
+
     private void setDbProvider(String provider) {
         when(systemSettingService.get(eq("ai.activeProvider"), any())).thenReturn(provider);
     }
@@ -481,7 +487,7 @@ class ChatModelFactoryTest {
         setDbProvider("OPENROUTER");
 
         ChatLanguageModel model = factory.getChatModel(null);
-        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(model),
+        assertInstanceOf(OpenAiChatModel.class, channelModel(model),
                 "供应商切到 OPENROUTER 后空 modelId 不应回退本地 Ollama");
 
         StreamingChatLanguageModel streaming = factory.getStreamingChatModel(null);
@@ -494,7 +500,7 @@ class ChatModelFactoryTest {
         properties.setProvider(AiModelProperties.Provider.OPENROUTER);
 
         ChatLanguageModel model = factory.getChatModel("vendor/some-unlisted-model");
-        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(model));
+        assertInstanceOf(OpenAiChatModel.class, channelModel(model));
 
         StreamingChatLanguageModel streaming = factory.getStreamingChatModel("vendor/some-unlisted-model");
         assertInstanceOf(OpenRouterStreamingChatModel.class, streaming);
@@ -505,7 +511,7 @@ class ChatModelFactoryTest {
     void allowedModelAlwaysUsesOpenRouter() {
         properties.setProvider(AiModelProperties.Provider.OLLAMA);
         ChatLanguageModel model = factory.getChatModel("deepseek/deepseek-v4-pro");
-        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(model),
+        assertInstanceOf(OpenAiChatModel.class, channelModel(model),
                 "白名单内的模型必须走 OpenRouter，而不是落到本地 Ollama");
         assertInstanceOf(DsmlSafeChatModel.class, model, "非流式模型要套 DSML 兜底（dev-board#2224）");
     }
@@ -564,7 +570,7 @@ class ChatModelFactoryTest {
         when(systemSettingService.get(eq("external.openrouter.apiKey"), any())).thenReturn("sk-or-db-key");
 
         // 修复前这里抛 IllegalArgumentException: baseUrl cannot be null or empty
-        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(factory.getChatModel(null)));
+        assertInstanceOf(OpenAiChatModel.class, channelModel(factory.getChatModel(null)));
     }
 
     @Test
@@ -681,7 +687,7 @@ class ChatModelFactoryTest {
         properties.setProvider(AiModelProperties.Provider.OPENROUTER);
 
         ChatLanguageModel aux = factory.getAuxChatModel();
-        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(aux));
+        assertInstanceOf(OpenAiChatModel.class, channelModel(aux));
         assertSame(factory.getChatModel("qwen/qwen3.7-flash"), aux,
                 "辅助调用必须落在 ai.aux-model 上，落到默认模型就等于没省钱");
     }
@@ -899,7 +905,7 @@ class ChatModelFactoryTest {
         assertEquals(new OpenRouterStreamingChatModel.ProviderRouting(null, java.util.List.of(), true, 0, false,
                 java.util.List.of("wafer")), routeOf.apply(factory.getChatModel("moonshotai/kimi-k3.1-pro")),
                 "kimi 只优先、不强制");
-        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(factory.getChatModel("qwen/qwen3.7-flash")),
+        assertInstanceOf(OpenAiChatModel.class, channelModel(factory.getChatModel("qwen/qwen3.7-flash")),
                 "名单外模型照旧");
 
         setDbProvider("AWD_CLOUD");

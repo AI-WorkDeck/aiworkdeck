@@ -305,7 +305,8 @@ import ReviewPanel from '@/components/ReviewPanel.vue'
 import OfficeNavigation from '@/components/OfficeNavigation.vue'
 import EditorToolbar from '@/components/EditorToolbar.vue'
 import EvidenceStaleBar from '@/components/EvidenceStaleBar.vue'
-import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath, labelExportedPdf, getAiConfig, getFileDetail, restoreFile } from '@/services/api.js'
+import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath, labelExportedPdf, getAiConfig, getFileDetail, getProjectFiles, restoreFile } from '@/services/api.js'
+import { isNameTaken } from '@/utils/reviewTask.js'
 import { createInputRecorder } from '@/utils/officeInputRecovery.js'
 import { officeInputStore } from '@/services/officeInputRecovery.js'
 import { getAuthHeaders, getCurrentUser } from '@/utils/auth.js'
@@ -4600,14 +4601,9 @@ export default {
         const { createEncryptionSession, encryptOoxml, handOffSession } = await import('@/utils/officeEncryption.js')
         const session = plain ? null : await createEncryptionSession(c.password)
         const sealed = plain ? u8 : await encryptOoxml(u8, session)
-        let created = null, lastError = null
-        for (let i = 0; i < 6 && !created; i++) {
-          const name = stem + (i ? ' (' + i + ')' : '') + '.' + ext
-          try { created = await createFile(projectId, f.parentId ?? null, name, ext, sealed.length, null) }
-          catch (e) { lastError = e }
-        }
-        if (!created || created.id == null) throw lastError || new Error('create file failed')
+        const created = await this.createCopyFile(stem, ext, sealed.length)
         await this.uploadBytes(getFileWriteUrl(created.id), sealed, created.name)
+        this._copyPending = null
         if (session) handOffSession(created.id, session)
         // 修改已经带进副本：原标签不再算有未保存修改（原文件本来就不写）
         this.dirty = false
@@ -4623,6 +4619,46 @@ export default {
         return false
       } finally {
         this.legacyCopyBusy = false
+      }
+    },
+    // The file the copy goes into. Nothing is created twice (dev-board#3198): after a 502 the folder is read first and a
+    // file that appeared since is used; one more create follows only when there is none. Any other failure stops here,
+    // the document stays as it is, and the next click picks up the file an earlier click left behind.
+    async createCopyFile(stem, ext, size) {
+      const projectId = this.projectId, parentId = this.file.parentId ?? null, key = this.file.id + '.' + ext
+      const listed = async () => { const r = await getProjectFiles(projectId, parentId); return Array.isArray(r) ? r : r?.data || [] }
+      const pending = this._copyPending?.key === key ? this._copyPending : { key, before: null, unsure: false, file: null }
+      this._copyPending = pending
+      const ours = (rows) => rows.find(x => pending.file ? x.id === pending.file.id
+        : !x.isFolder && !pending.before.has(x.id) && String(x.name).startsWith(stem) && String(x.name).endsWith('.' + ext)) || null
+      try {
+        const rows = await listed()
+        if (pending.file || pending.unsure) pending.file = ours(rows)
+        if (pending.file) return pending.file
+        pending.before = new Set(rows.map(x => x.id))
+        pending.unsure = false
+        let resent = false, lastError = null
+        for (let i = 0; i < 6;) {
+          const name = stem + (i ? ' (' + i + ')' : '') + '.' + ext
+          try {
+            pending.file = await createFile(projectId, parentId, name, ext, size, null)
+            if (pending.file?.id == null) { pending.file = null; throw new Error('create file failed') }
+            return pending.file
+          } catch (e) {
+            lastError = e
+            const taken = isNameTaken(e)
+            if (!taken && !e?.maybeProcessed) throw e
+            if (!taken) pending.unsure = true
+            if (pending.unsure) pending.file = ours(await listed())
+            if (pending.file) return pending.file
+            if (taken) i++
+            else if (resent) throw e
+            else resent = true
+          }
+        }
+        throw lastError
+      } finally {
+        if (!pending.file && !pending.unsure) this._copyPending = null
       }
     },
     // 加载面板上的密码框（O14）：先在宿主验证密码，对了才重新走装载；密码本身不保存。

@@ -265,6 +265,19 @@ class OptimizerAgentServiceTest {
         assertTrue(row.getLastError().contains("模型不可用"));
     }
 
+    /** dev-board#3198: a 502 may have been answered and charged, so the next round does not ask by itself. */
+    @Test
+    void maybeProcessedTriageWaitsForAPersonInsteadOfTheNextRound() {
+        props.setMaxAttempts(5);
+        when(triageService.triage(any(), any(), any())).thenThrow(new IllegalStateException("status code: 503"));
+        svc.runOnce();
+        assertEquals(UserFeedback.STATUS_NEW, row.getStatus());
+
+        doThrow(new IllegalStateException("triage failed", new dev.ai4j.openai4j.OpenAiHttpException(502, "{\"error\":\"bad gateway\"}"))).when(triageService).triage(any(), any(), any());
+        svc.runOnce();
+        assertEquals(UserFeedback.STATUS_FAILED, row.getStatus());
+    }
+
     @Test
     void dryRunTriagesButChangesNothing() {
         props.setDryRun(true);

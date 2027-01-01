@@ -367,6 +367,13 @@ class LlmErrorClassifierTest {
         assertEquals("maintenance", AiFailureNotices.keyFor(null, err));
         assertNotEquals("maintenance", AiFailureNotices.keyFor(null, new RuntimeException("503 Service Unavailable")));
         assertTrue(AiFailureNotices.text("maintenance").contains("正在维护"));
+        String body = "{\"maintenance\":{\"until\":null}}";
+        assertEquals("maintenance", AiFailureNotices.keyFor(null, new dev.ai4j.openai4j.OpenAiHttpException(503, body)));
+        // The same words in the body of another status are only quoted text
+        for (int status : new int[]{400, 500, 502}) {
+            assertNotEquals("maintenance", AiFailureNotices.keyFor(null, new dev.ai4j.openai4j.OpenAiHttpException(status, body)), "" + status);
+            assertNotEquals("maintenance", AiFailureNotices.keyFor(null, new RuntimeException("status code: " + status + " - " + body)), "" + status);
+        }
     }
 
     @Test

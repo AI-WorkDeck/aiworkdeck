@@ -1426,10 +1426,10 @@ public class ChatModelFactory {
     }
 
     /**
-     * 自备密钥、不限时的后台调用最多发几次（dev-board#2319）：与名单外模型走的 OpenAiChatModel 默认值（3 次）一致。
+     * 自备密钥、不限时的后台调用最多发几次（dev-board#2319）：与名单外模型走的 {@link RetryingChatModel} 一致。
      * 限时调用与平台通道照旧只发一次（同文件里的 maxRetries(0)）：前者由调用方按预算重试，后者不重放扣费不明的请求。
      */
-    private static final int BYOK_BACKGROUND_ATTEMPTS = 3;
+    private static final int BYOK_BACKGROUND_ATTEMPTS = RetryingChatModel.ATTEMPTS;
 
     private ChatLanguageModel privacyRoutedChatModel(String apiKey, String baseUrl, String modelId,
                                                      java.time.Duration timeout, Integer maxOutputTokens, boolean bailian,
@@ -1664,11 +1664,13 @@ public class ChatModelFactory {
             if (routed != null) return routed;
             
             // DeepSeek 写进正文的 DSML 工具调用不原样交给调用方（dev-board#2224）
-            return DsmlSafeChatModel.of(OpenAiChatModel.builder()
+            return DsmlSafeChatModel.of(new RetryingChatModel(OpenAiChatModel.builder()
                     .apiKey(apiKey)
                     .baseUrl(baseUrl)
                     .modelName(modelId)
                     .timeout(config.getTimeout())
+                    // RetryingChatModel decides what is sent again; langchain4j would repeat a 502 too (dev-board#3198)
+                    .maxRetries(0)
                     // logRequests 必须为 false，理由见 streamingModel 的 javadoc（请求体物化）
                     .logRequests(false)
                     .logResponses(false)
@@ -1677,7 +1679,7 @@ public class ChatModelFactory {
                     //         "HTTP-Referer", "https://checkba.com", // Replace with actual URL
                     //         "X-Title", "Checkba"
                     // ))
-                    .build(), modelId);
+                    .build()), modelId);
         });
     }
 

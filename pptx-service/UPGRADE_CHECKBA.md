@@ -89,6 +89,15 @@ a9a5c36 这一版新进来的）。本项目自己的 CLA 在 `legal/CLA.md`、�
 | `backend/services/task_manager.py` | `export_editable_pptx_with_recursive_analysis_task` 增加 `model_config` 形参，取好 AIService 后传给文字样式识别和 `ExportService` |
 | `backend/services/export_service.py` | `create_editable_pptx_with_recursive_analysis` 增加 `ai_service` 形参，传给 `ServiceConfig.from_defaults`（干净背景图） |
 
+**502 后不自动再发（dev-board#3198）**：502 表示请求可能已经处理并计费。判断集中在 `ai_providers/image/image_policy.py`
+（`maybe_processed` / `may_resend` / `NO_RESEND_HOOKS`），其他 5xx、429、超时与断线照旧重试。测试：`test_no_resend_after_502.py`。
+
+| 文件 | 改动 |
+|---|---|
+| `backend/services/ai_providers/text/openai_provider.py`、`backend/services/file_parser_service.py`、`backend/controllers/material_controller.py` | OpenAI 客户端带 `event_hooks=NO_RESEND_HOOKS` |
+| `text/genai_provider.py`、`image/genai_provider.py`、`image/gemini_inpainting_provider.py`、`image/baidu_inpainting_provider.py`、`ocr/baidu_accurate_ocr_provider.py`、`ocr/baidu_table_ocr_provider.py`（均在 `backend/services/ai_providers/`） | `@retry` 带 `retry=retry_if_exception(image_policy.may_resend)` |
+| `backend/services/file_parser_service.py` | 图片说明得了 502 抛出，外层循环立即停 |
+
 **不许记住上一次的配置**（dev-board#2863）：早先有一层进程级兜底（`set_active_model_config()`），
 给拿不到请求体的深层调用点用。用户能换 AI 账户以后，它会让换账户后的请求继续用上一个账户的密钥、扣上一家的钱，
 所以已删除。子线程和 `services/image_editability/factories.py` 的 `create_*` 工厂需要 AI 时，一律由调用方

@@ -406,7 +406,10 @@ public class PluginController {
             out.put("modelId", modelId);
             return ResponseEntity.ok(out);
         } catch (Exception e) {
-            return ResponseEntity.ok(errorCoded("ai_failed", e.getMessage()));
+            // Panels send "ai_failed" again by themselves; these two must not be (dev-board#3198)
+            String code = com.checkba.service.ai.LlmErrorClassifier.isMaybeProcessed(e) ? "maybe_processed"
+                    : com.checkba.service.ai.LlmErrorClassifier.isMaintenance(e) ? "maintenance" : "ai_failed";
+            return ResponseEntity.ok(errorCoded(code, e.getMessage()));
         }
     }
 

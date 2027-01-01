@@ -291,6 +291,34 @@ class TabularAskServiceTest {
                 "Must disclose exact partial coverage counts when capped: " + cappedRes.answer());
     }
 
+    /** dev-board#3198: the next reduce level would send the same notes again, and they may have been answered and charged. */
+    @Test
+    void reduceStopsAfterA502InsteadOfSendingTheSameNotesAgain() {
+        TabularTableReaderService reader = Mockito.mock(TabularTableReaderService.class);
+        ChatModelFactory factory = Mockito.mock(ChatModelFactory.class);
+        when(reader.loadSnapshot("tabular-review", 1L, "tbl1")).thenReturn(sampleSnapshot(120, false));
+        List<String> reduces = new ArrayList<>();
+        ChatLanguageModel model = new ChatLanguageModel() {
+            @Override
+            public Response<AiMessage> generate(List<ChatMessage> messages) {
+                String prompt = messages.get(messages.size() - 1).toString();
+                if (prompt.contains("用户问题：") || prompt.contains("User question:")) return Response.from(AiMessage.from("结论。"));
+                int at = prompt.indexOf("[Reduce Level ");
+                if (at >= 0) {
+                    reduces.add(prompt.substring(at, at + 15));
+                    throw new dev.ai4j.openai4j.OpenAiHttpException(502, "{\"error\":\"bad gateway\"}");
+                }
+                return Response.from(AiMessage.from("LONG_NOTE_" + "X".repeat(300)));
+            }
+        };
+        when(factory.getAuxChatModel()).thenReturn(model);
+        TabularAskService.AskResult res = new TabularAskService(reader, factory, null, 1_000, 2_500, 1_000, 50)
+                .ask("tabular-review", 1L, 7L, "tbl1", "汇总全部", null, "zh-CN");
+        assertFalse(reduces.isEmpty());
+        assertEquals(List.of("[Reduce Level 1"), reduces.stream().distinct().toList());
+        assertEquals(1, res.reduceRounds());
+    }
+
     @Test
     void p1_1_preservesFileGroupMemberSourceInAskAndQueryStructured() {
         List<TabularTableSnapshot.ColumnDef> cols = List.of(

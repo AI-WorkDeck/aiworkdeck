@@ -242,3 +242,13 @@ test('tabular.* 路由、参数消毒与权限门禁（dev-board#2557）', async
   const paneSrc = readFileSync(new URL('../../src/components/PluginPane.vue', import.meta.url), 'utf8')
   assert.match(paneSrc, /\^\(docs\|extract\|tabular\)\\\./, 'PluginPane.vue must route tabular.* methods to docsBridge()')
 })
+
+// A panel must be able to tell these two from a failure it may send again by itself (dev-board#3198).
+test('docs, tabular and extract calls carry maybe_processed and maintenance to the panel', async () => {
+  const src = readFileSync(new URL('../../src/services/pluginDocsApi.js', import.meta.url), 'utf8')
+  const call = mark => new Function('api', 'json', src.match(/^async function call\([\s\S]*?^\}/m)[0] + '\nreturn call')(
+    { request: async () => { throw Object.assign(new Error('x'), mark) } }, {})
+  for (const [reason, mark] of [['maybe_processed', { status: 502, maybeProcessed: true }], ['maintenance', { status: 503, maintenance: true }], ['not_found', { status: 404 }]]) {
+    await assert.rejects(call(mark)('/x', 'POST', {}), { reason })
+  }
+})

@@ -25,6 +25,7 @@ function mountPane({
   projectFiles = [],
   createResp = async (pluginId, payload) => ({ code: 0, data: { projectId: '88', name: payload.name, created: true } }),
   bidLeadsResp = async (pluginId, op, body) => ({ code: 0, data: { op, pluginId, body } }),
+  aiResp = async () => ({ code: 0, data: {} }),
 } = {}) {
   const events = []
   const calls = { create: [], bidLeads: [] }
@@ -44,7 +45,7 @@ function mountPane({
     'restoreSensitiveFile', 'getSensitiveRecovery', 'getSensitiveMapping', 'saveSensitiveMapping',
     'getLitigationVisualStatus', 'getLitigationDiagrams', 'getLitigationKickoffPrompt', 'restyleLitigationDiagram',
     'packStatus', 'packInstall', 'getProjectWorklogSummary',
-    'getProjectFiles', 'uni', 'window', 'getAppLanguage', 'getResolvedTheme', 'collectThemeTokens', 'panelBrand', 'siteLinks', 'navigator', 'document',
+    'getProjectFiles', 'uni', 'window', 'getAppLanguage', 'getResolvedTheme', 'collectThemeTokens', 'panelBrand', 'siteLinks', 'navigator', 'document', 'pluginAiComplete', 'requestPluginIm', 'requestPluginLawFirm', 'invokePluginTool',
     paneBody
   )(
     async (pid, payload) => { calls.create.push([pid, payload]); return createResp(pid, payload) },
@@ -67,7 +68,8 @@ function mountPane({
     () => ({ name: 'AI WorkDeck', texts: {} }),
     () => ({ current: 'cn' }),
     { userActivation: { isActive: active } },
-    doc
+    doc,
+    aiResp, aiResp, aiResp, aiResp
   )
 
   const $el = { getClientRects: () => (visible ? [{ width: 400, height: 600 }] : []) }
@@ -281,3 +283,18 @@ test('the plugin gives the focus back after a paid search so the next click coun
   h.vm.onHostBlur()
   assert.equal((await h.vm.handleCall('projects.create', { name: '投标-搜完就点' })).ok, true)
 })
+
+// A panel may send a failed call again by itself, so these two must not look like an ordinary failure (dev-board#3198).
+for (const [code, mark] of [['maybe_processed', { status: 502, maybeProcessed: true }], ['maintenance', { status: 503, maintenance: true }]]) {
+  test(`a call stopped by ${code} tells the panel so`, async () => {
+    const fail = async () => { throw Object.assign(new Error('x'), mark) }
+    const h = mountPane({ permissions: ['project_create', 'network', 'ai', 'im', 'lawfirm'], projectId: 7, createResp: fail, bidLeadsResp: fail, aiResp: fail })
+    const codes = {}
+    for (const [method, params] of [['projects.create', { name: 'A' }], ['bidLeads.search', { keywords: ['a'] }],
+      ['services.request', { service: 'bidLeads', operation: 'search', params: { keywords: ['a'] } }], ['ai.request', { prompt: 'a' }],
+      ['im.request', { action: 'agentReply' }], ['lawfirm.request', { action: 'save' }], ['tools.invoke', { name: 'a' }]]) {
+      codes[method] = (await h.vm.handleCall(method, params)).error.code
+    }
+    assert.deepEqual([...new Set(Object.values(codes))], [code], JSON.stringify(codes))
+  })
+}

@@ -8,10 +8,11 @@ Operates in two authentication modes selected at construction time:
 import logging
 from google import genai
 from google.genai import types
-from tenacity import retry, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 from .base import TextProvider, strip_think_tags
 from config import get_config
 from ..genai_client import make_genai_client
+from ..image import image_policy
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +62,7 @@ class GenAITextProvider(TextProvider):
     @retry(
         stop=stop_after_attempt(get_config().GENAI_MAX_RETRIES + 1),
         wait=wait_exponential(multiplier=1, min=2, max=10),
+        retry=retry_if_exception(image_policy.may_resend),  # [checkba] never after a 502
         reraise=True,
         before_sleep=_log_retry
     )
@@ -90,6 +92,7 @@ class GenAITextProvider(TextProvider):
     @retry(
         stop=stop_after_attempt(get_config().GENAI_MAX_RETRIES + 1),
         wait=wait_exponential(multiplier=1, min=2, max=10),
+        retry=retry_if_exception(image_policy.may_resend),  # [checkba] never after a 502
         reraise=True,
         before_sleep=_log_retry
     )

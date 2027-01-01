@@ -527,6 +527,26 @@ public final class LlmErrorClassifier {
         return message != null && BAD_GATEWAY.matcher(message).find();
     }
 
+    private static final java.util.regex.Pattern MAINTENANCE_BODY = java.util.regex.Pattern.compile("\"maintenance\"\\s*:\\s*\\{");
+    private static final java.util.regex.Pattern STATUS_503 = java.util.regex.Pattern.compile(
+            "(?i)(?:status code:?|HTTP)\\s*503\\b|\"code\"\\s*:\\s*503\\b");
+
+    /**
+     * The service said it is closed for maintenance (dev-board#3198): HTTP 503 and a {@code maintenance} object in the
+     * body, both. The same words in the body of any other status are only text that somebody quoted.
+     */
+    public static boolean isMaintenance(Throwable err) {
+        for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof com.checkba.service.account.AccountException a
+                    && com.checkba.service.ServerMaintenance.REASON.equals(a.getReason())) return true;
+            if (t instanceof com.checkba.service.platform.GatewayException g && g.isMaintenance()) return true;
+            String said = t.getMessage();
+            if (said == null || !MAINTENANCE_BODY.matcher(said).find()) continue;
+            if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http ? http.code() == 503 : STATUS_503.matcher(said).find()) return true;
+        }
+        return false;
+    }
+
     /** 异常链上的「没有给出回答」；没有返回 null。 */
     static OpenRouterStreamingChatModel.EmptyResponseException emptyAnswer(Throwable err) {
         for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {

@@ -19,7 +19,7 @@ import java.util.function.Supplier;
 
 /**
  * One request to the main answer model; the old default answers instead when that fails or comes back empty (dev-board#2990).
- * Errors another model cannot cure (consent, account, balance, a prompt too long, no network) are thrown as they are.
+ * Errors another model cannot cure (consent, account, balance, a prompt too long, no network) and a 502 are thrown as they are.
  */
 @Slf4j
 final class AnswerWithFallback implements ChatLanguageModel {
@@ -79,7 +79,8 @@ final class AnswerWithFallback implements ChatLanguageModel {
             failure = firstFailure = e;
             kind = LlmErrorClassifier.classify(e);
         }
-        if (!kind.failoverable() || left.get().compareTo(MIN_LEFT) < 0) {
+        // A 502 may have been answered and charged: no second model for the same question (dev-board#3198)
+        if (!kind.failoverable() || LlmErrorClassifier.isMaybeProcessed(failure) || left.get().compareTo(MIN_LEFT) < 0) {
             if (failure != null) throw failure;
             return answer;
         }
