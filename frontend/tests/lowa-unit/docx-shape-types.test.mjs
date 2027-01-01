@@ -70,6 +70,9 @@ test('a definition in the part only old programs read does not count', async () 
   const xml = await part((await save()).bytes, 'document')
   assert.deepEqual([shapeTypesIn(xml).read.length, shapeTypesIn(xml).fallback.length], [1, 1])
   assert.match(xml, /<w:pict><v:shapetype id="_x0000_t136"(?:(?!<w:pict>).)*string="乙"/)
+  // Two that lack it: once, before the first.
+  const two = await file({ document: pict(shape('乙')) + pict(shape('丙')) })
+  assert.match(await part((await addShapeTypes(two, [{ layers: [[{ id: '_x0000_t136', xml: ART }]], without: new Set() }])).bytes, 'document'), /^(?:(?!v:shapetype).)*<w:pict><v:shapetype.*string="乙"(?:(?!v:shapetype).)*string="丙"/s)
   // One Fallback inside another: the end of the inner one does not end the outer one.
   assert.equal(shapeTypesIn(`<mc:Fallback>${fallback(pict(BOX))}${pict(ART, shape('甲'))}</mc:Fallback>`).read.length, 0)
 })
