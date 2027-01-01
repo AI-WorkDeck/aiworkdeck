@@ -119,6 +119,7 @@ export default {
   "keepEditing": "Doorgaan met bewerken",
   "pdfExporting": "PDF exporteren…",
   "pdfExported": "PDF geëxporteerd: {name}",
+  "pdfHeaderPicturesNote": "(een afbeelding in de kop- of voettekst kan tekst bedekken, controleer de PDF)",
   "pdfExportFailed": "PDF-export mislukt: {reason}",
   "saveCopyAs": "Opslaan als…",
   "savedCopyAs": "Kopie opgeslagen: {name} (het projectbestand zelf is nog niet bijgewerkt)",

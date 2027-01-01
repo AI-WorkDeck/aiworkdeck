@@ -1,0 +1,7 @@
+{
+  "sites": ["cn", "intl"],
+  "notify": ["/PATH/TO/send-command"],
+  "watch": [
+    {"name": "JOB-NAME", "file": "/PATH/TO/a-file-that-job-writes-every-day", "max_age_hours": 26}
+  ]
+}

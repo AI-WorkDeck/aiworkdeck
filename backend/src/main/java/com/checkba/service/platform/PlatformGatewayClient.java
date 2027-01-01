@@ -240,6 +240,7 @@ public class PlatformGatewayClient {
                     fallback(serverMessage, LangText.of(
                             "同一次操作仍在处理中，稍候重试",
                             "The same operation is still being processed, retry shortly")));
+            case "service_unavailable" -> new GatewayException(GatewayException.Kind.GATEWAY_UNREACHABLE, unreachableMessage());
             case "upstream_failed" -> new GatewayException(GatewayException.Kind.UPSTREAM_FAILED,
                     fallback(serverMessage, LangText.of(
                             "该服务的上游暂时不可用，其余功能不受影响",

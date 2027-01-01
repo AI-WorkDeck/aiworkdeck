@@ -119,6 +119,7 @@ export default {
   "keepEditing": "繼續編輯",
   "pdfExporting": "正在匯出 PDF…",
   "pdfExported": "已匯出 PDF：{name}",
+  "pdfHeaderPicturesNote": "（頁首或頁尾裡的圖片可能蓋住文字，請核對 PDF）",
   "pdfExportFailed": "PDF 匯出失敗：{reason}",
   "saveCopyAs": "另存為…",
   "savedCopyAs": "已另存：{name}（專案裡的這份仍未更新）",
