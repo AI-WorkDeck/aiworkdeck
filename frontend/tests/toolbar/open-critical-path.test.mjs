@@ -227,6 +227,25 @@ for (const action of ['get_ui_state', 'office_get_navigation', 'slide_get_thumbn
     assert.equal(vm._lastCmdAt, 0)
   })
 }
+// dev-board#3141: the check after a pause reads the whole text page by page; the save waited until the last page was in.
+test('the automatic check reading the text does not postpone a pending normal autosave', async () => {
+  const flight = deferred()
+  let review
+  const options = component('LibreOfficeEditor', { createRelayExecutor: () => ({ executeCommand: () => flight.promise }),
+    createWritingAssistanceHost: () => ({ start() {} }), createInlineReviewHost: (given) => { review = given; return { start() {} } } })
+  let saves = 0
+  const vm = { ...options.methods, file: { id: 1, name: 'a.docx' }, projectId: 1, canWrite: true, docKind: 'writer', $t: k => k,
+    dirty: true, _dirtySince: Date.now() - 2500, shouldSuppressInlineReviewBall: () => false,
+    appendLog() {}, saveDocument: async () => { saves++; return true }, scheduleAutoSave() {} }
+  vm.wireExecutor({}, 'test')
+  Object.assign(vm, { ready: true, _transportSend() {} })
+  vm.initWritingAssistance()
+  const reading = ['get_document_text', 'get_review_context'].map(action => review.execute(action, {}))
+  await vm.autoSave(); clearTimeout(vm._saveTimer)
+  assert.equal(saves, 1)
+  flight.resolve({ success: true }); await Promise.all(reading)
+  assert.equal(vm._lastCmdAt, 0)
+})
 test('an actual edit in flight or recent user interaction still postpones export', async () => {
   const flight = deferred()
   const options = component('LibreOfficeEditor', { createRelayExecutor: () => ({ executeCommand: () => flight.promise }) })

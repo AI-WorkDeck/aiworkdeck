@@ -60,7 +60,7 @@ function view() {
     FINAL_TEXT_READ_ACTIONS: new Set(['get_document_text']), noteAgentModelRouteWrite() {},
   })
   vm.runInContext(slice('const REVISION_VIEWS = ', '// 批注插入不该被记成修订') + declaration('runRevisionResolution')
-    + declaration('runAgentCommandInMarginView') + 'const AGENT_VIEW_EXEMPT = {};\n'
+    + declaration('runAgentCommandInMarginView') + 'function clearReportedModified() {}\n' + 'const AGENT_VIEW_EXEMPT = {};\n'
     + 'const actions = ({' + slice('  set_revision_view(p) {', '\n  // [spike] Phase B') + '});', realm)
   const run = code => vm.runInContext(code, realm)
   const mode = () => run('revisionViewState().mode')

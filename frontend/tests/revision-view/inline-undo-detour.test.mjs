@@ -71,7 +71,7 @@ function rig({ writer = true, mode = 'balloons', undo = [], redo = [], selection
     enterUndoContext(t) { assert.equal(state.group, null, 'no nested group in these fixtures'); state.group = t; log.push('group{') },
     leaveUndoContext() { titles.undo.unshift(state.group); titles.redo = []; state.group = null; log.push('}group') },
   }
-  const makeModel = () => ({ getUndoManager: () => um, lockControllers() { failing('lock'); state.locks++; log.push('lock') }, unlockControllers() { state.locks--; log.push('paint') } })
+  const makeModel = () => ({ getUndoManager: () => um, lockControllers() { failing('lock'); state.locks++; log.push('lock') }, unlockControllers() { state.locks--; log.push('paint') }, isModified: () => state.modified !== false, setModified(on) { state.modified = on; log.push('modified') } })
   let timer = 0
   const range = { getStart: () => 's', getEnd: () => 'e', isCollapsed: () => false }
   const vc = {
@@ -131,6 +131,18 @@ test('an entry without the mark, an empty stack, the inline view and other docum
   const empty = rig()
   assert.throws(() => empty.undoStep(empty.um, 'undo', () => { throw new Error('nothing to undo') }), /nothing to undo/)
   assert.deepEqual(empty.settled(), REST)
+})
+
+// Writer takes the modified flag off when a step ends where it was last cleared (a save, or a program's read).
+test('a step back to where the modified flag was cleared still counts as a change, before the listener is back', () => {
+  for (const kind of ['undo', 'redo']) {
+    const r = rig({ mode: 'all', [kind]: ['输入'] })
+    r.undoStep(r.um, kind, () => { r.state.modified = false })
+    assert.equal(r.state.modified, true, kind)
+  }
+  const empty = rig({ mode: 'all' })
+  empty.undoStep(empty.um, 'undo', () => { empty.state.modified = false })
+  assert.equal(empty.state.modified, false, 'nothing to undo: nothing changed')
 })
 
 test('a failing step brings back the view, the painting and the listener', () => {

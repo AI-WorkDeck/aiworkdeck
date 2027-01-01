@@ -89,6 +89,17 @@ FileTree 移入回收站（单个/批量）前按 `allFiles` 的 parentId 链算
 - 产品规则：Office 97 之前的格式（`detectPre97Format`：.doc 的 FIB nFib < 0x00C1，.xls 主流叫 Book 或首个 BOF 是 BIFF5）引擎读得进、写不回原格式，按只读打开（`legacyImport`，与带密码旧格式共用 `legacyProtected` 横幅），修改走「另存为 .docx/.xlsx 副本」，原件一个字节不动。Word 97+/BIFF8 的 .doc/.xls 照常可编辑保存。
 - 回归：`node tests/lowa-e2e/open-not-dirty.mjs`（装载期间与之后都不许报 modified，含 `fixtures/legacy-import/` 三份旧版格式与表格 sheetTabs）；真机 `node tests/desktop-e2e/legacy-open-no-write.mjs`（打开不写盘、mtime 不变；旧版格式真改一笔仍不写原件，另存副本是合法 zip）。
 
+## 程序读文档不算改动（dev-board#3141）
+
+- 现象：带修订的多节合同，即时审校停笔后读一次全文，宿主就收到十几声 `modified`，当成用户又改了，存盘重新等、审校重新读，一直循环。
+- 根因：读最终文本要切隐藏修订再切回，`getString()` 和随后的空闲排版各逼出一次重排，Writer 把每次重排广播成「改过」。页边与批注框视图不切换，读一次也会报。广播到得晚，`withViewOnlyChange` 那时已经结束。
+- 修法：排版广播**不置**引擎的已修改标记，真改动一定先置标记再广播，监听器只在标记为真时上报。所以 `FINAL_TEXT_READ_ACTIONS` 读之前和读完后各调一次 `clearReportedModified()`，把标记清成 false（与存盘导出后同一含义：「宿主已经知道」；没存的账由宿主的 dirty 自己记），之后只有真改动能再打上；清之前记下 `inputSinceExport`，关文件前的 `get_doc_kind {settle}` 照样答「有没存的」（通知可能还压在转发节流里）。没有按时间忽略改动，拿不准的仍算改动。
+- 撤销/重做若正好回到清标记的位置，引擎会自动去掉标记，`undoStep` 里补 `setModified(true)` 照常上报；撤销栈为空时不补。
+- 批量命令摘着监听器、或正在导出时不清标记，那时还有没上报的改动。
+- 即时审校的读取带 `background: true`：不计入最近活动。不带时它一页页读，存盘要等整轮读完再空闲几秒，长合同能拖到十几秒以上。
+- 别改回锁排版（`lockControllers`）：误报同样为零，但解锁会把画面拽回光标（dev-board#604，`test:lowa-scroll-stability` 会红）。
+- 回归：`npm run test:lowa-read-not-edit`（旧 worker 红；含读的同时打字先、后两种次序和存盘核对）。
+
 ## 保存提示与审阅加载层（2026-10-26，dev-board#1486/#1487）
 
 - `LibreOfficeEditor` 的 `.libre-save-bar` 只表达当前文件保存状态，删除旧 `.libre-prov-bar` 版本身份小条；逐段溯源与历史跳转保留。真实保存回执后发 `awd:file-saved`，失效上下文/失败不得发成功信号。

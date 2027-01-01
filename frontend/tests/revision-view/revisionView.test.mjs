@@ -232,7 +232,7 @@ function firstEditView({ blockedModes = [], existingRedlines = false, layoutBloc
     isWriterDoc: () => true,
     revisionViewState: () => ({ mode }),
     hasAnyRedline: () => redlines, hasParagraphSpanningDeletion: () => false,
-    withViewOnlyChange: fn => fn(),
+    withViewOnlyChange: fn => fn(), clearReportedModified() {},
     applyRevisionView(next) { switches.push(next); if (!blockedModes.includes(next)) mode = next; return { mode } },
     tableFail: message => ({ success: false, error: message, message }),
     ctrl: { getViewCursor: () => ({}) }, paragraphTextOf: () => '',

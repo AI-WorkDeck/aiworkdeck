@@ -3743,7 +3743,8 @@ export default {
       this._writingHost.start()
       this._inlineReviewHost = createInlineReviewHost({
         projectId: Number(this.projectId), fileId: this.file.id, userId: (getCurrentUser() || {}).id || 'local',
-        execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
+        // the check only reads: its pages are not editing, and a save that is due does not wait for them (dev-board#3141)
+        execute: (action, params) => this.executor.executeCommand(action, params, { background: true }), send: this._transportSend,
         writable: this.canWrite && !this.formatReadOnly, review: (pid, data, meta) => reviewDocInsight(pid, data, meta && meta.auto ? { accountPrompt: false } : {}), active: this.active !== false,
         ballSuppressed: this.shouldSuppressInlineReviewBall(),
         storage: { get: (key) => uni.getStorageSync(key), set: (key, value) => uni.setStorageSync(key, value) },
