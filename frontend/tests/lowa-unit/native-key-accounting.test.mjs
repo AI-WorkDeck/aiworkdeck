@@ -347,11 +347,11 @@ test('Impress, no text edit: Return enters the shape text, then final close (end
 // view data: zoom; active sheet; tab bar; then a sheet each, starting with the cursor's column/row.
 function afterRetry(text, content, percent, before) {
   const opts = {}, { st, w } = worker('calc', opts)
-  const at = { place: '$Sheet.$B$3', view: '100/60/0;0;tw:270;1/2/0/0/0/0/2/0/0/0/0', content }
+  const at = { format: percent ? 11 : 0, place: '$Sheet.$B$3', view: '100/60/0;0;tw:270;1/2/0/0/0/0/2/0/0/0/0', content }
   w.setCtrl({
     getFrame: () => ({ getComponentWindow: () => ({}), getContainerWindow: () => ({ isActive: () => true }) }),
     getViewData: () => at.view, getSelection: () => ({ getPropertyValue: () => at.place }),
-    getActiveSheet: () => ({ getCellByPosition: (col, row) => { assert.deepEqual([col, row], at.view.split(';')[3].split('/').slice(0, 2).map(Number)); return { getFormula: () => at.content, getPropertyValue: () => percent ? 11 : 0 } } }),
+    getActiveSheet: () => ({ getCellByPosition: (col, row) => { assert.deepEqual([col, row], at.view.split(';')[3].split('/').slice(0, 2).map(Number)); return { getFormula: () => at.content, getPropertyValue: () => at.format, setPropertyValue: (n, key) => { assert.equal(n, 'NumberFormat'); at.format = key } } } }),
   })
   w.model.getNumberFormats = () => ({ getByKey: key => ({ getPropertyValue: () => key ? 129 : 17 }) })
   w.noteCalcResume(text, before)
@@ -366,10 +366,10 @@ test('Calc, typing on after the retry link: the text typed before goes in front,
 })
 test('Calc, typing on after the retry link in a cell the commit made a percent cell: the % the engine adds is taken out', () => {
   const typed = (...a) => { const t = afterRetry(...a), all = [], push = t.st.applied.push; t.st.applied.push = function (k) { all.push(k); return push.call(this, k) }; t.type('0'); return all.join(' ') }
-  assert.equal(typed('5%', '5%', true, { percent: false }), '5 % DELETE 0')
-  assert.equal(typed('5%', '5%', true, { percent: true }), '5 % 0') // it was one before: typed in one go it ends the same
-  assert.equal(typed('5', '5%', true, { percent: true }), '5 0')
-  const a = afterRetry('5%', '5%', true, { percent: false })
+  assert.equal(typed('5%', '5%', true, { percent: false, format: 0 }), '5 % DELETE 0')
+  assert.equal(typed('5%', '5%', true, { percent: true, format: 11 }), '5 % 0') // it was one before: typed in one go it ends the same
+  assert.equal(typed('5', '5%', true, { percent: true, format: 11 }), '5 0')
+  const a = afterRetry('5%', '5%', true, { percent: false, format: 0 })
   a.opts.refuses = true
   assert.equal(a.type('0')[1], 'INPUT_NOT_TAKEN')
   assert.ok(!a.st.applied.includes('DELETE'), 'no Delete on a closed cell: it would clear it')
@@ -378,16 +378,24 @@ test('Calc, typing on after the retry link in a cell the commit made a percent c
   assert.equal(a.st.applied.join(' '), '5 % DELETE 0')
 })
 test('Calc, the retry link pressed again in such a cell: the engine\'s % is taken out once more', () => {
-  const a = afterRetry('5%', '5%', true, { percent: false })
+  const a = afterRetry('5%', '5%', true, { percent: false, format: 0 })
   a.type('0')
-  assert.equal(a.w.editInput().text + a.w.editInput().bare, '5%0true')
+  assert.equal(a.w.editInput().text + ' ' + a.w.editInput().plain, '5%0 0')
   a.type('RETURN'); a.at.content = '5%0'
-  a.w.noteCalcResume('5%0', { percent: true }, true)
+  a.w.noteCalcResume('5%0', { percent: true, format: 11 }, 0)
   a.type('7')
   assert.equal(a.w.editInput().text, '5%07')
   assert.equal(a.st.applied.join(' '), '5 % 0 DELETE 7')
   a.type('RETURN', 'x')
-  assert.equal(a.w.editInput().bare, false, 'not carried into the next cell')
+  assert.equal(a.w.editInput().plain, null, 'not carried into the next cell')
+})
+test('Calc, the typed % taken back after the retry link: the cell has its old number format again, Esc brings 50% back', () => {
+  const start = () => afterRetry('50%', '50%', true, { percent: false, format: 0 })
+  let a = start(); a.type('5'); assert.equal(a.at.format, 11, 'the % is still there')
+  a = start(); a.type('BACKSPACE'); assert.equal(a.at.format, 0); assert.equal(a.w.editInput().text, '50')
+  a.type('ESCAPE'); assert.equal(a.at.format, 11)
+  a = start(); a.type('BACKSPACE'); a.type('RETURN'); assert.equal(a.at.format, 0)
+  a = afterRetry('50%', '50%', true, { percent: true, format: 11 }); a.type('BACKSPACE'); assert.equal(a.at.format, 11, 'a percent cell before: left as it is')
 })
 test('Calc, after the retry link: a first letter the engine refuses does not lose the text typed before', () => {
   const a = afterRetry('abc', 'abc')

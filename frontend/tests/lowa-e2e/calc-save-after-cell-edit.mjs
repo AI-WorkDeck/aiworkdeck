@@ -323,7 +323,9 @@ try {
       await fresh(); await type('5%'); await retry(); await type('0'); await retry(); await type('7'); await leave(); check('retry 5%, then 0, retry, then 7', want)
       await fresh(); await type('12.5%%'); await leave(); const two = cellValue(disk, 'B3')
       await fresh(); await type('12.5%'); await retry(); await type('%'); await leave(); check('retry 12.5%, then %', two)
-      for (const [text, n, rest] of [['50%', 1, ''], ['50%', 1, '5'], ['50%', 2, '']]) {
+      await fresh(); await type('50%'); await retry(); await back(); await page.keyboard.press('Escape'); await pause(300); await save()
+      same('50%, retry, Backspace, Esc: what the retry saved', cellValue(disk, 'B3') + (shownAsPercent(disk, 'B3') ? ' shown as %' : ''), '0.5 shown as %')
+      for (const [text, n, rest] of [['50%', 1, ''], ['50%', 1, '5'], ['50%', 1, '%'], ['50%', 2, '']]) {
         const run = async again => { await fresh(); await type(text); if (again) await retry(); for (let i = 0; i < n; i++) await back(); await type(rest); await leave(); return cellValue(disk, 'B3') + (shownAsPercent(disk, 'B3') ? ' shown as %' : '') }
         same(text + ', retry, ' + n + ' Backspace' + (rest && ', ' + rest) + ': as without the retry', await run(true), await run(false))
       }
