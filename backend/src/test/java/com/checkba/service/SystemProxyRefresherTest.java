@@ -10,6 +10,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -28,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SystemProxyRefresherTest {
 
     private static final String[] KEYS = {
-            "https.proxyHost", "https.proxyPort", "http.proxyHost", "http.proxyPort"};
+            "https.proxyHost", "https.proxyPort", "http.proxyHost", "http.proxyPort", "os.name"};
 
     private final Map<String, String> saved = new HashMap<>();
 
@@ -120,6 +121,48 @@ class SystemProxyRefresherTest {
         // 其它系统的 JVM 不会自动继承系统代理，本类无事可做
         assertFalse(SystemProxyRefresher.resolveEnabled("Windows 11", new Endpoint("127.0.0.1", 1235)));
         assertFalse(SystemProxyRefresher.resolveEnabled(null, new Endpoint("127.0.0.1", 1235)));
+    }
+
+    /** 系统代理一直是 127.0.0.1:8234、启动参数由用例给定的一台 Mac。 */
+    private static class OnMac extends SystemProxyRefresher {
+        private final List<String> args;
+
+        OnMac(String... args) {
+            this.args = List.of(args);
+            System.setProperty("os.name", "Mac OS X");
+        }
+
+        @Override
+        Optional<Endpoint> readOsProxy() {
+            return Optional.of(new Endpoint("127.0.0.1", 8234));
+        }
+
+        @Override
+        List<String> jvmArguments() {
+            return args;
+        }
+    }
+
+    @Test
+    @DisplayName("启动参数点名了代理 -> 系统代理怎么变都不改")
+    void keepsProxyNamedOnCommandLine() {
+        for (String arg : List.of("-Dhttps.proxyHost=127.0.0.1", "-Dhttp.proxyHost=127.0.0.1")) {
+            setJvmProxy("127.0.0.1", "1235");
+
+            new OnMac("-Xmx1g", arg, "-Dhttps.proxyPort=1235").refresh();
+
+            assertEquals("1235", System.getProperty("https.proxyPort"), arg);
+        }
+    }
+
+    @Test
+    @DisplayName("没点名、只是启动时继承来的 -> 照旧跟着系统代理走")
+    void stillFollowsSystemProxyWhenInherited() {
+        setJvmProxy("127.0.0.1", "1235");
+
+        new OnMac("-Xmx1g", "-Duser.home=/tmp/x").refresh();
+
+        assertEquals("8234", System.getProperty("https.proxyPort"));
     }
 
     // ==================== 应用 ====================
