@@ -27,7 +27,7 @@
       "properties": [
         {
           "name": "awd:note",
-          "value": "H2 MVStore and MVMap with local changes (backend/src/main/java/org/h2/mvstore), written into lib/h2-2.3.232.jar; see UPSTREAM.md section 9"
+          "value": "H2 MVStore, MVMap and RandomAccessStore with local changes (backend/src/main/java/org/h2/mvstore), written into lib/h2-2.3.232.jar; see UPSTREAM.md section 9"
         }
       ]
     },

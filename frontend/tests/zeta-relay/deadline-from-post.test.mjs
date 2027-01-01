@@ -6,6 +6,7 @@ import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import JSZip from 'jszip'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
+import '../../src/utils/docxFieldText.js' // the relay loads it on first use; a slow disk must not use up the turns waited below
 
 // How many turns preparing a file takes depends on the machine, so wait for the event itself (setTimeout is mocked, Date is not).
 async function until(done) {
