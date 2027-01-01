@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Small made-up .docx files, one per form the engine reads wrongly (dev-board#3141), and `story`, which writes a
 // file out as text: words, pictures and note numbers with the deletion or insertion they stand in, who made it and when,
-// notes where they are cited, table rows added or deleted, the place of frames, section ends (§), starts and headers, and
+// notes where they are cited, table rows added or deleted, the place of frames, section ends (§), starts, paper, page numbers and headers, and
 // the Word version the file is laid out for. A changed paragraph end is written after its ¶.
 import JSZip from 'jszip'
 
@@ -25,7 +25,7 @@ const cell = inner => `<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>${
 const sect = ({ refs = [], type = '', extra = '' } = {}) => `<w:sectPr>${refs.map(([kind, when, id]) => `<w:${kind}Reference w:type="${when}" r:id="${id}"/>`).join('')}${type && `<w:type w:val="${type}"/>`}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/>${extra}</w:sectPr>`
 const PICTURE = '<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="2" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>219075</wp:posOffset></wp:positionV><wp:extent cx="600000" cy="600000"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="7" name="P"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="7" name="P"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="600000" cy="600000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>'
 
-export async function docx(body, { headers = {}, footnotes = {}, endnotes = {}, comments = '', replies = '', comment = '', evenAndOdd = false, mode = 15 } = {}) {
+export async function docx(body, { headers = {}, footnotes = {}, endnotes = {}, comments = '', replies = '', comment = '', evenAndOdd = false, mirrored = false, mode = 15 } = {}) {
   const zip = new JSZip(), types = [], rels = []
   const add = (name, kind, xml) => {
     zip.file(`word/${name}.xml`, xml)
@@ -48,7 +48,7 @@ export async function docx(body, { headers = {}, footnotes = {}, endnotes = {}, 
     rels.push('<Relationship Id="commentsExtended" Type="http://schemas.microsoft.com/office/2011/relationships/commentsExtended" Target="commentsExtended.xml"/>')
   }
   if (comment && !comments) add('comments', 'comments', `<w:comments ${NS}><w:comment w:id="5" w:author="王五" w:date="2026-12-01T00:00:00Z" w:initials="W">${p(r(comment))}</w:comment></w:comments>`)
-  add('settings', 'settings', `<w:settings ${NS}>${evenAndOdd ? '<w:evenAndOddHeaders/>' : ''}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${mode}"/></w:compat></w:settings>`)
+  add('settings', 'settings', `<w:settings ${NS}>${mirrored ? '<w:mirrorMargins/>' : ''}${evenAndOdd ? '<w:evenAndOddHeaders/>' : ''}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${mode}"/></w:compat></w:settings>`)
   rels.push(`<Relationship Id="img" Type="${R}/image" Target="media/i.png"/>`)
   zip.file('word/media/i.png', PNG)
   zip.file('[Content_Types].xml', `<Types xmlns="${P}content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>${types.join('')}</Types>`)
@@ -73,6 +73,36 @@ function sections(types, { extra = '', evenAndOdd = false } = {}) {
   })
   return docx(body, { headers, evenAndOdd })
 }
+/** Sections said in full: `[type, what else its properties hold, headers and footers by kind, paragraphs or how many, what the last paragraph also holds, what comes first]`, taken over from the one before when left out. */
+function varied(list, more = {}) {
+  const headers = {}, last = list.length - 1
+  const body = list.map(([type, extra = '', own = {}, count = 2, held = '', first = ''], i) => {
+    const refs = Object.entries(own).map(([key, words]) => { const [kind, when] = key.split(' '), id = kind + when + i; headers[id] = p(r(words)); return `<w:${kind}Reference w:type="${when}" r:id="${id}"/>` }).join('')
+    const properties = `<w:sectPr>${refs}${type && `<w:type w:val="${type}"/>`}${extra.includes('<w:pgSz') ? '' : UPRIGHT}${extra}</w:sectPr>`
+    const words = Array.isArray(count) ? count.map(r) : Array.from({ length: count }, (_, n) => r(`第${i + 1}节第${n + 1}段`)), end = words.pop() || ''
+    return first + words.map(inner => p(inner)).join('') + (i < last ? p(end + held, properties) : p(end) + properties)
+  }).join('')
+  return docx(body, { headers, ...more })
+}
+const UPRIGHT = '<w:pgSz w:w="11906" w:h="16838"/>', TURNED = '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>', FIRST = '<w:titlePg/>'
+const TABLE = `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>${p(r('表内文字'))}</w:tc></w:tr></w:tbl>`
+const BOX = `<w:r><w:pict><v:rect xmlns:v="urn:schemas-microsoft-com:vml" id="box" style="position:absolute;margin-left:200pt;margin-top:0;width:90pt;height:40pt;z-index:1"><v:textbox><w:txbxContent>${p(r('框内文字'))}</w:txbxContent></v:textbox></v:rect></w:pict></w:r>`
+const margins = (left, top = 1440, gutter = 0) => `<w:pgMar w:top="${top}" w:right="1440" w:bottom="1440" w:left="${left}" w:header="708" w:footer="708" w:gutter="${gutter}"/>`
+const BORDERS = `<w:pgBorders w:offsetFrom="page">${['top', 'left', 'bottom', 'right'].map(side => `<w:${side} w:val="single" w:sz="4" w:space="24" w:color="auto"/>`).join('')}</w:pgBorders>`
+const TWO = '<w:cols w:num="2" w:space="425"/>', DOWN = '<w:textDirection w:val="tbRl"/>', LINES = '<w:docGrid w:type="lines" w:linePitch="312"/>'
+/** Three sections with a page setup of their own; `change` says what the user made of them. */
+const setUp = (change = list => list, more) => varied(change([['', margins(720, 1440, 567) + BORDERS, {}, ['甲']], ['', margins(1800, -1440) + '<w:vAlign w:val="center"/>', {}, ['乙']], ['', TURNED + margins(1000) + TWO + DOWN + LINES, {}, ['丙']]]), more)
+const UNTRACKED = ['set_track_changes', { on: false }]
+/** What the user sets in the editor is what is saved, and the rest is still the file's. */
+const userMade = async () => [
+  // Known: on a page with borders the engine takes 40 mm up to the border, and the file counts from the text.
+  ['sections margins set by the user', await setUp(), true, [['set_page_setup', { margins: { left: 40 } }]], await setUp(([a, ...rest]) => [['', margins(3075, 1440, 567) + BORDERS, {}, ['甲']], ...rest])],
+  ['sections turned by the user', await setUp(), true, [['set_page_setup', { orientation: 'landscape' }]], await setUp(([a, ...rest]) => [['', TURNED + margins(720, 1440, 567) + BORDERS, {}, ['甲']], ...rest])],
+  // Known: with the page style of the section around it, the engine writes the break as a page break.
+  ['sections one put in by the user', await setUp(), true, [UNTRACKED, ['insert_break', { breakType: 'sectionNext' }]], await setUp(([a, ...rest]) => [[...a, '', p('<w:r><w:br w:type="page"/></w:r>')], ...rest])],
+  ['sections one taken out by the user', await setUp(), true, [UNTRACKED, ['select_paragraph', { index: 1 }], ['collapse_selection', { to: 'start' }], ['delete_backward', {}]], await setUp(([a, b, c]) => [['', a[1], {}, ['甲乙']], c])],
+]
+const numbered = attributes => `<w:pgNumType ${attributes}/>`
 const one = (body, parts) => docx(p(r('正文第一段')) + body + sect(), parts)
 const cite = (id, kind = 'footnote') => `<w:r><w:${kind}Reference w:id="${id}"/></w:r>`
 const FOOT = '<w:r><w:footnoteRef/></w:r>', END = '<w:r><w:endnoteRef/></w:r>'
@@ -84,6 +114,7 @@ const sameRun = (after, kind = 'footnote') => one(p(r('前文') + `<w:r><w:${kin
 
 const UNDERLINED = inner => `<w:r><w:rPr><w:u w:val="single"/></w:rPr>${inner}</w:r>`
 const table = rows => `<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>${rows.map(cells => `<w:tr>${cells.map(cell).join('')}</w:tr>`).join('')}</w:tbl>`
+const PAGE_BREAK = '<w:r><w:br w:type="page"/></w:r>'
 const signature = mode => one(table([[p(r('甲方：') + UNDERLINED('<w:t xml:space="preserve">        </w:t>')), p(r('签字：') + UNDERLINED('<w:tab/><w:tab/>'))]]) + p(r('表后一段')), { mode })
 const FRAME = '<w:framePr w:hSpace="180" w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:y="1"/>'
 const DROPPED = '<w:framePr w:dropCap="drop" w:lines="2" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/>'
@@ -205,6 +236,28 @@ export const cases = async () => [
   ['sections odd, numbering restarts, even headers', await sections(['', 'oddPage'], { evenAndOdd: true, extra: '<w:pgNumType w:start="1"/>' }), true],
   ['sections continuous with own headers', await sections(['', 'continuous']), true],
   ['sections next page', await sections(['', 'nextPage', '']), false],
+  ['sections turned and back', await varied([['', '', { 'header default': '甲' }], ['', TURNED], ['', '']]), false],
+  ['sections odd, one paragraph each', await varied([['oddPage', TURNED, { 'header default': '甲' }, 1], ['oddPage', TURNED, {}, 1], ['oddPage', TURNED, {}, 1]]), true],
+  ['sections continuous on other paper', await varied([['', '', { 'header default': '甲' }], ['continuous', TURNED], ['continuous', '']]), true],
+  ['sections continuous, numbers of their own', await varied([['', '', { 'footer default': '脚' }], ['continuous', numbered('w:fmt="lowerRoman" w:start="3"')], ['continuous', numbered('w:start="1"')]]), true],
+  ['sections continuous after a first page', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }], ['continuous', ''], ['', '']]), true],
+  ['sections continuous with a first page', await varied([['', '', { 'header default': '常' }], ['continuous', FIRST]]), true],
+  // Known: the engine itself moves a text box one character forward each time a file is opened and saved, so its paragraph holds nothing else here.
+  ['sections text box where a section ends', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }, 0, BOX, p(r('第1节第1段'))], ['continuous', ''], ['', '']]), true],
+  ['sections table first after a continuous one', await varied([['', '', { 'header default': '甲' }], ['continuous', ''], ['', '', {}, 2, '', TABLE], ['continuous', ''], ['oddPage', '', {}, 2, '', TABLE]]), true],
+  ['sections first page used later', await varied([['', FIRST, { 'header default': '常', 'header first': '首' }], ['', ''], ['', FIRST]]), true],
+  ['sections cover with a header and no footer', await varied([['', FIRST, { 'footer default': '脚', 'header first': '首' }]]), true],
+  ['sections cover with a header and no footer, more sections', await varied([['', FIRST, { 'footer default': '脚', 'header first': '首' }], ['', FIRST]]), true],
+  ['sections cover with a footer and no header', await varied([['', FIRST, { 'footer first': '首', 'header default': '眉' }]]), true],
+  ['sections first page left blank later', await varied([['', '', { 'header default': '常', 'footer default': '脚' }], ['', ''], ['', FIRST]]), true],
+  ['sections number formats', await varied([['', numbered('w:fmt="numberInDash"')], ['', numbered('w:fmt="chineseCounting"')], ['', numbered('w:start="1" w:chapStyle="1" w:chapSep="hyphen"')]]), true],
+  ['sections next column', await varied([['', '<w:cols w:num="2" w:space="425"/>'], ['nextColumn', '<w:cols w:num="2" w:space="425"/>'], ['', '']]), true],
+  ['sections with a page setup of their own', await setUp(), true],
+  ['sections with a page setup of their own, running on', await varied([['', margins(720) + BORDERS, {}, 2], ['continuous', margins(1800, 1440, 283) + TWO], ['continuous', margins(720) + BORDERS]]), true],
+  ['sections page break where a section ends, then one running on', await docx(p(r('第一段') + PAGE_BREAK, sect()) + p(r('第二段') + PAGE_BREAK, sect({ type: 'continuous' })) + p(r('第三段')) + sect({ type: 'continuous' })), true],
+  ['sections one with borders and a gutter', await varied([['', margins(1440, -1700, 567) + BORDERS]], { mirrored: true }), true],
+  ['sections with borders, a picture in a tracked change and a header', await varied([['', margins(1440, -1700, 567) + BORDERS, { 'header default': '甲' }, 2, tracked('ins', PICTURE)], ['', margins(1800, -1440)]]), true],
+  ...await userMade(),
   ['header ends with a floating table', await docx(p(r('正文第一段')) + sect({ refs: [['header', 'default', 'header1']] }), { headers: {
     header1: `<w:tbl><w:tblPr><w:tblpPr w:vertAnchor="page" w:horzAnchor="page" w:tblpX="500" w:tblpY="400"/><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid><w:tr>${cell(p(r('标志')))}${cell(p(r('某某律师事务所')) + p(r('地址一行')) + p(r('电话末行')))}</w:tr></w:tbl>` } }), true],
   ['deleted text around a floating picture', await one(sentence(tracked('del', d('删掉的前半') + PICTURE + d('删掉的后半')))), true],
@@ -360,7 +413,9 @@ export async function story(bytes) {
   const notes = {}
   const text = xml => {
     xml = xml.replace(/<w:(ins|del)( [^>]*)><w:r>(?:<w:rPr\/>|<w:rPr><\/w:rPr>)?<\/w:r><\/w:\1>/g, '<w:nothing w:kind="$1"$2/>')
-    let out = '', kind = '', last = ''
+    // A text box holds paragraphs inside one: the section ends with the outer one.
+    const ends = []
+    let out = '', kind = ''
     const say = (words, next = within.at(-1) || '') => { if (kind !== next) out += (kind && '}') + (next && next + '{'); kind = next; out += words }
     const within = [], who = tag => attr(tag, 'w:author') + ' ' + attr(tag, 'w:date')
     let rowOf = ''
@@ -383,11 +438,12 @@ export async function story(bytes) {
       else if (name === 'w:framed') say(`(frame ${tag.match(/w:[a-zA-Z]+="[^"]*"/g).sort().join(' ')})`, '')
       else if (name === 'w:nothing') say(`(${attr(tag, 'w:kind')} around nothing ${who(tag)})`, '')
       else if (name === 'w:tblpPr') say(`(table at ${attr(tag, 'w:tblpX')} ${attr(tag, 'w:tblpY')})`, '')
-      else if (name === 'w:lastOfSection') last = '§'
+      else if (name === 'w:p') { if (!tag.endsWith('/>')) ends.push('') }
+      else if (name === 'w:lastOfSection') ends[ends.length - 1] = '§'
       else if (name === 'w:markOf') mark += `(${attr(tag, 'w:kind')} ${who(tag)})`
       else if (name === '/w:p') {
-        say('¶' + mark + last, '')
-        last = mark = ''
+        say('¶' + mark + (ends.pop() || ''), '')
+        mark = ''
       }
     }
     return out
@@ -396,13 +452,26 @@ export async function story(bytes) {
     for (const [, id, xml] of (await read(`word/${kind}s.xml`)).matchAll(new RegExp(`<w:${kind} [^>]*w:id="(-?\\d+)"[^>]*>([^]*?)</w:${kind}>`, 'g'))) notes[kind[0] + id] = text(xml).trim()
   }
   const xml = await read('word/document.xml'), evenAndOdd = /<w:evenAndOddHeaders\/>/.test(await read('word/settings.xml')), shown = {}, sections = []
+  // The first section has nothing to run on from.
   // Word itself puts an empty paragraph after a table that ends a header, so empty ones at the end do not count.
   for (const [, properties] of xml.matchAll(/<w:sectPr[ >]([^]*?)<\/w:sectPr>/g)) {
     for (const [ref, kind] of properties.matchAll(/<w:(header|footer)Reference\s[^>]*>/g)) shown[`${kind} ${attr(ref, 'w:type')}`] = text(await read(rels[attr(ref, 'r:id')])).replace(/¶+$/, '')
     const inUse = key => key.endsWith('default') || (key.endsWith('even') ? evenAndOdd : /<w:titlePg\/>/.test(properties))
-    sections.push({ starts: properties.match(/<w:type w:val="(\w+)"/)?.[1] || 'nextPage', ...Object.fromEntries(Object.entries(shown).filter(([key]) => inUse(key)).sort()) })
+    const [paper, numbers] = ['pgSz', 'pgNumType'].map(name => properties.match(new RegExp(`<w:${name} [^>]*>`))?.[0] || '')
+    const own = { paper: `${attr(paper, 'w:w')} ${attr(paper, 'w:h')}`, first: /<w:titlePg\/>/.test(properties), numbers: [attr(numbers, 'w:start'), attr(numbers, 'w:fmt') || 'decimal', attr(numbers, 'w:chapStyle')].join(' ') }
+    const tag = name => properties.match(new RegExp(`<w:${name} [^>]*>`))?.[0] || '', borders = properties.match(/<w:pgBorders[ >][^]*?<\/w:pgBorders>/)?.[0] || ''
+    const setup = [
+      ...['top', 'left', 'bottom', 'right'].map(side => attr(borders.match(new RegExp(`<w:${side} [^>]*>`))?.[0] || '', 'w:val') || '-'), +attr(tag('cols'), 'w:num') || 1, attr(tag('vAlign'), 'w:val') || 'top',
+      attr(tag('textDirection'), 'w:val') || 'lrTb', attr(tag('docGrid'), 'w:type') || 'default'].join(' ')
+    // To a twentieth of a point or two, as the engine rounds; what the file does not say it need not say.
+    // How far a header or footer is from the edge the engine only writes where there is one.
+    const sides = ['top', 'right', 'bottom', 'left', 'gutter', ...['header', 'footer'].filter(part => Object.keys(shown).some(key => shown[key] && key.startsWith(part)))]
+    const edges = Object.fromEntries(sides.map(side => [side, Math.round(+attr(tag('pgMar'), 'w:' + side) / 20)]))
+    sections.push({ ...own, setup, ...tag('pgMar') && { edges }, starts: sections.length || !/"continuous"/.test(properties) ? properties.match(/<w:type w:val="(\w+)"/)?.[1] || 'nextPage' : 'nextPage', ...Object.fromEntries(Object.entries(shown).filter(([key, words]) => words && inUse(key)).sort()) })
   }
-  return { body: text(xml), sections, mode: (await read('word/settings.xml')).match(/"compatibilityMode"[^>]*w:val="(\d+)"/)?.[1] }
+  // Known: before a section that runs on, the engine writes the break in an empty paragraph of its own, once.
+  const body = text(xml.replace(/<\/w:p>(?=<w:p><w:pPr><w:sectPr>(?:(?!<\/w:sectPr>)[^])*<\/w:sectPr><\/w:pPr><\/w:p>)/g, ''))
+  return { body, sections, mirrored: /<w:mirrorMargins\/>/.test(await read('word/settings.xml')), mode: (await read('word/settings.xml')).match(/"compatibilityMode"[^>]*w:val="(\d+)"/)?.[1] }
 }
 
 /** The pieces the files above are built from. */

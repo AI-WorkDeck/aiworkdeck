@@ -810,10 +810,11 @@ export default {
         return [this.$t('editor.openLoss.unverified'), this.$t('editor.openLoss.unverifiedKept'),
           ...(this.revisionsNotShown ? [this.$t('editor.revisionsNotShown')] : [])]
       }
-      if (!kinds.length) return this.revisionsNotShown ? [this.$t('editor.revisionsNotShown')] : []
+      if (!kinds.length && !this.openNotice) return this.revisionsNotShown ? [this.$t('editor.revisionsNotShown')] : []
       const names = kinds.map(k => this.$t('editor.openLoss.kind.' + k))
       const joiner = this.$t('editor.openLoss.joiner')
-      const lines = [this.$t('editor.openLoss.kinds', { kinds: names.join(joiner) })]
+      // a loss with no name here (sections, dev-board#2775) is told all the same
+      const lines = [kinds.length ? this.$t('editor.openLoss.kinds', { kinds: names.join(joiner) }) : this.$t('editor.openLoss.unverified')]
       if (this.revisionsNotShown || kinds.includes('revision')) lines.push(this.$t('editor.openLoss.deletedMayShow'))
       // the answer came after a save had already written the file: say so and where the file as opened is
       lines.push(this.$t(this.openNotice.savedBefore ? 'editor.openLoss.savedBeforeCheck' : 'editor.openLoss.originalKept'))
@@ -825,7 +826,7 @@ export default {
     },
     // the save-to-copy message goes into the open notice while that one is showing (never two notices for one file)
     openNoticeHoldsCopy() {
-      return !!this.textLossCopyName && !this.openNoticeClosed && !!this.openNotice?.kinds?.length
+      return !!this.textLossCopyName && !this.openNoticeClosed && !!this.openNotice && !this.openNotice.unverified
     },
     displayStatus() {
       if (this.saveStateText) return ''
@@ -5344,7 +5345,7 @@ export default {
         // already wrote the file (kept as opened for "恢复原件"); every later save goes to the copy.
         if (baseline?.pending && verdictEntry && verdictEntry === this._baselineVerdict) {
           verdictEntry.wroteFile = true
-          if (verdictEntry.settled?.verdict === 'lossy' && this.openNotice?.kinds?.length && !this.openNotice.savedBefore) {
+          if (verdictEntry.settled?.verdict === 'lossy' && this.openNotice && !this.openNotice.savedBefore) {
             this.openNotice = { ...this.openNotice, savedBefore: true }
             this.openNoticeClosed = false
           }
@@ -5748,7 +5749,7 @@ export default {
         entry.settled = v
         if (this._baselineVerdict === entry && this.file?.id === fileId) {
           this.appendLog('text baseline: ' + v.verdict + (v.kinds?.length ? ' (' + v.kinds.join(', ') + ')' : '') + (entry.wroteFile ? ' (after a save)' : ''))
-          this.openNotice = v.verdict === 'lossy' && v.kinds?.length ? { kinds: v.kinds, copyName: '', savedBefore: entry.wroteFile }
+          this.openNotice = v.verdict === 'lossy' ? { kinds: v.kinds || [], copyName: '', savedBefore: entry.wroteFile }
             : v.verdict === 'unchecked' ? { kinds: [], unverified: true } : null
           // what the file loses is shown when it is known, also when an earlier notice (#3136) was closed meanwhile
           if (this.openNotice) this.openNoticeClosed = false
