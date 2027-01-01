@@ -4,6 +4,7 @@
 package com.checkba.testsupport;
 
 import com.checkba.controller.AuthController;
+import com.checkba.service.UserService;
 import com.checkba.service.UserSessionService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -42,9 +43,7 @@ class MockReleaseExtensionTest {
     void aSessionServiceLeftBehindByAPlainTestClassIsPutBack() {
         Object before = ReflectionTestUtils.getField(AuthController.class, "staticUserSessionService");
         MockReleaseExtension extension = new MockReleaseExtension();
-        ExtensionContext plainClass = (ExtensionContext) Proxy.newProxyInstance(getClass().getClassLoader(),
-                new Class<?>[]{ExtensionContext.class}, (proxy, method, args) ->
-                        method.getName().equals("getRequiredTestClass") ? MockReleaseExtensionTest.class : null);
+        ExtensionContext plainClass = contextOf(MockReleaseExtensionTest.class);
 
         extension.beforeAll(plainClass);
         AuthController.registerUserSessionService(mock(UserSessionService.class));
@@ -53,6 +52,28 @@ class MockReleaseExtensionTest {
         extension.beforeAll(plainClass); // 本类剩下的方法还要靠它登记 mock
 
         assertThat(after == before).isTrue(); // 不让断言去打印已经清掉的 mock
+    }
+
+    /** AuthControllerFailedLoginAuditTest、ClientAccessConcurrencyTest 就是这样：Spring 测试在方法里 new AuthController(mock)。 */
+    @Test
+    void aUserServiceLeftBehindByASpringTestClassIsPutBack() {
+        Object before = ReflectionTestUtils.getField(AuthController.class, "staticUserService");
+        MockReleaseExtension extension = new MockReleaseExtension();
+
+        extension.beforeAll(contextOf(Outer.class));
+        ReflectionTestUtils.setField(AuthController.class, "staticUserService", mock(UserService.class));
+        extension.afterAll(contextOf(Outer.class));
+        Object after = ReflectionTestUtils.getField(AuthController.class, "staticUserService");
+        ReflectionTestUtils.setField(AuthController.class, "staticUserService", before);
+        extension.beforeAll(contextOf(MockReleaseExtensionTest.class)); // 本类剩下的方法还要靠它登记 mock
+
+        assertThat(after == before).isTrue();
+    }
+
+    static ExtensionContext contextOf(Class<?> test) {
+        return (ExtensionContext) Proxy.newProxyInstance(MockReleaseExtensionTest.class.getClassLoader(),
+                new Class<?>[]{ExtensionContext.class}, (proxy, method, args) ->
+                        method.getName().equals("getRequiredTestClass") ? test : null);
     }
 
     @SuppressWarnings("unchecked")

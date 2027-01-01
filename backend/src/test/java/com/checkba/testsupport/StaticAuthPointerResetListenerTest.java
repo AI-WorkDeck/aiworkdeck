@@ -7,6 +7,7 @@ import com.checkba.controller.AuthController;
 import com.checkba.repository.UserSessionRepository;
 import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.SystemSettingService;
+import com.checkba.service.UserService;
 import com.checkba.service.UserSessionService;
 import com.checkba.service.vault.VaultLocalAiFolders;
 import com.checkba.service.vault.VaultService;
@@ -80,6 +81,40 @@ class StaticAuthPointerResetListenerTest {
             older.close();
             assertSame(newer.getBean(UserSessionService.class), pointer());
         }
+    }
+
+    /** A cached context does not build its AuthController again, so nothing else would bring its UserService back. */
+    @Test
+    void userServiceIsPinnedToTheCurrentContext() {
+        Object userServiceBefore = ReflectionTestUtils.getField(AuthController.class, "staticUserService");
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(UserService.class, () -> mock(UserService.class));
+            context.refresh();
+            TestContext test = mock(TestContext.class);
+            when(test.getApplicationContext()).thenReturn(context);
+
+            new StaticAuthPointerResetListener().beforeTestMethod(test);
+
+            assertSame(context.getBean(UserService.class), ReflectionTestUtils.getField(AuthController.class, "staticUserService"));
+        } finally {
+            ReflectionTestUtils.setField(AuthController.class, "staticUserService", userServiceBefore);
+        }
+    }
+
+    /** The cache may evict the older context while a later test class runs; its service must not come back when that class ends. */
+    @Test
+    void aServiceWhoseContextClosedDuringTheClassIsNotPutBack() {
+        var older = contextAfterATestMethod();
+        MockReleaseExtension extension = new MockReleaseExtension();
+
+        extension.beforeAll(MockReleaseExtensionTest.contextOf(Outer.class));
+        older.close();
+        extension.afterAll(MockReleaseExtensionTest.contextOf(Outer.class));
+        Object after = pointer();
+        restore();
+        extension.beforeAll(MockReleaseExtensionTest.contextOf(StaticAuthPointerResetListenerTest.class)); // keep tracking this class's mocks
+
+        assertTrue(after == null);
     }
 
     @Test
