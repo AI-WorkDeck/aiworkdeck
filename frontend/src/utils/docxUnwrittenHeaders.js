@@ -36,7 +36,7 @@ function sectionsOf(xml) {
     const [tag, name] = m, section = sections.at(-1)
     if (name === 'sectPrChange') earlier = !tag.startsWith('</') && !tag.endsWith('/>')
     else if (earlier) continue
-    else if (name === 'sectPr') { if (!tag.startsWith('</')) sections.push({ refs: [] }) }
+    else if (name === 'sectPr') { if (!tag.startsWith('</')) sections.push({ refs: [], at: !tag.endsWith('/>') && m.index + tag.length }) }
     else if (!section || tag.startsWith('</')) continue
     else if (name === 'titlePg') section.titlePg = on(tag)
     else if (name === 'type') section.continuous = tag.includes('"continuous"')
@@ -110,7 +110,7 @@ export async function withoutUnwritten(bytes, opened) {
     const xml = await read(DOCUMENT), sections = sectionsOf(xml), aligned = sections.length === was.sections.length
     const names = new Map([...(await read('word/_rels/document.xml.rels')).matchAll(/<Relationship\s[^>]*>/g)].map(([tag]) => [attribute(tag, 'Id'), ('word/' + attribute(tag, 'Target')).replace(/^word\/\//, '')]))
     const settings = await read('word/settings.xml'), styles = await read('word/styles.xml')
-    const parts = new Map(), defaults = {}, stays = new Set(), out = []
+    const parts = new Map(), defaults = {}, stays = new Set(), early = {}, out = []
     const text = async name => parts.get(name) ?? parts.set(name, await read(name)).get(name)
     const compared = async name => plain(await text(name), await read(name.replace(/^word\//, 'word/_rels/') + '.rels'))
     const same = async (one, other) => one && other && await text(one) && await compared(one) === await compared(other)
@@ -122,17 +122,20 @@ export async function withoutUnwritten(bytes, opened) {
       // A first page of its own since, too. Writer gives one to a section that only goes on after one that has it.
       if (section.titlePg && !before.some(one => one.titlePg) && !(section.continuous && was.sections[i - 1]?.titlePg)) stays.add('header first').add('footer first')
       for (const { kind, id } of section.refs) if (kind.endsWith('default')) defaults[kind.slice(0, 6)] = names.get(id)
+      // Writer also writes the empty one of a later section a section too early: there it goes back in.
+      for (const kind of KINDS) if (aligned && section.at && early[kind] && before[0][kind] === 'own' && !section.refs.some(one => one.kind === kind)) { out.push([section.at, section.at, early[kind]]); delete early[kind] }
       for (const { kind, id, at, to } of section.refs) {
+        delete early[kind]
         // Once one stays, so do those after it: without its own a section would show that one.
         if (stays.has(kind) || before.some(one => one[kind] === 'own')) continue
         const name = names.get(id), copied = !kind.endsWith('default') && !before.some(one => one[kind] === 'given')
-        if (name && (isBlank(await text(name), styles) || copied && await same(name, defaults[kind.slice(0, 6)]))) out.push([at, to])
+        if (name && (isBlank(await text(name), styles) || copied && await same(name, defaults[kind.slice(0, 6)]))) { out.push([at, to, '']); early[kind] = xml.slice(at, to) }
         else stays.add(kind)
       }
     }
     if (!out.length) return bytes
     let left = '', from = 0
-    for (const [at, to] of out) { left += xml.slice(from, at); from = to }
+    for (const [at, to, instead] of out) { left += xml.slice(from, at) + instead; from = to }
     return await rewriteEntry(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), DOCUMENT, () => left + xml.slice(from))
   } catch (error) { console.warn('[docx-headers] Left as they are:', error); return bytes }
 }

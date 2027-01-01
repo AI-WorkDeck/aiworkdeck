@@ -98,6 +98,13 @@ test('each section goes on with what the one before shows', async () => {
   // Here only the second one has it: the first stays without, the third goes on with that of the second.
   assert.deepEqual(await save(await docx([two, one, two]), await docx([{ ...two, 'header first': words('正文') }, one, two])), ['header default', 'header default, header first', 'header default'])
 })
+test('an empty one that Writer wrote a section too early goes back to the section that has it', async () => {
+  const one = { 'header default': HEAD }, two = { 'header default': words('正文'), 'header even': BLANK.header }, early = { ...one, 'header even': BLANK.header }, late = { 'header default': words('正文') }
+  const alternating = { alternating: true }
+  assert.deepEqual(await save(await docx([one, one, two, one], alternating), await docx([early, one, late, one], alternating)), ['header default', 'header default', 'header even, header default', 'header default'])
+  // Nothing goes back where somebody has put something in between: that is what the pages showed.
+  assert.deepEqual(await save(await docx([one, one, two], alternating), await docx([early, { ...one, 'header even': words('新') }, late], alternating)), ['header default', 'header default, header even', 'header default'])
+})
 test('once one stays, the sections after it keep theirs, or they would show it', async () => {
   const own = { 'header default': HEAD, titlePg: true }, blank = { ...own, 'header first': BLANK.header }
   assert.deepEqual(await save(await docx([own, own, own]), await docx([blank, { ...own, 'header first': words('新') }, blank])),
