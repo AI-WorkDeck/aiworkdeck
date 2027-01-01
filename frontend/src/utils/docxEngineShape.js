@@ -186,7 +186,8 @@ const BLANK = 'awdBlank_'
  * For each section whether it has a header or footer the one before it does not show (a first-page one counts only when in
  * use), whether there is any, and the references to first-page ones taken over from sections that do not use them. Where
  * there is none to take over, Word leaves the first page blank and the engine repeats the usual one: it gets a blank one.
- * `early`: a first-page one is named before another. The engine drops its words when it comes to the other one.
+ * `early`: a first-page one is named before another, or the first-page footer before the header. The engine drops its
+ * words when it comes to the other one, and fills a blank one with the usual words.
  */
 function headersOf(sections, headerText) {
   const current = {}, ids = {}
@@ -212,7 +213,7 @@ function headersOf(sections, headerText) {
     for (const [key, text] of Object.entries(current)) {
       if (!key.endsWith('first') || own) shown[key] = text
     }
-    return { own: Object.keys(shown).some(key => shown[key] !== (previous[key] || '')), any: Object.values(current).some(Boolean), missing: missing.join(''), early: own && /"first"[^]*Reference\s[^>]*w:type="(?:default|even)"/.test(sect) }
+    return { own: Object.keys(shown).some(key => shown[key] !== (previous[key] || '')), any: Object.values(current).some(Boolean), missing: missing.join(''), early: own && /"first"[^]*Reference\s[^>]*w:type="(?:default|even)"|footerReference\s[^>]*w:type="first"[^]*headerReference\s/.test(sect) }
   })
 }
 
@@ -296,9 +297,10 @@ function shapeSections(xml, headerText, token, kept) {
   })
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }
-/** With `references` added, and those to first-page headers and footers behind the others, as Word writes them. */
+/** With `references` added, and those to first-page headers and footers behind the others, the header first, as Word writes them. */
 function withReferences(sect, references) {
-  const own = ownPart(sect), moved = own.replace(/<w:(?:header|footer)Reference\s[^>]*w:type="first"[^>]*\/>/g, first => { references = first + references; return '' }) + sect.slice(own.length)
+  const own = ownPart(sect), first = references.match(/<[^>]*>/g) || [], moved = own.replace(/<w:(?:header|footer)Reference\s[^>]*w:type="first"[^>]*\/>/g, one => { first.push(one); return '' }) + sect.slice(own.length)
+  references = first.sort((a, b) => a.startsWith('<w:footer') - b.startsWith('<w:footer')).join('')
   const at = moved.search(new RegExp('<w:(?:' + ORDER.join('|') + ')[\\s/>]|</w:sectPr>'))
   return moved.slice(0, at) + references + moved.slice(at)
 }

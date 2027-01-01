@@ -349,7 +349,18 @@ test('a first page with no header of its own anywhere gets a blank one, which th
   assert.doesNotMatch(cover, /awdBlank_header/)
   // Named before the usual header, the first-page footer would be lost.
   const early = sectionsIn(await read(await opened('<w:footerReference w:type="first" r:id="footer1"/><w:headerReference w:type="default" r:id="header1"/>' + A4 + '<w:titlePg/>', A4)))[0]
-  assert.deepEqual([...early.matchAll(/r:id="(\w+)"/g)].map(m => m[1]), ['header1', 'footer1', 'awdBlank_header'])
+  assert.deepEqual([...early.matchAll(/r:id="(\w+)"/g)].map(m => m[1]), ['header1', 'awdBlank_header', 'footer1'])
+})
+
+test('the first-page header and footer are opened behind the others, the header first', async () => {
+  const headers = { header1: p(t('首')), header2: p(t('双')), footer1: p(t('脚')), footer2: p(''), footer3: p(t('双')) }
+  const ref = (kind, type, id) => `<w:${kind}Reference w:type="${type}" r:id="${id}"/>`
+  const H1 = ref('header', 'first', 'header1'), HE = ref('header', 'even', 'header2'), FD = ref('footer', 'default', 'footer1'), F1 = ref('footer', 'first', 'footer2'), FE = ref('footer', 'even', 'footer3')
+  const order = async (...refs) => [...sectionsIn(await read((await shapeForEngine(await docx(p(t('一')) + section(refs.join('') + A4 + '<w:titlePg/>'), { headers }))).bytes))[0].matchAll(/<w:\w+Reference [^>]*>/g)].map(m => m[0])
+  for (const refs of [[H1, FD, F1], [FD, H1, F1], [FD, F1, H1], [F1, H1, FD], [F1, FD, H1], [H1, F1, FD]]) assert.deepEqual(await order(...refs), [FD, H1, F1], refs.join(''))
+  // Those of even pages keep their place.
+  assert.deepEqual(await order(H1, FE, F1, FD, HE), [FE, FD, HE, H1, F1])
+  assert.deepEqual(await order(F1, H1, HE, FD, FE), [HE, FD, FE, H1, F1])
 })
 
 test('a continuous section keeps its page numbers and has no first page the engine gives it', async () => {
@@ -589,7 +600,7 @@ test('first-page headers a tracked change remembers stay in the change', async (
   const live = '<w:footerReference w:type="first" r:id="footer1"/><w:headerReference w:type="default" r:id="header1"/>' + A4 + '<w:titlePg/>'
   const opened = await read((await shapeForEngine(await docx(p(t('一')) + `<w:sectPr>${live}${change}</w:sectPr>`, { headers }))).bytes)
   const [own, rest] = opened.split('<w:sectPrChange')
-  assert.deepEqual([...own.matchAll(/r:id="(\w+)"/g)].map(m => m[1]), ['header1', 'footer1', 'awdBlank_header'])
+  assert.deepEqual([...own.matchAll(/r:id="(\w+)"/g)].map(m => m[1]), ['header1', 'awdBlank_header', 'footer1'])
   assert.equal('<w:sectPrChange' + rest.slice(0, rest.indexOf('</w:sectPr></w:body>')), change)
 })
 
