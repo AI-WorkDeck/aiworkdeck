@@ -491,6 +491,16 @@ class MemoryReceiveGuardTest {
         turnedAway(push(library, commit()));
     }
 
+    /** A marker is a marker wherever it stands, also where the address of a link would be. */
+    @Test
+    void aTopicListThatOpensInsideALinkIsStillLookedAt() throws Exception {
+        ObjectId library = libraryWithAConversationNote();
+        for (String opening : List.of("[x](legacy/<!-- memory-topics:start -->.md)", "[x](legacy/a\n<!-- memory-topics:start -->.md)")) {
+            write("project/" + INDEX + ".md", index() + opening + "\n" + PRIVATE_LINE + "\n<!-- memory-topics:end -->\n");
+            turnedAway(push(library, commit()));
+        }
+    }
+
     @Test
     void whatAPersonWroteOutsideTheTopicListIsTaken() throws Exception {
         ObjectId library = libraryWithAConversationNote();

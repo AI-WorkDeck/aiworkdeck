@@ -70,7 +70,8 @@ import java.util.function.Supplier;
  * the client exports such a note again on every sync and would never get past it.
  *
  * <p>What one push may make the check read is bounded by {@link Limits}; a push past that is turned away with a
- * reason of its own. The same bytes are not read twice for one push. History already scanned is remembered per
+ * reason of its own. The same bytes are not read twice for one branch, apart from files with private links that come
+ * back after many others; whatever is read again counts again. History already scanned is remembered per
  * repository, so each check reads only the commits that are new since the last one (see {@link #privateNotes}).
  */
 public final class MemoryReceiveGuard {
@@ -78,11 +79,13 @@ public final class MemoryReceiveGuard {
     private static final Logger log = LoggerFactory.getLogger(MemoryReceiveGuard.class);
     private static final String PRIVATE_NAME = "conversation";
     private static final String PRIVATE_DIR = PRIVATE_NAME + "/";
-    /** Larger files are not loaded whole; only their front matter is read. */
+    /** Larger files are not loaded whole. */
     public static final long MAX_BLOB_BYTES = 4L * 1024 * 1024;
     /** How much of a large file is read to find its front matter. */
     static final int FRONT_MATTER_BYTES = 64 * 1024;
     private static final int SCANNED_REPOSITORIES = 64;
+    /** No id of a memory file is longer; see the paths {@link MemorySyncService} takes. */
+    private static final int MAX_UID_CHARS = 64;
     /** Readings that hold topic lines and are kept during one check, in case the same bytes come again. */
     private static final int KEPT_READINGS = 16;
 
@@ -222,7 +225,7 @@ public final class MemoryReceiveGuard {
                 pushed.add(c);
             }
             // first, so that the notes of a push that is turned away are remembered
-            Private seen = privateNotes(repo, reader, tip, known, recordedPrivate, new HashSet<>(pushed), budget);
+            Private seen = privateNotes(repo, reader, known, recordedPrivate, pushed, budget);
             String back = broughtBack(reader, walk, tip, current, budget);
             if (back != null) return new Rejection(Kind.CONVERSATION_FILE, back);
             Readings readings = new Readings(reader, seen, budget);
@@ -330,7 +333,8 @@ public final class MemoryReceiveGuard {
     private record Scanned(Set<ObjectId> tips, Set<String> uids, Set<ObjectId> blobs) { }
 
     /**
-     * Every conversation note in the whole history of {@code tip} and {@code known}, plus {@code recordedPrivate}.
+     * Every conversation note in the whole history of {@code known} and in {@code pushed} (the newest first), plus
+     * {@code recordedPrivate}.
      *
      * <p>What was found is kept per repository together with the commits the walk started from. The next call
      * starts from its own tips and stops at those commits, so it reads only the commits added since. That is enough
@@ -339,10 +343,14 @@ public final class MemoryReceiveGuard {
      * the repository (a dropped local commit, a push that was turned away) can only make the check stricter, and
      * only about files that were under {@code conversation/}. When a remembered tip is gone from the object store
      * (garbage collected, or the repository was made again in the same place) the whole history is read again.
+     *
+     * <p>A pushed conversation file counts towards the limits. The notes of a push are remembered only while all that
+     * is remembered stays within the number of files one push may hold, so pushes that are turned away again and
+     * again cannot fill the memory; what the library itself holds is always remembered.
      */
-    private static Private privateNotes(Repository repo, ObjectReader reader, AnyObjectId tip,
-                                        Collection<? extends AnyObjectId> known, Collection<String> recordedPrivate,
-                                        Set<? extends AnyObjectId> pushed, Budget budget) throws IOException {
+    private static Private privateNotes(Repository repo, ObjectReader reader, Collection<? extends AnyObjectId> known,
+                                        Collection<String> recordedPrivate, List<RevCommit> pushed, Budget budget)
+            throws IOException {
         String key = cacheKey(repo);
         Scanned cached = key == null ? null : SCANNED.get(key);
         Scanned before = cached;
@@ -359,10 +367,7 @@ public final class MemoryReceiveGuard {
         Set<ObjectId> tips = new HashSet<>();
         Set<ObjectId> read = new HashSet<>();
         try (RevWalk walk = new RevWalk(reader)) {
-            List<AnyObjectId> starts = new ArrayList<>();
-            starts.add(tip);
-            starts.addAll(known);
-            for (AnyObjectId s : starts) {
+            for (AnyObjectId s : known) {
                 try {
                     walk.markStart(walk.parseCommit(s));
                     tips.add(s.copy());
@@ -379,43 +384,58 @@ public final class MemoryReceiveGuard {
                     }
                 }
             }
-            for (RevCommit c; (c = walk.next()) != null; ) {
-                TreeFilter notes = PathFilter.create(PRIVATE_NAME);
-                try (TreeWalk tw = new TreeWalk(reader)) {
-                    // what the library already holds is its own; only what is pushed counts towards the limits
-                    tw.setFilter(pushed.contains(c) ? new Counted(notes, budget) : notes);
-                    tw.addTree(c.getTree());
-                    while (tw.next()) {
-                        if (tw.isSubtree()) {
-                            if (read.add(tw.getObjectId(0))) tw.enterSubtree();
-                            continue;
-                        }
-                        uids.add(uidOf(tw.getPathString()));
-                        blobs.add(tw.getObjectId(0));
-                    }
+            // what the library already holds is its own; only what is pushed counts towards the limits
+            for (RevCommit c; (c = walk.next()) != null; ) notesIn(reader, c, read, uids, blobs, null);
+        }
+        if (key != null) cached = remember(key, cached, tips, uids, blobs);
+        int held = Math.max(uids.size(), blobs.size());
+        for (RevCommit c : pushed) notesIn(reader, c, read, uids, blobs, budget);
+        int all = Math.max(uids.size(), blobs.size());
+        if (key != null && !pushed.isEmpty() && (all == held || all <= budget.limits.files())) {
+            tips.add(pushed.get(0).copy());
+            remember(key, cached, tips, uids, blobs);
+        }
+        if (recordedPrivate != null) recordedPrivate.forEach(u -> { if (u != null) uids.add(sameCase(u)); });
+        return new Private(uids, blobs);
+    }
+
+    /** Adds the conversation notes of {@code c}; with a {@code budget}, each one not seen before counts as a file. */
+    private static void notesIn(ObjectReader reader, RevCommit c, Set<ObjectId> read, Set<String> uids,
+                                Set<ObjectId> blobs, Budget budget) throws IOException {
+        TreeFilter notes = PathFilter.create(PRIVATE_NAME);
+        try (TreeWalk tw = new TreeWalk(reader)) {
+            tw.setFilter(budget == null ? notes : new Counted(notes, budget));
+            tw.addTree(c.getTree());
+            while (tw.next()) {
+                if (tw.isSubtree()) {
+                    if (read.add(tw.getObjectId(0))) tw.enterSubtree();
+                    continue;
                 }
+                String path = tw.getPathString();
+                if (!path.startsWith(PRIVATE_DIR)) continue;
+                String uid = uidOf(path);
+                boolean isNew = uid.length() <= MAX_UID_CHARS && uids.add(uid);
+                isNew |= blobs.add(tw.getObjectId(0));
+                if (isNew && budget != null) budget.file();
             }
         }
-        if (key != null) remember(key, cached, new Scanned(Set.copyOf(tips), Set.copyOf(uids), Set.copyOf(blobs)));
-        Set<String> all = new HashSet<>(uids);
-        if (recordedPrivate != null) recordedPrivate.forEach(u -> { if (u != null) all.add(sameCase(u)); });
-        return new Private(all, blobs);
     }
 
     /**
      * Keeps {@code now} for {@code key}. When another check stored something after {@code read} was taken, the two
      * are joined instead of the later one replacing the earlier: each one's tips were read in full, so the join of
-     * their tips, ids and bytes holds too, and nothing either of them found is lost.
+     * their tips, ids and bytes holds too, and nothing either of them found is lost. Returns what is kept.
      */
-    private static void remember(String key, Scanned read, Scanned now) {
+    private static Scanned remember(String key, Scanned read, Set<ObjectId> tips, Set<String> uids, Set<ObjectId> blobs) {
+        Scanned now = new Scanned(Set.copyOf(tips), Set.copyOf(uids), Set.copyOf(blobs));
         synchronized (SCANNED) {
             Scanned current = SCANNED.get(key);
-            if (current == null || current == read) {
-                SCANNED.put(key, now);
-            } else {
-                SCANNED.put(key, new Scanned(union(current.tips(), now.tips()), union(current.uids(), now.uids()),
-                        union(current.blobs(), now.blobs())));
+            if (current != null && current != read) {
+                now = new Scanned(union(current.tips(), now.tips()), union(current.uids(), now.uids()),
+                        union(current.blobs(), now.blobs()));
             }
+            SCANNED.put(key, now);
+            return now;
         }
     }
 

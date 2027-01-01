@@ -31,8 +31,8 @@ import java.util.regex.Pattern;
 @Service
 public class MemoryDocumentService {
     public static final String INDEX_PATH = "remember.md";
-    /** A link to the file of a memory entry: the folder and the id. */
-    public static final Pattern NOTE_LINK = Pattern.compile("\\]\\((legacy|conversation)/([^)/]{1,256})\\.md\\)");
+    /** A link to the file of a memory entry: the folder and the id. No marker of a topic list fits in one. */
+    public static final Pattern NOTE_LINK = Pattern.compile("\\]\\((legacy|conversation)/([^)/<>\\r\\n]{1,256})\\.md\\)");
     /** More characters than {@link #NOTE_LINK} or a marker of a topic list ever has. */
     public static final int MAX_LINK_CHARS = 300;
     public static final int MAX_INDEX_HOOK_CHARS = 120;

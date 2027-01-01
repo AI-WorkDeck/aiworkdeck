@@ -685,6 +685,7 @@ public class MemorySyncService {
                     repoKey, cfg.getUrl(), cfg.getUsername(), cfg.getSecret());
             if (fetched != null) {
                 integrateRemote(realm, fetched);
+                dropUnsendableHistory(realm, fetched);
                 exportRealm(realm);
             }
             out = repoService.pushToRemote(repoKey, cfg.getUrl(), cfg.getUsername(), cfg.getSecret());

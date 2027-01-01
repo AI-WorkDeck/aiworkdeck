@@ -55,6 +55,7 @@ class MemoryReceiveGuardLimitsTest {
     private ObjectInserter ins;
     private ObjectId library;
     private final Map<String, ObjectId> files = new TreeMap<>();
+    private final Map<String, ObjectId> notes = new TreeMap<>();
 
     @BeforeEach
     void setUp() throws Exception {
@@ -83,6 +84,11 @@ class MemoryReceiveGuardLimitsTest {
         TreeFormatter project = new TreeFormatter();
         for (var f : files.entrySet()) project.append(f.getKey(), FileMode.REGULAR_FILE, f.getValue());
         TreeFormatter root = new TreeFormatter();
+        if (!notes.isEmpty()) {
+            TreeFormatter conversation = new TreeFormatter();
+            for (var f : notes.entrySet()) conversation.append(f.getKey(), FileMode.REGULAR_FILE, f.getValue());
+            root.append("conversation", FileMode.TREE, ins.insert(conversation));
+        }
         root.append("project", FileMode.TREE, ins.insert(project));
         CommitBuilder c = new CommitBuilder();
         c.setTreeId(ins.insert(root));
@@ -155,6 +161,35 @@ class MemoryReceiveGuardLimitsTest {
             tip = commit(tip);
         }
         tooMuch("entries", limits(1_000, 1_000, 1_000_000, 200), tip);
+    }
+
+    /** A push that only adds conversation files, one content under many names, is measured like any other. */
+    @Test
+    void tooManyConversationFilesAreTurnedAwayForTheirNumber() throws Exception {
+        ObjectId blob = ins.insert(Constants.OBJ_BLOB, note("同一段"));
+        for (int i = 0; i < 20; i++) notes.put("n" + i + ".md", blob);
+        ObjectId tip = commit(library);
+        Rejection few = check(limits(1_000, 10, 1_000_000, 1_000_000), tip);
+        assertEquals(Kind.TOO_MUCH, few.kind());
+        assertTrue(few.what().startsWith("files"), few.what());
+        assertEquals(Kind.CONVERSATION_FILE, check(PLENTY, tip).kind());
+    }
+
+    /** Pushes that are turned away again and again cannot make what is remembered of them grow without end. */
+    @Test
+    void onlySoManyNotesOfPushesThatWereTurnedAwayAreRemembered() throws Exception {
+        Limits few = limits(1_000, 5, 1_000_000, 1_000_000);
+        for (String push : List.of("a", "b")) {
+            notes.clear();
+            for (int i = 0; i < 3; i++) notes.put(push + i + ".md", ins.insert(Constants.OBJ_BLOB, note(push + i)));
+            assertEquals(Kind.CONVERSATION_FILE, check(few, commit(library)).kind());
+        }
+        notes.clear();
+        file("a0", "改过的文字");
+        assertEquals(Kind.PRIVATE, check(few, commit(library)).kind(), "the first three are remembered");
+        files.remove("a0.md");
+        file("b0", "改过的文字");
+        assertNull(check(few, commit(library)), "three more would be too many");
     }
 
     /** The same bytes under many names and in many versions are read, and counted, once. */

@@ -407,6 +407,28 @@ class ConversationNotesAndTheSharedRepositoryTest {
         assertFalse(tree.contains(secretPath), tree);
     }
 
+    /** An upgraded computer whose push meets the removal of an old note does not bring the note back in its second try. */
+    @Test
+    void anUpgradedComputerThatMeetsTheRemovalWhilePushingStillSyncs() throws Exception {
+        old.sync();
+        MemorySyncTestMachine owner = machine("owner", 3);
+        String secretPath = "conversation/" + old.secret + ".md", ownerKey = owner.realm.repoKey();
+        owner.repo.init(ownerKey);
+        owner.repo.hardResetTo(ownerKey, owner.repo.fetchFromRemote(ownerKey, hubUrl, null, null));
+        Files.delete(owner.repo.workTree(ownerKey).resolve(secretPath));
+        owner.repo.commitAll(ownerKey, "remove", "owner", "owner@test");
+
+        MemorySyncTestMachine bob = machine("bob", 2);
+        bob.syncNow();
+        bob.addEntry("project", "Bob 的", "Bob 写的一条").setUid(UUID.randomUUID().toString());
+        bob.cfg.setUrl(upgradedLibrary());
+        bob.beforeNextPush = () -> assertTrue(owner.repo.pushToRemote(ownerKey, hubUrl, null, null).pushed());
+        bob.syncNow();
+        assertFalse(Boolean.TRUE.equals(bob.cfg.getPendingUpload()), "the second try was turned away");
+        String tree = hubTree(owner);
+        assertTrue(tree.contains("Bob 写的一条") && !tree.contains(secretPath), tree);
+    }
+
     /** A shared repository that is not checked, or was written before the upgrade: the folder says project, the file does not. */
     @Test
     void aFileWhoseOwnScopeIsNotSharedHereIsNotImported() throws Exception {
