@@ -268,7 +268,8 @@ async function typeAfter(page, frame, act) {
   const box = await (await page.$('.libre-body iframe')).boundingBox()
   await page.mouse.click(box.x + 120, box.y + box.height - LINE * 4); await wait(600)
   const at = await frame.evaluate(() => { const t = document.getElementById('t'); t.setSelectionRange(3, 3); return t.value.length })
-  await act(); await page.keyboard.type('Z'); await wait(60)
+  try { await act() } catch (e) { return e.message }
+  await page.keyboard.type('Z'); await wait(60)
   return frame.evaluate((before, t = document.getElementById('t')) => t.value.length === before + 1 && t.value[3] === 'Z' && t.selectionStart === 4 ? 'typed' : t.value.length === before ? 'the letter is lost' : 'the letter went elsewhere', at)
 }
 
@@ -285,9 +286,9 @@ try {
     for (const [name, selector] of [['not-applied', '.libre-not-applied'], ['engine', '.libre-engine-notice'], ['open-notice', '.libre-open-notice']]) {
       await page.evaluate(n => window.__qa.step(n, 0), name); await wait(100)
       await page.evaluate(() => window.__qa.watch())
-      await page.click(selector + ' uni-button'); await wait(100)
+      const button = await page.$(selector + ' uni-button'); await button?.click(); await wait(100)
       const moved = await page.evaluate(() => window.__qa.stop())
-      check(!moved.length && !await page.evaluate(s => window.__qa.shown(s), selector), `${kind} ${name}: its close button takes it away and the document stays where it is` + (moved.length ? `, moved to ${moved.join(' -> ')}` : ''))
+      check(!moved.length && !await page.evaluate(s => window.__qa.shown(s), selector), `${kind} ${name}: its close button takes it away and the document stays where it is` + (moved.length ? `, moved to ${moved.join(' -> ')}` : '') + (button ? '' : ', it has none'))
       await page.evaluate(n => window.__qa.step(n, -1), name)
     }
 
