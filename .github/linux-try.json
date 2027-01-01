@@ -1,8 +1,8 @@
 {
   "items": [
     {
-      "commit": "aca3b1bbaf86992081dc52101f43033a2ab78581",
-      "tests": "OfficeSaveGuardTest,OfficePackageLossTest"
+      "commit": "b80edac7998046318ef5be9b8113406887621189",
+      "tests": "com.checkba.service.ai.**"
     }
   ]
 }
