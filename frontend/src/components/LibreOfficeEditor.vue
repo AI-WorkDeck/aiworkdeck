@@ -723,10 +723,10 @@ export default {
   computed: {
     // One notice after the engine was replaced: what came back, what was typed meanwhile, whether a click is needed.
     engineNoticeText() {
-      const parts = [this.engineNotice]
-      if (this.engineDroppedText) parts.push(this.$t('editor.notApplied.inputNotTaken', { text: this.engineDroppedText.trim() || '␣' }))
-      else if (this.clickToType) parts.push(this.$t('editor.engineClickToType'))
-      return parts.filter(Boolean).reduce((all, part) => all + (!all || /[。！？]$/.test(all) ? '' : ' ') + part, '')
+      // What was not written comes first: a narrow window cuts the end off
+      const first = this.engineDroppedText ? this.$t('editor.notApplied.inputNotTaken', { text: this.engineDroppedText.trim() || '␣' })
+        : this.clickToType ? this.$t('editor.engineClickToType') : ''
+      return [first, this.engineNotice].filter(Boolean).reduce((all, part) => all + (!all || /[。！？]$/.test(all) ? '' : ' ') + part, '')
     },
     formatReadOnly() {
       return this.embeddedReadOnly || (!!this.file && !isOfficeSaveSupported(this.file.name || this.file.fileName, this.file.fileType))
