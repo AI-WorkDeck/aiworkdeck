@@ -144,6 +144,8 @@ export default {
     "unverifiedKept": "Bij opslaan wordt het bestand bewaard zoals het werd geopend; gebruik ‘Origineel herstellen’ om het terug te halen.",
     "savedBeforeCheck": "Er is al in het bestand opgeslagen voordat de controle klaar was. Het bestand zoals het werd geopend is bewaard; gebruik ‘Origineel herstellen’ om het terug te halen. Volgende keren wordt in een kopie opgeslagen.",
     "copy": "Uw wijzigingen worden opgeslagen in de kopie \"{name}\" in dezelfde map.",
+    "copyMayNotOpen": "Word kan deze kopie mogelijk niet openen. Het originele bestand is niet gewijzigd.",
+    "copyMayNotOpenOnly": "Word kan deze kopie mogelijk niet openen.",
   },
   "linkPreviewTitle": "Linkvoorbeeld",
   "linkPreviewUnavailable": "Deze verwijzing kan niet worden weergegeven. Uw leespositie blijft ongewijzigd.",

@@ -144,6 +144,8 @@ export default {
     "unverifiedKept": "儲存時會保留開啟時的原檔案，需要時可用「還原原件」取回。",
     "savedBeforeCheck": "檢查結果出來前已有一次儲存寫入了原檔案；開啟時的原檔案已保留，可用「還原原件」取回。之後的儲存會存到副本。",
     "copy": "你的修改存到同一資料夾的副本「{name}」。",
+    "copyMayNotOpen": "這份副本用 Word 可能打不開，原始檔案沒有改動。",
+    "copyMayNotOpenOnly": "這份副本用 Word 可能打不開。",
   },
   "linkPreviewTitle": "連結預覽",
   "linkPreviewUnavailable": "暫不能預覽此引用，已保留原文位置。",

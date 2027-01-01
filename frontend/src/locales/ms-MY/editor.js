@@ -144,6 +144,8 @@ export default {
     "unverifiedKept": "Semasa menyimpan, fail seperti semasa dibuka disimpan; gunakan “Pulihkan fail asal” untuk mendapatkannya semula.",
     "savedBeforeCheck": "Satu simpanan telah menulis ke fail sebelum semakan selesai. Fail seperti semasa dibuka telah disimpan; gunakan “Pulihkan fail asal” untuk mendapatkannya semula. Simpanan seterusnya masuk ke salinan.",
     "copy": "Suntingan anda disimpan ke salinan \"{name}\" dalam folder yang sama.",
+    "copyMayNotOpen": "Word mungkin tidak dapat membuka salinan ini. Fail asal tidak diubah.",
+    "copyMayNotOpenOnly": "Word mungkin tidak dapat membuka salinan ini.",
   },
   "linkPreviewTitle": "Pratonton Pautan",
   "linkPreviewUnavailable": "Rujukan ini tidak dapat dipratonton. Kedudukan bacaan anda tidak berubah.",

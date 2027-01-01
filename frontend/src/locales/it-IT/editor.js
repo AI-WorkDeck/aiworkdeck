@@ -144,6 +144,8 @@ export default {
     "unverifiedKept": "Al salvataggio il file viene conservato com’era all’apertura; usa «Ripristina l’originale» per recuperarlo.",
     "savedBeforeCheck": "Un salvataggio ha scritto nel file prima della fine della verifica. Il file com’era all’apertura è conservato; usa «Ripristina l’originale» per recuperarlo. I salvataggi successivi andranno in una copia.",
     "copy": "Le tue modifiche vengono salvate nella copia \"{name}\" nella stessa cartella.",
+    "copyMayNotOpen": "Word potrebbe non riuscire ad aprire questa copia. Il file originale non è stato modificato.",
+    "copyMayNotOpenOnly": "Word potrebbe non riuscire ad aprire questa copia.",
   },
   "linkPreviewTitle": "Anteprima del collegamento",
   "linkPreviewUnavailable": "Impossibile visualizzare l’anteprima di questo riferimento. La posizione di lettura non è cambiata.",

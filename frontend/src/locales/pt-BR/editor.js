@@ -144,6 +144,8 @@ export default {
     "unverifiedKept": "Ao salvar, o arquivo como foi aberto é preservado; use “Restaurar original” para recuperá-lo.",
     "savedBeforeCheck": "Um salvamento gravou no arquivo antes de a verificação terminar. O arquivo como foi aberto está preservado; use “Restaurar original” para recuperá-lo. Os próximos salvamentos vão para uma cópia.",
     "copy": "Suas edições são salvas na cópia \"{name}\" na mesma pasta.",
+    "copyMayNotOpen": "Talvez o Word não consiga abrir esta cópia. O arquivo original não foi alterado.",
+    "copyMayNotOpenOnly": "Talvez o Word não consiga abrir esta cópia.",
   },
   "linkPreviewTitle": "Pré-visualização do link",
   "linkPreviewUnavailable": "Não é possível pré-visualizar esta referência. Sua posição de leitura foi mantida.",

@@ -425,6 +425,9 @@ const FORCE_SAVE_DIRTY_AGE_MS = 10000
 // edited yet) with the file on disk and answers what a save would lose. A save waits for that answer; anything other
 // than a definite answer is 'none' (the backend then checks the save itself), never 'clean'.
 const OPEN_LOSS_KINDS = ['text', 'revision', 'comment', 'link', 'picture', 'toc']
+// Why a save went to a copy that Word may not open: reasons of a refused save
+// (docxSaveGuard.js). Word opens a copy kept for any other reason, with less in it.
+const WORD_MAY_NOT_OPEN = ['emptyPicture']
 const BASELINE_TIMEOUT_MS = 60000
 const BASELINE_GATE_MS = 65000 // the save never waits longer than this, whatever the check does
 // Files the engine hung on, died on or broke on in the open-time check (its export runs out of stack on some files, e.g.
@@ -650,6 +653,7 @@ export default {
       saveRetryDelaySec: 0,
       localSaveReason: null,
       invalidDocxCopied: false, // the refused save left a copy that opens
+      invalidDocxReason: '', // why, when the save check gave a reason (WORD_MAY_NOT_OPEN)
       invalidDocxLink: null, // which link stops the save, when undoing would not help
       // Autosave: set by the worker's modify signal, cleared when a save starts;
       // read by the host (closeFile / evict) to know if a flush is needed.
@@ -729,7 +733,11 @@ export default {
       if (!this.statusKey.endsWith('Failed')) return ''
       if (this.localSaveReason === 'DOCX_INVALID_XML') {
         const reason = this.invalidDocxLink ? this.$t('editor.invalidDocxLink', this.invalidDocxLink) : this.$t('editor.invalidDocxSave')
-        return this.invalidDocxCopied ? this.$t('editor.invalidDocxCopied', { reason, action: this.$t('editor.officeRecovery.saveCopy') }) : this.$t('editor.invalidDocxNoCopy', { reason })
+        if (this.invalidDocxCopied) {
+          return this.$t('editor.invalidDocxCopied', { reason, action: this.$t('editor.officeRecovery.saveCopy') })
+            + (WORD_MAY_NOT_OPEN.includes(this.invalidDocxReason) ? ' ' + this.$t('editor.openLoss.copyMayNotOpen') : '')
+        }
+        return this.$t('editor.invalidDocxNoCopy', { reason })
       }
       if (this.localSaveReason === 'TEXT_LOSS_NOT_KEPT') return this.$t('editor.textLoss.notKept')
       if (this.localSaveReason === 'OPERATION_CANCELLED') return this.$t('editor.status.contentSaveReloadRequired')
@@ -5277,7 +5285,7 @@ export default {
           // only a finished export says how long one takes: a wait that ran out would hold autosave back for minutes
           if (res?.success) this._lastExportMs = Date.now() - tExp
           this.appendLog('  ← export ' + (Date.now() - tExp) + 'ms')
-          if (!res || !res.success) throw Object.assign(new Error((res && res.message) || 'export_document returned no success'), { code: res?.code, link: res?.link, copy: res?.copy })
+          if (!res || !res.success) throw Object.assign(new Error((res && res.message) || 'export_document returned no success'), { code: res?.code, link: res?.link, copy: res?.copy, reason: res?.reason })
           // Structured clone across the relay hops may surface bytes as
           // Uint8Array / ArrayBuffer / plain array — normalize (mirror of the
           // worker's load_document normalization).
@@ -5583,7 +5591,7 @@ export default {
         else if (e?.reason === 'ORIGINAL_UNAVAILABLE') this.officeRecoveryError = 'storageFailed'
         const notPublished = uploadRecoverySeq !== null && e?.saveNotPublished === true
         this.localSaveReason = e?.code === 'DOCX_INVALID_XML' ? e.code : this._localContentPending ? e?.reason || null : null
-        if (e?.code === 'DOCX_INVALID_XML') this.noteInvalidDocxSave(e.link, e.copy, allowQuestion)
+        if (e?.code === 'DOCX_INVALID_XML') this.noteInvalidDocxSave(e.link, e.copy, allowQuestion, e.reason)
         if (notPublished || (e?.operationFinished === true && e.operationId === this._localContentPending?.operationId)) safeToOverwrite = true
         this.versionSaveBusy = (notPublished || e?.reason === 'VERSION_BUSY') && saveContext === (this._backendSaveContext || 0) &&
           this.projectId === saveProjectId && this.file?.id === fileId
@@ -5646,12 +5654,13 @@ export default {
       }
     },
     // `copy`: the document as the engine wrote it, when only our own rewriting of it failed.
-    noteInvalidDocxSave(link, copy, ask = false) {
+    noteInvalidDocxSave(link, copy, ask = false, reason = '') {
       this.localSaveReason = 'DOCX_INVALID_XML'
       this.diskConflictNotKept = false // one prompt: its own button replaces an earlier refusal's "Save as…"
       this.invalidDocxLink = link || null
       const held = this._invalidDocxCopy = copy ? { bytes: copy, fileId: this.file?.id, fileName: this.file?.name } : null
       this.invalidDocxCopied = !!held
+      this.invalidDocxReason = reason || ''
       this.statusKey = 'saveFailed'
       this.dirty = true
       if (!this._dirtySince) this._dirtySince = Date.now()
@@ -5682,7 +5691,7 @@ export default {
       const name = f.name || 'document.' + String(f.fileType || 'docx')
       let res = null, reason = ''
       try { res = await this.executor.executeCommand('export_document', { name }) }
-      catch (e) { reason = (e && e.message) || String(e); if (e?.code === 'DOCX_INVALID_XML') res = { code: e.code, link: e.link, copy: e.copy } }
+      catch (e) { reason = (e && e.message) || String(e); if (e?.code === 'DOCX_INVALID_XML') res = { code: e.code, link: e.link, copy: e.copy, reason: e.reason } }
       const raw = res && res.success ? res.bytes : null
       let u8 = null
       if (raw instanceof Uint8Array) u8 = raw
@@ -5691,7 +5700,7 @@ export default {
       else if (Array.isArray(raw)) u8 = new Uint8Array(raw)
       if (!u8 || !u8.length) {
         this._copyExporting = false
-        if (res?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(res.link, res.copy); return this.saveInvalidDocxCopy() }
+        if (res?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(res.link, res.copy, false, res.reason); return this.saveInvalidDocxCopy() }
         reason = reason || (res && (res.message || res.error)) || 'empty'
         this.appendLog('save copy failed: ' + reason)
         uni.showToast({ title: this.$t('editor.saveCopyAsFailed', { reason }), icon: 'none' })
@@ -5741,7 +5750,7 @@ export default {
         let u8 = raw instanceof Uint8Array ? raw : raw instanceof ArrayBuffer ? new Uint8Array(raw)
           : raw && raw.buffer instanceof ArrayBuffer ? new Uint8Array(raw.buffer, raw.byteOffset || 0, raw.byteLength)
             : Array.isArray(raw) ? new Uint8Array(raw) : null
-        if (!u8 || !u8.length) throw Object.assign(new Error((res && (res.message || res.error)) || 'export failed'), { code: res?.code, link: res?.link, copy: res?.copy })
+        if (!u8 || !u8.length) throw Object.assign(new Error((res && (res.message || res.error)) || 'export failed'), { code: res?.code, link: res?.link, copy: res?.copy, reason: res?.reason })
         u8 = await this.toSaveBytes(u8)
         const { createEncryptionSession, encryptOoxml, handOffSession } = await import('@/utils/officeEncryption.js')
         const session = plain ? null : await createEncryptionSession(c.password)
@@ -5764,7 +5773,7 @@ export default {
         return true
       } catch (e) {
         this.appendLog('protected copy failed: ' + (e && e.message ? e.message : e))
-        if (e?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(e.link, e.copy); return false }
+        if (e?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(e.link, e.copy, false, e.reason); return false }
         uni.showToast({ title: this.$t('editor.legacyProtected.copyFailed', { reason: errorText(e) }), icon: 'none' })
         return false
       } finally {

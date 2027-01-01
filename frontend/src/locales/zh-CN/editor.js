@@ -145,6 +145,8 @@ export default {
     unverifiedKept: "保存时会保留打开时的原文件，需要时可用“恢复原件”取回。",
     savedBeforeCheck: "检查结果出来前已有一次保存写入了原文件；打开时的原文件已保留，可用“恢复原件”取回。之后的保存会存到副本。",
     copy: "你的修改存到同一文件夹的副本“{name}”。",
+    copyMayNotOpen: "这份副本用 Word 可能打不开，原文件没有改动。",
+    copyMayNotOpenOnly: "这份副本用 Word 可能打不开。",
   },
   linkPreviewTitle: "链接预览",
   linkPreviewUnavailable: "暂不能预览此引用，已保留原文位置。",

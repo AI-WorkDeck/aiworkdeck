@@ -144,6 +144,8 @@ export default {
     "unverifiedKept": "Khi lưu, tệp như lúc mở được giữ lại; dùng “Khôi phục bản gốc” để lấy lại.",
     "savedBeforeCheck": "Một lần lưu đã ghi vào tệp trước khi kiểm tra xong. Tệp như lúc mở đã được giữ lại; dùng “Khôi phục bản gốc” để lấy lại. Các lần lưu sau sẽ vào một bản sao.",
     "copy": "Các chỉnh sửa của bạn được lưu vào bản sao \"{name}\" ở cùng thư mục.",
+    "copyMayNotOpen": "Word có thể không mở được bản sao này. Tệp gốc không bị thay đổi.",
+    "copyMayNotOpenOnly": "Word có thể không mở được bản sao này.",
   },
   "linkPreviewTitle": "Xem trước liên kết",
   "linkPreviewUnavailable": "Không thể xem trước tham chiếu này. Vị trí đang đọc được giữ nguyên.",

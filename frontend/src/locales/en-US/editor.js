@@ -145,6 +145,8 @@ export default {
     unverifiedKept: "The file as it was opened is kept when you save; use “Restore original” to get it back.",
     savedBeforeCheck: "A save wrote to the file before the check finished. The file as it was opened is kept; use “Restore original” to get it back. Later saves go to a copy.",
     copy: "Your edits go to the copy \"{name}\" in the same folder.",
+    copyMayNotOpen: "Word may not be able to open this copy. The original file was not changed.",
+    copyMayNotOpenOnly: "Word may not be able to open this copy.",
   },
   linkPreviewTitle: "Link Preview",
   linkPreviewUnavailable: "This reference cannot be previewed. Your reading position is unchanged.",
