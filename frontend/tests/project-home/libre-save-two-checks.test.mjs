@@ -418,7 +418,7 @@ for (const [how, [outcome, named]] of Object.entries(ends)) {
       while (!release) await new Promise(resolve => setImmediate(resolve))
       await vm.onGuestProcessGone('crashed')
       const renewal = vm._engineRenewal
-      assert.equal(renewal.unsaved, true, 'not known yet whether the last edits were written')
+      assert.deepEqual([renewal.unsaved, renewal.unsure], [false, true], 'not known yet whether the last edits were written')
       restart(); vm.statusKey = 'ready'
       if (shown) { vm._engineRenewal = null; vm.engineNotice = 'recovered' } // the recovery notice is already on screen
       if (typed) vm.type()
