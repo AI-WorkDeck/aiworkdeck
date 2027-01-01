@@ -487,3 +487,27 @@ test('what the engine shows for the data is no change, whatever the control held
     assert.equal(await saved.text('customXml/item1.xml'), cover({ Abstract: typed }))
   }
 })
+
+test('a part that is missing or broken costs the file none of its other checks', async () => {
+  const other = '{00000000-0000-0000-0000-0000000000AA}', data = cover({ Abstract: 'A' }), rels = 'customXml/_rels/item2.xml.rels', props = 'customXml/itemProps2.xml'
+  const target = to => zip => zip.file(rels, `<Relationships xmlns="${PACKAGE}/relationships"><Relationship Id="rId1" Type="${RELS}/customXmlProps" Target="${to}"/></Relationships>`)
+  const cases = {
+    'no data': zip => zip.remove('customXml/item2.xml'), 'no id': zip => zip.remove(props), 'no relationships': zip => zip.remove(rels), 'no header': zip => zip.remove('word/header1.xml'), 'no properties': zip => zip.remove('docProps/core.xml'),
+    'a target that is no address': target('%ZZ.xml'), 'a target outside': target('http://[/'), 'a target that is not there': target('gone.xml'), 'no target': zip => zip.file(rels, `<Relationships><Relationship Type="${RELS}/customXmlProps"/></Relationships>`),
+    'an id of no characters': zip => zip.file(props, '<ds:datastoreItem ds:itemID="&#x110000;" xmlns:ds="urn:ds"/>'), 'data of no characters': zip => zip.file('customXml/item2.xml', '<a>&#99999999;</a>'), 'header words of no characters': zip => zip.file('word/header1.xml', `<w:hdr ${W}>${control(title, '&#x110000;')}</w:hdr>`),
+    ...Object.fromEntries(['customXml/item2.xml', props, rels, 'docProps/core.xml'].map(name => ['does not unpack: ' + name, () => name])),
+  }
+  for (const [what, damage] of Object.entries(cases)) {
+    const zip = await JSZip.loadAsync(await docx(control(at('Abstract'), 'A'), { 1: [COVER, data], 2: [other, '<a/>'] }, { header: control(title, 'Lease') }))
+    const garbled = damage(zip), bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
+    if (typeof garbled === 'string') bytes[Buffer.from(bytes).indexOf(garbled) + garbled.length] = 7 // a kind of block there is none of
+    const baseline = await readDocxBaseline(bytes, { log(text) { throw Error(what + ': ' + text) } })
+    assert.ok(baseline && !baseline.unread, what)
+    const saved = await guardDocxExport({ success: true, bytes: await engine(control(at('Abstract'), 'B'), { 1: [COVER, data] }) }, { baseline })
+    assert.equal(saved.success, true, what)
+    assert.equal(await readZipEntryText(saved.bytes, 'customXml/item1.xml'), cover({ Abstract: 'B' }), what)
+    const broken = await JSZip.loadAsync(await engine(control(at('Abstract'), 'A'), { 1: [COVER, data] }))
+    broken.file('word/document.xml', `<w:document ${W}><w:body></w:document>`)
+    assert.equal((await guardDocxExport({ success: true, bytes: await broken.generateAsync({ type: 'uint8array' }) }, { baseline, log() {} })).success, false, what)
+  }
+})

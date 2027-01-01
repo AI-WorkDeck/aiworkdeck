@@ -25,8 +25,11 @@ const PROPERTIES = {
 const STORY = /^word\/(?:document|header\d*|footer\d*|footnotes|endnotes)\.xml$/
 
 const TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>|<(\/?)([^\s/<>!?]+)((?:[^"'<>]|"[^"]*"|'[^']*')*?)(\/?)>|[^<]+/y
-const unescaped = text => text.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (all, hex, dec, name) =>
-  name ? { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[name] ?? all : String.fromCodePoint(hex ? parseInt(hex, 16) : +dec))
+const unescaped = text => text.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (all, hex, dec, name) => {
+  if (name) return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[name] ?? all
+  const code = hex ? parseInt(hex, 16) : +dec
+  return code <= 0x10ffff ? String.fromCodePoint(code) : all
+})
 const escaped = text => text.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 const attributes = text => Object.fromEntries([...text.matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(([, name, a, b]) => [name, unescaped(a ?? b)]))
 const local = name => name.slice(name.indexOf(':') + 1)
@@ -225,9 +228,10 @@ const added = (xml, { path, names }, text) => {
   return uri ? withChild(xml, () => `<${m[1]}:${m[2]} xmlns:${m[1]}="${escaped(uri)}">${escaped(text)}</${m[1]}:${m[2]}>`) : null
 }
 
-// A carried part as text, '' when it is none. It goes out again as UTF-8, so it must say so.
+// A carried part as text, '' when it is none or does not unpack: a broken one must not cost the rest of the file its
+// checks. It goes out again as UTF-8, so it must say so.
 async function dataText(entry) {
-  const bytes = await entry.async('uint8array')
+  const bytes = await entry.async('uint8array').catch(() => new Uint8Array())
   const label = bytes[0] === 0xff && bytes[1] === 0xfe || bytes[0] === 0x3c && bytes[1] === 0 ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff || bytes[0] === 0 ? 'utf-16be'
     : /^\s*<\?xml\s[^?]*encoding=["']([^"']+)/.exec(new TextDecoder('latin1').decode(bytes.subarray(0, 200)))?.[1] || 'utf-8'
   try { return new TextDecoder(label, { fatal: true }).decode(bytes).replace(/^(\s*<\?xml\s[^?]*encoding=["'])(?!utf-8)[^"']+/i, '$1UTF-8') }
@@ -262,7 +266,7 @@ async function stores(zip) {
     let props = `customXml/itemProps${n}.xml`
     if (rels) {
       const target = [...tagsOf(await dataText(rels), 'Relationship')].find(({ Type }) => Type?.endsWith('/customXmlProps'))?.Target
-      props = target && URL.canParse(target, 'http://x/customXml/') ? decodeURI(new URL(target, 'http://x/customXml/').pathname).slice(1) : ''
+      try { props = target ? decodeURI(new URL(target, 'http://x/customXml/').pathname).slice(1) : '' } catch { props = '' }
     }
     const [root] = props && zip.file(props) ? tagsOf(await dataText(zip.file(props)), 'datastoreItem') : []
     const id = root && Object.entries(root).find(([name]) => local(name) === 'itemID')?.[1].toUpperCase()
