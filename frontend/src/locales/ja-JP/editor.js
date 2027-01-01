@@ -1236,4 +1236,6 @@ export default {
     }
   },
   quickstartEditorFailedTitle: "エディターをインストールできなかったため、現在はプレビューのみです",
+  resting: "メモリが不足しているため、このファイルを一時的に閉じました。クリックすると編集を再開します",
+  restWaiting: "もう一方の編集が終わるのを待っています",
 }

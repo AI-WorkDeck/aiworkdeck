@@ -1236,4 +1236,6 @@ export default {
     }
   },
   quickstartEditorFailedTitle: "Impossibile installare l’editor. Per ora solo anteprima.",
+  resting: "Memoria insufficiente: questo file è stato messo da parte per ora. Faccia clic per continuare a modificarlo",
+  restWaiting: "In attesa che l'altro lato finisca",
 }

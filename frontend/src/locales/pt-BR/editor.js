@@ -1236,4 +1236,6 @@ export default {
     }
   },
   quickstartEditorFailedTitle: "Não foi possível instalar o editor. Por enquanto, somente visualização.",
+  resting: "O computador está com pouca memória, então este arquivo foi recolhido por enquanto. Clique para continuar editando",
+  restWaiting: "Aguardando o outro lado terminar",
 }

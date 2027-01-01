@@ -1205,4 +1205,6 @@ export default {
     }
   },
   quickstartEditorFailedTitle: "Editor could not be installed. Preview only for now.",
+  resting: "Your computer is low on memory, so this file was put away for now. Click to keep editing",
+  restWaiting: "Waiting for the other side to finish",
 }

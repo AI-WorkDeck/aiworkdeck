@@ -1236,4 +1236,6 @@ export default {
     }
   },
   quickstartEditorFailedTitle: "De editor kon niet worden geïnstalleerd. Voorlopig alleen voorbeeldweergave.",
+  resting: "De computer heeft te weinig geheugen, daarom is dit bestand even weggezet. Klik om verder te bewerken",
+  restWaiting: "Wachten tot de andere kant klaar is",
 }
