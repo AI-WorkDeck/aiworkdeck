@@ -10,7 +10,7 @@ const { isPortOpen } = require('./service-manager')
 const { LINK_NAME, ensureBackendLink, alignLibMtimes } = require('./backend-link')
 const buildProfile = require('./build-profile')
 const accessToken = require('./backend-access-token')
-const { databaseCopying, databaseStopped, watchDatabaseNote } = require('./database-note')
+const { databaseBusy, databaseStopped, watchDatabaseNote } = require('./database-note')
 
 // 打包态后端端口链（品牌的 ids.ports）：默认 5269，被占则依次降级（5269 是 IANA 注册的 XMPP
 // 服务器互联口，桌面软件几乎不用；5369/5169 未注册）。dev 态保持 9696，
@@ -409,7 +409,7 @@ function createBackendDescriptor() {
     stopTimeoutMs: 45000,
     startTimeoutMs: (ctx) => (ctx.packaged ? 120000 : 60000),
     started: watchDatabaseNote,
-    working: () => databaseCopying(),
+    working: () => databaseBusy(),
     endedOnPurpose: (launch) => databaseStopped({ since: launch.startedAt }),
     prepare: async (ctx) => {
       if (fs.existsSync(jarPath(ctx))) return

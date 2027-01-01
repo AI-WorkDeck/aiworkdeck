@@ -77,6 +77,11 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
      */
     private boolean incomplete;
 
+    /**
+     * LOCAL CHANGE: see beingRead().
+     */
+    private static volatile RandomAccessStore beingRead;
+
     public RandomAccessStore(Map<String, Object> config) {
         super(config);
     }
@@ -253,6 +258,16 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
 
     @Override
     protected void readStoreHeader(boolean recoveryMode) {
+        // LOCAL CHANGE: see beingRead()
+        beingRead = this;
+        try {
+            findLastVersion(recoveryMode);
+        } finally {
+            beingRead = null;
+        }
+    }
+
+    private void findLastVersion(boolean recoveryMode) {
         SFChunk newest = null;
         boolean assumeCleanShutdown = true;
         boolean validStoreHeader = false;
@@ -455,6 +470,17 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
      */
     public boolean isRepairNeeded() {
         return incomplete || goneChunks || !relocatedChunks.isEmpty();
+    }
+
+    /**
+     * LOCAL CHANGE: the store of this process that is looking for its last
+     * version right now, for which it may have to read the whole file. Its
+     * getReadCount() tells whether it gets on.
+     *
+     * @return the store, or null
+     */
+    public static RandomAccessStore beingRead() {
+        return beingRead;
     }
 
     private boolean chunksOverlap() {

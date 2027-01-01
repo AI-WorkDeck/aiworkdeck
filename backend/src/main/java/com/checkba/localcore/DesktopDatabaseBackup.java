@@ -55,7 +55,8 @@ import java.util.regex.Pattern;
  *
  * <p>Without a copy a complete database is opened all the same. One that H2 would correct, or that cannot be judged, is
  * not: the start ends before anything is written, and a note next to the file tells the desktop shell why. Such a copy
- * may take as long as it needs; the shell waits while {@link #copyingFile} keeps changing.
+ * may take as long as it needs; the shell waits while {@link #copyingFile} keeps changing. So it does while H2 reads
+ * through the whole file, when it is looked at here and when it is opened ({@link #readingFile}).
  *
  * <p>A linked database file is copied from where it is. Links in the backup folder, or in its place, are not followed:
  * nothing is written or deleted there. Nothing here repairs, replaces or restores the database.
@@ -86,6 +87,7 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
     }
 
     private Path database;
+    private Thread reading;
 
     /** Before the lock guard, so that a note of an earlier start never survives into this one. */
     @Override public int getOrder() { return Ordered.HIGHEST_PRECEDENCE + 19; }
@@ -96,11 +98,15 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
             if (!env.acceptsProfiles(Profiles.of("desktop"))
                     || !env.getProperty("security.local-mode", Boolean.class, false)) return;
             database = DesktopDatabaseLockGuard.mvFile(env.getProperty("spring.datasource.url"));
-            if (database != null) { delete(noteFile(database)); delete(copyingFile(database)); }
+            if (database == null) return;
+            for (Path old : List.of(noteFile(database), copyingFile(database), readingFile(database))) delete(old);
+            reading = tellReading(database, 1000);
         } else if (event instanceof ApplicationReadyEvent && database != null) {
+            reading.interrupt();
             ready(database);
-        } else if (event instanceof ApplicationFailedEvent failed && database != null && unreadable(failed.getException())) {
-            noteUnreadable(database);
+        } else if (event instanceof ApplicationFailedEvent failed && database != null) {
+            reading.interrupt();
+            if (unreadable(failed.getException())) noteUnreadable(database);
         }
     }
 
@@ -305,11 +311,44 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
 
     /** Read by the desktop shell, which waits for this backend as long as the file is a fresh one. */
     private static void tellCopying(Path database, long done, long size) {
+        tell(copyingFile(database), Map.of("at", Instant.now().toString(), "done", done, "size", size));
+    }
+
+    /**
+     * H2 reads through the whole file when it was not closed normally: minutes, with a large one on a slow disk or a
+     * virus scanner at work. Says so for as long as it gets on, and no longer: a start that hangs is still ended.
+     */
+    static Thread tellReading(Path database, long everyMillis) {
+        Thread thread = new Thread(() -> {
+            RandomAccessStore last = null;
+            long lastCount = 0;
+            try {
+                while (true) {
+                    Thread.sleep(everyMillis);
+                    RandomAccessStore store = RandomAccessStore.beingRead();
+                    long count = store == null ? 0 : store.getReadCount();
+                    if (store != null && store == last && count > lastCount) {
+                        tell(readingFile(database), Map.of("at", Instant.now().toString()));
+                    }
+                    last = store;
+                    lastCount = count;
+                }
+            } catch (InterruptedException e) {
+                // the start is over
+            } finally {
+                delete(readingFile(database));
+            }
+        }, "database-reading");
+        thread.setDaemon(true);
+        thread.start();
+        return thread;
+    }
+
+    private static void tell(Path file, Map<String, ?> progress) {
         try {
-            Files.writeString(copyingFile(database), new ObjectMapper().writeValueAsString(
-                    Map.of("at", Instant.now().toString(), "done", done, "size", size)));
+            Files.writeString(file, new ObjectMapper().writeValueAsString(progress));
         } catch (IOException | RuntimeException e) {
-            log.warn("Could not say that the local database is being copied: {}", e.toString());
+            log.warn("Could not say what the start is waiting for: {}", e.toString());
         }
     }
 
@@ -392,6 +431,8 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
     static Path noteFile(Path database) { return database.resolveSibling(prefix(database).replaceFirst("-$", "") + ".unreadable.json"); }
 
     static Path copyingFile(Path database) { return database.resolveSibling(prefix(database).replaceFirst("-$", "") + ".copying.json"); }
+
+    static Path readingFile(Path database) { return database.resolveSibling(prefix(database).replaceFirst("-$", "") + ".reading.json"); }
 
     static Path folder(Path database) { return database.resolveSibling(FOLDER); }
 

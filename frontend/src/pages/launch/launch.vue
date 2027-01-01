@@ -116,12 +116,12 @@ export default {
       }
     },
     // True when the backend said it cannot open the local database: another two minutes of waiting would not help.
-    // 'wait' while it copies the database, however long that takes.
+    // 'wait' while it copies the database or reads through it, however long that takes.
     async readDatabaseNote() {
       try {
         const health = await host.backend.getHealth()
         this.copying = !!(health && health.copying)
-        if (this.copying) return 'wait'
+        if (this.copying || (health && health.reading)) return 'wait'
         if (!health || !health.database) return false
         this.database = health.database
         return true
@@ -250,7 +250,7 @@ export default {
         probeTimeoutMs: PROBE_TIMEOUT_MS,
         onWaiting,
         // The workbench (no onWaiting) cannot say that the database is being copied: hand over to this page at once.
-        giveUp: async () => { const found = await this.readDatabaseNote(); return onWaiting ? found : !!found },
+        giveUp: async () => { const found = await this.readDatabaseNote(); return onWaiting || !this.copying ? found : true },
       }
     },
     async waitLicenseStatus() {

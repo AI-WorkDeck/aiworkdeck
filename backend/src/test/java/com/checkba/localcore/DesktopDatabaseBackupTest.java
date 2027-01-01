@@ -19,6 +19,8 @@ import org.springframework.core.env.StandardEnvironment;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -257,6 +259,77 @@ class DesktopDatabaseBackupTest {
         assertFalse(Files.exists(DesktopDatabaseBackup.copyingFile(db)));
     }
 
+    /** The shell does not count this time. It must still notice a start that hangs, and nothing is said about later reads. */
+    @Test void whileH2ReadsThroughTheFileThatIsSaidAsLongAsItGetsOn() throws Exception {
+        Path db = createDatabase();
+        listAChunkThatIsGone(db);
+        Path note = DesktopDatabaseBackup.readingFile(db);
+        var hang = new java.util.concurrent.CountDownLatch(1);
+        var reads = new java.util.concurrent.atomic.AtomicInteger();
+        var hangs = new java.util.concurrent.atomic.AtomicBoolean();
+        SlowFile.beforeRead = () -> {
+            try {
+                Thread.sleep(40);
+                if (reads.incrementAndGet() >= 5 && Files.exists(note) && hangs.compareAndSet(false, true)) hang.await();
+            } catch (InterruptedException e) { throw new IllegalStateException(e); }
+        };
+        org.h2.store.fs.FilePath.register(new SlowFile());
+        Thread teller = DesktopDatabaseBackup.tellReading(db, 50);
+        var opened = java.util.concurrent.CompletableFuture.supplyAsync(() ->
+                new MVStore.Builder().fileName("slow:" + db).readOnly().open());
+        try {
+            await(hangs::get, "said while it reads");
+            Thread.sleep(150);
+            String said = Files.readString(note);
+            Thread.sleep(300);
+            assertEquals(said, Files.readString(note), "not said again while nothing is read");
+            hang.countDown();
+            await(() -> { try { return !Files.readString(note).equals(said); } catch (java.io.IOException e) { return false; } }, "it gets on again");
+            try (MVStore store = opened.get(60, TimeUnit.SECONDS)) {
+                Thread.sleep(150);
+                Files.delete(note);
+                long before = store.getFileStore().getReadCount();
+                for (int i = 0; i < 10; i++) store.getFileStore().readFully(null, 0, 4096);
+                assertTrue(store.getFileStore().getReadCount() > before);
+                Thread.sleep(150);
+                assertFalse(Files.exists(note), "it is open, reading is ordinary work now");
+            }
+            Files.writeString(note, "{}");
+        } finally {
+            hang.countDown();
+            teller.interrupt();
+            teller.join(10_000);
+            org.h2.store.fs.FilePath.unregister(new SlowFile());
+        }
+        assertFalse(Files.exists(note), "the start is over");
+    }
+
+    private static void await(java.util.function.BooleanSupplier done, String what) throws InterruptedException {
+        for (long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(30); !done.getAsBoolean(); Thread.sleep(10)) assertTrue(System.nanoTime() < end, what);
+    }
+
+    /** "slow:/path": the file at /path, with something to wait for before each read. */
+    public static final class SlowFile extends org.h2.store.fs.FilePathWrapper {
+        static volatile Runnable beforeRead = () -> { };
+
+        @Override public String getScheme() { return "slow"; }
+
+        @Override public FileChannel open(String mode) throws java.io.IOException {
+            FileChannel file = super.open(mode);
+            return new org.h2.store.fs.FileBase() {
+                @Override public int read(ByteBuffer to, long at) throws java.io.IOException { beforeRead.run(); return file.read(to, at); }
+                @Override public int read(ByteBuffer to) throws java.io.IOException { beforeRead.run(); return file.read(to); }
+                @Override public int write(ByteBuffer from) throws java.io.IOException { return file.write(from); }
+                @Override public long size() throws java.io.IOException { return file.size(); }
+                @Override public long position() throws java.io.IOException { return file.position(); }
+                @Override public FileChannel position(long at) throws java.io.IOException { file.position(at); return this; }
+                @Override public FileChannel truncate(long size) throws java.io.IOException { file.truncate(size); return this; }
+                @Override public java.nio.channels.FileLock tryLock(long at, long size, boolean shared) throws java.io.IOException { return file.tryLock(at, size, shared); }
+                @Override protected void implCloseChannel() throws java.io.IOException { file.close(); }
+            };
+        }
+    }
+
     @Test void onlyTheLastCopiesOfEachKindStayAndOtherFilesAreLeftAlone() throws Exception {
         Path db = createDatabase();
         Files.createDirectories(backups());
@@ -473,17 +546,21 @@ class DesktopDatabaseBackupTest {
                 "spring.datasource.url", DesktopDatabaseLockGuardTest.url(dir.resolve("local").toString()))));
         var app = new SpringApplication();
         var prepared = new ApplicationEnvironmentPreparedEvent(new DefaultBootstrapContext(), app, new String[0], env);
-        Files.writeString(DesktopDatabaseBackup.noteFile(db), "an earlier start");
+        for (Path old : List.of(DesktopDatabaseBackup.noteFile(db), DesktopDatabaseBackup.readingFile(db))) Files.writeString(old, "an earlier start");
         var backup = new DesktopDatabaseBackup();
         var guard = new DesktopDatabaseLockGuard();
         assertTrue(backup.getOrder() < guard.getOrder());
         backup.onApplicationEvent(prepared);
         assertFalse(Files.exists(DesktopDatabaseBackup.noteFile(db)), "the note of an earlier start is gone");
+        assertFalse(Files.exists(DesktopDatabaseBackup.readingFile(db)));
+        Thread teller = Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().equals("database-reading") && t.isAlive()).findFirst().orElseThrow();
         guard.onApplicationEvent(prepared);
         assertEquals(1, copies().size());
 
         backup.onApplicationEvent(new ApplicationFailedEvent(app, new String[0], null, new IllegalStateException("port in use")));
         assertFalse(Files.exists(DesktopDatabaseBackup.noteFile(db)));
+        teller.join(10_000);
+        assertFalse(teller.isAlive(), "until the start is over");
         backup.onApplicationEvent(new ApplicationFailedEvent(app, new String[0], null, new SQLException("row", "90143", 90143)));
         assertTrue(Files.exists(DesktopDatabaseBackup.noteFile(db)));
     }

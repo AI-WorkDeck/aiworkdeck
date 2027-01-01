@@ -244,6 +244,8 @@ Local changes, each marked `LOCAL CHANGE` in the source; the upstream file heade
 - `RandomAccessStore.isRepairNeeded()`: whether opening the file for writing corrects something or leaves something out,
   also when the version named in the file header is the damaged one.
   `DesktopDatabaseBackup` opens the file read-only to ask, and does not let H2 correct a file it could not copy.
+- `RandomAccessStore.beingRead()`: the store that is looking for its last version right now. The desktop shell does not
+  count that time towards the limit for the start of the backend, as long as the store gets on.
 
 The file format is unchanged; files written with and without the patch open in both. `MVRTreeMap` (spatial
 indexes, not used here) is not patched.

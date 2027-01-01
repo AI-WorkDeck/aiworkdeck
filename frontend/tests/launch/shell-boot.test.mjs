@@ -385,6 +385,12 @@ test('launch: while the database is copied the page says so and waits; a failure
 
   health = { state: 'starting', ok: false, copying: true }
   assert.equal(await h.vm.backendWaitOptions().giveUp(), true, 'the workbench hands over to this page')
+
+  // Only read through: nothing to say, so both wait where they are, without the limit of 120 s.
+  health = { state: 'starting', ok: false, reading: true }
+  assert.equal(await giveUp(), 'wait')
+  assert.equal(await h.vm.backendWaitOptions().giveUp(), 'wait')
+  assert.equal(h.vm.copying, false)
   h.unmount()
 })
 
