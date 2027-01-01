@@ -73,11 +73,15 @@ test('of a condition that is only partly deleted, or by two people, nothing is j
     tag('del', 1) + runs.slice(0, 3).join('') + '</w:del><w:hyperlink w:anchor="a">' + tag('del', 2) + runs.slice(3).join('') + '</w:del></w:hyperlink>',
   ]) assert.equal(joinRevisions(wrap(body), all), wrap(body))
 })
-test('added by one and deleted by another, it keeps both', () => {
-  const runs = condition('第2页', true), open = tag('ins', 1) + tag('del', 2, '乙'), close = '</w:del></w:ins>'
+for (const shown of ['第2页', '']) test(`added by one and deleted by another, a condition ${shown ? 'with' : 'without'} a result keeps both`, () => {
+  const runs = condition(shown, true), open = tag('ins', 1) + tag('del', 2, '乙'), close = '</w:del></w:ins>'
   const whole = wrap(open + runs.join('') + close)
   assert.equal(joinRevisions(wrap(runs.map(one => open + one + close).join('')), () => true), whole)
   assert.equal(releaseFieldText(held(whole)), whole)
+  assert.equal(codes(held(whole)).length, 1)
+  // The engine keeps both on the words alone.
+  const engine = held(whole).replace(open, '').replace(close, '').replace(/<w:r>(?:(?!<\/w:r>).)*<w:delText[ >](?:(?!<\/w:r>).)*<\/w:r>/g, one => open + one + close).replaceAll('delInstrText', 'instrText')
+  assert.equal(releaseFieldText(engine), whole)
 })
 test('a file without revisions passes as the same text', () => {
   const xml = wrap(condition('第2页').join(''))

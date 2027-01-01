@@ -269,8 +269,8 @@ try {
     assert.deepEqual([await resolved(bytes, true, part), await resolved(bytes, false, part)], [await resolved(whole, true, part), await resolved(whole, false, part)], 'put right')
     await three(bytes, part, '甲律师')
   })
-  await check('tracked: another one deletes a condition somebody had inserted', async () => {
-    await open(await docx(p(text('甲') + inOne('ins', conditions['signature page at the end']) + text('乙')) + OTHER))
+  for (const [what, key] of Object.entries(deletable)) await check(`tracked: another one deletes a condition ${what} that somebody had inserted`, async () => {
+    await open(await docx(p(text('甲') + inOne('ins', conditions[key]) + text('乙')) + OTHER))
     await call('set_track_changes', { on: true })
     await select('甲', 'start')
     await call('ui_command', { name: 'line_end_sel' })
