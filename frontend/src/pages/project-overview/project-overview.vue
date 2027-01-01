@@ -5600,6 +5600,13 @@ export default {
     // PR#151 WPS 编辑器模式）。
     activeFileLeft(f) { this.onActiveOfficeFileChanged('left', f); this.touchWebKeepAlive('left', f); this.touchPdfKeepAlive('left', f); this.prefetchInsightIndex(f) },
     activeFileRight(f) { this.onActiveOfficeFileChanged('right', f); this.touchWebKeepAlive('right', f); this.touchPdfKeepAlive('right', f); this.prefetchInsightIndex(f) },
+    // In the browser this comes after the tabs are restored. The open file goes into the pool now, otherwise
+    // switching away from it unloads its editor with the words just typed (dev-board#3178).
+    libreOfficePreferred(on) {
+      if (!on) return
+      this.onActiveOfficeFileChanged('left', this.activeFileLeft)
+      if (this.splitMode) this.onActiveOfficeFileChanged('right', this.activeFileRight)
+    },
     focusedPane() { this.pushMenuState(); this.syncLibreExecutor(); this.notifyRestartRecovery(); this.syncFileTreeSelectionWithActiveTab() },
     currentActiveTab() { this.notifyRestartRecovery(); this.refreshActiveSelection() },
     // 关闭 tab 后清掉文件已不在左列表的过继备胎条目（closeFile 已 flush）

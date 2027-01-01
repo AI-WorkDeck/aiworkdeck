@@ -127,6 +127,25 @@ for (const state of ['reopening', 'recovered', 'fine']) {
   })
 }
 
+// In the browser the tabs come back first and the answer "this site has the editor" comes after them.
+for (const pane of ['left', 'right']) test(`the file that was open when the page loaded keeps its editor when another one is opened, ${pane} pane`, () => {
+  const src = read('pages/project-overview/librePool.js').replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '')
+  const pool = new Function('host', 'isDesktopHost', src.replace('export const librePoolMethods = {', 'return {'))({}, () => false)
+  const id = pane === 'left' ? 'activeFileIdLeft' : 'activeFileIdRight', files = pane + 'Files', P = pane === 'left' ? 'Left' : 'Right'
+  const body = page.slice(page.indexOf(`    ${pane}LibreFiles() {`), page.indexOf('\n    },\n', page.indexOf(`    ${pane}LibreFiles() {`)) + 7)
+  const watcher = page.match(/\n    libreOfficePreferred\(.*\) \{[\s\S]*?\n    \},\n/)?.[0] || ''
+  const vm = { ...pool, ...new Function('return {' + body + '}')(), libreOfficePreferred: false, splitMode: pane === 'right', focusedPane: pane, leftFiles: [], rightFiles: [],
+    activeFileIdLeft: null, activeFileIdRight: null, libreLruKeys: [], libreSpares: [], _libreRefs: {}, useLibreEditor(f) { return this.libreOfficePreferred && !!f }, scheduleLibreSpare() {},
+    get activeFileLeft() { return this.leftFiles.find(f => f.id === this.activeFileIdLeft) }, get activeFileRight() { return this.rightFiles.find(f => f.id === this.activeFileIdRight) } }
+  const watch = new Function('return {' + watcher + '}')().libreOfficePreferred
+  const open = n => { vm[id] = n; vm.onActiveOfficeFileChanged(pane, vm['activeFile' + P]) }
+  vm[files].push({ id: 7, name: 'Contract.docx' }, { id: 8, name: 'second.docx' })
+  open(7)
+  vm.libreOfficePreferred = true; watch?.call(vm, true)
+  open(8)
+  assert.deepEqual(vm[pane + 'LibreFiles']().map(f => f.id), [7, 8], 'the words just typed in it are still there')
+})
+
 test('all 20 languages have every part of the question', async () => {
   const dir = new URL('../../src/locales/', import.meta.url), locales = readdirSync(dir).filter(d => /^[a-z]{2}-[A-Z]{2}$/.test(d))
   assert.equal(locales.length, 20)
