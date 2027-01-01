@@ -231,9 +231,10 @@ const watchers = (name, pages, cells) => !CELL_PARTS.has(name) ? pages : {
 // A frame for a picture, a chart or another object with nothing in it. The engine writes one in place of a picture that
 // has no file in the document (dev-board#3237); it is sound XML, but Word does not open a file that has one.
 const EMPTY_PICTURE = 'empty picture', emptyFrame = /<((?:[\w.-]+:)?graphicData)(?=[\s/>])[^>]*(?:\/>|>\s*<\/\1\s*>)/
+const mayHavePictures = /^word\/(?!(?:styles|settings|webSettings|fontTable)\.xml$)[^/]+\.xml$/
 async function hasEmptyPicture(zip) {
   for (const entry of Object.values(zip.files)) {
-    if (/^word\/[^/]+\.xml$/.test(entry.name) && emptyFrame.test(await entry.async('string'))) return true
+    if (mayHavePictures.test(entry.name) && emptyFrame.test(await entry.async('string'))) return true
   }
   return false
 }
