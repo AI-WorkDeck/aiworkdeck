@@ -32,7 +32,8 @@ test('the time spent preparing a file and queued behind it does not count agains
     mock.timers.tick(5000) // far past both budgets while the host prepares the file
     await new Promise(r => setImmediate(r))
     assert.deepEqual(settled, [], 'nothing timed out before it was posted')
-    for (let i = 0; i < 200 && posted.length < 2; i++) await new Promise(r => setImmediate(r))
+    // real work (reading and hashing the file) on a busy machine: wait by the clock, not by a number of turns
+    for (const until = Date.now() + 10000; Date.now() < until && posted.length < 2;) await new Promise(r => setImmediate(r))
     assert.deepEqual(posted, ['load_document', 'get_doc_kind'], 'posted in order')
     mock.timers.tick(999)
     await new Promise(r => setImmediate(r))

@@ -4948,7 +4948,7 @@ export default {
       } catch (e) {
         this.appendLog('protected copy failed: ' + (e && e.message ? e.message : e))
         if (e?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(e.link, e.copy); return false }
-        uni.showToast(e?.copyUnsure ? { title: e.message, icon: 'none', duration: 6000 }
+        uni.showToast(e?.copyUnsure ? { title: errorText(e, this.$t('editor.legacyProtected.copyUnsure')), icon: 'none', duration: 6000 }
           : { title: this.$t('editor.legacyProtected.copyFailed', { reason: errorText(e) }), icon: 'none' })
         return false
       } finally {
