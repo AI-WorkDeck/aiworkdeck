@@ -75,6 +75,7 @@ export default {
     clickLostTitle: "刚才的点击没有生效",
     clickLost: "请再点一下要编辑的位置。",
     typedEarly: "刚输入的“{text}”写在了点击之前的位置，可能替换了选中的内容。请核对；按“撤销”可以找回。",
+    typedShort: "刚输入的 {typed} 个字符里有 {missing} 个没有写进文档：{text}。请核对，缺的请再输一次。",
     switchDroppedComposition: "切离“{name}”时尚未上屏的输入法拼音未写入任何文件：{text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "选区跨越多个表格单元格，而其他人的删除修订当前被隐藏。请逐个单元格编辑，或切换到“正文内显示修订”视图。" },

@@ -360,6 +360,10 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
   appLanguage: {
     set: (lang) => ipcRenderer.send('checkba:app-language', lang)
   },
+  // test builds: how many keys reached each part of the editor (dev-board#3203)
+  editorKeys: {
+    log: (data) => ipcRenderer.send('checkba:editor-keys', data)
+  },
   // 外观主题（light/dark/system）：渲染层是权威源，推给主进程去设 nativeTheme，
   // 原生标题栏/交通灯/右键菜单随之一致（dev-board#218/#223）。
   // 回执带上系统当前是否深色——system 态下渲染层的 matchMedia 可能还没同步。

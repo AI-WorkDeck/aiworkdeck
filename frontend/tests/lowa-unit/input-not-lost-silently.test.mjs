@@ -119,3 +119,11 @@ test('written before a click that was made first: the characters are named and n
   vm.type('z'); vm.say({ type: 'typed-early', text: 'z' }); vm.say({ type: 'modified' }); vm.dirty = false
   assert.match(vm.inputError, /typedEarly.*"z"/); assert.match(vm.saveStateText, /earlierSaved/)
 })
+
+test('part of what was typed is not in the document: how much and which words, and nothing says saved, also after the rest lands', async t => {
+  const vm = editor(t)
+  vm.type('able bake cave'); vm.say({ type: 'modified' }); vm.say({ type: 'typed-short', typed: 14, missing: 9, text: 'able bake cave' }); vm.dirty = false
+  assert.match(vm.inputError, /typedShort.*"typed":14,"missing":9,"text":"able bake cave"/); assert.match(vm.saveStateText, /earlierSaved/)
+  vm.say({ type: 'modified' }); vm.dirty = false
+  assert.match(vm.inputError, /typedShort/); assert.match(vm.saveStateText, /earlierSaved/)
+})

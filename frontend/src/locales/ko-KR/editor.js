@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "방금 한 클릭이 적용되지 않았습니다",
     clickLost: "편집할 위치를 다시 클릭하세요.",
     typedEarly: "“{text}”이(가) 클릭하기 전 위치에 입력되어 선택한 내용을 바꾸었을 수 있습니다. 확인해 주세요. 실행 취소로 되돌릴 수 있습니다.",
+    typedShort: "방금 입력한 {typed}자 중 {missing}자가 문서에 기록되지 않았습니다: {text}. 확인한 뒤 빠진 글자를 다시 입력해 주세요.",
     switchDroppedComposition: "\"{name}\"을(를) 떠나기 전 조합 중이던 IME 입력은 어떤 파일에도 기록되지 않았습니다: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "선택 영역이 여러 표 셀에 걸쳐 있고 다른 사람의 삭제 내용이 숨겨져 있습니다. 셀을 하나씩 편집하거나 “인라인 표시” 보기로 전환하세요." },

@@ -75,6 +75,7 @@ export default {
     clickLostTitle: "Your last click did not take effect",
     clickLost: "Click again where you want to edit.",
     typedEarly: "“{text}” was written where the cursor was before your click and may have replaced selected text. Please check; Undo brings it back.",
+    typedShort: "{missing} of the {typed} characters you just typed are not in the document: {text}. Please check and type the missing ones again.",
     switchDroppedComposition: "Uncommitted IME composition before leaving \"{name}\" was not written to any file: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "The selection spans several table cells while other people's deletions are hidden. Edit one cell at a time, or switch to the “Inline markup” view." },

@@ -9187,6 +9187,7 @@ function installMouseClickTracking(controller) {
     const handler = zetajs.unoObject([css.awt.XMouseClickHandler], {
       mousePressed(e) {
         mouseHeld = true;
+        endTypedRun(); // a menu of the engine can change the text without any command
         if (!e || e.Buttons === 1) leftPressesSeen++;
         try { notePressSelection(e); } catch (err) { pressSelection = null; }
         return false;
@@ -9271,7 +9272,12 @@ function bootDoc(initialDocument = false) {
 // compositionstart/update/end on the canvas; compare the two streams.
 function installKeyHandler() {
   const handler = zetajs.unoObject([css.awt.XKeyHandler], {
-    keyPressed(e) { post('key', { phase: 'pressed', code: e.KeyCode, ch: e.KeyChar }); return false; },
+    keyPressed(e) {
+      typedRun = null; // a key the engine took by itself
+      if (isWriterDoc() && typeof e.KeyChar === 'string' && e.KeyChar >= ' ') countUserKey(); // Calc and Impress get every key this way, counted there already
+      post('key', { phase: 'pressed', code: e.KeyCode, ch: e.KeyChar });
+      return false;
+    },
     keyReleased(e) { post('key', { phase: 'released', code: e.KeyCode, ch: e.KeyChar }); return false; }
   });
   ctrl.addKeyHandler(handler);  // VERIFY: addKeyHandler (NOT addKeyListener)
@@ -10800,6 +10806,7 @@ const EXEC = {
         if (typedAfterLink) detachTypedFromHyperlink(vc, text);
       } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
       vc.collapseToEnd();
+      if (p.__typedRun) typedIntoRun(p.__typedRun, text);
       return Object.assign({ success: true, inserted: text }, verifySnapshot());
     }, text);
     } finally { if (textOnly) textOnlyEditDepth--; }
@@ -18929,7 +18936,9 @@ const EXEC = {
       if (code) return { success: true, kind: docKindOf(), settled: false, code: code, committedCell: r.committedCell, changed: changed };
       return { success: true, kind: docKindOf(), settled: true, committedCell: r.committedCell, changed: changed };
     }
-    return { success: true, kind: docKindOf() };
+    const keys = p && p.keys ? { n: 0, first: 0, last: 0 } : undefined;
+    if (keys && userKeys.model === xModel) { keys.n = userKeys.n; keys.first = userKeys.first; keys.last = userKeys.last; }
+    return { success: true, kind: docKindOf(), keys: keys };
   },
   // housekeeping: drop the hidden anchor bookmarks.
   clear_anchors() {
@@ -19150,17 +19159,78 @@ const UI_COMMANDS_NOT_EDITING = new Set(['select_all', 'page_up', 'page_down', '
 // its characters show nothing. otherEdits counts every other edit.
 const KEY_EDIT_ACTIONS = new Set(['insert_at_cursor', 'insert_paragraph', 'replace_selection', 'delete_selection', 'delete_backward', 'delete_forward', 'tab_key']);
 let typedLog = [], otherEdits = 0;
+let userKeys = { model: null, n: 0, first: 0, last: 0 }; // how many, never which ones
+// dev-board#3203: did everything typed get into the document? typedRun is a stretch of typing with nothing else in
+// between; when it ends, the document must have grown by at least as many characters as were typed in it. Counted only
+// where that is certain: Writer, no selection, no command of somebody else still running. Not counted: characters that
+// can join the one before them (the engine counts what the reader sees as one character) and hidden text.
+const JOINING_CHARS = /[\p{M}\p{Cf}\p{Cc}\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u0900-\u109f\u1100-\u11ff\u1780-\u17ff]/u;
+let typedRun = null;              // { model, base, want, text, timer }
+let countedModel = null, countTimer = 0, lastTypedAt = 0;
+function characterCount() { return Number(xModel.getPropertyValue('CharacterCount')); }
+// The first count of a long document takes up to some hundred milliseconds: done while nobody types.
+function prepareCharacterCount() {
+  if (countTimer || !xModel || countedModel === xModel) return;
+  countTimer = setTimeout(function () {
+    countTimer = 0;
+    if (!xModel) return;
+    if (Object.keys(INFLIGHT).length || Date.now() - lastTypedAt < 1000) { prepareCharacterCount(); return; }
+    try { if (isWriterDoc()) characterCount(); } catch (e) {}
+    countedModel = xModel;
+  }, 1500);
+}
+function endTypedRun() {
+  const run = typedRun;
+  typedRun = null;
+  if (!run) return;
+  clearTimeout(run.timer);
+  if (run.model !== xModel || !run.want) return;
+  try {
+    const grown = characterCount() - run.base;
+    if (!(grown >= 0 && grown < run.want) || ctrl.getViewCursor().getPropertyValue('CharHidden') === true) return;
+    post('typed-short', { typed: run.want, missing: run.want - grown, text: Array.from(run.text).slice(-200).join('') });
+  } catch (e) { /* cannot be counted here */ }
+}
+// Called before each command runs; `selected`: this key replaces a selection.
+function followTyping(action, p, selected) {
+  prepareCharacterCount();
+  const typing = action === 'insert_at_cursor' && !!p.__typed;
+  if (typing) lastTypedAt = Date.now();
+  else if (/^(get_|list_|find_text)/.test(action) && action !== 'get_click_seen' && !p.settle) return;
+  const text = typing ? String(p.text || '') : '';
+  const countable = typing && !selected && text && countedModel === xModel && isWriterDoc() && !agentViewPending
+    && !/[\r\n\u2028\u2029]/.test(text) && !MD_MARKER_RE.test(text)
+    && !Object.keys(INFLIGHT).some(function (id) { return String(id) !== String(p.__reqId) && !agentOnlyReads(INFLIGHT[id]); });
+  if (!countable || (typedRun && typedRun.model !== xModel)) endTypedRun();
+  if (!countable) return;
+  try { if (!typedRun) typedRun = { model: xModel, base: characterCount(), want: 0, text: '', timer: 0 }; } catch (e) { return; }
+  p.__typedRun = typedRun; // insert_at_cursor adds its text when it has reported success; a refusal is told elsewhere
+}
+function typedIntoRun(run, text) {
+  if (run !== typedRun) return;
+  run.text += text;
+  for (const ch of text) if (!JOINING_CHARS.test(ch)) run.want++;
+  clearTimeout(run.timer);
+  run.timer = setTimeout(endTypedRun, 1000);
+}
+function countUserKey() {
+  if (userKeys.model !== xModel) userKeys = { model: xModel, n: 0, first: Date.now(), last: 0 };
+  userKeys.n++;
+  userKeys.last = Date.now();
+}
 function noteTyped(action, p) {
+  if (KEY_EDIT_ACTIONS.has(action) && !p.__agent && (p.__typed || p.replaceSelection)) countUserKey();
   if (!p.__typed) {
+    followTyping(action, p, true);
     if (action !== 'take_back_typing' && agentMayWrite(action) && !agentOnlyReads(action)) otherEdits++;
     return;
   }
-  let tag = '';
+  let tag = '', selected = true;
   if (isWriterDoc() && KEY_EDIT_ACTIONS.has(action)) {
-    let selected = true;
     try { selected = tableCellSelection() || !ctrl.getViewCursor().isCollapsed() || !!cellTextSelection(ctrl.getViewCursor()); } catch (e) {}
     if (selected) tag = p.__typedTag = '\u200d' + Number(p.__typed).toString(2).replace(/0/g, '\u200b').replace(/1/g, '\u200c') + '\u200d';
   }
+  followTyping(action, p, selected);
   typedLog.push({ id: p.__typed, action: action, tag: tag, model: xModel, other: otherEdits, moves: UI_COMMANDS_NOT_EDITING.has(p.name) });
   if (typedLog.length > 200) typedLog.shift();
 }

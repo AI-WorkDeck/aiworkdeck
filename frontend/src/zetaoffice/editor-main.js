@@ -375,6 +375,11 @@ function relayModified(d) {
     try { hostTransport.send({ __lo: 'lo-relay', type: 'cell-edit', editing: d.editing === true, documentSeq: d.documentSeq }) } catch (e) { /* ignore */ }
     return
   }
+  // part of what was typed is not in the document (dev-board#3203)
+  if (d.cmd === 'typed-short') {
+    try { hostTransport.send({ __lo: 'lo-relay', type: 'typed-short', typed: d.typed, missing: d.missing, text: d.text }) } catch (e) { /* ignore */ }
+    return
+  }
   if (d.cmd === 'comment-request') { relayCommentRequest(d.documentSeq); return }
   // the caret could not be put back after a crash: typing is refused until a click in the document
   if (d.cmd === 'input-held') {
@@ -424,7 +429,7 @@ for (const event of ['keydown', 'pointerdown', 'wheel']) {
     // moved: the caret may be somewhere else now, so the place noted for a crash is out of date
     const moved = event === 'pointerdown' || (event === 'keydown' && (e.ctrlKey || e.metaKey || /^(Arrow|Home$|End$|Page|Enter$|Tab$|Backspace$|Delete$)/.test(e.key || '')))
     // text: the character, when it was typed for the document and not into a card or a box of this page
-    const text = event === 'keydown' && keyMayChangeText(e) && !e.isComposing && !e.ctrlKey && !e.metaKey && Array.from(e.key || '').length === 1 && !hasGuestSubControlFocus(activeOverlay?.element) ? e.key : ''
+    const text = event === 'keydown' && keyMayChangeText(e) && !e.isComposing && e.keyCode !== 229 && !e.ctrlKey && !e.metaKey && Array.from(e.key || '').length === 1 && !hasGuestSubControlFocus(activeOverlay?.element) ? e.key : ''
     try { hostTransport.send({ __lo: 'lo-relay', type: 'user-input', ...(event === 'keydown' && keyMayChangeText(e) ? { edit: true } : {}), ...(text ? { text } : {}), moved }) } catch (_) {}
     if (Date.now() - lastInteractionRelay < 100) return
     lastInteractionRelay = Date.now()
@@ -763,6 +768,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
   endpoint.executor.executeCommand = (action, params, callOpts) => isOrderedInput(action, params)
     ? inputOrder.run(id => runCommand(action, id ? { ...params, __typed: id } : params, callOpts), { action, text: params?.text }) : runCommand(action, params, callOpts)
   const runCommand = async (action, params, callOpts) => {
+    if (action === 'get_doc_kind' && params?.settle) await overlay?.typedIn?.() // saving or closing: first tell what never arrived
     if (action === 'load_document' && params?.bytes !== undefined) inputRecoveryContext = params.inputRecoveryContext || null
     if (['capture_writing_context', 'accept_writing_suggestion'].includes(action) && semanticWriting?.isComposing())
       return { success: false, available: false, reason: 'composing', error: 'composing', message: '请先完成当前输入，再生成或采用建议。' }

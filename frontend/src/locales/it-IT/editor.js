@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "L’ultimo clic non ha avuto effetto",
     clickLost: "Fai di nuovo clic nel punto da modificare.",
     typedEarly: "“{text}” è stato scritto nella posizione precedente al clic e potrebbe aver sostituito del testo selezionato. Verifica; con Annulla puoi recuperarlo.",
+    typedShort: "{missing} dei {typed} caratteri appena digitati non sono nel documento: {text}. Verifica e digita di nuovo quelli mancanti.",
     switchDroppedComposition: "La composizione IME non confermata prima di lasciare \"{name}\" non è stata scritta in alcun file: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "La selezione comprende più celle della tabella mentre le eliminazioni di altre persone sono nascoste. Modifica una cella alla volta oppure passa alla vista «Markup incorporato»." },

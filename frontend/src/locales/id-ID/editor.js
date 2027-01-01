@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "Klik terakhir tidak diproses",
     clickLost: "Klik lagi tempat yang ingin Anda edit.",
     typedEarly: "“{text}” ditulis di posisi sebelum klik Anda dan mungkin menggantikan teks yang dipilih. Harap periksa; gunakan Urungkan untuk mengembalikannya.",
+    typedShort: "{missing} dari {typed} karakter yang baru Anda ketik tidak ada di dokumen: {text}. Harap periksa dan ketik ulang yang hilang.",
     switchDroppedComposition: "Komposisi IME yang belum dikonfirmasi sebelum meninggalkan \"{name}\" tidak ditulis ke file mana pun: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "Pilihan mencakup beberapa sel tabel sementara penghapusan orang lain disembunyikan. Edit satu sel setiap kali, atau beralih ke tampilan “Markup sebaris”." },

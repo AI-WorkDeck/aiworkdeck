@@ -385,6 +385,35 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     }
     return result
   }
+  // Every character key pressed in the input box brings an `input` event that types it. Keys whose character never came
+  // are named to the user (dev-board#3203): the rest of the text may well be in the document, so nothing else shows it.
+  // A key that something on this page took (preventDefault), and every key of an input method, is not waited for.
+  let awaited = [], awaitedTimer = null
+  const stillAwaited = () => (awaited = awaited.filter(k => !k.event.defaultPrevented))
+  const awaitCharacter = (e) => {
+    if (e.target !== input || !active || disposed || e.repeat || composing || e.isComposing || e.keyCode === 229
+      || e.ctrlKey || e.metaKey || e.altKey || Array.from(e.key || '').length !== 1) return
+    awaited.push({ event: e, char: e.key })
+    clearTimeout(awaitedTimer)
+    awaitedTimer = setTimeout(() => {
+      // Looked at twice: after a stall this timer can run between a key and its character.
+      awaitedTimer = setTimeout(() => {
+        const text = stillAwaited().map(k => k.char).join('')
+        awaited = []
+        if (text) reportError({ message: 'typed characters never arrived', code: 'INPUT_NOT_TAKEN', refused: true }, text)
+      }, 300)
+    }, 300)
+  }
+  const arrived = (t) => {
+    if (!awaited.length) return
+    stillAwaited()
+    const chars = Array.from(t)
+    for (const char of chars) {
+      const i = awaited.findIndex(k => k.char === char)
+      if (i >= 0) awaited.splice(i, 1)
+      else if (chars.length === 1) awaited.shift() // the key gave another character (full width punctuation)
+    }
+  }
   const doCommit = (t, { allowPreDeactivation = false } = {}) => {
     // Emptying the box while the browser composition is open tears the DOM
     // buffer away from the IME's marked-text session (the preedit stops being
@@ -392,6 +421,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     // clears it instead.
     if (!composing) input.value = ''
     if (disposed || !t || (!active && !allowPreDeactivation)) return
+    arrived(t)
     const context = getRecoveryContext?.(), id = ++recoverySequence
     recover({ kind: 'text', text: t, context, id, pending: true })
     log('IME commit')
@@ -407,6 +437,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     catch (e) { recover({ kind: 'failed', id, context }); reportError(e, t) }
   }
   input.addEventListener('compositionstart', (e) => {
+    awaited = [] // the keys belong to the input method from here on
     if (!active || disposed || isStaleEvent(e)) {
       suppressAbortedComposition = true
       composing = false
@@ -450,6 +481,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     if (!active && !preDeact) { input.value = ''; return }
     if (active && isStaleEvent(e)) {
       input.value = ''
+      if (e.data) arrived(e.data)
       notifyStale(e, typeof e.data === 'string' ? e.data : '')
       return
     }
@@ -742,6 +774,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation()
       return
     }
+    awaitCharacter(e)
     if (e.target !== canvas && e.target !== doc && e.target !== doc.body && e.target !== doc.documentElement) return
     if (isMenuKey(e)) {
       nativeMenuOpen = true
@@ -882,6 +915,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       const hadUncommittedComposition = composing && !compositionCommitted
       const abortedText = hadUncommittedComposition ? String(preview.textContent || input.value || '') : ''
       active = false
+      awaited = [] // the switch has notices of its own
       nativeMenuOpen = false
       clearClickHandoff()
       activeEpoch = nextEpoch
@@ -935,10 +969,12 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     focus,
     setActive,
     isComposing: () => composing,
+    /** resolves when every character pressed so far has arrived, or the user was told */
+    async typedIn() { for (let i = 0; i < 30 && !disposed && stillAwaited().length; i++) await new Promise(r => setTimeout(r, 50)) },
     reposition,
     computeRect,
     destroy() {
-      disposed = true; positionSequence++; clearTimeout(trailingTimer); clearClickHandoff()
+      disposed = true; positionSequence++; clearTimeout(trailingTimer); clearTimeout(awaitedTimer); clearClickHandoff()
       canvas.removeEventListener('mousedown', onMouseDown)
       canvas.removeEventListener('mouseup', onMouseUp)
       if (view) {

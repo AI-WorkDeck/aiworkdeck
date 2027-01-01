@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "El último clic no surtió efecto",
     clickLost: "Haga clic de nuevo donde quiera editar.",
     typedEarly: "«{text}» se escribió en la posición anterior al clic y puede haber reemplazado texto seleccionado. Compruébelo; con Deshacer puede recuperarlo.",
+    typedShort: "{missing} de los {typed} caracteres que acaba de escribir no están en el documento: {text}. Compruébelo y vuelva a escribir los que faltan.",
     switchDroppedComposition: "La composición IME sin confirmar antes de salir de \"{name}\" no se escribió en ningún archivo: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "La selección abarca varias celdas de la tabla mientras las eliminaciones de otras personas están ocultas. Edite una celda cada vez o cambie a la vista «Marcado integrado»." },

@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "Lần nhấp vừa rồi không có hiệu lực",
     clickLost: "Hãy nhấp lại vào vị trí cần chỉnh sửa.",
     typedEarly: "“{text}” đã được ghi ở vị trí trước khi bạn nhấp và có thể đã thay thế nội dung được chọn. Vui lòng kiểm tra; dùng Hoàn tác để khôi phục.",
+    typedShort: "{missing} trong số {typed} ký tự bạn vừa nhập không có trong tài liệu: {text}. Vui lòng kiểm tra và nhập lại phần còn thiếu.",
     switchDroppedComposition: "Tổ hợp gõ IME chưa xác nhận trước khi rời \"{name}\" không được ghi vào tệp nào: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "Vùng chọn trải trên nhiều ô của bảng trong khi các phần xóa của người khác đang bị ẩn. Hãy chỉnh sửa từng ô một, hoặc chuyển sang chế độ xem “Đánh dấu nội tuyến”." },

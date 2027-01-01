@@ -374,7 +374,8 @@ import { alignProvenance, provenanceSummary } from '@/utils/provenanceAlign.js'
 import { localContentUrl, localContentCapability, observeLocalContentBackend, downloadLocalContent, createLocalContentSave, saveLocalContent, cancelLocalContent } from '@/utils/localContentProtocol.js'
 import { resolveDocumentSaveOperation } from '@/utils/checkpointSaveBarrier.js'
 import { runCommandById } from '@/utils/appMenuBridge.js'
-import { createTypingLedger } from '@/utils/unsavedTyping.js'
+import { createTypingLedger, keyMayChangeText } from '@/utils/unsavedTyping.js'
+import { createEditorKeyCounts, keyCountsOn } from '@/utils/editorKeyCounts.js'
 
 let seq = 0
 
@@ -1055,6 +1056,10 @@ export default {
       if (this.dirty && !this._saveDiscarded && !this._savePaused && this.ready && !this.docLoadFailed && !this._reloading) this.flushSave().catch(() => {})
     }
     this._onVisibilityChange = () => { if (typeof document !== 'undefined' && document.visibilityState === 'hidden') this._onPageHide() }
+    if (keyCountsOn() && host.editorKeys) this._keyCounts = createEditorKeyCounts({
+      write: (data) => host.editorKeys.log(data),
+      ask: async () => (await this.executor?.executeCommand('get_doc_kind', { keys: true }, { background: true, timeoutMs: 5000 }))?.keys,
+    })
     this._onHostPageKeyDown = (event) => this.handleHostPageKeyDown(event)
     this._onHostPagePointerDown = (event) => this.handleHostPagePointerDown(event)
     this._activeEpoch = 0
@@ -1131,6 +1136,7 @@ export default {
     clearTimeout(this._viewNoteTimer)
     clearTimeout(this._ceilingGuardTimer)
     clearTimeout(this._typingProbeTimer)
+    this._keyCounts?.end()
     this._provSeq = (this._provSeq || 0) + 1
     if (this._writingHost) { this._writingHost.destroy(); this._writingHost = null }
     if (this._inlineReviewHost) { this._inlineReviewHost.destroy(); this._inlineReviewHost = null }
@@ -2206,6 +2212,7 @@ export default {
           target = document.activeElement
         }
         const external = this.isInteractiveFocusOutsideEditor(target, { respectSiblingFrame: true })
+        if (this._keyCounts && !external && keyMayChangeText(event)) this._keyCounts.page()
         // Keys already waiting in the page keep arriving here after the editor has the keyboard: they never reached it.
         const queuedBefore = Date.now() - (this._toolbarReturnAt || 0) < 1000 && !!this.webviewEl && document.activeElement === this.webviewEl
         if ((fromToolbar || queuedBefore) && !external) this.armAfterToolbar()
@@ -2284,6 +2291,13 @@ export default {
       this.inputErrorTitle = this.$t('editor.notApplied.titleUnsure')
       this.inputError = this.$t('editor.notApplied.typedEarly', { text: String(text || '').trim() || '…' })
       this._lostInput = { msg: this.inputError, title: this.inputErrorTitle, reason: 'typedEarly', epoch: this._activeEpoch || 0, text: '', at: Date.now() }
+    },
+    // The engine wrote part of what was typed and lost the rest (dev-board#3203).
+    notifyTypedShort({ typed, missing, text }) {
+      this._typedText = ''
+      this.inputErrorTitle = this.$t('editor.notApplied.titleUnsure')
+      this.inputError = this.$t('editor.notApplied.typedShort', { typed: Number(typed) || 0, missing: Number(missing) || 0, text: String(text || '').trim() || '…' })
+      this._lostInput = { msg: this.inputError, title: this.inputErrorTitle, reason: 'typedShort', epoch: this._activeEpoch || 0, text: '', at: Date.now() }
     },
     isAssignmentDraftOrigin() {
       const raw = this.file && this.file.metaJson
@@ -2953,7 +2967,7 @@ export default {
         } else if (msg.type === 'composition-aborted') {
           this.notifyDroppedHandoffInput({ reason: 'compositionAborted', text: msg.text || '' })
         } else if (msg.type === 'user-input') {
-          if (msg.edit) this.noteTyping(msg.text)
+          if (msg.edit) { this.noteTyping(msg.text); this._keyCounts?.editor() }
           if (!this.isEditorInputActive()) return
           this._userInputSeq = (this._userInputSeq || 0) + 1 // every real input, including those inside the activity throttle
           if (msg.moved) this.viewPositionMoved()
@@ -2980,6 +2994,8 @@ export default {
           this.notifyClickLost()
         } else if (msg.type === 'typed-early') {
           this.notifyTypedEarly(msg.text)
+        } else if (msg.type === 'typed-short') {
+          this.notifyTypedShort(msg)
         } else if (msg.type === 'input-error') {
           this._typedText = ''
           if (msg.code === 'INPUT_NOT_TAKEN' && !msg.text && this.clickToType) return // the notice already asks for a click
@@ -3945,6 +3961,7 @@ export default {
     // （新建/未保存文件），保留 boot 出来的空白文档。reloadFromBackend 靠这个
     // 区分「换成功了」和「什么都没换」——后者在重载语境下必须当失败处理。
     async loadDocument() {
+      this._keyCounts?.end()
       this._interactionAnnounced = false
       const f = this.file
       const fileId = f.id // 数字主键（dev-board#1035）

@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "Le dernier clic n’a pas été pris en compte",
     clickLost: "Cliquez de nouveau à l’endroit à modifier.",
     typedEarly: "« {text} » a été écrit à l’emplacement précédant votre clic et a peut-être remplacé du texte sélectionné. Veuillez vérifier ; Annuler permet de le récupérer.",
+    typedShort: "{missing} des {typed} caractères que vous venez de saisir ne sont pas dans le document : {text}. Veuillez vérifier et ressaisir ceux qui manquent.",
     switchDroppedComposition: "La composition IME non validée avant de quitter « {name} » n'a été écrite dans aucun fichier : {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "La sélection couvre plusieurs cellules de tableau alors que les suppressions d'autres personnes sont masquées. Modifiez une cellule à la fois ou passez à la vue « Balisage intégré »." },

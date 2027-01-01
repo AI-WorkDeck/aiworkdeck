@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "Der letzte Klick wurde nicht ausgeführt",
     clickLost: "Klicken Sie noch einmal auf die Stelle, die Sie bearbeiten möchten.",
     typedEarly: "„{text}“ wurde an der Stelle vor Ihrem Klick eingefügt und hat möglicherweise markierten Text ersetzt. Bitte prüfen Sie dies; mit „Rückgängig“ stellen Sie ihn wieder her.",
+    typedShort: "{missing} der {typed} soeben eingegebenen Zeichen stehen nicht im Dokument: {text}. Bitte prüfen Sie dies und geben Sie die fehlenden erneut ein.",
     switchDroppedComposition: "Nicht bestätigte IME-Eingabe vor dem Verlassen von \"{name}\" wurde in keine Datei geschrieben: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "Die Auswahl umfasst mehrere Tabellenzellen, während Löschungen anderer Personen ausgeblendet sind. Bearbeiten Sie die Zellen einzeln oder wechseln Sie zur Ansicht „Markierungen inline“." },

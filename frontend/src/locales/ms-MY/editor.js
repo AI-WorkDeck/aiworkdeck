@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "Klik terakhir tidak berkesan",
     clickLost: "Klik sekali lagi tempat yang anda mahu sunting.",
     typedEarly: "“{text}” ditulis di kedudukan sebelum klik anda dan mungkin menggantikan teks yang dipilih. Sila semak; gunakan Buat Asal untuk mendapatkannya semula.",
+    typedShort: "{missing} daripada {typed} aksara yang baru anda taip tiada dalam dokumen: {text}. Sila semak dan taip semula yang hilang.",
     switchDroppedComposition: "Komposisi IME yang belum disahkan sebelum meninggalkan \"{name}\" tidak ditulis ke mana-mana fail: {text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "Pilihan merangkumi beberapa sel jadual sementara pemadaman orang lain disembunyikan. Edit satu sel pada satu masa, atau tukar ke paparan “Penanda sebaris”." },

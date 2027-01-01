@@ -74,6 +74,7 @@ export default {
     clickLostTitle: "剛才的點擊沒有生效",
     clickLost: "請再點一下要編輯的位置。",
     typedEarly: "剛輸入的「{text}」寫在了點擊之前的位置，可能取代了選取的內容。請核對；按「復原」可以找回。",
+    typedShort: "剛輸入的 {typed} 個字元中有 {missing} 個沒有寫進文件：{text}。請核對，缺的請再輸入一次。",
     switchDroppedComposition: "切離「{name}」時尚未上屏的輸入法組字未寫入任何檔案：{text}",
   },
   inputErrors: { "EDIT_SPANS_CELLS": "選取範圍跨越多個表格儲存格，而其他人的刪除修訂目前被隱藏。請逐一編輯儲存格，或切換到「正文內顯示修訂」檢視。" },

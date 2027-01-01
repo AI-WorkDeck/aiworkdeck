@@ -25,11 +25,17 @@ const DEBUG = `
     try { s.body = xModel.getText().getString(); } catch (e) {}
     return s;
   },
+  debug_keep(p) { self.__keep = p.n; return { success: true }; },
+  debug_count_field() {
+    const f = xModel.createInstance('com.sun.star.text.TextField.CharacterCount'), v = ctrl.getViewCursor();
+    v.getText().insertTextContent(v, f, false); xModel.getTextFields().refresh(); return { success: true };
+  },
   debug_same(p) { self.__same = p.on ? holdSelection() : null; return { success: !p.on || !!self.__same }; },`
 const server = await startServer({ patchServed(url, body) {
   if (url === '/office_thread.js') return Buffer.from(body.toString('utf8').replace('const EXEC = {', 'const EXEC = {' + DEBUG)
-    .replace('async get_click_seen(p) {', m => m + ' if (self.__same) goToPlace(self.__same);')) // Writer reports the click and keeps the selection
-  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(body.toString('utf8').replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_busy","debug_state","debug_same"'))
+    .replace('async get_click_seen(p) {', m => m + ' if (self.__same) goToPlace(self.__same);') // Writer reports the click and keeps the selection
+    .replace('\n        else insertTextAtCursor(vc, text);', '\n        else if (!(self.__keep != null && self.__keep-- <= 0)) insertTextAtCursor(vc, text);')) // after the first n, the engine loses what is typed
+  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(body.toString('utf8').replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_busy","debug_state","debug_same","debug_keep","debug_count_field"'))
   return body
 } })
 const browser = await launchBrowser(await loadPuppeteer())
@@ -94,7 +100,7 @@ try {
   const track = on => exec('set_track_changes', { enabled: on, on })
   const inside = await locate('bbbb2222'), outside = await locate('cccc3333'), first = await locate('aaaa1111')
   const word = await locate('charlie'), start = await locate('bravo'), foxtrot = await locate('foxtrot')
-  const undoTo = async (read, base) => { for (let i = 0; i < 14 && await read() !== base; i++) await exec('undo'); assert.equal(await read(), base, 'undo brings the text back') }
+  const undoTo = async (read, base) => { for (let i = 0; i < 130 && await read() !== base; i++) await exec('undo'); assert.equal(await read(), base, 'undo brings the text back') }
   const body = async () => (await state()).body
 
   // ---- the reported case: Shift+Up over cells, a click, then typing, all while the engine does not answer
@@ -259,7 +265,7 @@ try {
   })
   // ---- typed between press and release, or handed over before a click that was made first (dev-board#3203)
   const told = () => page.evaluate(() => {
-    if (!window.__told) { window.__told = []; window.addEventListener('message', e => { if (/^(input-error|typed-early|click-lost)$/.test(e.data?.type)) window.__told.push(e.data.type + ':' + (e.data.text || '')) }) }
+    if (!window.__told) { window.__told = []; window.addEventListener('message', e => { if (/^(input-error|typed-early|typed-short|click-lost)$/.test(e.data?.type)) window.__told.push(e.data.type + ':' + (e.data.text || '')) }) }
     return window.__told.splice(0)
   })
   await told()
@@ -333,6 +339,41 @@ try {
       const now = await body(), why = JSON.stringify({ selected, gap, ms, now })
       assert.equal(now, marked.replace('yjay', 'zjaz'), why); assert.deepEqual(await told(), [], why); await undoTo(body, text)
     }
+  })
+  // ---- did everything typed get into the document? (dev-board#3203)
+  const WORDS = 'able bake cave dune east fern gulf hill iron jade kite lamp moon nest oval pine quay rose sand tide'.split(' ')
+  for (const where of ['page', 'engine']) await check(`twenty words typed, two get into the document, lost in the ${where}: the user is told`, async () => {
+    await click(foxtrot); await settle(); await told()
+    if (where === 'engine') await exec('debug_keep', { n: 10 })
+    else await page.evaluate(() => { let n = 0; window.addEventListener('input', window.__eat = e => { if (++n > 10) e.stopImmediatePropagation() }, true) })
+    try { await page.keyboard.type(WORDS.join(' ') + ' ', { delay: 15 }); await pause(1500); await settle() }
+    finally { await exec('debug_keep', { n: null }); await page.evaluate(() => window.__eat && window.removeEventListener('input', window.__eat, true)) }
+    const now = await body(), says = await told()
+    assert.equal(now.replace('able bake ', ''), text, 'two words are in: ' + now)
+    assert.equal(says.length, 1, 'told once: ' + JSON.stringify(says))
+    assert.ok(says[0].includes(WORDS.slice(2).join(' ')), says[0]); assert.match(says[0], where === 'page' ? /^input-error:/ : /^typed-short:/)
+    await undoTo(body, text)
+  })
+  const ime = async t => { await cdp.send('Input.imeSetComposition', { text: 'pinyin', selectionStart: 6, selectionEnd: 6 }); await pause(60); await cdp.send('Input.insertText', { text: t }) }
+  const keys = t => page.keyboard.type(t, { delay: 12 }), press = async (k, n = 1) => { for (let i = 0; i < n; i++) await page.keyboard.press(k) }
+  for (const on of [false, true]) for (const [name, act, want] of [
+    ['typed over a double-clicked word', async () => { await click(word, { count: 2, delay: 30 }); await keys('zjaz') }, LINES[1].replace('charlie', 'zjaz')],
+    ['Backspace and Delete between the letters', async () => { await keys('abcd'); await press('Backspace', 2); await keys('ef'); await press('Delete', 2); await keys('gh'); await press('Backspace', 5) }, null],
+    ['an input method, full-width marks, an emoji, letters with marks', async () => { await ime('\u4e2d\u6587'); await ime('\u8f93\u5165'); for (const t of ['\uff0c', '\ud83d\ude00', 'e\u0301', '\u0e01\u0e33', '\u0915\u094d\u0937']) await cdp.send('Input.insertText', { text: t }); await keys('ok') }, null],
+    ['what other programs correct by themselves', async () => { await keys('teh (c) 1/2 "q" -- i dont ') }, 'teh (c) 1/2 "q" -- i dont '],
+    ['undo and redo right after typing', async () => { await keys('abcdef'); await press('ArrowLeft'); await exec('undo'); await keys('gh'); await exec('undo'); await exec('redo'); await keys('ij') }, null],
+    ['paste over a selection and between letters', async () => { await keys('ab'); await page.keyboard.down('Meta'); await press('KeyV'); await page.keyboard.up('Meta'); await keys('cd'); await page.keyboard.down('Shift'); await press('ArrowLeft', 2); await page.keyboard.up('Shift'); await page.keyboard.down('Meta'); await press('KeyV'); await page.keyboard.up('Meta'); await keys('ef') }, null],
+    ['Enter and Tab', async () => { await keys('ab'); await press('Enter'); await keys('cd'); await press('Tab'); await keys('ef'); await press('Enter', 2); await keys('gh') }, null],
+    ['the selected word typed over, twice', async () => { await keys('one'); await page.keyboard.down('Shift'); await press('ArrowLeft', 3); await page.keyboard.up('Shift'); await keys('two'); await pause(1200); await page.keyboard.down('Shift'); await press('ArrowLeft', 3); await page.keyboard.up('Shift'); await keys('x') }, null],
+    ['in a table cell, then in the text', async () => { await click(inside); await keys('ab'); await click(word); await keys('cd') }, null],
+    ['the other views of the changes', async () => { for (const mode of ['final', 'margin', 'all']) { await keys('ab'); await exec('set_revision_view', { mode }); await keys('cd') } }, null],
+  ]) await check('all of it arrives and nothing is said: ' + name + (on ? ', with tracked changes' : ''), async () => {
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => 'pasted words', read: async () => { throw new Error('text only') }, writeText: async () => {} } }))
+    await click(foxtrot); await settle(); await track(on); await told()
+    await act(); await pause(1300); await settle()
+    const now = await body(), says = await told(); await track(false)
+    assert.notEqual(now, text, 'something was written'); if (want && !on) assert.ok(now.includes(want), now)
+    assert.deepEqual(says, []); await undoTo(body, text)
   })
   await check('six cells marked, clicked, and the letters handed over first: every cell keeps its text', async () => {
     const was = await cellTexts()
@@ -445,6 +486,20 @@ try {
     const now = await body()
     assert.ok(now.startsWith(TITLE)); assert.match(now, /foxtro?hwo?t/)
     await undoTo(body, text)
+  })
+
+  await check('the number of keys the engine took, and counting the text does not change the document', async () => {
+    const n = async () => (await exec('get_doc_kind', { keys: true })).keys.n
+    await click(await locate('foxtrot')); await settle(); const was = await body(), from = await n()
+    await page.keyboard.type('abcde', { delay: 30 }); await page.keyboard.press('Backspace'); await settle()
+    assert.equal(await n() - from, 6); await undoTo(body, was)
+    assert.equal((await exec('debug_count_field')).success, true); await settle()
+    const bytes = await page.evaluate(async () => Array.from((await window.__loExecutor.executeCommand('export_document', { name: 'count.docx' })).bytes))
+    await load('count.docx', bytes); await pause(3500)
+    const before = await exec('get_doc_kind', { settle: true, endTextEdit: false })
+    assert.equal(before.changed, false, JSON.stringify(before))
+    await click(await locate('charlie')); await page.keyboard.type('ab', { delay: 30 }); await pause(1500); await settle()
+    assert.equal((await exec('get_doc_kind', { settle: true, endTextEdit: false })).changed, true); assert.deepEqual(await told(), [])
   })
 
   const E = fileURLToPath(new URL('../../../scripts/eval/fixtures/', import.meta.url))
