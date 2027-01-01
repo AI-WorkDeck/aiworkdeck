@@ -89,7 +89,12 @@ export default {
 .enr .enr-body.is-line { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; height: 27px; overflow: clip; white-space: nowrap; }
 .enr .enr-body.is-line > :deep(*) { flex: none; box-sizing: border-box; width: 100%; height: 27px; min-height: 0; padding-block: 0; border: 0; background: transparent; flex-wrap: nowrap; overflow: clip; }
 .enr .enr-body.is-line :deep(.office-recovery-row),
-.enr .enr-body.is-line :deep(.prb-main) { height: 27px; flex-wrap: nowrap; }
+.enr .enr-body.is-line :deep(.prb-main),
+.enr .enr-body.is-line :deep(.esb-main) { height: 27px; padding-block: 0; flex-wrap: nowrap; }
+.enr .enr-body.is-line > :deep(.libre-not-applied) { align-items: center; }
+.enr .enr-body.is-line :deep(.libre-not-applied-text) { flex-direction: row; gap: 8px; overflow: hidden; }
+.enr .enr-body.is-line :deep(.libre-not-applied-title) { flex: none; max-width: 60%; }
+.enr .enr-body.is-line :deep(.libre-not-applied-reason ~ .libre-not-applied-reason) { display: none; }
 .enr .enr-body.is-line > :deep(.office-recovery) { display: flex; flex-direction: column; }
 .enr .enr-body.is-line :deep(.office-recovery > *) { flex: none; }
 /* words that were not saved come before an older copy that was kept */
@@ -98,7 +103,8 @@ export default {
 .enr .enr-body.is-line :deep(button) { flex: none; line-height: 20px; font-size: 12px; white-space: nowrap; }
 .enr .enr-body.is-line :deep(.libre-open-notice-text) { display: block; height: 27px; line-height: 27px; overflow: hidden; }
 .enr .enr-body.is-line :deep(.libre-loss-detail) { display: none; }
-/* the one the single line shows when there are several */
+/* the one the single line shows when there are several: first what was just typed and is not in the file */
+.enr .enr-body :deep(.libre-not-applied) { order: -4; }
 .enr .enr-body :deep(.libre-office-loss) { order: -2; }
 .enr .enr-body :deep(.libre-input-error) { order: -1; }
 .enr .enr-body :deep(.libre-author-prompt) { order: 1; }

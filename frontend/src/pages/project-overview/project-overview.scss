@@ -5189,7 +5189,7 @@ $color-accent: var(--awd-mint); // Mint Green
   max-height: 50vh;
   padding: 12px;
   border: 1px solid var(--awd-border);
-  border-radius: 8px;
+  border-radius: var(--awd-radius-dialog);
   box-shadow: var(--awd-shadow-md);
 }
 .assistant-bar-space { flex: none; height: 36px; }

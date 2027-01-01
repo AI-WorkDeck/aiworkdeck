@@ -196,6 +196,39 @@
       </view>
       <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="closeOpenNotice">×</button>
     </view>
+    <!-- 修改未生效（V01） -->
+    <view v-if="inputError" class="libre-not-applied" role="alert">
+      <view class="libre-not-applied-text">
+        <text class="libre-not-applied-title">{{ inputErrorTitle || $t('editor.notApplied.title') }}</text>
+        <text class="libre-not-applied-reason" user-select>{{ inputError }}</text>
+      </view>
+      <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="closeInputError">×</button>
+    </view>
+    <!-- dev-board#2775: the file was changed outside the editor; the save went to a copy and the editor reloaded -->
+    <view v-else-if="diskConflictCopyName" class="libre-not-applied libre-disk-conflict" role="alert">
+      <view class="libre-not-applied-text">
+        <text class="libre-not-applied-title">{{ $t('editor.diskConflict.title') }}</text>
+        <text class="libre-not-applied-reason" user-select>{{ $t('editor.diskConflict.copySaved', { name: diskConflictCopyName }) }}</text>
+      </view>
+      <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="diskConflictCopyName = ''">×</button>
+    </view>
+    <!-- dev-board#2775: the save would have changed text nobody edited; it went to a copy, the file is unchanged -->
+    <view v-else-if="textLossCopyName && !openNoticeHoldsCopy" class="libre-not-applied libre-text-loss" role="alert">
+      <view class="libre-not-applied-text">
+        <text class="libre-not-applied-title">{{ $t('editor.textLoss.title') }}</text>
+        <text class="libre-not-applied-reason" user-select>{{ textLossMessage() }}</text>
+        <text v-for="(line, i) in textLossLines()" :key="i" class="libre-not-applied-reason libre-text-loss-line" user-select>{{ line }}</text>
+        <text v-if="textLossPreviousName" class="libre-not-applied-reason" user-select>{{ $t('editor.textLoss.previousLeft', { previous: textLossPreviousName }) }}</text>
+      </view>
+      <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="textLossCopyName = ''">×</button>
+    </view>
+    <!-- 改字 stale 提示条：非阻塞，不依赖审阅面板开着 -->
+    <EvidenceStaleBar
+      :items="staleItems"
+      @keep="onStaleKeep"
+      @locate="onEvidenceLocate"
+      @ignore="onStaleIgnore"
+    />
     </EditorNoticeRow>
     <!-- review-overview-open：审阅概览现在浮在画布右侧（不挤宽画布），画布上的
          宿主浮层据此让出面板宽度，见样式 .libre-review-overview 之后那一段。 -->
@@ -211,40 +244,6 @@
       />
       <view class="libre-canvas-wrap">
         <view :id="hostId" class="libre-host" :class="{ 'libre-host-loading': loadingOverlayVisible }"></view>
-        <!-- 修改未生效（V01）：浮在画布顶部，不占版面，标尺、正文和选区都不动 -->
-        <view v-if="inputError" class="libre-not-applied" role="alert">
-          <view class="libre-not-applied-text">
-            <text class="libre-not-applied-title">{{ inputErrorTitle || $t('editor.notApplied.title') }}</text>
-            <text class="libre-not-applied-reason" user-select>{{ inputError }}</text>
-          </view>
-          <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="closeInputError">×</button>
-        </view>
-        <!-- dev-board#2775: the file was changed outside the editor; the save went to a copy and the editor reloaded -->
-        <view v-else-if="diskConflictCopyName" class="libre-not-applied libre-disk-conflict" role="alert">
-          <view class="libre-not-applied-text">
-            <text class="libre-not-applied-title">{{ $t('editor.diskConflict.title') }}</text>
-            <text class="libre-not-applied-reason" user-select>{{ $t('editor.diskConflict.copySaved', { name: diskConflictCopyName }) }}</text>
-          </view>
-          <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="diskConflictCopyName = ''">×</button>
-        </view>
-        <!-- dev-board#2775: the save would have changed text nobody edited; it went to a copy, the file is unchanged -->
-        <view v-else-if="textLossCopyName && !openNoticeHoldsCopy" class="libre-not-applied libre-text-loss" role="alert">
-          <view class="libre-not-applied-text">
-            <text class="libre-not-applied-title">{{ $t('editor.textLoss.title') }}</text>
-            <text class="libre-not-applied-reason" user-select>{{ textLossMessage() }}</text>
-            <text v-for="(line, i) in textLossLines()" :key="i" class="libre-not-applied-reason libre-text-loss-line" user-select>{{ line }}</text>
-            <text v-if="textLossPreviousName" class="libre-not-applied-reason" user-select>{{ $t('editor.textLoss.previousLeft', { previous: textLossPreviousName }) }}</text>
-          </view>
-          <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="textLossCopyName = ''">×</button>
-        </view>
-        <!-- 改字 stale 提示条：绝对定位叠在画布顶部，非阻塞；不依赖审阅面板开着 -->
-        <EvidenceStaleBar
-          class="libre-stale-bar"
-          :items="staleItems"
-          @keep="onStaleKeep"
-          @locate="onEvidenceLocate"
-          @ignore="onStaleIgnore"
-        />
         <!-- 证据关联投放层（EvidenceLink）：画布是 webview/iframe，HTML5 拖放事件落在它
              的文档里而不是宿主，外层容器直接绑 @drop 收不到。所以文件树/暂存区一开始
              拖（uni 事件 file-drag-start）就在画布上铺一层透明接收层，drop 落在这层上。
@@ -6173,17 +6172,13 @@ export default {
 .libre-memory-renew-card { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(420px, calc(100% - 32px)); padding: 16px; border-radius: 8px; background: var(--awd-surface); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); }
 .libre-memory-renew-title { font-size: 14px; color: var(--awd-text); text-align: center; }
 .libre-memory-renew-input { box-sizing: border-box; width: 100%; height: 72px; padding: 6px 8px; font-size: 14px; border: 1px solid var(--awd-border); border-radius: 6px; background: var(--awd-surface); color: var(--awd-text); }
-.libre-not-applied { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 28; box-sizing: border-box;
-  display: flex; align-items: flex-start; gap: 8px; width: max-content; max-width: min(560px, calc(100% - 24px)); padding: 8px 12px;
-  border: 1px solid var(--awd-border); border-inline-start: 3px solid var(--awd-danger); border-radius: 6px;
-  background: var(--awd-surface); box-shadow: var(--awd-shadow-md); font-size: 13px; line-height: 1.5; }
+.libre-not-applied { box-sizing: border-box; display: flex; align-items: flex-start; gap: 8px; padding: 6px 12px;
+  border-inline-start: 3px solid var(--awd-danger); background: var(--awd-surface); font-size: 13px; line-height: 1.5; }
 .libre-not-applied-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .libre-not-applied-title { font-weight: 600; color: var(--awd-danger-text); }
 .libre-not-applied-reason { color: var(--awd-text); }
 .libre-text-loss-line { margin-top: 2px; padding-inline-start: 12px; }
-.libre-not-applied button { flex-shrink: 0; margin: 0; padding: 0 6px; font-size: 18px; line-height: 20px; background: transparent; color: var(--awd-text-2); }
-.libre-body.review-overview-open .libre-not-applied { left: calc(50% - 160px); max-width: min(560px, calc(100% - 344px)); }
-.libre-body.review-overview-open.review-en .libre-not-applied { left: calc(50% - 216px); max-width: min(560px, calc(100% - 456px)); }
+.libre-not-applied button { flex-shrink: 0; margin: 0; margin-inline-start: auto; padding: 0 6px; font-size: 18px; line-height: 20px; background: transparent; color: var(--awd-text-2); }
 .libre-input-error button { margin: 0 0 0 auto; padding: 0 8px; font-size: 18px; line-height: 24px; background: transparent; color: inherit; }
 .libre-open-notice-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .libre-editor-wrapper { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--awd-surface); }
@@ -6238,14 +6233,11 @@ export default {
 .libre-save-state.error { color: var(--awd-danger); }
 
 /* 概览打开时，画布上的宿主浮层让出面板那 320px（= ReviewPanel .rp 的宽度），画布本身
-   不挤宽。不让的话：保存失败的「重试」、改字 stale 条右侧的 保留/打开/忽略、拖拽关联
-   投放框的右半边与居中提示都被压在面板底下，看不见也点不到。 */
+   不挤宽。不让的话：拖拽关联投放框的右半边与居中提示都被压在面板底下，看不见也点不到。 */
 .libre-body.review-overview-open .libre-float { right: calc(320px + 16px); }
-.libre-body.review-overview-open .libre-stale-bar,
 .libre-body.review-overview-open .libre-evidence-drop { right: 320px; }
 /* 英文面板 432px（dev-board#874，= ReviewPanel .rp.rp-en）。 */
 .libre-body.review-overview-open.review-en .libre-float { right: calc(432px + 16px); }
-.libre-body.review-overview-open.review-en .libre-stale-bar,
 .libre-body.review-overview-open.review-en .libre-evidence-drop { right: 432px; }
 /* EvidenceLink 拖放：整个编辑器描一圈边，画布上铺透明接收层；悬停时加深 */
 .libre-editor-wrapper.evidence-drop-armed { box-shadow: inset 0 0 0 2px var(--awd-accent); }
