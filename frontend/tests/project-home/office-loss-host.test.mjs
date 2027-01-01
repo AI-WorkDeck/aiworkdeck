@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createInputRecorder } from '../../src/utils/officeInputRecovery.js'
+import { pageUrl } from '../../../shared/page-url.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -16,9 +17,9 @@ const draft = { id: 'draft-one', revision: 1, sourceSha256: 'b'.repeat(64), find
   context: { actorId: 3, fileUid: 'stable-file', documentSession: 'open-one' } }
 
 function vm({ inputWrite = async () => {}, choose, persist = async () => true, copy = async () => true, base = 'https://synthetic.example' } = {}) {
-  const options = new Function('createInputRecorder', 'officeInputStore', 'OfficeLossDecision', 'confirmOfficeDraft', 'showDialog', 'getFileBytesUrl',
+  const options = new Function('pageUrl', 'createInputRecorder', 'officeInputStore', 'OfficeLossDecision', 'confirmOfficeDraft', 'showDialog', 'getFileBytesUrl',
     'getCurrentUser', 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'setGlobalOverlay', body)(
-    createInputRecorder, () => ({ write: inputWrite }), OfficeLossDecision, persist, choose, id => `${base}/api/files/${id}/download`,
+    pageUrl, createInputRecorder, () => ({ write: inputWrite }), OfficeLossDecision, persist, choose, id => `${base}/api/files/${id}/download`,
     () => ({ id: 3 }), null, null, null, () => {})
   const instance = { file: { id: 7, uid: 'stable-file', name: 'contract.docx' }, projectId: 9,
     _backendSaveContext: 1, $t: (key, values) => values?.items ? `${key}: ${values.items}` : key }

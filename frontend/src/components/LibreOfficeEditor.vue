@@ -308,6 +308,7 @@ import EvidenceStaleBar from '@/components/EvidenceStaleBar.vue'
 import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath, labelExportedPdf, getAiConfig, getFileDetail, restoreFile } from '@/services/api.js'
 import { createInputRecorder } from '@/utils/officeInputRecovery.js'
 import { officeInputStore } from '@/services/officeInputRecovery.js'
+import { pageUrl } from '../../../shared/page-url.mjs'
 import { getAuthHeaders, getCurrentUser } from '@/utils/auth.js'
 import { findRevisionsNotShown } from '@/utils/docxRevisionCheck.js'
 import { draftLoadOptions, resolveCurrentUserId } from '@/utils/ownBlankDraft.js'
@@ -4096,7 +4097,7 @@ export default {
         })
         this._officeLossDecision.open(documentKey)
       }
-      const scope = `${new URL(getFileBytesUrl(file.id), globalThis.location?.href).origin}/${draft.context.actorId}/${projectId}/${draft.context.fileUid}`
+      const scope = `${pageUrl(getFileBytesUrl(file.id)).origin}/${draft.context.actorId}/${projectId}/${draft.context.fileUid}`
       this.officeLossWaiting = true
       this.dirty = true
       this.officeRecoveryError = ''

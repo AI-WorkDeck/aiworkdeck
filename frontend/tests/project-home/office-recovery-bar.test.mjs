@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { localContentUrl } from '../../src/utils/localContentProtocol.js'
 import { withInputPresence } from '../../src/utils/officeInputRecovery.js'
+import { pageUrl } from '../../../shared/page-url.mjs'
 
 const source = readFileSync(new URL('../../src/components/OfficeRecoveryBar.vue', import.meta.url), 'utf8')
 const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
@@ -34,8 +35,8 @@ test('an ordinary contract opens without an error when the web page and its API 
   const store = readFileSync(new URL('../../src/services/officeInputRecovery.js', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace('export function officeInputStore', 'function officeInputStore') + '\nreturn officeInputStore'
   let scope
-  const openStore = new Function('getFileBytesUrl', 'getCurrentUser', 'localContentUrl', 'browserInputStore', 'withInputPresence', store)(
-    id => `/api/files/${id}/download`, () => ({ id: 3 }), localContentUrl,
+  const openStore = new Function('pageUrl', 'getFileBytesUrl', 'getCurrentUser', 'localContentUrl', 'browserInputStore', 'withInputPresence', store)(
+    pageUrl, id => `/api/files/${id}/download`, () => ({ id: 3 }), localContentUrl,
     value => { scope = value; return { list: async () => [], write: async () => {} } }, withInputPresence)
   globalThis.location = { href: 'https://office.example/#/pages/project-overview/project-overview?id=9' }
   try {

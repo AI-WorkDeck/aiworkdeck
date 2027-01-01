@@ -12,6 +12,23 @@ test('only authenticated official cloud mutations require a snapshot', () => {
   assert.equal(needsCloudEpoch(cn, 'GET', auth), false)
   assert.equal(needsCloudEpoch(cn, 'POST', {}), false)
 })
+test('a page on the official cloud marks its relative writes; a self-hosted page does not', async () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'location')
+  const at = href => Object.defineProperty(globalThis, 'location', { value: { href }, configurable: true })
+  const loads = []
+  const gate = createCloudEpochGate(async origin => { loads.push(origin); return { cloudAccess: { epoch: 7 } } })
+  try {
+    at('https://addin.aiworkdeck.com/app/#/pages/x')
+    assert.deepEqual(await gate.headers('/api/files/42/content', 'PUT', auth), { 'X-Cloud-Epoch': '7' })
+    assert.deepEqual(loads, ['https://addin.aiworkdeck.com'])
+    at('https://selfhost.invalid/app/#/pages/x')
+    assert.deepEqual(await gate.headers('/api/files/42/content', 'PUT', auth), {})
+    assert.equal(loads.length, 1)
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'location', before)
+    else delete globalThis.location
+  }
+})
 test('concurrent requests share one frozen snapshot; region and identity do not', async () => {
   const loads = []
   const gate = createCloudEpochGate(async (origin, headers) => { loads.push([origin, headers]); return { cloudAccess: { epoch: loads.length } } })
