@@ -131,12 +131,21 @@ export default {
 
 // ---------- server: the build, a text box in place of the engine page, a backend that answers what is asked ----------
 const LINE = 24
-// The relay messages are the ones src/zetaoffice/editor-main.js sends for the user's own mouse and keyboard.
+// The relay messages are the ones src/zetaoffice/editor-main.js sends for the user's own mouse and keyboard, and its
+// answers when it is made active or given the keyboard: until it answers, the editor keeps what is typed to itself.
 const ENGINE = `<!doctype html><meta charset=utf-8><style>html,body{margin:0;height:100%}textarea{display:block;width:100%;height:100%;border:0;padding:0 8px;font:16px/${LINE}px sans-serif;box-sizing:border-box}</style>
 <textarea id=t>${Array.from({ length: 60 }, (_, i) => `第${i + 1}行 甲方应于三十日内付款，逾期按日计算违约金`).join('\n')}</textarea>
 <script>const send = m => parent.postMessage({ __lo: 'lo-relay', ...m }, location.origin)
 for (const type of ['pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(type, () => send({ type: 'pointer', down: type === 'pointerdown' }), true)
-document.addEventListener('keydown', e => send({ type: 'user-input', edit: e.key.length === 1 }), true)</script>`
+document.addEventListener('keydown', e => send({ type: 'user-input', edit: e.key.length === 1 }), true)
+let active = false
+addEventListener('message', ({ data: m }) => {
+  if (m?.__lo !== 'lo-relay' || !['set-active', 'focus-editor'].includes(m.type)) return
+  const t = document.getElementById('t'), waking = m.type === 'set-active'
+  if (waking) active = !!m.active
+  if (active && !(waking && m.focus === false)) { window.focus(); t.focus() }
+  send({ type: waking ? 'active-ack' : 'focus-ack', epoch: m.epoch, active, focused: active && document.hasFocus() && document.activeElement === t })
+})</script>`
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' }
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(req.url.split('?')[0]), kept = new URLSearchParams(req.headers.cookie?.match(/kept=([^;]*)/)?.[1] || '')
@@ -269,6 +278,7 @@ async function typeAfter(page, frame, act) {
   await page.mouse.click(box.x + 120, box.y + box.height - LINE * 4); await wait(600)
   const at = await frame.evaluate(() => { const t = document.getElementById('t'); t.setSelectionRange(3, 3); return t.value.length })
   try { await act() } catch (e) { return e.message }
+  await wait(150) // nobody types sooner after a click
   await page.keyboard.type('Z'); await wait(60)
   return frame.evaluate((before, t = document.getElementById('t')) => t.value.length === before + 1 && t.value[3] === 'Z' && t.selectionStart === 4 ? 'typed' : t.value.length === before ? 'the letter is lost' : 'the letter went elsewhere', at)
 }
@@ -295,7 +305,8 @@ try {
     // where the edits went is readable on the single line, whatever else the open-time check has to say
     for (const width of [520, 1280]) {
       await page.setViewport({ width, height: 800 })
-      await page.evaluate(() => window.__qa.step('open-notice', 1)); await page.evaluate(() => window.__qa.step('text-loss', 0)); await wait(150)
+      for (const [name, i] of [['open-notice', 0], ['open-notice', 1], ['text-loss', 0]]) await page.evaluate((n, at) => window.__qa.step(n, at), name, i)
+      await wait(150)
       const line = await page.evaluate(() => { const row = document.querySelector('.libre-body').getBoundingClientRect(); return document.elementFromPoint(row.left + row.width * 0.3, row.top - 14)?.closest('uni-text')?.textContent })
       check(!!line?.includes('（副本）.docx'), `${kind} at ${width}: the copy the edits went to is named on the single line, got ${JSON.stringify(line?.slice(0, 60))}`)
       await page.screenshot({ path: path.join(out, `${kind}-copy-${width}.png`) })
@@ -381,8 +392,8 @@ try {
         await page.focus('.enr-toggle'); await page.keyboard.press('Enter'); await wait(50)
         check(await isOpen() && await page.evaluate(() => document.activeElement.className === 'enr-toggle'), `${kind} at ${width}: opened with the keyboard, the button keeps the keyboard`)
         if (kind === 'docx') {
-          await page.click('.libre-author-prompt-input'); await page.keyboard.type('ab'); await wait(50)
-          check(await page.evaluate(() => window.__ed.authorPromptInput === 'ab'), `${kind} at ${width}: the name asked for can still be typed`)
+          await page.click('.libre-author-prompt-input'); await page.keyboard.type('ab')
+          check(await page.waitForFunction(() => window.__ed.authorPromptInput === 'ab', { timeout: 2000 }).then(() => true, () => false), `${kind} at ${width}: the name asked for can still be typed`)
           await page.evaluate(() => { window.__ed.authorPromptInput = '' })
         }
         await page.evaluate(() => window.__ed.$refs.noticeRow.documentInput({ type: 'user-input', edit: true }))
