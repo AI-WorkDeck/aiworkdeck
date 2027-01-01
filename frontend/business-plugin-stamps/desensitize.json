@@ -13,8 +13,8 @@
     "16252c537e917d14df3892f8fd01e553a4f5c5544271a77fe42480df8c5d0610  frontend/scripts/panel-messages.mjs",
     "36dea0cfff90082784b9fdf123e6a0e5fab6fd73e442a7c489035d0ca12f6d79  frontend/scripts/patch-uni-compiler-shared.mjs",
     "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
-    "f38851ccee4d696b1b5ef165606bdc15667a91629c5d93ca175201e84598e04d  frontend/src/components/AwdDialog.vue",
-    "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
+    "e2b5ed2d3dc506c01eeafe52ef14aec21435076a3004235dd5aec44ded6c6678  frontend/src/components/AwdDialog.vue",
+    "14eaf3e44ab3a444284182e411e41cd9549f2d8cedf06fb9d453384b01edb844  frontend/src/components/AwdDialogHost.vue",
     "758419d53306b441afcb9de0cc31d436132c1e46fcb5e223e0c2f3cc0f46c963  frontend/src/components/DesensitizePane.vue",
     "af9caf49f4dcf7e93279d62b58ef174d5fa04021f9e0a89940d10880730a4046  frontend/src/locales/ar-SA/account.js",
     "48bdb6e8e9bfcb2a035acf60e437e2530f49150e17b97573aa9cbd252b944f56  frontend/src/locales/ar-SA/common.js",
@@ -78,7 +78,7 @@
     "fa26207df9a8e84dc23e6ebd481522ae55253917245682763c36afe6cdfcb3ad  frontend/src/locales/zh-TW/common.js",
     "880625be84e90fcded2176be8500afdfbe955940e24f1fd57dd0fcfad2c014d4  frontend/src/locales/zh-TW/panels.js",
     "de6737505bf3a816a4392e937022a1cf6d66171f0074850a7b0cba6086f28c43  frontend/src/utils/dialog.js",
-    "478ce3f14793d89f3332adef7ebb538befb14cbac280cd465ad203efeb40f19f  frontend/src/utils/dialogCore.js",
+    "1d9d58bbd58046e156e7e3ba4f2d2bf3d3cb542ecf651887cb8d30e01320d218  frontend/src/utils/dialogCore.js",
     "6d955cb5d227902fa9d07922eb6fb2504f7de0cbd3fb42a3150c06b5130ac685  frontend/src/utils/modalEscape.js",
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
     "368824b7464f092dec46e71e5e704effd0135aa999191eab8817fc9499753eae  frontend/vite.business-plugins.config.js",
@@ -98,11 +98,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/desensitize/web/assets/index-B0ekNl3o.css",
-    "b51b39db1ea9a2d726346bc5f0fa0887f3fd8d917dd9e6bd1ce26da7d55fa356  official-plugins/desensitize/web/assets/index-xksNlHyY.js",
-    "3145a2b595cd6a208df57beaa294742980c8f2199f7978ab707d7d40adbb12a4  official-plugins/desensitize/web/assets/pages-panel.BICTKa_l.js",
+    "ffd83e7161b901fa4f0cd85201eb78a42934dd2659e5a1db5e4df21f0039fcca  official-plugins/desensitize/web/assets/index-BUd0GEt9.js",
+    "7fd6d13d482dd26020d4335ad0d143fa227c07be9df47c89be2b38b5aa3ad6fe  official-plugins/desensitize/web/assets/index-fyfyr3w2.css",
+    "2a72f944e6b9683984aef11b6ab0ef3c9734b81fb32fa39805eb8c5e4a1a04c3  official-plugins/desensitize/web/assets/pages-panel.CyMu2yml.js",
     "03cd73e7314dd2564396203d9e89a84f0280ad4d181a3d6b3d73bb991a634da9  official-plugins/desensitize/web/assets/panel-Bi0ieQQK.css",
     "ccb52b5b07f98804f32f665090f1e341c9032687e16f3521466ce6d8277c5b77  official-plugins/desensitize/web/assets/uni.e5a378a4.css",
-    "16a2c54334b717b2bc9df26c5122c8c1f580060a4a0685c3d768d9cc1fdcfcf4  official-plugins/desensitize/web/index.html"
+    "487c1876f331ae6d22ec1766378dcb2c07019fdd02541cdd02c09d8e75944220  official-plugins/desensitize/web/index.html"
   ]
 }
