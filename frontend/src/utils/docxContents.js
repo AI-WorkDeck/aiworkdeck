@@ -20,8 +20,16 @@ export const isContentsName = name => name.startsWith(PLACE)
 const plain = text => text.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&apos;', "'").replaceAll('&amp;', '&')
 const escaped = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 /** The same XML for reading with patterns: no tags in comments or processing instructions, and no CDATA sections. Writer writes none of them. */
-export const legible = xml => xml.includes('<!') || xml.includes('<?', 1)
-  ? xml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?(?!xml\s)[\s\S]*?\?>/g, (all, words) => words === undefined ? '' : escaped(words)) : xml
+export function legible(xml) {
+  if (!xml.includes('<!') && !xml.includes('<?', 1)) return xml
+  const kept = []
+  let at = 0
+  for (const m of xml.matchAll(/<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?(?!xml\s)[\s\S]*?\?>/g)) {
+    kept.push(xml.slice(at, m.index), escaped(m[1] || ''))
+    at = m.index + m[0].length
+  }
+  return kept.join('') + xml.slice(at)
+}
 const units = text => text.match(/&[^;]*;|[\s\S]/g) || [] // what counts as one character of a w:t
 const SHOWN = { tab: '\t', br: '\n', cr: '\n', noBreakHyphen: '\u2011', softHyphen: '\u00ad' }
 const targetOf = code => code.match(/^\s*PAGEREF\s+"?([^\s"\\]+)/i)?.[1] || code.match(/^\s*HYPERLINK\s[\s\S]*?\\l\s+"?([^\s"\\]+)/i)?.[1]
