@@ -66,6 +66,8 @@ test('a saved file without w:compat, or with an empty one, gets one', async () =
   assert.equal(await saved(opened, settingsOf('<w:zoom/><m:mathPr/>')), `<w:zoom/>${compat}<m:mathPr/>`)
   assert.equal(await saved(opened, settingsOf('<w:zoom/><w:compat/><w:rsids/>')), `<w:zoom/>${compat}<w:rsids/>`)
   assert.equal(await saved(opened, settingsOf('<w:zoom/>')), `<w:zoom/>${compat}`)
+  const spacing = '<w:characterSpacingControl w:val="compressPunctuation"/>', layout = '<w:compat><w:useFELayout/></w:compat>'
+  assert.equal(await saved(settingsOf(spacing + layout), settingsOf('<w:zoom/><w:compat/><w:rsids/>')), `<w:zoom/>${spacing}${layout}<w:rsids/>`)
 })
 test('another prefix, the strict namespace and a start tag with its end tag are read', async () => {
   const opened = settingsOf('<x:characterSpacingControl x:val="compressPunctuation"></x:characterSpacingControl><x:compat><x:useFELayout x:val="0"/></x:compat>', 'x', 'http://purl.oclc.org/ooxml/wordprocessingml/main')

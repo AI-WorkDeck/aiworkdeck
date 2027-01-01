@@ -105,7 +105,7 @@ export function mergeWordSettings(opened, saved) {
     if (savedCompat && !savedCompat.empty) place(savedCompat, COMPAT_ORDER, switches)
     else {
       const text = `<${to.prefix}:compat>${switches.sort((a, b) => rank(COMPAT_ORDER, a.name) - rank(COMPAT_ORDER, b.name)).map(one => one.text).join('')}</${to.prefix}:compat>`
-      if (savedCompat) edits.push({ at: savedCompat.start, rank: 0, until: savedCompat.end, text })
+      if (savedCompat) edits.push({ at: savedCompat.start, rank: rank(SETTINGS_ORDER, 'compat'), until: savedCompat.end, text })
       else settings.push({ name: 'compat', text })
     }
   }
