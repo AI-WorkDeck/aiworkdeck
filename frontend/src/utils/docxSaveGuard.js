@@ -312,7 +312,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
   const explained = async name => {
     const xml = await (await JSZip.loadAsync(result.bytes)).file(name).async('string'), before = fieldCodeCheck()
     if (Date.now() >= deadline) await checkPart(new JSZip().file(name, xml).file(name), Infinity, before.onTag, before.onText)
-    return before.found().length + (xml.match(/ADDIN\s+awdw\s/g) || []).length
+    return before.found().length + (xml.match(/ADDIN\s+awdl?w\s/g) || []).length
   }
   const output = () => bytes === result.bytes ? result : { ...result, bytes, size: bytes.length }
   const mustReject = name => corePart.test(name) && baseline !== null && !baseline.has(name)
