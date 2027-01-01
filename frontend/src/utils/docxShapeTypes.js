@@ -5,8 +5,8 @@
 // a <v:shapetype> in the same part. The engine writes each definition once per file, so the watermark of a second header
 // has none, and at times writes it only into mc:Fallback, which Word does not read. Without it Word draws nothing and says
 // nothing. An export gets it back: from the opened file, or else from where the export itself has it.
-// The engine also works out the height of such a shape anew from the font it has, so a watermark comes back flatter, or runs
-// off the page. One that is still as opening left it gets the size, place and turn the opened file gave it.
+// The engine also works out the height of such a shape anew from the font it has, so a watermark mostly comes back flatter.
+// One that is still as opening left it gets the size, place and turn the opened file gave it.
 
 import JSZip from 'jszip'
 import { rewriteZipPart } from './docxAppProps.js'
