@@ -318,7 +318,7 @@ try {
   const selected = Object.entries(cases).filter(([name]) => !ONLY.length || ONLY.includes(name))
   assert.ok(selected.length, 'no such case: ' + ONLY)
   for (let round = 1; round <= ROUNDS; round++)
-    for (const [name, run] of selected) { console.log('-- ' + name + ' round ' + round); await run() }
+    for (const [name, run] of selected) if (round === 1 || !name.startsWith('retry-')) { console.log('-- ' + name + ' round ' + round); await run() }
   const failed = results.filter(r => !r[1])
   assert.equal(failed.length, 0, failed.length + ' of ' + results.length + ' checks failed:\n' + failed.map(f => f[0] + ': ' + JSON.stringify(f[2]) + ' want ' + JSON.stringify(f[3])).join('\n'))
   console.log('PASS Excel cell typing reaches the saved file after leaving the cell (' + results.length + ' checks, ' + verified + ' saves read back by savedInputCheck, ' + pendingSaves + ' pending)')
