@@ -72,6 +72,7 @@ function maintenanceError(until) {
 // These POSTs only read; for them, as for GET, a 502 stays an ordinary error.
 const READ_ONLY_POST = new RegExp('/api/(auth/|skills/import/(skill-md/preview|tabular-skill)|sensitive/preview|storage/version-space/check'
   + '|projects/[^/]+/(search|archive/verify)|cloud/projects/[^/]+/check|mobile-receive/(check|connection-check)'
+  + '|plugins/[^/]+/(bid-leads/status|projects/[^/]+/docs/[^/]+/get)'
   + '|mcp/(connections/[^/]+/test|import/preview)|connectors/courtlistener/test|account/captcha-challenge)(?=[/?]|$)|/completion/lookup(?=[/?]|$)')
 
 function changesSomething(url, method) {
@@ -88,10 +89,11 @@ function maybeProcessedError(url, status, data, method) {
       // Nothing was changed: an ordinary failure, without the proxy's sentence about checking first
       return marked ? Object.assign(new Error(t('common.requestFailedWithStatus', { status })), { status }) : null
     }
-    // The backend itself answers 502 in a few places and says why; the proxy marks its answer or sends a page
-    if (!marked && typeof body?.message === 'string' && body.message) return null
   } else if (!marked) return null
-  return Object.assign(new Error(t('errors.maybeProcessed')), { name: 'MaybeProcessedError', status: 502, maybeProcessed: true })
+  // A sentence of the server's own is kept, it is no less uncertain; the proxy's bare words or page get ours
+  const own = !marked && typeof body?.message === 'string' && !/^\s*(502\s+)?(bad gateway\s*)?$/i.test(body.message) ? body.message : ''
+  return Object.assign(new Error(own || t('errors.maybeProcessed')),
+    { name: 'MaybeProcessedError', status: 502, maybeProcessed: true }, own ? { data: body } : null)
 }
 
 function baseOf(url) {

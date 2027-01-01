@@ -81,3 +81,9 @@ test('a place with its own failure sentence keeps it, except for maintenance and
   assert.equal(say(Object.assign(new Error('Under maintenance'), { name: 'MaintenanceError' })), 'Under maintenance')
   assert.equal(say(Object.assign(new Error('May have been processed'), { name: 'MaybeProcessedError' })), 'May have been processed')
 })
+
+test('a lost answer keeps a readable sentence of the server, never technical text', () => {
+  const say = (message) => errorTextFor(Object.assign(new Error(message), { name: 'MaybeProcessedError', status: 502, maybeProcessed: true }), 'Save failed', (k) => k)
+  assert.equal(say('The case library can not be reached'), 'The case library can not be reached')
+  for (const raw of ['java.net.ConnectException: Connection reset', '{"error":"x"}', '<html>502</html>']) assert.equal(say(raw), 'errors.maybeProcessed', raw)
+})

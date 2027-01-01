@@ -246,6 +246,7 @@ export default {
     "copying": "Salvataggio della copia…",
     "copySaved": "Salvato come {name} (stessa password)",
     "copyFailed": "Impossibile salvare la copia: {reason}",
+    "copyUnsure": "Non è certo che la copia sia stata creata. Controlli la cartella.",
     "readOnlyOldFormat": "Formato Office precedente (prima di Office 97) — sola lettura",
     "saveCopyPlain": "Salva come .{ext} e apri",
     "copySavedPlain": "Salvato come {name}",

@@ -202,7 +202,8 @@ function isTechnical(msg) {
  */
 export function errorTextFor(err, fallbackText, translate, ctx = {}) {
   // the sentence with the expected time, or "may already have been processed" (dev-board#3198)
-  if (err?.name === 'MaintenanceError' || err?.name === 'MaybeProcessedError') return err.message
+  if (err?.name === 'MaintenanceError') return err.message
+  if (err?.name === 'MaybeProcessedError') return isTechnical(err.message) ? translate('errors.maybeProcessed') : err.message
   if (ctx.fixed) return fallbackText
   const m = toUserMessage(err, ctx)
   const msg = typeof err === 'string' ? err.trim() : (err && typeof err.message === 'string' ? err.message.trim() : '')

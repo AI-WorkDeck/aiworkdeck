@@ -246,6 +246,7 @@ export default {
     "copying": "Menyimpan salinan…",
     "copySaved": "Disimpan sebagai {name} (kata sandi sama)",
     "copyFailed": "Gagal menyimpan salinan: {reason}",
+    "copyUnsure": "Belum pasti apakah salinan sudah dibuat. Silakan periksa foldernya.",
     "readOnlyOldFormat": "Format Office lama (sebelum Office 97) — hanya baca",
     "saveCopyPlain": "Simpan sebagai .{ext} dan buka",
     "copySavedPlain": "Disimpan sebagai {name}",

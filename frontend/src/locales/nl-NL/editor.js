@@ -246,6 +246,7 @@ export default {
     "copying": "Kopie opslaan…",
     "copySaved": "Opgeslagen als {name} (zelfde wachtwoord)",
     "copyFailed": "Kopie kon niet worden opgeslagen: {reason}",
+    "copyUnsure": "Het is niet zeker of de kopie is gemaakt. Controleer de map.",
     "readOnlyOldFormat": "Ouder Office-formaat (vóór Office 97) — alleen-lezen",
     "saveCopyPlain": "Opslaan als .{ext} en openen",
     "copySavedPlain": "Opgeslagen als {name}",

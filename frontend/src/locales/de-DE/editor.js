@@ -246,6 +246,7 @@ export default {
     "copying": "Kopie wird gespeichert…",
     "copySaved": "Gespeichert als {name} (gleiches Kennwort)",
     "copyFailed": "Kopie konnte nicht gespeichert werden: {reason}",
+    "copyUnsure": "Es ist unklar, ob die Kopie erstellt wurde. Bitte sehen Sie im Ordner nach.",
     "readOnlyOldFormat": "Älteres Office-Format (vor Office 97) – schreibgeschützt",
     "saveCopyPlain": "Als .{ext} speichern und öffnen",
     "copySavedPlain": "Gespeichert als {name}",

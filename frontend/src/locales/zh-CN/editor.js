@@ -253,6 +253,7 @@ export default {
     copying: '正在另存…',
     copySaved: '已另存为 {name}（同一密码）',
     copyFailed: '另存失败：{reason}',
+    copyUnsure: '不确定副本有没有建成，请到文件夹里看一下',
     readOnlyOldFormat: '旧版格式文件（早于 Office 97），只读',
     saveCopyPlain: '另存为 .{ext} 并打开',
     copySavedPlain: '已另存为 {name}',

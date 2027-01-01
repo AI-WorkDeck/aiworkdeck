@@ -36,7 +36,8 @@ public final class ServerMaintenance {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(4);
     private static final long CHECK_AGAIN_MS = 30_000;
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER = new ObjectMapper()
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     private record State(OffsetDateTime until, long nextProbe) {}
 

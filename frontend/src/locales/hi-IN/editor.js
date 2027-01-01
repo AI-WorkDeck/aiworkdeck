@@ -246,6 +246,7 @@ export default {
     "copying": "कॉपी सहेजी जा रही है…",
     "copySaved": "{name} के रूप में सहेजा गया (वही पासवर्ड)",
     "copyFailed": "कॉपी सहेजी नहीं जा सकी: {reason}",
+    "copyUnsure": "यह पक्का नहीं है कि प्रति बनी या नहीं। कृपया फ़ोल्डर में देखें",
     "readOnlyOldFormat": "पुराना Office फ़ॉर्मैट (Office 97 से पहले) — केवल पढ़ने के लिए",
     "saveCopyPlain": ".{ext} के रूप में सहेजें और खोलें",
     "copySavedPlain": "{name} के रूप में सहेजा गया",

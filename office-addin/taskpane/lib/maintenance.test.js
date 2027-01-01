@@ -234,15 +234,21 @@ test('a 502 on something that changes or charges: sent once, says it may be done
   assert.equal(serverMaintenance.active, false)
   // Reading is an ordinary failure
   await assert.rejects(fetchMyProjects(SETTINGS), (e) => !e.maybeProcessed)
-  // The backend's own 502 keeps its own words
-  globalThis.fetch = async () => json({ code: 1, message: 'upstream busy' }, 502)
-  await assert.rejects(postChat(SETTINGS, {}), (e) => !e.maybeProcessed)
-  // Its words differ, but it is not sent again either
-  for (const send of [() => createPull(SETTINGS, { requestId: 'r-2' }), () => saveToProject(SETTINGS, 5, 7)]) {
+  // With a sentence of its own it is no less uncertain; the sentence is kept
+  for (const send of sends) for (const code of [1, 502]) {
     let sent = 0
-    globalThis.fetch = async () => { sent++; return json({ code: 502, message: 'upstream busy' }, 502) }
-    await assert.rejects(send, (e) => !e.maybeProcessed)
+    globalThis.fetch = async () => { sent++; return json({ code, message: 'upstream busy' }, 502) }
+    await assert.rejects(send, (e) => e.maybeProcessed === true && e.status === 502 && e.message === 'upstream busy', String(send))
     assert.equal(sent, 1, String(send))
+  }
+  await assert.rejects(fetchMyProjects(SETTINGS), (e) => !e.maybeProcessed)
+  // The proxy's bare words are nobody's sentence
+  globalThis.fetch = async () => json({ code: 502, message: 'Bad Gateway' }, 502)
+  await assert.rejects(postChat(SETTINGS, {}), maybe)
+  // Every other refusal stays what it was
+  for (const status of [429, 500, 504]) {
+    globalThis.fetch = async () => json({ code: status, message: 'busy' }, status)
+    await assert.rejects(postChat(SETTINGS, {}), (e) => !e.maybeProcessed && !e.maintenance, String(status))
   }
   // The proxy's answer as JSON is marked; its sentence, written in two languages, is never shown
   globalThis.fetch = async () => json({ code: 502, reason: 'maybe_processed', message: '甲 / A' }, 502)

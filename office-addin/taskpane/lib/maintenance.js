@@ -93,9 +93,10 @@ export async function maintenanceFetch(url, options) {
   const marked = answer?.reason === 'maybe_processed'
   // Reading: an ordinary 502, without the proxy's sentence about checking first
   if (onlyReads(url, options)) return marked ? new Response(null, { status: 502 }) : response
-  // The backend itself answers 502 in a few places and says why; the proxy marks its answer or sends a page
-  if (!marked && answer?.message) return response
-  throw Object.assign(new Error(t('maybeProcessed')), { name: 'MaybeProcessedError', status: 502, maybeProcessed: true })
+  // A sentence of the server's own is kept, it is no less uncertain; the proxy's bare words or page get ours
+  const own = !marked && typeof answer?.message === 'string' && !/^\s*(502\s+)?(bad gateway\s*)?$/i.test(answer.message) ? answer.message : ''
+  throw Object.assign(new Error(own || t('maybeProcessed')),
+    { name: 'MaybeProcessedError', status: 502, maybeProcessed: true }, own ? { data: answer } : null)
 }
 
 /** Ask again now: Retry was pressed, or the pane came back to the foreground. */

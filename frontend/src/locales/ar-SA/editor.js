@@ -246,6 +246,7 @@ export default {
     "copying": "جارٍ حفظ النسخة…",
     "copySaved": "تم الحفظ باسم {name} (كلمة المرور نفسها)",
     "copyFailed": "تعذّر حفظ النسخة: {reason}",
+    "copyUnsure": "لا يمكن التأكد من إنشاء النسخة. يُرجى التحقق من المجلد",
     "readOnlyOldFormat": "تنسيق Office قديم (قبل Office 97) — للقراءة فقط",
     "saveCopyPlain": "حفظ بصيغة .{ext} وفتحه",
     "copySavedPlain": "تم الحفظ باسم {name}",

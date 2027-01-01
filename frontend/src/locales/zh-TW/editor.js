@@ -246,6 +246,7 @@ export default {
     "copying": "正在另存…",
     "copySaved": "已另存為 {name}（同一密碼）",
     "copyFailed": "另存失敗：{reason}",
+    "copyUnsure": "不確定副本有沒有建立成功，請到資料夾裡看一下",
     "readOnlyOldFormat": "舊版格式檔案（早於 Office 97），唯讀",
     "saveCopyPlain": "另存為 .{ext} 並開啟",
     "copySavedPlain": "已另存為 {name}",

@@ -527,13 +527,13 @@ public final class LlmErrorClassifier {
         return message != null && BAD_GATEWAY.matcher(message).find();
     }
 
-    private static final java.util.regex.Pattern MAINTENANCE_BODY = java.util.regex.Pattern.compile("\"maintenance\"\\s*:\\s*\\{");
-    private static final java.util.regex.Pattern STATUS_503 = java.util.regex.Pattern.compile(
-            "(?i)(?:status code:?|HTTP)\\s*503\\b|\"code\"\\s*:\\s*503\\b");
+    /** A wrapped text that is only the status 503 and then the whole body. */
+    private static final java.util.regex.Pattern STATUS_503_AND_BODY = java.util.regex.Pattern.compile(
+            "(?is)^\\s*(?:status code:?|HTTP)\\s*503[\\s;:,-]*(?:body:?\\s*)?(\\{.*)$");
 
     /**
-     * The service said it is closed for maintenance (dev-board#3198): HTTP 503 and a {@code maintenance} object in the
-     * body, both. The same words in the body of any other status are only text that somebody quoted.
+     * The service said it is closed for maintenance (dev-board#3198): HTTP 503 whose whole body is valid JSON with a
+     * {@code maintenance} object at the top level. The same words anywhere else are only text that somebody quoted.
      */
     public static boolean isMaintenance(Throwable err) {
         for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
@@ -541,8 +541,13 @@ public final class LlmErrorClassifier {
                     && com.checkba.service.ServerMaintenance.REASON.equals(a.getReason())) return true;
             if (t instanceof com.checkba.service.platform.GatewayException g && g.isMaintenance()) return true;
             String said = t.getMessage();
-            if (said == null || !MAINTENANCE_BODY.matcher(said).find()) continue;
-            if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http ? http.code() == 503 : STATUS_503.matcher(said).find()) return true;
+            if (said == null) continue;
+            if (t instanceof dev.ai4j.openai4j.OpenAiHttpException http) {
+                if (com.checkba.service.ServerMaintenance.in(http.code(), said)) return true;
+                continue;
+            }
+            java.util.regex.Matcher body = STATUS_503_AND_BODY.matcher(said);
+            if (body.find() && com.checkba.service.ServerMaintenance.in(503, body.group(1))) return true;
         }
         return false;
     }

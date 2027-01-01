@@ -246,6 +246,7 @@ export default {
     "copying": "Enregistrement de la copie…",
     "copySaved": "Enregistré sous {name} (même mot de passe)",
     "copyFailed": "Impossible d’enregistrer la copie : {reason}",
+    "copyUnsure": "Impossible de savoir si la copie a été créée. Veuillez vérifier le dossier.",
     "readOnlyOldFormat": "Ancien format Office (antérieur à Office 97) — lecture seule",
     "saveCopyPlain": "Enregistrer en .{ext} et ouvrir",
     "copySavedPlain": "Enregistré sous {name}",

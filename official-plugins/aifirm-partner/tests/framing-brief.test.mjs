@@ -213,3 +213,17 @@ test('maintenance or a plain failure is tried again by the next refresh', async 
     assert.equal(d.created.length, 2, code)
   }
 })
+
+// The same through the page's own code: HTTP answer → error → the code the panel gets.
+test('a 502 with an ordinary message, marked or not, makes one calendar entry', async () => {
+  const src = (p) => readFileSync(new URL('../../../frontend/src/' + p, import.meta.url), 'utf8')
+  const page = src('services/maintenance.js')
+  const classify = new Function('t', page.slice(page.indexOf('const READ_ONLY_POST'), page.indexOf('\nfunction baseOf')) + '\nreturn maybeProcessedError')((k) => k)
+  const stopCode = new Function('return (' + src('components/PluginPane.vue').match(/^const stopCode = (.*)$/m)[1] + ')')()
+  for (const body of [{ code: 502, message: 'Bad Gateway' }, { code: 1, message: 'The server did not answer' }, { code: 502, reason: 'maybe_processed', message: 'x' }, '<html>502</html>']) {
+    const err = classify('/api/calendar/tasks', 502, body, 'POST') || Object.assign(new Error('x'), { status: 502, data: body })
+    const d = calendarDesk([stopCode(err) || 'invoke_failed'])
+    await d.refresh(); await d.refresh(); await d.refresh()
+    assert.equal(d.created.length, 1, JSON.stringify(body))
+  }
+})

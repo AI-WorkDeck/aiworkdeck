@@ -45,17 +45,18 @@
 ## 502：请求可能已经处理
 
 - 502 = 请求已经交给后端、处理到一半断开。不算维护、不带重试时间，也不结束维护状态。网页认 `MaybeProcessedError`（`errors.maybeProcessed`），
-  本机后端信封带 `reason:"maybe_processed"`，AI 气泡用 `AiFailureNotices` 的 `maybeProcessed`。后端自己带 `message` 的 502 照原句显示。
-- 代理的 502 若是 JSON，必须带 `"reason":"maybe_processed"`：尽调等接口自己也答 `{code:502,message}`，光看 `code` 分不开。
-  带这个标记时用各端自己的译文，不显示代理那句双语；只读请求碰到它照平常的 502 处理。
-  这个标记只决定显示哪句；**不自动重发对两种 502 都一样**，判断重发要看状态码 502，不能只看 `maybeProcessed`。
+  本机后端信封带 `reason:"maybe_processed"`，AI 气泡用 `AiFailureNotices` 的 `maybeProcessed`。后端自己带 `message` 的 502 显示原句，
+  但同样算「可能已经处理」：会改东西的请求一律抛带 `maybeProcessed` 的错误（`data` 是原响应体），`message` 是 `Bad Gateway` 或技术性文字时换成我们自己的句子。
+- 代理的 502 若是 JSON，必须带 `"reason":"maybe_processed"`：这个标记只决定显示哪句：带它时用各端自己的译文，不显示代理那句双语；
+  只读请求碰到它照平常的 502 处理。**做没做完只看状态码 502**，不看响应体里有没有标记（`maintenance.js` 的 `maybeProcessedError`、插件的 `maintenanceFetch`）。
 - 会新建、改动或扣费的请求收到 502 **不自动重发，AI 也不换备用模型再问**，提示用户先刷新确认。只读请求照平常的出错提示；
   只读却用 POST 的地址列在两处 `READ_ONLY_POST`（网页、插件），新增这类接口要补进去。
 - 后端直连模型的客户端一律 `maxRetries(0)`，由 `service/ai/RetryingChatModel` 决定要不要再试：断线、超时、429 和 502 以外的 5xx 最多 3 次、间隔逐次拉长；
   502 与其他 4xx 只发一次。新建 langchain4j 模型不要用库里自带的重试，它不分状态码。拆小重发、换模型、分段合并前先问 `LlmErrorClassifier.isMaybeProcessed`。
-  「维护中」要 503 加 `maintenance` 对象两样都对才算。pptx 服务同一规则在 `services/ai_providers/image_policy.py`（`stop_resend_after_502`、`may_resend`）。
+  「维护中」只认状态 503、整个响应体是有效 JSON、`maintenance` 对象在最外层（`isMaintenance` 交给 `ServerMaintenance.in` 判），网页夹带、嵌在里层、残缺的都不算。pptx 服务同一规则在 `services/ai_providers/image_policy.py`（`stop_resend_after_502`、`may_resend`）。
 - 插件面板从桥上收到 `maybe_processed` / `maintenance` 两个错误码（`PluginPane.vue` 的 `stopCode`、`pluginDocsApi.js`），新增桥方法也要给；面板见到就停，不自动再发。
-- 编辑器「另存副本」（带密码的旧格式 Word、Excel、PPT）：建文件得 502 时先读列表，有刚建的那份就用它，没有再建一次；维护中停下，内容留在编辑器里可再点（`LibreOfficeEditor.vue` `createCopyFile`）。
+- 编辑器「另存副本」（带密码的旧格式 Word、Excel、PPT）：建文件得 502 就停，不找、不再建、不上传，提示到文件夹里看一下，内容仍是未保存（`LibreOfficeEditor.vue` `createCopyFile`）。
+  **不要按文件名认领**：同名或名字相近的可能是别人同时建的，写进去会盖掉别人的内容。只有拿到过 id 的那一份（建成了、上传没成）再点时才接着用。
 - 编辑器指令「做成了」的回报得 502 或维护时，同一条不再补报「没做成」，否则 AI 会再写一遍（`api.js` `sendEditorResult`）。
 - 只有下面两类例外，因为重复发一次结果仍只有一份：
   1. **编辑器自动再存、录音分段补传**：见 ref/doc-editor/saving.md 与 ref/utility-tools/recording.md 的 #3198 条。

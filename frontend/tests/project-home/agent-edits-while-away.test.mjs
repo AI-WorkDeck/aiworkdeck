@@ -702,7 +702,7 @@ test('认领时正在维护：不自动认领第二次，也不执行', async ()
   assert.deepEqual(sent, ['editor-claim', 'editor-result'])
 })
 
-for (const [name, mark] of [['502', { status: 502, maybeProcessed: true }], ['维护中', { status: 503, maintenance: true }]]) {
+for (const [name, mark] of [['502', { status: 502, maybeProcessed: true }], ['只有状态码的 502', { status: 502 }], ['维护中', { status: 503, maintenance: true }]]) {
   test(`「做成了」的回报得了 ${name}：同一条指令不再报「没做成」，别的指令照报`, async () => {
     const sent = []
     const api = claimApi(async ({ data }) => {

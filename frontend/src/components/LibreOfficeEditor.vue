@@ -4948,51 +4948,42 @@ export default {
       } catch (e) {
         this.appendLog('protected copy failed: ' + (e && e.message ? e.message : e))
         if (e?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(e.link, e.copy); return false }
-        uni.showToast({ title: this.$t('editor.legacyProtected.copyFailed', { reason: errorText(e) }), icon: 'none' })
+        uni.showToast(e?.copyUnsure ? { title: e.message, icon: 'none', duration: 6000 }
+          : { title: this.$t('editor.legacyProtected.copyFailed', { reason: errorText(e) }), icon: 'none' })
         return false
       } finally {
         this.legacyCopyBusy = false
       }
     },
-    // The file the copy goes into. Nothing is created twice (dev-board#3198): after a 502 the folder is read first and a
-    // file that appeared since is used; one more create follows only when there is none. Any other failure stops here,
-    // the document stays as it is, and the next click picks up the file an earlier click left behind.
+    // The file the copy goes into. After a 502 nobody can tell whether it was made, and a file with that name may be
+    // somebody else's: nothing is looked for, created again or written to, the user is asked to look (dev-board#3198).
+    // A file whose id this tab did receive is used again when only its upload failed.
     async createCopyFile(stem, ext, size) {
       const projectId = this.projectId, parentId = this.file.parentId ?? null, key = this.file.id + '.' + ext
-      const listed = async () => { const r = await getProjectFiles(projectId, parentId); return Array.isArray(r) ? r : r?.data || [] }
-      const pending = this._copyPending?.key === key ? this._copyPending : { key, before: null, unsure: false, file: null }
-      this._copyPending = pending
-      const ours = (rows) => rows.find(x => pending.file ? x.id === pending.file.id
-        : !x.isFolder && !pending.before.has(x.id) && String(x.name).startsWith(stem) && String(x.name).endsWith('.' + ext)) || null
-      try {
-        const rows = await listed()
-        if (pending.file || pending.unsure) pending.file = ours(rows)
-        if (pending.file) return pending.file
-        pending.before = new Set(rows.map(x => x.id))
-        pending.unsure = false
-        let resent = false, lastError = null
-        for (let i = 0; i < 6;) {
-          const name = stem + (i ? ' (' + i + ')' : '') + '.' + ext
-          try {
-            pending.file = await createFile(projectId, parentId, name, ext, size, null)
-            if (pending.file?.id == null) { pending.file = null; throw new Error('create file failed') }
-            return pending.file
-          } catch (e) {
-            lastError = e
-            const taken = isNameTaken(e)
-            if (!taken && !e?.maybeProcessed) throw e
-            if (!taken) pending.unsure = true
-            if (pending.unsure) pending.file = ours(await listed())
-            if (pending.file) return pending.file
-            if (taken) i++
-            else if (resent) throw e
-            else resent = true
-          }
-        }
-        throw lastError
-      } finally {
-        if (!pending.file && !pending.unsure) this._copyPending = null
+      const made = this._copyPending?.key === key ? this._copyPending.file : null
+      if (made) {
+        const r = await getProjectFiles(projectId, parentId)
+        const still = (Array.isArray(r) ? r : r?.data || []).find(x => x.id === made.id)
+        if (still) return still
       }
+      this._copyPending = null
+      let lastError = null
+      for (let i = 0; i < 6; i++) {
+        const name = stem + (i ? ' (' + i + ')' : '') + '.' + ext
+        try {
+          const file = await createFile(projectId, parentId, name, ext, size, null)
+          if (file?.id == null) throw new Error('create file failed')
+          this._copyPending = { key, file }
+          return file
+        } catch (e) {
+          if (e?.maybeProcessed || e?.status === 502) {
+            throw Object.assign(new Error(this.$t('editor.legacyProtected.copyUnsure')), { copyUnsure: true })
+          }
+          if (!isNameTaken(e)) throw e
+          lastError = e
+        }
+      }
+      throw lastError
     },
     // 加载面板上的密码框（O14）：先在宿主验证密码，对了才重新走装载；密码本身不保存。
     async submitPassword(event) {

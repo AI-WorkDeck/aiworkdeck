@@ -246,6 +246,7 @@ export default {
     "copying": "Сохранение копии…",
     "copySaved": "Сохранено как {name} (тот же пароль)",
     "copyFailed": "Не удалось сохранить копию: {reason}",
+    "copyUnsure": "Неизвестно, создана ли копия. Проверьте папку.",
     "readOnlyOldFormat": "Старый формат Office (до Office 97) — только чтение",
     "saveCopyPlain": "Сохранить как .{ext} и открыть",
     "copySavedPlain": "Сохранено как {name}",

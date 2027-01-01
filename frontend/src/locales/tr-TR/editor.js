@@ -246,6 +246,7 @@ export default {
     "copying": "Kopya kaydediliyor…",
     "copySaved": "{name} olarak kaydedildi (aynı parola)",
     "copyFailed": "Kopya kaydedilemedi: {reason}",
+    "copyUnsure": "Kopyanın oluşturulup oluşturulmadığı belli değil. Lütfen klasörü kontrol edin.",
     "readOnlyOldFormat": "Eski Office biçimi (Office 97 öncesi) — salt okunur",
     "saveCopyPlain": ".{ext} olarak kaydet ve aç",
     "copySavedPlain": "{name} olarak kaydedildi",

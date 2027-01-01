@@ -246,6 +246,7 @@ export default {
     "copying": "Đang lưu bản sao…",
     "copySaved": "Đã lưu thành {name} (cùng mật khẩu)",
     "copyFailed": "Không lưu được bản sao: {reason}",
+    "copyUnsure": "Không chắc bản sao đã được tạo hay chưa. Vui lòng kiểm tra trong thư mục.",
     "readOnlyOldFormat": "Định dạng Office cũ (trước Office 97) — chỉ đọc",
     "saveCopyPlain": "Lưu thành .{ext} và mở",
     "copySavedPlain": "Đã lưu thành {name}",

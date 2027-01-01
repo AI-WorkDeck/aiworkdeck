@@ -249,6 +249,7 @@ export default {
     copying: 'Saving copy…',
     copySaved: 'Saved as {name} (same password)',
     copyFailed: 'Couldn’t save the copy: {reason}',
+    copyUnsure: 'We can’t tell whether the copy was created. Please check the folder.',
     readOnlyOldFormat: 'Older Office format (before Office 97) — read-only',
     saveCopyPlain: 'Save as .{ext} and open',
     copySavedPlain: 'Saved as {name}',

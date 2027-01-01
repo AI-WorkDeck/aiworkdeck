@@ -4325,7 +4325,7 @@ export function sendEditorResult(conversationId, requestId, success, data, error
     header: { 'Content-Type': 'application/json' }
   })
   // 后端收下以后凭证就没用了；没送到的留着，重发还要带
-  sent.then(() => wonClaims.delete(requestId), e => { if (success && (e?.maybeProcessed || e?.maintenance)) unansweredSuccesses.add(requestId) })
+  sent.then(() => wonClaims.delete(requestId), e => { if (success && (e?.maybeProcessed || e?.status === 502 || e?.maintenance)) unansweredSuccesses.add(requestId) })
   return sent
 }
 

@@ -363,7 +363,7 @@ class LlmErrorClassifierTest {
     /** dev-board#3198: the AI service answered with its maintenance body; the notice says so instead of "something went wrong". */
     @Test
     void maintenanceHasItsOwnNotice() {
-        var err = new RuntimeException("stream failed", new RuntimeException("{\"code\":503,\"maintenance\":{\"until\":null},\"message\":\"x\"}"));
+        var err = new RuntimeException("stream failed", new RuntimeException("status code: 503; body: {\"code\":503,\"maintenance\":{\"until\":null},\"message\":\"x\"}"));
         assertEquals("maintenance", AiFailureNotices.keyFor(null, err));
         assertNotEquals("maintenance", AiFailureNotices.keyFor(null, new RuntimeException("503 Service Unavailable")));
         assertTrue(AiFailureNotices.text("maintenance").contains("正在维护"));
@@ -374,6 +374,30 @@ class LlmErrorClassifierTest {
             assertNotEquals("maintenance", AiFailureNotices.keyFor(null, new dev.ai4j.openai4j.OpenAiHttpException(status, body)), "" + status);
             assertNotEquals("maintenance", AiFailureNotices.keyFor(null, new RuntimeException("status code: " + status + " - " + body)), "" + status);
         }
+    }
+
+    /** dev-board#3198: only HTTP 503 whose whole body is valid JSON with a maintenance object at the top level. */
+    @Test
+    void maintenanceTakesAValidBodyWithTheObjectAtTheTop() {
+        String body = "{\"code\":503,\"maintenance\":{\"until\":null}}";
+        assertTrue(LlmErrorClassifier.isMaintenance(new RuntimeException("x", new dev.ai4j.openai4j.OpenAiHttpException(503, body))));
+        for (String said : List.of("status code: 503; body: " + body, "HTTP 503 - " + body, "HTTP 503: " + body + "\n")) {
+            assertTrue(LlmErrorClassifier.isMaintenance(new RuntimeException(said)), said);
+        }
+        for (String other : List.of(
+                "<html><script>var x = {\"maintenance\": {}}</script></html>",   // a page that quotes it
+                "{\"error\":{\"maintenance\":{\"until\":null}}}",               // not at the top
+                "{\"error\":\"said {\\\"maintenance\\\": {}}\"}",                // inside a text
+                "{\"maintenance\":{\"until\":null}",                            // cut short
+                "{\"maintenance\":{\"until\":null}} <html></html>",             // something after it
+                "[" + body + "]", "{\"maintenance\":true}", "{\"maintenance\":null}")) {
+            assertFalse(LlmErrorClassifier.isMaintenance(new dev.ai4j.openai4j.OpenAiHttpException(503, other)), other);
+            assertFalse(LlmErrorClassifier.isMaintenance(new RuntimeException("status code: 503; body: " + other)), other);
+        }
+        // No HTTP status, or a 503 that is not the status
+        assertFalse(LlmErrorClassifier.isMaintenance(new RuntimeException(body)));
+        assertFalse(LlmErrorClassifier.isMaintenance(new RuntimeException("status code: 500; body: {\"error\":\"HTTP 503\"} " + body)));
+        assertFalse(LlmErrorClassifier.isMaintenance(new dev.ai4j.openai4j.OpenAiHttpException(500, "HTTP 503 " + body)));
     }
 
     @Test

@@ -340,9 +340,9 @@ test('带密码的旧格式（O14b）：输对密码后引擎拿到解开的 .xl
 // ---- dev-board#3198：新建副本的请求得了 502（可能已经建好）时，不多建、也不丢律师的字 ----
 // 旧 Word / Excel / PPT 走同一个「另存副本」。folder 模拟服务器上的文件夹，creates 记它真收到几次新建。
 function copyScene(ext) {
-  const folder = [{ id: 1, name: '旧稿 - 附件.' + ext }], creates = [], replies = [], uploads = [], list = { fail: 0 }
+  const folder = [{ id: 1, name: '旧稿 - 附件.' + ext }], creates = [], replies = [], uploads = [], toasts = []
   const answer = (status) => Object.assign(new Error('HTTP ' + status), { status }, status === 502 ? { maybeProcessed: true } : status === 503 ? { maintenance: {} } : null)
-  // 一次新建的回答：'made-502' = 建好了但回答丢了；数字 = 没建成；没有 = 正常
+  // 一次新建的回答：'made-502' = 建好了但回答丢了；'plain-502' = 同上，错误上只有状态码；数字 = 没建成；没有 = 正常
   HARNESS.createFile = async (projectId, parentId, name) => {
     creates.push(name)
     const reply = replies.shift()
@@ -350,41 +350,45 @@ function copyScene(ext) {
     const row = { id: 100 + creates.length, name, isFolder: false }
     folder.push(row)
     if (reply === 'made-502') throw answer(502)
+    if (reply === 'plain-502') throw Object.assign(new Error('x'), { status: 502 })
     return row
   }
-  HARNESS.getProjectFiles = async () => { if (list.fail) throw answer(list.fail); return folder.map(x => ({ ...x })) }
-  globalThis.uni = { showToast() {}, $emit() {} }
+  HARNESS.getProjectFiles = async () => folder.map(x => ({ ...x }))
+  globalThis.uni = { showToast: ({ title }) => toasts.push(title), $emit() {} }
   const vm = { file: { id: 21, parentId: 5, name: '旧稿.' + ext.slice(0, 3) }, projectId: 3, legacyProtected: ext, legacyImport: true, legacyCopyBusy: false,
     dirty: true, $t: (k) => k, $emit() {}, appendLog() {}, stampGeneratorMetadata: async (u8) => u8, uploadFails: 0,
     executor: { executeCommand: async () => ({ success: true, bytes: new Uint8Array([1, 2, 3]) }) },
     uploadBytes: async (url) => { if (vm.uploadFails) throw answer(vm.uploadFails); uploads.push(url) } }
   for (const name of ['saveProtectedCopy', 'toSaveBytes', 'createCopyFile']) if (METHODS[name]) vm[name] = METHODS[name].bind(vm)
-  return { vm, folder, creates, replies, uploads, list, save: () => vm.saveProtectedCopy() }
+  return { vm, folder, creates, replies, uploads, toasts, save: () => vm.saveProtectedCopy() }
 }
 
-test('另存副本得了 502：文件夹里已经有那一份就用它，不再建', async () => {
-  for (const ext of ['docx', 'xlsx', 'pptx']) {
-    const c = copyScene(ext)
-    c.replies.push('made-502')
-    assert.equal(await c.save(), true, ext)
-    assert.deepEqual(c.creates, ['旧稿.' + ext])
-    assert.deepEqual(c.uploads, ['/upload/101'])
-    assert.equal(c.folder.length, 2, ext + '：只多出一份')
-    assert.equal(c.vm.dirty, false)
+// 认不准这一份是不是这次建的，就绝不往里写：同名的、开头一样的都可能是别人刚建的。
+test('另存副本得了 502：不认领、不再建、不上传，照实说不确定，字还在', async () => {
+  for (const ext of ['docx', 'xlsx', 'pptx']) for (const reply of ['made-502', 502, 'plain-502']) {
+    const c = copyScene(ext), at = `${ext} ${reply}`
+    c.replies.push(reply)
+    assert.equal(await c.save(), false, at)
+    assert.deepEqual(c.creates, ['旧稿.' + ext], at + '：只建一次')
+    assert.deepEqual(c.uploads, [], at + '：什么都不传')
+    assert.equal(c.vm.dirty, true, at + '：还是未保存')
+    assert.deepEqual(c.toasts, ['editor.legacyProtected.copyUnsure'], at)
   }
 })
 
-test('另存副本得了 502、文件夹里没有：再建一次；又是 502 就停，字还在', async () => {
-  const c = copyScene('docx')
-  c.replies.push(502)
-  assert.equal(await c.save(), true)
-  assert.deepEqual(c.creates, ['旧稿.docx', '旧稿.docx'])
-  assert.equal(c.folder.length, 2)
-  const twice = copyScene('docx')
-  twice.replies.push(502, 502, 502, 502)
-  assert.equal(await twice.save(), false)
-  assert.equal(twice.creates.length, 2)
-  assert.equal(twice.vm.dirty, true)
+test('另存副本得了 502、别人同时新建了同名或名字相近的文件：绝不写进去，再点也不写', async () => {
+  for (const ext of ['docx', 'xlsx', 'pptx']) for (const other of ['旧稿.' + ext, '旧稿 (1).' + ext, '旧稿 - 无关.' + ext]) {
+    const c = copyScene(ext), at = other
+    const create = HARNESS.createFile
+    HARNESS.createFile = async (...args) => { c.folder.push({ id: 999, name: other, isFolder: false }); return create(...args) }
+    c.replies.push(502)
+    assert.equal(await c.save(), false, at)
+    assert.deepEqual([c.creates.length, c.uploads, c.vm.dirty], [1, [], true], at)
+    HARNESS.createFile = create
+    // 看过文件夹以后再点，是律师自己的决定：另建一份，仍不碰别人的
+    assert.equal(await c.save(), true, at)
+    assert.deepEqual(c.uploads, ['/upload/102'], at)
+  }
 })
 
 test('另存副本遇到维护中或别的错误：只发一次就停，恢复后再点能存上', async () => {
@@ -397,19 +401,6 @@ test('另存副本遇到维护中或别的错误：只发一次就停，恢复�
     assert.equal(await c.save(), true)
     assert.deepEqual(c.folder.map(x => x.name), ['旧稿 - 附件.xlsx', '旧稿.xlsx'])
   }
-})
-
-test('另存副本得了 502、列表也读不到：停下；再点时先看列表，用已经建好的那份', async () => {
-  const c = copyScene('pptx')
-  const create = HARNESS.createFile
-  HARNESS.createFile = async (...args) => { c.list.fail = 502; return create(...args) }
-  c.replies.push('made-502')
-  assert.equal(await c.save(), false)
-  assert.equal(c.creates.length, 1)
-  c.list.fail = 0
-  assert.equal(await c.save(), true)
-  assert.deepEqual(c.uploads, ['/upload/101'])
-  assert.equal(c.folder.length, 2, '没有多建')
 })
 
 test('副本建好了、内容没传上去：再点还用那一份；那份被删了就重新建', async () => {

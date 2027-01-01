@@ -246,6 +246,7 @@ export default {
     "copying": "กำลังบันทึกสำเนา…",
     "copySaved": "บันทึกเป็น {name} แล้ว (รหัสผ่านเดิม)",
     "copyFailed": "บันทึกสำเนาไม่สำเร็จ: {reason}",
+    "copyUnsure": "ไม่แน่ใจว่าสร้างสำเนาแล้วหรือไม่ โปรดตรวจสอบในโฟลเดอร์",
     "readOnlyOldFormat": "รูปแบบ Office รุ่นเก่า (ก่อน Office 97) — อ่านอย่างเดียว",
     "saveCopyPlain": "บันทึกเป็น .{ext} แล้วเปิด",
     "copySavedPlain": "บันทึกเป็น {name} แล้ว",

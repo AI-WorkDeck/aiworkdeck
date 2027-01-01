@@ -291,11 +291,24 @@ test('a 502 on something that changes data says it may be done, and is not maint
   }
   await assert.rejects(p.request({ url: '/api/projects' }), (e) => !e.maybeProcessed && !e.maintenance)
   await assert.rejects(p.request({ url: '/api/projects/7/search', method: 'POST' }), (e) => !e.maybeProcessed)
-  // The backend's own 502 keeps its own words
-  p.server.body = { code: 1, message: 'The other site did not answer' }
-  await assert.rejects(p.request({ url: '/api/projects/7/files/file', method: 'POST' }), (e) => !e.maybeProcessed)
-  p.server.body = { code: 502, message: 'The case library can not be reached' }
-  await assert.rejects(p.request({ url: '/api/projects/7/files/file', method: 'POST' }), (e) => !e.maybeProcessed && e.message === p.server.body.message)
+  // With a sentence of its own it is no less uncertain; the sentence is kept
+  for (const body of [{ code: 1, message: 'The other site did not answer' }, { code: 502, message: 'The case library can not be reached', data: { kind: 'k' } }]) {
+    p.server.body = body
+    await assert.rejects(p.request({ url: '/api/projects/7/files/file', method: 'POST' }),
+      (e) => e.maybeProcessed === true && e.status === 502 && e.message === body.message && e.data.code === body.code)
+    await assert.rejects(p.request({ url: '/api/projects' }), (e) => !e.maybeProcessed && e.message === body.message)
+  }
+  // The proxy's bare words are nobody's sentence
+  for (const message of ['Bad Gateway', '502 Bad Gateway']) {
+    p.server.body = { code: 502, message }
+    await assert.rejects(p.request({ url: '/api/projects/7/files/file', method: 'POST' }), maybe)
+  }
+  // Every other refusal stays what it was
+  for (const status of [429, 500, 504]) {
+    Object.assign(p.server, { status, body: { code: status, message: 'busy' } })
+    await assert.rejects(p.request({ url: '/api/projects/7/files/file', method: 'POST' }), (e) => !e.maybeProcessed && !e.maintenance, String(status))
+  }
+  p.server.status = 502
   // The proxy's answer as JSON is marked; its sentence, written in two languages, is never shown
   p.server.body = { code: 502, reason: 'maybe_processed', message: '甲 / A' }
   await assert.rejects(p.request({ url: '/api/projects/7/files/file', method: 'POST' }), maybe)

@@ -246,6 +246,7 @@ export default {
     "copying": "コピーを保存しています…",
     "copySaved": "{name} として保存しました（同じパスワード）",
     "copyFailed": "コピーを保存できませんでした：{reason}",
+    "copyUnsure": "コピーが作成されたかどうか確認できません。フォルダーをご確認ください",
     "readOnlyOldFormat": "旧形式の Office ファイル（Office 97 より前）— 読み取り専用",
     "saveCopyPlain": ".{ext} として保存して開く",
     "copySavedPlain": "{name} として保存しました",
