@@ -151,6 +151,16 @@ test('a lossy or none verdict is passed on as it is; no check, no parameter', as
   assert.doesNotMatch(uploads[0], /textBaseline|baselineSha/)
 })
 
+test('an edited formula the engine could not read in full goes to a copy, on a clean verdict too', async () => {
+  for (const [formulasLost, mode] of [[true, 'lossy'], [undefined, 'clean']]) {
+    const { vm, uploads } = makeVm(), run = vm.executor.executeCommand
+    vm.executor.executeCommand = async (action, ...rest) => ({ ...await run(action, ...rest), ...(action === 'export_document' ? { formulasLost } : {}) })
+    vm._baselineVerdict = { fileId: 7, settled: { verdict: 'clean', kinds: [], sha: SHA }, promise: Promise.resolve({ verdict: 'clean', kinds: [], sha: SHA }) }
+    await vm.saveDocument()
+    assert.equal(uploads.length, 1); assert.ok(uploads[0].includes('textBaseline=' + mode), uploads[0])
+  }
+})
+
 test('a later save, Cmd+S or a close joins the waiting save instead of overtaking it', async () => {
   const { vm, uploads } = makeVm()
   const later = deferred()
