@@ -1087,10 +1087,11 @@
           @sign-out="onAvatarMenuSignOut"
         />
       </FirmRail>
-      <MarketSidebarPanel v-if="isFirmMode && !chatSidebarCollapsed && firmSidePane === 'market'" class="firm-market" @open-detail="openFirmMarketDetail" />
+      <MarketSidebarPanel v-if="isFirmMode && !chatSidebarCollapsed && firmSidePane === 'market'" class="firm-market" :style="firmSideStyle" @open-detail="openFirmMarketDetail" />
       <FirmSidebar
         v-else-if="isFirmMode && !chatSidebarCollapsed"
         ref="firmSidebar"
+        :style="firmSideStyle"
         :project-id="projectId"
         :beside-ids="firmBesideIds"
         :can-split="firmCanSplit"
@@ -1128,11 +1129,16 @@
         @switch-to-ide="switchViewMode('ide')"
       />
 
+      <view v-if="isFirmMode && !chatSidebarCollapsed" class="firm-side-seam">
+        <FirmSeam @start="startFirmDrag('side')" @move="moveFirmDrag" @end="endFirmDrag" @reset="resetFirmWidth('side')" />
+      </view>
+
       <!-- IDE 工作台：中(编辑) + 右(AI) + 底(工具) -->
       <view class="workbench">
         <view class="workbench-main">
           <!-- 中间内容区 -->
-          <view class="content-area">
+          <view class="content-area" data-column="files" :style="firmFilesStyle">
+            <FirmSeam v-if="firmFilesBeside" @start="startFirmDrag('files')" @move="moveFirmDrag" @end="endFirmDrag" @reset="resetFirmWidth('files')" />
             <!-- 顶部 Tab 栏：中间是律师的项目概览（一个标签都没有）时不占一条空带，见 overviewHidesTabs。
                  用 v-show：标签条上挂着滚轮监听（rebindTabsWheel），拆掉重建会丢 -->
             <view v-show="!overviewHidesTabs && !(firmFilesShown && !chatHasCanvasTabs)" class="tabs-bar">
@@ -2116,7 +2122,8 @@
             ref="aiPanel"
             class="side-panel side-panel-ai"
             :class="{ 'as-overlay': aiPanelOverlay && showAiPanel }"
-            :style="{ width: aiPanelShownWidth + 'px' }"
+            :style="[{ width: aiPanelShownWidth + 'px' }, firmShare('main')]"
+            data-column="main"
             @dragover.prevent="handleAiDragOver"
             @dragleave="handleAiDragLeave"
             @drop="handleAiDrop"
@@ -2349,9 +2356,10 @@
           <!-- 事务所：并排开着的另外几条对话。看助理、换布局时只藏不卸载，写了一半的话还在 -->
           <view
             v-for="pane in firmPanes" v-show="firmPanesShown" :key="pane.key"
-            class="firm-pane-col" :class="{ 'is-drop': firmDropPane === pane.key }"
+            class="firm-pane-col" :class="{ 'is-drop': firmDropPane === pane.key }" :data-column="pane.key" :style="firmShare(pane.key)"
             @dragover.prevent="firmDropPane = pane.key" @dragleave="firmDropPane = null" @drop="onFirmPaneDrop(pane, $event)"
           >
+            <FirmSeam @start="startFirmDrag(pane.key)" @move="moveFirmDrag" @end="endFirmDrag" @reset="resetFirmWidth(pane.key)" />
             <FirmChatPane
               :ref="(el) => setFirmPane(pane.key, el)"
               :project-id="pane.matter ? pane.matter.id : String(projectId)"
@@ -3151,10 +3159,12 @@ import ChatInterface from '@/components/ChatInterface.vue'
 import ChatModeSidebar from '@/components/chat/ChatModeSidebar.vue'
 import FirmRail from '@/components/firm/FirmRail.vue'
 import FirmSidebar from '@/components/firm/FirmSidebar.vue'
+import FirmSeam from '@/components/firm/FirmSeam.vue'
 import FirmChatTabs from '@/components/firm/FirmChatTabs.vue'
 import FirmStart from '@/components/firm/FirmStart.vue'
 import FirmChatPane from '@/components/firm/FirmChatPane.vue'
 import FirmFiles from '@/components/firm/FirmFiles.vue'
+import { firmWidthComputed, firmWidthData, firmWidthMethods } from './firmWidths.js'
 import { firmLayoutComputed, firmLayoutData, firmLayoutMethods } from './firmLayout.js'
 import { firmMatterFilesComputed, firmMatterFilesData, firmMatterFilesMethods } from './firmMatterFiles.js'
 import { chatOpeningData, chatOpeningMethods } from './chatOpening.js'
@@ -3372,6 +3382,7 @@ export default {
     ChatModeSidebar,
     FirmRail,
     FirmSidebar,
+    FirmSeam,
     FirmChatTabs,
     FirmStart,
     FirmChatPane,
@@ -3704,6 +3715,7 @@ export default {
       ...themeSwitchData(),
       ...headerFoldData(),
       ...firmLayoutData(),
+      ...firmWidthData(),
       ...firmMatterFilesData(),
       ...chatOpeningData(),
       // Desensitize Callback
@@ -3936,6 +3948,7 @@ export default {
     ...themeSwitchComputed,
     ...headerFoldComputed,
     ...firmLayoutComputed,
+    ...firmWidthComputed,
     ...firmMatterFilesComputed,
     firmOpenFileIds() { return [...(this.leftFiles || []), ...(this.rightFiles || [])].map(tab => String(tab.id)) },
     GLYPHS() {
@@ -5258,6 +5271,7 @@ export default {
     }
   },
   mounted() {
+    this.loadFirmWidths()
     // 先把项目清单取回来，第一次打开切换器也不用等
     this._switcherWarmTimer = setTimeout(() => { if (!this.switcherProjects.length) this.loadSwitcherProjects() }, 1500)
     this._onMergeNeighbors = () => this.refreshMergeNeighborUnseen()
@@ -5999,6 +6013,7 @@ export default {
     ...themeSwitchMethods,
     ...headerFoldMethods,
     ...firmLayoutMethods,
+    ...firmWidthMethods,
     ...firmMatterFilesMethods,
     ...chatOpeningMethods,
     // Phase 3a 外置的方法组

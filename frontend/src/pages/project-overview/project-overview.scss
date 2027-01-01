@@ -5562,9 +5562,18 @@ $color-accent: var(--awd-mint); // Mint Green
   .workbench-main { gap: 1px; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md); background: var(--awd-border); overflow: hidden; }
   .workbench-main > :is(.side-panel, .content-area) { border: 0; border-radius: 0; box-shadow: none; }
   &.chat-canvas-open .workbench-main > .side-panel-ai { border: 0; }
+  // 几列按份数分（firmWidths.js），线在哪边都能拖
+  &.chat-canvas-open:not(.firm-assistant) .workbench-main {
+    > .side-panel-ai { flex: 1 1 0; width: 0 !important; max-width: none; }
+    > .content-area { position: relative; flex: 1.4 1 0; }
+  }
   .firm-rail { padding-top: 4px; }
-  .firm-market { flex: none; width: 280px; }
+  .firm-market { flex: none; }
 }
+/* 左栏右边的线不占宽，跨在边上 */
+.firm-side-seam { position: relative; flex: none; width: 0; z-index: 20; }
+.firm-side-seam :deep(.firm-seam) { inset-inline-start: -4px; }
+.firm-side-seam :deep(.firm-seam)::after { inset-inline-start: 3px; }
 .firm-trail-btn.is-disabled { opacity: .35; pointer-events: none; }
 .firm-trail-btn.is-forward svg { transform: scaleX(-1); }
 [dir='rtl'] .firm-trail-btn svg { transform: scaleX(-1); }
@@ -5618,6 +5627,7 @@ $color-accent: var(--awd-mint); // Mint Green
 
 /* 事务所：几条对话并排，宽度平分；再窄就整排横着滚，不把哪一条挤没 */
 .firm-pane-col {
+  position: relative;
   order: 1;
   flex: 1 1 0;
   min-width: 264px;
@@ -5641,9 +5651,8 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 
 /* 事务所：右侧只有文件清单时是一条窄栏，宽度留给对话；开了文件再加宽 */
-.page-project-overview.firm-files-only.chat-canvas-open .workbench-main {
-  > .side-panel-ai { flex: 1 1 0; width: 0 !important; max-width: none; }
-  > .content-area { flex: 0 0 320px; min-width: 0; }
+.page-project-overview.firm-mode.firm-files-only.chat-canvas-open .workbench-main {
+  > .content-area { flex: 0 0 320px; min-width: 0; max-width: 45%; }
 }
 
 /* 事务所：顶上只放左栏没有的。左栏开着时案件名就在里面，这里不再写一遍 */
