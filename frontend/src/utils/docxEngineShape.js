@@ -44,10 +44,12 @@
 //              gradient angles are opened as the positive ones that mean the same. The opened file is compared with the
 //              export made on opening: boxes are put back in front and words bent again in each save, and one that
 //              still has what opening did is refused with a copy (utils/docxShapeLook.js).
+//   boxes      Text boxes whose words do not wrap are written as ones that do, and narrower: see docxShapeWrap.js.
 //
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
 import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
 import { boxesOf, worthWatching, turnedBoxes, stillTurned, positiveGradients, liftBoxes, bendsOf, bendAgain, withoutComments } from './docxShapeLook.js'
+import { hasWraps, lostWraps, markBoxes, noBoxes, noteOpened, noteUnmarked, restoreBoxes } from './docxShapeWrap.js'
 import { dropDoubled, dropMarks, hasOwnMarks, marksOf, restoreMarks, restoreSigns } from './docxNoteSign.js'
 
 const DOCUMENT = 'word/document.xml'
@@ -764,11 +766,12 @@ export async function shapeForEngine(source) {
     const given = bytes
     const xml = await readZipEntryText(bytes, DOCUMENT)
     if (!editable(xml)) {
-      const looks = await looksOf(bytes)
-      return { bytes: source, state: worthWatching(looks) ? { ...NOTHING(), shapes: { looks, bends: new Map() } } : null }
+      const looks = await looksOf(bytes), boxes = noBoxes()
+      noteUnmarked(xml, boxes)
+      return { bytes: source, state: worthWatching(looks) || boxes.unsure.size ? { ...NOTHING(), shapes: worthWatching(looks) ? { looks, bends: new Map() } : null, boxes } : null }
     }
     const headers = await targetsOf(bytes, DOCUMENT, HEADERS), text = new Map(), done = new Map()
-    const sections = [], frames = [], ends = [], looks = [], bends = new Map()
+    const sections = [], frames = [], ends = [], looks = [], bends = new Map(), boxes = noBoxes()
     let changes = new Set()
     let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
     const beside = noneBeside()
@@ -793,8 +796,8 @@ export async function shapeForEngine(source) {
           bendsOf(part, bends)
           elsewhere ||= TRACKS.test(part)
           tables ||= part.includes('</w:tbl>')
-          bytes = await rewritten(bytes, name, part, x => named(closeFloatingTable(positiveGradients(dropCopiedGoBacks(x)))))
-        }
+          bytes = await rewritten(bytes, name, part, x => markBoxes(named(closeFloatingTable(positiveGradients(dropCopiedGoBacks(x)))), boxes))
+        } else noteUnmarked(part, boxes)
       }
       text.set(id, done.get(name))
     }
@@ -825,11 +828,11 @@ export async function shapeForEngine(source) {
       next = marked
     }
     count(next)
-    next = restoreSigns(named(next))
+    next = markBoxes(restoreSigns(named(next)), boxes)
     bytes = await rewritten(bytes, DOCUMENT, xml, () => next)
     const [name, settings] = tables ? await settingsOf(bytes) : []
     if (name && (mode = olderMode(settings))) bytes = await rewritten(bytes, name, settings, s => s.replace(MODE, ''))
-    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || pictures || formatted || mode || nested || numbers || filled || signs || beside.outside.size || shapes ? { sections, frames, ends, changes, pictures, known, formatted, mode, nested, numbers, filled, signs, beside, shapes } : null }
+    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || pictures || formatted || mode || nested || numbers || filled || signs || beside.outside.size || shapes || boxes.count || boxes.unsure.size ? { sections, frames, ends, changes, pictures, known, formatted, mode, nested, numbers, filled, signs, beside, shapes, wraps: boxes.count > 0, boxes: boxes.count || boxes.unsure.size ? boxes : null } : null }
   } catch (error) {
     console.warn('[docx-shape] opened as is:', error)
     return { bytes: source, state: null }
@@ -838,9 +841,9 @@ export async function shapeForEngine(source) {
 
 const STORIES = /\/(?:header|footer|footnotes|endnotes)$/
 const storiesOf = async (bytes, type) => [DOCUMENT, ...new Set((await targetsOf(bytes, DOCUMENT, type)).values())]
-/** Whether a file holds tracked paragraph formatting, next to which the engine's export can leave out other changes, and tracked formatting of text. */
-async function trackedFormats(source) {
-  const found = { paragraphs: false, text: false }
+/** Whether a file holds tracked paragraph formatting, next to which the engine's export can leave out other changes, tracked formatting of text, and marked boxes; `parts`: the text of its parts, when asked for. */
+async function trackedFormats(source, whole) {
+  const found = { paragraphs: false, text: false, wraps: false, parts: [] }
   try {
     const bytes = asBytes(source)
     if (!isPackage(bytes) || await readZipEntryText(bytes, DOCUMENT) === MISSING_PART) return found
@@ -849,6 +852,8 @@ async function trackedFormats(source) {
       if (typeof xml !== 'string') continue
       found.paragraphs ||= xml.includes('<w:pPrChange')
       found.text ||= xml.includes('<w:rPrChange')
+      found.wraps ||= hasWraps(xml)
+      if (whole) found.parts.push(xml)
     }
   } catch (error) { console.warn('[docx-shape] not checked for tracked formatting:', error) }
   return found
@@ -873,7 +878,7 @@ const placeOldFormats = xml => xml.replace(RECORDED, (all, own, change, style = 
  * parts rewritten. Throws when the added marks cannot all be taken out.
  */
 export async function restoreFromEngine(exported, state, revisions = [], changed = new Set()) {
-  const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.recorded || state?.beside.outside.size
+  const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.recorded || state?.wraps || state?.beside.outside.size
   if (!all && !state?.sections.length && !state?.frames.length && !state?.ends.length && !state?.mode && !state?.signs) return exported
   let bytes = asBytes(exported)
   if (!isPackage(bytes)) return exported
@@ -892,6 +897,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (state?.numbers && next.includes(OF_NUMBER)) next = returnNumbers(next)
     if (state?.pictures) next = dropPictureMarks(next, state.known)
     if (state?.recorded) next = placeOldFormats(next)
+    if (state?.wraps) next = restoreBoxes(next, state.boxes)
     if (state?.signs) next = restoreSigns(dropDoubled(next))
     if (state?.frames.length) next = restoreFrames(next, state.frames)
     if (state?.ends.length) next = restoreEnds(next, state.ends, state.changes)
@@ -950,7 +956,7 @@ async function showsTurned({ turned, opened } = {}, bytes) {
 const FILES = { load_document: ['bytes'], compare_document: ['baseBytes'],
   build_comparison_document: ['baseBytes', 'revisedBytes'], build_merge_draft: ['baseBytes', 'otherBytes', 'mainBytes'] }
 
-const NOTHING = () => ({ sections: [], frames: [], ends: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, signs: false, beside: noneBeside(), shapes: null })
+const NOTHING = () => ({ sections: [], frames: [], ends: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, signs: false, beside: noneBeside(), shapes: null, wraps: false, boxes: null })
 
 /** The host's executor with both directions applied. Commands sent while a file is being reworded go after it, in order. */
 export function withEngineShape({ executeCommand, dispose }) {
@@ -965,6 +971,7 @@ export function withEngineShape({ executeCommand, dispose }) {
     // A baseline that cannot be put back, or comes out broken, is dropped: the file still opens, the save checks without it.
     if (action === 'load_document' && result?.success && result.baselineBytes) {
       const { baselineBytes, baselineRevisionMarks, ...rest } = result, changed = new Set()
+      if (state.boxes) noteOpened((await trackedFormats(baselineBytes, true)).parts, state.boxes)
       try {
         let bytes = await restoreFromEngine(baselineBytes, opened || state, baselineRevisionMarks || [], changed)
         if (state.shapes) {
@@ -981,8 +988,10 @@ export function withEngineShape({ executeCommand, dispose }) {
     }
     if (action !== 'export_document' || !result?.success || !result.bytes) return result
     // Paragraph formatting tracked since the file was opened: known from the first export that holds it, asked for again.
-    const tracked = await trackedFormats(result.bytes)
+    const tracked = await trackedFormats(result.bytes, !!exporting.boxes)
     exporting.recorded ||= tracked.text
+    // Also in a document opened without them: a box can be pasted in from another one.
+    exporting.wraps ||= tracked.wraps
     if (!exporting.formatted && tracked.paragraphs) {
       exporting.formatted = true
       if (closed) return executeCommand(action)
@@ -998,7 +1007,7 @@ export function withEngineShape({ executeCommand, dispose }) {
       bytes = await restoreFromEngine(result.bytes, exporting, revisionMarks, changed)
       if (exporting.shapes?.turned) bytes = await putShapesRight(asBytes(bytes), exporting.shapes, changed)
       if (changed.size) refusal = await (await guard()).recheckRewritten(result, bytes, changed)
-      if (!refusal && await showsTurned(exporting.shapes || undefined, bytes)) refusal = await (await guard()).refusedWithCopy({ ...result, bytes }, { checked: true })
+      if (!refusal && ((exporting.boxes && lostWraps(tracked.parts, exporting.boxes)) || await showsTurned(exporting.shapes || undefined, bytes))) refusal = await (await guard()).refusedWithCopy({ ...result, bytes }, { checked: true })
     } catch (error) {
       console.warn('[docx-shape] not saved:', error)
       refusal = await (await guard()).refusedWithCopy(result, { checked: true })
@@ -1021,9 +1030,10 @@ export function withEngineShape({ executeCommand, dispose }) {
         if (action === 'compare_document') states.push(state)
         result = run(action, files.length ? next : params, callOpts, files.length ? {
           sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), ends: states.flatMap(s => s.ends), changes: new Set(states.flatMap(s => [...s.changes])), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
-          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), signs: states.some(s => s.signs), beside: noneBeside(states.map(s => s.beside)),
+          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), wraps: states.some(s => s.wraps), signs: states.some(s => s.signs), beside: noneBeside(states.map(s => s.beside)),
           mode: action === 'compare_document' ? state.mode : states[0]?.mode || '',
           shapes: action === 'compare_document' ? state.shapes : action === 'load_document' ? states[0]?.shapes || null : null,
+          boxes: action === 'compare_document' ? state.boxes : action === 'load_document' ? states[0]?.boxes || null : null,
         } : blank)
       })
       return turn.then(() => result)
