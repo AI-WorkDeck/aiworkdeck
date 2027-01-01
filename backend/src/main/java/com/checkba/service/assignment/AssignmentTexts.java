@@ -375,6 +375,17 @@ public final class AssignmentTexts {
                 "The sources of the cited legal provisions could not be fully checked this time. Please verify them yourself before relying on them.");
     }
 
+    /** 上面两句和条文对不上那一句的开头（简、繁、英）。 */
+    private static final java.util.regex.Pattern LEGAL_NOTICE = java.util.regex.Pattern.compile(
+            "(?m)^(?:未核实：下列法条或利率|未核實：下列法條或利率|Not verified: no source was found|这次没能核对完法条出处|這次沒能核對完法條出處"
+                    + "|The sources of the cited legal provisions|请核对条文内容：|請核對條文內容：|Please check the statute text:)");
+
+    /** 回答下方那几行提醒里说法条的部分；金额的总在最前（AgentOrchestrator.sourceNotice），不带。没有就是空串。 */
+    public static String legalPart(String note) {
+        java.util.regex.Matcher m = LEGAL_NOTICE.matcher(note == null ? "" : note);
+        return m.find() ? note.substring(m.start()).strip() : "";
+    }
+
     /**
      * 本轮查到的条文原文与 AI 回答里的直接引用原话或数字/期限不一致时，给律师的提示（dev-board#3072）。
      * 用律师看得懂的话点明哪一条、哪里不一样；只进对话/回报，不改模型原文、不进草稿，也不写成「已核对」。
