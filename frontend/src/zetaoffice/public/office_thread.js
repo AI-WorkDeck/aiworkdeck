@@ -19160,8 +19160,10 @@ function runSteps(steps) {
   return step.value;
 }
 // dev-board#3142: Word evidence, one revision or text field per step, so get_office_features can let typing in between.
-// Reading a revision costs several ms here, so only what the grouping needs is read: type and author, and the position
-// only where the previous revision has the same type and author. Neighbours that touch count as one, as in list_revisions.
+// Counted are the marks the file holds, as the server counts them (OfficePackageLoss): one for the words of a change in a
+// paragraph, one for the paragraph's end, so a deleted paragraph is two. Words of one person that touch are one. An
+// insertion with a deletion by another over it is both; that such a paragraph's end was inserted too is told by the export
+// (utils/docxEngineShape.js), like the marks of rows and of ends before a table, which are in no revision here.
 function* writerFeatureSteps() {
   let redlines = null, redline = null, previous = null, fields = null, enumeration = null, field = null;
   const release = function (item) { if (item) releaseUno(item.start, item.end); };
@@ -19181,25 +19183,71 @@ function* writerFeatureSteps() {
     } catch (e) {}
     return item;
   };
+  // The character put in for the engine into an empty paragraph, and the joiner it puts in itself: neither is in the file.
+  const said = function (words) { return !words || /[^\u2063\u200D]/.test(words); };
+  /** Sets the marks of words and of ends, and whether it starts and stops with words. */
+  const readMarks = function* (item) {
+    let hidden = null, text = null, cursor = null;
+    try {
+      hidden = item.redline.getPropertyValue('RedlineText');   // only while the view hides the words
+      if (hidden) { cursor = hidden.createTextCursor(); cursor.gotoStart(false); cursor.gotoEnd(true); }
+      else {
+        locate(item);
+        text = item.start.getText(); cursor = text.createTextCursorByRange(item.start); cursor.gotoRange(item.end, true);
+      }
+      const all = String(cursor.getString() || '');
+      if (!all.includes('\n')) {
+        if (!said(all)) { item.words = 0; item.opens = item.closes = false; }
+        return;
+      }
+      // A line break reads like the end of a paragraph, so go from one to the next.
+      let words = 0, ends = 0, opens = false, closes = false;
+      cursor.collapseToStart();
+      for (;;) {
+        cursor.gotoEndOfParagraph(true);
+        const last = !hidden && text.compareRegionEnds(cursor, item.end) <= 0;
+        if (last) { cursor.collapseToStart(); cursor.gotoRange(item.end, true); }
+        closes = !cursor.isCollapsed() && said(String(cursor.getString() || ''));
+        if (closes) words++;
+        if (!ends) opens = closes;
+        cursor.collapseToEnd();
+        if (last || !cursor.gotoNextParagraph(false)) break;
+        ends++;
+        yield;
+      }
+      item.words = words; item.ends = ends; item.opens = opens; item.closes = closes;
+    } catch (e) { /* counted as one */ } finally { releaseUno(cursor, text, hidden); }
+  };
   try {
     redlines = xModel.getRedlines();
     const count = redlines.getCount();
     if (count > 500) return null;
-    let revisions = 0;
+    let ins = 0, del = 0;
     for (let i = 0; i < count; i++) {
       redline = redlines.getByIndex(i);
-      const item = { redline: redline, start: null, end: null, located: false, type: '', author: '' };
+      const item = { redline: redline, start: null, end: null, located: false, type: '', author: '', under: null, words: 1, ends: 0, opens: true, closes: true };
       try { item.type = String(redline.getPropertyValue('RedlineType')); } catch (e) {}
       const counted = item.type === 'Insert' || item.type === 'Delete';
       if (counted) {
-        try { item.author = redline.getPropertyValue('RedlineAuthor'); } catch (e) {}
-        const joins = previous && previous.type === item.type && previous.author === item.author
-          && rangeStartsEqual(locate(previous).end, locate(item).start);
-        if (!joins) revisions++;
-      }
-      if (previous) { release(previous); releaseUno(previous.redline); }
-      previous = counted ? item : null;
-      if (!counted) releaseUno(redline);
+        try { item.author = shownAuthor(redline.getPropertyValue('RedlineAuthor')); } catch (e) {}
+        if (item.type === 'Delete') {
+          try {
+            const inner = redline.getPropertyValue('RedlineSuccessorData');
+            if (String(propOf(inner, 'RedlineType') || '') === 'Insert') item.under = shownAuthor(propOf(inner, 'RedlineAuthor'));
+          } catch (e) {}
+        }
+        yield* readMarks(item);
+        const inserted = function (one) { return one.type === 'Insert' ? one.author : one.under; };
+        const same = function (a, b) { return a !== null && a === b; };
+        const sameIns = !!previous && same(inserted(previous), inserted(item));
+        const sameDel = !!previous && previous.type === 'Delete' && item.type === 'Delete' && previous.author === item.author && previous.under === item.under;
+        const joins = (sameIns || sameDel) && previous.closes && item.opens && rangeStartsEqual(locate(previous).end, locate(item).start);
+        if (inserted(item) !== null) ins += item.words + (item.type === 'Insert' ? item.ends : 0) - (joins && sameIns ? 1 : 0);
+        if (item.type === 'Delete') del += item.words + item.ends - (joins && sameDel ? 1 : 0);
+        // Formatting between two changes does not part them.
+        if (previous) { release(previous); releaseUno(previous.redline); }
+        previous = item;
+      } else releaseUno(redline);
       redline = null;
       yield;
     }
@@ -19211,7 +19259,7 @@ function* writerFeatureSteps() {
       releaseUno(field); field = null;
       yield;
     }
-    return { revisions: revisions, comments: comments };
+    return { revisions: ins + del, comments: comments, ins: ins, del: del };
   } catch (_) { return null; }
   finally {
     if (previous) { release(previous); releaseUno(previous.redline); }
