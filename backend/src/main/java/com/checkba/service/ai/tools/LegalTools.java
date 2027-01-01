@@ -65,6 +65,12 @@ public class LegalTools implements AgentToolComponent {
         return output != null && output.contains(VENDOR_UNAVAILABLE_MARKER);
     }
 
+    /**
+     * 用户设的花费上限到了、本次没有去查时的标记（dev-board#3050）。与 {@link #VENDOR_UNAVAILABLE_MARKER} 不同：
+     * 不进法源不可用态、不收回法宝工具，只让收尾说明写清「到了上限没有去查」，而不是「查过没查到」。
+     */
+    public static final String SPENDING_CAP_MARKER = "[pkulaw_spending_cap]";
+
     /** 法宝工具名集合（只读），供编排器在上游整体失败后本轮整体下线。 */
     public static java.util.Set<String> pkulawToolNames() {
         return PKULAW_TOOLS;
@@ -75,7 +81,7 @@ public class LegalTools implements AgentToolComponent {
     private static final java.util.regex.Pattern RETRY_LATER_EN = java.util.regex.Pattern.compile(
             "(?i)[,.;\\s]*(?:please\\s+)?(?:try\\s+again|retry)\\s+(?:later|shortly)[.!]?");
     private static final java.util.regex.Pattern PKULAW_900001_CODE =
-            java.util.regex.Pattern.compile("(?<![\\d第])900001(?![\\d元万元角分号条年])");
+            java.util.regex.Pattern.compile("(?<![\\d第])900001(?!\\s*[\\d元万角分号条年部项件份个页])");
     private static final java.util.regex.Pattern PKULAW_900001_JSON =
             java.util.regex.Pattern.compile("\"(?:code|error_code|errcode)\"\\s*:\\s*\"?900001\"?(?!\\d)");
     private static final java.util.regex.Pattern PKULAW_POINTS_HINT =
@@ -88,7 +94,7 @@ public class LegalTools implements AgentToolComponent {
                             + "|(?i:insufficient\\s+points|checking\\s+remaining\\s+points|points?\\s+(?:exhausted|depleted|insufficient))");
     private static final java.util.regex.Pattern PKULAW_LEADING_EXHAUSTED =
             java.util.regex.Pattern.compile(
-                    "^(?:[\\[\\(\\{]?\\s*[\"']?(?:错误码\\s*)?)?(?:900001\\b|积分(?:不足|用完|已用完|耗尽|余额不足)|可用积分不足|法宝积分(?:不足|用完|已用完|耗尽)|401\\s+checking\\s+remaining\\s+points|(?i:insufficient\\s+points))");
+                    "^(?:[\\[\\(\\{]?\\s*[\"']?(?:错误码\\s*)?)?(?:900001\\b(?!\\s*[元万角分号条年部项件份个页])|积分(?:不足|用完|已用完|耗尽|余额不足)|可用积分不足|法宝积分(?:不足|用完|已用完|耗尽)|401\\s+checking\\s+remaining\\s+points|(?i:insufficient\\s+points))");
 
     /**
      * 上游返回的是错误（而非参数校验错误——那种模型改参数还能救）时，换成一句明确的模型向说明。
@@ -167,7 +173,10 @@ public class LegalTools implements AgentToolComponent {
         if (t.contains("validation error for call[")) {
             return false;
         }
-        return t.startsWith("Error from MCP server") || t.contains("Unknown tool")
+        // 直连 MCP（StreamableHttpMcpProvider）的 HTTP 报错、连不上、空响应与响应超限，同样是法源不可用（dev-board#3050）
+        return t.startsWith("Error from MCP server") || t.startsWith("Error calling MCP server")
+                || t.startsWith("Error calling MCP tool") || t.startsWith("Error: empty MCP response")
+                || t.startsWith("Error: MCP response exceeds size limit") || t.contains("Unknown tool")
                 || t.contains("MCP server has no credential")
                 || isPkulawCreditsExhausted(t);
     }
@@ -366,6 +375,15 @@ public class LegalTools implements AgentToolComponent {
                 return vendorUnavailable(out);
             }
             return out;
+        } catch (com.checkba.service.ai.mcp.PluginMcpException e) {
+            // 用户自连的法宝 MCP（BYOK）失败与平台上游失败同样处置：带标记进入法源不可用态（dev-board#3050）。
+            // 参数不合 schema 是模型能自己改正的错误，原样抛回，与上游「参数校验错误除外」同口径。
+            if ("invalid_arguments".equals(e.code())) {
+                throw e;
+            }
+            log.warn("用户自连法宝 MCP 失败 server={} tool={} code={}: {}", server, tool, e.code(), LogSafe.chars(e.getMessage()));
+            String detail = StringUtils.hasText(e.getMessage()) ? e.getMessage() : e.code();
+            return vendorUnavailable(detail);
         } catch (com.checkba.service.platform.GatewayException e) {
             switch (e.getKind()) {
                 case NOT_CONNECTED, UNAUTHORIZED, NO_CREDITS -> throw e;
@@ -378,6 +396,19 @@ public class LegalTools implements AgentToolComponent {
                     log.warn("平台法规检索服务不可用 kind={}: {}", e.getKind(), LogSafe.chars(e.getMessage()));
                     String detail = StringUtils.hasText(e.getMessage()) ? e.getMessage() : e.getKind().name();
                     return platformUnavailable(detail);
+                }
+                case BUDGET_EXCEEDED -> {
+                    // 到了用户设的花费上限：仍是软跳过（同下方前缀，白名单认它），另写明原因并带上限标记（dev-board#3050）
+                    log.warn("平台法规检索已到花费上限: {}", LogSafe.chars(e.getMessage()));
+                    String detail = (e.getMessage() == null ? "" : e.getMessage()) + e.userHint();
+                    return com.checkba.service.LangText.of(
+                            "法规检索本次不可用：" + detail + " 已到您设的花费上限，这次没有去查。请基于已有信息继续完成任务；"
+                                    + "回答里引用的、本轮没有去查的条文标「未核实」，并说明是因为到了花费上限没有去查，不要说成查过没查到。"
+                                    + SPENDING_CAP_MARKER,
+                            "Statute lookup is unavailable this time: " + detail + " Your spending limit was reached, so this "
+                                    + "was not looked up. Continue using the available information; mark cited articles that were not "
+                                    + "looked up as \"unverified\" and say the spending limit was reached, not that they were looked up "
+                                    + "and not found. " + SPENDING_CAP_MARKER);
                 }
                 default -> { }
             }
