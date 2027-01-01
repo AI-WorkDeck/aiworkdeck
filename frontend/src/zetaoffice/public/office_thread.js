@@ -6129,13 +6129,13 @@ function commitCalcCellEdit(keepTyping) {
   try {
     const risk = calcCommitRisk(sel);
     if (risk) { log('commitCalcCellEdit: not committed, ' + risk); return false; }
-    const typed = calcEditInput.text, plain = calcEditInput.plain, before = keepTyping && calcActiveCell();
+    const typed = calcEditInput.text, before = keepTyping && calcActiveCell();
     postNativeKeys([{ key: 'RETURN' }]);
     if (nativeKeysPending) { log('commitCalcCellEdit: Enter was not applied'); return false; }
     if (calcCellEditState() !== false) { log('commitCalcCellEdit: the cell is still being edited'); return false; }
     calcEditInput = null;
     if (sel) restoreCalcSelectionAfterEnter(sel);
-    if (keepTyping) noteCalcResume(typed, before, plain);
+    if (keepTyping) noteCalcResume(typed, before);
     return true;
   } catch (e) { log('commitCalcCellEdit: ' + errStr(e)); return false; }
   finally { releaseUno(sel); }
@@ -6144,19 +6144,19 @@ function commitCalcCellEdit(keepTyping) {
 // { model, text } while an edit seen from its first key is open; text null when it cannot be followed (the edit was
 // opened by a double-click or F2, the caret was moved inside it). null: no cell
 // being edited. Read only to decide whether the save may press Enter for the user.
-// plain: the engine's own % was taken out of this edit (see calcResume.plain); the number format the cell had before, or null.
-// percent: that format was set again because the typed % is gone; the percent format, for Esc.
+// format: the number format Esc has to bring back (see calcResume.format), or null.
 let calcEditInput = null;
 // After the retry link committed the cell (keepTyping), the next character would start a new entry and replace what was
-// just saved. So what was typed is kept, { model, text, place, content, plain }, and the next character or Backspace in that
+// just saved. So what was typed is kept, { model, text, place, content, format }, and the next character or Backspace in that
 // cell types it again first. Not opened again at once: an open cell would keep the bar at "not saved". Typed again, not
 // F2: a committed 1.0, 007 or 3-1 is no longer the text that was typed. Gone with any other key, another place, or a
 // cell that no longer holds what the commit left in it (undo, paste).
-// plain: the commit made it a percent cell (5% was typed): the number format it had before, else null. The engine puts a % of its own behind a number typed into
-// such a cell, which was not there the first time; it is taken out again.
+// format: the number format the cell had before, when the commit changed it (5% makes a percent cell, 3-1 a date), else
+// null. It is set again first: left a percent cell, the engine would put a % of its own behind a typed number, and 50%
+// with its % taken back would read 5000%.
 let calcResume = null;
-// The active cell: its place (with the marked range), content, number format (then set to format, when given) and
-// whether that shows percent; null when not read.
+// The active cell: its place (with the marked range), content and number format, which is then set to format when given;
+// null when not read.
 function calcActiveCell(format) {
   let sel = null, sheet = null, cell = null;
   try {
@@ -6167,20 +6167,16 @@ function calcActiveCell(format) {
     const at = /^(\d+)[/+](\d+)[/+]/.exec(view[3 + Number(view[1])] || '');
     if (!at) return null;
     cell = sheet.getCellByPosition(Number(at[1]), Number(at[2]));
-    let percent = false, was = 0;
-    try {
-      was = Number(cell.getPropertyValue('NumberFormat'));
-      percent = (Number(xModel.getNumberFormats().getByKey(was).getPropertyValue('Type')) & 128) !== 0;
-    } catch (e) {}
-    if (format !== undefined) cell.setPropertyValue('NumberFormat', format);
-    return { place: String(sel.getPropertyValue('AbsoluteName')) + ' ' + at[1] + '/' + at[2], content: String(cell.getFormula()), percent: percent, format: was };
+    const was = Number(cell.getPropertyValue('NumberFormat'));
+    if (typeof format === 'number') cell.setPropertyValue('NumberFormat', format);
+    return { place: String(sel.getPropertyValue('AbsoluteName')) + ' ' + at[1] + '/' + at[2], content: String(cell.getFormula()), format: was };
   } catch (e) { return null; }
   finally { releaseUno(cell, sheet, sel); }
 }
-function noteCalcResume(text, before, plain) {
+function noteCalcResume(text, before) {
   const at = calcActiveCell();
-  if (typeof plain !== 'number') plain = (before && before.percent) || text.indexOf('%') < 0 ? null : before ? before.format : 0;
-  if (at) calcResume = { model: xModel, text: text, place: at.place, content: at.content, plain: at.percent ? plain : null };
+  if (at) calcResume = { model: xModel, text: text, place: at.place, content: at.content,
+    format: before && before.format !== at.format ? before.format : null };
   else log('commitCalcCellEdit: the cell was not read, typing on starts a new entry');
 }
 // Is the cursor still on the closed cell the retry link committed, with the text it left there?
@@ -6205,8 +6201,8 @@ const CALC_EDIT_END_KEYS = new Set(['RETURN', 'TAB', 'ESCAPE']);
 // Called with the keys about to be posted, before they are applied.
 function trackCalcEditKeys(keys) {
   if (!isCalcDoc()) return;
-  let text, plain = null, percent = null; // text undefined: no cell being edited
-  if (calcEditInput && calcEditInput.model === xModel) { text = calcEditInput.text; plain = calcEditInput.plain; percent = calcEditInput.percent; }
+  let text, format = null; // text undefined: no cell being edited
+  if (calcEditInput && calcEditInput.model === xModel) { text = calcEditInput.text; format = calcEditInput.format; }
   else if (keys.some(function (k) { return !k.key || k.key === 'BACKSPACE'; })) text = calcCellEditState() === false ? undefined : null;
   else return; // keys that do not open an edit, none followed: nothing to follow
   for (let i = 0; i < keys.length; i++) {
@@ -6215,10 +6211,10 @@ function trackCalcEditKeys(keys) {
     // on a selected cell Backspace clears it and opens the edit; in an edit it removes the last character typed
     else if (k.key === 'BACKSPACE') { if (text === undefined) text = ''; else if (text) text = Array.from(text).slice(0, -1).join(''); }
     else if (k.key === 'DELETE') { /* at the end of what was typed it removes nothing; outside an edit opens none */ }
-    else if (CALC_EDIT_END_KEYS.has(k.key)) { text = undefined; plain = percent = null; }
+    else if (CALC_EDIT_END_KEYS.has(k.key)) { text = undefined; format = null; }
     else if (text !== undefined) text = null; // an arrow, Home, F2...: the caret moved, or the edit ended
   }
-  calcEditInput = text === undefined ? null : { model: xModel, text: text, plain: plain, percent: percent };
+  calcEditInput = text === undefined ? null : { model: xModel, text: text, format: format };
 }
 // LibreOffice takes input starting with = as a formula, and + or - too unless it is a plain number.
 function calcFormulaLike(text) {
@@ -6491,27 +6487,16 @@ let impressQuietKeys = 0;
 function postNativeKeys(keys) {
   if (!keyRobot) keyRobot = css.awt.Toolkit.create(context);
   activateKeyWindow();
-  let resume = null;
+  let resume = null, saved = null;
   if (isCalcDoc()) {
     try {
       resume = calcResume;
       const again = resume ? calcResumeKeys(keys) : [];
-      if (again.length && resume.plain !== null) {
-        const r = postNativeKeys(again);
-        if (!r.success) { calcResume = resume; return r; }
-        if (calcCellEditState() === true) {
-          postNativeKeys([{ key: 'DELETE' }]); // the engine's own %, right behind the caret
-          if (calcEditInput) calcEditInput.plain = resume.plain;
-        }
-        resume = null;
-      } else keys = again.concat(keys);
-      const edit = calcEditInput;
+      if (calcEditInput && keys.some(function (k) { return k.key === 'ESCAPE'; })) calcActiveCell(calcEditInput.format);
+      if (again.length) saved = calcActiveCell(resume.format);
+      keys = again.concat(keys);
       trackCalcEditKeys(keys);
-      // 50% became 50: typed in one go the cell never was a percent cell, in one it would read 5000%
-      if (calcEditInput && typeof calcEditInput.plain === 'number' && calcEditInput.text !== null && calcEditInput.text.indexOf('%') < 0) {
-        calcEditInput.percent = calcActiveCell(calcEditInput.plain).format;
-        calcEditInput.plain = null;
-      } else if (edit && typeof edit.percent === 'number' && keys[0].key === 'ESCAPE') calcActiveCell(edit.percent); // 50% is back
+      if (saved && calcEditInput && resume.format !== null) calcEditInput.format = saved.format;
     } catch (e) { calcEditInput = null; }
   }
   let quiet = false;
@@ -6567,6 +6552,7 @@ function postNativeKeys(keys) {
   if (isImpressDoc() || isCalcDoc()) Module.resumeMainLoop();
   if (notTaken) {
     calcEditInput = null;
+    if (saved && resume.format !== null) calcActiveCell(saved.format);
     if (resume) calcResume = resume; // refused: the cell is as the commit left it, the next character still goes on
     return { success: false, code: 'INPUT_NOT_TAKEN', error: '文字没有写进文档：当前位置不能输入。请点一下要输入的位置再试。' };
   }
