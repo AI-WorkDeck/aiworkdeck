@@ -74,7 +74,7 @@ export default {
     inputNotTaken: "The text you just typed was not written to the document: {text}. Click where you want to type and try again.",
     switchDroppedComposition: "Uncommitted IME composition before leaving \"{name}\" was not written to any file: {text}",
   },
-  inputErrors: { "EDIT_SPANS_CELLS": "The selection spans several table cells while other people's deletions are hidden. Edit one cell at a time, or switch to the “Inline markup” view." },
+  inputErrors: { "EDIT_SPANS_CELLS": "The selection spans several table cells while other people's deletions are hidden. Edit one cell at a time, or switch to the “Inline markup” view.", "TABLE_MERGED_CELLS": "This table has merged cells. Nothing was deleted. Please make this change by hand.", "TABLE_CHANGE_PARTIAL": "The table was changed and could not be put back automatically: it was {before}, it is now {after} (rows × columns). Missing content: {lost}. Use Undo to restore it." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "The sort range contains merged cells. Unmerge them before sorting.",
     "SHEET_SORT_FAILED": "Sorting failed. Read the worksheet again before retrying.",

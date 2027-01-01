@@ -73,7 +73,7 @@ export default {
     inputNotTaken: "방금 입력한 글자가 문서에 기록되지 않았습니다: {text}. 입력할 위치를 클릭한 후 다시 시도하세요.",
     switchDroppedComposition: "\"{name}\"을(를) 떠나기 전 조합 중이던 IME 입력은 어떤 파일에도 기록되지 않았습니다: {text}",
   },
-  inputErrors: { "EDIT_SPANS_CELLS": "선택 영역이 여러 표 셀에 걸쳐 있고 다른 사람의 삭제 내용이 숨겨져 있습니다. 셀을 하나씩 편집하거나 “인라인 표시” 보기로 전환하세요." },
+  inputErrors: { "EDIT_SPANS_CELLS": "선택 영역이 여러 표 셀에 걸쳐 있고 다른 사람의 삭제 내용이 숨겨져 있습니다. 셀을 하나씩 편집하거나 “인라인 표시” 보기로 전환하세요.", "TABLE_MERGED_CELLS": "이 표에는 병합된 셀이 있어 삭제하지 않았습니다. 직접 처리해 주세요.", "TABLE_CHANGE_PARTIAL": "표가 변경되었고 자동으로 되돌리지 못했습니다. 이전 {before}, 현재 {after}(행 × 열). 없어진 내용: {lost}. ‘되돌리기’로 복원하세요." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "정렬 범위에 병합된 셀이 있습니다. 병합을 해제한 후 정렬하세요.",
     "SHEET_SORT_FAILED": "정렬하지 못했습니다. 시트를 다시 읽고 확인한 후 재시도하세요.",

@@ -141,6 +141,16 @@ test('V01：AI 的写入没生效要告诉编辑器；前一笔成功的刷新�
   for (const w of ['find_replace', 'sheet_write_cells', 'sheet_set_borders', 'slide_set_layout', 'resolve_revision', 'add_comment', 'set_page_setup']) assert.ok(isDocEditAction(w), w)
 })
 
+test('AI 把表格改坏了又放不回原样：文档变了要刷新，也要在编辑器里说清；给后端的仍算改过，才有撤销入口', async () => {
+  const events = []
+  const reply = { success: true, code: 'TABLE_CHANGE_PARTIAL', incomplete: true, detail: { before: '5 × 3', after: '4 × 2', lost: '会议设备' }, error: 'x' }
+  const vm = makeVm(events, reply)
+  await vm.handleEditorCommand({ action: 'table_delete_row', params: {}, requestId: 'r', conversationId: 'c' })
+  await settle()
+  assert.deepEqual(events.map((e) => e.name), [DOC_MUTATED_EVENT, DOC_EDIT_FAILED_EVENT])
+  assert.deepEqual(events[1].payload, { fileId: 7, result: reply, source: 'ai' })
+})
+
 test('流式落字收尾（doc_stream_end）之后同样广播——整篇起草走的正是这一路', async () => {
   const events = []
   const vm = makeVm(events)

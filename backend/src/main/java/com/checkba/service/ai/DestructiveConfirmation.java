@@ -245,6 +245,8 @@ final class DestructiveConfirmation {
             // 列一定读全：有合并单元格时取不到的格子在行尾，只读前几列看不出来
             params.put("maxRows", target.row() ? Math.min(last, MAX_READ) : MAX_READ);
             params.put("maxCols", MAX_READ);
+            // 表里有合并单元格时回包带 note，卡上就只写位置
+            params.put("checkMerged", true);
             JSONObject table = JSONUtil.parseObj(tableReader.apply(params));
             // 桌面编辑器回 rows / cols，Office 插件回 rowCount / colCount
             Integer rows = table.getInt("rows", table.getInt("rowCount"));

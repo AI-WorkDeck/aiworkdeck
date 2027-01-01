@@ -1408,7 +1408,7 @@ public class DocumentEditTools implements AgentToolComponent {
     @Tool("给表格插入空白行或列。axis: row 插行，col 插列。插完用 doc_table_set_cell 逐格填内容。\n"
           + "before 是新行/列插在哪一行/列之前：行用行号（**1 开始**），列用列字母（如 B）或列号（**1 开始**）；不传则追加到表尾/最右。"
           + "count 一次插几行/列（默认 1）；tableIndex 第几张表（0 开始），不传用光标所在表格。"
-          + "合并过单元格的表格按列插入可能被引擎拒绝，失败会明确报出来。"
+          + "合并过单元格的表格有些位置插不了：插不了时表格保持原样，并明确报出来。"
           + "doc_* 这一族表格工具的行/列号都是 1 开始（office_table_* 是 0 开始，别混用）。删除行列用 doc_table_delete。")
     public String doc_table_insert(
             @P("row=插行 / col=插列") String axis,
@@ -1441,6 +1441,7 @@ public class DocumentEditTools implements AgentToolComponent {
     @Tool("删除表格的整行或整列。axis: row 删行，col 删列。\n"
           + "target 是要删的行号（**1 开始**）或列字母（如 B）/列号（1 开始），必填；count 连删几行/列（默认 1）。"
           + "删除是**直接删除、不留修订痕迹**，删错只能靠撤销，删前务必先用 doc_table_read 看清；表格至少要留一行一列。"
+          + "表里有合并单元格时只删这几行/列，竖着合并的内容会留到下面那一行；做不到就一格都不动并返回原因，照原因告诉用户，不要换别的办法硬删。"
           + "tableIndex 第几张表（0 开始），不传用光标所在表格。")
     public String doc_table_delete(
             @P("row=删行 / col=删列") String axis,
