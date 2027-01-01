@@ -22,6 +22,8 @@
 //              those places with bookmarks (markRevisions in office_thread.js) and the change is written back there.
 //              A deletion by the author of the insertion around it comes back as text. Opened under a slightly
 //              different author name.
+//              Text inserted and then moved away comes back as inserted text where the insertion stands inside the move.
+//              Opened with the move inside the insertion (utils/docxMovedInserts.js).
 //              Text one person inserted and another deleted loses the insertion where it ends a paragraph, so rejecting the
 //              deletion makes it plain text. An invisible character (U+2063) goes after it, inside the same deletion.
 //              A floating object or a note's own number that stands right beside a change is saved as part of it, so
@@ -57,6 +59,7 @@ import { boxesOf, worthWatching, turnedBoxes, stillTurned, positiveGradients, li
 import { markGaps, gapLost } from './docxGridGaps.js'
 import { dropDoubled, dropMarks, hasOwnMarks, marksOf, restoreMarks, restoreSigns } from './docxNoteSign.js'
 import { formulaStore, markFormulas, restoreFormulas } from './docxFormulas.js'
+import { insertsOutside } from './docxMovedInserts.js'
 
 const DOCUMENT = 'word/document.xml'
 const MARK = '_awdsec_', MARK_ID = 990000000, REVISION_ID = 980000000
@@ -793,7 +796,7 @@ export async function shapeForEngine(source, { formulas = true } = {}) {
     }
     const headers = await targetsOf(bytes, DOCUMENT, HEADERS), text = new Map(), done = new Map()
     const sections = [], frames = [], ends = [], gaps = [], gapToken = Math.random().toString(36).slice(2, 10), looks = [], bends = new Map()
-    const store = formulaStore(), numbered = part => formulas ? markFormulas(part, store) : part
+    const store = formulaStore(), numbered = part => formulas ? markFormulas(insertsOutside(part), store) : insertsOutside(part)
     let changes = new Set()
     let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
     const beside = noneBeside(), letters = new Map()

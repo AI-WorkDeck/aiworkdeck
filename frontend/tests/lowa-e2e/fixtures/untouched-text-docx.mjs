@@ -134,6 +134,13 @@ const settledAgain = async (action, left) => {
     [`insertion deleted again: ${action} at the end of the paragraph`, await file(() => again('先加后删')), true, [['resolve at the end', { text: '先加后删', action }]], await file(left)]]
 }
 
+/** An insertion inside the move that took it away; and that move settled. */
+const moved = (gone, before = r('前文')) => one(p(before + gone) + sentence(tracked('moveTo', r('挪到这里'))) + p(r('最后一段')))
+const settledMove = async (action, left) => {
+  const file = first => { ids = 900; return one(p(r('前文') + first()) + p(r('又一段') + tracked('moveFrom', tracked('ins', r('另一处')), '李四')) + p(r('最后一段'))) }
+  return [[`added and moved away: ${action}`, await file(() => tracked('moveFrom', tracked('ins', r('加了又挪')), '李四')), true, [['resolve', { text: '加了又挪', action }]], await file(left)]]
+}
+
 /**
  * [name, file, whether the engine loses something of it when it is opened as it is, and for a file changed on the way:
  * the commands (`resolve` takes the change by its words, `resolve at the end` with the caret behind them), and the file it must then say the same as]
@@ -208,6 +215,13 @@ export const cases = async () => [
     + WHOLE('又一段', '张三') + p(tracked('ins', r('别人加的'), '李四') + r('原来就有')) + p(r('隔开')) + WHOLE('再一段', '张三') + p(tracked('del', d('删掉的')) + r('原来就有')) + p(r('最后一段'))), true],
   ['paragraphs added and deleted again before a table', await beforeTable(WHOLE('先加后删'), p(r('前文') + again('段尾')), p('', BOTH())), true],
   ['insertion with a note number, a tab and a break deleted again', await one(p(r('前文') + tracked('ins', tracked('del', d('注号') + cite(1), '李四'))) + p(r('前文') + tracked('ins', tracked('del', '<w:r><w:delText>制表</w:delText><w:tab/></w:r>', '李四'))) + p(r('前文') + tracked('ins', tracked('del', '<w:r><w:delText>换行</w:delText><w:br/></w:r>', '李四'))) + p(r('最后一段')), { footnotes: { 1: p(tracked('ins', tracked('del', FOOT + d('注一'), '李四'))) } }), true],
+  ['added and moved away, one author', await moved(tracked('moveFrom', tracked('ins', r('加了又挪')))), true],
+  ['added and moved away, the whole paragraph', await moved(tracked('moveFrom', tracked('ins', r('加了又挪'))), ''), true],
+  ['added and moved away by someone else', await moved(tracked('moveFrom', tracked('ins', r('加了又挪')), '李四')), true],
+  ['partly added, moved away whole', await moved(tracked('moveFrom', r('原有的') + tracked('ins', r('加的')) + r('也是原有的'), '李四')), true],
+  ['added at the end of one paragraph, and moved away at the start of the next', await one(p(r('前文') + tracked('ins', r('段尾加的'))) + p(tracked('moveFrom', tracked('ins', r('加了又挪'))) + r('后文')) + p(tracked('moveTo', r('加了又挪'))) + p(r('最后一段'))), true],
+  ['added and moved away in a cell and a footnote', await one(p(r('前文') + cite(1)) + table([[p(tracked('moveFrom', tracked('ins', r('格里加了又挪')), '李四') + r('留下')), p(r('乙'))]]) + sentence(tracked('moveTo', r('格里加了又挪'), '李四')) + p(r('最后一段')), { footnotes: { 1: p(FOOT + r('注') + tracked('moveFrom', tracked('ins', r('注里加了又挪')), '李四')) } }), true],
+  ...await settledMove('accept', () => ''), ...await settledMove('reject', () => tracked('ins', r('加了又挪'))),
   ...await settledAgain('accept', () => ''), ...await settledAgain('reject', () => tracked('ins', r('先加后删'))),
   ['blanks to sign on, Word 2007 layout', await signature(12), true],
   ['blanks to sign on, Word 2010 layout', await signature(14), true],
@@ -249,7 +263,11 @@ export async function story(bytes) {
       if (rowOf) { if (/^w:(?:ins|del)$/.test(name)) say(`(row ${name.slice(2)} ${who(tag)})`, ''); continue }
       const change = name.match(/^(\/?)w:(ins|del|moveFrom|moveTo)$/)
       if (change?.[1]) within.pop()
-      else if (change) { if (!tag.includes('/>')) within.push((within.at(-1) || '') + (/^(?:del|moveFrom)$/.test(change[2]) ? 'del ' : 'ins ') + who(tag)) }
+      else if (change) {
+        const around = within.at(-1) || '', gone = /^(?:del|moveFrom)$/.test(change[2])
+        // Added and then deleted reads the same whichever of the two stands inside the other.
+        if (!tag.includes('/>')) within.push(!gone && around.startsWith('del ') ? 'ins ' + who(tag) + around : around + (gone ? 'del ' : 'ins ') + who(tag))
+      }
       else if (name === 'w:t' || name === 'w:delText') { if (words) say(decode(words), name === 'w:delText' ? within.at(-1) || kind : undefined) }
       else if (name === 'pic:pic') say('[picture]')
       else if (/^w:(?:foot|end)noteRef$/.test(name)) say('#')
