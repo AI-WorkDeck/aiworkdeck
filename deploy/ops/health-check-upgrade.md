@@ -63,6 +63,16 @@ git show 合并提交:deploy/ops/awd-health-check.py > awd-health-check.py.new &
      -p EnvironmentFile=/etc/aiworkdeck/health-check.env /usr/bin/python3 /root/awd-health-check.py.new --dry-run; echo "退出码 $?"
    ```
 
+   上面只带了默认的两个设置文件。**第 1 步的 `systemctl cat` 里还有附加设置的，照样补成参数，放在 `/usr/bin/python3` 前面**，不补就不是线上真实的情况：
+
+   | 附加设置里写的 | 补上 |
+   |---|---|
+   | `EnvironmentFile=路径` | `-p EnvironmentFile=路径`，前后顺序照原样，后面的盖过前面的 |
+   | `Environment=名=值` | `-p Environment=名=值`；值像密钥的不要写进命令，停下来报 |
+   | `User=账号`、`Group=`、`SupplementaryGroups=` | 同名的 `-p`。这个账号读不了 `/root`，先 `install -m 755 /root/awd-health-check.py.new /usr/local/sbin/awd-health-check.py.new`，试跑改用这一份，试完删掉 |
+
+   有别的附加设置（比如改了 `ExecStart`）就停下来报。
+
    检查项应和第 1 步记下的完全相同，全是 `OK`，退出码 0。多了、少了、有 `FAIL` 或报错，就停下，不换。
 
 4. 换上。`mv` 是一次完成的，正在跑的那一轮不受影响。
@@ -91,6 +101,7 @@ systemd-run --quiet --pipe --wait --collect -p EnvironmentFile=-/opt/aiworkdeck/
   -p EnvironmentFile=/etc/aiworkdeck/health-check.env /usr/bin/python3 /usr/local/sbin/awd-health-check.py --test
 ```
 
+- 有附加设置的，和「换版」第 3 步一样补上参数。
 - 应输出 `sms: ok; email: 200`。**退出码永远是 0，只能看这行字。** `not configured` 是没配，其他是服务商返回的错误，都算没发出去。
 - 短信写「站点巡检测试于……探测失败」，邮件标题有「巡检测试」，正文写明是测试。`ok` 和 `200` 只表示服务商收下，要由收件人确认真的收到。
 - 只发一次。不写状态，不影响后面的告警。

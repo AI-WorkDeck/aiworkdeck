@@ -15,6 +15,7 @@
 - **不能让看板服务自己做。** 它只准写自己的目录，所以用单独的定时任务。
 - **只留 1 份。** 旧备份每晚带走一份，桶里已有约 25 天。本机多留一份，删掉的内容就多活一天，会碰到 28 天的上限。
 - **不会碰官网账本的快照。** 文件名是 `promotion-board-<UTC 时间>Z.db`，放在单独的目录；脚本拒绝 `awd` 开头的名称，只清理自己起的文件名。
+- 做到一半被强行停掉，会留下半份 `.promotion-board.part`，下一晚清掉；当晚的旧备份会带上它，但它不是快照的文件名，不会被当成好快照。
 - 新快照做好、查过（完整性、表的个数）才换下旧的。出错时旧的留着，退出码 1，发告警。
 
 ## 安装
@@ -54,7 +55,7 @@
 ## 第二天核对
 
 1. `journalctl -u awd-sqlite-snapshot --since 02:45 -o cat` 有 `OK`，时间在 02:50。
-2. `/var/log/awd-offsite-backup.log` 当晚 `OK`，`cloud-files` 的条目数比前一晚多 2（目录和快照）。
+2. `/var/log/awd-offsite-backup.log` 当晚 `OK`。`cloud-files` 的条目数每天都会变，不能用来判断，以第 3 步看到快照文件为准。
 3. 用只读身份取回当天的 `cloud-files.tar.gz`，`tar -tzf` 里有 `promotion-board-…Z.db`；解到空目录，`python3 -Ic 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("pragma integrity_check").fetchall())' 文件` 得到 `[('ok',)]`。
 
 ## 把库恢复回去

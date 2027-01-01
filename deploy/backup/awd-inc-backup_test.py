@@ -610,6 +610,9 @@ class BackupRestore(Case):
                          (0, ["board.db.gz", "pg-one.dump", "pg-one.rows", "pg-roles.sql", "website-awd.db.gz"]), text)
         with gzip.open(os.path.join(out, "board.db.gz")) as f:
             self.assertEqual(f.read(), good)
+        code, text, _ = export("board=%s\nother=%s" % (boards, boards))  # "other" would be left out without a word
+        self.assertEqual(code, 1, text)
+        self.assertIn("one line only", text)
         os.utime(new, (time.time() - 27 * 3600,) * 2)
         self.assertIn("board is damaged or empty", export("board=" + boards)[1])
         os.utime(old, (time.time() - 27 * 3600,) * 2)

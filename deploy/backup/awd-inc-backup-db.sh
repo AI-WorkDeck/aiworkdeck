@@ -109,6 +109,8 @@ PY
   gzip -n "$out/$3.db"
 }
 if [ -n "${SQLITE_SNAPSHOT_DIR:-}" ]; then sqlite_snapshot "$SQLITE_SNAPSHOT_DIR" awd website-awd; fi
+# read stops at the first line break: the databases after it would be missing without a word.
+case ${SQLITE_MORE_SNAPSHOTS:-} in *$'\n'*) echo "SQLITE_MORE_SNAPSHOTS: one line only, spaces between entries" >&2; exit 1 ;; esac
 read -r -a more <<<"${SQLITE_MORE_SNAPSHOTS:-}"
 for m in ${more[@]+"${more[@]}"}; do
   names SQLITE_MORE_SNAPSHOTS "${m%%=*}"
