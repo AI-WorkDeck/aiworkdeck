@@ -27,7 +27,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Optional;
 
 /**
  * 注销账号：把这个用户在云端的东西一次删干净。
@@ -43,7 +42,7 @@ import java.util.Optional;
  *       生命周期兜底——为了一个删不掉的文件把整个注销卡住，对用户是更坏的结果。</li>
  *   <li>项目目录镜像、设备心跳、传输请求</li>
  *   <li>工作记录与工具调用记录（{@code user_activity_log}）；其中内容安全审计行不提前删</li>
- *   <li>平台 AI 密钥、云端连接及其项目绑定</li>
+ *   <li>平台 AI 密钥、云端连接及其项目绑定（应用内注销先去对方服务器作废连接的设备令牌，dev-board#2701）</li>
  *   <li>会话（删完当场失效）、账号绑定、设备令牌</li>
  *   <li>最后删 app_users 行本身</li>
  * </ul>
@@ -68,8 +67,8 @@ import java.util.Optional;
  * 销毁不是「清理」而是毁证。注销只清云端，本地留在设备上，由用户自己决定删不删
  * （客户端的确认弹窗会写明这一点）。
  *
- * <p>整个过程在一个事务里；blob 删除是外部副作用，放在事务内先做——失败只 warn，
- * 不会因为它回滚数据库。
+ * <p>本机这一段在一个事务里；blob 删除是外部副作用，放在事务内先做——失败只 warn，
+ * 不会因为它回滚数据库。服务器上每次注销都先登记（{@link AccountClosureRegister}），名下项目从那一刻起不再接受改动。
  */
 @Service
 public class AccountDeletionService {
@@ -92,6 +91,13 @@ public class AccountDeletionService {
     private com.checkba.service.mobile.MobileVersionObjectService versionObjects;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.ChatSuggestionRepository chatSuggestions;
+    /** dev-board#3049: which conversation a marked file came from. */
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.service.aigc.AigcLabelLedger aigcLabelLedger;
+
+    void setAigcLabelLedgerForTest(com.checkba.service.aigc.AigcLabelLedger ledger) {
+        this.aigcLabelLedger = ledger;
+    }
     /** dev-board#2604: the AI-edit ledger's records of this account. */
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.service.ai.EditLedgerFiles editLedgerFiles;
@@ -131,6 +137,20 @@ public class AccountDeletionService {
     private com.checkba.repository.CloudConnectionRepository cloudConnections;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.ProjectRemoteRepository projectRemotes;
+    /** 注销时去对方服务器作废云端连接的设备令牌（dev-board#2701）；延迟取，免得与版本服务互相等。 */
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    @org.springframework.context.annotation.Lazy
+    private com.checkba.version.CloudSyncService cloudSync;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.CloudTokenRevokeFailureRepository revokeFailures;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.repository.DroppedAccountBindingRepository droppedBindings;
+    /** 注销登记（dev-board#2715）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AccountClosureRegister closures;
+    /** 数据库之外的注销名单（dev-board#2715）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AccountClosureLedger ledger;
     private final MobileRelayBlobStore blobStore;
     /** 官网统一账户的内部记账口，注销传导用（dev-board#434）。 */
     private final MobileBillingClient billing;
@@ -161,38 +181,128 @@ public class AccountDeletionService {
         this.billing = billing;
     }
 
-    /** 删除结果，仅用于日志与回包里的计数（不回具体内容）。 */
-    public record Result(int media, long projects, long devices, long transfers, long sessions) {}
+    /**
+     * 删除结果，仅用于日志与回包里的计数（不回具体内容）。
+     * unrevokedServers = 对方服务器上没能作废设备令牌的云端连接地址（dev-board#2701），要告诉用户。
+     * registered = 已登记、其余数据还在处理（服务器上都是；桌面端本机账号没有后续，删完就是删完）。
+     */
+    public record Result(int media, long projects, long devices, long transfers, long sessions,
+                         List<String> unrevokedServers, boolean registered) {}
 
-    @Transactional
-    public Result deleteAccount(Long userId) {
-        if (userId == null || userRepository.findById(userId).isEmpty()) {
+    /** 旧客户端：没有逐个确认过项目，正式项目一律留待核对。 */
+    public Result deleteAccount(Long userId) { return deleteAccount(userId, List.of()); }
+
+    /**
+     * 应用内注销。先登记、再问官网、再删本机（dev-board#2715）；问官网与撤远端令牌时不持任何行锁。
+     *
+     * @param confirmedProjects 本人确认过「没有别人参与过，会一起删除」的项目
+     */
+    public Result deleteAccount(Long userId, java.util.Collection<Long> confirmedProjects) {
+        if (userId == null || !userRepository.existsById(userId)) {
             throw new IllegalArgumentException(LangText.of("账号不存在或已注销",
                     "The account does not exist or has already been deleted"));
         }
+        String accountId = bindingRepository.findByUserId(userId).map(AccountBinding::getExternalAccountId).orElse(null);
+        String job = closures == null ? null : closures.prepare(userId, accountId, confirmedProjects);
 
         // 官网侧先删（dev-board#434）：失败即中止，本地一行都不动
-        propagateToUnifiedAccount(userId);
-
-        // 与 CompletionService.learn 的 scope 父行锁一致：等在途学习完成，再清词库与账号；
-        // 此锁释放前新的学习也无法越过父行校验留下 u:<id> 孤儿。
-        if (entityManager.find(com.checkba.model.entity.User.class, userId, LockModeType.PESSIMISTIC_WRITE) == null) {
-            throw new IllegalArgumentException(LangText.of("账号不存在或已注销",
-                    "The account does not exist or has already been deleted"));
+        try {
+            propagateToUnifiedAccount(userId, accountId);
+        } catch (MobileBillingFailureException e) {
+            // 官网明确拒绝才算作罢；说不清结果的留着，下次重试或官网通知到时接着用同一行
+            if (closures != null && e.getKind() == MobileBillingKind.REJECTED) closures.abort(job, e.getKind().name());
+            throw e;
         }
+        if (closures != null) closures.accept(job);
+        return deleteHere(userId, accountId);
+    }
 
+    /** 官网已同意（或本来就没有官网账户）之后的本机部分。中途失败整段回滚，由 {@link #finishAcceptedClosures} 补完。 */
+    private Result deleteHere(Long userId, String accountId) {
+        // 先去对方服务器作废云端连接的设备令牌（dev-board#2701）：本地行删掉后就再没人撤得了
+        List<String> unrevoked = revokeCloudConnectionTokens(userId);
+        String[] registered = new String[1];
+        Result r = inTransaction(() -> {
+            // 一个网页请求从头到尾共用一个持久化上下文（OpenEntityManagerInViewConfig）：问官网之前读进来的账号行、登记行
+            // 这时都可能已经过期，拿着旧的去锁、去写会报乐观锁冲突。先清空，下面读到的才是库里现在的。
+            entityManager.clear();
+            // 与 CompletionService.learn 的 scope 父行锁一致：等在途学习完成，再清词库与账号；
+            // 此锁释放前新的学习也无法越过父行校验留下 u:<id> 孤儿。
+            if (entityManager.find(com.checkba.model.entity.User.class, userId, LockModeType.PESSIMISTIC_WRITE) == null) {
+                // 官网注销通知在撤令牌期间抢先删掉了这个人（复审第 4 轮 F4）：本机数据与登记已由那条路完成，
+                // 这次注销照样算成功，没撤掉的远端令牌照样告诉用户（失败记录已在独立事务里落库）。
+                log.info("账号在撤销远端令牌期间已被官网注销通知删除 userId={}，未作废的远端令牌 {}", userId, unrevoked.size());
+                return new Result(0, 0, 0, 0, 0, unrevoked, closures != null);
+            }
+            if (closures != null) registered[0] = closures.register(userId, accountId, null);
+            return deleteLocalData(userId, unrevoked, registered[0] != null, java.time.Instant.now());
+        });
+        log.info("账号已注销 userId={}：影像 {}、项目目录 {}、设备 {}、传输请求 {}、会话 {}、未作废的远端令牌 {}",
+                userId, r.media(), r.projects(), r.devices(), r.transfers(), r.sessions(), unrevoked.size());
+        if (registered[0] != null) {
+            try {
+                closures.settle(registered[0]);
+            } catch (RuntimeException e) {
+                log.warn("注销已完成，名下项目的归属稍后补判 userId={}: {}", userId, e.getClass().getSimpleName());
+            }
+        }
+        // 账号已经删了，马上写进名单；写不成只记日志，每分钟会再写
+        if (ledger != null) ledger.write();
+        return r;
+    }
+
+    /** 官网已同意、本机那一段没做成的注销，每分钟补一次。 */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
+    public void finishAcceptedClosures() { finishAcceptedClosures(java.time.Instant.now()); }
+
+    /** 刚发起的不动：那次请求可能还在进行。 */
+    public void finishAcceptedClosures(java.time.Instant now) {
+        if (closures == null) return;
+        for (var job : closures.acceptedBefore(now.minus(java.time.Duration.ofMinutes(5)))) {
+            try {
+                if (userRepository.existsById(job.getUserId())) deleteHere(job.getUserId(), job.getExternalAccountId());
+            } catch (RuntimeException e) {
+                log.warn("补完注销失败，稍后再试 userId={}: {}", job.getUserId(), e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private <T> T inTransaction(java.util.function.Supplier<T> work) {
+        if (transactionManager == null) return work.get();
+        return new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(status -> work.get());
+    }
+
+    /**
+     * 官网注销通知（{@code SignInChangeService}）读到后，按应用内注销同一套删本机数据（dev-board#2701）：
+     * 账号行、账户绑定、手机端目录镜像与设备心跳等一并删除。官网那边已经删了，不再传导；
+     * 跨境同意留痕与内容安全检查记录照旧留满期限。账号已不在时什么都不做。
+     */
+    @Transactional
+    public void deleteClosedOnWebsite(Long userId) {
+        if (entityManager.find(com.checkba.model.entity.User.class, userId, LockModeType.PESSIMISTIC_WRITE) == null) return;
+        Result r = deleteLocalData(userId, List.of(), true, java.time.Instant.now());
+        log.info("官网已注销，本机账号已删除 userId={}：影像 {}、项目目录 {}、设备 {}、传输请求 {}、会话 {}",
+                userId, r.media(), r.projects(), r.devices(), r.transfers(), r.sessions());
+    }
+
+    /** 恢复旧备份之后再删一次（{@link AccountRestoreReplay}）：不问官网、不撤远端令牌，各项期限从当初注销时算。调用方已锁住账号行。 */
+    void deleteAgain(Long userId, java.time.Instant closedAt) { deleteLocalData(userId, List.of(), true, closedAt); }
+
+    /** 两条注销路共用：删本机属于这个人的数据，最后删账号行。调用方已锁住账号行。 */
+    private Result deleteLocalData(Long userId, List<String> unrevoked, boolean registered, java.time.Instant closedAt) {
         deleteKeysConnectionsAndActivity(userId);
         if (mobileBackups != null) for (var backup : mobileBackups.findByUserId(userId)) {
-            backup.setPendingDeletion(true);mobileBackups.save(backup);
+            backup.purgeNow();mobileBackups.save(backup);
         }
         if (versionObjects != null) versionObjects.revoke(userId);
         if (chatSuggestions != null) chatSuggestions.deleteByUserId(userId);
         if (assistantTurns != null) assistantTurns.deleteByUserId(userId);
         if (editLedgerFiles != null) editLedgerFiles.deleteUser(userId);
+        if (aigcLabelLedger != null) aigcLabelLedger.deleteUser(userId);
         if (assistantSummaries != null) assistantSummaries.deleteByUserId(userId);
         if (assistantConsents != null) assistantConsents.deleteById(userId);
         // 每次同意、撤回的留痕是证明：留下，从现在起算三年（dev-board#2650）；只删现状那一行
-        if (crossBorderRecords != null) crossBorderRecords.close(userId, java.time.Instant.now());
+        if (crossBorderRecords != null) crossBorderRecords.close(userId, closedAt);
         if (crossBorderConsents != null) crossBorderConsents.deleteById(userId);
         if (calendarDeliveries != null) calendarDeliveries.deleteByUserId(userId);
         if (calendarPushDevices != null) calendarPushDevices.deleteByUserId(userId);
@@ -211,18 +321,66 @@ public class AccountDeletionService {
         long media = inboxRepository.deleteByUserId(userId);
         long projects = dirRepository.deleteByUserId(userId);
         long devices = deviceStateRepository.deleteByUserId(userId);
-        long transfers = transferRepository.deleteByUserId(userId);
+        // What each transfer cost is an account record; only its content goes (dev-board#2715)
+        for (var transfer : transferRepository.findByUserId(userId))
+            if (transfer.getStoragePath() != null) blobStore.deleteQuietly(transfer.getStoragePath());
+        long transfers = transferRepository.closeByUserId(userId, java.time.LocalDateTime.now());
         long sessions = sessionRepository.deleteByUserId(userId);
         bindingRepository.deleteByUserId(userId);
+        if (droppedBindings != null) droppedBindings.deleteByUserId(userId);
         deviceTokenRepository.deleteByUserId(userId);
         // 插件关联的 GitHub / Gitee 仓库，行里有这个人的访问令牌（加密存放）
         if (gitRepoLinks != null) gitRepoLinks.deleteByUserId(userId);
         completionEntryRepository.deleteByScopeKey("u:" + userId);
         userRepository.deleteById(userId);
+        return new Result((int) media, projects, devices, transfers, sessions, unrevoked, registered);
+    }
 
-        log.info("账号已注销 userId={}：影像 {}、项目目录 {}、设备 {}、传输请求 {}、会话 {}",
-                userId, media, projects, devices, transfers, sessions);
-        return new Result((int) media, projects, devices, transfers, sessions);
+    /**
+     * 逐条去对方服务器作废这个人云端连接的设备令牌。没作废成的（没有远端令牌行 id、对方拒绝、连不上）
+     * 不中止注销——对方服务器可能早已下线，不能因此让人删不掉账号——但每条都写一行
+     * {@code cloud_token_revoke_failure}、记 WARN，并把地址交回调用方告诉用户。不静默跳过。
+     */
+    private List<String> revokeCloudConnectionTokens(Long userId) {
+        if (cloudConnections == null) return List.of();
+        List<String> failed = new java.util.ArrayList<>();
+        for (var connection : cloudConnections.findByUserId(userId)) {
+            var outcome = cloudSync == null ? com.checkba.version.CloudSyncService.RevokeOutcome.NOT_ATTEMPTED
+                    : cloudSync.revokeRemoteTokenReporting(connection.getServerUrl(), connection.getTokenId(), connection.getDeviceToken());
+            if (outcome == com.checkba.version.CloudSyncService.RevokeOutcome.REVOKED) continue;
+            if (outcome == null) outcome = com.checkba.version.CloudSyncService.RevokeOutcome.NOT_ATTEMPTED;
+            // 地址只留 scheme://host[:port]：连接地址里可能有用户名口令、租户路径或查询参数（复审 P2）
+            String server = com.checkba.version.CloudSyncService.serverIdentifier(connection.getServerUrl());
+            log.warn("注销时未能在对方服务器作废云端连接的设备令牌，已留记录：userId={}, server={}, tokenId={}, kind={}",
+                    userId, server, connection.getTokenId(), outcome);
+            if (revokeFailures != null) {
+                var record = new com.checkba.model.entity.CloudTokenRevokeFailure();
+                record.setServer(server);
+                record.setTokenId(connection.getTokenId());
+                record.setFailureKind(outcome.name());
+                record.setCreatedAt(java.time.LocalDateTime.now());
+                saveIndependently(record);
+            }
+            if (!failed.contains(server)) failed.add(server);
+        }
+        return failed;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    /**
+     * 撤销失败的记录与注销本身的成败无关（复审第 4 轮 F4）：远端令牌已经撤不掉了，这件事要留下，
+     * 不能因为后面别的原因回滚注销事务就跟着消失。所以在独立事务里提交。测试里没有事务管理器时直接存。
+     */
+    private void saveIndependently(com.checkba.model.entity.CloudTokenRevokeFailure record) {
+        if (transactionManager == null) {
+            revokeFailures.save(record);
+            return;
+        }
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        tx.executeWithoutResult(status -> revokeFailures.save(record));
     }
 
     /**
@@ -233,7 +391,7 @@ public class AccountDeletionService {
     public void deleteKeysConnectionsAndActivity(Long userId) {
         if (aiKeys != null) aiKeys.findByUserId(userId).ifPresent(aiKeys::delete);
         if (cloudConnections != null) for (var connection : cloudConnections.findByUserId(userId)) {
-            // 只删本机的行，项目绑定跟着连接走；远端那枚设备令牌不在这一步作废（主动「断开连接」才会去请求远端）
+            // 只删本机的行，项目绑定跟着连接走；远端那枚设备令牌不在这一步作废（应用内注销在此之前已去撤，见 revokeCloudConnectionTokens）
             if (projectRemotes != null) projectRemotes.deleteAll(projectRemotes.findByConnectionId(connection.getId()));
             cloudConnections.delete(connection);
         }
@@ -248,12 +406,8 @@ public class AccountDeletionService {
      * 「哪个 accountId 属于这个人」的唯一记录，删掉它之后官网那行含明文手机号的账户就再也
      * 没人认领得了。注销失败一次用户还能重试，孤儿账户没人能收拾。
      */
-    private void propagateToUnifiedAccount(Long userId) {
-        Optional<AccountBinding> binding = bindingRepository.findByUserId(userId);
-        if (binding.isEmpty()) {
-            return;
-        }
-        String accountId = binding.get().getExternalAccountId();
+    private void propagateToUnifiedAccount(Long userId, String accountId) {
+        if (accountId == null) return;
 
         MobileBillingClient.DeleteAccountResult result;
         try {
@@ -269,7 +423,7 @@ public class AccountDeletionService {
 
         if (!result.deleted()) {
             log.warn("官网拒绝删除统一账户，已中止本地注销：userId={}, blocker={}",
-                    userId, result.blocker());
+                    userId, com.checkba.service.mobile.HttpMobileBillingClient.logCategory(result.blocker()));
             String message = result.message() == null || result.message().isBlank()
                     ? LangText.of("统一账户暂时无法注销，请联系客服",
                             "Your unified account cannot be deleted right now; please contact support")

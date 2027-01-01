@@ -93,7 +93,7 @@ public class HttpMobileBillingClient implements MobileBillingClient {
     @Override
     public Map<String, Object> cloudOperation(String accountId, String action, Map<String, Object> parameters) {
         if (!java.util.Set.of("cloud-state", "postpaid-accept", "storage-usage", "notification-ack",
-                "cleanup-claim", "cleanup-complete", "cleanup-finish", "cleanup-reconciled", "resume-cloud", "storage-baseline", "egress-quote", "egress-reserve", "egress-settle", "shadow-storage", "shadow-egress").contains(action)) throw new IllegalArgumentException("Invalid cloud billing action");
+                "cleanup-claim", "cleanup-complete", "cleanup-finish", "cleanup-reconciled", "resume-cloud", "storage-baseline", "egress-quote", "egress-reserve", "egress-settle", "shadow-storage", "shadow-egress", "waive-turn").contains(action)) throw new IllegalArgumentException("Invalid cloud billing action");
         Map<String, Object> body = new LinkedHashMap<>(parameters);
         body.put("action", action);
         body.put("accountId", accountId);
@@ -105,6 +105,11 @@ public class HttpMobileBillingClient implements MobileBillingClient {
         Map<String, Object> body = new LinkedHashMap<>(report);
         body.put("action", "shadow-unmapped");
         return om.convertValue(call(body), new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+    }
+
+    @Override
+    public String contentCheck(String stage, String text) {
+        return call(Map.of("action", "content-check", "stage", stage, "text", text)).path("verdict").asText("");
     }
 
     @Override
@@ -126,6 +131,32 @@ public class HttpMobileBillingClient implements MobileBillingClient {
                         java.time.Instant.parse(c.path("at").asText()), keys, c.path("deleted").asBoolean(false)));
             }
             return new SignInChanges(changes, json.get("last").asLong());
+        } catch (java.time.DateTimeException e) {
+            throw unavailable();
+        }
+    }
+
+    /** 官网只认带三位毫秒的 UTC；{@code Instant.toString()} 在整秒时会省掉毫秒。 */
+    private static final java.time.format.DateTimeFormatter WEBSITE_TIME =
+            java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(java.time.ZoneOffset.UTC);
+
+    @Override
+    public ClosedAccounts closedAccounts(java.time.Instant since, String after) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("action", "closed-accounts");
+        if (since != null) body.put("since", WEBSITE_TIME.format(since));
+        if (after != null) body.put("after", after);
+        JsonNode json = call(body), rows = json.path("accounts"), more = json.path("more");
+        // 照着清单删人，看不懂的一行都不能猜；空页却说还有下一页会读个没完
+        if (!rows.isArray() || !more.isBoolean() || rows.isEmpty() && more.asBoolean()) throw unavailable();
+        try {
+            List<ClosedAccount> accounts = new java.util.ArrayList<>();
+            for (JsonNode row : rows) {
+                String account = row.path("accountId").asText();
+                if (account.isBlank() || !List.of("closing", "closed").contains(row.path("status").asText())) throw unavailable();
+                accounts.add(new ClosedAccount(account, java.time.Instant.parse(row.path("closedAt").asText())));
+            }
+            return new ClosedAccounts(accounts, more.asBoolean());
         } catch (java.time.DateTimeException e) {
             throw unavailable();
         }
@@ -499,19 +530,39 @@ public class HttpMobileBillingClient implements MobileBillingClient {
             json = call(body);
         } catch (MobileBillingException e) {
             if (e.getKind() == MobileBillingKind.NOT_FOUND) {
-                log.info("官网侧统一账户已不存在，注销传导视为完成: error={}", e.getMachineError());
+                log.info("官网侧统一账户已不存在，注销传导视为完成: error={}", logCategory(e.getMachineError()));
                 return new DeleteAccountResult(true, null, null);
             }
             throw e;
         }
         boolean deleted = json.path("deleted").asBoolean(false);
         if (!deleted) {
-            log.warn("官网拒绝删除统一账户: blocker={}", textOrNull(json, "blocker"));
+            log.warn("官网拒绝删除统一账户: blocker={}", logCategory(textOrNull(json, "blocker")));
         }
         return new DeleteAccountResult(deleted, textOrNull(json, "blocker"), textOrNull(json, "message"));
     }
 
     // ==================== 内部 ====================
+
+    /**
+     * 写进日志的官网错误码 / 拒绝原因（dev-board#2701 复审第 4 轮 F5）：只认这张固定表里的类别码，
+     * 其余一律记 {@code unknown}。按字符规则放行不行——手机号、令牌都是「短的字母数字」。
+     */
+    private static final java.util.Set<String> LOG_CATEGORIES = java.util.Set.of(
+            "account_not_found", "channel_unavailable", "disabled", "appstore_subscription_active",
+            "product_mismatch", "transaction_invalid", "transaction_reused", "wx_not_configured",
+            "unsupported_region", "order_already_paid", "idempotency_conflict", "cloud_billing_disabled",
+            "sign_in_changes_disabled", "open_orders", "refundable_balance", "phone_not_supported_on_site");
+
+    public static String logCategory(String code) {
+        if (code == null) return null;
+        return LOG_CATEGORIES.contains(code) ? code : "unknown";
+    }
+
+    /** 网络失败只记异常类名，不记异常文字（里面可能带完整地址）。 */
+    private static String failureClass(Throwable e) {
+        return (e.getCause() == null ? e : e.getCause()).getClass().getSimpleName();
+    }
 
     private static String textOrNull(JsonNode json, String field) {
         return json.hasNonNull(field) ? json.path(field).asText() : null;
@@ -531,7 +582,7 @@ public class HttpMobileBillingClient implements MobileBillingClient {
         try {
             return parse(send(writeJson(body)));
         } catch (NetworkFailure e) {
-            log.warn("统一账户记账口请求失败（网络）: {}", e.getCause() == null ? e.toString() : e.getCause().toString());
+            log.warn("统一账户记账口请求失败（网络）: {}", failureClass(e));
             throw unavailable();
         }
     }
@@ -546,8 +597,7 @@ public class HttpMobileBillingClient implements MobileBillingClient {
             try {
                 return parse(send(json));
             } catch (NetworkFailure second) {
-                log.warn("统一账户记账口请求失败（网络，已重试一次）: {}",
-                        second.getCause() == null ? second.toString() : second.getCause().toString());
+                log.warn("统一账户记账口请求失败（网络，已重试一次）: {}", failureClass(second));
                 throw unavailable();
             }
         }
@@ -622,24 +672,24 @@ public class HttpMobileBillingClient implements MobileBillingClient {
                 log.warn("统一账户记账口回空体 404：这不是「查无此账户」，而是鉴权/配置问题——"
                                 + "核对本机 mobile.billing.secret 与官网 env AWD_MOBILE_BILLING_SECRET 是否一致、"
                                 + "官网是否配了该 env（base-url={}）",
-                        baseUrl);
+                        com.checkba.version.CloudSyncService.serverIdentifier(baseUrl));
                 throw unavailable();
             }
-            log.warn("统一账户记账口回 404: error={}", machineError);
+            log.warn("统一账户记账口回 404: error={}", logCategory(machineError));
             throw new MobileBillingException(MobileBillingKind.NOT_FOUND,
                     LangText.of("未找到对应的统一账户", "No matching unified account was found"),
                     machineError);
         }
 
         if (status == 409 && "order_already_paid".equals(machineError)) {
-            log.info("统一账户充值单已支付，回放单号供客户端查单: outTradeNo={}", outTradeNo);
+            log.info("统一账户充值单已支付，回放单号供客户端查单");
             throw new MobileBillingException(MobileBillingKind.ALREADY_PAID,
                     LangText.of("这笔充值已经支付成功，请查看订单状态",
                             "This top-up has already been paid; please check the order status"),
                     machineError, outTradeNo);
         }
         if (status == 409 && "idempotency_conflict".equals(machineError)) {
-            log.warn("统一账户充值幂等键冲突: outTradeNo={}", outTradeNo);
+            log.warn("统一账户充值幂等键冲突");
             throw new MobileBillingException(MobileBillingKind.IDEMPOTENCY_CONFLICT,
                     LangText.of("该充值请求与已有订单不一致，请重新发起",
                             "This top-up request conflicts with an existing order; please start a new one"),
@@ -650,7 +700,7 @@ public class HttpMobileBillingClient implements MobileBillingClient {
         // 说明小程序拿的是过期的档位表，用户能自救的动作是更新小程序，所以单给一句文案，
         // 而不是与「官网拒绝了这笔充值」共用那句「请联系客服」。
         if (status == 400 && "product_mismatch".equals(machineError)) {
-            log.warn("充值档位与金额不符: status={}, error={}", status, machineError);
+            log.warn("充值档位与金额不符: status={}, error={}", status, logCategory(machineError));
             throw new MobileBillingException(MobileBillingKind.REJECTED,
                     LangText.of("充值档位与金额不符，请更新小程序后重试",
                             "Top-up tier and amount do not match; please update the mini program and try again"),
@@ -658,7 +708,7 @@ public class HttpMobileBillingClient implements MobileBillingClient {
         }
 
         if (status >= 400 && status < 500) {
-            log.warn("统一账户记账口被拒: status={}, error={}", status, machineError);
+            log.warn("统一账户记账口被拒: status={}, error={}", status, logCategory(machineError));
             throw new MobileBillingException(MobileBillingKind.REJECTED,
                     LangText.of("充值请求被拒绝，请稍后重试或联系客服",
                             "The top-up request was rejected. Please try again later or contact support."),

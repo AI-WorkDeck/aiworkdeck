@@ -223,6 +223,7 @@ export default {
   "memoryNoFirm": "Tim belum bergabung dengan firma",
   "memoryReasonNoProject": "Buka proyek terlebih dahulu",
   "memoryReasonProjectForbidden": "Tidak ada akses ke proyek ini",
+  "memoryReasonProjectOwnerless": "Proyek ini saat ini tidak memiliki pemilik",
   "memoryReasonTemporarilyUnavailable": "Untuk sementara tidak tersedia",
   "memoryReasonNotConnected": "Belum masuk ke akun [[brand]]",
   "memoryReasonSharedUnconfigured": "Belum disiapkan di server ini",

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # update-mirror-sync.sh — 把最新 GitHub Release 的产物同步到官网镜像
-# （增量更新设计 §5.2）。在官网 ECS（8.152.169.44）上运行：发版后手动执行，
+# （增量更新设计 §5.2）。在官网 ECS（地址见私有手册 EXTERNAL_SERVICES.md）上运行：发版后手动执行，
 # 或挂 cron 每小时一次（幂等，asset 未变时只做 HEAD 级比对开销）。
 #
 # 同步两类产物：
@@ -217,7 +217,7 @@ import json, sys
 rel = json.load(open(sys.argv[1]))
 for a in rel.get('assets', []):
     n = a['name']
-    if n.startswith('patch-') or n in ('manifest.json', 'manifest.json.sig', 'manifest-cn.json', 'manifest-cn.json.sig'):
+    if n.startswith('patch-') or n in ('manifest.json', 'manifest.json.sig', 'manifest.json.sig2', 'manifest-cn.json', 'manifest-cn.json.sig', 'manifest-cn.json.sig2'):
         print(f"{n}\t{a['size']}\t{a['browser_download_url']}")
 EOF
 
@@ -258,7 +258,7 @@ MANIFEST_READY=0
 FAILED=0
 while IFS=$'\t' read -r name size url; do
   case "$name" in
-    manifest.json|manifest.json.sig|manifest-cn.json|manifest-cn.json.sig)
+    manifest.json|manifest.json.sig|manifest.json.sig2|manifest-cn.json|manifest-cn.json.sig|manifest-cn.json.sig2)
       # manifest 很小，失败即整次放弃（不能让 assets 换了而清单还是旧的）
       curl -sfL --retry 3 --retry-delay 3 --retry-all-errors "$url" -o "$TMP/$name" || { FAILED=1; break; }
       MANIFEST_READY=1
@@ -296,10 +296,15 @@ fi
 if [ -f "$TMP/manifest-cn.json" ] && [ -f "$TMP/manifest-cn.json.sig" ]; then
   mv "$TMP/manifest-cn.json" "$TMP/manifest.json"
   mv "$TMP/manifest-cn.json.sig" "$TMP/manifest.json.sig"
+  # The optional second signature goes with its own manifest: never keep the one of the GitHub manifest here.
+  rm -f "$TMP/manifest.json.sig2"
+  if [ -f "$TMP/manifest-cn.json.sig2" ]; then mv "$TMP/manifest-cn.json.sig2" "$TMP/manifest.json.sig2"; fi
 fi
 if [ "$FAILED" = "0" ] && [ "$MANIFEST_READY" = "1" ] \
    && [ -f "$TMP/manifest.json" ] && [ -f "$TMP/manifest.json.sig" ]; then
   mv "$TMP/manifest.json.sig" "$WEB_ROOT/manifest.json.sig"
+  # A release without a second signature must not leave the one of the previous manifest behind.
+  if [ -f "$TMP/manifest.json.sig2" ]; then mv "$TMP/manifest.json.sig2" "$WEB_ROOT/manifest.json.sig2"; else rm -f "$WEB_ROOT/manifest.json.sig2"; fi
   mv "$TMP/manifest.json" "$WEB_ROOT/manifest.json"
   echo "[mirror-sync] manifest updated"
 fi

@@ -223,6 +223,7 @@ export default {
   "memoryNoFirm": "Η ομάδα δεν ανήκει σε εταιρεία",
   "memoryReasonNoProject": "Ανοίξτε πρώτα ένα έργο",
   "memoryReasonProjectForbidden": "Δεν έχετε πρόσβαση σε αυτό το έργο",
+  "memoryReasonProjectOwnerless": "Αυτό το έργο δεν έχει κάτοχο αυτή τη στιγμή",
   "memoryReasonTemporarilyUnavailable": "Προσωρινά μη διαθέσιμο",
   "memoryReasonNotConnected": "Δεν έχετε συνδεθεί σε λογαριασμό [[brand]]",
   "memoryReasonSharedUnconfigured": "Δεν έχει ρυθμιστεί σε αυτόν τον διακομιστή",

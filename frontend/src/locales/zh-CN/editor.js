@@ -4,6 +4,9 @@
 // CompareDocDialog / VariablePanel / DrawioEditor 的用户可见文案。
 export default {
   invalidDocxSave: "此次保存未成功，原文件未被改动。请保持文档打开，逐步撤销最近几次编辑，每次重试保存，直到成功。",
+  invalidDocxNoCopy: "{reason}新打的字还没有存进文件，请先把它们复制到别处保存。",
+  invalidDocxCopied: "{reason}您也可以点“{action}”，把带有新打的字的文件另外存一份。",
+  invalidDocxLink: "此次保存未成功：原文件未被改动，您的修改还没有存进去。问题出在“{paragraph}”这一段里的链接“{link}”：它以页码（或其他自动内容）开头，后面紧跟脚注号、图片或公式。请在链接里的页码后面加一个空格，再保存一次。如果仍然不行，请先关闭“记录修订”，再加这个空格。",
   officeToolNames: {
     "deadline_compute": "计算法定期限",
     "listAttachedFiles": "列出本轮附件",
@@ -97,6 +100,7 @@ export default {
   engineOptimizing: '正在优化内存，保持编辑流畅：先保存，再刷新文档引擎，约需几秒。',
   engineOptimizingHint: '可以在这里继续输入，完成后会放回文档。',
   engineTypedNotInserted: '优化内存期间输入的文字未能放回文档，请从这里复制：{text}',
+  revisionsNotShown: '这份文件里有修订没能显示出来，屏幕上的部分文字可能是已被删除的内容。请以 Word 或 WPS 里看到的为准。',
   linkPreviewTitle: "链接预览",
   linkPreviewUnavailable: "暂不能预览此引用，已保留原文位置。",
   linkPreviewTruncated: "摘录已截断",
@@ -117,6 +121,7 @@ export default {
   // 原生「导出为 PDF」入口（dev-board#886）
   pdfExporting: '正在导出 PDF…',
   pdfExported: '已导出 PDF：{name}',
+  pdfHeaderPicturesNote: '（页眉或页脚里的图片可能盖住文字，请核对 PDF）',
   pdfExportFailed: 'PDF 导出失败：{reason}',
   // 文件已被外部移动 / 改名、重试保存落不下去时的出口（BUG-14）
   saveCopyAs: '另存为…',
@@ -1146,6 +1151,64 @@ export default {
     embedded: "这个文件里嵌着的文件在这里保存会丢失，所以只能阅读。要修改，请用 Word 或 Excel 打开。",
     macros: "这个文件带宏，在这里只能阅读，不能保存。要修改，请用 Word、Excel 或 PowerPoint 打开。",
     other: "这种格式在这里只能阅读，不能保存。要修改，请先用 Office 或 WPS 另存为 .docx、.xlsx 或 .pptx。",
+  },
+  officeRecovery: {
+    originalDamaged: "保留的原件已损坏，已另外留存；请另存副本，或不留原件继续保存。",
+    originalStoreFull: "没有空间保留原件，请另存副本，或不留原件继续保存。",
+    originalUnavailable: "无法保留原件，请另存副本，或不留原件继续保存。",
+    passwordRemoved: "保存后这份文件不再有密码。",
+    saveWithoutOriginal: "不留原件，仍然保存",
+    waitingUnretained: "等你选择：原文件还没改，但改动没能另行留好，请先别关窗口，或另存副本。",
+    manageKept: "管理保留的文件",
+    deleteKeptConfirm: "删除“{file}”保留的这份文件？删除后无法找回。",
+    activeInput: "另一窗口还在使用这段文字。",
+    restoredBy: "{name}恢复了原件；需要被换下的那份文件，请找这位同事。",
+    restoreKeepFailed: "当前版本没能留好，请先另存副本，或直接恢复原件。",
+    restoreAnyway: "不留当前版本，直接恢复",
+    listSeparator: "、",
+    keptKinds: {"original": "原件", "damaged": "损坏的保留件", "draft": "未保存的改动"},
+    inputKept: "未存下的输入 · {file}",
+    inputLocation: "当时在 {location}",
+    copyText: "复制原文",
+    dismissText: "删除这段记录",
+    inputActionFailed: "操作没成功，请重试。",
+
+    copySuffix: "副本",
+    originalKept: "原件已保留",
+    restoreOriginal: "恢复原件",
+    draftKept: "未保存的修改已保留",
+    resume: "继续编辑",
+    recoveryUnavailable: "暂时无法读取保留的文件，请重试。",
+    restoring: "正在恢复原件…",
+    restored: "原件已恢复",
+    restoreFailed: "原件恢复失败，请重试。",
+    resuming: "正在打开保留的修改…",
+
+    "loss": "保存会丢失{items}。",
+    "saveCopy": "另存副本",
+    "saveAnyway": "仍然保存",
+    "waiting": "等你选择：原文件还没改，改动已另行留好。",
+    "inspectionFailed": "无法检查这份文件是否会丢内容，请另存副本，或仍然保存。",
+    "storageFailed": "无法在此设备保留恢复草稿，原文件未被覆盖。",
+    "storageFull": "恢复区已满，原文件未被覆盖。",
+    "features": {
+      commentResolved: "批注的已解决状态",
+      commentReplies: "批注的回复关系",
+
+      equations: "公式",
+      contentControls: "可填写的栏目",
+      revisions: "修订记录",
+      signatures: "签名行",
+
+      "smartArt": "示意图",
+      "activeX": "可点击的按钮和填写栏",
+      "embeddedFiles": "嵌入文件",
+      "charts": "图表",
+      "images": "图片",
+      "media": "音频或视频",
+      "comments": "批注",
+      "other": "其他内容"
+    }
   },
   quickstartEditorFailedTitle: "编辑器没装上，现在只能预览",
 }

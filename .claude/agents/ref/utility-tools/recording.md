@@ -155,3 +155,65 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 **录音文件页后处理（dev-board#1670）**：`media/MediaPlayer.vue` 仅在工作台两栏显式开启 recordingActionsEnabled 且音频转写 ready 时挂 `RecordingActions.vue`，通过 `FilePreview` 的 `ai-prompt` 事件接工作台两栏的 `handleMeetingMinutesStart`。纪要复用 minutes-prompt，待办使用 todos-prompt（writer + 源录音可读 + TRANSCRIBED 校验；真实 task_list/task_create，不是 todo_write；负责人沿用日历 @ 成员关联语义，不新增对外通知），导出复用会议 export 接口保存 DOCX 并发 files-changed→extracted 刷新资源树。请求期间互斥，切文件/卸载使迟到结果失效。音频播放与转写的计费流程未改变；视频、Word/PPT/Excel/PDF预览不挂此入口。回归：`node --test frontend/tests/media/*.test.mjs`。
 
 **访谈笔录（问题 31，dev-board#1713）**：会议录音面板「生成会议纪要」旁与 `RecordingActions` 各有「生成访谈笔录」，走同一个 `POST /api/meetings/{id}/minutes-prompt`，加 query `format=interview` 时改调 `MeetingRecordingService.buildInterviewKickoffPrompt`（缺省仍是纪要）。kick-off 以「访谈笔录生成任务」/ "Interview record generation task." 开头，对应 `backend/skills/meeting-recorder/skill.yml` 的 `访谈笔录` / `interview record` 触发词；问答体格式在 `prompt.md` / `prompt.en.md` 末节，产物由 AI 用 write_docx 存为「访谈笔录-<原标题>.docx」（英文 "Interview Record-<title>.docx"）。改开头要同步触发词，`MeetingRecordingServiceTest`、`BuiltinSkillsTest`、`MeetingRecordingFileAccessTest.interviewFormatUsesInterviewPrompt` 两端锁着。
+
+## 转写原稿留存（dev-board#484，PR A）
+
+`meeting_transcript_original` 保存不可修改的标准化原稿；历史标记为 `historical_standardized`，缺失的服务商、模型、音频摘要和生成时间留空，不从当前配置推断。`MeetingOriginalPersistence` 仓库片段统一按项目→录音锁顺序，在同一事务内先保存原稿再发布当前稿；重复任务不覆写。屏上正文与已有原稿都不同时（退回旧版期间写入的），发布新稿前先另存一份 `legacy:<n>`，不丢旧字。转写状态写入走 `saveExisting`，迟到回调不得重建已删除记录。不得恢复为裸 `save`。
+
+`MeetingOriginalBackfill` 启动一分钟后按主键每批25条，每行独立提交；失败重试，不在启动迁移里做整表更新。`GET /api/meetings/{meetingId}/originals` 复用录音的源文件可见权限，只有查看，没有改字端点或新增界面。原稿只在当前部署数据库，不挂到 meeting DTO、不写项目文件树/版本树，因此文件云备份和团队文件同步不默认携带；主动导出转写文件仍按既有文件策略。
+
+删录音用 `deleteWithOriginals`；删案卷的 `PROJECT_SCOPED_ENTITIES` 明确先 `MeetingTranscriptOriginal` 后 `MeetingRecording`，不能指望JPA批量删除触发级联。自选本地文件夹保留不等于数据库转写稿保留。旧孤儿行只统计、不自动清理。
+
+`MeetingRecording.rowVersion` 给旧整行写入统一加乐观锁；`saveExisting` 只接受读到的版本，且不得发布正文。自动笔录用 `updateAutoInterview` 在项目/录音锁下比较原工作流状态和 attempt，只更新自动状态，不合并长任务读到的旧稿。损坏历史 JSON 原字节保留，`contentState=NEEDS_REVIEW`；有效空数组标 `EMPTY`，新成功静音也留一份原稿。历史上游任务号分别保留为 gateway/tingwu 字段，不据此猜服务商或生成时间。
+
+验证：`MeetingOriginalH2FileTest` 用旧应用实体集（排除新增快照表、移除新 row_version 列）创建实际文件库、关闭重开后升级；`MeetingOriginalPostgres14Test` 对专用本机PG14库执行相同事务用例，CI独立服务不依赖可跳过的系统PG探测。`MeetingRecordingFileAccessTest` 守原稿ACL，`ProjectDeleteCascadeTest` 守实际案卷删除链。
+
+# 案卷名单基础（dev-board#484，C＋D，0.101.0）
+
+`TranscriptVocabularyService` 保存明确选定的材料专名及人工词，读取已填的两项公司名称；材料走 `extractTextWithoutOcr`，不启动 OCR/模型。出处由服务端核验并记录文件 ID、提取内容/路径/版本指纹和 UTF-16 位置。每次预览和保存重新检查项目、文件当前权限、AI 禁止标记及版本；过期/不可读词不返回，已带出处的同名候选不能通过人工入口抹掉来源。人工词必须主动确认，不能推断人的记忆来源。可排除单词，删除人工/材料条目与排除公司词分别处理。
+
+每个名字在名单里只有一条，**排除跟着名字文字走，不跟来源走**：来源改版、公司名换栏后仍是排除，只有律师重新纳入才恢复；去掉一个与公司名相同的词，等于排除这个公司名。材料改版后重新选同名词，用新出处替换失效的旧条目并保留排除标记。上限 100 词只数当前可用的词；暂时不可用的词留着，来源恢复后重新可用，总数满 500 条时才清最早的失效词，不清被排除的。
+
+`ProjectTranscriptVocabulary` / `ProjectTranscriptConsent` 只在本机业务数据库保存，不属于 ProjectFile，也不加入云同步/手机目录。项目彻底删除在现有事务清理两表。`TranscriptConsentService` 只保存案卷、实际服务商、告知版本、来源规则及操作者的一次选择；默认关闭，相同范围不重复写入，撤回立即失效。选择记录不是发送许可。
+
+这一块没有 HTTP 入口或前端开关；`Preview.sendingAvailable` 固定为 false，既有转写不读这份名单，也不会标“已用词”。`rememberChoice` 暂为包内方法，只供后续受控接线。实际发送记录见下面「提交尝试」；分享/撤权后对派生转写正文的检查见「转写稿跟着来源材料走」；统一发送判定须等 #2844 合入后接最终 `LocalAiPlaces`，不能自行增加本机判断。隐私文字上线且 B/F 有实际发送能力后才能开放开关。
+
+验证：`TranscriptVocabularyServiceTest`、`TranscriptConsentServiceTest`；`MeetingOriginalH2FileTest`/`MeetingOriginalPostgres14Test` 同时验证新增表及回滚，`ProjectDeleteCascadeTest` 验证两表的项目删除与事务回滚。专项 CI 收录这些测试；存储与模拟权限检查不代表真实上游已使用名单。
+
+## 提交尝试（dev-board#484，C＋D，0.101.0）
+
+`MeetingTranscriptAttempt`：每次**真正重新提交**先由服务端生成 `attemptId`，与录音的「转写中」同一事务落库（`beginAttempt`），之后才出队或联系上游；被别的写入抢先、录音已删或事务回滚，都不留 attempt。按已有任务号恢复查询不算新提交，沿用原来那次。
+
+- `MeetingRecording.attemptId` 是最近一次提交，`transcriptAttemptId` 是**屏上这份正文**出自哪次；重转写失败时两者不同，判断正文来源只看后者。两列都不进接口返回；为空表示升级前的数据，没送过词单，不倒填。
+- 后台线程、失败收尾、任务号登记和发布都带 attemptId 比对。`inFlight` 是「会议 → attemptId」，旧线程只能摘自己的。**新增异步路径不许只按 meetingId 改状态**：成功走 `publishTranscript`，失败走 `failAttempt`。
+- 请求上游建任务之前必须先调 `enterSubmission`（独立事务写 `submittingAt`），返回 false 就不许联系上游。重启后据此分清「没联系过上游」和「可能已提交、任务号没确认」；后者的文案要说明重新提交可能再次计费。它**不能防止重复提交**：平台档要网关按 attemptId 回放，归 dev-board#484 的 E/F。
+- 退回旧版后提交的任务会沿用旧 attemptId：发布时任务号与那次原稿不同，就按 `gateway:<id>`／`tingwu:<id>` 另存，`transcriptAttemptId` 置空。补存的旧正文（`legacy`）只有确认任务号属于它时才写任务号。
+- 新原稿的 `attemptKey` 是 `attempt:<uuid>`；旧提交仍按上游任务号，两种不混用。
+- 词单随 attempt 冻结（`termsJson`）。`delivery` 只有 `NOT_SENT / UNCONFIRMED / ACCEPTED`；更新语句都带「仍是当前 attempt 且转写中」，返回 0 就是没生效，调用方不得继续发送。收到接受回执前不得标 `ACCEPTED`；未发送时实际词集为空，原因写在 `unusedReason`。目前没有发送能力，一律是 `NOT_SENT` ＋ `SENDING_UNAVAILABLE`。
+- 删录音、删案卷与原稿同一事务删 attempt（`deleteWithOriginals`、`PROJECT_SCOPED_ENTITIES`）。
+
+验证：`MeetingOriginalDatabaseTest`（H2 与 PG14 共用）、`MeetingTranscriptionLocalPathTest`、`ProjectDeleteCascadeTest`。
+
+## 转写稿跟着来源材料走（dev-board#484，C＋D，0.101.0）
+
+转写稿可能带有取自案卷材料的名字，所以**它对谁可见，不能宽过那些材料**。规则都在 `ProjectFileAccessService`，由 `TranscriptSources` 从 attempt 冻结的词单读出来源文件；查不清（attempt 缺失、案卷不符、词单坏、材料词没有文件号）一律按不可读处理。人工词、公司名和 `NOT_SENT` 不构成限制。
+
+- 由转写稿写出的文件在 `project_file.transcript_sources` 记下 attemptId，在 `transcript_recordings` 记下来源录音的文件 id（没用到材料的转写也记；都是逗号分隔、`updatable=false`，只走 `updateTranscriptSources`）。**新增任何「把转写稿写成文件」的地方，都要在同一事务里经 `keepFromAiLike` → `recordTranscriptSources`**；复制、转换、压缩经 `inheritAiBlock` 自动带上。
+- 客户：来源材料撤回、进回收站、彻底删或移到别的案卷后，转写稿、原稿和导出文件都读不到；来源重新可见后恢复。`setClientVisible(true)` 和只收客户可见文件的群聊（`ImSharedProjectContext`）共用 `openToEveryClient` 检查来源，不另写一份。案卷成员律师不受影响。
+- 录音文件本身仍按文件权限给；**凡是把文件变成文字的读取，用 `canReadText` / `requireReadText`，不用 `canRead`**。
+- AI：**以读时核对为准**。静态 `canAiRead(file)` 对带来源的文件当场核来源：材料不给 AI 看、在回收站、查不到，或来源录音不给 AI 看，都不读；复制到别的案卷的按原案卷里那份材料现在的状态判断。它经静态持有者调用 bean，没有 bean 时带来源的文件一律拒绝（单测里用 `decideSources` 设定并还原）。只看文件自身标记用 `isAiMarked`；案卷外的副本（知识库、IM 附件）用 `isKeptFromAi`。
+- 来源材料或录音标为不给 AI 看时，本案卷里由它写出的文件也写上标记。取消标记不会自动放开，由律师逐个决定；来源还没放开时，`setAiBlocked(false)` 拒绝并点名是哪份（律师无权看的案卷不点名）。
+- **来源录音两侧规则不同**。给 AI 看：导出稿和访谈笔录跟着录音走，先标后标一样；录音删掉时按删之前的状态留住。**任何永久删除 `project_file` 行的地方，删行前都要调 `ProjectFileAccessService.beforePurge`**，它给所有案卷里的导出稿写标记，并在 `meeting_recording.audio_kept_from_ai` 记下。给客户看：录音「仅本人」、收回或删除都不影响导出的 Word，只给文字不给录音是正常做法；材料的限制照旧。
+- 锁：写出文件前先 `cloudStorageQuota.lockProjectForWrite`（锁账户行），再 `lockSources`（锁案卷行）；`setAiBlocked` 也锁案卷行。次序与删案卷一致（账户 → 案卷 → 文件行），不要反过来。
+- 本机内核（`LocalCoreStore`）不重复判断来源，客户遇到带来源的文件一律拒绝。
+- 录音、视频不能当词的来源材料：它的文字本身就是转写稿。
+
+开放发送前还要处理：清单重建的行、应用外改名会丢来源列；这两列之前导出的文件没有录音关联；AI 自己写的纪要不追踪来源。目前没有发送能力，没有数据受影响。
+
+验证：`TranscriptSourceRulesTest`、`TranscriptSourceDatabaseTest`（H2 与 PG14 共用，含并发）、`MeetingRecordingFileAccessTest`、`AiBlockedPersistenceJpaTest`、`LocalCoreStoreTest`。
+
+## 删案卷时的录音（dev-board#3032）
+
+自备听悟的录音先传到用户自己的存储空间中转。删案卷时，`ProjectCleanupService.relays` 把走过这条路的录音按编号列出要删的键（`mp3`、`webm` 和录音自己的格式），记进 `project_cleanup`，由每分钟的清扫用当前钥匙逐个删；没填钥匙、连不上、没权限都留着记录接着试，不列举也不整段删用户的存储空间。上传途中案卷被删的，`submitToTingwu` 收尾时自己删，删不掉交给 `ProjectCleanupService.recordingLeft`。`deleteQuietly` 只用于转写正常结束，会吞掉错误；要知道删没删成用 `delete`。
+
+三档在上传前、提交收费任务前都要用 `currentAttempt` 核对录音还在。本机识别放在单独线程，每 `recheckEvery` 核对一次，录音没了就断开；本机识别服务可能还会算完手上那一份。自动笔录每一段调用模型前、存 Word 前核对录音还在。新增一步对外发送时照此办理。回归 `MeetingTranscriptionDeletedCaseTest`、`MeetingOssClientImplTest`、`MeetingAutoInterviewServiceTest`、`ProjectDeleteCleanupTest`。

@@ -224,6 +224,7 @@ export default {
   "memoryNoFirm": "ทีมยังไม่ได้เข้าร่วมสำนักงานกฎหมาย",
   "memoryReasonNoProject": "เปิดโครงการก่อน",
   "memoryReasonProjectForbidden": "ไม่มีสิทธิ์เข้าถึงโครงการนี้",
+  "memoryReasonProjectOwnerless": "ขณะนี้โครงการนี้ไม่มีเจ้าของ",
   "memoryReasonTemporarilyUnavailable": "ไม่พร้อมใช้งานชั่วคราว",
   "memoryReasonNotConnected": "ยังไม่ได้ลงชื่อเข้าใช้บัญชี [[brand]]",
   "memoryReasonSharedUnconfigured": "ยังไม่ได้ตั้งค่าบนเซิร์ฟเวอร์นี้",

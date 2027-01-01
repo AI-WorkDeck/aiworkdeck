@@ -183,6 +183,22 @@ class OpenRouterStreamingChatModelTest {
     }
 
     @Test
+    @DisplayName("Claude through the website gateway: no cache marker and no session id, the gateway refuses both (dev-board#2989)")
+    void claudeThroughTheGatewayCarriesNoCacheMarkers() throws Exception {
+        serveStream(chunk("{\"content\":\"ok\"}", "stop") + "data: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(
+                "awdai_synthetic", baseUrl(), "anthropic/claude-opus-5.5", Duration.ofSeconds(5), 5, null, null);
+        Collector collector = new Collector();
+        model.generate(List.of(dev.langchain4j.data.message.SystemMessage.from("rules"), UserMessage.from("first"),
+                AiMessage.from("answer"), UserMessage.from("second")), collector);
+        collector.await();
+        assertNull(collector.error.get());
+        for (String field : List.of("cache_control", "session_id", "provider")) {
+            assertFalse(lastRequestBody.contains("\"" + field + "\":"), lastRequestBody);
+        }
+    }
+
+    @Test
     @DisplayName("思考增量走 onReasoning、正文走 onNext、保活注释走 onKeepAlive，三条通道互不串")
     void reasoningContentAndKeepAliveAreSeparated() throws Exception {
         serveStream(""
@@ -303,6 +319,44 @@ class OpenRouterStreamingChatModelTest {
         assertTrue(c.error.get() instanceof OpenAiHttpException, String.valueOf(c.error.get()));
         assertEquals(502, ((OpenAiHttpException) c.error.get()).code());
         assertEquals(LlmErrorClassifier.Kind.TRANSIENT, LlmErrorClassifier.classify(c.error.get()));
+    }
+
+    @Test
+    @DisplayName("dev-board#3172：官网网关流中 data 错误事件（字符串 error.code 为 usage_pending）映射到 requestOutcomeUncertain 且不算没扣费")
+    void websiteGatewayInStreamUsagePendingMapsToRequestOutcomeUncertain() throws Exception {
+        String ssePayload = "{\"error\":{\"code\":\"usage_pending\",\"type\":\"usage_pending\",\"message\":\"本次用量待核对，可到账户页查看\"}}";
+        serveStream("data: " + ssePayload + "\n\ndata: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(
+                "awdai_test", baseUrl(), "deepseek/deepseek-v4-flash", Duration.ofSeconds(5));
+        Collector c = new Collector();
+        model.generate(List.of(UserMessage.from("hi")), c);
+        c.await();
+
+        assertNull(c.done.get(), ssePayload);
+        assertTrue(c.error.get() instanceof OpenAiHttpException, String.valueOf(c.error.get()));
+        assertFalse(LlmErrorClassifier.isSurelyUncharged(c.error.get()), ssePayload);
+        assertEquals("requestOutcomeUncertain",
+                AiFailureNotices.keyFor(LlmErrorClassifier.classify(c.error.get()), c.error.get(), true),
+                ssePayload);
+    }
+
+    @Test
+    @DisplayName("dev-board#3172：官网网关流中 data 错误事件（字符串 error.code 为 upstream_failed）映射到 requestOutcomeUncertain 且不算没扣费")
+    void websiteGatewayInStreamUpstreamFailedMapsToRequestOutcomeUncertain() throws Exception {
+        String ssePayload = "{\"error\":{\"code\":\"upstream_failed\",\"type\":\"upstream_failed\",\"message\":\"模型服务暂时不可用\"}}";
+        serveStream("data: " + ssePayload + "\n\ndata: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(
+                "awdai_test", baseUrl(), "deepseek/deepseek-v4-flash", Duration.ofSeconds(5));
+        Collector c = new Collector();
+        model.generate(List.of(UserMessage.from("hi")), c);
+        c.await();
+
+        assertNull(c.done.get(), ssePayload);
+        assertTrue(c.error.get() instanceof OpenAiHttpException, String.valueOf(c.error.get()));
+        assertFalse(LlmErrorClassifier.isSurelyUncharged(c.error.get()), ssePayload);
+        assertEquals("requestOutcomeUncertain",
+                AiFailureNotices.keyFor(LlmErrorClassifier.classify(c.error.get()), c.error.get(), true),
+                ssePayload);
     }
 
     @Test

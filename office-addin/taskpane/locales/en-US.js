@@ -167,6 +167,7 @@ export const EN = {
   // ---- ChatView.vue：消息气泡 ----
   thinkingProcess: 'Thinking',
   toolFailedSuffix: ' (failed)',
+  toolUnknownSuffix: ' (unconfirmed — please check document)',
   colon: ': ',
   planLabel: 'Plan',
   proceedWithPlan: 'Proceed with this plan',
@@ -233,6 +234,8 @@ export const EN = {
   modelSelectTitle: 'Model for this turn',
   modelNoVisionTag: 'No image reading',
   modelNoteLongFiles: 'Good for long case files',
+  modelUnavailableSwitch: 'Your last selected model is no longer available. Switched to "{name}".',
+  modelNoteSafetyRetention: 'The provider may keep some content for safety review',
   visionDowngradeTag: 'will be read as text',
   visionModelPicked: 'This model cannot read images directly; images will be processed as recognized text.',
   visionImagesDowngraded: 'The current model cannot read images directly; attached images will be processed as recognized text.',
@@ -551,6 +554,8 @@ export const EN = {
   transferPriceUnavailable: 'The price isn\'t available right now. You have not been charged.',
   transferBackendUnreachable: 'Could not reach the backend server; check your network',
   transferPollTimeout: 'Timed out waiting; please try again later',
+  transferNoCloudSpace: 'This account has no cloud storage yet, so this file can’t be saved to a project. Open it on the computer that has it.',
+  transferCloudSpaceFull: 'Cloud storage is full, so this file doesn’t fit. Permanently delete cloud files you no longer need (files in the Recycle Bin still take up space), then select it again.',
 
   // ---- TransferPanel.vue（dev-board#251）----
   menuTransfer: 'Cross-device file',
@@ -621,6 +626,7 @@ export const EN = {
   ownAiRateLimited: "{provider} is rate-limiting requests right now. Try again shortly, or switch accounts.",
   ownAiBusy: "{provider} is busy right now and couldn’t respond. Retry shortly, or switch accounts.",
   ownAiNetworkError: "Couldn’t reach {provider}. Check your connection and retry, or switch accounts.",
+  ownAiOllamaUnreachable: "Couldn’t reach {provider}. Make sure it is running. Its address must end with /v1. Then retry, or switch accounts.",
   ownAiContextTooLong: "This conversation exceeds the length limit of the current {provider} model. Switch models or start a new chat.",
   ownAiModelUnavailable: "The selected model is currently unavailable on {provider}. Switch to another model and try again.",
   ownAiRefused: "{provider} declined to answer this request. Adjust your prompt and retry, or switch accounts.",

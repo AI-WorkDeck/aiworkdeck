@@ -39,6 +39,7 @@ function workerHarness() {
     keepsSpanningAnswer: () => false, runTracked: fn => fn(), bulkFinalTextPlan: () => null, runRevisionResolution: fn => fn(),
     runAgentCommandInMarginView: (_action, fn) => fn(), tableFail: message => ({ success: false, message }),
     markSlideWriteModified() {}, errStr: e => String(e), docSeq: 1,
+    paintWaiting: null, mustRecordInline: () => false, wantsFinalText: () => false, refusedByLawyer: () => null, SLICED_EDITS: new Set(), runsBetweenSlices: () => true,
   }
   const EXEC = {
     stream_flush: () => ({ success: true }),
@@ -95,7 +96,7 @@ test('export_document reads the generation before storing and returns it with th
     } },
     withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {}, post() {},
     editReceipt: () => { order.push('receipt'); return { editSession: 'doc-session', editGen: gen } },
-    isWriterDoc: () => true, layoutHidesChanges: () => false, standInScriptFonts: {}, statedDocx: null,
+    isWriterDoc: () => true, layoutHidesChanges: () => false, standInScriptFonts: {}, statedDocx: null, exportFeatures: (p, edit) => p.officeCountedAt ? { comments: 0, at: edit.editGen } : undefined,
     // keys typed just before the save land first and belong to these bytes (0.98.0 walk C1)
     drainNativeKeys() { order.push('drain'); gen++ },
     // a text edit that an earlier export read part-way may end here and report a change: also in these bytes
@@ -103,9 +104,11 @@ test('export_document reads the generation before storing and returns it with th
   }
   const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; const noteAiAuthor = () => {}; return {${exportMethod}}`)(...Object.values(deps)).export_document
   const result = run({ name: 'a.docx' })
+  assert.equal('officeFeatures' in result, false, 'an ordinary save does not count (dev-board#3142)')
   assert.equal(result.editSession, 'doc-session')
   assert.equal(result.editGen, 6, 'the drained keys and an ended text edit are in these bytes; the edit during storeToURL is not')
   assert.deepEqual(order, ['drain', 'impress', 'receipt', 'checked'], 'drain posted keys and settle the text edit, then read the generation, store, check')
+  assert.deepEqual(run({ name: 'a.docx', officeCountedAt: {} }).officeFeatures, { comments: 0, at: 9 }, 'asked for: what the model held at this save')
 })
 
 // ---- host: LibreOfficeEditor save upload ----

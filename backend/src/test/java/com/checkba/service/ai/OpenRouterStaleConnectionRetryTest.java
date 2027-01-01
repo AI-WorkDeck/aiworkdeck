@@ -155,9 +155,8 @@ class OpenRouterStaleConnectionRetryTest {
     @Test
     @DisplayName("第一次发送途中撤回了同意：不重发，本轮以那条拒绝收尾（dev-board#2650）")
     void aWithdrawalStopsTheRetry() throws Exception {
-        java.util.concurrent.atomic.AtomicInteger checks = new java.util.concurrent.atomic.AtomicInteger();
         IllegalStateException refusal = new IllegalStateException("withdrawn");
-        Outcome o = run(startServer(1), "awdai_test_key", () -> { if (checks.incrementAndGet() > 1) throw refusal; });
+        Outcome o = run(startServer(1), "awdai_test_key", () -> { if (!requestIds.isEmpty()) throw refusal; });
         assertSame(refusal, o.error());
         assertFalse(o.completed());
         assertEquals(1, requestIds.size(), "nothing is sent after the withdrawal");

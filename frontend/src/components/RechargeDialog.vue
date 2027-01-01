@@ -56,7 +56,7 @@
           <div v-if="isCnSite && plan" class="recharge-pro-upsell">
             <div class="recharge-pro-upsell-text">
               <span class="recharge-pro-title">{{ plan.offer }}</span>
-              <span v-if="aiUse">{{ $t('prices.aiUse', aiUse) }}</span>
+              <span v-if="aiUse">{{ $t(aiUse.weekly ? 'prices.aiUse' : 'prices.aiUseNoWeek', aiUse) }}</span>
               <span v-if="pro && pro.intro">{{ $t('prices.proTerms', pro) }}</span>
               <span v-else-if="pro">{{ $t('prices.proPrice', { price: pro.standard }) }}</span>
             </div>

@@ -4,7 +4,7 @@
 // Edits inside ONE table cell must keep another reviewer's tracked deletion that the current view hides
 // (dev-board#2259, follow-up of db#2244). E's probe: cell A1 = 争议提交仲{del:Other:裁}四方协商。, select 仲..四; in
 // Margin/Balloons the anchor delete/replace, find_replace and table_set_cell dropped 裁 from the saved file (8/8).
-// A selection across cells (A1:B1) is refused in the hidden views and changes nothing; in a document
+// A selection across cells (A1:B1) keeps the other reviewer's deletion in every view; in a document
 // without tracked deletions (clean-*, grid-*) it clears every selected cell and puts the new text into the first one,
 // as Word does (dev-board#2298), in one undo step (dev-board#2251).
 // Judged on the saved .docx. Real engine, no model.
@@ -136,7 +136,7 @@ const OPS = [
   ['cut', IN, async (h) => h.ok('delete_backward', { clipboard: true }), (c) => judge(c, '')],
   ['find_replace', IN, async (h) => h.exec('find_replace', { findText: '仲四', replaceText: R, replaceAll: true }), (c) => judge(c, R)],
   ['table_set_cell', null, async (h) => h.ok('table_set_cell', { tableIndex: 0, cell: 'A1', text: NEW }), (c) => judgeRewrite(c, NEW)],
-  // across cells: refused (file unchanged) in hidden views; in All Markup the engine keeps the deletion
+  // across cells: the engine keeps the other reviewer's deletion; a refusal must leave the file unchanged
   ['x-delete_selection', ACROSS, async (h) => h.exec('delete_selection', {}), null],
   ['x-replace_selection', ACROSS, async (h) => h.exec('replace_selection', { text: R }), null],
   ['x-cut', ACROSS, async (h) => h.exec('delete_backward', { clipboard: true }), null],
@@ -199,8 +199,8 @@ try {
             assert.equal(fmt(after), fmt(before), 'refused, so the file must be unchanged')
             console.log(`  ok  ${name}: refused (${r.code || ''}), file unchanged`)
           } else {
-            // Final keeps the deletions in the model (dev-board#2237), so it edits like All Markup; margin views refuse
-            assert.ok(view === 'all' || view === 'final', `not refused in ${view}: ${JSON.stringify(r).slice(0, 120)}`)
+            // Every view edits like All Markup: Final keeps the deletions in the model (dev-board#2237), and the margin
+            // views run the edit in the inline view (dev-board#2212).
             assert.equal(textOf(after[0], 'del', OTHER), '裁', "A1: the other reviewer's deleted 裁 kept under their name")
             console.log(`  ok  ${name}: engine edit, 裁 kept | saved: ${fmt(after)}`)
           }

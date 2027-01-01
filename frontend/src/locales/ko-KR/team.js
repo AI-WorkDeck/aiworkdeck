@@ -224,6 +224,7 @@ export default {
   "memoryNoFirm": "팀이 로펌에 소속되지 않음",
   "memoryReasonNoProject": "먼저 프로젝트를 여세요",
   "memoryReasonProjectForbidden": "이 프로젝트에 접근할 권한이 없습니다",
+  "memoryReasonProjectOwnerless": "현재 이 프로젝트에 소유자가 없습니다",
   "memoryReasonTemporarilyUnavailable": "일시적으로 사용할 수 없습니다",
   "memoryReasonNotConnected": "[[brand]] 계정에 로그인되어 있지 않습니다",
   "memoryReasonSharedUnconfigured": "이 서버에 설정되어 있지 않습니다",

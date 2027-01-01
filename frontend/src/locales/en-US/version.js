@@ -564,6 +564,8 @@ export default {
   eventMemberAdded: '{who} added {name} to the case file',
   eventMemberRemoved: '{who} removed {name} from the case file',
   eventMemberRoleChanged: '{who} changed {name} to {role}',
+  eventOwnerTaken: '{who} took over the project as its owner',
+  eventOwnerAssigned: '{who} made {name} the owner',
 
   // ---- Merge review draft (MergeReviewTab.vue + ReviewPanel merge mode, dev-board#630) ----
   mergeTabName: 'Merge review: {name}',

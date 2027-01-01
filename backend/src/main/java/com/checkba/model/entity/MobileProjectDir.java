@@ -57,6 +57,13 @@ public class MobileProjectDir {
     /** Only trusted after matching this account's owned cloud project. */
     private Long cloudProjectId;
 
+    /**
+     * 最近一次目录推送因超过单设备上限被截断（dev-board#2270）。
+     * nullable：存量行或未截断时为 null/false；为 true 时 /api/mobile/catalog 在每个 desktop location 上输出 truncated:true。
+     */
+    @Column
+    private Boolean directoryTruncated;
+
     @Column(nullable = false)
     private LocalDateTime updatedAt;
 }

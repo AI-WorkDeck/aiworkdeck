@@ -26,12 +26,28 @@ import java.util.concurrent.Callable;
 public final class PlatformAiUserScope {
 
     private static final ThreadLocal<Long> CURRENT = new ThreadLocal<>();
+    /** The person asking, when that is not the one who pays: a client on the lawyer's account (dev-board#2990). */
+    private static final ThreadLocal<Long> ASKER = new ThreadLocal<>();
 
     private PlatformAiUserScope() {}
 
     /** 当前线程的用户；未设置返回 null。 */
     public static Long current() {
         return CURRENT.get();
+    }
+
+    /** Who is asking on someone else's account; null when the payer asks. Only the region check reads it. */
+    public static Long asker() { return ASKER.get(); }
+
+    /** Runs {@code body} for a person who asks on the account of the user set inside. */
+    public static <T> T callAskedBy(Long askerId, java.util.function.Supplier<T> body) {
+        Long previous = ASKER.get();
+        ASKER.set(askerId);
+        try {
+            return body.get();
+        } finally {
+            if (previous == null) ASKER.remove(); else ASKER.set(previous);
+        }
     }
 
     /** 在作用域内执行。嵌套安全：退出时恢复外层值而不是清空。 */
@@ -60,7 +76,8 @@ public final class PlatformAiUserScope {
         Long captured = CURRENT.get();
         String turn = PlatformTurnScope.current();   // Q24：本轮计费标记随身份一起跨线程
         Runnable paid = PaidCallScope.wrap(task);
-        return () -> run(captured, () -> PlatformTurnScope.run(turn, paid));
+        Long asker = ASKER.get();
+        return () -> callAskedBy(asker, () -> { run(captured, () -> PlatformTurnScope.run(turn, paid)); return null; });
     }
 
     /** 捕获当前身份，供跨线程提交时重放（有返回值版本）。 */
@@ -68,9 +85,12 @@ public final class PlatformAiUserScope {
         Long captured = CURRENT.get();
         String turn = PlatformTurnScope.current();   // Q24：本轮计费标记随身份一起跨线程
         String payer = PaidCallScope.payer();
+        Long asker = ASKER.get();
         return () -> {
             Long previous = CURRENT.get();
+            Long previousAsker = ASKER.get();
             set(captured);
+            ASKER.set(asker);
             try {
                 return PlatformTurnScope.call(turn, () -> PaidCallScope.call(payer, () -> {
                     try { return task.call(); }
@@ -81,6 +101,7 @@ public final class PlatformAiUserScope {
                 throw e.checked;
             } finally {
                 set(previous);
+                ASKER.set(previousAsker);
             }
         };
     }

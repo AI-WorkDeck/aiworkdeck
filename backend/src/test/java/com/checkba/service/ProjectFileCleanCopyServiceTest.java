@@ -76,4 +76,12 @@ class ProjectFileCleanCopyServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.create(1L, 9L, 50L, "../x.docx", 7L), "path in the name");
         verifyNoInteractions(storage);
     }
+
+    @Test void theCleanCopyKeepsTheAigcRecord() throws Exception { // dev-board#3049
+        when(files.getFileBytes(9L)).thenReturn(com.checkba.service.aigc.AigcTestLabels.marked(DocxFinalViewTest.trackedDocx(""), "docx", "0123456789abcdef0123456789abcdef"));
+        service.create(1L, 9L, 50L, "NDA-清洁稿.docx", 7L);
+        ArgumentCaptor<InputStream> saved = ArgumentCaptor.forClass(InputStream.class);
+        verify(storage).save(eq("p/60"), saved.capture());
+        assertEquals("0123456789abcdef0123456789abcdef", com.checkba.service.aigc.AigcTestLabels.numberIn(saved.getValue().readAllBytes(), "docx"));
+    }
 }

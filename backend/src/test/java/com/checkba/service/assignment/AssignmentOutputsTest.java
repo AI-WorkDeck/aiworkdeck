@@ -75,7 +75,7 @@ class AssignmentOutputsTest {
         wire();
         org.mockito.Mockito.when(docx.exportMarkdownToDocxComplete(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq(50L),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
-                org.mockito.ArgumentMatchers.anyString())).thenAnswer(inv -> {
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> {
                     com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
                     f.setId(901L);
                     f.setName(inv.getArgument(3));
@@ -88,6 +88,17 @@ class AssignmentOutputsTest {
         org.mockito.Mockito.verify(docx, org.mockito.Mockito.never()).exportMarkdownToDocx(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @org.junit.jupiter.api.Test
+    void nothingIsSavedIntoADeletedCase() {
+        wire();
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        cases.delete(7L);
+        outputs.setPresence(cases.presence);
+        org.junit.jupiter.api.Assertions.assertNull(outputs.save(a4(), run77(),
+                new AssignmentPrompt.Entry("本案进展简报", "列了进展。", null, "正文"), java.time.LocalDateTime.of(2026, 12, 18, 7, 47)));
+        org.mockito.Mockito.verifyNoInteractions(fileService, docx);
     }
 
     @org.junit.jupiter.api.Test
@@ -106,7 +117,7 @@ class AssignmentOutputsTest {
         other.setMetaJson(AssignmentOutputs.mergedMeta(null, 4L, 76L));
         inFolder.add(other);
         org.mockito.Mockito.when(docx.overwriteMarkdownDocx(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq(900L),
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any()))
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
                 .thenAnswer(inv -> {
                     blank.setFileSize(40_000L);
                     return blank;
@@ -122,7 +133,7 @@ class AssignmentOutputsTest {
         assertFalse(AssignmentOutputs.isOutputOf(other.getMetaJson(), 77L), "another run's file is never touched");
         org.mockito.Mockito.verify(docx, org.mockito.Mockito.never()).exportMarkdownToDocxComplete(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(),
-                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 
     @org.junit.jupiter.api.Test
@@ -131,7 +142,7 @@ class AssignmentOutputsTest {
         org.mockito.ArgumentCaptor<String> md = org.mockito.ArgumentCaptor.forClass(String.class);
         org.mockito.Mockito.when(docx.exportMarkdownToDocxComplete(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq(50L),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), md.capture(),
-                org.mockito.ArgumentMatchers.anyString())).thenAnswer(inv -> {
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> {
                     com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
                     f.setId(902L);
                     f.setName(inv.getArgument(3));
@@ -229,7 +240,7 @@ class AssignmentOutputsTest {
                 workSessionService);
         org.mockito.Mockito.when(docx.exportMarkdownToDocxComplete(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq(50L),
                 org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
-                org.mockito.ArgumentMatchers.anyString())).thenAnswer(inv -> {
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> {
                     com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
                     f.setId(902L);
                     f.setName(inv.getArgument(3));

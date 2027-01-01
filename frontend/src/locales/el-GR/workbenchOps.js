@@ -64,6 +64,7 @@ export default {
   "fileMoveOccupied": "Το αρχείο ενδέχεται να χρησιμοποιείται και δεν μπόρεσε να μεταφερθεί",
   "filesMoveOccupiedCount": "{count} αρχείο/α ενδέχεται να χρησιμοποιούνται και δεν μπόρεσαν να μεταφερθούν",
   "ocrProgress": "Αναγνώριση {index}/{total}",
+  "ocrStartingEngine": "Εκκίνηση της τοπικής αναγνώρισης…",
   "ocrCancel": "Ακύρωση",
   "ocrCancelling": "Ακύρωση…",
   "ocrBatchBusy": "Εκτελείται ήδη αναγνώριση· περιμένετε ή ακυρώστε την",

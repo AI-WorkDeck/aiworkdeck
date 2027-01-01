@@ -18,7 +18,7 @@ jobs:
     steps:
       - name: Record checkout start
         run: echo "CHECKOUT_STARTED=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Record clean checkout
         run: |
           echo "checkout_seconds=$(($(date +%s) - CHECKOUT_STARTED))" > "$RUNNER_TEMP/quickstart-timing.txt"
@@ -26,13 +26,13 @@ jobs:
           test ! -d backend/target
           test ! -d frontend/node_modules
           test ! -d .quickstart
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '20'
+          node-version: '24'
       - uses: ./.github/actions/maven-setup
         with:
           restore: 'false'
@@ -52,6 +52,8 @@ jobs:
         env:
           AWD_HEADLESS: '1'
           AWD_ACCEPTANCE: '1'
+          # Engine files from our GitHub copy first; the documented sources are the fallback (dev-board#2971).
+          LOWA_ENGINE_COPY: https://github.com/AI-WorkDeck/aiworkdeck/releases/download/lowa-engine-
         run: |
           set -o pipefail
           ./scripts/quickstart.sh 2>&1 | tee "$RUNNER_TEMP/quickstart.log"
@@ -60,7 +62,7 @@ jobs:
       - name: Publish non-secret timing evidence
         if: always()
         run: cat "$RUNNER_TEMP/quickstart-timing.txt" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: quickstart-timing

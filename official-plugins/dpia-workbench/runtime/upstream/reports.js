@@ -20,7 +20,7 @@ export class Reports {
   if(check.error||check.status!==0)blockers.push('文档 Python 缺少可用的 python-docx 原生批注或 pypdf 支持。');
   try{accessSync(renderer,constants.X_OK);}catch{blockers.push('文档渲染入口不可执行：'+renderer);}
   if(format==='pdf'){
-   const check=spawnSync(python,['-c','import reportlab'],{timeout:10000,encoding:'utf8'});if(check.error||check.status!==0)blockers.push('PDF 填写需要可用的 reportlab。');
+   const check=spawnSync(python,['-c','import reportlab'],{timeout:10000,encoding:'utf8',env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}});if(check.error||check.status!==0)blockers.push('PDF 填写需要可用的 reportlab。');
    const poppler=process.env.DSH_DPIA_PDFTOPPM||join(homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/bin/override/pdftoppm');try{accessSync(poppler,constants.X_OK);}catch{blockers.push('PDF 页面渲染入口不可执行：'+poppler);}
   }
   return {ready:!blockers.length,blockers};

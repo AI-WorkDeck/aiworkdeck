@@ -126,6 +126,25 @@ test('only a model service on this computer may be saved without a key', async (
   await assert.rejects(accounts.save('custom', { apiKey: 'two words', baseUrl: 'http://localhost:11434/v1' }), { code: 'invalid-key' })
 })
 
+test('adding /v1 to a saved local address keeps its key; any other address change does not', async (t) => {
+  const { accounts, backend } = setup(t)
+  await accounts.save('custom', { apiKey: KEY, baseUrl: 'http://127.0.0.1:1234' })
+  await accounts.save('custom', { apiKey: '', baseUrl: 'http://127.0.0.1:1234/v1' })
+  assert.deepStrictEqual(backend.held, { custom: { apiKey: KEY, baseUrl: 'http://127.0.0.1:1234/v1' } })
+
+  for (const baseUrl of ['http://127.0.0.1:4321/v1', 'http://localhost:1234/v1', 'http://127.0.0.1:1234/openai']) {
+    await accounts.save('custom', { apiKey: KEY, baseUrl: 'http://127.0.0.1:1234' })
+    await accounts.save('custom', { apiKey: '', baseUrl })
+    assert.deepStrictEqual(backend.held, { custom: { apiKey: '', baseUrl } })
+  }
+  await accounts.save('custom', { apiKey: KEY, baseUrl: 'http://127.0.0.1:1234' })
+  await accounts.save('custom', { apiKey: OTHER, baseUrl: 'http://127.0.0.1:1234/v1' })
+  assert.strictEqual(backend.held.custom.apiKey, OTHER)
+
+  await accounts.save('custom', { apiKey: KEY, baseUrl: 'https://api.example.com' })
+  await assert.rejects(accounts.save('custom', { apiKey: '', baseUrl: 'https://api.example.com/v1' }), { code: 'invalid-key' })
+})
+
 test('removing an account deletes its file and takes it away from the backend', async (t) => {
   const { accounts, backend, file } = setup(t)
   await accounts.save('deepseek', { apiKey: KEY })

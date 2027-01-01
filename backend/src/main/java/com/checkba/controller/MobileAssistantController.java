@@ -49,7 +49,9 @@ public class MobileAssistantController {
     public Map<String,Object> chat(@RequestHeader(value="X-Session-Id",required=false) String session,
             @RequestBody MobileAssistantService.ChatInput request, HttpServletRequest http) {
         var metadata=new UserActivityLogService.RequestMetadata(http.getRemoteAddr(),http.getRemotePort(),http.getHeader("User-Agent"));
-        return ok(service.chat(user(session),request,metadata));
+        Long id=user(session);
+        AuthController.personAsks(id);
+        return ok(service.chat(id,request,metadata));
     }
     @GetMapping("/requests/{id}")
     public Map<String,Object> requestStatus(@RequestHeader(value="X-Session-Id",required=false) String session,@PathVariable String id) {

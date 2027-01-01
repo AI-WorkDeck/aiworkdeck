@@ -184,6 +184,15 @@ class AgentOrchestratorDestructiveConfirmTest {
     }
 
     private ScriptModel run(String conversationId, String message, AiMessage... script) {
+        return run(false, conversationId, message, script);
+    }
+
+    /** 从手机或网页发来的一条（dev-board#1918）。 */
+    private ScriptModel runRemote(String conversationId, String message, AiMessage... script) {
+        return run(true, conversationId, message, script);
+    }
+
+    private ScriptModel run(boolean remote, String conversationId, String message, AiMessage... script) {
         ScriptModel model = new ScriptModel(List.of(script));
         when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(model);
         AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
@@ -191,6 +200,7 @@ class AgentOrchestratorDestructiveConfirmTest {
         request.setConversationId(conversationId);
         request.setMessage(message);
         request.setModel(MODEL);
+        request.setRemoteReadOnly(remote);
         orchestrator.handleUserMessage(request, 7L);
         return model;
     }
@@ -453,6 +463,61 @@ class AgentOrchestratorDestructiveConfirmTest {
         verify(toolRegistry, times(1)).execute(eq("law_search"), any(), any());
     }
 
+    private static final String ASK_ON_COMPUTER = "还没有在电脑上同意过价格";
+
+    @Test
+    @DisplayName("远程一轮、价格没在电脑上同意过：不出价格卡、不调用，说到电脑上完成；同意过的照旧查，用的是同意过的账户")
+    void aRemoteTurnNeverAsksForAPrice() {
+        paidServices();
+        ScriptModel model = runRemote("conv-r1", "查一下违约金", lawCall(), AiMessage.from("要在电脑上查"));
+        assertNull(askUserEvent(), "远程不出价格卡");
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+        assertTrue(anyMessageContains(model, ASK_ON_COMPUTER) && anyMessageContains(model, "不要重试"));
+
+        settings.put("price.agreed.cn:awdk_test.pkulaw", "true");
+        runRemote("conv-r2", "查一下违约金", lawCall(), AiMessage.from("查到了"));
+        assertNull(askUserEvent());
+        assertEquals(List.of("cn:awdk_test#awdk_test"), spentAs);
+    }
+
+    @Test
+    @DisplayName("远程一轮的价格：XML 路径同口径")
+    void aRemoteTurnNeverAsksForAPriceOnTheXmlPath() {
+        paidServices();
+        when(parser.containsToolCall(org.mockito.ArgumentMatchers.<String>any())).thenAnswer(inv -> String.valueOf((Object) inv.getArgument(0)).contains("law_search"));
+        when(parser.parse(org.mockito.ArgumentMatchers.<String>any())).thenReturn(List.of(new XmlToolCallParser.ParsedCall(
+                "law_search", LAW_ARGS, "law_search(...)", null)));
+        ScriptModel model = runRemote("conv-r3", "查一下违约金",
+                AiMessage.from("<tool_code>law_search(query='违约金过高')</tool_code>"), AiMessage.from("要在电脑上查"));
+        assertNull(askUserEvent());
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+        assertTrue(anyMessageContains(model, ASK_ON_COMPUTER));
+    }
+
+    @Test
+    @DisplayName("电脑上弹的价格卡在手机上点「继续」：不算同意，不记、不调用、不扣费，也不另出卡")
+    void continuingAPriceCardRemotelyIsNotConsent() {
+        paidServices();
+        run("conv-r4", "查一下违约金", lawCall());
+        String card = askUserEvent();
+        assertNotNull(card);
+        sseEvents.clear(); sseData.clear();
+        ScriptModel model = runRemote("conv-r4", answer(card, "继续"), AiMessage.from("好"));
+        assertTrue(spentAs.isEmpty(), spentAs.toString());
+        assertFalse(settings.keySet().toString().contains("price.agreed"), settings.toString());
+        assertNull(askUserEvent());
+        assertTrue(anyMessageContains(model, ASK_ON_COMPUTER));
+
+        // 卡是给 A 看的，现在是以前同意过的 B：远程同样不调用
+        settings.put("price.agreed.cn:b.pkulaw", "true");
+        String another = askedCard("conv-r5");
+        when(reviewAccount.currentKeyOrNull()).thenReturn("b");
+        sseEvents.clear(); sseData.clear();
+        runRemote("conv-r5", answer(another, "继续"), AiMessage.from("好"));
+        assertTrue(spentAs.isEmpty(), spentAs.toString());
+        assertNull(askUserEvent());
+    }
+
     // ---------------------------------------------------------------- 留不下修订痕迹（dev-board#2839）
 
     private static AskUserQuestion untrackedQuestion() {
@@ -510,6 +575,207 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertFalse(s.contains("机密机密"), s);
         assertTrue(s.contains("a.docx"), s);
         assertTrue(s.length() <= 125, s);
+    }
+
+    // ---------------------------------------------------------------- 卡上写的行，就是执行时删的行
+
+    /** 用真实的删除工具跑：出卡 → 点「执行」，返回卡面文字；执行收到的参数必须与模型给的逐字相同。 */
+    private String deleteFromTable(String conv, String tool, String args, FakeTable doc) {
+        String card = tableCard(conv, tool, args, doc);
+        run(conv, answer(card, "执行"), AiMessage.from("好"));
+        verify(toolRegistry, times(1)).execute(eq(tool), eq(args), any());
+        verify(toolRegistry, times(1)).execute(eq(tool), any(), any());
+        return cn.hutool.json.JSONUtil.parseObj(card).getStr("question");
+    }
+
+    /** 接好真实的删除工具并出卡，停在等用户点按钮；返回卡的事件原文。 */
+    private String tableCard(String conv, String tool, String args, FakeTable doc) {
+        when(toolRegistry.requiresConfirmation(tool)).thenReturn(true);
+        when(editorBridge.executeEditorCommand(any(), any())).thenAnswer(i -> doc.editor(i.getArgument(0), i.getArgument(1)));
+        when(editorBridge.executeEditorCommand(any(), any(), org.mockito.ArgumentMatchers.anyInt())).thenAnswer(i -> {
+            doc.timeouts.add(i.getArgument(2));
+            return doc.editor(i.getArgument(0), i.getArgument(1));
+        });
+        OfficeBridgeService office = mock(OfficeBridgeService.class);
+        when(office.executeOfficeCommand(eq(conv), any(), any())).thenAnswer(i -> doc.office(i.getArgument(1), i.getArgument(2)));
+        when(office.executeOfficeCommand(eq(conv), any(), any(), org.mockito.ArgumentMatchers.anyInt())).thenAnswer(i -> {
+            doc.timeouts.add(i.getArgument(3));
+            return doc.office(i.getArgument(1), i.getArgument(2));
+        });
+        orchestrator.setOfficeBridge(office);
+        var desktopTools = new com.checkba.service.ai.tools.DocumentEditTools(null, null, editorBridge, null, null, null, null, null);
+        var officeTools = new com.checkba.service.ai.tools.OfficeEditTools(office, new com.fasterxml.jackson.databind.ObjectMapper(),
+                null, null, new InlineContentCache(), new OfficePassStateStore(), sse);
+        when(toolRegistry.execute(eq(tool), any(), any())).thenAnswer(i -> {
+            var a = cn.hutool.json.JSONUtil.parseObj((String) i.getArgument(1));
+            String out = tool.startsWith("office_")
+                    ? officeTools.office_table_delete(conv, a.getStr("axis"), a.getInt("at"), a.getInt("count"), a.getInt("tableIndex"))
+                    : desktopTools.doc_table_delete(a.getStr("axis"), a.getStr("target"), a.getInt("count"), a.getInt("tableIndex"), a.getStr("tableName"));
+            return new ToolRegistry.ToolResult(out, null, true);
+        });
+        sseEvents.clear();
+        sseData.clear();
+        run(conv, "删掉这一行", AiMessage.from(List.of(ToolExecutionRequest.builder().id("t").name(tool).arguments(args).build())));
+        String card = askUserEvent();
+        assertNotNull(card, "确认卡必须出得来");
+        assertTrue(doc.removed.isEmpty(), "点「执行」之前什么都不删");
+        assertEquals(1, doc.timeouts.size(), "出卡前只读一次");
+        return card;
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = ';', value = {
+            "doc_table_delete;    {\"axis\":\"row\",\"target\":\"5\",\"count\":1,\"tableIndex\":0}",
+            "doc_table_delete;    {\"axis\":\"row\",\"target\":3,\"count\":2,\"tableIndex\":0}",
+            "doc_table_delete;    {\"axis\":\"row\",\"target\":\"2\"}",
+            "doc_table_delete;    {\"axis\":\"col\",\"target\":\"C\",\"tableIndex\":0}",
+            "doc_table_delete;    {\"axis\":\"col\",\"target\":\"1\",\"count\":2,\"tableIndex\":0}",
+            "office_table_delete; {\"axis\":\"row\",\"at\":4,\"count\":1,\"tableIndex\":0}",
+            "office_table_delete; {\"axis\":\"row\",\"at\":1,\"count\":2,\"tableIndex\":0}",
+            "office_table_delete; {\"axis\":\"row\",\"at\":2,\"tableIndex\":1}",
+            "office_table_delete; {\"axis\":\"col\",\"at\":2}"})
+    @DisplayName("卡上写的行（列），就是执行时删的行（列），参数一字不变")
+    void theRowOnTheCardIsTheRowThatIsDeleted(String tool, String args) {
+        FakeTable doc = FakeTable.quote();
+        doc.cursorTable = 1;
+        List<String> all = new ArrayList<>();
+        for (var table : doc.tables) {
+            table.forEach(row -> all.add(String.join(" | ", row)));
+            for (int c = 0; c < table.get(0).size(); c++) {
+                int col = c;
+                all.add(String.join(" | ", table.stream().map(r -> r.get(col)).toList()));
+            }
+        }
+        String question = deleteFromTable("conv-tbl", tool, args, doc);
+        assertFalse(doc.removed.isEmpty());
+        List<String> removed = doc.removed.stream().map(r -> String.join(" | ", r)).toList();
+        for (String line : all) assertEquals(removed.contains(line), question.contains(line), line + " ⟵ " + question);
+        assertFalse(question.contains("=") || question.contains("axis") || question.contains("tableIndex"), question);
+        assertEquals(2, doc.timeouts.size(), "点「执行」后、删之前再读一次核对");
+        assertTrue(doc.timeouts.stream().allMatch(t -> t <= 10), "读取要有短超时，不能让卡一直不出来");
+        assertEquals(doc.reads.get(0), doc.reads.get(1), "两次读取的参数相同");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"doc_table_delete", "office_table_delete"})
+    @DisplayName("读不到表格内容：卡照样出，只写第几个表格第几行，点了照删")
+    void anUnreadableTableStillGetsACard(String tool) {
+        FakeTable doc = FakeTable.quote();
+        doc.readFailure = "{\"error\":\"编辑器没有响应\"}";
+        String question = deleteFromTable("conv-tbl2", tool, tool.startsWith("office_")
+                ? "{\"axis\":\"row\",\"at\":4,\"tableIndex\":0}" : "{\"axis\":\"row\",\"target\":\"5\",\"tableIndex\":0}", doc);
+        assertTrue(question.startsWith("删除第 1 个表格的第 5 行？"), question);
+        assertTrue(question.contains("没能读到内容，请先看一眼这一行再确认。"), question);
+        assertEquals(List.of(List.of("饮水机", "2 台", "1,200 元")), doc.removed);
+    }
+
+    private static final String DESKTOP_ROW5 = "{\"axis\":\"row\",\"target\":\"5\",\"count\":1,\"tableIndex\":0}";
+    private static final String OFFICE_ROW5 = "{\"axis\":\"row\",\"at\":4,\"count\":1,\"tableIndex\":0}";
+
+    static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> changesWhileTheCardIsOpen() {
+        return java.util.stream.Stream.of(
+                change("桌面：上面删了一行", "doc_table_delete", DESKTOP_ROW5, d -> d.tables.get(0).remove(1)),
+                change("桌面：上面插了一行", "doc_table_delete", DESKTOP_ROW5,
+                        d -> d.tables.get(0).add(1, new ArrayList<>(List.of("新插入行", "1", "100")))),
+                change("桌面：光标移到另一张表", "doc_table_delete", "{\"axis\":\"row\",\"target\":\"2\"}", d -> d.cursorTable = 0),
+                change("Office：上面删了一行", "office_table_delete", OFFICE_ROW5, d -> d.tables.get(0).remove(1)),
+                change("桌面：这一行改了内容", "doc_table_delete", DESKTOP_ROW5,
+                        d -> d.tables.get(0).set(4, new ArrayList<>(List.of("违约金关键条款", "100万", "不可删")))),
+                change("两行对调，行数不变", "office_table_delete", OFFICE_ROW5,
+                        d -> java.util.Collections.swap(d.tables.get(0), 3, 4)),
+                change("前面多了一张表", "office_table_delete", OFFICE_ROW5, d -> d.tables.add(0, d.tables.remove(1))),
+                change("只改了卡上被截掉的那几个字", "doc_table_delete", DESKTOP_ROW5, d -> d.tables.get(0).get(4).set(0, LONG + "乙")),
+                change("一次删 6 行，改了卡上没列出的第 6 行", "office_table_delete", "{\"axis\":\"row\",\"at\":0,\"count\":6,\"tableIndex\":1}",
+                        d -> d.tables.get(1).get(5).set(1, "变")),
+                change("删列：这一列改了一格", "doc_table_delete", "{\"axis\":\"col\",\"target\":\"B\",\"tableIndex\":0}",
+                        d -> d.tables.get(0).get(5).set(1, "7 个")),
+                change("再读时读不到", "doc_table_delete", DESKTOP_ROW5, d -> d.readFailure = "{\"error\":\"超时\"}"),
+                change("再读时读不到（Office）", "office_table_delete", OFFICE_ROW5, d -> d.readFailure = ""),
+                // 出卡时行号就超出表格、没写内容：行数对不上也不删
+                change("只写了位置，行数变了", "office_table_delete", "{\"axis\":\"row\",\"at\":6,\"tableIndex\":0}",
+                        d -> d.tables.get(0).add(0, new ArrayList<>(List.of("a", "b", "c")))),
+                change("有合并单元格，只写了位置，表里的字变了", "doc_table_delete", "{\"axis\":\"row\",\"target\":\"3\",\"tableIndex\":2}",
+                        d -> d.tables.get(2).get(2).set(0, "变")))
+                .flatMap(a -> java.util.stream.Stream.of("zh-CN", "en-US").map(locale ->
+                        org.junit.jupiter.params.provider.Arguments.of(locale, a.get()[0], a.get()[1], a.get()[2], a.get()[3])));
+    }
+
+    private static final String LONG = "很长的条款".repeat(20);
+
+    private static org.junit.jupiter.params.provider.Arguments change(String what, String tool, String args,
+                                                                      java.util.function.Consumer<FakeTable> edit) {
+        return org.junit.jupiter.params.provider.Arguments.of(what, tool, args, edit);
+    }
+
+    /** 上一条里各种改动用的文档：报价表、8 行的长表、带合并单元格的表。 */
+    private static FakeTable changeable(String what) {
+        FakeTable doc = FakeTable.quote();
+        if (what.startsWith("只改了卡上被截掉")) doc.tables.get(0).get(4).set(0, LONG + "甲");
+        if (what.startsWith("一次删 6 行")) {
+            for (int i = 0; i < 5; i++) doc.tables.get(1).add(new ArrayList<>(List.of("条目" + i, "说明")));
+        }
+        doc.add(new String[][]{{"甲", "乙", "丙"}, {"一", "二", "三"}, {"合并的格子", "末格"}});
+        doc.cursorTable = 1;
+        return doc;
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @org.junit.jupiter.params.provider.MethodSource("changesWhileTheCardIsOpen")
+    @DisplayName("等确认期间表格变了：点「执行」什么都不删，告诉用户，并让模型重读再确认（中英）")
+    void aTableThatChangedWhileTheCardWasOpenIsNotTouched(String locale, String what, String tool, String args,
+                                                          java.util.function.Consumer<FakeTable> edit) {
+        boolean zh = "zh-CN".equals(locale);
+        com.checkba.service.AppLanguageScope.call(locale, () -> {
+            FakeTable doc = changeable(what);
+            String card = tableCard("conv-chg", tool, args, doc);
+            edit.accept(doc);
+            String before = doc.tables.toString();
+            ScriptModel model = run("conv-chg", answer(card, zh ? "执行" : "Run"), AiMessage.from("好"));
+            verify(toolRegistry, never()).execute(eq(tool), any(), any());
+            assertTrue(doc.removed.isEmpty(), doc.removed.toString());
+            assertEquals(before, doc.tables.toString());
+            String told = lastUserText(model);
+            String want = zh ? "表格在确认期间变了，这次没有删。" : "The table changed while waiting for confirmation, so nothing was deleted.";
+            assertTrue(told.contains(want), told);
+            assertTrue(told.contains(tool.startsWith("office_") ? "office_table_read" : "doc_table_read"), told);
+            assertFalse(told.contains("用户已确认，已按原参数执行"), told);
+            assertTrue(sseData.stream().anyMatch(d -> d.contains(want)), "用户在对话里直接看得到，不靠模型转述");
+            return null;
+        });
+    }
+
+    @Test
+    @DisplayName("只写了位置、但表格没变过：点「执行」照删")
+    void aPositionOnlyCardStillRunsWhenNothingChanged() {
+        FakeTable doc = changeable("");
+        String question = deleteFromTable("conv-merged", "doc_table_delete", "{\"axis\":\"row\",\"target\":\"3\",\"tableIndex\":2}", doc);
+        assertTrue(question.startsWith("删除第 3 个表格的第 3 行？\n\n没能读到内容，请先看一眼这一行再确认。"), question);
+        assertEquals(List.of(List.of("合并的格子", "末格")), doc.removed);
+    }
+
+    @Test
+    @DisplayName("点「执行」后还在核对时点了停止：不删")
+    void stoppingDuringTheCheckDeletesNothing() {
+        FakeTable doc = FakeTable.quote();
+        String card = tableCard("conv-stop", "doc_table_delete", DESKTOP_ROW5, doc);
+        org.mockito.Mockito.doAnswer(i -> {
+            orchestrator.setCancelled("conv-stop");
+            return doc.editor("table_read", i.getArgument(1));
+        }).when(editorBridge).executeEditorCommand(eq("table_read"), any(), org.mockito.ArgumentMatchers.anyInt());
+        run("conv-stop", answer(card, "执行"), AiMessage.from("好"));
+        assertEquals(2, doc.reads.size());
+        verify(toolRegistry, never()).execute(eq("doc_table_delete"), any(), any());
+        assertTrue(doc.removed.isEmpty());
+    }
+
+    @Test
+    @DisplayName("改了别处、要删的那一行没动：照删")
+    void anEditElsewhereDoesNotBlockTheDeletion() {
+        FakeTable doc = FakeTable.quote();
+        String card = tableCard("conv-else", "doc_table_delete", DESKTOP_ROW5, doc);
+        doc.tables.get(0).get(1).set(2, "5,500 元");
+        run("conv-else", answer(card, "执行"), AiMessage.from("好"));
+        assertEquals(List.of(List.of("饮水机", "2 台", "1,200 元")), doc.removed);
     }
 
     // ---------------------------------------------------------------- 交办（dev-board#2509 P1-1）

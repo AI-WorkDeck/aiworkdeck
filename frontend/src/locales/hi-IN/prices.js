@@ -6,6 +6,7 @@ export default {
   "contracts": "{amount} में लगभग 10 पृष्ठ के करीब {count} अनुबंधों की समीक्षा",
   "laws": "{amount} में कानून या मुकदमों की लगभग {count} खोजें",
   "aiUse": "{monthly} का AI उपयोग, प्रति सप्ताह अधिकतम {weekly}",
+  "aiUseNoWeek": "हर 30 दिनों में {monthly} का AI उपयोग",
   "storage": "{size} क्लाउड स्टोरेज",
   "listTitle": "किसका कितना खर्च",
   "law": "कानून या मुकदमे की खोज",

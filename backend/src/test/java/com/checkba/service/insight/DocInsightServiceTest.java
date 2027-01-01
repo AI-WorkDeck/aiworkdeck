@@ -338,6 +338,113 @@ class DocInsightServiceTest {
                 .orElseThrow(() -> new AssertionError("没有抽到 " + kind + " 实体"));
     }
 
+    // ---------------------------------------------------------------- 解析到一半删案卷（dev-board#3032）
+
+    /** 删案卷：案卷行和这个案卷的解析记录在同一刻没了。 */
+    private void deleteCase(com.checkba.service.DeletedCases cases) {
+        cases.delete(PID);
+        runStore.clear();
+        entityStore.clear();
+        findingStore.clear();
+    }
+
+    private void awaitIdle() throws Exception {
+        java.util.Set<?> inFlight = (java.util.Set<?>) org.springframework.test.util.ReflectionTestUtils.getField(svc, "inFlight");
+        for (int i = 0; i < 200 && !inFlight.isEmpty(); i++) Thread.sleep(25);
+        assertTrue(inFlight.isEmpty(), "解析还没停");
+    }
+
+    private void assertNothingLeft() {
+        assertTrue(runStore.isEmpty(), "写回了解析记录");
+        assertTrue(entityStore.isEmpty(), "写回了实体");
+        assertTrue(findingStore.isEmpty(), "写回了发现");
+    }
+
+    @Test
+    void aParseWhoseCaseIsDeletedAsksNothingMoreAndWritesNothing() throws Exception {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        svc.setPresence(cases.presence);
+        props.setChunkChars(50);
+        props.setChunkOverlap(0);
+        when(model.generate(anyList())).thenAnswer(inv -> {
+            deleteCase(cases);
+            return modelReply(MODEL_JSON);
+        });
+
+        svc.startParse(UID, PID, DOC);
+        awaitIdle();
+
+        verify(model, org.mockito.Mockito.times(1)).generate(anyList());
+        verify(tokenUsageService).recordUsage(any(), any(), any(), any(), any());
+        verifyNoInteractions(qichacha, mcp);
+        assertNothingLeft();
+    }
+
+    @Test
+    void lookupsStopWhenTheCaseIsDeletedMeanwhile() throws Exception {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        svc.setPresence(cases.presence);
+        // 正文里正则扫得到的法规排在前面，先查的是它；企业排在后面，不该再查
+        when(mcp.callTool(anyString(), anyString(), anyMap())).thenAnswer(inv -> {
+            deleteCase(cases);
+            return "[]";
+        });
+
+        svc.startParse(UID, PID, DOC);
+        awaitIdle();
+
+        verify(mcp, org.mockito.Mockito.atLeastOnce()).callTool(anyString(), anyString(), anyMap());
+        verifyNoInteractions(qichacha);
+        assertNothingLeft();
+    }
+
+    @Test
+    void aDeletedCaseCannotBeParsed() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        svc.setPresence(cases.presence);
+        cases.delete(PID);
+        assertThrows(IllegalArgumentException.class, () -> svc.startParse(UID, PID, DOC));
+        verify(model, never()).generate(anyList());
+        assertNothingLeft();
+        assertTrue(((java.util.Set<?>) org.springframework.test.util.ReflectionTestUtils.getField(svc, "inFlight")).isEmpty());
+    }
+
+    @Test
+    void aFreshLookupIsNotWrittenIntoADeletedCase() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        svc.setPresence(cases.presence);
+        DocInsightEntity row = new DocInsightEntity();
+        row.setId(77L);
+        row.setRunId(1L);
+        row.setProjectId(PID);
+        row.setKind(DocInsightEntity.KIND_COMPANY);
+        row.setName("京微资易科技有限公司");
+        row.setNormKey("京微资易科技有限公司");
+        entityStore.put(77L, row);
+        when(qichacha.queryEciInfoJson(anyString())).thenAnswer(inv -> {
+            deleteCase(cases);
+            return QCC_FULL;
+        });
+        assertThrows(IllegalArgumentException.class, () -> svc.refreshEntity(UID, PID, 77L));
+        assertNothingLeft();
+    }
+
+    @Test
+    void aDeepReviewStopsAskingWhenTheCaseIsDeleted() {
+        com.checkba.service.DeletedCases cases = new com.checkba.service.DeletedCases();
+        svc.setPresence(cases.presence);
+        props.setChunkChars(50);
+        props.setChunkOverlap(0);
+        props.setDeepConcurrency(1);
+        when(model.generate(anyList())).thenAnswer(inv -> {
+            cases.delete(PID);
+            return modelReply("{\"claims\":[],\"issues\":[]}");
+        });
+        ReviewResult result = svc.review(UID, PID, DOC, List.of(new ParagraphInput(0, "甲方应当按期付款。\n".repeat(400))), true, false);
+        verify(model, org.mockito.Mockito.times(1)).generate(anyList());
+        assertEquals(false, result.summary().get("deepComplete"));
+    }
+
     // ---------------------------------------------------------------- 中间态与单飞
 
     @Test
@@ -2041,5 +2148,47 @@ class DocInsightServiceTest {
         assertTrue(assertThrows(IllegalArgumentException.class, () -> svc.review(UID, PID, DOC, body, true, false)).getMessage().contains("不给 AI 看"));
         verifyNoInteractions(model);
         assertNotNull(svc.review(UID, PID, DOC, body, false, false));
+    }
+
+    private interface FakeGatewayChatModel extends ChatLanguageModel, com.checkba.service.ai.WebsiteGatewayModel {}
+
+    @Test
+    @DisplayName("dev-board#3172 Item 3：深入审校走网站网关时 503 和空回答只发 1 次并可见报错；直连仍发 2 次")
+    void websiteGatewayDeepReviewNeverRetriesWhileDirectKeepsTwoAttempts() {
+        var body = List.of(new ParagraphInput(0, "第一条 甲方应当于十日内支付价款一百万元。"));
+
+        // 1) Website gateway + 503 -> 1 call, deepComplete=false, deepReason=DEEP_UPSTREAM
+        var gw503 = mock(FakeGatewayChatModel.class);
+        when(gw503.generate(anyList())).thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"error\":\"service_unavailable\"}"));
+        when(chatModelFactory.getAuxChatModel(any(java.time.Duration.class))).thenReturn(gw503);
+        var resGw503 = svc.review(UID, PID, DOC, body, true, false);
+        verify(gw503, org.mockito.Mockito.times(1)).generate(anyList());
+        assertEquals(Boolean.FALSE, resGw503.summary().get("deepComplete"));
+        assertEquals(DocInsightService.DEEP_REASON_UPSTREAM, resGw503.summary().get("deepReason"));
+
+        // 2) Website gateway + empty/unparseable -> 1 call, deepComplete=false, deepReason=DEEP_UNPARSEABLE
+        var gwEmpty = mock(FakeGatewayChatModel.class);
+        when(gwEmpty.generate(anyList())).thenReturn(Response.from(AiMessage.from("")));
+        when(chatModelFactory.getAuxChatModel(any(java.time.Duration.class))).thenReturn(gwEmpty);
+        var resGwEmpty = svc.review(UID, PID, DOC, body, true, false);
+        verify(gwEmpty, org.mockito.Mockito.times(1)).generate(anyList());
+        assertEquals(Boolean.FALSE, resGwEmpty.summary().get("deepComplete"));
+        assertEquals(DocInsightService.DEEP_REASON_UNPARSEABLE, resGwEmpty.summary().get("deepReason"));
+
+        // 3) Direct channel (non-gateway) + 503 -> still 2 calls
+        var direct503 = mock(ChatLanguageModel.class);
+        when(direct503.generate(anyList())).thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"error\":\"service_unavailable\"}"));
+        when(chatModelFactory.getAuxChatModel(any(java.time.Duration.class))).thenReturn(direct503);
+        var resDirect503 = svc.review(UID, PID, DOC, body, true, false);
+        verify(direct503, org.mockito.Mockito.times(2)).generate(anyList());
+        assertEquals(Boolean.FALSE, resDirect503.summary().get("deepComplete"));
+        assertEquals(Boolean.TRUE, resDirect503.summary().get("deepRetried"));
+
+        // 4) Direct channel + empty -> still 2 calls
+        var directEmpty = mock(ChatLanguageModel.class);
+        when(directEmpty.generate(anyList())).thenReturn(Response.from(AiMessage.from("")));
+        when(chatModelFactory.getAuxChatModel(any(java.time.Duration.class))).thenReturn(directEmpty);
+        svc.review(UID, PID, DOC, body, true, false);
+        verify(directEmpty, org.mockito.Mockito.times(2)).generate(anyList());
     }
 }

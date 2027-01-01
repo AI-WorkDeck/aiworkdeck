@@ -172,6 +172,23 @@ class PluginHostImplTest {
     }
 
     @Test
+    @DisplayName("远程一轮只读（dev-board#1918）：插件代码在远程这一轮里读写宿主都拒绝，电脑上的一轮照常")
+    void nothingRunsFromARemoteTurn() {
+        ToolContext call = new ToolContext(PROJECT, "conv-1", USER, null);
+        factory.bindCall(call);
+        com.checkba.service.ai.tools.ToolContextHolder.set(call.withRemoteReadOnly(true));
+        try {
+            assertThrows(IllegalArgumentException.class, () -> host.files().list(PROJECT, null, false));
+            assertThrows(IllegalArgumentException.class, () -> host.files().createFolderPath(PROJECT, List.of("a")));
+            verify(projectFileService, never()).ensureFolderPath(anyLong(), anyLong(), anyList());
+            com.checkba.service.ai.tools.ToolContextHolder.set(call);
+            org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> host.files().list(PROJECT, null, false));
+        } finally {
+            com.checkba.service.ai.tools.ToolContextHolder.clear();
+        }
+    }
+
+    @Test
     @DisplayName("没有调用上下文的线程（既非工具分发也非任务体）一律拒绝")
     void noCallContextRejected() {
         factory.clear();
@@ -712,6 +729,23 @@ class PluginHostImplTest {
 
         assertEquals("ok", out);
         verify(chatModelFactory, never()).getChatModel("qwen/qwen3.8-max");
+    }
+
+    @Test
+    @DisplayName("a plugin asks no model for a deleted case (dev-board#3032)")
+    void noModelIsAskedForADeletedCase() {
+        dev.langchain4j.model.chat.ChatLanguageModel helper = mock(dev.langchain4j.model.chat.ChatLanguageModel.class);
+        when(helper.generate(org.mockito.ArgumentMatchers.<java.util.List<dev.langchain4j.data.message.ChatMessage>>any()))
+                .thenReturn(dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("ok")));
+        when(chatModelFactory.getAuxChatModel()).thenReturn(helper);
+        var cases = new com.checkba.service.DeletedCases();
+        factory.presence = cases.presence;
+        assertEquals("ok", host.llm().complete("sys", "before", null));
+
+        cases.delete(PROJECT);
+        assertThrows(IllegalStateException.class, () -> host.llm().complete("sys", "after", null));
+        verify(helper, org.mockito.Mockito.times(1))
+                .generate(org.mockito.ArgumentMatchers.<java.util.List<dev.langchain4j.data.message.ChatMessage>>any());
     }
 
     @Test

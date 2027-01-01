@@ -108,7 +108,7 @@
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
-            <scope>runtime</scope>
+            <!-- compile，不是 runtime：org/h2/mvstore 下有两个改过的 H2 类要编译（UPSTREAM.md，dev-board#3130） -->
         </dependency>
         <dependency>
             <groupId>cn.hutool</groupId>
@@ -329,6 +329,12 @@
             <artifactId>batik-codec</artifactId>
             <version>1.17</version>
         </dependency>
+        <!-- 按 IP 查国家，只读本机的库文件（dev-board#2990，service/ai/CountryDatabase） -->
+        <dependency>
+            <groupId>com.maxmind.db</groupId>
+            <artifactId>maxmind-db</artifactId>
+            <version>4.2.0</version>
+        </dependency>
     </dependencies>
 
     <repositories>
@@ -503,7 +509,7 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-failsafe-plugin</artifactId>
                     <configuration>
-                        <argLine>-Xmx7g -Duser.home=${project.build.directory}/test-home</argLine>
+                        <argLine>-Xmx7g -Duser.home=${project.build.directory}/test-home -Dfiles.ai-blocked.enabled=true</argLine>
                     </configuration>
                 </plugin>
             </plugins>
@@ -521,7 +527,7 @@
                     <!-- 2026-11-28: desktop-profile tests default every data path to the data folder in ${user.home}; a local run
                          used the owner's real home and refreshed their account against production. Every test JVM gets an
                          isolated home under target/ (TestHomeIsolationTest fails the build without it). -->
-                    <argLine>-Xmx7g -Duser.home=${project.build.directory}/test-home</argLine>
+                    <argLine>-Xmx7g -Duser.home=${project.build.directory}/test-home -Dfiles.ai-blocked.enabled=true</argLine>
                 </configuration>
             </plugin>
 

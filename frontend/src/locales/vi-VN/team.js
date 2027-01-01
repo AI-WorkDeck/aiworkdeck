@@ -224,6 +224,7 @@ export default {
   "memoryNoFirm": "Nhóm chưa thuộc công ty luật nào",
   "memoryReasonNoProject": "Hãy mở một dự án trước",
   "memoryReasonProjectForbidden": "Không có quyền truy cập dự án này",
+  "memoryReasonProjectOwnerless": "Dự án này hiện không có chủ sở hữu",
   "memoryReasonTemporarilyUnavailable": "Tạm thời không khả dụng",
   "memoryReasonNotConnected": "Chưa đăng nhập tài khoản [[brand]]",
   "memoryReasonSharedUnconfigured": "Chưa được thiết lập trên máy chủ này",

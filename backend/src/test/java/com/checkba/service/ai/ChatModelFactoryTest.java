@@ -833,8 +833,8 @@ class ChatModelFactoryTest {
     }
 
     @Test
-    @DisplayName("发版配置（application.yml）：10 个模型强制零留存；两个 kimi 只优先 Wafer、无硬过滤；其余目录模型请求体不变")
-    void shippedConfigForcesZdrOnTenModelsAndOnlyPrefersWaferForTheTwoKimi() throws Exception {
+    @DisplayName("发版配置（application.yml）：11 个模型强制零留存；两个 kimi 只优先 Wafer、无硬过滤；其余目录模型请求体不变")
+    void shippedConfigForcesZdrOnElevenModelsAndOnlyPrefersWaferForTheTwoKimi() throws Exception {
         var sources = new org.springframework.boot.env.YamlPropertySourceLoader()
                 .load("application", new org.springframework.core.io.ClassPathResource("application.yml"));
         var binder = new org.springframework.boot.context.properties.bind.Binder(
@@ -846,11 +846,11 @@ class ChatModelFactoryTest {
         factory.setReasoningPropertiesForTest(reasoning);
         factory.setProviderRoutingForTest(routing, 30);
 
-        java.util.Set<String> forced = java.util.Set.of("anthropic/claude-haiku-4.5", "anthropic/claude-sonnet-5.5",
+        java.util.Set<String> forced = java.util.Set.of("anthropic/claude-haiku-4.5", "anthropic/claude-sonnet-5.5", "anthropic/claude-opus-5.5",
                 "anthropic/claude-sonnet-5", "openai/gpt-5.6-terra", "google/gemini-3.6-flash", "x-ai/grok-4.5",
                 "deepseek/deepseek-v4-flash", "minimax/minimax-m3", "moonshotai/kimi-k2.6", "z-ai/glm-5.2");
         java.util.Set<String> preferred = java.util.Set.of("moonshotai/kimi-k3", "moonshotai/kimi-k3.1-pro");
-        assertEquals(forced, new java.util.HashSet<>(routing.getZdrModels()), "强制零留存名单就是这 10 个");
+        assertEquals(forced, new java.util.HashSet<>(routing.getZdrModels()), "强制零留存名单就是这 11 个");
         assertEquals("deepseek/deepseek-v4-flash", routing.getZdrHelperModel(), "dev-board#2280 零留存辅助模型");
         assertTrue(ChatModelFactory.privacyRoutingConfigProblems(routing).isEmpty(), "随包配置启动检查无问题");
 
@@ -912,8 +912,10 @@ class ChatModelFactoryTest {
         when(platformAiChannel.apiKey()).thenReturn("awdai_account-a");
         when(platformAiChannel.isBailian()).thenReturn(true);
         factory.clearCache();
-        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(
-                PlatformAiUserScope.call(72L, () -> factory.getChatModel(flash))), "国内网关丢弃 provider 偏好：不换传输");
+        assertInstanceOf(GatewayBlockingChatModel.class, DsmlSafeChatModel.unwrap(
+                PlatformAiUserScope.call(72L, () -> factory.getChatModel(flash))), "网站网关使用无重试无连接复用的专用阻塞客户端");
+        assertTrue(ChatModelFactory.isWebsiteGateway(
+                PlatformAiUserScope.call(72L, () -> factory.getChatModel(flash))), "连接级网关标识随模型携带");
     }
 
     @Test
@@ -2130,13 +2132,13 @@ class ChatModelFactoryTest {
         when(platformAiChannel.usesUserKey(72L)).thenReturn(true);
         when(consent.hasUserConsent(72L)).thenReturn(false);
         var mainland = new PlatformModelCatalog.Catalog(original.provider(), original.currency(), original.defaultModel(),
-                original.marginMultiplier(), original.models(), 0, java.util.Set.of(SMALL), original.helperModels(), java.util.Set.of());
+                original.marginMultiplier(), original.models(), 0, java.util.Set.of(SMALL), original.helperModels(), java.util.Set.of(), null);
         doReturn(mainland).when(catalog).current();
         var selected = PlatformAiUserScope.call(72L, factory::getSmallHelperModel);
         assertEquals(SMALL, factory.modelIdOf(selected));
         verify(consent, never()).requireForUserCall(any(), anyBoolean());
         var maxOnlyMainland = new PlatformModelCatalog.Catalog(original.provider(), original.currency(), original.defaultModel(),
-                original.marginMultiplier(), original.models(), 0, java.util.Set.of("qwen3.8-max"), original.helperModels(), java.util.Set.of());
+                original.marginMultiplier(), original.models(), 0, java.util.Set.of("qwen3.8-max"), original.helperModels(), java.util.Set.of(), null);
         doReturn(maxOnlyMainland).when(catalog).current();
         assertEquals("qwen3.8-max", PlatformAiUserScope.call(72L, () -> factory.modelIdOf(factory.getSmallHelperModel())));
         doThrow(new IllegalStateException("consent revoked")).when(consent).requireForUserCall(72L, false);

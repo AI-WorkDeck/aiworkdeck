@@ -223,6 +223,7 @@ export default {
   "memoryNoFirm": "Team gehört zu keiner Kanzlei",
   "memoryReasonNoProject": "Öffnen Sie zuerst ein Projekt",
   "memoryReasonProjectForbidden": "Kein Zugriff auf dieses Projekt",
+  "memoryReasonProjectOwnerless": "Dieses Projekt hat derzeit keinen Inhaber",
   "memoryReasonTemporarilyUnavailable": "Vorübergehend nicht verfügbar",
   "memoryReasonNotConnected": "Nicht bei einem [[brand]]-Konto angemeldet",
   "memoryReasonSharedUnconfigured": "Auf diesem Server nicht eingerichtet",

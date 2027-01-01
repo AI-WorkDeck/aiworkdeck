@@ -14,7 +14,8 @@ public final class AssignmentModels {
 
     /**
      * 新交办用哪个模型，<b>只在这里定</b>：手选了具体模型的用手选的；智能 / 自动用该站的高档模型
-     * （国际站 platform.intl.deep-model，国内站目录的高档），与提示长短无关。
+     * （国际站地区允许时 platform.intl.main-model，否则 deep-model；国内站目录的高档），与提示长短无关。
+     * 没有选模型的用对话不选模型时会运行的那个。
      * 协调方 2026-12-26 定的过渡做法：模型对比出结果后要换，只改这一处。
      * 定不出具体模型时返回 null，卡上不写，确认时照旧用当时的模型。
      */
@@ -23,7 +24,9 @@ public final class AssignmentModels {
         try {
             // 本地模型没有平台目录，也没有高档：写实际会运行的那个
             id = SmartModelRouter.isAutoModel(requestedModelId) && models.usesProviderCatalog()
-                    ? deepModel(models) : models.resolveEffectiveModelId(requestedModelId);
+                    ? deepModel(models)
+                    : (requestedModelId == null || requestedModelId.isBlank()) && models.usesProviderCatalog()
+                    ? models.resolveMainModel() : models.resolveEffectiveModelId(requestedModelId);
         } catch (RuntimeException unavailable) {
             // 模型目录一时读不到：手选的照写；智能的定不出来
         }

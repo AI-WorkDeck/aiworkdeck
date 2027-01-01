@@ -16,8 +16,10 @@
 回归用真实 Python 读取、写回和输出合成中文，并验证继承 `PYTHONUTF8=0`、
 `PYTHONIOENCODING=cp1252` 时仍正确；Windows 实际生命周期结果以对应验收产物为准。
 
-上游唯一源码补丁：`runtime/upstream/report-task.mjs` 的两处渲染进程调用，在
+上游源码补丁有两处。一是 `runtime/upstream/report-task.mjs` 的两处渲染进程调用，在
 `AWD_DPIA_PYTHON_RENDERER` 标记下使用配置的 Python 执行我方 LibreOffice/PDFium 适配器。
+二是上述两处调用和 `runtime/upstream/reports.js` 的 reportlab 检查，与上游其余调用一样带上
+`PYTHONDONTWRITEBYTECODE=1`：配置的 Python 若是安装包自带的那一份，写 `.pyc` 会破坏安装包签名。
 未改评估校验、来源摘要、版本采用或正式报告门槛。UI 的 DSH 加载、调用、下载与主题转换
 由独立 `build-web.mjs` 完成，不改上游原始 client.js。
 

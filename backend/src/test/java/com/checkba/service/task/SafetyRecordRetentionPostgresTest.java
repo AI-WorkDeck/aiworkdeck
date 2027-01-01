@@ -14,7 +14,7 @@ import java.util.function.Supplier;
 
 /** 同样的用例跑在真 PostgreSQL 上；没有 PostgreSQL 二进制时跳过。 */
 @EnabledIf("com.checkba.service.task.ProjectTaskServicePostgresTest#pgBinAvailable")
-class SafetyRecordRetentionPostgresTest extends SafetyRecordRetentionTest {
+public class SafetyRecordRetentionPostgresTest extends SafetyRecordRetentionTest {
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) throws Exception {
@@ -22,7 +22,7 @@ class SafetyRecordRetentionPostgresTest extends SafetyRecordRetentionTest {
     }
 
     /** 用 {@link ProjectTaskServicePostgresTest} 起的临时集群，但各用各的库，不与别的测试共表。 */
-    static void ownDatabase(DynamicPropertyRegistry registry, String name) throws Exception {
+    public static void ownDatabase(DynamicPropertyRegistry registry, String name) throws Exception {
         Map<String, Supplier<Object>> shared = new HashMap<>();
         ProjectTaskServicePostgresTest.postgres(shared::put);
         String url = String.valueOf(shared.get("spring.datasource.url").get());

@@ -58,6 +58,11 @@ public class SessionTitleSuggester {
 
     public String suggest(long projectId, Long userId) {
         String digest = digest(projectId);
+        // Notes in a folder closed to cloud AI (dev-board#3009) may have changed; the lawyer types the title.
+        // Asked after reading: the folder may have been closed meanwhile
+        if (com.checkba.service.ProjectFileAccessService.hasLocalAiPlace(projectId)) {
+            throw VersionException.userFacing(com.checkba.service.ProjectFileAccessService.localAiHistoryNotice());
+        }
         if (digest.isEmpty()) {
             throw VersionException.userFacing(LangText.of("这次没有可总结的改动", "There are no changes to summarize"));
         }

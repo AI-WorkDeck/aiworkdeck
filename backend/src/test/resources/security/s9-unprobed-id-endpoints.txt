@@ -50,6 +50,7 @@ GET /api/files/{fileId}/download
 GET /api/files/{fileId}/local-path
 GET /api/files/{fileId}/text
 GET /api/meetings/{meetingId}
+GET /api/meetings/{meetingId}/originals
 GET /api/memory-sync/{repoKey}/status
 GET /api/mobile/assignments/inbox/{id}
 GET /api/mobile/assistant/conversations/{id}
@@ -64,6 +65,7 @@ GET /api/mobile/assistants/{id}/assignments
 GET /api/mobile/assistants/{id}/chat
 GET /api/mobile/backup/version-objects/{sha}
 GET /api/mobile/backup/version-objects/{sha}/parts/{index}
+GET /api/mobile/backup/version-objects/{sha}/parts/{index}/direct
 GET /api/mobile/catalog/{uid}/files
 GET /api/mobile/catalog/{uid}/files/{fileUid}/content
 GET /api/mobile/inbox/{id}/content
@@ -88,6 +90,7 @@ GET /api/plugins/{id}/mcp/servers
 GET /api/plugins/{id}/settings
 GET /api/plugins/{pluginId}/ai/status
 GET /api/projects/{id}
+GET /api/projects/{id}/also-deleted
 GET /api/projects/{id}/local-path
 GET /api/public/tabular-share/{token}/meta
 GET /api/shareholder-meeting/{checkId}
@@ -187,6 +190,8 @@ POST /api/plugins/{id}/dev-trust
 POST /api/plugins/{id}/disable
 POST /api/plugins/{id}/enable
 POST /api/plugins/{id}/im
+# Reviewed (dev-board#2715): ProjectHandoverTest covers outsiders, clients, read-only members, other firms and stale revisions.
+POST /api/lawfirm/projects/{id}/assign-owner
 POST /api/plugins/{id}/lawfirm
 POST /api/plugins/{id}/mcp/call
 POST /api/plugins/{id}/notifications
@@ -195,6 +200,12 @@ POST /api/plugins/{id}/projects
 POST /api/plugins/{id}/settings
 POST /api/plugins/{id}/tool-approval
 POST /api/plugins/{id}/tools/{tool}
+# Reviewed (dev-board#2715): ProjectHandoverTest covers outsiders, clients, read-only members, other firms and stale revisions.
+POST /api/projects/{id}/claim-ownership
+POST /api/projects/{id}/handover-invitations
+POST /api/projects/{id}/handover-invitations/{inviteId}/accept
+POST /api/projects/{id}/handover-invitations/{inviteId}/cancel
+POST /api/projects/{id}/handover-invitations/{inviteId}/decline
 POST /api/projects/{id}/promote
 POST /api/public/tabular-share/{token}/access
 POST /api/revisions/pending/{id}/accept

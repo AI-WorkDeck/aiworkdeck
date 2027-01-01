@@ -1295,3 +1295,53 @@ test('apply_style detects host silently ignoring builtin assignment and reports 
   doc.Styles={Item:()=>({NameLocal:'标题 1'})};
   await assert.rejects(H.apply_style({anchorText:'Advanced QA',styleName:'Heading 1'}),e=>e.partialResult?.retryable===false);
 });
+
+/* ==================== 段内软换行：没改的句子不进修订（dev-board#3097） ==================== */
+
+/** 记下每次按偏移写入的旧字和新字 */
+function logWrites(doc) {
+  const original = doc.Range
+  const log = []
+  doc.Range = (...a) => {
+    const range = original(...a)
+    const insert = range.InsertBefore
+    range.InsertBefore = (t) => { log.push(['before ' + range.Text, t]); insert(t) }
+    const text = Object.getOwnPropertyDescriptor(range, 'Text')
+    Object.defineProperty(range, 'Text', { get: text.get, set(v) { log.push([text.get(), v]); text.set(v) } })
+    return range
+  }
+  return log
+}
+
+const CLAUSE = '第二条 服务费用\v服务费总额为300,000元（含税）。甲方应于三十日内付清。'
+
+test('新文带换行时只写改了的字：replace_text / replace_batch / replace_nth_match', async () => {
+  const from = CLAUSE.split('\v')[1]
+  const to = from.replace('三十', '六十') + '\n逾期按日计息。'
+  for (const run of [
+    () => H.replace_text({ searchText: from, replaceText: to }),
+    () => H.replace_batch({ items: [{ searchText: from, replaceText: to }] }),
+    () => H.replace_nth_match({ findText: from, replaceText: to, matchIndex: 1 })
+  ]) {
+    const { state, doc } = installWps({ text: CLAUSE + '\r' })
+    const log = logWrites(doc)
+    await run()
+    assert.equal(state.text, '第二条 服务费用\v' + to.replaceAll('\n', '\r') + '\r')
+    assert.deepEqual(log, [['before ', '\r逾期按日计息。'], ['三十', '六十']])
+  }
+})
+
+test('table_set_cell：标题和正文隔着软换行，只写改了的字；新加的一行写在后一行前面', async () => {
+  for (const [text, want, writes] of [
+    [CLAUSE.replace('\v', '\n').replace('三十', '六十'), CLAUSE.replace('三十', '六十'), [['三十', '六十']]],
+    [CLAUSE.replace('\v', '\n双方确认：\n'), CLAUSE.replace('\v', '\v双方确认：\r'), [['before 服', '双方确认：\r']]]
+  ]) {
+    const cell = { get Range() { return doc.Range(0, CLAUSE.length) } }
+    const { state, doc } = installWps({ text: CLAUSE, docExtras: { Tables: { Count: 1, Item: () => ({ Cell: () => cell }) } } })
+    const log = logWrites(doc)
+    const r = await H.table_set_cell({ tableIndex: 0, cell: 'A1', text })
+    assert.equal(r.via, 'minimalRedline')
+    assert.equal(state.text, want)
+    assert.deepEqual(log, writes)
+  }
+})

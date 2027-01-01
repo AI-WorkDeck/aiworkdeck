@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 /**
  * Append-only immutable audit event for Tabular Review cells, rows, and table shares (dev-board#2558).
  * Never updated or deleted via user endpoints; never exposed in external shares.
+ * They hold case content, so deleting the case deletes them (dev-board#3020).
  */
 @Entity
 @Table(name = "tabular_audit_event", indexes = {

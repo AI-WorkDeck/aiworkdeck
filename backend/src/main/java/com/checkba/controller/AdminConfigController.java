@@ -360,6 +360,11 @@ public class AdminConfigController {
         }
         // 同意记录补上账户与站点（toSettingsUpdates 是静态的，拿不到当前账户）
         crossBorderConsent.stampIdentity(updates);
+        // Only a changed value is a choice: older clients send every field back unchanged (dev-board#2989)
+        String chosen = updates.get(KEY_AI_DEFAULT_MODEL);
+        if (chosen != null && !chosen.equals(systemSettingService.get(KEY_AI_DEFAULT_MODEL, ""))) {
+            updates.put(com.checkba.service.ai.ChatModelFactory.KEY_DEFAULT_MODEL_CHOSEN, chosen);
+        }
 
         systemSettingService.setMany(updates);
         // 立即让新的 key/baseUrl/供应商生效，避免旧配置的模型实例缓存到进程重启

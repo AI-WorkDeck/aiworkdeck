@@ -12,7 +12,8 @@
 #     残留——build-pack.js 打包时已 -h 物化过软链，出现说明产物不对劲）。
 #
 #   bash deploy/publish-pack.sh sign <本地产物目录>
-#     ssh 到北京官网机，在服务器上用官网应用 env 里的 AWD_PLUGIN_SIGNING_KEY 对
+#     ssh 到北京官网机，在服务器上用官网应用的插件签名私钥（env 里
+#     AWD_PLUGIN_SIGNING_KEY_FILE 指向的文件，或旧的 AWD_PLUGIN_SIGNING_KEY）对
 #     manifest.json 的原始字节做 Ed25519 签名，取回 manifest.json.sig 写进本地
 #     产物目录。私钥全程只在服务器内存里过一次：不落本机、不进任何本地/远端日志、
 #     远端临时文件签完即删。
@@ -21,7 +22,7 @@
 #     先 check，要求 manifest.json.sig 已经存在（没有就提示先跑 sign）。
 #     传北京 /www/wwwroot/plugin-packs/<id>/<版本号>/（先落 /root/pack-staging 暂存，
 #     逐组件复核 sha256/size 通过才 rename 换入 —— 半截产物不会出现在对外目录）→
-#     新加坡用它自己的 sg_to_bj 密钥从北京拉取同步、同样暂存校验后换入 →
+#     新加坡用它自己的 sg_to_bj_release 只读密钥从北京拉取同步、同样暂存校验后换入 →
 #     两台机各自 curl 公网镜像逐组件核对 sha256/size（终验）→ 全部通过才把
 #     manifest.json + manifest.json.sig 复制为 <id>/manifest.json（+.sig）—— 这是
 #     客户端实际读取的「最新版」指针，指针切换发生在两台机都验证通过之后，
@@ -41,13 +42,13 @@
 
 set -euo pipefail
 
-BJ_HOST="${BJ_HOST:-root@8.152.169.44}"
-SG_HOST="${SG_HOST:-root@8.222.164.103}"
+BJ_HOST="${BJ_HOST:-}"
+SG_HOST="${SG_HOST:-}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
-SG_TO_BJ_KEY="${SG_TO_BJ_KEY:-/root/.ssh/sg_to_bj}"      # 存放在**新加坡**机器上
+SG_TO_BJ_KEY="${SG_TO_BJ_KEY:-/root/.ssh/sg_to_bj_release}"      # 存放在**新加坡**机器上
 PACKS_ROOT="${PACKS_ROOT:-/www/wwwroot/plugin-packs}"
 STAGE_ROOT="${STAGE_ROOT:-/root/pack-staging}"           # web root 之外
-# 官网 Next.js 应用的 env 文件（AWD_PLUGIN_SIGNING_KEY 就存在这里，见
+# 官网 Next.js 应用的 env 文件（AWD_PLUGIN_SIGNING_KEY_FILE 或旧的 AWD_PLUGIN_SIGNING_KEY 在这里，见
 # .agent/ACCOUNTS.md「官网服务器密钥」与 OPERATIONS.md 的官网部署路径）。
 WEBSITE_ENV_FILE="${WEBSITE_ENV_FILE:-/www/wwwroot/www.aiworkdeck.com/new/.env.local}"
 SYNC_TIMEOUT="${SYNC_TIMEOUT:-600}"
@@ -59,6 +60,11 @@ SSH="ssh -i $SSH_KEY -o IdentitiesOnly=yes -o ConnectTimeout=20"
 
 die() { echo "错误：$*" >&2; exit 1; }
 step() { echo; echo "== $*"; }
+# 服务器地址不入库：BJ_HOST / SG_HOST（形如 root@<地址>）由环境变量给出，见私有手册 EXTERNAL_SERVICES.md
+require_hosts() {
+  [ -n "${BJ_HOST:-}" ] || die "BJ_HOST is not set; see the private handbook EXTERNAL_SERVICES.md"
+  [ -n "${SG_HOST:-}" ] || die "SG_HOST is not set; see the private handbook EXTERNAL_SERVICES.md"
+}
 
 # macOS 没有 sha256sum（只有 shasum）
 if command -v sha256sum >/dev/null 2>&1; then sha256() { sha256sum; }
@@ -150,9 +156,15 @@ PY
 cmd_sign() {
   local dir="$1"
   local manifest="$dir/manifest.json"
+  # 先删旧签名：这次没签成时，publish 会因为缺 .sig 停下，不会把旧签名发出去
+  rm -f "$manifest.sig"
+  require_hosts
   [ -f "$manifest" ] || die "缺 manifest.json：$manifest"
 
   local remote_tmp="/root/pack-sign-$$"
+  # 无论成败或中途被打断，退出时都清掉远端临时目录（manifest 本身不是秘密，但不该留垃圾）
+  trap "$SSH '$BJ_HOST' \"rm -rf '$remote_tmp'\" || true" EXIT
+  trap 'exit 130' INT; trap 'exit 143' TERM
   step "上传 manifest.json 到服务器临时目录（不进 web root）"
   $SSH "$BJ_HOST" "mkdir -p '$remote_tmp'"
   scp -i "$SSH_KEY" -o IdentitiesOnly=yes -q "$manifest" "$BJ_HOST:$remote_tmp/manifest.json"
@@ -163,19 +175,36 @@ cmd_sign() {
   sig=$($SSH "$BJ_HOST" "bash -s -- '$remote_tmp' '$WEBSITE_ENV_FILE'" <<'REMOTE'
 set -euo pipefail
 remote_tmp="$1"; env_file="$2"
+trap 'rm -rf "$remote_tmp"' EXIT
 [ -f "$env_file" ] || { echo "官网 env 文件不存在：$env_file" >&2; exit 1; }
 # 私钥绝不经过 shell 变量/argv（多行 PEM 会被拆参、还可能进 ps 输出）：
 # node 自己读 env 文件，跨行解析三种常见形态——双引号多行块 / 单引号多行块 /
-# 单行 \n 转义。北京官网机实测是「双引号 + 真换行 PEM」（2026-08-19）。
+# 单行 \n 转义。同名变量写了几次以最后一次为准，行首可带 export（官网用的 dotenv
+# 也是这样）。取哪把与官网 lib/plugin-signing.ts 的 readSigningPem() 一致：
+# 先认 AWD_PLUGIN_SIGNING_KEY_FILE 指向的文件，读不到就报错，不退回内联变量，
+# 免得以为在用新钥、实际还在用旧钥。
 node -e '
   const crypto = require("crypto");
   const fs = require("fs");
   const envText = fs.readFileSync(process.argv[1], "utf8");
-  const m = envText.match(/^AWD_PLUGIN_SIGNING_KEY=("([\s\S]*?)"|\x27([\s\S]*?)\x27|(.*))$/m);
-  if (!m) { console.error("env 文件里没有 AWD_PLUGIN_SIGNING_KEY"); process.exit(1); }
-  const raw = m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : m[4]);
-  const keyPem = raw.replace(/\\n/g, "\n").trim();
+  const env = {};
+  const line = /^[ \t]*(?:export[ \t]+)?([\w.-]+)[ \t]*=[ \t]*(?:"([^"]*)"(?=[ \t]*(?:#.*)?$)|\x27([^\x27]*)\x27(?=[ \t]*(?:#.*)?$)|([^#\r\n]*))/gm;
+  for (const m of envText.matchAll(line)) env[m[1]] = [m[2], m[3], m[4]].find((v) => v !== undefined).trim();
+  const envValue = (name) => env[name] || "";
+  const keyFile = envValue("AWD_PLUGIN_SIGNING_KEY_FILE");
+  let keyPem;
+  if (keyFile) {
+    try { keyPem = fs.readFileSync(keyFile, "utf8").trim(); }
+    catch (e) { console.error("AWD_PLUGIN_SIGNING_KEY_FILE 指向的文件读不到：" + e.code); process.exit(1); }
+    if (!keyPem) { console.error("AWD_PLUGIN_SIGNING_KEY_FILE 指向的文件是空的"); process.exit(1); }
+  } else {
+    keyPem = envValue("AWD_PLUGIN_SIGNING_KEY").replace(/\\n/g, "\n").trim();
+    if (!keyPem) { console.error("env 文件里没有 AWD_PLUGIN_SIGNING_KEY_FILE，也没有 AWD_PLUGIN_SIGNING_KEY"); process.exit(1); }
+  }
   const privateKey = crypto.createPrivateKey(keyPem);
+  if (privateKey.asymmetricKeyType !== "ed25519") {
+    console.error("签名私钥不是 Ed25519，实际是 " + privateKey.asymmetricKeyType); process.exit(1);
+  }
   const bytes = fs.readFileSync(process.argv[2]);
   const sig = crypto.sign(null, bytes, privateKey);
   process.stdout.write(sig.toString("base64"));
@@ -184,8 +213,6 @@ REMOTE
 )
   local rc=$?
   set -e
-  # 无论成败都先清掉远端临时文件（manifest 本身不是秘密，但不该留垃圾）
-  $SSH "$BJ_HOST" "rm -rf '$remote_tmp'" || true
   [ $rc -eq 0 ] || die "服务器侧签名失败（见上方远端报错）"
   [ -n "$sig" ] || die "签名结果为空"
 
@@ -235,7 +262,7 @@ echo "已换入：$dst"
 REMOTE
 }
 
-# 新加坡侧：用它自己的 sg_to_bj 密钥从北京（此时已换入正式目录）拉取，带重试。
+# 新加坡侧：用它自己的 sg_to_bj_release 只读密钥从北京（此时已换入正式目录）拉取，带重试。
 sg_pull_pack() {
   local id="$1" version="$2"
   $SSH "$SG_HOST" "bash -s -- '$id' '$version' '$BJ_HOST' '$SG_TO_BJ_KEY' '$PACKS_ROOT' '$STAGE_ROOT' '$SYNC_TIMEOUT'" <<'REMOTE'
@@ -345,7 +372,7 @@ cmd_publish() {
   step "北京：校验暂存区并换入正式版本目录（immutable）"
   swap_in_pack "$BJ_HOST" "$id" "$version"
 
-  step "新加坡：用 sg_to_bj 拉取同步并换入"
+  step "新加坡：用 sg_to_bj_release 拉取同步并换入"
   sg_pull_pack "$id" "$version"
 
   step "双机公网终验（manifest + 各组件 sha256）"
@@ -366,7 +393,7 @@ cmd_publish() {
 case "${1:-}" in
   check)   [ $# -eq 2 ] || usage; cmd_check "$2";;
   sign)    [ $# -eq 2 ] || usage; cmd_sign "$2";;
-  publish) [ $# -eq 4 ] || usage; cmd_publish "$2" "$3" "$4";;
-  verify)  [ $# -eq 3 ] || usage; cmd_verify "$2" "$3";;
+  publish) [ $# -eq 4 ] || usage; require_hosts; cmd_publish "$2" "$3" "$4";;
+  verify)  [ $# -eq 3 ] || usage; require_hosts; cmd_verify "$2" "$3";;
   *) usage;;
 esac

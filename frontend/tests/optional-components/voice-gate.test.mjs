@@ -14,15 +14,15 @@ const script = source.slice(source.indexOf('<script>') + 8, source.indexOf('</sc
   .replace(/^import\s[\s\S]*?from\s+'[^']+'\s*;?\s*$/gm, '')
 
 // 顶层 import 被剥掉之后，脚本里引用到的名字要靠形参补回来（与 recorder-gate 同型）。
-const HARNESS_ARGS = ['host', 'ICONS', 'componentDownloads', 'AwdSelect']
+const HARNESS_ARGS = ['host', 'ICONS', 'componentDownloads', 'AwdSelect', 'getTtsVoices', 'defaultTtsVoice']
 
-function pane(over) {
+function pane(over, host = { model: {}, services: {} }, getTtsVoices = async () => []) {
   const factory = new Function(...HARNESS_ARGS, script.replace('export default', 'return'))
   const component = factory(
-    { model: {}, services: {} }, {},
+    host, {},
     { state: { items: [] }, load: async () => {}, fillSizes: async () => {}, installOne: async () => true,
       isInstalling: () => false, claim: () => () => {} },
-    {},
+    {}, getTtsVoices, () => null,
   )
   const vm = Object.assign(component.data(), component.methods, { $t: (k) => k }, over)
   for (const [key, fn] of Object.entries(component.computed)) {
@@ -69,4 +69,39 @@ test('dev-board#1899：组件下载失败的原因留在面板上（不只是一
   const gate = source.slice(source.indexOf('class="ev-gate"'), source.indexOf('class="ev-gate-actions"'))
   assert.match(gate, /componentItem\.phase === 'failed'/)
   assert.match(gate, /components\.stateFailed/)
+})
+
+// 按需启动（dev-board#2226）：第一次打开面板时引擎才启动。
+test('重新检测时引擎起不来 → 面板写出原因；下一次起来了就清掉', async () => {
+  let answer = { ok: false, message: 'WHY-IT-FAILED' }
+  const vm = pane({ runtimeInstalled: true, modelState: 'installed', voices: [], fetchVoices() { this.voicesLoaded = true } },
+    { model: {}, services: { ensure: async name => { assert.equal(name, 'kokoro-service'); return answer } } })
+  await vm.startEngineThenRefresh()
+  assert.equal(vm.gateMessage, 'WHY-IT-FAILED')
+  answer = { ok: true }
+  await vm.startEngineThenRefresh()
+  assert.equal(vm.gateMessage, 'panels.evEngineNotRunning')
+})
+
+test('等音色超过一会儿才改说「正在启动」，拿到后收起', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let done
+  const vm = pane({ runtimeInstalled: true, modelState: 'installed' }, undefined, () => new Promise(r => { done = r }))
+  const loading = vm.fetchVoices()
+  t.mock.timers.tick(1000)
+  assert.equal(vm.engineStarting, false)
+  t.mock.timers.tick(1000)
+  assert.equal(vm.engineStarting, true)
+  done([])
+  await loading
+  assert.equal(vm.engineStarting, false)
+  assert.equal(vm.voicesLoaded, true)
+  t.mock.timers.tick(5000)
+  assert.equal(vm.engineStarting, false)
+})
+
+test('朗读请求的超时要盖得住冷启动（uni.request 默认只有 60 秒）', () => {
+  const api = readFileSync(new URL('../../src/services/api.js', import.meta.url), 'utf8')
+  assert.ok(Number(api.match(/const TTS_TIMEOUT = (\d+)/)[1]) >= 300000)
+  assert.equal(api.match(/timeout: TTS_TIMEOUT/g).length, 2)
 })

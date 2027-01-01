@@ -19,7 +19,40 @@
   - **监听状态必须可观测**（2026-08-17）：`ensureWatch` 返回 boolean、另有 `isWatching(projectId)`，两者都以「事件循环还活着」为准。`DirectoryWatcher.watchAsync` 把注册（`registerPaths`）**同步跑在调用线程上**、只把事件循环丢给执行器，注册异常与事件循环中途死亡**都只体现在它返回的 future 上**；早先把这个 future 丢掉，于是 inotify 名额耗尽、权限被拒、目录刚好被移走这类失败全都静默——日志照打「已监听项目文件夹」，用户在 Finder 里的改动从此不再同步且毫无线索。现在 future 的完成会打 WARN 并按实例清除已注册状态（不误伤已重建的新监听），因此下次 `ensureWatch` 能重建。**推论：挂载不需要 sleep 等**——`watchAsync` 返回即已在监听，测试里拿返回值断言就行。
   - **启动注册不阻塞 Ready**（2026-10-25，dev-board#1472）：存量 localRoot 注册是 `watchExecutor` 上唯一可取消的后台任务；不得占用防抖/对账专用单线程，否则一个大目录扫描会阻塞另一项目的 Finder 通知。明确打开同一项目仍等待那一次注册，其他项目不共用扫描锁。stop/shutdown 使迟到注册失效；`ProjectService.ProjectDeletedEvent` 仅在删除事务提交后发出，已删除 ID 的迟到打开不可复活，回滚保持原监听。注册成功后另做本代补偿对账，捕捉排队期间成为监听初始基线的文件变化。权限查库/SSE 发送不持生命周期锁；macOS 注册与关闭共用底层 monitor，未注册完成时只撤代，交由注册 finally 关闭。`LocalRootWatchStartupTest` 与真实 H2/HTTP/文件变动测试覆盖这些竞争；这不代表 JPA 已移出启动链。
 
+## 同一路径只登记一条（dev-board#3044）
+
+病灶：应用的操作先写盘、后提交登记（解压、复制文件夹可长达数秒），对账在中间看到「盘上有、库里没有」，就另建一套行，「不给 AI 看」的标记不在新行上，直到下一次对账才合并。规则：
+
+- **对账让开应用正在用的路径**。应用写盘前经 `claimPath` / `requirePath` / `reserveNewPath` 占住路径到事务结束。对账新建行、认外部改名、出索引之前先问 `ProjectFileService.pathBusy` / `pathHeld`（含上级文件夹）；被占就跳过，并在占用者身上登记，对方提交或回滚后发 `ReconcileDeferred`，`LocalRootWatchService` 再对一次账。**新增「先写盘后登记」的路径，不占住就会重复。**
+- **落库前重查**。`saveFilesBatchSafely` / `saveFoldersBatchSafely` 在自己的事务里先占路径再查同一位置的在用行，已有就不建；文件夹用已有那条继续往下走。出索引用五参 `forgetVanished`：先占路径，再读最新的行判一次。
+- **文件已写好再来登记**（`createFile` / `createAiBlockedFile` / `registerFile` 带 `filePath`）：对账先登记了的，沿用那一条（编号与标记不变）。只认 `metaJson` 为空、同父同名同路径的行；带着 `metaJson` 的仍按同名报错。
+- **已经多出来的旧行**：`healExistingRows` 与 `OrphanParentReconciler` 留**最早那条，编号不变**（对话附件、记忆来源、标签、任务、证据链都按编号指过来，「不给 AI 看」对旧对话的拦截也按编号认）。`DuplicateFileRows.mergeFields` 把其余几条的标记和设置并进来：「不给 AI 看」任一有就有，律师标的压过推测的；标记时间在并之前还有一条 AI 读得到时取现在，否则取最晚的；客户可见要每一条都可见才留（撤回没有留痕；宁可让律师重新打开，也不把撤回的文件再给客户看），不一致时记 WARN；恢复材料、`metaJson` 等留下的为空才继承；由哪些录音和转写稿写成（`transcriptSources`、`transcriptRecordings`）取并集。都不碰磁盘。
+- **引用改指**：`DuplicateFileRows.repoint` 与去掉多余行在同一事务。哪些表改指、哪些不改和原因都写在那个类的 `BY_ID` / `ONE_PER_FILE` / `BY_UID` / `ID_LISTS` / `LEFT`；表格审阅插件文档里的 `row:<文件>`、`rv:<文件>:<列>`、撤销用的快照、解析结果里提到的项目文件，以及转写时取过名字的材料（`MeetingTranscriptAttempt.termsJson`，不改的话转写稿会当成材料找不到，一直读不了）一起改。`beforePurge` 在改指之后调：并掉的录音由留下那条接着管。**新实体加了指向文件的字段要登记进去**，`DuplicateFileRowsTest` 对着全部实体核对。活动流水、审计、消息中心、来源快照这类历史记录不改。
+- **解压先写暂存处**（`ExtractionStaging`）：字节写进项目内 `.awd/extract-<uuid>.tmp`，校验、登记全部做完，提交前才一次改名移到正式位置，不覆盖不合并；被占用时有限次重试，仍不行就整体退回。从开始到事务结束，两处都对 AI 不可读（`covers`，接在 `aiBlockedOnDisk` / `aiRefusalOnDisk` 里）。
+  - 失败只清自己写的：暂存处整棵删；已移过去的按清单，只删大小、修改时间、文件标识都没变的，再删空下来的文件夹。删不掉的先不许登记（`leftover`），之后再清。
+  - 被强行结束时，存储目录下 `.awd-extract/` 留着记录，下次启动在对账之前按记录清（`recover`）。**没有记录的暂存目录可能是同步盘上另一台电脑的，不动。**
+  - 暂存名必须是 `extract-*.tmp`：版本记录按 `/.awd/*.tmp` 排除。对账、检索、版本记录、知识库同步都跳过 `.awd/`；`list_files`、`search_project_files`、`read_file` 指名去看也当作不存在；关闭版本记录时的清理要绕开它。
+  - 官方云照旧直接写正式位置，失败由空间配额那套清理。
+- 占用只在本进程内有效。版本操作不是一个事务，`ProjectFileService.holdProject` 期间对账让开整个项目，并集应用清单时先沿用同位置的在用文件和文件夹。官方云没有文件夹对账，占用一律放行。
+- **恢复原文**：`SensitiveController.together` 把占路径、定名落盘、登记（含「不给 AI 看」）放进一个事务，失败时盘上和登记都回到之前。
+
+### 版本操作带进来的「不给 AI 看」
+
+合并、切稿、退回、取回都是先写盘后登记，冲突时还要等律师裁决。`version/IncomingFiles` 在**写盘之前**把带标记的路径记进 `<仓库目录>/awd-incoming`（重启后照样有效），记着的路径经 `ProjectFileAccessService.IncomingPlaces` 对 AI 一律不可读，按路径直接读盘的工具也一样；用户自己新放进来的文件不受影响。
+
+- `receive(from, refs)` 用于别人的版本：对方没有清单或清单读不出来，它要写的文件全部先挡住。`receiveOwn(refs)` 用于本机自己的历史：没有清单是正常的，只有读坏了才全部挡住。
+- 收尾一条规则：仓库还在合并中就全部留着；否则文件没动过或已不在的划掉，行自己有标记（含律师改回）的划掉，还没人决定过的记成推测的「不给 AI 看」再划掉（律师可以改回）；盘上有、还没有行的继续挡，等下一次对账末尾 `settleIfIdle`。
+- 「两份都留」另存的那一份写盘前调 `also`。
+- 每次判断 AI 能不能读都会问到它，所以**平时只看 `awd-incoming` 和 `MERGE_HEAD` 在不在，不许打开仓库**：仓库目录属于另一个项目时打开会抛错（dev-board#2204），那时文件必须照常可用。它挂在静态位置上，抛错会连累全部文件操作。
+- **新增会改写工作区的版本操作必须包在 `receive` / `receiveOwn` 里**，调用方先持版本锁；body 里不许联网。
+
+回归 `LocalFolderSingleRowTest`（真监听、真库、真磁盘；`-Dsingle.row.rounds=N` 加轮数）、`LocalFolderIncomingFilesTest`、`ExtractArchiveStagingTest`、`ExtractArchiveKilledTest`（真的杀进程再启动）、`DuplicateFileRowsTest`、`OrphanParentReconcilerTest`。
+
 ## 本机磁盘对账完成通知（dev-board#1381）
+
+插件文档回传（dev-board#3003）用本服务的 `withReconciliationLock` 与导入/对账串行：目录登记和文件最终发布各为一段，
+下载不持锁。顺序为目录锁 → `withFileContentWriteLock`；不能从已持版本锁的路径反向等目录锁。
+这样对账看到的文件大小/修改时刻已经登记，不会把接收本身当成 Finder 编辑；真正的外部修改仍经 `onDiskScanSignal` 开段。
 
 `LocalRootWatchService.scheduleReconcile` 等整轮 `LocalProjectService.reconcileProject` 返回且 `changed()>0` 后，由 `LocalProjectFileChangeService` 通知订阅的文件树；对账各项独立事务此时已提交。无变化、不可达根目录与失败不广播，不靠 AI 会话的 `EditorBridgeService` ThreadLocal 发 `refresh_files`。
 

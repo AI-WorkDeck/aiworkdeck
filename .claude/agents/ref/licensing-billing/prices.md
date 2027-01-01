@@ -9,6 +9,8 @@
 - **应用里不写死任何价格**。唯一算法在 `frontend/src/utils/prices.js`（与官网价格页同一套取整），数字来自 `GET /api/gateway/pricing`
   的 `services[]` 与可选的 `offers`（`contractReviewCents`、`pro.monthlyLimitCents`、`pro.weeklyLimitCents`、`pro.cloudStorageBytes`），
   Pro 价格来自 `subscription.introOffer`。官网没回答、字段缺失或 ≤0，就少一行，绝不显示旧数或 0。
+- **每周上限不是每个站点都有**（dev-board#2991）：国际站 Pro 每 30 天 20 Credits，没有每周上限，官网把 `weeklyLimitCents` 写成与每 30 天的数相同。
+  `hasWeeklyLimit(monthly, weekly)` 判断：周上限 ≥ 月额度就不提「每周」，用 `prices.aiUseNoWeek`，设置页也不显示那一行。改价前买的人仍带旧的周上限，照旧显示。
 - **首次价与标准价永远一起出现**（「前 3 次 ¥9.9，之后 ¥149」）；首次价用完的人只看到标准价。
 - **金额按站点写 ¥ / $**，前端 `currencySymbol(site)`，后端 `SiteProfile.currencySymbol()`；站点未知时不写金额。
   界面上不出现 Credits / 积分 / 额度（包晴天积分除外），护栏 `frontend/tests/account/money-words.test.mjs`。
@@ -22,6 +24,8 @@
   scope 是线程变量，换线程要用 `PaidCallScope.wrap` 或 `PlatformAiUserScope.wrap`；没绑定＝不核对（交办运行、录音转写、聊天里的扫描识别卡），空串＝不许花余额。
 - **取不到价就不调用**：先等官网 5 秒，再用同一站点 24 小时内取到过的价（`price.last.<site>`），还没有就写「暂时查不到价格，没有扣费」，
   给「重试」「先不用」。查不到不是免费。官网当次回答里没开放或标价 0 的服务不出卡：没开放的官网会拒绝；开放但标价 0 的照常能用，不扣费。
+- **标讯（案源面板）按次付费，不走「每项只问一次」**：价格一直写在按钮旁，点击即同意，请求带 `priceShown` 与 `connectionRevision`，后端 `PlatformGatewayBidLeadAdapter`
+  先实时问价再比对，不同就 409 重新给价；付款仍经 `PaidCallScope`（dev-board#2934，细则见 `ref/plugin-system/summit-legal-and-pitch.md`）。
 - **晚到的回答不许盖掉新画面**：余额、会员、价格、下单的回应都绑定发起时的站点、`getCloudAccountGeneration()` 和这一次打开
   （两个购买窗口的 `askedNow()`，设置页 `loadWallet` 与工作台余额的 `_walletRequest`），对不上就丢，失败也一样。
   付款二维码也一样：图先放局部变量，每次等待之后都核对还是这次打开、这个账户、这张订单，对了才放上去（`tests/account/qr-late.test.mjs`）。

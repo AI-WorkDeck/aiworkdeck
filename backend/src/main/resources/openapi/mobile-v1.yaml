@@ -28,7 +28,56 @@ components:
       required: false
       schema: { type: string }
       description: 登录会话或 awdt_ 设备令牌。缺失或失效 → 200 + Envelope(code 4010)。
+  responses:
+    Maintenance:
+      description: |
+        503。响应体带 maintenance 对象时表示正在停机维护；不带时是一般服务出错。
+        客户端按「状态码 503 并且 maintenance 是对象」判断，不看 message，不看响应头。
+        维护不是登录失效：客户端不清登录。
+      headers:
+        Retry-After:
+          description: 建议多少秒后再试。维护回答固定带 60。
+          schema: { type: integer }
+        Cache-Control:
+          description: 维护回答固定带 no-store。
+          schema: { type: string }
+      content:
+        application/json:
+          schema:
+            anyOf:
+              - { $ref: '#/components/schemas/MaintenanceEnvelope' }
+              - { $ref: '#/components/schemas/Envelope' }
+          examples:
+            withTime:
+              summary: 有预计恢复时间
+              value:
+                code: 503
+                maintenance: { until: "2027-01-03T01:40:00+08:00" }
+                message: "正在维护，稍后恢复。 / Under maintenance. Please try again later."
+            withoutTime:
+              summary: 没有预计恢复时间
+              value:
+                code: 503
+                maintenance: { until: null }
+                message: "正在维护，稍后恢复。 / Under maintenance. Please try again later."
   schemas:
+    MaintenanceEnvelope:
+      type: object
+      required: [code, maintenance, message]
+      properties:
+        code: { type: integer, enum: [503] }
+        maintenance:
+          type: object
+          required: [until]
+          properties:
+            until:
+              type: string
+              format: date-time
+              nullable: true
+              description: 预计恢复时间，ISO 8601，到秒，必须带时区（+08:00 或 Z）。没有就写 null。
+        message:
+          type: string
+          description: 只给旧版客户端看，中英各一句。新版按自己的语言出文案。
     CloudState:
       type: object
       required: [billing, cloudAccess]
@@ -129,6 +178,7 @@ components:
         projectType: { type: string, nullable: true }
         owned: { type: boolean, nullable: true, description: 桌面发布的本人拥有标记；旧目录缺值不可用于对话转存 }
         online: { type: boolean }
+        truncated: { type: boolean, description: 该桌面设备最近一次目录推送因超过单设备上限被截断，较旧项目可能缺席（仅截断时出现） }
     CatalogProject:
       type: object
       required: [projectUid, name, locations]
@@ -175,6 +225,7 @@ components:
         isFolder: { type: boolean, description: 文件夹也作为条目返回，包括空文件夹 }
         parentId: { type: string, nullable: true, description: 同一来源内的父文件夹id；跨来源显示按path构树 }
         sha256: { type: string, description: 持久备份内容散列 }
+        backedUpAt: { type: integer, format: int64, description: 仅 backup/files 列表返回，本份备份的上传时间（毫秒）；桌面到期后核对本机删除时用 }
         source: { type: string, enum: [desktop, cloud, backup], description: catalogue 列表明确每件的字节来源 }
         deviceId: { type: string }
         projectKey: { type: string }
@@ -734,6 +785,16 @@ components:
           type: string
           enum:
             - 2026-10-27
+    MobileAssistantConsent:
+      type: object
+      required:
+        - enabled
+      properties:
+        enabled: *a1
+        consentVersion:
+          type: string
+          nullable: true
+          description: 开启时必填，填用户这次看到并同意的说明的版本，只接受 2026-10-27 或 2026-12-29。停用时可以不传、为 null 或任意值，都不核对。正开着时再传较旧的一版，记录不变；停用后再开启，按这次传的版本记录。
     MobileAssistantStatus:
       type: object
       required:
@@ -752,6 +813,10 @@ components:
         consentEnabled: *a1
         consentVersion:
           type: string
+          description: 服务端认的最早一版说明，不是该账户同意的版本
+        reconfirmRequired:
+          type: boolean
+          description: 用户没有停用助理、且记录的不是最新一版说明时为 true，客户端应请用户重新确认最新一版。不受计费、备份和「只认新版」开关影响，所以 enabled 或 consentEnabled 为 false 时也可能为 true
         notice:
           type: string
         summaryCount:
@@ -823,6 +888,7 @@ components:
           type: string
         status:
           type: string
+          description: ready 正常；stale 资料已变化或超过24小时未同步；blocked 摘要未通过内容安全检查，summary 是给用户看的说明
         summary:
           type: string
         sources:
@@ -895,6 +961,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MobileAssistantReference"
+        aigc: &aigcLabel
+          type: string
+          description: 回答的生成合成标识，GB 45438-2025 附录 E 格式的 JSON 字符串，键为 AIGC，含 Label、ContentProducer、ProduceID 等七个字符串值。只有已完成且有编号的回答才有；国际站和启用标识之前的回答没有这个字段。
         status:
           type: string
           enum:
@@ -929,6 +998,7 @@ components:
                 type: string
               requestId:
                 type: string
+              aigc: *aigcLabel
               sources:
                 type: array
                 items:
@@ -1080,7 +1150,7 @@ components:
         targetProjectUid: { type: string, format: uuid }
         targetDeviceId: { type: string }
         targetProjectKey: { type: string }
-        snapshotJson: { type: string, description: UTF8最大16MiB完整JSON；version=1，绑定sourceConversationId/conversationId/targetProjectUid/targetDeviceId/targetProjectKey，messages数组为role/content/createdAt(ISO instant)。整单拒绝超限，不截断消息。 }
+        snapshotJson: { type: string, description: UTF8最大16MiB完整JSON；version=1，绑定sourceConversationId/conversationId/targetProjectUid/targetDeviceId/targetProjectKey，messages数组为role/content/createdAt(ISO instant)，有生成合成标识的助手消息另带可选字符串aigc（同MobileAssistantChatResult.aigc），不认识的字段应忽略。整单拒绝超限，不截断消息。 }
         sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
         messageCount: { type: integer }
         expiresAt: { type: string, format: date-time }
@@ -1220,16 +1290,19 @@ components:
       description: UPDATE_REQUIRED = 电脑来取过请求、但它的版本不认识助理动作，请更新；一直没来取是 TIMEOUT。除 ONLINE 外 desktopOnline 都是 false、数据为空。
     MobileAssistantErrorKind:
       type: string
-      enum: [ASSISTANTS_DISABLED, ASSISTANT_BUSY, RATE_LIMITED, ASSISTANT_GONE, NO_BALANCE, NOT_SIGNED_IN, RELAY_BUSY]
+      enum: [ASSISTANTS_DISABLED, ASSISTANT_BUSY, RATE_LIMITED, ASSISTANT_GONE, NO_BALANCE, NOT_SIGNED_IN, RELAY_BUSY, LOCAL_ONLY_CHAT, LOCAL_ONLY_UNCHECKED]
       description: |
         code=1 时的机器可读判别位（dev-board#2588），只按它分支、不匹配 message；没有 kind 的 code=1 是一般失败。
           ASSISTANTS_DISABLED 未开放（云端或电脑上关了开关），收起入口
           ASSISTANT_BUSY      这段对话还在回答上一条
-          RATE_LIMITED        每个用户每分钟最多发 6 条
+          RATE_LIMITED        每个用户每分钟最多发 6 条（电脑收到的才算）；不论电脑在不在线，每分钟最多调用 30 次
           ASSISTANT_GONE      这个助理已在电脑上删除（或不是本人的），退回列表并刷新
           NO_BALANCE          AI 额度用完，这条没发出去
           NOT_SIGNED_IN       电脑上没登录账户，这条没发出去
           RELAY_BUSY          等电脑回应的请求太多（每个用户同时最多 4 个；「停止」单独计数），没有送到电脑；过几秒用同样的参数重试
+          LOCAL_ONLY_CHAT     这段对话（或助理工作区里的文件夹）只用本机 AI，这条没发出去；重试也不行，请到电脑上继续
+          LOCAL_ONLY_UNCHECKED 没能确认这段对话是否只用本机 AI，这条没发出去；稍后用同样的 requestId 重试，或到电脑上继续
+        以后还会加新的值：不认得的一律当作一般失败。
     MobileAssistantMoney:
       type: object
       nullable: true
@@ -1405,6 +1478,95 @@ components:
         deviceName: { type: string, nullable: true }
         lastSeenAt: { type: string, format: date-time, nullable: true, description: "电脑最后在线的时刻，UTC（到秒、以 Z 结尾），由云端给出", example: "2026-12-22T01:00:00Z" }
         stopped: { type: boolean, description: false = 当时没有在回答 }
+    RemoteWorkbenchErrorKind:
+      type: string
+      enum: [REMOTE_DISABLED, REMOTE_OFF, DEVICE_NOT_ALLOWED, REQUEST_EXPIRED, REQUEST_REPEATED, REQUEST_INVALID, ADDING_CLOSED, PAIRING_LIMIT, PAIRING_GONE, PROJECT_GONE, CONVERSATION_GONE, CONTENT_WITHHELD, AI_BUSY, CONVERSATION_CHANGED, ANSWER_ON_COMPUTER, ACCOUNT_ON_COMPUTER, MESSAGE_ID_REUSED, COMPUTER_NOT_READY, CONVERSATION_READ_ONLY, RATE_LIMITED, RELAY_BUSY]
+      description: |
+        code=1 时的机器可读判别位（dev-board#1918），只按它分支、不匹配 message。
+          REMOTE_DISABLED     云端没开放这个功能
+          REMOTE_OFF          电脑上没打开远程访问
+          DEVICE_NOT_ALLOWED  没允许过、已撤销、太久没用，立即清空并离开页面
+          REQUEST_EXPIRED     设备与电脑的时间差超过 2 分钟
+          REQUEST_REPEATED    同一个请求已经送达过
+          REQUEST_INVALID     格式或核对不过
+          ADDING_CLOSED       电脑上没点「添加设备」，或那 10 分钟已过、已允许了一台；请本人在电脑上点了再试
+          PAIRING_LIMIT       这次「添加设备」的 5 次申请用完了；请本人在电脑上重新点
+          PAIRING_GONE        申请已失效
+          PROJECT_GONE        项目不存在或无权查看（不区分），退回项目列表
+          CONVERSATION_GONE   对话不存在、不是本人的或不在这个项目里（不区分），退回对话列表
+          CONTENT_WITHHELD    项目设为「只用本机 AI」，远程只列名称
+          下面八个只在发消息、回答提问时出现，都表示这一条没有发出去：
+          AI_BUSY             这段对话正在回答，等它写完或先停止
+          CONVERSATION_CHANGED 手机上看到的已经旧了（有新的提问在等，或那个提问已经不在等了）：重新读 WB_HISTORY 再发
+          ANSWER_ON_COMPUTER  停在一张要确认、付款或审批的卡上，只能在电脑上处理
+          ACCOUNT_ON_COMPUTER 要先在电脑上同意条款、登录或付款
+          MESSAGE_ID_REUSED   同一个 requestId 已经发过另一段话，换一个再发
+          COMPUTER_NOT_READY  电脑正在重启，或暂时查不到账户；稍后用同一个 requestId 再发
+          CONVERSATION_READ_ONLY 这段对话已不能继续，另开一段
+          RATE_LIMITED        发得太快，过一分钟再发；停止不受限制
+          RELAY_BUSY          等电脑回应的请求太多，过几秒重试
+    RemoteWorkbenchProject:
+      type: object
+      required: [id, name, updatedAt, inCaseLibrary, contentWithheld]
+      properties:
+        id: { type: integer, format: int64, description: 只在那台电脑上有意义；两台电脑可能有相同编号，存放时连同 deviceId }
+        name: { type: string }
+        updatedAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按设备本机时区显示", example: "2026-12-22T01:00:00Z" }
+        inCaseLibrary: { type: boolean, description: 与案件库相连 }
+        contentWithheld: { type: boolean, description: "true = 设为「只用本机 AI」：只显示名称，对话列表和历史都会回 CONTENT_WITHHELD" }
+    RemoteWorkbenchConversation:
+      type: object
+      required: [id, title, updatedAt, pinned]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        updatedAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按设备本机时区显示", example: "2026-12-22T01:00:00Z" }
+        pinned: { type: boolean }
+    RemoteWorkbenchMessage:
+      type: object
+      required: [id, role, text, createdAt, truncated, stopped]
+      properties:
+        id: { type: string }
+        role: { type: string, enum: [user, assistant] }
+        text: { type: string, description: 只含给人看的正文（可含 Markdown），最长 2 万字 }
+        createdAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按设备本机时区显示", example: "2026-12-22T01:00:00Z" }
+        truncated: { type: boolean, description: true = 超过 2 万字，后面的在电脑上看 }
+        stopped: { type: boolean, description: 这条回答没写完就停下了；text 可能为空串 }
+    RemoteWorkbenchQuestion:
+      type: object
+      nullable: true
+      required: [id, text, options, multiple, onComputer]
+      properties:
+        id: { type: string, description: 原样放进 WB_ANSWER 的 questionId }
+        text: { type: string }
+        options: { type: array, items: { type: string }, description: 可选的答案，可能为空；也可以自己写 }
+        multiple: { type: boolean, description: 可以选几个，合成一段文字发 }
+        onComputer: { type: boolean, description: true = 只能在电脑上处理，手机只显示、不给回答 }
+    RemoteWorkbenchData:
+      type: object
+      description: 前五项由云端给出，每次都有前两项；其余只在 desktopStatus=ONLINE 时、按动作出现。
+      required: [desktopOnline, desktopStatus]
+      properties:
+        desktopOnline: { type: boolean }
+        desktopStatus: { $ref: '#/components/schemas/MobileAssistantDesktopStatus' }
+        deviceId: { type: string, nullable: true }
+        deviceName: { type: string, nullable: true }
+        lastSeenAt: { type: string, format: date-time, nullable: true, description: "UTC 时刻，到秒、以 Z 结尾，按设备本机时区显示", example: "2026-12-22T01:00:00Z" }
+        allowed: { type: boolean, description: WB_HELLO }
+        pairingId: { type: string, description: WB_PAIR_START }
+        desktopNonce: { type: string, description: WB_PAIR_START }
+        expiresAt: { type: integer, format: int64, description: WB_PAIR_START }
+        state: { type: string, enum: [PENDING, ALLOWED, DENIED], description: WB_PAIR_REVEAL / WB_PAIR_STATUS }
+        projects: { type: array, description: "WB_PROJECTS，body `{}`", items: { $ref: '#/components/schemas/RemoteWorkbenchProject' } }
+        conversations: { type: array, description: "WB_CONVERSATIONS，body `{projectId, cursor?}`；本人的对话，置顶在前、再按时间倒序，每页 50", items: { $ref: '#/components/schemas/RemoteWorkbenchConversation' } }
+        nextCursor: { type: string, nullable: true, description: WB_CONVERSATIONS；原样放进下一次的 cursor，null = 没有了 }
+        messages: { type: array, description: "WB_HISTORY，body `{projectId, conversationId, before?}`；按时间正序，每页最多 50，可能更少甚至为空（有些行不给看），有没有更早的只看 nextBefore", items: { $ref: '#/components/schemas/RemoteWorkbenchMessage' } }
+        running: { type: boolean, description: WB_HISTORY；电脑正在回答，写完的回答才会出现在 messages 里 }
+        nextBefore: { type: string, nullable: true, description: WB_HISTORY；原样放进下一次的 before 取更早一页，null = 到头了 }
+        question: { nullable: true, description: WB_HISTORY；只在最近一页、没有在回答时可能有值，null = 没有提问在等, allOf: [ { $ref: '#/components/schemas/RemoteWorkbenchQuestion' } ] }
+        conversationId: { type: string, description: WB_SEND / WB_ANSWER；新开对话时是新对话的编号 }
+        accepted: { type: boolean, description: WB_SEND / WB_ANSWER；电脑已收下并开始回答，回答用 WB_HISTORY 读 }
+        stopped: { type: boolean, description: "WB_STOP，body `{projectId, conversationId}`；false = 当时没有在回答" }
     MobileAssistantListEnvelope:
       type: object
       required: [code]
@@ -1467,6 +1629,7 @@ paths:
                 oneOf:
                   - { $ref: '#/components/schemas/CloudState' }
                   - { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/billing/postpaid-accept:
     post:
       summary: postpaid-accept
@@ -1489,6 +1652,7 @@ paths:
                 oneOf:
                   - { $ref: '#/components/schemas/CloudState' }
                   - { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/billing/resume-cloud:
     post:
       summary: resume-cloud
@@ -1502,6 +1666,7 @@ paths:
                 oneOf:
                   - { $ref: '#/components/schemas/CloudState' }
                   - { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/preview/catalog/{uid}/files/{fileUid}/quote:
     get:
       summary: Cloud download quote from authoritative file size
@@ -1523,6 +1688,7 @@ paths:
                   cashCurrency: { type: string }
                   estimated: { type: boolean }
                   resourceHash: { type: string }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/auth/me:
     get:
       summary: 查询当前登录账户，供旧会话补齐稳定账户身份
@@ -1541,6 +1707,7 @@ paths:
                       code: { type: integer, enum: [0] }
                       data: { $ref: '#/components/schemas/AccountBridgeUser' }
                   - { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
 
   "/api/mobile/assistant/requests/{id}":
     get:
@@ -1572,6 +1739,7 @@ paths:
                       data:
                         $ref: "#/components/schemas/MobileAssistantChatResult"
                   - $ref: "#/components/schemas/MobileWorkspaceError"
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/calendar/settings:
     get:
       summary: 手机日程同步设置，默认关闭
@@ -1597,6 +1765,7 @@ paths:
                       data:
                         $ref: "#/components/schemas/MobileCalendarSettings"
                   - $ref: "#/components/schemas/MobileWorkspaceError"
+        "503": { $ref: '#/components/responses/Maintenance' }
     put:
       summary: 明确开通或关闭日程同步；关闭删除云快照
       parameters:
@@ -1626,6 +1795,7 @@ paths:
                       data:
                         $ref: "#/components/schemas/MobileCalendarSettings"
                   - $ref: "#/components/schemas/MobileWorkspaceError"
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/calendar/events:
     get:
       summary: 账户全部授权项目的日程快照；无权益或停用返回空events
@@ -1650,6 +1820,7 @@ paths:
                       data:
                         $ref: "#/components/schemas/MobileCalendarEvents"
                   - $ref: "#/components/schemas/MobileWorkspaceError"
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/calendar/snapshots:
     put:
       summary: 桌面完整替换本设备日程快照，拒绝过期及不属于本账户的项目
@@ -1680,6 +1851,7 @@ paths:
                       data:
                         $ref: "#/components/schemas/MobileCalendarSnapshotResult"
                   - $ref: "#/components/schemas/MobileWorkspaceError"
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/calendar/push/status:
     get:
       summary: 是否已配置Apple远程推送；未配置时手机使用本地提醒
@@ -1710,6 +1882,7 @@ paths:
                             &a2
                             type: boolean
                   - $ref: "#/components/schemas/MobileWorkspaceError"
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/calendar/push/device:
     put:
       summary: 绑定当前账户的APNs设备，切换账号重新绑定
@@ -1746,6 +1919,7 @@ paths:
                           available: *a2
                           registered: *a2
                   - $ref: "#/components/schemas/MobileWorkspaceError"
+        "503": { $ref: '#/components/responses/Maintenance' }
   "/api/mobile/calendar/push/device/{installationId}":
     delete:
       summary: 退出登录或关闭远程提醒时解绑本安装
@@ -1779,6 +1953,7 @@ paths:
                         properties:
                           registered: *a2
                   - $ref: "#/components/schemas/MobileWorkspaceError"
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/feedback/mine:
     get:
       summary: 当前账户自己的反馈状态与已发布人工答复；不包含内部处置记录
@@ -1803,6 +1978,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MobileWorkspaceError" }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistant/status:
     get:
       summary: 云端个人助理权益、授权、摘要数量与开通原因
@@ -1827,6 +2003,7 @@ paths:
                       data:
                         $ref: "#/components/schemas/MobileAssistantStatus"
                   - $ref: "#/components/schemas/MobileWorkspaceError"
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistant/settings:
     put:
       summary: 明确同意云端AI处理或关闭并删除摘要与个人对话
@@ -1837,7 +2014,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/MobileWorkspaceConsent"
+              $ref: "#/components/schemas/MobileAssistantConsent"
       responses:
         "200":
           description: 成功或错误信封；账户与项目范围由服务端验证
@@ -1857,6 +2034,7 @@ paths:
                       data:
                         $ref: "#/components/schemas/MobileAssistantStatus"
                   - $ref: "#/components/schemas/MobileWorkspaceError"
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistant/snapshots:
     put:
       summary: 桌面上报项目档案及待办；云端从已同意备份生成摘要
@@ -1887,6 +2065,7 @@ paths:
                       data:
                         $ref: "#/components/schemas/MobileAssistantSummary"
                   - $ref: "#/components/schemas/MobileWorkspaceError"
+        "503": { $ref: '#/components/responses/Maintenance' }
     delete:
       summary: 删除本账户指定设备项目的摘要
       parameters:
@@ -1924,6 +2103,7 @@ paths:
                         properties:
                           deleted: *a2
                   - $ref: "#/components/schemas/MobileWorkspaceError"
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistant/summaries:
     get:
       summary: 查询本账户可读项目摘要
@@ -1962,6 +2142,7 @@ paths:
                         items:
                           $ref: "#/components/schemas/MobileAssistantSummary"
                   - $ref: "#/components/schemas/MobileWorkspaceError"
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistant/chat:
     post:
       summary: 无需选择项目的个人助理对话；requestId用于重试去重
@@ -1992,6 +2173,7 @@ paths:
                       data:
                         $ref: "#/components/schemas/MobileAssistantChatResult"
                   - $ref: "#/components/schemas/MobileWorkspaceError"
+        "503": { $ref: '#/components/responses/Maintenance' }
   "/api/mobile/assistant/conversations/{id}":
     get:
       summary: 读取本账户个人会话历史并复验来源权限
@@ -2021,10 +2203,13 @@ paths:
                       data:
                         $ref: "#/components/schemas/MobileAssistantHistory"
                   - $ref: "#/components/schemas/MobileWorkspaceError"
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/backup-consent:
     get:
-      summary: 账户文件云备份决定，旧账户默认未决定且关闭
-      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      summary: 账户文件云备份决定，旧账户默认未决定且关闭；套餐到期后 cloudAccess.canRead 仍为 true、canWrite 为 false，已有备份可读可删
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - { name: backupRead, in: query, schema: { type: string }, description: 新桌面端固定带 1；不带且 User-Agent 为 Java-http-client 的旧桌面端得到原来的回包（到期时没有 cloudAccess） }
       responses:
         "200":
           description: 备份决定或错误信封
@@ -2034,9 +2219,12 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/BackupConsent'
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
     put:
       summary: 明确同意或关闭账户文件备份，开启要求可用云端计费能力
-      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+        - { name: backupRead, in: query, schema: { type: string }, description: 新桌面端固定带 1；不带且 User-Agent 为 Java-http-client 的旧桌面端得到原来的回包（到期时没有 cloudAccess） }
       requestBody:
         required: true
         content:
@@ -2056,6 +2244,7 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/BackupConsent'
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/backup/files:
     get:
       summary: 桌面备份版本清单，省略projectKey时返回此设备所有项目的备份
@@ -2077,6 +2266,7 @@ paths:
                         type: array
                         items: { $ref: '#/components/schemas/TransferFile' }
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
     put:
       summary: 桌面上传持久备份；订阅、同意、目录归属、扩展名、大小和SHA256由服务端校验
       parameters:
@@ -2107,6 +2297,7 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/TransferFile'
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
     delete:
       summary: 桌面删除备份，立即禁读、后台重试删除对象
       parameters:
@@ -2120,6 +2311,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/backup/manifest:
     put:
       summary: 桌面同步含空目录的完整元数据清单，最多保留2000项并标记截断
@@ -2144,6 +2336,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/preview/pull:
     post:
       summary: 手机预览拉取，真实文件名和大小来自桌面清单；拒绝不支持类型而不收费不传输
@@ -2169,6 +2362,7 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/TransferCreated'
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/preview/catalog/{uid}/files/{fileUid}/content:
     get:
       summary: 手机下载持久云或备份文件，要求云读取权限及明确备份同意
@@ -2186,6 +2380,7 @@ paths:
               schema: { type: string, format: binary }
             application/json:
               schema: { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/auth/account-login:
     post:
       summary: 官网统一账号密码登录，桥接到同一云用户
@@ -2211,6 +2406,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AccountBridgeEnvelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/auth/account-login/captcha-config:
     get:
       summary: 公开人机验证配置，发验证码前使用
@@ -2220,6 +2416,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/auth/account-login/send-code:
     post:
       summary: 首次注册或存量无密码账号验证码
@@ -2239,6 +2436,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/auth/account-login/password/setup:
     post:
       summary: 消费一次性设密凭证创建密码
@@ -2257,6 +2455,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/auth/account-login/password/reset/send-code:
     post:
       summary: 重置密码专用验证码
@@ -2276,6 +2475,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/auth/account-login/password/reset:
     post:
       summary: 验证重置码并更新密码
@@ -2296,6 +2496,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/auth/sms-login/send-code:
     post:
       summary: 旧短信入口（官方已关闭，审核账号精确例外保留）
@@ -2313,6 +2514,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/auth/sms-login/verify:
     post:
       summary: 旧验证码登录（官方普通账号须升级使用密码登录）
@@ -2332,6 +2534,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LoginEnvelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/auth/wx-phone-login:
     post:
       summary: 微信手机号一键登录（匿名）
@@ -2358,6 +2561,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LoginEnvelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/catalog:
     get:
       summary: 账户统一项目清单；projectUid 为身份，locations 为可用存储位置
@@ -2372,6 +2576,7 @@ paths:
                   - type: array
                     items: { $ref: '#/components/schemas/CatalogProject' }
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistant/conversations/{id}/copy-to-project:
     post:
       summary: 将完整个人助理对话记录复制到本人正式云项目；保留原历史，不复制来源案卷文件
@@ -2411,6 +2616,7 @@ paths:
                       targetProjectId: { type: integer, format: int64 }
                       messageCount: { type: integer }
                       filesCopied: { type: boolean, enum: [false] }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/projects/scratch/copy-to-project:
     post:
       summary: 将默认工作区选定内容复制到同一服务的本人正式项目，保留原件与源对话
@@ -2458,6 +2664,7 @@ paths:
                       conversationIdMap:
                         type: object
                         additionalProperties: { type: string }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/catalog/default:
     post:
       summary: 幂等获取当前账户默认工作区；复用桌面对话与插件的 SCRATCH 类型
@@ -2473,6 +2680,7 @@ paths:
                 properties:
                   code: { type: integer, enum: [0] }
                   data: { $ref: '#/components/schemas/CatalogProject' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/catalog/{uid}/files:
     get:
       summary: 持久云文件或最后成功的桌面清单；首次桌面清单仍需 LIST
@@ -2491,6 +2699,7 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/CatalogFiles'
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/catalog/{uid}/files/{fileUid}/content:
     get:
       summary: 下载持久云文件原件；不需要 ACK，也不删除云原件
@@ -2514,6 +2723,7 @@ paths:
               schema: { type: string, format: binary }
             application/json:
               schema: { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/projects:
     get:
       summary: 手机端：该账号全部设备的项目目录并集（裸数组）
@@ -2528,6 +2738,7 @@ paths:
                   - type: array
                     items: { $ref: '#/components/schemas/RelayProject' }
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
     put:
       summary: 桌面端：项目目录全量替换（本期不校验）
       parameters: [{ $ref: '#/components/parameters/SessionId' }]
@@ -2562,6 +2773,7 @@ paths:
                       totalCount: { type: integer }
                       truncated: { type: boolean }
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/media:
     post:
       summary: 手机采集归档（幂等键 clientMediaId）
@@ -2592,6 +2804,7 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/UploadResult'
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/ai-consent:
     get:
       summary: 云端功能使用 AI 的单独同意：现在要不要问。
@@ -2615,6 +2828,7 @@ paths:
                     properties:
                       state: { type: string, enum: [ask, ok, blocked], description: ask 整理前先问；blocked 说过不，不整理；ok 照常。采集件在三种状态下都照常上传保存。 }
                       answer: { type: string, enum: ["yes", "no", ""], description: 空 = 还没有回答。 }
+        "503": { $ref: '#/components/responses/Maintenance' }
     post:
       summary: 同意。
       parameters:
@@ -2637,6 +2851,7 @@ paths:
                     properties:
                       state: { type: string, enum: [ask, ok, blocked], description: ask 整理前先问；blocked 说过不，不整理；ok 照常。采集件在三种状态下都照常上传保存。 }
                       answer: { type: string, enum: ["yes", "no", ""], description: 空 = 还没有回答。 }
+        "503": { $ref: '#/components/responses/Maintenance' }
     delete:
       summary: 不同意或撤回；当场生效。
       parameters:
@@ -2659,6 +2874,7 @@ paths:
                     properties:
                       state: { type: string, enum: [ask, ok, blocked], description: ask 整理前先问；blocked 说过不，不整理；ok 照常。采集件在三种状态下都照常上传保存。 }
                       answer: { type: string, enum: ["yes", "no", ""], description: 空 = 还没有回答。 }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/media/moves:
     post:
       summary: 注册跨项目移动；必须成功注册后才上传新 targetClientMediaId
@@ -2680,6 +2896,7 @@ paths:
                 anyOf:
                   - { $ref: '#/components/schemas/MediaMoveResponse' }
                   - { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/media/moves/{requestId}:
     get:
       summary: 查询当前账户移动；离线或重连继续查询同一请求
@@ -2698,6 +2915,7 @@ paths:
                 anyOf:
                   - { $ref: '#/components/schemas/MediaMoveResponse' }
                   - { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/media/moves/{requestId}/retry:
     post:
       summary: 重试原移动请求，保留目标身份和源清理收据，重新验证目标
@@ -2716,6 +2934,7 @@ paths:
                 anyOf:
                   - { $ref: '#/components/schemas/MediaMoveResponse' }
                   - { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/media/moves/commands:
     get:
       summary: 桌面读取本设备待验证目标或待移除源命令
@@ -2740,6 +2959,7 @@ paths:
                         type: array
                         items: { $ref: '#/components/schemas/MediaMoveCommand' }
                   - { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/media/moves/{requestId}/result:
     post:
       summary: 桌面提交目标校验或源清理结果
@@ -2763,6 +2983,7 @@ paths:
                 anyOf:
                   - { $ref: '#/components/schemas/MediaMoveResponse' }
                   - { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/media/status:
     get:
       summary: 手机端：查询影像投递状态（裸数组）
@@ -2783,6 +3004,7 @@ paths:
                   - type: array
                     items: { $ref: '#/components/schemas/MediaStatus' }
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/media/usage:
     get:
       summary: 手机端：中转区用量与配额（裸对象）
@@ -2796,6 +3018,7 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/MediaUsage'
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/devices:
     get:
       summary: 插件端：设备清单（本期不校验）
@@ -2823,6 +3046,7 @@ paths:
                             required: [key, name]
                             properties: { key: { type: string }, name: { type: string } }
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/inbox:
     get:
       summary: 桌面端：本设备待取件（本期不校验）
@@ -2851,6 +3075,7 @@ paths:
                         createdAt: { type: string }
                         organization: { $ref: '#/components/schemas/CaptureOrganization' }
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/inbox/{id}/content:
     get:
       summary: 桌面端：取件字节流。契约红线：成功必须 2xx + application/octet-stream 裸字节，不许 302（本期不校验）
@@ -2865,6 +3090,7 @@ paths:
               schema: { type: string, format: binary }
             application/json:
               schema: { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/inbox/{id}/ack:
     post:
       summary: 桌面端：确认落盘，置 deliveredAt 并立即删 blob（本期不校验）
@@ -2877,6 +3103,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/billing/balance:
     get:
       summary: 手机端：统一账户余额（裸对象）
@@ -2894,6 +3121,7 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/BillingBalance'
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/billing/recharge:
     post:
       summary: 手机端：创建充值单（裸对象）
@@ -2950,6 +3178,7 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/RechargeOrder'
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/billing/recharge/confirm:
     post:
       summary: 手机端：确认 App Store 内购交易（裸对象）
@@ -2993,6 +3222,7 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/RechargeStatus'
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/billing/recharge/confirm-googleplay:
     post:
       summary: 上报 Google Play 购买凭证完成内购确认（dev-board#665）
@@ -3034,6 +3264,7 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/RechargeStatus'
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/billing/subscription/appstore/capability:
     get:
       summary: Read subscription purchase availability without resolving or creating an account
@@ -3049,6 +3280,7 @@ paths:
                 properties:
                   available: { type: boolean }
                   productId: { type: string }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/billing/subscription/appstore/prepare:
     post:
       summary: Prepare an account-bound monthly App Store subscription purchase
@@ -3067,6 +3299,7 @@ paths:
                       productId: { type: string }
                       appAccountToken: { type: string, format: uuid }
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/billing/subscription/appstore/confirm:
     post:
       summary: Verify or restore an account-bound monthly App Store subscription
@@ -3094,6 +3327,7 @@ paths:
                       status: { type: string, enum: [CONFIRMED] }
                       subscription: { type: object, additionalProperties: true }
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/billing/subscription/wxpay/quote:
     get:
       summary: Quote personal Pro via WeChat APP pay (raw object)
@@ -3110,6 +3344,7 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/WxpayProQuote'
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/billing/subscription/wxpay/order:
     post:
       summary: Create a personal Pro order paid with WeChat APP pay (raw object)
@@ -3143,6 +3378,7 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/WxpayProOrder'
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/billing/recharge/status:
     get:
       summary: 手机端：查充值单状态（裸对象）
@@ -3158,6 +3394,7 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/RechargeStatus'
                   - $ref: '#/components/schemas/Envelope'
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/transfer/list:
     post:
       summary: 请求在线桌面返回项目文件清单（不扣费）
@@ -3186,6 +3423,7 @@ paths:
                 oneOf:
                   - { $ref: '#/components/schemas/TransferCreated' }
                   - { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/transfer/{id}:
     get:
       summary: 查询传输请求状态及 LIST 结果
@@ -3205,6 +3443,7 @@ paths:
                 oneOf:
                   - { $ref: '#/components/schemas/TransferStatus' }
                   - { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/transfer/quote:
     get:
       summary: 按文件大小查询传输报价和余额（不扣费）
@@ -3221,6 +3460,7 @@ paths:
                 oneOf:
                   - { $ref: '#/components/schemas/TransferQuote' }
                   - { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/transfer/pull:
     post:
       summary: 用户确认报价后请求从在线桌面拉取单个文件（创建即扣费）
@@ -3252,6 +3492,7 @@ paths:
                 oneOf:
                   - { $ref: '#/components/schemas/TransferCreated' }
                   - { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/transfer/{id}/content:
     get:
       summary: 下载 STAGED 的 PULL/PUSH 原始字节
@@ -3274,6 +3515,7 @@ paths:
               schema: { type: string, format: binary }
             application/json:
               schema: { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/transfer/{id}/ack:
     post:
       summary: 本地可靠保存后确认已下载，立即删除云端 blob
@@ -3287,6 +3529,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/transfer/{id}/cancel:
     post:
       summary: 取消尚在等待桌面响应的 LIST/PULL 请求
@@ -3300,6 +3543,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Envelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistant/conversations/{id}/copy-to-desktop:
     post:
       summary: 按本人目录精确身份创建完整对话副本任务，原件保留；30天未送达过期。重复requestId绑定相同源目标，冲突拒绝。
@@ -3323,6 +3567,7 @@ paths:
                   code: { type: integer }
                   message: { type: string, nullable: true }
                   data: { $ref: '#/components/schemas/AssistantDesktopCopyReceipt' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistant/conversations/{id}/desktop-copies:
     get:
       summary: 本人源对话最近20条转存回执，不含内容快照。
@@ -3341,6 +3586,7 @@ paths:
                   code: { type: integer }
                   message: { type: string, nullable: true }
                   data: { type: array, items: { $ref: '#/components/schemas/AssistantDesktopCopyReceipt' } }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistant/desktop-copies/{id}:
     get:
       summary: 读取本人转存回执并刷新到期及授权状态。
@@ -3359,6 +3605,7 @@ paths:
                   code: { type: integer }
                   message: { type: string, nullable: true }
                   data: { $ref: '#/components/schemas/AssistantDesktopCopyReceipt' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistant/desktop-copies/pending:
     get:
       summary: 新桌面客户端领取最多10个完整对话，逐次重新验证冻结源授权；旧Office队列不参与。
@@ -3377,6 +3624,7 @@ paths:
                   code: { type: integer }
                   message: { type: string, nullable: true }
                   data: { type: array, items: { $ref: '#/components/schemas/AssistantDesktopCopyEnvelope' } }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistant/desktop-copies/{id}/ack:
     post:
       summary: 本人会话及目标设备/UID/hash匹配后登记回执；DELIVERED优先且重复幂等，临时DB或网络失败不得ACK。
@@ -3400,6 +3648,60 @@ paths:
                   code: { type: integer }
                   message: { type: string, nullable: true }
                   data: { $ref: '#/components/schemas/AssistantDesktopCopyReceipt' }
+        "503": { $ref: '#/components/responses/Maintenance' }
+  /api/mobile/workbench/call:
+    post:
+      summary: 远程工作台的唯一入口；云端核形状后原样转给指明的那台电脑，由电脑核对设备并执行（dev-board#1918）。
+      description: |
+        配对（WB_PAIR_*）与请求怎样签，见 docs/superpowers/specs/2026-12-29-remote-device-protocol.md。
+        项目、对话编号和正文只在签过的 body 里，不放进网址。响应字段按动作出现，见 RemoteWorkbenchData。
+
+        发消息 WB_SEND，body `{projectId, conversationId, questionId: null, newMessage: true, text, requestId}`；
+        回答提问 WB_ANSWER，body `{projectId, conversationId, questionId, text, requestId}`；
+        停止 WB_STOP，body `{projectId, conversationId}`。
+        conversationId 和 questionId 两个键必须写出来；WB_SEND 的 conversationId 为 null = 新开一段对话。
+        text 最长 8000 字。requestId 是 8–64 位的字母、数字、`-`、`_`：同一条消息重发时不变（签名的随机数要换新的），只会产生一条消息。
+        WB_SEND 和 WB_ANSWER 只表示电脑已收下，立即返回；这样发起的回答只能查看，不改动文件、不运行命令。
+        没有收到回应时不知道电脑是否收下，用同一个 requestId 再发。
+      parameters:
+        - { $ref: '#/components/parameters/SessionId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceId, action, params]
+              properties:
+                deviceId: { type: string, description: 要打开的那台电脑 }
+                action: { type: string, pattern: '^WB_[A-Z_]{1,32}$', example: WB_PROJECTS }
+                params:
+                  type: object
+                  properties:
+                    keyId: { type: string }
+                    ts: { type: integer, format: int64 }
+                    nonce: { type: string }
+                    body: { type: string, maxLength: 65536, description: 动作参数的 JSON 字符串，签名包含它，一个字符都不能变 }
+                    sig: { type: string }
+                    commitment: { type: string }
+                    pairingId: { type: string }
+                    publicKey: { type: string }
+                    clientNonce: { type: string }
+                    name: { type: string }
+      responses:
+        "200":
+          description: code 0 = 已处理，或电脑不在线、超时、版本太旧（看 desktopStatus）；未登录 code 4010；失败 code 1，带 kind。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code]
+                properties:
+                  code: { type: integer }
+                  message: { type: string, nullable: true }
+                  kind: { $ref: '#/components/schemas/RemoteWorkbenchErrorKind' }
+                  data: { $ref: '#/components/schemas/RemoteWorkbenchData' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistants:
     get:
       summary: 用户电脑上的助理，经云端内存实时转发、不落库（dev-board#2588）。
@@ -3412,6 +3714,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/MobileAssistantListEnvelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistants/{id}/assignments:
     get:
       summary: 一个助理名下的交办（只读）。
@@ -3425,6 +3728,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/MobileAssistantTasksEnvelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistants/{id}/chat:
     get:
       summary: 与助理的对话；不带 conversationId 时取最近一段。进行中每 2 秒取一次，直到 running=false。
@@ -3440,6 +3744,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/MobileAssistantChatEnvelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
     post:
       summary: 发一条消息；电脑收下就回执，不等回答。同一 requestId 重发不产生第二条，不带 conversationId 时新开一段对话。
       parameters:
@@ -3463,6 +3768,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/MobileAssistantSendEnvelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistants/{id}/chat/answer:
     post:
       summary: 回答对话里等着的提问或确认卡。
@@ -3487,6 +3793,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/MobileAssistantAnswerEnvelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assistants/{id}/chat/stop:
     post:
       summary: 停止正在进行的回答。
@@ -3509,6 +3816,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/MobileAssistantStopEnvelope' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assignments/inbox:
     get:
       summary: 手机端列出「待你决定」交办回报（支持按项目和状态筛选）；桌面端离线时平静返回 desktopOnline=false 与 pendingCount=null。
@@ -3532,6 +3840,7 @@ paths:
                   message: { type: string, nullable: true }
                   kind: { $ref: '#/components/schemas/MobileAssistantErrorKind' }
                   data: { $ref: '#/components/schemas/MobileAssignmentInboxData' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assignments/inbox/{id}:
     get:
       summary: 手机端查看单条交办回报详情（只读）。
@@ -3552,6 +3861,7 @@ paths:
                   message: { type: string, nullable: true }
                   kind: { $ref: '#/components/schemas/MobileAssistantErrorKind' }
                   data: { $ref: '#/components/schemas/MobileAssignmentEntryData' }
+        "503": { $ref: '#/components/responses/Maintenance' }
   /api/mobile/assignments/inbox/{id}/decision:
     post:
       summary: 手机端接受、忽略或撤销忽略交办回报；ACCEPTED 为终态，不可改写。
@@ -3581,3 +3891,4 @@ paths:
                   message: { type: string, nullable: true }
                   kind: { $ref: '#/components/schemas/MobileAssistantErrorKind' }
                   data: { $ref: '#/components/schemas/MobileAssignmentDecisionData' }
+        "503": { $ref: '#/components/responses/Maintenance' }

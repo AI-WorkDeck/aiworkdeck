@@ -313,7 +313,7 @@ class AiModelCatalogControllerTest {
     void chinaSiteCatalogueDeclaresItsCnyListPrice() {
         ChatModelFactory factory = mock(ChatModelFactory.class);
         when(factory.usesProviderCatalog()).thenReturn(true);
-        when(factory.resolveDefaultModel()).thenReturn("qwen3.8-max");
+        when(factory.resolveMainModel()).thenReturn("qwen3.8-max");
         when(factory.platformCatalog()).thenReturn(new com.checkba.service.ai.PlatformModelCatalog.Catalog(
                 "bailian", "CNY", "qwen3.8-max", 1.2, List.of(new com.checkba.service.ai.PlatformModelCatalog.Model(
                         "qwen3.8-max", "Qwen3.8-Max", "Alibaba Cloud", 262_144, 32_768, true, true, 12, 36, false),
@@ -333,6 +333,23 @@ class AiModelCatalogControllerTest {
             Map<String, Object> noted = ((List<Map<String, Object>>) ((Map<String, Object>) response.getBody()).get("models")).get(1);
             assertEquals("long_files", noted.get("note"));
             assertEquals(12.0, ((Number) noted.get("displayInputPerM")).doubleValue(), 1e-9);
+        }
+    }
+
+    /** The default shown is the model a question without a choice runs on, not the stored or old default (dev-board#2989). */
+    @Test
+    void platformCatalogueNamesTheModelThatAnswersAsDefault() {
+        ChatModelFactory factory = mock(ChatModelFactory.class);
+        when(factory.usesProviderCatalog()).thenReturn(true);
+        when(factory.resolveDefaultModel()).thenReturn("deepseek/deepseek-v4-pro");
+        when(factory.resolveMainModel()).thenReturn("anthropic/claude-opus-5.5");
+        when(factory.platformCatalog()).thenReturn(new com.checkba.service.ai.PlatformModelCatalog.Catalog(
+                "openrouter", "USD", "deepseek/deepseek-v4-pro", 1.2,
+                List.of(priced("deepseek/deepseek-v4-pro", 1.91, 3.83, true), priced("anthropic/claude-opus-5.5", 4, 20, true))));
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("session-ok")).thenReturn(1L);
+            var body = (Map<?, ?>) new AiModelCatalogController(mock(NetworkRegionService.class), factory).listModels("session-ok").getBody();
+            assertEquals("anthropic/claude-opus-5.5", body.get("defaultModel"));
         }
     }
 
@@ -369,6 +386,18 @@ class AiModelCatalogControllerTest {
         assertEquals("reference", rows.get(1).get("priceBasis"));
         assertEquals(0.12, ((Number) rows.get(1).get("displayInputPerM")).doubleValue(), 1e-9);
         assertEquals(0.24, ((Number) rows.get(1).get("displayOutputPerM")).doubleValue(), 1e-9);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("Claude 写缓存按输入价 1.25 倍收：显示的输入价按最贵的算，不低于实收；原始牌价与档位不变")
+    void claudeInputIsShownWithTheCacheWritePrice() {
+        Map<String, Object> body = platformModels("openrouter", "USD", 1, rateService(new ModelPriceDisplayService.ChargedRate(
+                "USD", 1, 1.2, "reported", "live", null)), priced("anthropic/claude-opus-5.5", 4, 20, true));
+        Map<String, Object> opus = ((List<Map<String, Object>>) body.get("models")).get(0);
+        assertEquals(6.0, ((Number) opus.get("displayInputPerM")).doubleValue(), 1e-9);
+        assertEquals(24.0, ((Number) opus.get("displayOutputPerM")).doubleValue(), 1e-9);
+        assertEquals(4.0, ((Number) opus.get("inputPricePerM")).doubleValue(), 1e-9);
     }
 
     @SuppressWarnings("unchecked")
@@ -411,6 +440,29 @@ class AiModelCatalogControllerTest {
         assertEquals("CNY", pd.get("currency"));
         assertEquals("CNY", pd.get("listCurrency"));
         assertTrue(rows.stream().noneMatch(r -> r.containsKey("priceBasis")));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("国际站：官网清单里没有的不显示，安全留存的带提示键；网关自己的提示键优先")
+    void theWebsitesListDecidesAndGivesTheNote() {
+        ChatModelFactory factory = mock(ChatModelFactory.class);
+        var offered = new com.checkba.service.ai.PlatformOfferedModels.Offer(Map.of("google/gemini-3.6-pro", "safety_retention", "a", ""));
+        when(factory.usesProviderCatalog()).thenReturn(true);
+        when(factory.offeredForMenu()).thenReturn(offered);
+        when(factory.regionHiddenVendors()).thenReturn(List.of("anthropic"));
+        when(factory.platformCatalog()).thenReturn(new com.checkba.service.ai.PlatformModelCatalog.Catalog("openrouter", "USD", "a", 1,
+                List.of(priced("google/gemini-3.6-pro", 1, 2, true), priced("gone", 1, 2, true), priced("a", 1, 2, true))));
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("session-ok")).thenReturn(1L);
+            Map<String, Object> body = (Map<String, Object>) new AiModelCatalogController(mock(NetworkRegionService.class), factory, null)
+                    .listModels("session-ok").getBody();
+            List<Map<String, Object>> rows = (List<Map<String, Object>>) body.get("models");
+            assertEquals(List.of("google/gemini-3.6-pro", "a"), rows.stream().map(r -> r.get("id")).toList());
+            assertEquals("safety_retention", rows.get(0).get("note"));
+            assertFalse(rows.get(1).containsKey("note"));
+            assertEquals(List.of(), body.get("regionHiddenVendors"), "nothing hidden for the region");
+        }
     }
 
     @SuppressWarnings("unchecked")

@@ -261,6 +261,7 @@ export default {
   memoryNoFirm: '团队尚未加入律所',
   memoryReasonNoProject: '打开项目后可用',
   memoryReasonProjectForbidden: '无权访问该项目',
+  memoryReasonProjectOwnerless: '项目暂无负责人',
   memoryReasonTemporarilyUnavailable: '暂时不可用',
   memoryReasonNotConnected: '尚未连接 [[brand]] 账户',
   memoryReasonSharedUnconfigured: '当前服务器未配置',

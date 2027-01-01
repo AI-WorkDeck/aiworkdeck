@@ -90,11 +90,20 @@ public class PptxTools implements AgentToolComponent {
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
 
+    /** dev-board#3049: the implicit label of files the AI makes. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.aigc.AigcFileLabels aigcLabels;
+
+    public void setAigcLabelsForTest(com.checkba.service.aigc.AigcFileLabels labels) { this.aigcLabels = labels; }
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.own.OwnAiRouting ownAiRouting;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.own.OfficialImagePermits officialImagePermits;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     private String currentConversationIdForOfficialPermit() {
         ToolContext ctx = ToolContextHolder.get();
@@ -202,6 +211,11 @@ public class PptxTools implements AgentToolComponent {
                 + "在此之前只能导出纯图片版 PPT。";
     }
 
+    /** dev-board#2226: the desktop tried to start the component and could not; its sentence tells the user what to do. */
+    private static String startFailed(String sentence) {
+        return "错误：" + sentence + "（这只影响 PPT 生成，不影响读文件与 OCR）";
+    }
+
     // 管线前置步骤跟随收尾工具声明 LOWA（dev-board#1065 T-10）：这条管线的交付物是
     // pptx_generate 生成的演示文稿，而收尾那一步声明了 requiresHost = LOWA；大纲、改大纲、
     // 取页面、导出可编辑版这几步（后三个要的 serviceProjectId 只能来自 pptx_generate）
@@ -216,6 +230,8 @@ public class PptxTools implements AgentToolComponent {
             }
             String prompt = promptComponentIfMissing("pptx_check_service");
             if (prompt != null) return prompt;
+            String failure = pptxServiceClient.startFailure();
+            if (failure != null) return startFailed(failure);
             return "PPTX 生成服务当前不可用（本机的 PPT 服务组件没有就绪）。请稍后重试；这只影响 PPT 生成，不影响读文件与 OCR。";
         } catch (Exception e) {
             log.error("Failed to check PPTX service", LogSafe.trace(e));
@@ -380,6 +396,8 @@ public class PptxTools implements AgentToolComponent {
         try {
             // 检查服务
             if (!pptxServiceClient.isHealthy()) {
+                String failure = pptxServiceClient.startFailure();
+                if (failure != null) return startFailed(failure);
                 return "错误：PPTX 生成服务当前不可用（本机的 PPT 服务组件没有就绪）。请稍后重试；这只影响 PPT 生成，不影响读文件与 OCR。";
             }
             
@@ -398,6 +416,16 @@ public class PptxTools implements AgentToolComponent {
                 }
             }
             
+            // 生成前先预检云端空间：无空间或已满时立即拒绝，避免耗费几分钟生成后才在登记阶段失败（dev-board#2706）
+            try {
+                projectFileService.requireCloudSpaceForNewFile(projectId);
+            } catch (Exception e) {
+                if (NewFileFailure.outOfSpace(e)) {
+                    return NewFileFailure.writingError(e);
+                }
+                throw e;
+            }
+
             // 确定文件名
             String finalFileName;
             if (StringUtils.hasText(fileName)) {
@@ -461,41 +489,30 @@ public class PptxTools implements AgentToolComponent {
                 return "错误：PPTX 生成失败: " + NewFileFailure.withoutPaths(result.getError());
             }
             
-            // 只新建：名字被占用（项目里、回收站里、磁盘上）就加序号，不写到已有文件上
-            ProjectFileService.NewFilePlace place;
+            // 占位落盘与数据库登记放在同一事务里，消除 publish 看不到活跃事务占位或别人看不到它占位的并发窗口（dev-board#2706）
             long fileSize;
             try {
+                if (aigcLabels != null) aigcLabels.stamp(temp, "pptx", "pptx-generate", userId, conversationId);
                 fileSize = Files.size(temp);
-                place = publish(temp, projectId, parentId, requestedName);
             } catch (Exception e) {
-                // 异常文字里有服务器路径，不回给用户
-                log.warn("Generated PPTX could not be placed in project {}", projectId, LogSafe.trace(e));
-                String reason = !folderStillThere(projectId, parentId)
-                        ? com.checkba.service.LangText.of("PPT 已生成，但目标文件夹已不在项目里，没有存进项目。请换一个文件夹重新生成。",
-                                "The presentation was generated, but the target folder is no longer in the project, so it was not saved. Generate it again in another folder.")
-                        : com.checkba.service.LangText.of("PPT 已生成，但没能存进项目文件夹，已有的文件没有改动。请换一个文件名重新生成。",
-                                "The presentation was generated but could not be saved to the project folder. Existing files were not changed. Generate it again with another file name.");
+                log.warn("Generated PPTX could not be measured in project {}", projectId, LogSafe.trace(e));
+                String reason = com.checkba.service.LangText.of("PPT 已生成，但没能存进项目文件夹，已有的文件没有改动。请换一个文件名重新生成。",
+                        "The presentation was generated but could not be saved to the project folder. Existing files were not changed. Generate it again with another file name.");
                 if (taskId != null) backgroundTaskService.failTask(taskId, reason);
                 return com.checkba.service.LangText.of("错误：", "Error: ") + reason;
             }
-            finalFileName = place.name();
-            String storagePath = place.filePath();
-            Path localPath = storageResolver.resolve(storagePath);
 
-            // 注册到项目文件库
-            String wpsId = "pptx_" + System.currentTimeMillis() + "_" + 
-                    java.util.UUID.randomUUID().toString().substring(0, 8);
-            
+            ProjectFileService.NewFilePlace[] placedOut = new ProjectFileService.NewFilePlace[1];
             ProjectFile registered = null;
             try {
-                ProjectFile pf = registered = projectFileService.createOrUpdateFile(
-                        projectId, parentId, finalFileName, "pptx", 
-                        fileSize, storagePath, wpsId, AGENT_USER_ID
-                );
-                
+                ProjectFile pf = registered = publishAndRegister(temp, projectId, parentId, requestedName, fileSize, placedOut);
+                String savedName = StringUtils.hasText(pf.getName()) ? pf.getName()
+                        : (placedOut[0] != null ? placedOut[0].name() : requestedName);
+                finalFileName = savedName;
+
                 rememberServiceProject(result.getProjectId(), projectId, pf, language != null ? language : "zh");
                 log.info("PPTX registered to database: id={}, name={}, parentId={}", 
-                        pf.getId(), LogSafe.chars(finalFileName), parentId);
+                        pf.getId(), LogSafe.chars(savedName), parentId);
                 
                 String locationInfo = folderPath.isEmpty()
                         ? com.checkba.service.LangText.of("项目根目录", "project root") : folderPath;
@@ -511,18 +528,18 @@ public class PptxTools implements AgentToolComponent {
                         "%s%s\n" +
                         "%s%s\n" +
                         "%s%s\n",
-                        finalFileName, result.getPagesCount(), pf.getId(),
+                        savedName, result.getPagesCount(), pf.getId(),
                         com.checkba.service.LangText.of("- 存放位置: ", "- Location: "), locationInfo,
                         com.checkba.service.LangText.of("- PPTX服务项目ID: ", "- PPTX service project ID: "), result.getProjectId(),
                         com.checkba.service.LangText.of("- 版本类型: ", "- Edition: "), editionLabel(result)
                 ));
                 
-                if (!finalFileName.equals(requestedName)) {
+                if (!savedName.equals(requestedName)) {
                     successMsg.append(RENAMED_LINE).append(com.checkba.service.LangText.of(
                             "“" + requestedName + "”这个名字已被占用（项目里、回收站里或项目文件夹里已有同名文件），这次存成了“"
-                                    + finalFileName + "”，原来的文件没有改动。",
+                                    + savedName + "”，原来的文件没有改动。",
                             "The name “" + requestedName + "” is already in use (in the project, its recycle bin or the folder on disk), so this one was saved as “"
-                                    + finalFileName + "”. The existing file was not changed.")).append("\n");
+                                    + savedName + "”. The existing file was not changed.")).append("\n");
                 }
 
                 // 添加警告信息（如有）
@@ -556,23 +573,54 @@ public class PptxTools implements AgentToolComponent {
                 
                 return successMsg.toString();
                 
+            } catch (PublishPlaceException pe) {
+                // 异常文字里有服务器路径，不回给用户
+                log.warn("Generated PPTX could not be placed in project {}", projectId, LogSafe.trace(pe.getCause()));
+                String reason = !folderStillThere(projectId, parentId)
+                        ? com.checkba.service.LangText.of("PPT 已生成，但目标文件夹已不在项目里，没有存进项目。请换一个文件夹重新生成。",
+                                "The presentation was generated, but the target folder is no longer in the project, so it was not saved. Generate it again in another folder.")
+                        : com.checkba.service.LangText.of("PPT 已生成，但没能存进项目文件夹，已有的文件没有改动。请换一个文件名重新生成。",
+                                "The presentation was generated but could not be saved to the project folder. Existing files were not changed. Generate it again with another file name.");
+                if (taskId != null) backgroundTaskService.failTask(taskId, reason);
+                return com.checkba.service.LangText.of("错误：", "Error: ") + reason;
             } catch (Exception e) {
-                // 登记已经成功、收尾（通知前端等）才出错：文件是好的，如实说明，绝不能删。
+                // 登记已经成功、收尾（写入元数据、通知前端等）才出错：文件是好的，如实说明，绝不能删。
                 // 首行与「- 」各行是 PptOutcome 认结果用的格式，不能换成别的写法，否则界面会报失败
                 if (registered != null) {
                     log.error("PPTX saved, but finishing up failed", LogSafe.trace(e));
-                    if (taskId != null) backgroundTaskService.completeTask(taskId, result.getProjectId());
-                    return com.checkba.service.ai.PptOutcome.partialHeader(result)
-                            + (result.isPartial() ? "" : "PPTX 生成成功！\n")
-                            + "- 文件名: " + finalFileName + "\n"
-                            + "- 页数: " + result.getPagesCount() + "\n"
-                            + "- 文件 ID: " + registered.getId() + "\n"
-                            + "界面可能没有自动更新，刷新文件列表就能看到；不要重新生成。";
+                    if (taskId != null) {
+                        try { backgroundTaskService.completeTask(taskId, result.getProjectId()); }
+                        catch (Exception ignore) { log.warn("completeTask failed after PPTX registration", LogSafe.trace(ignore)); }
+                    }
+                    String savedName = StringUtils.hasText(registered.getName()) ? registered.getName()
+                            : (placedOut[0] != null ? placedOut[0].name() : finalFileName);
+                    StringBuilder fallback = new StringBuilder();
+                    fallback.append(com.checkba.service.ai.PptOutcome.partialHeader(result))
+                            .append(result.isPartial() ? "" : "PPTX 生成成功！\n")
+                            .append("- 文件名: ").append(savedName).append("\n")
+                            .append("- 页数: ").append(result.getPagesCount()).append("\n")
+                            .append("- 文件 ID: ").append(registered.getId()).append("\n")
+                            .append(com.checkba.service.LangText.of("- PPTX服务项目ID: ", "- PPTX service project ID: "))
+                            .append(result.getProjectId()).append("\n");
+                    if (!savedName.equals(requestedName)) {
+                        fallback.append(RENAMED_LINE).append(com.checkba.service.LangText.of(
+                                "“" + requestedName + "”这个名字已被占用（项目里、回收站里或项目文件夹里已有同名文件），这次存成了“"
+                                        + savedName + "”，原来的文件没有改动。",
+                                "The name “" + requestedName + "” is already in use (in the project, its recycle bin or the folder on disk), so this one was saved as “"
+                                        + savedName + "”. The existing file was not changed.")).append("\n");
+                    }
+                    fallback.append("界面可能没有自动更新，刷新文件列表就能看到；不要重新生成。");
+                    return fallback.toString();
                 }
                 // 文件已生成但注册失败：任务对用户而言并未真正完成（文件不在项目文件树里可用），
                 // 之前这里直接 return，taskId 那条 RUNNING 记录永远留在 BackgroundTaskService 里。
                 log.warn("PPTX file created but DB registration failed", LogSafe.trace(e));
-                removeUnregistered(projectId, parentId, finalFileName, localPath);
+                String failedName = placedOut[0] != null ? placedOut[0].name() : finalFileName;
+                if (NewFileFailure.outOfSpace(e)) {
+                    String msg = NewFileFailure.writingError(e);
+                    if (taskId != null) backgroundTaskService.failTask(taskId, msg);
+                    return msg;
+                }
                 if (taskId != null) {
                     backgroundTaskService.failTask(taskId, "PPTX 已生成但注册到数据库失败: " + NewFileFailure.detail(e));
                 }
@@ -581,7 +629,7 @@ public class PptxTools implements AgentToolComponent {
                         "- 文件名: %s\n" +
                         "- 页数: %d\n" +
                         "- 错误: %s",
-                        finalFileName, result.getPagesCount(), NewFileFailure.detail(e)
+                        failedName, result.getPagesCount(), NewFileFailure.detail(e)
                 );
             }
 
@@ -620,6 +668,76 @@ public class PptxTools implements AgentToolComponent {
         }
     }
 
+    private static final class PublishPlaceException extends RuntimeException {
+        PublishPlaceException(Throwable cause) { super(cause); }
+    }
+
+    /**
+     * 把占位落盘（publish）和数据库登记放进同一事务里：事务内 availablePlace 会真正占住 pathClaims，
+     * 直到提交或回滚清理完才释放，消除并发看不到占位的窗口（dev-board#2706）。
+     * 回滚清理前先核对文件内容（用户已替换的不删），并以独立新事务查登记，且在外层事务释放连接后兜底再清一次，
+     * 避免数据库提交断线时在磁盘留下未登记文件。
+     */
+    private ProjectFile publishAndRegister(Path temp, Long projectId, Long parentId, String requestedName,
+                                           long fileSize, ProjectFileService.NewFilePlace[] placedOut) throws java.io.IOException {
+        String wpsId = "pptx_" + System.currentTimeMillis() + "_" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        byte[] expectedSha256 = sha256(temp);
+        ProjectFileService.NewFilePlace[] placed = (placedOut != null && placedOut.length > 0)
+                ? placedOut : new ProjectFileService.NewFilePlace[1];
+        Path[] localPathOut = new Path[1];
+        java.util.concurrent.atomic.AtomicBoolean cleaned = new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.function.Supplier<ProjectFile> work = () -> {
+            // 官方云在事务内先拿所有者写锁（不重复查余额），桌面/自托管在同一事务内占住 pathClaims（dev-board#2706）
+            projectFileService.lockProjectForNewFile(projectId);
+            ProjectFileService.NewFilePlace place;
+            try {
+                place = publish(temp, projectId, parentId, requestedName);
+            } catch (Exception e) {
+                throw new PublishPlaceException(e);
+            }
+            placed[0] = place;
+            Path localPath = storageResolver.resolve(place.filePath());
+            localPathOut[0] = localPath;
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override public int getOrder() { return LOWEST_PRECEDENCE - 1; }
+                            @Override public void afterCompletion(int status) {
+                                if (status != STATUS_COMMITTED) {
+                                    if (removeUnregistered(projectId, parentId, place.name(), localPath, fileSize, expectedSha256)) {
+                                        cleaned.set(true);
+                                    }
+                                }
+                            }
+                        });
+            }
+            try {
+                return projectFileService.createOrUpdateFile(
+                        projectId, parentId, place.name(), "pptx",
+                        fileSize, place.filePath(), wpsId, AGENT_USER_ID);
+            } catch (RuntimeException e) {
+                if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                    if (removeUnregistered(projectId, parentId, place.name(), localPath, fileSize, expectedSha256)) {
+                        cleaned.set(true);
+                    }
+                }
+                throw e;
+            }
+        };
+        if (transactionManager != null) {
+            try {
+                return new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(status -> work.get());
+            } catch (RuntimeException e) {
+                // 外层事务已结束且原连接已释放：若 afterCompletion 中因断线等原因没清掉，再清一次
+                if (placed[0] != null && localPathOut[0] != null && !cleaned.get()) {
+                    removeUnregistered(projectId, parentId, placed[0].name(), localPathOut[0], fileSize, expectedSha256);
+                }
+                throw e;
+            }
+        }
+        return work.get();
+    }
+
     /** 把生成好的文件放到一个空着的名字上：先建空文件占住名字（已存在就重新取名），再原子换成正文。 */
     private ProjectFileService.NewFilePlace publish(Path temp, Long projectId, Long parentId, String name) throws java.io.IOException {
         for (int attempt = 1; ; attempt++) {
@@ -652,6 +770,13 @@ public class PptxTools implements AgentToolComponent {
         return folder.resolve("~$awd-pptx-" + UUID.randomUUID() + ".tmp");
     }
 
+    /** 补好的那份沿用原文件的 AIGC 标识；原文件没有（旧版本生成的）就按新生成的文件算（dev-board#3049）。 */
+    void labelRegeneratedDeck(com.checkba.model.entity.ProjectFile original, Path temp, Long userId, String conversationId) {
+        if (aigcLabels == null) return;
+        aigcLabels.carry(storageResolver.resolve(original.getFilePath()), "pptx", temp, "pptx");
+        aigcLabels.stamp(temp, "pptx", "pptx-complete", userId, conversationId);
+    }
+
     /**
      * 补好缺页的整份演示文稿存成一个新文件（同一文件夹、不占用已有名字），原文件不动：
      * 原文件生成后可能被用户或 AI 改过，编辑器里也可能有没保存的修改，整份覆盖会把这些改动冲掉。
@@ -659,27 +784,72 @@ public class PptxTools implements AgentToolComponent {
     com.checkba.model.entity.ProjectFile saveRegeneratedDeck(Path temp, Long projectId, Long parentId, String name,
                                                               String serviceProjectId, String language) throws java.io.IOException {
         long size = Files.size(temp);
-        ProjectFileService.NewFilePlace place = publish(temp, projectId, parentId, name);
-        Path localPath = storageResolver.resolve(place.filePath());
-        String wpsId = "pptx_" + System.currentTimeMillis() + "_" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        ProjectFile pf;
         try {
-            ProjectFile pf = projectFileService.createOrUpdateFile(projectId, parentId, place.name(), "pptx",
-                    size, place.filePath(), wpsId, AGENT_USER_ID);
+            pf = publishAndRegister(temp, projectId, parentId, name, size, null);
+        } catch (PublishPlaceException pe) {
+            if (pe.getCause() instanceof java.io.IOException io) throw io;
+            if (pe.getCause() instanceof RuntimeException re) throw re;
+            throw new java.io.IOException(pe.getCause());
+        }
+        // 登记已经成功：元数据记失败只记日志，绝不把成功说成失败或删文件（dev-board#2706）
+        try {
             rememberServiceProject(serviceProjectId, projectId, pf, language);
-            return pf;
-        } catch (RuntimeException e) {
-            removeUnregistered(projectId, parentId, place.name(), localPath);
-            throw e;
+        } catch (Exception e) {
+            log.warn("Completed PPTX saved (id={}), but could not record PPTX service project metadata", pf.getId(), LogSafe.trace(e));
+        }
+        return pf;
+    }
+
+    /**
+     * 没登记成的新文件删掉：先比对内容（用户已换过文件则不动），再用独立新事务查库（避开已断开的原连接），
+     * 项目里已有这个名字的登记（含回收站）或查不了时留着。返回 true 表示本次已明确处理（删除、保留或本就不存在）。
+     */
+    private boolean removeUnregistered(Long projectId, Long parentId, String name, Path file,
+                                       long expectedSize, byte[] expectedSha256) {
+        try {
+            if (!Files.exists(file)) return true;
+            if (expectedSha256 != null && !matchesWrittenFile(file, expectedSize, expectedSha256)) return true;
+            boolean registered = isRegisteredInFreshTx(projectId, parentId, name);
+            if (registered) return true;
+            if (expectedSha256 != null && !matchesWrittenFile(file, expectedSize, expectedSha256)) return true;
+            Files.deleteIfExists(file);
+            return true;
+        } catch (Exception e) {
+            log.warn("Could not remove the unregistered PPTX of project {}", projectId, LogSafe.trace(e));
+            return false;
         }
     }
 
-    /** 没登记成的新文件删掉；项目里已有这个名字的登记（含回收站）、或查不了时留着。 */
-    private void removeUnregistered(Long projectId, Long parentId, String name, Path file) {
+    private boolean isRegisteredInFreshTx(Long projectId, Long parentId, String name) {
+        if (transactionManager != null) {
+            var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+            tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            tx.setReadOnly(true);
+            return Boolean.TRUE.equals(tx.execute(status ->
+                    projectFileRepository.existsByProjectIdAndParentIdAndNameIncludingDeleted(projectId, parentId, name)));
+        }
+        return projectFileRepository.existsByProjectIdAndParentIdAndNameIncludingDeleted(projectId, parentId, name);
+    }
+
+    private static boolean matchesWrittenFile(Path file, long expectedSize, byte[] expectedSha256) throws java.io.IOException {
+        if (!Files.exists(file) || Files.size(file) != expectedSize) return false;
+        return java.util.Arrays.equals(sha256(file), expectedSha256);
+    }
+
+    private static byte[] sha256(Path file) throws java.io.IOException {
         try {
-            if (projectFileRepository.existsByProjectIdAndParentIdAndNameIncludingDeleted(projectId, parentId, name)) return;
-            Files.deleteIfExists(file);
-        } catch (Exception e) {
-            log.warn("Could not remove the unregistered PPTX of project {}", projectId, LogSafe.trace(e));
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            try (java.io.InputStream in = Files.newInputStream(file)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) >= 0) {
+                    if (n > 0) md.update(buf, 0, n);
+                }
+            }
+            return md.digest();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
         }
     }
 
@@ -725,6 +895,8 @@ public class PptxTools implements AgentToolComponent {
         try {
             // 检查服务
             if (!pptxServiceClient.isHealthy()) {
+                String failure = pptxServiceClient.startFailure();
+                if (failure != null) return startFailed(failure);
                 return "错误：PPTX 生成服务当前不可用（本机的 PPT 服务组件没有就绪）。请稍后重试。";
             }
             
@@ -950,6 +1122,18 @@ public class PptxTools implements AgentToolComponent {
         if (!ownsServiceProject(serviceProjectId)) return serviceProjectNotFound(serviceProjectId);
 
         try {
+            ToolContext preCtx = ToolContextHolder.get();
+            if (preCtx != null && preCtx.projectId() != null) {
+                try {
+                    projectFileService.requireCloudSpaceForNewFile(preCtx.projectId());
+                } catch (Exception e) {
+                    if (NewFileFailure.outOfSpace(e)) {
+                        return NewFileFailure.error(e);
+                    }
+                    throw e;
+                }
+            }
+
             // 构建模型配置（用于生成干净背景图）
             PptxServiceClient.ModelConfig modelConfig = buildModelConfig(modelId);
             log.info("Using model config for editable export: imageModel={}", modelConfig.getImageModel());
@@ -1007,39 +1191,34 @@ public class PptxTools implements AgentToolComponent {
         String base = StringUtils.hasText(exportedFilename) ? exportedFilename
                 : (StringUtils.hasText(requestedName) ? requestedName : "presentation_editable");
         base = Paths.get(base).getFileName().toString().replaceAll("\\.[pP][pP][tT][xX]?$", "");
+        String targetName = base + ".pptx";
+        Path temp = null;
         try {
-            String name = base + ".pptx";
-            String storagePath = buildPhysicalPath(projectId, null, name);
-            Path localPath = storageResolver.resolve(storagePath);
-            for (int n = 2; Files.exists(localPath)
-                    || projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, null, name).isPresent(); n++) {
-                name = base + " (" + n + ").pptx";
-                storagePath = buildPhysicalPath(projectId, null, name);
-                localPath = storageResolver.resolve(storagePath);
-            }
-            Files.createDirectories(localPath.getParent());
-            String wpsId = "pptx_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 8);
-            // 先下到临时文件，再以「目标不存在才搬」的方式进位：published 之后删的才一定是自己写的
-            Path temp = localPath.resolveSibling(".pptx-export-" + UUID.randomUUID() + ".pptx");
-            boolean published = false;
-            try {
-                pptxServiceClient.downloadPptx(serviceUrl, temp.toString());
-                Files.move(temp, localPath);
-                published = true;
-                projectFileService.createOrUpdateFile(projectId, null, name, "pptx",
-                        Files.size(localPath), storagePath, wpsId, AGENT_USER_ID);
-            } catch (Exception e) {
-                if (published) removeUnregistered(projectId, null, name, localPath);
-                throw e;
-            } finally {
-                Files.deleteIfExists(temp);
-            }
+            Path projectDir = storageResolver.projectRoot(projectId);
+            Files.createDirectories(projectDir);
+            temp = projectDir.resolve(".pptx-export-" + UUID.randomUUID() + ".pptx");
+            pptxServiceClient.downloadPptx(serviceUrl, temp.toString());
+            if (aigcLabels != null) aigcLabels.stamp(temp, "pptx", "pptx-export");
+            long fileSize = Files.size(temp);
+            ProjectFileService.NewFilePlace[] placedOut = new ProjectFileService.NewFilePlace[1];
+            ProjectFile pf = publishAndRegister(temp, projectId, null, targetName, fileSize, placedOut);
+            String savedName = (pf != null && StringUtils.hasText(pf.getName())) ? pf.getName()
+                    : (placedOut[0] != null ? placedOut[0].name() : targetName);
             try { editorBridgeService.sendRefreshFilesAction(); }
             catch (Exception e) { log.warn("PPTX saved, but the file list could not be refreshed", LogSafe.trace(e)); }
-            return name;
+            return savedName;
+        } catch (PublishPlaceException pe) {
+            Throwable cause = pe.getCause() != null ? pe.getCause() : pe;
+            log.warn("Failed to place editable PPTX into project {}", projectId, LogSafe.trace(cause));
+            return "错误：" + NewFileFailure.detail(cause);
         } catch (Exception e) {
             log.warn("Failed to save editable PPTX into project {}", projectId, LogSafe.trace(e));
             return "错误：" + NewFileFailure.detail(e);
+        } finally {
+            if (temp != null) {
+                try { Files.deleteIfExists(temp); }
+                catch (Exception e) { log.warn("Could not remove temporary editable PPTX of project {}", projectId, LogSafe.trace(e)); }
+            }
         }
     }
 
@@ -1139,6 +1318,7 @@ public class PptxTools implements AgentToolComponent {
                 imageModel = chatModelFactory.intlPptImageModel();
             }
             apiKey = platformAiChannel.apiKey();
+            textModel = chatModelFactory.modelForOtherProcess(textModel);
             // Q24：pptx-service 在外部进程里直连网关，请求带不上本轮计费标记；页脚据此注明「不含演示文稿生成」
             com.checkba.service.ai.PlatformTurnScope.markUntaggedSpend();
             // 平台凭据只发送到官方通道地址，不使用用户 BYOK 的自定义地址。

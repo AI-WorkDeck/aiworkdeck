@@ -188,6 +188,7 @@ class BackendSupervisor {
     this.graceUntil = this.now() + this.options.resumeGraceMs
     this.publish('starting', 'resume')
     this.poll()
+    this.options.onResume?.()
   }
 
   stop() {

@@ -28,6 +28,32 @@ export function canCompressItems(items, viewMode = 'files') {
 }
 
 /**
+ * 判断文件或文件夹是否属于项目根下「AI Assistant Files」及其子树（dev-board#2117）。
+ * 与后端 AiAssistantFiles.contains / subtreeIds 同口径（仅认 parentId 为空的根级目录）。
+ */
+export function isAiAssistantFileItem(item, allFiles) {
+  if (!item) return false
+  const byId = new Map()
+  for (const f of Array.isArray(allFiles) ? allFiles : []) {
+    if (f && f.id != null) byId.set(String(f.id), f)
+  }
+  const visited = new Set()
+  let cur = item
+  for (let depth = 0; cur && depth < 64; depth++) {
+    const key = cur.id != null ? String(cur.id) : null
+    if (key) {
+      if (visited.has(key)) return false
+      visited.add(key)
+    }
+    if (cur.parentId == null) {
+      return !!(cur.isFolder && cur.name === 'AI Assistant Files')
+    }
+    cur = byId.get(String(cur.parentId)) || null
+  }
+  return false
+}
+
+/**
  * 把 PDF Blob 放进隐藏 iframe 调起系统打印对话框（Chromium/Electron 内置 PDF 引擎，与预览同路）。
  * PDF 插件不可靠地发 afterprint，iframe 留到下次打印或 60 秒后再清理。
  */

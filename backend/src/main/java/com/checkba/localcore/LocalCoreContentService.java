@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -153,7 +154,20 @@ public final class LocalCoreContentService {
      * authority leases, JPA authorization or handoff policy; those remain the integration's job.
      */
     public SaveReceipt save(SaveRequest request, InputStream content, PublicationGuard guard) throws IOException, SQLException {
+        return save(request, content, guard, null, 0, Set.of());
+    }
+
+    public SaveReceipt save(SaveRequest request, InputStream content, PublicationGuard guard,
+                            String recoverySession, long recoveryRevision, Set<String> acceptedOfficeLosses) throws IOException, SQLException {
+        return save(request, content, guard, recoverySession, recoveryRevision, acceptedOfficeLosses, Map.of());
+    }
+
+    public SaveReceipt save(SaveRequest request, InputStream content, PublicationGuard guard,
+                            String recoverySession, long recoveryRevision, Set<String> acceptedOfficeLosses,
+                            Map<String, Integer> intentionalRemovals) throws IOException, SQLException {
         validate(request);
+        String documentSession = recoverySession == null ? request.operationId().toString() : recoverySession;
+        if (documentSession.isBlank() || documentSession.length() > 128 || recoveryRevision < 0) throw failure("INVALID_SAVE_REQUEST");
         if (request.contentLength() > maxBytes) throw failure("INVALID_SAVE_REQUEST");
         Objects.requireNonNull(content);
         Objects.requireNonNull(guard);
@@ -168,11 +182,15 @@ public final class LocalCoreContentService {
                 removeTemporary(root, upload); throw failure;
             }
             try {
-                return guard.run(() -> {
+                SaveReceipt saved = guard.run(() -> {
                     publication.lock();
-                    try { return publish(root, upload, incoming, request); }
+                    try { return publish(root, upload, incoming, request, documentSession, recoveryRevision, acceptedOfficeLosses, intentionalRemovals); }
                     finally { publication.unlock(); }
                 });
+                try { store.completeOfficeSave(request.projectId(), request.actorId(), request.uid(), documentSession, recoveryRevision); }
+                catch (IOException cleanup) { System.getLogger(LocalCoreContentService.class.getName()).log(
+                        System.Logger.Level.WARNING, "Saved document; its recovery draft could not be removed", cleanup); }
+                return saved;
             } finally {
                 removeTemporary(root, upload);
             }
@@ -268,7 +286,8 @@ public final class LocalCoreContentService {
     }
 
     private SaveReceipt publish(Directory root, Path upload, Image incoming,
-                                SaveRequest request) throws IOException, SQLException {
+                                SaveRequest request, String recoverySession, long recoveryRevision,
+                                Set<String> acceptedOfficeLosses, Map<String, Integer> intentionalRemovals) throws IOException, SQLException {
         boolean published = false;
         try (Connection c = connection()) {
             try {
@@ -302,6 +321,7 @@ public final class LocalCoreContentService {
                         commitDurably(c); faults.at(FaultPoint.AFTER_COMMIT); return result;
                     }
                     if (!current.sha().equals(request.expectedSha256())) throw failure("CONTENT_CONFLICT");
+                    store.checkOfficeSave(c, target, journalRoot.resolve(upload), recoverySession, recoveryRevision, acceptedOfficeLosses, intentionalRemovals);
                     if (manifest == null) {
                         Path before = name(request.operationId(), ".before");
                         // A crash before publishing the manifest may leave unreferenced image files.

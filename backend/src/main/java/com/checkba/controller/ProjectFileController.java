@@ -43,6 +43,25 @@ public class ProjectFileController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ProjectFilePdfService projectFilePdfService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.LocalRootWatchService localRootWatchService;
+
+    void setLocalRootWatchServiceForTest(com.checkba.service.LocalRootWatchService localRootWatchService) {
+        this.localRootWatchService = localRootWatchService;
+    }
+
+    /** {@link FileWork}, plus the registration of the written files that a watched folder still owes afterwards. */
+    private <T> T fileWork(Long projectId, java.util.function.Supplier<T> work) {
+        return FileWork.run(() -> {
+            try {
+                return work.get();
+            } finally {
+                // Asked for before the request stops counting, so that there is no gap between the two.
+                if (localRootWatchService != null) localRootWatchService.reconcileSoon(projectId);
+            }
+        });
+    }
+
     void setProjectFilePdfServiceForTest(com.checkba.service.ProjectFilePdfService projectFilePdfService) {
         this.projectFilePdfService = projectFilePdfService;
     }
@@ -188,6 +207,9 @@ public class ProjectFileController {
     public ResponseEntity<Map<String, Object>> updateAiAccess(@PathVariable Long projectId,
             @PathVariable Long fileId, @RequestBody Map<String, Object> request,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        if (!com.checkba.service.AiBlockedFeature.on()) { // switched off for this release: no new marks (dev-board#2801)
+            return ResponseEntity.status(404).body(Map.of("code", 404, "message", com.checkba.service.LangText.of("不支持这个操作", "This operation is not supported")));
+        }
         Long userId = getUserIdFromSession(sessionId);
         if (userId == null) throw new UnauthorizedException("请先登录");
         if (!projectMemberService.hasReadPermission(projectId, userId)) throw new com.checkba.service.ProjectFileAccessService.FileAccessDeniedException();
@@ -221,6 +243,14 @@ public class ProjectFileController {
     private void checkFileWriteAccess(Long projectId, Long userId) {
         checkFileTreeAccess(projectId, userId);
         if (!projectMemberService.hasWritePermission(projectId, userId)) {
+            throw new IllegalArgumentException(com.checkba.service.LangText.of("无权修改该项目的文件", "You do not have permission to modify files in this project"));
+        }
+    }
+
+    /** 删除类操作：与写权限相同，但案卷没有负责人时仍可清理（dev-board#2715）。 */
+    private void checkFileCleanupAccess(Long projectId, Long userId) {
+        checkFileTreeAccess(projectId, userId);
+        if (!projectMemberService.hasCleanupPermission(projectId, userId)) {
             throw new IllegalArgumentException(com.checkba.service.LangText.of("无权修改该项目的文件", "You do not have permission to modify files in this project"));
         }
     }
@@ -375,7 +405,7 @@ public class ProjectFileController {
         if (!projectMemberService.hasWritePermission(projectId, userId)) {
             throw new IllegalArgumentException(com.checkba.service.LangText.of("无权在该项目中解压文件", "You do not have permission to extract files in this project"));
         }
-        return projectFileService.extractArchive(projectId, fileId, userId);
+        return fileWork(projectId, () -> projectFileService.extractArchive(projectId, fileId, userId));
     }
 
     /**
@@ -508,8 +538,8 @@ public class ProjectFileController {
         checkFileWriteAccess(projectId, userId);
         checkParentFolder(request.getParentId(), projectId);
 
-        ProjectFileService.ImportLocalResult result = projectFileService.importLocalPath(
-                projectId, request.getParentId(), request.getSourcePath(), userId);
+        ProjectFileService.ImportLocalResult result = fileWork(projectId, () -> projectFileService.importLocalPath(
+                projectId, request.getParentId(), request.getSourcePath(), userId));
 
         // 与上传完成后同一套异步钩子（同步跑会把大文档的索引耗时挂在这次请求上）。
         // 导入目录时一次可能进来几百个文件，用一条异步任务顺序跑完，不按文件数铺线程。
@@ -569,9 +599,9 @@ public class ProjectFileController {
         if (userId == null) {
             throw new UnauthorizedException("请先登录");
         }
-        checkFileWriteAccess(projectId, userId);
+        checkFileCleanupAccess(projectId, userId);
         checkFileInProject(fileId, projectId);
-        projectFileService.delete(fileId, userId);
+        projectFileService.deleteByHand(fileId, userId);
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("message", com.checkba.service.LangText.of("删除成功", "Deleted successfully"));
@@ -591,8 +621,8 @@ public class ProjectFileController {
         if (userId == null) {
             throw new UnauthorizedException("请先登录");
         }
-        checkFileWriteAccess(projectId, userId);
-        projectFileService.batchDelete(projectId, request, userId);
+        checkFileCleanupAccess(projectId, userId);
+        fileWork(projectId, () -> { projectFileService.batchDelete(projectId, request, userId); return null; });
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("message", com.checkba.service.LangText.of("删除成功", "Deleted successfully"));
@@ -614,7 +644,7 @@ public class ProjectFileController {
             throw new UnauthorizedException("请先登录");
         }
         checkFileWriteAccess(projectId, userId);
-        List<ProjectFile> moved = projectFileService.batchMove(projectId, request, userId);
+        List<ProjectFile> moved = fileWork(projectId, () -> projectFileService.batchMove(projectId, request, userId));
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("message", com.checkba.service.LangText.of("移动成功", "Moved successfully"));
@@ -638,7 +668,7 @@ public class ProjectFileController {
             throw new UnauthorizedException("请先登录");
         }
         checkFileWriteAccess(projectId, userId);
-        List<ProjectFile> created = projectFileService.batchCopy(projectId, request, userId);
+        List<ProjectFile> created = fileWork(projectId, () -> projectFileService.batchCopy(projectId, request, userId));
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("message", com.checkba.service.LangText.of("复制成功", "Copied successfully"));
@@ -731,6 +761,29 @@ public class ProjectFileController {
     }
 
     /**
+     * 编辑器自己导出的 PDF 不经后端，源文件的 AIGC 标识会丢；下载前由这里补上（dev-board#3049）。不落文件，只要读权限。
+     * POST /api/projects/{projectId}/files/{fileId}/pdf-label  body: PDF 字节；204 = 不用补，照原样用
+     */
+    @PostMapping("/{fileId}/pdf-label")
+    public ResponseEntity<byte[]> labelExportedPdf(
+            @PathVariable Long projectId,
+            @PathVariable Long fileId,
+            @RequestBody byte[] pdf,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) throw new UnauthorizedException("请先登录");
+        checkFileTreeAccess(projectId, userId);
+        checkFileInProject(fileId, projectId);
+        byte[] labelled = projectFilePdfService.labelExportedPdf(projectId, fileId, userId, pdf);
+        if (labelled == null) return ResponseEntity.noContent().build();
+        return ResponseEntity.ok()
+                .header("Content-Type", "application/pdf")
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Cache-Control", "private, no-store")
+                .body(labelled);
+    }
+
+    /**
      * 右键「压缩为 ZIP」：把选中的文件/文件夹（文件夹连子孙）打成一个 zip，存在首项所在目录。
      * POST /api/projects/{projectId}/files/batch/zip
      */
@@ -765,7 +818,8 @@ public class ProjectFileController {
         }
         checkFileWriteAccess(projectId, userId);
         List<Long> fileIds = request == null ? null : request.getFileIds();
-        var conversion = projectFilePdfService.mergeFilesToPdfReport(projectId, fileIds, userId);
+        var conversion = projectFilePdfService.mergeFilesToPdfReport(projectId, fileIds, userId,
+                request == null ? null : request.getProgressId());
         ProjectFile created = conversion.file();
         triggerPostFileCreationHooks(projectId, created, userId);
         Map<String, Object> result = new HashMap<>();
@@ -773,6 +827,26 @@ public class ProjectFileController {
         result.put("message", com.checkba.service.LangText.of("已合并为 PDF", "Merged into PDF"));
         result.put("data", created);
         result.put("revisionsHidden", conversion.revisionsHidden());
+        return result;
+    }
+
+    /**
+     * 进行中的合并正在处理第几份（dev-board#2485）；没有这个进度号或已结束时为 0。
+     * GET /api/projects/{projectId}/files/batch/merge-pdf/progress
+     */
+    @GetMapping("/batch/merge-pdf/progress")
+    public Map<String, Object> mergeToPdfProgress(
+            @PathVariable Long projectId,
+            @RequestParam String progressId,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) {
+            throw new UnauthorizedException("请先登录");
+        }
+        checkFileWriteAccess(projectId, userId);
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 0);
+        result.put("data", Map.of("current", projectFilePdfService.mergeProgress(projectId, progressId, userId)));
         return result;
     }
 
@@ -886,7 +960,7 @@ public class ProjectFileController {
         if (userId == null) {
             throw new UnauthorizedException("请先登录");
         }
-        checkFileWriteAccess(projectId, userId);
+        checkFileCleanupAccess(projectId, userId);
         // 记录已经不在 = 彻底删除的目标已经达成，回成功（幂等）。常见于回收站批量彻底删除：
         // 先删的父文件夹级联带走了子行，紧接着对子行的请求此前在 checkFileInProject 就抛
         // 「文件不存在」——全站 HTTP 恒 200 + code:1，前端等的 404 永远不来，于是 100/104 失败、
@@ -896,7 +970,7 @@ public class ProjectFileController {
             checkFileInProject(fileId, projectId);
             // diskHandled 只在 local-mode 认（dev-board#1051）：桌面壳已把 permanent/disk-paths
             // 报出的路径送进系统废纸篓，这里只清行。服务端部署不认——那里没有人替它删磁盘。
-            projectFileService.permDelete(fileId, userId, localMode && diskHandled);
+            projectFileService.permDeleteByHand(fileId, userId, localMode && diskHandled);
         }
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
@@ -927,7 +1001,7 @@ public class ProjectFileController {
             throw new IllegalArgumentException(com.checkba.service.LangText.of(
                     "当前部署不支持查询本机磁盘路径", "This deployment does not expose local disk paths"));
         }
-        checkFileWriteAccess(projectId, userId);
+        checkFileCleanupAccess(projectId, userId);
         List<String> paths = Collections.emptyList();
         if (projectFileService.findFile(fileId).isPresent()) {
             checkFileInProject(fileId, projectId);

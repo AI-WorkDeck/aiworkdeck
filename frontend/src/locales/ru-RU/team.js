@@ -223,6 +223,7 @@ export default {
   "memoryNoFirm": "Команда не входит в фирму",
   "memoryReasonNoProject": "Сначала откройте проект",
   "memoryReasonProjectForbidden": "Нет доступа к этому проекту",
+  "memoryReasonProjectOwnerless": "У этого проекта сейчас нет владельца",
   "memoryReasonTemporarilyUnavailable": "Временно недоступно",
   "memoryReasonNotConnected": "Нет входа в аккаунт [[brand]]",
   "memoryReasonSharedUnconfigured": "Не настроено на этом сервере",

@@ -622,8 +622,9 @@ export function recordChatSuggestionFeedback(id, feedback) {
   return request({ url: `/api/ai/suggestions/${encodeURIComponent(id)}/feedback`, method: 'POST', data: feedback, logBody: false, accountPrompt: false });
 }
 
-export function getAiHistory(params) {
+export function getAiHistory(params, { signal } = {}) {
   return request({
+    signal,
     url: '/api/ai/history',
     method: 'GET',
     params: params
@@ -1501,7 +1502,8 @@ export function exportAiDocx(payload) {
       projectId: String(payload.projectId),
       parentId: payload.parentId,
       fileName: payload.fileName,
-      markdown: payload.markdown || payload.content
+      markdown: payload.markdown || payload.content,
+      conversationId: payload.conversationId
     },
     header: {
       'Content-Type': 'application/json',
@@ -1688,6 +1690,31 @@ export function acceptCrossBorderConsent() {
 
 export function withdrawCrossBorderConsent() {
   return changeCrossBorderConsent('DELETE')
+}
+
+/** 复制、导出回答时的可见标识「AI生成内容」（dev-board#3062）：这个对话要不要加、要不要先问。不带对话号 = 设置页。 */
+export function getVisibleLabel(conversationId) {
+  const query = conversationId ? `?conversationId=${encodeURIComponent(conversationId)}` : ''
+  return request({ url: `/api/ai/visible-label${query}`, method: 'GET', timeout: 5000, accountPrompt: false })
+}
+
+/** off = 申请不加；termsVersion 是用户看到的那一版条款 */
+export function setVisibleLabelOff(off, termsVersion) {
+  return request({ url: '/api/ai/visible-label', method: 'PUT', data: { off, termsVersion } })
+}
+
+/** 只记在这台电脑上：什么时候复制过、带没带标识，不含文字 */
+export function recordAnswerCopied(conversationId, labelled) {
+  return request({ url: '/api/ai/visible-label/copied', method: 'POST', data: { conversationId, labelled }, accountPrompt: false })
+}
+
+/** AI 直接生成的文件（dev-board#3062）：要不要问，以及刚才那批里还带标识的文件 */
+export function getLabelledFiles(projectId) {
+  return request({ url: `/api/ai/visible-label/made?projectId=${encodeURIComponent(projectId)}`, method: 'GET', accountPrompt: false })
+}
+
+export function removeVisibleLabel(projectId, fileIds) {
+  return request({ url: '/api/ai/visible-label/made/remove', method: 'POST', data: { projectId, fileIds } })
 }
 
 export function getSiteStatus() {
@@ -2452,6 +2479,7 @@ export async function getTaskProjectOptions() {
 }
 
 // 删除项目
+// data.pluginFilesLater 为真：案卷已删，插件为它存的文件还没清掉，后端稍后再清。界面一律走 deleteProjectAndTell
 export function deleteProject(projectId) {
   return request({
     url: `/api/projects/${projectId}`,
@@ -2463,6 +2491,14 @@ export function deleteProject(projectId) {
 export function getProject(projectId) {
   return request({
     url: `/api/projects/${projectId}`,
+    method: 'GET',
+  });
+}
+
+// 删这个案卷时还会一起删的、别处问不到的内容；回 { data: { assessments, transcripts } }（评估材料、腾讯会议逐字稿；只有负责人能问，dev-board#3020、#3032）
+export function getProjectAlsoDeleted(projectId) {
+  return request({
+    url: `/api/projects/${projectId}/also-deleted`,
     method: 'GET',
   });
 }
@@ -2583,6 +2619,11 @@ export function extractArchive(projectId, fileId) {
       'Content-Type': 'application/json',
     },
   });
+}
+
+/** {running}: whether the local backend is still writing or registering files in bulk, in any project. */
+export function getFileWork() {
+  return request({ url: '/api/desktop/file-work', method: 'GET', timeout: 5000, logBody: false, accountPrompt: false });
 }
 
 // 创建文件
@@ -2760,6 +2801,21 @@ export async function fetchPrintablePdf(projectId, fileId) {
   return res.blob()
 }
 
+// 编辑器导出的 PDF 补上源文件的 AIGC 标识（dev-board#3049）。不用补或没补成都返回原字节，不耽误导出
+export async function labelExportedPdf(projectId, fileId, bytes) {
+  try {
+    const res = await fetch(`${getApiBaseUrl()}/api/projects/${projectId}/files/${fileId}/pdf-label`, {
+      method: 'POST',
+      headers: { ...(getAuthHeaders() || {}), 'Content-Type': 'application/octet-stream' },
+      body: bytes,
+      signal: AbortSignal.timeout(20000),
+    })
+    return res.status === 200 ? new Uint8Array(await res.arrayBuffer()) : bytes
+  } catch (e) {
+    return bytes
+  }
+}
+
 // 右键「压缩为 ZIP」：选中的文件/文件夹打成一个 zip，存在首项所在目录
 export function compressFilesToZip(projectId, fileIds) {
   return request({
@@ -2788,17 +2844,26 @@ export function convertFileToPdf(projectId, fileId) {
 }
 
 // 多个文件分别转 PDF 后合并为一个 PDF（dev-board#1291）
-export function mergeFilesToPdf(projectId, fileIds) {
+// progressId：合并期间凭它用 getMergePdfProgress 读正在处理第几份（dev-board#2485）
+export function mergeFilesToPdf(projectId, fileIds, progressId) {
   return request({
     url: `/api/projects/${projectId}/files/batch/merge-pdf`,
     method: 'POST',
     timeout: 180000,
     data: {
       fileIds,
+      progressId,
     },
     header: {
       'Content-Type': 'application/json',
     },
+  });
+}
+
+export function getMergePdfProgress(projectId, progressId) {
+  return request({
+    url: `/api/projects/${projectId}/files/batch/merge-pdf/progress?progressId=${encodeURIComponent(progressId)}`,
+    method: 'GET',
   });
 }
 
@@ -2845,6 +2910,36 @@ export function getSensitiveMapping(payload, opts = {}) {
 
 export function saveSensitiveMapping(payload, opts = {}) {
   return request({ signal: opts.signal, logBody: false, url: '/api/sensitive/mapping/save', method: 'POST', data: payload, timeout: 120000 });
+}
+
+export function getRetainedOfficeOriginal(projectId, fileId) {
+  return request({ url: `/api/files/${fileId}/original?projectId=${encodeURIComponent(projectId)}`, method: 'GET' })
+}
+
+export function restoreRetainedOfficeOriginal(projectId, fileId, expectedSha256, fileUid, consent = []) {
+  return request({ url: `/api/files/${fileId}/original/restore?projectId=${encodeURIComponent(projectId)}`,
+    method: 'POST', data: { expectedSha256, fileUid, consent: consent.join(',') }, logBody: false })
+}
+
+export function listKeptOfficeFiles(projectId) {
+  return request({ url: `/api/files/kept-office-files?projectId=${encodeURIComponent(projectId)}`, method: 'GET', logBody: false })
+}
+export function deleteKeptOfficeFile(projectId, entry) {
+  return request({ url: `/api/files/kept-office-files/delete?projectId=${encodeURIComponent(projectId)}`, method: 'POST', data: entry, logBody: false })
+}
+
+export function listOfficeRecoveryDrafts(projectId, fileId) {
+  return request({ url: `/api/files/${fileId}/office-drafts?projectId=${encodeURIComponent(projectId)}`, method: 'GET', logBody: false })
+}
+
+export async function readOfficeRecoveryDraft(projectId, fileId, draft) {
+  const url = `${getApiBaseUrl().replace(/\/$/, '')}/api/files/${fileId}/office-drafts/${encodeURIComponent(draft.id)}?projectId=${encodeURIComponent(projectId)}&documentSession=${encodeURIComponent(draft.context.documentSession)}&sha256=${encodeURIComponent(draft.sha256)}`
+  const response = await fetch(url, { headers: getAuthHeaders(), cache: 'no-store' })
+  if (!response.ok) throw new Error('OFFICE_DRAFT_UNAVAILABLE')
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('')
+  if (bytes.length !== draft.size || hash !== draft.sha256) throw new Error('OFFICE_DRAFT_DAMAGED')
+  return bytes
 }
 
 // 获取文件详情
@@ -2999,10 +3094,15 @@ export function getProjectFavorites(projectId, q = '', limit = 80) {
 // ===================== EasyVoice (TTS) ==============}
 
 
+// The local speech service starts on first use (dev-board#2226); uni.request's 60 s default can end
+// before a slow PC has finished starting it.
+const TTS_TIMEOUT = 600000
+
 export function getTtsVoices() {
   return request({
     url: '/api/tts/voices',
-    method: 'GET'
+    method: 'GET',
+    timeout: TTS_TIMEOUT
   });
 }
 
@@ -3011,6 +3111,7 @@ export function generateTtsAudio(payload, options = {}) {
     url: '/api/tts/generate',
     method: 'POST',
     data: payload,
+    timeout: TTS_TIMEOUT,
     signal: options.signal,
     logBody: false,
     responseType: 'arraybuffer'
@@ -3414,6 +3515,22 @@ export function getProjectMembers(projectId) {
     url: `/api/projects/${projectId}/members`,
     method: 'GET'
   })
+}
+
+// 负责人注销后，有资格的成员接手项目（dev-board#2715）。expectedOwnerRevision 是确认时看到的那一版，
+// 期间负责人变了会被拒（data.errorKind='owner_changed'），不会覆盖别人的接手。
+export function claimProjectOwnership(projectId, expectedOwnerRevision) {
+  return request({
+    url: `/api/projects/${projectId}/claim-ownership`,
+    method: 'POST',
+    data: { expectedOwnerRevision, confirmed: true }
+  })
+}
+
+// 负责人注销前邀请同事接手，被邀请的人在这里答复。同意时带上邀请那一版。
+export function answerProjectHandover(projectId, invitationId, accept, expectedOwnerRevision) {
+  return request({ url: `/api/projects/${projectId}/handover-invitations/${invitationId}/${accept ? 'accept' : 'decline'}`, method: 'POST',
+    data: accept ? { expectedOwnerRevision, confirmed: true } : {} })
 }
 
 // 本机轨的「先查人」。与云端轨的 lookupCloudMember 同一张卡片契约：
@@ -4131,6 +4248,35 @@ export function getCheckpointRestoreWriteState(conversationId, fileId, restoreId
   })
 }
 
+/** requestId -> 认领到它时用的凭证。之后回报这条指令的结果都要带上，后端只认持有凭证的一方说「没有写入」。 */
+const wonClaims = new Map()
+
+/**
+ * 执行一条编辑器指令前向后端认领。返回 false = 不许执行：后端已经不等它了，或同一条已经认领过。
+ * 两次尝试用同一张凭证，前一次其实认领到了、只是回答丢在路上，也分得清。
+ * 两次都没连上时不执行，并带着凭证告诉后端「没有写入」，免得它等到超时；后端明确说不许执行时
+ * 可能是别人正在执行，什么也不说。
+ */
+export async function claimEditorCommand(conversationId, requestId) {
+  const claimToken = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('')
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await request({
+        url: '/api/ai/agent/editor-claim',
+        method: 'POST',
+        data: { conversationId, requestId, claimToken },
+        header: { 'Content-Type': 'application/json' }
+      })
+      if (res?.mayRun !== true) return false
+      wonClaims.set(requestId, claimToken)
+      return true
+    } catch (e) { /* 没连上，再试一次 */ }
+  }
+  const error = t('agentStream.docStreamReasonBlocked')
+  sendEditorResult(conversationId, requestId, false, { error, code: 'EDITOR_NOT_EXECUTED', retryable: true }, error, claimToken).catch(() => {})
+  return false
+}
+
 /**
  * 发送编辑器操作结果到后端（双轨迁移：新路由 /editor-result；后端同版本起
  * 保留旧路由 /wps-result 别名供旧前端使用，见 docs/AI_ARCHITECTURE.md Phase 3）
@@ -4139,9 +4285,10 @@ export function getCheckpointRestoreWriteState(conversationId, fileId, restoreId
  * @param {boolean} success - 是否成功
  * @param {Object} data - 结果数据
  * @param {string} error - 错误信息
+ * @param {string} claimToken - 认领凭证；默认用认领时记下的那张
  */
-export function sendEditorResult(conversationId, requestId, success, data, error = null) {
-  return request({
+export function sendEditorResult(conversationId, requestId, success, data, error = null, claimToken = wonClaims.get(requestId)) {
+  const sent = request({
     url: '/api/ai/agent/editor-result',
     method: 'POST',
     data: {
@@ -4149,10 +4296,14 @@ export function sendEditorResult(conversationId, requestId, success, data, error
       requestId,
       success,
       data,
-      error
+      error,
+      ...(claimToken ? { claimToken } : {})
     },
     header: { 'Content-Type': 'application/json' }
   })
+  // 后端收下以后凭证就没用了；没送到的留着，重发还要带
+  sent.then(() => wonClaims.delete(requestId), () => {})
+  return sent
 }
 
 // ==================== 标签管理 (Tag Management) =============}
@@ -4928,6 +5079,11 @@ export function removeFromCaseLibrary(projectId) {
   return request({ url: `/api/cloud/projects/${projectId}/remove-from-library`, method: 'POST' })
 }
 
+// dev-board#3020：移除之前先问案件库那份有没有评估材料，回 { data: { assessments } }；连不上或老版本案件库会报错
+export function getLibraryAlsoDeleted(projectId) {
+  return request({ url: `/api/cloud/projects/${projectId}/library-also-deleted`, method: 'GET' })
+}
+
 export function getCloudStatus(projectId) {
   return observeCloudConnectivity(projectId, 'status', () =>
     request({ url: `/api/cloud/projects/${projectId}/status`, method: 'GET' }))
@@ -5017,6 +5173,18 @@ export function getCloudEvents(projectId, opts = {}) {
   const qs = [`limit=${opts.limit || 100}`]
   if (opts.before) qs.push(`before=${encodeURIComponent(opts.before)}`)
   return request({ url: `/api/cloud/projects/${projectId}/events?${qs.join('&')}`, method: 'GET' })
+}
+
+// 案件库上的项目由本机后端转过去接手；没成时原因在 error.kind（网页直连在 error.data.errorKind）。
+export function claimCloudOwnership(projectId, expectedOwnerRevision) {
+  return request({ url: `/api/cloud/projects/${projectId}/claim-ownership`, method: 'POST',
+    data: { expectedOwnerRevision, confirmed: true } })
+}
+
+// 答复案件库上的接手邀请，同样由本机后端转过去。
+export function answerCloudHandover(projectId, invitationId, accept, expectedOwnerRevision) {
+  return request({ url: `/api/cloud/projects/${projectId}/handover-invitations/${invitationId}/${accept ? 'accept' : 'decline'}`, method: 'POST',
+    data: accept ? { expectedOwnerRevision, confirmed: true } : {} })
 }
 
 // 先查人：回 {found, displayName, avatarUrl, maskedContact, alreadyMember, currentRole, message}。
@@ -5321,6 +5489,10 @@ export function getMobileReceiveStatus(projectKey = '') {
 export function checkMobileReceive() {
   return request({ url: '/api/mobile-receive/check', method: 'POST' })
 }
+/** 设置里的「检查连接」：这台电脑能不能连到服务器、为什么不能（dev-board#1918）。 */
+export function checkConnection() {
+  return request({ url: '/api/mobile-receive/connection-check', method: 'POST', timeout: 30000 })
+}
 
 export function getAccountProjectCatalog() {
   return request({ url: '/api/mobile-receive/catalog', method: 'GET' })
@@ -5338,6 +5510,13 @@ export function getMobileBackupConsent({ retry = false } = {}) {
 }
 export function setMobileBackupConsent(data) {
   return request({ url: '/api/mobile-receive/backup-consent', method: 'PUT', data })
+}
+/** 电脑上找不到、云端备份还在的文件（dev-board#3025）：先列给用户看，删不删由用户定。 */
+export function getMissingMobileBackups() {
+  return request({ url: '/api/mobile-receive/missing-backups', method: 'GET', timeout: 120000 })
+}
+export function deleteMissingMobileBackups(data) {
+  return request({ url: '/api/mobile-receive/missing-backups/delete', method: 'POST', data, timeout: 600000 })
 }
 
 export async function requestPluginIm(pluginId, projectId, action, params) {
@@ -5523,6 +5702,17 @@ export const getTurnCost = (conversationId, runId) => request({
   method: 'GET'
 })
 
+// ---- 远程访问（dev-board#1918，只有电脑本机有这组接口）：都返回最新的整份状态。回答里有核对码，不进控制台 ----
+function remoteAccessCall(url = '', method = 'GET', data) {
+  return request({ url: `/api/remote-access${url}`, method, data, accountPrompt: false, logBody: false }).then(unwrapEnvelope)
+}
+export const getRemoteAccess = () => remoteAccessCall()
+export const setRemoteAccessEnabled = (enabled) => remoteAccessCall('', 'PUT', { enabled })
+export const setRemoteKeepAwake = (mode) => remoteAccessCall('/keep-awake', 'PUT', { mode })
+export const startAddingRemoteDevice = () => remoteAccessCall('/adding', 'POST')
+export const decideRemoteDevice = (id, allow) => remoteAccessCall(`/pending/${encodeURIComponent(id)}`, 'POST', { allow })
+export const revokeRemoteDevice = (id) => remoteAccessCall(`/devices/${encodeURIComponent(id)}`, 'DELETE')
+
 // ---- 团队 vault（本机 Markdown 文件夹，兼容 Obsidian；dev-board#1895） ----
 // 失败时 err.data.error 是机器码（conflict/exists/not_found/invalid_path/…），文案由调用方按码本地化。
 function vaultCall(url, method = 'GET', data, timeout) {
@@ -5560,8 +5750,8 @@ export const markVaultNoteChecked = (path) => vaultCall('/review/check', 'POST',
 export const askVault = (question) => vaultCall('/ask', 'POST', { question }, 150000);
 // 首次引导（dev-board#2007）：把一个资料文件夹整理成知识库
 export const scanVaultOnboarding = (path) => vaultCall('/onboarding/scan', 'POST', { path });
-export const startVaultOnboarding = (path) => vaultCall('/onboarding/start', 'POST', { path });
-export const resumeVaultOnboarding = () => vaultCall('/onboarding/resume', 'POST', {});
+export const startVaultOnboarding = (path, destination) => vaultCall('/onboarding/start', 'POST', { path, destination });
+export const resumeVaultOnboarding = (destination) => vaultCall('/onboarding/resume', 'POST', { destination });
 export const pauseVaultOnboarding = () => vaultCall('/onboarding/pause', 'POST', {});
 export const getVaultOnboarding = () => vaultCall('/onboarding/status').then((d) => (d && d.job) || null);
 export const dismissVaultOnboarding = () => vaultCall('/onboarding/dismiss', 'POST', {});
@@ -5582,6 +5772,11 @@ export const getVaultHistory = (path, before) =>
 export const revertVaultFile = (path, revision) => vaultCall('/sync/revert', 'POST', { path, revision });
 export const setVaultFolderLock = (folder, locked) => vaultCall('/sync/lock', 'POST', { folder, locked: !!locked });
 // 内置公开合同模板库（dev-board#2563）：目录、只读预览、幂等导入、安全本机路径解析
+// Folders only AI on this computer may read (dev-board#3009)
+export const getVaultLocalAiFolders = () => vaultCall('/local-ai-folders');
+export const setVaultLocalAiFolder = (folder, on) => vaultCall('/local-ai-folders', 'POST', { folder, on });
+export const rewriteVaultLocalAiFolders = () => vaultCall('/local-ai-folders', 'POST', { rewrite: true });
+export const getVaultLocalAiSetup = () => vaultCall('/local-ai');
 export const getVaultStarterTemplates = () => vaultCall('/starter-templates');
 export const previewVaultStarterTemplate = (id) =>
   vaultCall(`/starter-templates/preview?id=${encodeURIComponent(id)}`);

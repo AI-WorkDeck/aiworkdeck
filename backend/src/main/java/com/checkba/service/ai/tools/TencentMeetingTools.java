@@ -8,6 +8,7 @@ import com.checkba.model.entity.TencentMeetingRecord;
 import com.checkba.repository.TencentMeetingRecordRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.context.ProjectContextHolder;
+import com.checkba.service.mobile.RemoteTurnPolicy;
 import com.checkba.service.tmeet.TencentMeetingService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -97,9 +98,9 @@ public class TencentMeetingTools implements AgentToolComponent {
         }
 
         TencentMeetingRecord record = opt.get();
-        if (projectId != null && record.getProjectId() == null) {
-            record.setProjectId(projectId);
-            recordRepository.save(record);
+        // 远程一轮只读（dev-board#1918）：照样读，不顺手把会议归到当前项目
+        if (projectId != null && record.getProjectId() == null && !RemoteTurnPolicy.inRemoteCall()) {
+            tencentMeetingService.fileIfUnfiled(recordId, projectId);
         }
 
         StringBuilder sb = new StringBuilder();

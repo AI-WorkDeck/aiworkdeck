@@ -23,7 +23,10 @@ import java.util.function.LongSupplier;
 @Service
 public class MobileAssistantsRelayService {
 
+    /** 每人每分钟真正送到电脑的消息；电脑没取走的退还（dev-board#1918）。 */
     static final int SENDS_PER_MINUTE = 6;
+    /** 每人每分钟调用发送接口的次数，送没送到都算：电脑不在线时也不能无限打。 */
+    static final int SEND_CALLS_PER_MINUTE = 30;
 
     private final boolean localMode;
     private final MobileAssignmentInboxService relay;
@@ -31,6 +34,7 @@ public class MobileAssistantsRelayService {
     private final boolean enabled;
     private final LongSupplier clock;
     private final Map<Long, Deque<Long>> sends = new HashMap<>();
+    private final Map<Long, Deque<Long>> sendCalls = new HashMap<>();
 
     @Autowired
     public MobileAssistantsRelayService(@Value("${security.local-mode:false}") boolean localMode,
@@ -53,8 +57,13 @@ public class MobileAssistantsRelayService {
     public CompletableFuture<Map<String, Object>> call(Long userId, String action, Map<String, Object> raw, String deviceId) {
         if (!enabled) throw MobileAssistantRelayException.disabled();
         Map<String, Object> params = DesktopAssistantRelayService.checked(action, raw);
-        if ("CHAT_SEND".equals(action)) limitSends(userId);
-        if (!localMode) return relay.relayAssistant(userId, deviceId, action, params, empty(action));
+        boolean sending = "CHAT_SEND".equals(action);
+        if (sending) limit(sendCalls, userId, SEND_CALLS_PER_MINUTE);
+        if (!localMode) {
+            return relay.relayAssistant(userId, deviceId, action, params, empty(action),
+                    () -> sending ? limit(sends, userId, SENDS_PER_MINUTE) : () -> { });
+        }
+        if (sending) limit(sends, userId, SENDS_PER_MINUTE);
         Map<String, Object> reply = desktop.handle(userId, action, params);
         if (!Boolean.TRUE.equals(reply.get("ok"))) {
             throw MobileAssistantRelayException.fromDesktop((String) reply.get("code"), (String) reply.get("error"));
@@ -63,14 +72,30 @@ public class MobileAssistantsRelayService {
                 (Map<String, Object>) reply.get("data"), MobileAssignmentInboxService.STATUS_ONLINE));
     }
 
-    private void limitSends(Long userId) {
+    /** 远程工作台发消息、回答提问（dev-board#1918）和助理共用同一份次数，换个入口多不出来。先占一次调用。 */
+    void countSendCall(Long userId) {
+        limit(sendCalls, userId, SEND_CALLS_PER_MINUTE);
+    }
+
+    /** 真要送到电脑之前占一条；返回的动作把它退还。 */
+    Runnable reserveSend(Long userId) {
+        return limit(sends, userId, SENDS_PER_MINUTE);
+    }
+
+    /** 占一次，超限就抛；返回的动作把这一次退还。 */
+    private Runnable limit(Map<Long, Deque<Long>> counts, Long userId, int perMinute) {
         long now = clock.getAsLong();
-        synchronized (sends) {
-            sends.values().removeIf(times -> now - times.getLast() >= 60_000);
-            Deque<Long> mine = sends.computeIfAbsent(userId, k -> new ArrayDeque<>());
+        synchronized (counts) {
+            counts.values().removeIf(times -> times.isEmpty() || now - times.getLast() >= 60_000);
+            Deque<Long> mine = counts.computeIfAbsent(userId, k -> new ArrayDeque<>());
             while (!mine.isEmpty() && now - mine.getFirst() >= 60_000) mine.removeFirst();
-            if (mine.size() >= SENDS_PER_MINUTE) throw MobileAssistantRelayException.rateLimited();
+            if (mine.size() >= perMinute) throw MobileAssistantRelayException.rateLimited();
             mine.addLast(now);
+            return () -> {
+                synchronized (counts) {
+                    mine.removeFirstOccurrence(now);
+                }
+            };
         }
     }
 

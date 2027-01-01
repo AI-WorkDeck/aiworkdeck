@@ -8,7 +8,7 @@ import { compileTemplate } from 'vue/compiler-sfc'
 import * as Vue from 'vue'
 import * as SSR from 'vue/server-renderer'
 import { BQT_ERROR_CODES, bqtErrorCode, bqtErrorMessage, isBqtBillingLine, bqtMemberView } from '../../src/utils/bqtBilling.js'
-import { amount } from '../../src/utils/prices.js'
+import { amount, hasWeeklyLimit } from '../../src/utils/prices.js'
 import { personalName } from '../../src/utils/editorAuthor.js'
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
@@ -71,11 +71,11 @@ test('member view converts cents to credits and flags failed deductions', () => 
 })
 
 const admin = read('../../src/components/admin/AdminPane.vue')
-const accountSection = admin.slice(admin.indexOf('<!-- 未连接：'), admin.indexOf('<!-- 文件缓存区存储位置。'))
+const accountSection = admin.slice(admin.indexOf('<!-- 未连接：'), admin.indexOf('<!-- 团队 vault 位置'))
 const renderAdmin = ssrRenderer(accountSection, 'admin-bqt')
 async function adminHtml(bqt, sells = { siteInUse: 'cn', codesOffered: true, showTiers: true, topUpOffered: true, plan: { title: 'admin.subscriptionTitle' } }) {
   const subscription = { active: true, monthlyUsedCents: 0, monthlyLimitCents: 74500, weeklyUsedCents: 0, weeklyLimitCents: 20000 }
-  const app = Vue.createSSRApp({ ssrRender: renderAdmin, data: () => ({ ...sells, isDesktop: true, redeemBusy: false, redeemCodeInput: '', walletCircleFirm: null, walletBqtQingtian: null, isBqtBilling: bqt, walletBqtMember: bqt ? bqtMemberView(member) : null, account: { connected: true, displayName: 'Signed In' }, accountLoadState: 'ready', keyPasteOpen: false, accountUsageRows: [], teamLine: {}, accountProfile: {}, subscription, walletBalanceText: '¥123.45', membershipData: null, tierRulesOpen: false, membershipTiers: [], accountPlanLabel: '', entitlementBusy: false, accountPlatformReachable: false, accountPlatform: null }), methods: { shownName: (n) => personalName(n) || 'User', getInitial: () => 'S', formatUsageTime: v => String(v || ''), subscriptionAmount: () => '0', onRedeemCode() {}, onLoginAccount() {}, onLoginForMobile() {}, loadAccount() {}, openMembershipRules() {}, openSubscriptionAccount() {}, onRefreshEntitlements() {}, onSignOut() {} } })
+  const app = Vue.createSSRApp({ ssrRender: renderAdmin, data: () => ({ ...sells, isDesktop: true, redeemBusy: false, redeemCodeInput: '', walletCircleFirm: null, walletBqtQingtian: null, isBqtBilling: bqt, walletBqtMember: bqt ? bqtMemberView(member) : null, account: { connected: true, displayName: 'Signed In' }, accountLoadState: 'ready', keyPasteOpen: false, accountUsageRows: [], teamLine: {}, accountProfile: {}, subscription, walletBalanceText: '¥123.45', membershipData: null, tierRulesOpen: false, membershipTiers: [], accountPlanLabel: '', entitlementBusy: false, accountPlatformReachable: false, accountPlatform: null }), methods: { shownName: (n) => personalName(n) || 'User', getInitial: () => 'S', formatUsageTime: v => String(v || ''), subscriptionAmount: () => '0', hasWeeklyLimit, onRedeemCode() {}, onLoginAccount() {}, onLoginForMobile() {}, loadAccount() {}, openMembershipRules() {}, openSubscriptionAccount() {}, onRefreshEntitlements() {}, onSignOut() {} } })
   app.component('SettingsRow', { render() { return Vue.h('div', this.$slots.default?.()) } })
   app.component('SettingsSection', { props: ['title'], render() { return Vue.h('section', [this.title, this.$slots.default?.()]) } })
   app.config.globalProperties.$t = key => key

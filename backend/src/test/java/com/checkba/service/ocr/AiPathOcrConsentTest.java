@@ -96,6 +96,11 @@ class AiPathOcrConsentTest {
                 new com.checkba.service.ai.tools.ToolContext(1L, conversation, USER, null));
     }
 
+    private void inRemoteRun(String conversation) {
+        com.checkba.service.ai.tools.ToolContextHolder.set(
+                new com.checkba.service.ai.tools.ToolContext(1L, conversation, USER, null).withRemoteReadOnly(true));
+    }
+
     @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> filesOf(Map<String, Object> prompt) {
         return (List<Map<String, Object>>) prompt.get("files");
@@ -207,6 +212,42 @@ class AiPathOcrConsentTest {
         verify(ocrService, times(1)).recognizeGeneral(anyString());
         assertEquals("银行流水.jpg", again.at("/checkedFiles/0").asText(), again.toString());
         assertNull(consent.drainPending(USER, "c1"));
+    }
+
+    @Test
+    @DisplayName("从手机或网页发起的一轮（dev-board#1918）：没同意过就不上传、不弹卡，请用户到电脑上完成；电脑上同意过的照旧识别")
+    void aRemoteTurnNeitherUploadsNorAsks() throws Exception {
+        var clients = new com.checkba.service.ai.ClientCapabilityService();
+        clients.record("c1", "lowa");
+        consent.setClientCapabilities(clients);
+        inRemoteRun("c1");
+        String note = om.readTree(crossCheck.casefile_crosscheck(10L)).path("ocrConsentNote").asText();
+        verify(ocrService, never()).recognizeGeneral(anyString());
+        assertNull(consent.drainPending(USER, "c1"), "远程不弹同意");
+        assertTrue(note.contains("回到电脑上") && note.contains("未上传"), note);
+
+        // 电脑上的同样一轮：照常弹卡；在电脑上同意以后，远程可以读
+        inRun("c1");
+        crossCheck.casefile_crosscheck(10L);
+        Map<String, Object> prompt = consent.drainPending(USER, "c1");
+        assertNotNull(prompt, "电脑上照常请用户确认");
+        verify(ocrService, never()).recognizeGeneral(anyString());
+        consent.choose(USER, "c1", (String) prompt.get("decisionId"), OcrCloudConsent.CHOICE_ONCE);
+        inRemoteRun("c1");
+        crossCheck.casefile_crosscheck(10L);
+        verify(ocrService, times(1)).recognizeGeneral(anyString());
+    }
+
+    @Test
+    @DisplayName("远程一轮：设置里已允许云端识别的照旧识别；选了本地的不上传")
+    void aRemoteTurnFollowsTheSavedChoice() throws Exception {
+        inRemoteRun("c1");
+        choose("local", OcrRoutingService.VERSION);
+        crossCheck.casefile_crosscheck(10L);
+        verify(ocrService, never()).recognizeGeneral(anyString());
+        choose("cloud", OcrRoutingService.VERSION);
+        crossCheck.casefile_crosscheck(10L);
+        verify(ocrService, times(1)).recognizeGeneral(anyString());
     }
 
     @Test

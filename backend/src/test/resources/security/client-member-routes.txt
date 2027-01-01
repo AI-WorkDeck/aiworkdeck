@@ -28,7 +28,10 @@ DELETE /api/addin/git-links/{id}
 GET /api/agent/harness/evolutions
 GET /api/ai/conversations
 GET /api/ai/memory/spaces                                # their personal memory; the project's memory as unavailable, without its id
+GET /api/ai/conversations/recent                         # their own conversations; without the projects they are a client in
 GET /api/ai/conversations/search
+GET /api/ai/visible-label                                # the label setting of this app and whether an answer carries the label; no content
+POST /api/ai/visible-label/copied                        # a note on this computer that the caller copied an answer; empty reply
 GET /api/mobile/assignments/inbox
 GET /api/mobile/assignments/inbox/{id}
 GET /api/mobile/assistant/desktop-copies/pending
@@ -69,6 +72,7 @@ POST /api/projects/ensure-addin-default
 POST /api/projects/scratch
 POST /api/projects/{projectId}/files/ocr/cancel          # the caller's own job
 POST /api/activity/log                                   # the caller's own activity
+POST /api/account/closure-confirmations                  # closing the caller's own account; only projects they own are kept, the answer is empty
 POST /api/addin/panes/bye                                # the caller's own window
 POST /api/agent/office/result                            # answers a request of the caller's own conversation
 POST /api/ai/agent/editor-result                         # same

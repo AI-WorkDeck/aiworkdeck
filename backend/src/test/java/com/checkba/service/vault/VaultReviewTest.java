@@ -18,6 +18,9 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
 /** 知识库方案 A（dev-board#2472）：已核 / 待核、存入人不能自核、客户名称替换、问知识库。 */
@@ -77,6 +80,19 @@ class VaultReviewTest {
         String out = VaultReview.withProps("# 只有正文\n", Map.of(VaultReview.REVIEW, "checked"));
         assertEquals("---\nawd-review: \"checked\"\n---\n# 只有正文\n", out);
         assertTrue(VaultReview.isChecked(VaultReview.props(out)));
+    }
+
+    /** dev-board#2018: saving an AI answer to the vault must not leave a leading blank line before line 1 of the body. */
+    @Test
+    void stripLeadingBlankLinesRemovesLeadingEmptyLinesBeforeSaving() {
+        assertEquals("# 诉讼流程\n1. 起诉\n", VaultReview.stripLeadingBlankLines("\n\n# 诉讼流程\n1. 起诉\n"));
+        assertEquals("正文第一行\n\n第二段", VaultReview.stripLeadingBlankLines("  \r\n\t\n正文第一行\n\n第二段"));
+        assertEquals("    indented code\n", VaultReview.stripLeadingBlankLines("    indented code\n"));
+        assertEquals("---\ntags:\n  - a\n---\n# 标题\n",
+                VaultReview.stripLeadingBlankLines("---\ntags:\n  - a\n---\n\n\n# 标题\n"));
+        String saved = VaultReview.withProps(VaultReview.stripLeadingBlankLines("\n\n# 诉讼流程\n内容\n"),
+                Map.of(VaultReview.REVIEW, "pending"));
+        assertEquals("---\nawd-review: \"pending\"\n---\n# 诉讼流程\n内容\n", saved);
     }
 
     @Test
@@ -305,6 +321,127 @@ class VaultReviewTest {
     void aSummaryFailureDoesNotBlockSaving() {
         VaultAskService asker = new VaultAskService(vault, mock(VaultKnowledgeService.class), review, VaultAiMarksTest.nothing(),
                 (u, s, q) -> { throw new IllegalStateException("offline"); });
-        assertNull(asker.summary(1L, "# 文件\n内容"));
+        assertNull(asker.summary(1L, "# 文件\n内容", "模板"));
+    }
+
+    /** dev-board#2669: a question does not wait for the website; what it hears in the background counts from the next one on. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void aQuestionUsesTheLastKnownTeamAndLooksItUpInTheBackground() throws Exception {
+        com.checkba.service.account.AccountService account = mock(com.checkba.service.account.AccountService.class);
+        ObjectProvider<com.checkba.service.account.AccountService> accounts = mock(ObjectProvider.class);
+        when(accounts.getIfAvailable()).thenReturn(account);
+        org.springframework.test.util.ReflectionTestUtils.setField(vault, "account", accounts);
+        vault.create("规矩.md", "律师函落款写律所全称。", false);
+        List<String> sent = new java.util.ArrayList<>();
+        VaultAskService asker = new VaultAskService(vault, mock(VaultKnowledgeService.class), new VaultReviewService(vault, accounts), VaultAiMarksTest.nothing(), (u, sys, user) -> {
+            sent.add(user);
+            return "{}";
+        });
+        Map<String, Object> left = new LinkedHashMap<>();
+        left.put("team", null);
+        left.put("invites", List.of());
+        var release = new java.util.concurrent.CountDownLatch(1);
+        when(account.fetchTeam()).thenAnswer(call -> {
+            release.await(20, java.util.concurrent.TimeUnit.SECONDS);
+            return left;
+        });
+        try {
+            for (int i = 0; i < 2; i++) assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> asker.ask(1L, "落款怎么写"));
+        } finally {
+            release.countDown();
+        }
+        assertEquals(2, sent.size(), "answered from the last known team while the website is slow");
+        assertTrue(sent.get(1).contains("律所全称"));
+        for (int i = 0; i < 100 && !"personal".equals(vault.scope()); i++) Thread.sleep(50);
+        assertEquals("personal", vault.scope());
+        verify(account, times(1)).fetchTeam(); // one at a time
+        asker.ask(1L, "落款怎么写");
+        assertEquals(2, sent.size(), "nothing to read any more, so the model is not asked");
+    }
+
+    @Test
+    void aQuestionSoonAfterAnAnswerDoesNotAskAgain() {
+        vault.teamAnswered(vault.askTeam(), new TeamAnswer("team:7", "争议解决组"), false);
+        assertFalse(vault.teamAnswerOlderThan(VaultService.TEAM_REFRESH_MILLIS));
+        assertTrue(vault.teamAnswerOlderThan(0));
+    }
+
+    /** Review of #2577: the website may say "you left" while the request is being prepared; the old team's notes are not sent. */
+    @Test
+    void askNeverSendsTheNotesOfATeamLeftWhileTheRequestIsPrepared() throws Exception {
+        vault.create("规矩.md", "律师函落款写律所全称。", false);
+        com.checkba.service.ai.ChatModelFactory models = mock(com.checkba.service.ai.ChatModelFactory.class);
+        Map<String, Object> left = new LinkedHashMap<>();
+        left.put("team", null);
+        left.put("invites", List.of());
+        doAnswer(call -> {
+            vault.teamAnswered(vault.askTeam(), TeamAnswer.ofAccount(left), false); // arrives between the last check and the send
+            return null;
+        }).when(models).ensurePaidAccess(1L);
+        List<String> sent = new java.util.ArrayList<>();
+        dev.langchain4j.model.chat.ChatLanguageModel model = mock(dev.langchain4j.model.chat.ChatLanguageModel.class);
+        when(model.generate(anyList())).thenAnswer(call -> {
+            sent.add(String.valueOf(call.getArgument(0, List.class)));
+            return dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("{\"answer\":\"x\",\"used\":[]}"));
+        });
+        when(models.getChatModel(any(), any(java.time.Duration.class))).thenReturn(model);
+        VaultAskService asker = new VaultAskService(vault, mock(VaultKnowledgeService.class), review, VaultAiMarksTest.nothing(), models,
+                mock(com.checkba.service.ai.TokenUsageService.class), mock(com.checkba.service.ai.LocalModelCheck.class));
+
+        VaultAskService.Answer a = asker.ask(1L, "落款怎么写");
+
+        assertEquals("personal", vault.scope());
+        assertTrue(sent.stream().noneMatch(m -> m.contains("律所全称")), "the departed team's note reached the AI request: " + sent);
+        assertEquals(0, a.total(), "asked again in the knowledge base chosen now");
+    }
+
+    /** Review of #2577: a knowledge base that keeps changing is tried a few times, not until the stack runs out. */
+    @Test
+    void askGivesUpWhenTheKnowledgeBaseKeepsChanging() throws Exception {
+        vault.create("规矩.md", "律师函落款写律所全称。", false);
+        VaultService flapping = spy(vault);
+        doReturn(false).when(flapping).isSelected(anyLong());
+        List<String> sent = new java.util.ArrayList<>();
+        VaultAskService asker = new VaultAskService(flapping, mock(VaultKnowledgeService.class), review, VaultAiMarksTest.nothing(),
+                (u, sys, user) -> { sent.add(user); return "{}"; });
+        VaultService.VaultException e = assertThrows(VaultService.VaultException.class, () -> asker.ask(1L, "落款怎么写"));
+        assertEquals("vault_changed", e.code());
+        assertTrue(sent.isEmpty());
+        verify(flapping, atMost(VaultService.SELECTION_TRIES)).tree();
+    }
+
+    @Test
+    void askAnswersOnceTheKnowledgeBaseSettles() throws Exception {
+        vault.create("规矩.md", "律师函落款写律所全称。", false);
+        VaultService settling = spy(vault);
+        doReturn(false, true).when(settling).isSelected(anyLong());
+        List<String> sent = new java.util.ArrayList<>();
+        VaultAskService asker = new VaultAskService(settling, mock(VaultKnowledgeService.class), review, VaultAiMarksTest.nothing(),
+                (u, sys, user) -> { sent.add(user); return "{\"answer\":\"写全称\",\"used\":[]}"; });
+        assertEquals("写全称", asker.ask(1L, "落款怎么写").answer());
+        assertEquals(1, sent.size());
+    }
+
+    @Test
+    void homeGivesUpWhenTheKnowledgeBaseKeepsChanging() throws Exception {
+        vault.create("范本/a.md", "# a\n", false);
+        VaultService flapping = spy(vault);
+        doReturn(false).when(flapping).isSelected(anyLong());
+        VaultReviewService flappingReview = new VaultReviewService(flapping, mock(ObjectProvider.class));
+        flappingReview.setTeamForTest(new VaultReviewService.Team(true, "组", "", 3, "ADMIN", "acc-lin", "林"));
+        VaultService.VaultException e = assertThrows(VaultService.VaultException.class, flappingReview::home);
+        assertEquals("vault_changed", e.code());
+        verify(flapping, atMost(VaultService.SELECTION_TRIES)).tree();
+    }
+
+    @Test
+    void homeListsTheNotesOnceTheKnowledgeBaseSettles() throws Exception {
+        vault.create("范本/a.md", "# a\n", false);
+        VaultService settling = spy(vault);
+        doReturn(false, true).when(settling).isSelected(anyLong());
+        VaultReviewService settlingReview = new VaultReviewService(settling, mock(ObjectProvider.class));
+        settlingReview.setTeamForTest(new VaultReviewService.Team(true, "组", "", 3, "ADMIN", "acc-lin", "林"));
+        assertEquals(1, settlingReview.home().total());
     }
 }

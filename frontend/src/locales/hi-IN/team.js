@@ -223,6 +223,7 @@ export default {
   "memoryNoFirm": "टीम किसी फ़र्म में नहीं है",
   "memoryReasonNoProject": "पहले कोई प्रोजेक्ट खोलें",
   "memoryReasonProjectForbidden": "इस प्रोजेक्ट तक पहुँच नहीं है",
+  "memoryReasonProjectOwnerless": "इस प्रोजेक्ट का अभी कोई स्वामी नहीं है",
   "memoryReasonTemporarilyUnavailable": "अस्थायी रूप से उपलब्ध नहीं",
   "memoryReasonNotConnected": "[[brand]] खाते में साइन इन नहीं है",
   "memoryReasonSharedUnconfigured": "इस सर्वर पर सेट अप नहीं है",

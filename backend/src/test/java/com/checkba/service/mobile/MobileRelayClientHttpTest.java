@@ -235,6 +235,8 @@ class MobileRelayClientHttpTest {
         });
         when(projectFileService.createFolder(anyLong(), any(), anyString(), anyLong()))
                 .thenAnswer(inv -> addNode(inv.getArgument(1), inv.getArgument(2), true));
+        when(projectFileService.createFolderQuietly(anyLong(), any(), anyString(), anyLong()))
+                .thenAnswer(inv -> addNode(inv.getArgument(1), inv.getArgument(2), true));
         when(projectFileService.createFile(anyLong(), any(), anyString(), anyString(), anyLong(), any(), any(), anyLong()))
                 .thenAnswer(inv -> {
                     callOrder.add("createFile:" + inv.getArgument(2));
@@ -286,9 +288,9 @@ class MobileRelayClientHttpTest {
             callOrder.add("moveNew:" + inv.getArgument(0) + "->" + inv.getArgument(1));
             return null;
         }).when(storageService).moveNew(anyString(), anyString());
-        when(projectFileService.createOrUpdateFile(anyLong(), any(), anyString(), anyString(), anyLong(), any(), any(), anyLong()))
+        when(projectFileService.registerMirroredFile(anyLong(), any(), anyString(), anyString(), anyLong(), any(), anyLong()))
                 .thenAnswer(inv -> {
-                    callOrder.add("createOrUpdateFile:" + inv.getArgument(2));
+                    callOrder.add("registerMirroredFile:" + inv.getArgument(2));
                     ProjectFile f = addNode(inv.getArgument(1), inv.getArgument(2), false);
                     f.setFileType(inv.getArgument(3));
                     f.setFilePath(inv.getArgument(5));
@@ -328,6 +330,10 @@ class MobileRelayClientHttpTest {
                 "https://www.aiworkdeck.com", stateDir.toString(),
                 accountService, localIdentityService, projectRepository,
                 projectFileService, storageServiceFactory, projectAiMessageService, desktopRefHandler));
+        var localProjects = mock(com.checkba.service.LocalProjectService.class);
+        when(localProjects.withReconciliationLock(anyLong(), any())).thenAnswer(inv ->
+                ((java.util.function.Supplier<?>) inv.getArgument(1)).get());
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "localProjects", localProjects);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "documentMirror", new DocumentMirrorWriter(
                 storageServiceFactory, new com.checkba.version.WorkSessionService(
                         mock(com.checkba.version.ProjectRepoService.class), null, null, null, null, null)));
@@ -1325,7 +1331,7 @@ class MobileRelayClientHttpTest {
     @DisplayName("document 类型：落「插件文档/<原名>」固定路径，temp save → 原子 move → 建/更库 → ACK 的顺序")
     void documentMirrorLandsWithAtomicOverwrite() {
         inboxJson = "[{\"id\":21,\"projectKey\":\"42\",\"clientMediaId\":\"" + MEDIA_ID + "\","
-                + "\"fileName\":\"股权转让协议.docx\",\"mediaType\":\"document\",\"fileSize\":9}]";
+                + "\"fileName\":\"股权转让协议.docx\",\"mediaType\":\"document\",\"fileSize\":10}]";
         when(storageService.exists("projects/42/插件文档/股权转让协议.docx")).thenReturn(false);
         when(storageService.load(anyString())).thenReturn(new ByteArrayResource("JPEG-BYTES".getBytes(StandardCharsets.UTF_8)));
         service().pollInbox();
@@ -1338,9 +1344,9 @@ class MobileRelayClientHttpTest {
                 "move 必须从临时 key 顶替到无 marker 的最终路径（路径唯一是覆盖语义的锚点）");
         int saveIdx = callOrder.indexOf("save:" + tmpKey);
         int moveIdx = callOrder.indexOf(moveStep);
-        int dbIdx = callOrder.indexOf("createOrUpdateFile:股权转让协议.docx");
+        int dbIdx = callOrder.indexOf("registerMirroredFile:股权转让协议.docx");
         assertTrue(saveIdx >= 0 && moveIdx > saveIdx && dbIdx > moveIdx,
-                "顺序必须是 save→move→createOrUpdateFile（字节先落、库后动），实际：" + callOrder);
+                "顺序必须是 save→move→registerMirroredFile（字节先落、库后动），实际：" + callOrder);
         assertEquals(1, acked.size(), "落盘完成才 ACK");
     }
 
@@ -1354,7 +1360,7 @@ class MobileRelayClientHttpTest {
         service().pollInbox();
 
         assertTrue(acked.isEmpty(), "没落成不许 ACK（留在中转区下轮重试）");
-        assertTrue(callOrder.stream().noneMatch(s -> s.startsWith("createOrUpdateFile:")),
+        assertTrue(callOrder.stream().noneMatch(s -> s.startsWith("registerMirroredFile:")),
                 "字节没落好绝不动库");
     }
 
@@ -1456,24 +1462,27 @@ class MobileRelayClientHttpTest {
         verify(storageService, never()).load("synthetic/script.exe");
     }
 
+    /** dev-board#3025: deleting a project has its own purge marker; one that is merely not in the index keeps its backups. */
     @Test
-    void backupRemovesDeletedProjectsOnlyAfterSuccessfulLocalScan() {
+    void backupOfAProjectThatIsNotOnThisComputerIsKept() throws Exception {
         server.createContext("/api/mobile/backup-consent", ex -> respond(ex, 200, "{\"enabled\":true,\"subscriptionActive\":true}"));
         AtomicInteger deletes = new AtomicInteger();
         server.createContext("/api/mobile/backup/manifest", ex -> respond(ex, 200, "{\"code\":0}"));
         server.createContext("/api/mobile/backup/files", ex -> {
             if (ex.getRequestMethod().equals("DELETE")) { deletes.incrementAndGet(); respond(ex, 200, "{\"code\":0}"); }
-            else respond(ex, 200, "{\"files\":[{\"id\":\"10\",\"projectKey\":\"99\"}]}");
+            else respond(ex, 200, "{\"files\":[{\"id\":\"10\",\"projectKey\":\"99\"},{\"id\":\"11\",\"projectKey\":\"98\"}]}");
         });
         var client = service();
-        when(projectFileService.getFileTree(42L)).thenThrow(new IllegalStateException("unavailable"));
-        client.syncFileBackups(); assertEquals(0, deletes.get());
-        doReturn(List.of()).when(projectFileService).getFileTree(42L);
-        client.syncFileBackups(); assertEquals(1, deletes.get());
+        var markers = mock(MobileDirectoryPurgeMarkers.class);
+        when(markers.pending()).thenReturn(List.of(98L));
+        org.springframework.test.util.ReflectionTestUtils.setField(client, "directoryPurgeMarkers", markers);
+        client.syncFileBackups();
+        assertEquals(0, deletes.get());
+        assertEquals(1, client.backupConsent().path("missingBackups").asInt(), "the project being deleted is not missing");
     }
 
     @Test
-    void backupDeletesObsoleteCopyWhenFileExceedsTransferLimit() throws Exception {
+    void backupKeepsTheEarlierCopyWhenFileExceedsTransferLimit() throws Exception {
         server.createContext("/api/mobile/backup-consent", ex -> respond(ex, 200, "{\"enabled\":true,\"subscriptionActive\":true}"));
         var file = addNode(null, "large.pdf", false);
         file.setFilePath("synthetic/large.pdf");
@@ -1487,7 +1496,7 @@ class MobileRelayClientHttpTest {
             else respond(ex, 200, "{\"files\":[{\"id\":\"" + file.getId() + "\",\"projectKey\":\"42\"}]}");
         });
         service().syncFileBackups();
-        assertEquals(1, deletes.get());
+        assertEquals(0, deletes.get());
         verify(resource, never()).getInputStream();
     }
 
@@ -1591,6 +1600,169 @@ class MobileRelayClientHttpTest {
         client.syncVersionObjectBackups();
         assertTrue(events.get(0).startsWith("DELETE "), events.toString());
         verify(objects).clearCloudPurge(7L);
+    }
+
+    /** dev-board#2265: without a plan nothing is read or uploaded, but history deleted here still leaves the cloud. */
+    @Test
+    void deletedHistoryIsStillPurgedAfterThePlanEnded() throws Exception {
+        var consent=new java.util.concurrent.atomic.AtomicReference<>("{\"enabled\":false,\"subscriptionActive\":false,\"cloudAccess\":{\"canWrite\":false,\"canRead\":true}}");
+        server.createContext("/api/mobile/backup-consent", ex -> respond(ex,200,consent.get()));
+        var objects=mock(com.checkba.version.objects.LocalVersionObjectStore.class);
+        when(objects.pendingCloudPurges()).thenReturn(List.of(7L));
+        List<String> events=java.util.Collections.synchronizedList(new ArrayList<>());
+        server.createContext("/api/mobile/backup/version-objects", ex->{events.add(ex.getRequestMethod());respond(ex,200,"{\"pendingDeletion\":1}");});
+        var client=service();org.springframework.test.util.ReflectionTestUtils.setField(client,"versionObjectStore",objects);
+        client.syncVersionObjectBackups();
+        assertTrue(events.isEmpty(),"backup is off: nothing to say to the cloud");
+        consent.set(consent.get().replace("\"enabled\":false","\"enabled\":true"));
+        client.syncVersionObjectBackups();
+        assertEquals(List.of("DELETE"),events);
+        verify(objects).clearCloudPurge(7L);verify(objects,never()).list(anyLong());
+        assertEquals("disabled",client.backupConsent().path("objectBackup").path("state").asText());
+    }
+
+    /**
+     * dev-board#2265, plan ended with backup still on: a real project folder, its index rows and the cloud list.
+     * Every request other than reading the list and DELETE is recorded as a write.
+     */
+    private final class EndedPlan {
+        final Path root = stateDir.resolve("matter");
+        final List<String> removed = new CopyOnWriteArrayList<>();
+        final List<String> writes = new CopyOnWriteArrayList<>();
+        final List<Map<String, Object>> copies = new ArrayList<>();
+        final Project project = projectRepository.findById(42L).orElseThrow();
+        final List<com.checkba.model.entity.HandDeletedFile> byHand = new ArrayList<>();
+        final com.checkba.repository.HandDeletedFileRepository records = mock(com.checkba.repository.HandDeletedFileRepository.class);
+        volatile Runnable whenListed = () -> { };
+        MobileRelayClientService client;
+        String device;
+
+        EndedPlan() throws Exception {
+            Files.createDirectories(root);
+            when(records.findAll()).thenAnswer(inv -> List.copyOf(byHand));
+            when(projectFileService.filesIncludingRecycled(42L)).thenAnswer(inv -> tree.stream().filter(f -> !f.getIsFolder()).toList());
+            when(projectFileService.getFileTree(42L)).thenAnswer(inv -> tree.stream().filter(f -> !Boolean.TRUE.equals(f.getIsDeleted())).toList());
+            when(storageService.exists(anyString())).thenAnswer(inv -> Files.exists(root.resolve(inv.getArgument(0, String.class))));
+            when(storageService.load(anyString())).thenAnswer(inv -> new org.springframework.core.io.FileSystemResource(root.resolve(inv.getArgument(0, String.class))));
+            server.createContext("/api/mobile/backup-consent", ex -> respond(ex, 200,
+                    "{\"enabled\":true,\"subscriptionActive\":false,\"cloudAccess\":{\"canWrite\":false,\"canRead\":true,\"reason\":\"subscription\"}}"));
+            server.createContext("/api/mobile/backup/", ex -> {
+                String query = String.valueOf(ex.getRequestURI().getRawQuery());
+                if (ex.getRequestMethod().equals("DELETE")) {
+                    removed.add(query.replaceAll(".*fileId=", "")); respond(ex, 200, "{\"code\":0}");
+                } else if (ex.getRequestMethod().equals("GET")) {
+                    // As the cloud does: only the copies this device made.
+                    var mine = query.contains("deviceId=" + device) ? copies : List.of();
+                    whenListed.run();
+                    respond(ex, 200, new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(Map.of("files", mine)));
+                } else { writes.add(ex.getRequestURI().getPath()); respond(ex, 200, "{\"code\":0}"); }
+            });
+            client = service();
+            device = client.deviceId();
+            org.springframework.test.util.ReflectionTestUtils.setField(client, "handDeletedFiles", records);
+        }
+
+        /** A file on disk, in the index and in the cloud. */
+        ProjectFile backedUp(String name) throws Exception {
+            byte[] bytes = ("synthetic " + name).getBytes(StandardCharsets.UTF_8);
+            ProjectFile file = addNode(null, name, false);
+            file.setUid(java.util.UUID.randomUUID().toString()); file.setFilePath(name); file.setFileSize((long) bytes.length);
+            Files.write(root.resolve(name), bytes);
+            copies.add(new java.util.HashMap<>(Map.of("id", file.getId().toString(), "projectKey", "42", "uid", file.getUid(), "name", name,
+                    "path", name, "size", bytes.length, "sha256", java.util.HexFormat.of().formatHex(digest(bytes)))));
+            return file;
+        }
+
+        /** Deleted in Finder: the folder check has already dropped the row. */
+        void deleteOutside(ProjectFile file) throws Exception { Files.delete(root.resolve(file.getFilePath())); tree.remove(file); }
+
+        /** Deleted by the user in the app: in the recycle bin, bytes in place. */
+        void deleteInApp(ProjectFile file) {
+            file.setIsDeleted(true);
+            var record = new com.checkba.model.entity.HandDeletedFile();
+            record.setProjectId(42L); record.setFileUid(file.getUid());
+            byHand.add(record);
+        }
+
+        void sync(String... expected) {
+            removed.clear();
+            client.syncFileBackups();
+            assertEquals(List.of(expected), removed);
+            assertTrue(writes.isEmpty(), "nothing may be uploaded without a plan: " + writes);
+        }
+    }
+
+    @Test
+    void afterThePlanEndedOnlyFilesDeletedInTheAppLeaveTheCloudAndNothingIsUploaded() throws Exception {
+        var ended = new EndedPlan();
+        ended.backedUp("kept.pdf"); ProjectFile outside = ended.backedUp("outside.pdf"), inApp = ended.backedUp("in-app.pdf");
+        ended.sync();
+        ended.deleteOutside(outside);
+        ended.deleteInApp(inApp);
+        Files.writeString(ended.root.resolve("kept.pdf"), "edited after expiry");
+        // Another file now has this number: what was deleted by hand is not the file that was backed up.
+        ProjectFile reused = ended.backedUp("reused.pdf"); reused.setUid(java.util.UUID.randomUUID().toString()); ended.deleteInApp(reused);
+        ended.sync(inApp.getId().toString());
+        verify(ended.records).deleteAll(List.of(ended.byHand.get(0)));
+        assertEquals(2, ended.client.backupConsent().path("missingBackups").asInt());
+        assertTrue(dirBodies.isEmpty());
+    }
+
+    @Test
+    void afterThePlanEndedAFailedListingRemovesNothing() throws Exception {
+        var ended = new EndedPlan();
+        ended.backedUp("kept.pdf"); ProjectFile gone = ended.backedUp("gone.pdf"); ended.deleteInApp(gone);
+        // The project with the deleted file lists fine; another one fails afterwards.
+        Project other = new Project(); other.setId(43L); other.setUserId(7L); other.setName("Other");
+        when(projectRepository.findByUserIdOrderByCreatedAtDesc(7L)).thenReturn(List.of(ended.project, other));
+        when(projectFileService.filesIncludingRecycled(43L)).thenThrow(new IllegalStateException("database busy"));
+        ended.sync();
+        doReturn(List.of()).when(projectFileService).filesIncludingRecycled(43L);
+        ended.sync(gone.getId().toString());
+    }
+
+    @Test
+    void afterThePlanEndedAnotherComputerRemovesNothing() throws Exception {
+        var ended = new EndedPlan();
+        ended.backedUp("kept.pdf"); ProjectFile gone = ended.backedUp("gone.pdf"); ended.deleteInApp(gone);
+        // Another computer: its own device id, so the old computer's copies are never even listed.
+        var here = ended.client;
+        Path elsewhere = Files.createDirectories(stateDir.resolve("new-computer"));
+        ended.client = track(new MobileRelayClientService(true, true, baseUrl, "https://www.aiworkdeck.com", elsewhere.toString(),
+                accountService, localIdentityService, projectRepository, projectFileService, storageServiceFactory, projectAiMessageService, desktopRefHandler));
+        org.springframework.test.util.ReflectionTestUtils.setField(ended.client, "handDeletedFiles", ended.records);
+        assertNotEquals(here.deviceId(), ended.client.deviceId());
+        ended.sync();
+        ended.client = here;
+        ended.sync(gone.getId().toString());
+    }
+
+    @Test
+    void afterThePlanEndedSignedOutOrSwitchedAccountsRemoveNothing() throws Exception {
+        var ended = new EndedPlan();
+        ended.backedUp("kept.pdf"); ended.deleteInApp(ended.backedUp("gone.pdf"));
+        String key = accountService.currentKeyOrNull(), fingerprint = accountService.accountFingerprintOrNull();
+        when(accountService.currentKeyOrNull()).thenReturn(null);
+        when(accountService.accountFingerprintOrNull()).thenReturn(null);
+        ended.sync();
+        when(accountService.currentKeyOrNull()).thenReturn(key);
+        when(accountService.accountFingerprintOrNull()).thenReturn(fingerprint);
+        ended.whenListed = () -> when(accountService.accountFingerprintOrNull()).thenReturn("another-account");
+        ended.sync();
+    }
+
+    /** dev-board#3025: large version files that are only missing here are never deleted from the cloud; that takes an explicit history deletion. */
+    @Test
+    void versionObjectsMissingOnThisComputerAreNeverDeletedFromTheCloud() throws Exception {
+        server.createContext("/api/mobile/backup-consent", ex -> respond(ex,200,"{\"enabled\":true,\"subscriptionActive\":true}"));
+        List<String> calls=java.util.Collections.synchronizedList(new ArrayList<>());
+        server.createContext("/api/mobile/backup/version-objects", ex->{calls.add(ex.getRequestMethod());respond(ex,200,"{\"parts\":[],\"complete\":true}");});
+        var objects=mock(com.checkba.version.objects.LocalVersionObjectStore.class);
+        when(objects.list(42L)).thenReturn(List.of(new com.checkba.version.objects.LocalVersionObjectStore.ObjectRef("a".repeat(64),3)),List.of());
+        var client=service();org.springframework.test.util.ReflectionTestUtils.setField(client,"versionObjectStore",objects);
+        client.syncVersionObjectBackups();client.syncVersionObjectBackups();
+        assertEquals(List.of("GET"),calls);
+        assertEquals("synced",client.backupConsent().path("objectBackup").path("state").asText());
     }
 
     /** dev-board#2240 review F1: one account's full quota must not pause or label another account's backups. */
@@ -1812,5 +1984,185 @@ class MobileRelayClientHttpTest {
         corrupt.set(false);client.restoreVersionObject(42L,ref);
         try(var input=store.open(42L,ref.sha256())){assertArrayEquals(original,input.readAllBytes());}
         assertThrows(IllegalArgumentException.class,()->client.restoreVersionObject(999L,ref));
+    }
+
+    // ==================== 历史大文件分块直连（dev-board#2939） ====================
+
+    private static final String DIRECT_HOST = "files-dl.acmedesk.example";
+
+    /** 云端、对象存储与桌面端：对象已备份完成，本机的那份已删。对象存储用同一个本机端口顶替，地址本身照真的核。 */
+    private final class DirectRig {
+        final byte[] original;
+        final com.checkba.version.objects.LocalVersionObjectStore store;
+        final com.checkba.version.objects.LocalVersionObjectStore.ObjectRef ref;
+        final MobileRelayClientService client;
+        final AtomicInteger asked = new AtomicInteger(), relayed = new AtomicInteger(), partFiles = new AtomicInteger();
+        volatile boolean tempFull;
+        final List<com.sun.net.httpserver.Headers> bucketRequests = new CopyOnWriteArrayList<>();
+        final AtomicLong now = new AtomicLong(1_000);
+        volatile int offerStatus = 200;
+        volatile boolean offered = true;
+        volatile java.util.function.IntPredicate corrupt = index -> false;
+        volatile Runnable beforeBucketAnswers = () -> { };
+
+        private static int partNumber(String text) {
+            try {
+                return Integer.parseInt(text);
+            } catch (NumberFormatException notANumber) {
+                throw new AssertionError("请求的分块编号不是数字: " + text, notANumber);
+            }
+        }
+
+        DirectRig(int size) throws Exception {
+            original = new byte[size];
+            new java.util.Random(7).nextBytes(original);
+            var resolver = mock(com.checkba.storage.ProjectStorageResolver.class);
+            when(resolver.globalRoot()).thenReturn(stateDir.resolve("version-storage"));
+            store = new com.checkba.version.objects.LocalVersionObjectStore(resolver);
+            ref = store.put(42L, new java.io.ByteArrayInputStream(original));
+            server.createContext("/api/mobile/backup/version-objects/", ex -> {
+                String path = ex.getRequestURI().getPath();
+                if (path.endsWith("/direct")) {
+                    asked.incrementAndGet();
+                    int index = partNumber(path.split("/parts/")[1].split("/")[0]);
+                    byte[] part = part(index);
+                    respond(ex, offerStatus, offered ? "{\"direct\":true,\"url\":\"https://" + DIRECT_HOST + "/bucket/" + index
+                            + "?x-oss-signature=SYNTHETIC-SIGNATURE\",\"size\":" + part.length + ",\"sha256\":\""
+                            + java.util.HexFormat.of().formatHex(digest(part)) + "\"}" : "{\"direct\":false}");
+                } else if (path.contains("/parts/")) {
+                    relayed.incrementAndGet();
+                    bytes(ex, part(partNumber(path.split("/parts/")[1])));
+                } else respond(ex, 200, "{\"complete\":true,\"sha256\":\"" + ref.sha256() + "\",\"size\":" + ref.size() + "}");
+            });
+            server.createContext("/bucket/", ex -> {
+                bucketRequests.add(ex.getRequestHeaders());
+                beforeBucketAnswers.run();
+                int index = partNumber(ex.getRequestURI().getPath().substring("/bucket/".length()));
+                byte[] part = part(index);
+                if (corrupt.test(index)) part[part.length - 1] ^= 1;
+                bytes(ex, part);
+            });
+            client = service();
+            org.springframework.test.util.ReflectionTestUtils.setField(client, "versionObjectStore", store);
+            org.springframework.test.util.ReflectionTestUtils.setField(client, "directDownloads", new DirectDownloader(now::get) {
+                @Override java.net.URI address(String url, java.util.Collection<String> hosts) throws java.io.IOException {
+                    var real = super.address(url, hosts);
+                    return java.net.URI.create(baseUrl + real.getRawPath() + "?" + real.getRawQuery());
+                }
+
+                @Override java.nio.file.Path newPart() throws java.io.IOException {
+                    if (tempFull) throw new java.io.IOException("No space left on device");
+                    partFiles.incrementAndGet();
+                    return super.newPart();
+                }
+            });
+        }
+
+        private byte[] part(int index) {
+            int start = (int) (index * MobileVersionObjectService.PART_BYTES);
+            return java.util.Arrays.copyOfRange(original, start, (int) Math.min(original.length, start + MobileVersionObjectService.PART_BYTES));
+        }
+
+        private void bytes(com.sun.net.httpserver.HttpExchange ex, byte[] part) throws java.io.IOException {
+            ex.getResponseHeaders().add("Content-Type", "application/octet-stream");
+            ex.sendResponseHeaders(200, part.length);
+            try (OutputStream out = ex.getResponseBody()) { out.write(part); }
+            ex.close();
+        }
+
+        void restore() throws Exception {
+            java.nio.file.Files.deleteIfExists(store.path(42L, ref.sha256()));
+            client.restoreVersionObject(42L, ref);
+            try (var input = store.open(42L, ref.sha256())) { assertArrayEquals(original, input.readAllBytes()); }
+        }
+    }
+
+    private static void withDirectHost(com.checkba.brand.BrandTestSupport.Code code) throws Exception {
+        com.checkba.brand.BrandTestSupport.withChange("acme", brand -> ((com.fasterxml.jackson.databind.node.ObjectNode)
+                brand.at("/sites/cn/hosts")).putArray("fileDownloads").add(DIRECT_HOST), code);
+    }
+
+    @Test
+    void versionObjectDirectMixesGoodDirectPartsWithServerPartsAndSendsNoCredentials() throws Exception {
+        withDirectHost(() -> {
+            var rig = new DirectRig((int) MobileVersionObjectService.PART_BYTES + 7);
+            rig.restore();
+            assertEquals(2, rig.bucketRequests.size());
+            assertEquals(0, rig.relayed.get(), "两块都直接取到，不再经服务器");
+            for (var headers : rig.bucketRequests) for (String name : List.of("X-Session-Id", "Authorization", "Cookie", "X-Cloud-Epoch", "Referer")) {
+                assertFalse(headers.containsKey(name), name);
+            }
+            rig.corrupt = index -> index == 0;
+            try (var logs = new com.checkba.util.CapturedLogs(MobileRelayClientService.class.getName())) {
+                rig.restore();
+                assertTrue(logs.text().contains("Direct download"), logs.text());
+                assertFalse(logs.text().contains("SYNTHETIC-SIGNATURE") || logs.text().contains(DIRECT_HOST), logs.text());
+            }
+            assertEquals(1, rig.relayed.get(), "只有坏的那一块经服务器重取");
+        });
+    }
+
+    @Test
+    void versionObjectDirectStopsAfterThreeFailuresAndResumesHalfAnHourLater() throws Exception {
+        withDirectHost(() -> {
+            var rig = new DirectRig(40);
+            rig.corrupt = index -> true;
+            for (int i = 0; i < 5; i++) rig.restore();
+            assertEquals(3, rig.asked.get());
+            assertEquals(5, rig.relayed.get());
+            rig.corrupt = index -> false;
+            rig.now.addAndGet(DirectDownloader.PAUSE_MS);
+            rig.restore();
+            assertEquals(4, rig.asked.get());
+            assertEquals(5, rig.relayed.get());
+        });
+    }
+
+    @Test
+    void versionObjectDirectRespectsOldServersAndServersThatDoNotOfferIt() throws Exception {
+        withDirectHost(() -> {
+            var rig = new DirectRig(40);
+            rig.offered = false;
+            for (int i = 0; i < 4; i++) rig.restore();
+            assertEquals(4, rig.asked.get(), "没给地址不算失败");
+            rig.offerStatus = 404;
+            for (int i = 0; i < 3; i++) rig.restore();
+            assertEquals(5, rig.asked.get(), "旧服务器只问一次");
+            assertEquals(7, rig.relayed.get());
+            assertEquals(0, rig.bucketRequests.size());
+            assertEquals(0, rig.partFiles.get(), "确认可以直连以后才建临时文件");
+        });
+    }
+
+    @Test
+    void versionObjectDirectUsesTheServerWhenItsTemporaryFileCannotBeCreated() throws Exception {
+        withDirectHost(() -> {
+            var rig = new DirectRig(40);
+            rig.tempFull = true;
+            rig.restore();
+            assertEquals(1, rig.relayed.get());
+            assertEquals(0, rig.bucketRequests.size());
+        });
+    }
+
+    @Test
+    void versionObjectDirectNeverContinuesUnderAnotherAccount() throws Exception {
+        withDirectHost(() -> {
+            var fingerprint = new java.util.concurrent.atomic.AtomicReference<>("fp-1234");
+            when(accountService.accountFingerprintOrNull()).thenAnswer(inv -> fingerprint.get());
+            var rig = new DirectRig(40);
+            rig.beforeBucketAnswers = () -> fingerprint.set("fp-other");
+            assertThrows(IllegalArgumentException.class, rig::restore);
+            assertEquals(0, rig.relayed.get());
+            assertFalse(java.nio.file.Files.exists(rig.store.path(42L, rig.ref.sha256())));
+        });
+    }
+
+    @Test
+    void versionObjectDirectIsNotAskedForWhileTheBrandListsNoHost() throws Exception {
+        var rig = new DirectRig(40);
+        rig.restore();
+        assertEquals(0, rig.asked.get(), "默认品牌的清单是空的：不多发任何请求");
+        assertEquals(1, rig.relayed.get());
     }
 }

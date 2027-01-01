@@ -69,7 +69,7 @@ class ImAgentServiceTest {
         memory=mock(MemoryOrganizationGateway.class);models=mock(ChatModelFactory.class);usage=mock(TokenUsageService.class);model=mock(ChatLanguageModel.class);
         jobs=new java.util.concurrent.ConcurrentLinkedDeque<>();allowed=new HashMap<>();prompt=new AtomicReference<>();
         when(memory.listSpaces(anyLong())).thenAnswer(call -> allowed.getOrDefault(call.getArgument(0),List.of()));
-        when(models.getPlatformChatModel(any(Duration.class),eq(1800))).thenReturn(new ChatModelFactory.PlatformChatModel(model,"synthetic-model"));
+        when(models.getPlatformAnswerModel(any(Duration.class),eq(1800),any())).thenReturn(new ChatModelFactory.PlatformChatModel(model,"synthetic-model"));
         when(model.generate(any(ChatMessage[].class))).thenAnswer(call -> {
             assertEquals(owner,PlatformAiUserScope.current());
             assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive(), "model call must not hold a DB transaction");
@@ -83,6 +83,7 @@ class ImAgentServiceTest {
         when(projectPermissions.hasReadPermission(anyLong(),anyLong())).thenAnswer(call -> projectAccess.contains(call.getArgument(0)+":"+call.getArgument(1)));
         ReflectionTestUtils.setField(im,"projectPermissions",projectPermissions);
         ReflectionTestUtils.setField(agent,"projectPermissions",projectPermissions);
+        ReflectionTestUtils.setField(agent,"projects",projectRepository);
         projectFiles=mock(com.checkba.repository.ProjectFileRepository.class); purgedMarks=mock(com.checkba.repository.RememberedAiMarkRepository.class);
         ReflectionTestUtils.setField(agent,"projectFiles",projectFiles); ReflectionTestUtils.setField(agent,"purgedMarks",purgedMarks);
     }
@@ -121,6 +122,34 @@ class ImAgentServiceTest {
         assertEquals(projectId,conversations.findById(id).orElseThrow().getAgentProjectId()); return id;
     }
 
+    /** 权限刚核对完，案卷就被删了：不能再把私聊绑到一个已经不在的案卷上（dev-board#3032）。 */
+    @Test void aCaseDeletedJustAfterTheAccessCheckIsNeverBound() {
+        Long projectId=boundProject();
+        when(projectPermissions.hasReadPermission(projectId,owner)).thenAnswer(call -> {
+            // the deletion is another request: its own thread and transaction, not the one of the chat
+            java.util.concurrent.CompletableFuture.runAsync(() -> { if (projectRepository.existsById(projectId)) projectRepository.deleteById(projectId); }).get(20,java.util.concurrent.TimeUnit.SECONDS);
+            return true;
+        });
+        assertThrows(IllegalArgumentException.class,()->call(owner,"ensureAgent",Map.of("scope","project","scopeKey",project,"title","绑定私聊","private",true,"projectId",projectId)));
+        assertTrue(conversations.findAll().stream().noneMatch(c->projectId.equals(c.getAgentProjectId())));
+    }
+
+    /** 模型还在回答时案卷连同会话一起删掉：回答丢弃，什么都不写回来（dev-board#3032）。 */
+    @Test void anAnswerWhoseCaseIsDeletedMeanwhileWritesNothing() {
+        Long projectId=boundProject(); String id=(String)call(owner,"projectGroup",Map.of("projectId",projectId)).get("id");
+        when(model.generate(any(ChatMessage[].class))).thenAnswer(call -> {
+            new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> {
+                turns.deleteAll(turns.findAll().stream().filter(t->id.equals(t.getConversationId())).toList());
+                messages.deleteAll(messages.findAll().stream().filter(m->id.equals(m.getConversationId())).toList());
+                members.deleteAll(members.findByConversationId(id)); conversations.deleteById(id); projectRepository.deleteById(projectId);
+            });
+            return Response.from(AiMessage.from("不得送达"));
+        });
+        long source=send(owner,id,"请总结"); reply(owner,id,source); jobs.remove().run();
+        assertFalse(conversations.existsById(id)); assertTrue(turns.findById(source).isEmpty());
+        assertTrue(messages.findAll().stream().noneMatch(m->id.equals(m.getConversationId())));
+    }
+
     @Test void realProjectGroupIncludesAssistantAndClientsCanOnlyReadSharedReplies() {
         Long projectId=boundProject(); String id=(String)call(owner,"projectGroup",Map.of("projectId",projectId)).get("id");
         assertEquals(id,ensure(owner,"project","project:"+projectId,false).get("id"));
@@ -150,14 +179,14 @@ class ImAgentServiceTest {
     @Test void revokedBoundProjectBeforeGenerationNeverCallsModel() {
         Long projectId=boundProject(); String id=(String)call(owner,"projectGroup",Map.of("projectId",projectId)).get("id");
         long source=send(owner,id,"权限可撤销"); reply(owner,id,source); projectAccess.remove(projectId+":"+owner); jobs.remove().run();
-        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformChatModel(any(),anyInt());
+        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformAnswerModel(any(),anyInt(),any());
     }
 
     @Test void oldPrivateChatCanBindOnceAndRevocationBeforeGenerationBlocksModelAndEveryAction() {
         Long projectId=boundProject(); String id=bindPrivate(projectId); long source=send(owner,id,"私有资料问题");
         call(owner,"agentReply",Map.of("conversationId",id,"messageId",source,"projectContext","仅本人的授权资料"));
         projectAccess.remove(projectId+":"+owner); jobs.remove().run();
-        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformChatModel(any(),anyInt());
+        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformAnswerModel(any(),anyInt(),any());
         assertThrows(IllegalArgumentException.class,()->history(owner,id));
         assertThrows(IllegalArgumentException.class,()->ensure(owner,"project",project,true));
     }
@@ -176,7 +205,7 @@ class ImAgentServiceTest {
         Long projectId=boundProject(); String id=bindPrivate(projectId); long source=send(owner,id,"私有资料问题");
         call(owner,"agentReply",Map.of("conversationId",id,"messageId",source,"projectContext","排队前的内部材料"));
         when(projectPermissions.isClient(projectId,owner)).thenReturn(true); jobs.remove().run();
-        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformChatModel(any(),anyInt());
+        assertEquals("failed",turns.findById(source).orElseThrow().getStatus()); verify(models,never()).getPlatformAnswerModel(any(),anyInt(),any());
         assertEquals(false,call(owner,"agentInfo",Map.of("conversationId",id)).get("canRequestAgent"));
         assertThrows(IllegalArgumentException.class,()->reply(owner,id,source));
     }
@@ -351,14 +380,14 @@ class ImAgentServiceTest {
             assertNotEquals(one.get(15,java.util.concurrent.TimeUnit.SECONDS),two.get(15,java.util.concurrent.TimeUnit.SECONDS));
             assertEquals(1,jobs.size());
             assertEquals(1,java.util.stream.Stream.of(first,second).filter(turns::existsById).count());
-            jobs.remove().run();verify(models,times(1)).getPlatformChatModel(any(Duration.class),eq(1800));
+            jobs.remove().run();verify(models,times(1)).getPlatformAnswerModel(any(Duration.class),eq(1800),any());
             verify(models,never()).getChatModel(any(),any(Duration.class),any());
         } finally {workers.shutdownNow();}
     }
 
     @Test void unavailablePlatformAccountFailsWithoutFallingBackToGeneralModel() {
         String id=group();long source=send(owner,id,"问题");
-        when(models.getPlatformChatModel(any(Duration.class),eq(1800))).thenThrow(new com.checkba.service.account.AccountException(
+        when(models.getPlatformAnswerModel(any(Duration.class),eq(1800),any())).thenThrow(new com.checkba.service.account.AccountException(
                 com.checkba.service.account.AccountException.Kind.CONFLICT,"synthetic unavailable account"));
         reply(owner,id,source);jobs.remove().run();
         var turn=turns.findById(source).orElseThrow();assertEquals("failed",turn.getStatus());assertTrue(turn.getError().contains("余额"));
@@ -405,6 +434,18 @@ class ImAgentServiceTest {
         ReflectionTestUtils.setField(agent,"projectFiles",null);
         long next=send(owner,id,"再总结一次");reply(owner,id,next);jobs.remove().run();
         assertFalse(prompt.get().contains("普通协议正文"),"without the check, nothing from a project");
+    }
+
+    /** dev-board#484: the file has no mark of its own; its recording has one now. */
+    @Test void anAttachmentWrittenFromARecordingKeptFromTheAiIsNotRead() {
+        String uid=UUID.randomUUID().toString(),id=group();attach(id,"转写稿.txt","转写稿正文",uid);
+        var export=new com.checkba.model.entity.ProjectFile();export.setTranscriptRecordings("5");
+        when(projectFiles.findMadeFromTranscriptsByUid(uid)).thenReturn(List.of(export));
+        var previous=com.checkba.service.ProjectFileAccessService.decideSources(null);
+        try {
+            long source=send(owner,id,"总结附件");reply(owner,id,source);jobs.remove().run();
+            assertFalse(prompt.get().contains("转写稿正文"),prompt.get());
+        } finally {com.checkba.service.ProjectFileAccessService.decideSources(previous);}
     }
 
     @Test void anAttachmentMarkedBetweenTheQuestionAndTheAnswerIsNotSentOut() {

@@ -7,7 +7,7 @@
 #   DB_PASSWORD               PostgreSQL 专用账号口令
 #   AWD_PLATFORM_KEY_SECRET   per-user 平台 AI key 的落库加密密钥（openssl rand -base64 32；
 #                             与官网侧 AWD_KEY_ENCRYPTION_SECRET 是两把互不相干的密钥，勿复用）
-# 可选：SMS_AUTH_ENABLED + SMS_ACCESS_KEY_ID/SECRET（大陆短信）、SMS_INTL_ENABLED + TWILIO_*（境外）
+# 可选：SMS_AUTH_ENABLED + SMS_ACCESS_KEY_ID/SECRET（大陆短信；备用账号 SMS_BACKUP_*）、SMS_INTL_ENABLED + TWILIO_*（境外）
 
 server:
   port: 9696
@@ -76,6 +76,13 @@ ai:
     check: ${AI_USER_CONSENT_CHECK:asking}
   subagent:
     max-parallel: ${AI_SUBAGENT_MAX_PARALLEL:8}
+  # 闭源权重模型在服务器上的地区规则（dev-board#2990，service/ai/ServerAiRegion）：默认关，自部署的服务器不受影响。
+  # families 填 anthropic 才开；country-db 是本机的国家库文件，没有它谁都不放行。
+  region:
+    server:
+      families: ${AI_REGION_SERVER_FAMILIES:}
+      country-db: ${AI_REGION_SERVER_COUNTRY_DB:}
+      lifetime-hours: ${AI_REGION_SERVER_LIFETIME_HOURS:6}
 
 storage:
   postpaid:

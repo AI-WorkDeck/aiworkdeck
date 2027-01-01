@@ -392,7 +392,7 @@ class AgentInboxServiceTest {
         secondRequest.setContextItems(List.of(attachment));
         var second = service.submit(secondRequest, 7L);
         var third = service.submit(request("third", "release-third", "steer"), 7L);
-        service.claimPendingSteering("conv-1", "interrupted-run");
+        service.claimPendingSteering("conv-1", "interrupted-run", false);
         var later = service.submit(request("later queued", "release-later", "queue"), 7L);
         long secondRevision = second.getRevision(), laterRevision = later.getRevision();
         String payload = second.getRequestJson();
@@ -476,6 +476,22 @@ class AgentInboxServiceTest {
         assertFalse(stored.getRequestJson().contains("ownAccount"));
         assertEquals(new AgentInboxService.PendingCall("move_to_trash", "{}"),
                 service.takePendingCallByQuestionId(conv, project, 7L, "ask-2"));
+    }
+
+    /** dev-board#3111：删表格的卡存下的指纹跟着落库，重启后仍能核对；升级前出的卡没有这一项，照样取得出来。 */
+    @Test
+    void theTableSnapshotIsStoredWithTheCard() {
+        var row = started("delete the row", "k1", "run-1");
+        var call = new AgentInboxService.PendingCall("doc_table_delete", "{}", null, null, null, "0/6x3/abc");
+        service.rememberPendingCall("run-1", "ask-1", call);
+        assertEquals(call, service.takePendingCallByQuestionId(row.getConversationId(), row.getProjectId(), 7L, "ask-1"));
+
+        service.rememberPendingCall("run-1", "ask-2", new AgentInboxService.PendingCall("doc_table_delete", "{}"));
+        var stored = table.values().stream().filter(r -> r.getRequestJson().contains("_pendingCall")).findFirst().orElseThrow();
+        stored.setRequestJson(stored.getRequestJson().replace(",\"tableSnapshot\":null", ""));
+        assertFalse(stored.getRequestJson().contains("tableSnapshot"));
+        assertEquals(new AgentInboxService.PendingCall("doc_table_delete", "{}"),
+                service.takePendingCallByQuestionId(row.getConversationId(), row.getProjectId(), 7L, "ask-2"));
     }
 
     @Test

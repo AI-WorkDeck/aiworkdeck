@@ -262,6 +262,22 @@ export function createNativeOfficeSurface({ api, info, document: doc = document,
       if (event.type === 'modified') { rulers?.refresh(); reviewBalloons?.documentChanged(); assistance?.documentChanged(); schedulePaint() }
     }
   })
+  async function officeFeatures() {
+    const owner = model
+    if (!owner) return null
+    try {
+      const revisions = await request('list_revisions', { limit: 500, locate: false, documentEpoch: owner.documentEpoch })
+      const comments = await request('list_comments', { limit: 500, locate: false, documentEpoch: owner.documentEpoch })
+      if (owner !== model || !revisions.success || !comments.success || !Array.isArray(revisions.revisions) || !Number.isSafeInteger(revisions.count) || !Number.isSafeInteger(comments.count) || revisions.count >= 500 || comments.count >= 500) return null
+      let count = 0, previous = null
+      for (const item of revisions.revisions) {
+        if (!['Insert', 'Delete'].includes(item.type)) { previous = null; continue }
+        if (!previous || !item.contiguous || item.type !== previous.type || item.author !== previous.author) count++
+        previous = item
+      }
+      return { revisions: count, comments: comments.count }
+    } catch (_) { return null }
+  }
   async function execute(action, params = {}, assistanceOperation = null) {
     const previous = model, previousInput = input, previousPermission = permissionRevision
     const contextRead = (action === 'get_document_text' && params.__agent === true)
@@ -299,9 +315,13 @@ export function createNativeOfficeSurface({ api, info, document: doc = document,
         assistance?.destroy(); assistance = null
         rulers?.destroy(); rulers = null
       }
+      const featureOwner = model
+      const featureSnapshot = action === 'export_document' ? await officeFeatures() : null
+      if (action === 'export_document' && featureOwner !== model) throw Error('STALE_DOCUMENT_EXPORT')
       const result = await request(action, { ...params,
         ...(action === 'load_document' && params.bytes !== undefined ? { viewOptions: getWriterViewOptions() } : {}),
         ...(model ? { documentEpoch: model.documentEpoch } : {}) })
+      if (action === 'export_document') result.officeFeatures = featureSnapshot
       const unchangedView = action === 'set_view_options' && result.success === true && result.unchanged === true
       if (contextRead && !currentContext()) throw Error('STALE_DOCUMENT_ASSISTANCE')
       if (unchangedView && !currentContext()) throw Error('STALE_DOCUMENT_VIEW_OPTIONS')
@@ -312,6 +332,7 @@ export function createNativeOfficeSurface({ api, info, document: doc = document,
         permissionApplied = -1
         permissionSeq = Math.max(permissionSeq, model.permissionSeq || 0)
         const owner = model
+        result.officeFeatures = await officeFeatures()
         // Permission may change while load/retarget is in flight. Synchronize
         // the latest policy using the new epoch before creating editable input.
         if (desiredReadOnly !== null) {
@@ -324,6 +345,7 @@ export function createNativeOfficeSurface({ api, info, document: doc = document,
           request: (name, values) => request('native_input', { documentEpoch: model.documentEpoch, action: name, params: values }),
           writeClipboard: text => doc.defaultView.navigator.clipboard.writeText(text),
           onSave: () => emit({ type: 'save-request' }), onError: fail,
+          onRecovery: event => { if (owner === model) emit({ type: 'input-recovery', event: { ...event, context: params.inputRecoveryContext } }) },
           onChanged: () => { assistance?.externalChange(); schedulePaint() },
           onState: state => assistance?.setWritable(state.readOnly === false && !state.permissionPending && !state.failed),
           onCommitted: text => { assistance?.committed(text); rulers?.refresh() },

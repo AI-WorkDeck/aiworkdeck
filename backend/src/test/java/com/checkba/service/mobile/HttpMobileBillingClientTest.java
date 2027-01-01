@@ -62,6 +62,48 @@ class HttpMobileBillingClientTest {
         assertThrows(MobileBillingException.class, () -> stubbed(200, "{}").signInChanges(0));
     }
 
+    /** dev-board#2970 */
+    @Test
+    void closedAccountsReadsOnePageAndRejectsAnythingItDoesNotKnow() throws Exception {
+        String entry = "{\"accountId\":\"acc\",\"closedAt\":\"2026-12-15T02:00:00.000Z\",\"status\":\"closing\"}";
+        var client = stubbed(200, "{\"accounts\":[" + entry + "," + entry.replace("closing", "closed").replace("acc\"", "bcc\"") + "],\"more\":true}");
+        var page = client.closedAccounts(java.time.Instant.parse("2026-12-14T00:00:00Z"), "aaa");
+        var asked = om.readTree(lastRequest.get());
+        assertEquals("closed-accounts 2026-12-14T00:00:00.000Z aaa", asked.path("action").asText() + " " + asked.path("since").asText() + " " + asked.path("after").asText());
+        assertEquals(java.util.List.of("acc", "bcc"), page.accounts().stream().map(MobileBillingClient.ClosedAccount::accountId).toList());
+        assertEquals(java.time.Instant.parse("2026-12-15T02:00:00Z"), page.accounts().get(0).closedAt());
+        assertTrue(page.more());
+        client.closedAccounts(null, null);
+        assertEquals("{\"action\":\"closed-accounts\"}", lastRequest.get());
+        for (String odd : java.util.List.of("{}", "{\"accounts\":[],\"more\":true}", "{\"accounts\":[" + entry + "]}",
+                "{\"accounts\":[" + entry.replace("closing", "restored") + "],\"more\":false}",
+                "{\"accounts\":[" + entry.replace("acc\"", "\"") + "],\"more\":false}",
+                "{\"accounts\":[" + entry.replace("2026", "x") + "],\"more\":false}"))
+            assertThrows(MobileBillingException.class, () -> stubbed(200, odd).closedAccounts(null, null), odd);
+    }
+
+    /** The website takes three-digit milliseconds only; its own times fall on the hour, where Instant.toString() leaves them out (dev-board#2970). */
+    @Test
+    void closedAccountsAlwaysSendsTheTimeWithMilliseconds() throws Exception {
+        var client = stubbed(200, "{\"accounts\":[],\"more\":false}");
+        for (String time : java.util.List.of("2026-12-15T02:00:00.000Z", "2026-12-15T02:00:01.000Z", "2026-12-15T02:00:00.120Z", "2024-02-29T23:00:00.000Z")) {
+            client.closedAccounts(java.time.Instant.parse(time), null);
+            assertEquals(time, om.readTree(lastRequest.get()).path("since").asText());
+        }
+    }
+
+    /** dev-board#3046 */
+    @Test
+    void contentCheckSendsOnlyTheStageAndTheText() throws Exception {
+        assertEquals("REVIEW", stubbed(200, "{\"verdict\":\"REVIEW\"}").contentCheck("question", "合成\"问题"));
+        assertEquals(om.readTree("{\"action\":\"content-check\",\"stage\":\"question\",\"text\":\"合成\\\"问题\"}"), om.readTree(lastRequest.get()));
+        assertEquals("", stubbed(200, "{}").contentCheck("answer", "合成"));
+        assertThrows(MobileBillingException.class, () -> stubbed(503, "{\"error\":\"check_failed\"}").contentCheck("answer", "合成"));
+        stubbed(200, "{\"waived\":1,\"pending\":0}").cloudOperation("acc", "waive-turn", java.util.Map.of("turnTag", "0123456789abcdef0123456789abcdef"));
+        assertEquals("waive-turn", om.readTree(lastRequest.get()).path("action").asText());
+        assertEquals("acc", om.readTree(lastRequest.get()).path("accountId").asText());
+    }
+
     @Test
     void subscriptionCapabilityIncludesOnlyResolvedAccountWhenPresent() throws Exception {
         var client = stubbed(200, "{\"available\":true,\"productId\":\"pro.monthly.cny.149\"}");
@@ -251,6 +293,21 @@ class HttpMobileBillingClientTest {
                 () -> c.createRecharge("acct-x", 5000, "idem-0001", null, null, null));
         assertEquals(MobileBillingKind.IDEMPOTENCY_CONFLICT, e.getKind());
         assertEquals("RECHARGE202609040002", e.getOutTradeNo());
+    }
+
+    @Test
+    @DisplayName("409 回放单号：日志不记原始 outTradeNo（dev-board#2701 第 5 轮 R3）")
+    void conflictLogsDoNotCarryOutTradeNo() {
+        for (String error : new String[]{"order_already_paid", "idempotency_conflict"}) {
+            HttpMobileBillingClient c = stubbed(409,
+                    "{\"error\":\"" + error + "\",\"outTradeNo\":\"RECHARGE" + com.checkba.util.CapturedLogs.ENGLISH + "\"}");
+            try (com.checkba.util.CapturedLogs logs = new com.checkba.util.CapturedLogs(HttpMobileBillingClient.class.getName())) {
+                MobileBillingException e = assertThrows(MobileBillingException.class,
+                        () -> c.createRecharge("acct-x", 5000, "idem-0001", null, null, null));
+                assertEquals("RECHARGE" + com.checkba.util.CapturedLogs.ENGLISH, e.getOutTradeNo());
+                logs.assertClean("统一账户");
+            }
+        }
     }
 
     @Test
@@ -788,5 +845,33 @@ class HttpMobileBillingClientTest {
         assertEquals(MobileBillingKind.UNAVAILABLE, assertThrows(MobileBillingException.class,
                 () -> stubbed(500, "{\"error\":\"internal\"}")
                         .createPro("acct-x", "pro_monthly", 14900, "idem-pro-0008")).getKind());
+    }
+
+    /** dev-board#2701：注销链路的日志只记白名单里的机器码，其余一律记成 unknown。 */
+    @org.junit.jupiter.api.Test
+    void logsKeepOnlyShortMachineCodes() {
+        assertEquals("open_orders", HttpMobileBillingClient.logCategory("open_orders"));
+        assertEquals("unknown", HttpMobileBillingClient.logCategory("请联系 13800000000 处理 https://x.example/a?token=1"));
+        assertEquals("unknown", HttpMobileBillingClient.logCategory("a".repeat(65)));
+        assertEquals("unknown", HttpMobileBillingClient.logCategory("13800000000"));
+        assertEquals("unknown", HttpMobileBillingClient.logCategory("awdk_synthetic_test_value"));
+        assertNull(HttpMobileBillingClient.logCategory(null));
+    }
+
+    /** dev-board#2701 第 4 轮：日志点本身不写出回包里形似手机号或令牌的错误码。 */
+    @org.junit.jupiter.api.Test
+    void loggingSitesDropPhoneAndTokenShapedCodes() {
+        String phone = "13800000000";
+        String token = "awdk_synthetic_test_value";
+        try (var logs = new com.checkba.util.CapturedLogs(HttpMobileBillingClient.class.getName())) {
+            stubbed(200, "{\"deleted\":false,\"blocker\":\"" + phone + "\"}").deleteAccount("acct-x");
+            stubbed(404, "{\"error\":\"" + token + "\"}").deleteAccount("acct-x");
+            assertThrows(MobileBillingException.class,
+                    () -> stubbed(403, "{\"error\":\"" + phone + "\"}").balance("acct-x"));
+            String out = logs.text();
+            assertFalse(out.contains(phone), out);
+            assertFalse(out.contains(token), out);
+            assertTrue(out.contains("unknown"), out);
+        }
     }
 }

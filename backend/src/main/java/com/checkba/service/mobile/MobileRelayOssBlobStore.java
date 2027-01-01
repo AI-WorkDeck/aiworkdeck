@@ -4,6 +4,13 @@
 package com.checkba.service.mobile;
 
 import com.aliyun.oss.OSS;
+import com.aliyun.oss.model.AbortMultipartUploadRequest;
+import com.aliyun.oss.model.BucketVersioningConfiguration;
+import com.aliyun.oss.model.ListMultipartUploadsRequest;
+import com.aliyun.oss.model.ListObjectsV2Request;
+import com.aliyun.oss.model.ListObjectsV2Result;
+import com.aliyun.oss.model.MultipartUpload;
+import com.aliyun.oss.model.MultipartUploadListing;
 import com.aliyun.oss.model.ObjectMetadata;
 import lombok.extern.slf4j.Slf4j;
 
@@ -12,6 +19,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * OSS 实现（dev-board#236）：中转 blob 落平台自己的私有桶，locator = object key
@@ -30,11 +39,20 @@ public final class MobileRelayOssBlobStore implements MobileRelayBlobStore, Auto
     private final OSS oss;
     private final String bucket;
     private final String keyPrefix;
+    /** null = 直连下载没有开。 */
+    private final MobileRelayDirectSigner signer;
+    private final long directMinBytes;
 
     public MobileRelayOssBlobStore(OSS oss, String bucket, String keyPrefix) {
+        this(oss, bucket, keyPrefix, null, 0);
+    }
+
+    MobileRelayOssBlobStore(OSS oss, String bucket, String keyPrefix, MobileRelayDirectSigner signer, long directMinBytes) {
         this.oss = oss;
         this.bucket = bucket;
         this.keyPrefix = keyPrefix;
+        this.signer = signer;
+        this.directMinBytes = directMinBytes;
     }
 
     @Override
@@ -83,6 +101,65 @@ public final class MobileRelayOssBlobStore implements MobileRelayBlobStore, Auto
         return false;
     }
 
+    /** The slash at the end keeps account 12 apart from 123. */
+    private List<String> prefixes(Long userId) { return List.of(keyPrefix + userId + "/", "mobile-backup/" + userId + "/"); }
+
+    @Override
+    public List<StoredObject> stored(Long userId) {
+        List<StoredObject> found = new ArrayList<>();
+        for (String prefix : prefixes(userId)) {
+            String next = null;
+            do {
+                ListObjectsV2Request page = new ListObjectsV2Request(bucket, prefix);
+                page.setMaxKeys(1000);
+                page.setContinuationToken(next);
+                ListObjectsV2Result result = oss.listObjectsV2(page);
+                result.getObjectSummaries().forEach(o -> found.add(new StoredObject(o.getKey(), o.getLastModified().toInstant())));
+                next = result.isTruncated() ? result.getNextContinuationToken() : null;
+            } while (next != null);
+        }
+        return found;
+    }
+
+    /** A bucket that never kept versions answers without a status; one that stopped keeping them still has the old ones. */
+    @Override
+    public void requireNoOldVersions() {
+        String status = oss.getBucketVersioning(bucket).getStatus();
+        if (status != null && !BucketVersioningConfiguration.OFF.equals(status)) throw new IllegalStateException("the bucket keeps old versions");
+    }
+
+    @Override
+    public void abortUploads(Long userId) {
+        for (String prefix : prefixes(userId)) {
+            for (MultipartUpload upload : unfinished(prefix))
+                oss.abortMultipartUpload(new AbortMultipartUploadRequest(bucket, upload.getKey(), upload.getUploadId()));
+            if (!unfinished(prefix).isEmpty()) throw new IllegalStateException("unfinished uploads are still there");
+        }
+    }
+
+    private List<MultipartUpload> unfinished(String prefix) {
+        List<MultipartUpload> found = new ArrayList<>();
+        ListMultipartUploadsRequest page = new ListMultipartUploadsRequest(bucket);
+        page.setPrefix(prefix);
+        MultipartUploadListing result;
+        do {
+            result = oss.listMultipartUploads(page);
+            found.addAll(result.getMultipartUploads());
+            page.setKeyMarker(result.getNextKeyMarker());
+            page.setUploadIdMarker(result.getNextUploadIdMarker());
+        } while (result.isTruncated());
+        return found;
+    }
+
+    /** 太小的不值得多一次往返；ownedLocator 已排除存量的本地路径。 */
+    @Override
+    public java.util.Optional<SignedDownload> signDownload(Long userId, String locator, long size) {
+        if (signer == null || size < directMinBytes || !ownedLocator(userId, locator) || !exists(locator)) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(signer.sign(locator));
+    }
+
     @Override
     public InputStream open(String locator) throws IOException {
         if (isLegacyLocalPath(locator)) {
@@ -110,7 +187,8 @@ public final class MobileRelayOssBlobStore implements MobileRelayBlobStore, Auto
         } catch (Exception e) {
             // OSSException/ClientException 是 RuntimeException：catch-all 才保得住
             // 「删不掉不挡 ACK」的语义（形状照抄 MeetingOssClientImpl.deleteQuietly）
-            log.warn("删除中转 blob 失败，留给桶生命周期兜底: {}", locator, e);
+            // 只记异常类名：对象键与异常文字里可能带账号标识（dev-board#2701 复审第 4 轮 F5）
+            log.warn("删除中转 blob 失败，留给桶生命周期兜底: {}", e.getClass().getSimpleName());
         }
     }
 

@@ -1,5 +1,5 @@
 # addin.aiworkdeck.com —— 官方托管的插件云后端 + Web 客户端（h5 + LOWA 编辑器）
-# 部署在北京 ECS（8.152.169.44），与官网共机。只新增本 server 块，不改任何既有配置。
+# 部署在北京 ECS（地址见私有手册 EXTERNAL_SERVICES.md），与官网共机。只新增本 server 块，不改任何既有配置。
 #
 # 结构沿袭 deploy/web/nginx.conf.example（COOP/COEP 全站头 + brotli 回放 + /api/ SSE 反代），
 # 差异只有域名、目录与证书路径。
@@ -79,6 +79,19 @@ server {
         client_max_body_size 9m;
     }
     location /api/mobile/assistants {
+        proxy_pass http://127.0.0.1:9696;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_cache off;
+        client_max_body_size 9m;
+    }
+    # 远程工作台的项目名、对话正文同样只许过内存；要在后端打开开关之前就有这一段（dev-board#1918）
+    location /api/mobile/workbench/ {
         proxy_pass http://127.0.0.1:9696;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

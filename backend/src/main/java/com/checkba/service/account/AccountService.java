@@ -350,6 +350,34 @@ public class AccountService {
         }
     }
 
+    /** POST /api/account/ai-label: a request for no visible label, or its withdrawal (dev-board#3062). Status only, as above. */
+    public int sendVisibleLabelRecord(ConnectionSnapshot connection, Map<String, Object> fields) {
+        try {
+            return transport.send("POST", connection.baseUrl() + "/api/account/ai-label", connection.key(),
+                    objectMapper.writeValueAsString(fields)).status();
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * GET /api/account/ai-label, without the key: the version of the label terms in force. Empty when the site has none
+     * (also a site without this address), null when it did not say.
+     */
+    public String visibleLabelTerms(ConnectionSnapshot connection) {
+        AccountTransport.Reply reply = transport.send("GET", connection.baseUrl() + "/api/account/ai-label", null, null);
+        if (reply.status() == 404) return "";
+        if (reply.status() != 200) return null;
+        try {
+            var version = objectMapper.readTree(reply.body()).get("termsVersion");
+            if (version == null) return null;
+            if (version.isNull()) return "";
+            return version.isTextual() && version.asText().matches("[0-9A-Za-z._-]{1,40}") ? version.asText() : null;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            return null;
+        }
+    }
+
     // ==================== 官网数据拉取 ====================
 
     /** GET /api/account/me —— 余额与账户档案（余额单位是整数分）。 */
@@ -402,8 +430,31 @@ public class AccountService {
     }
 
     /** 同 {@link #fetchAiUsage()}，但用调用方给定的 awdk_（server 模式 per-user 通道取汇率口径用）。 */
-    public Map<String, Object> fetchAiUsageWith(String awdkKey) {
-        return getJson("/api/account/ai-usage", awdkKey);
+    public Map<String, Object> fetchAiUsageWith(String awdkKey, String personCountries) {
+        AccountTransport.Reply reply = sendFor(personCountries, "GET", baseUrl() + "/api/account/ai-usage", awdkKey, null);
+        if (reply.networkFailure()) throw reply.networkError();
+        return handle(reply);
+    }
+
+    /** Request header: the countries of the person this server asks for (website doc/desktop-contract.md). */
+    public static final String PERSON_COUNTRY_HEADER = "X-AWD-Person-Country";
+
+    private AccountTransport.Reply sendFor(String personCountries, String method, String url, String key, String body) {
+        return personCountries == null ? transport.send(method, url, key, body)
+                : transport.send(method, url, key, body, Map.of(PERSON_COUNTRY_HEADER, personCountries));
+    }
+
+    /**
+     * POST /api/account/ai-key/region: brings the settings of a platform AI key this server already holds in line with the
+     * person's countries, and returns the website's {@code aiRegion}. The key itself is the credential.
+     */
+    public Map<String, Object> updateAiKeyRegion(String runtimeKey, String accountId, String personCountries) {
+        String body = objectMapper.createObjectNode().put("accountId", accountId).toString();
+        String url = baseUrl() + "/api/account/ai-key/region";
+        AccountTransport.Reply reply = sendFor(personCountries, "POST", url, runtimeKey, body);
+        if (reply.networkFailure()) reply = sendFor(personCountries, "POST", url, runtimeKey, body);
+        if (reply.networkFailure()) throw reply.networkError();
+        return handle(reply);
     }
 
     /**
@@ -417,7 +468,7 @@ public class AccountService {
      */
     public Map<String, Object> fetchAiKey() {
         ConnectionSnapshot connection = requireConnectionSnapshot();
-        return fetchAiKeyWith(connection.key(), true, connection.generation(), connection.baseUrl());
+        return fetchAiKeyWith(connection.key(), true, connection.generation(), connection.baseUrl(), null);
     }
 
     /**
@@ -426,18 +477,18 @@ public class AccountService {
      * server 模式的 per-user 平台通道走这条：桥接登录/显式刷新时短暂持有该用户的 Key，
      * 换回属于他自己的 runtime key，Key 本身用完即弃（见 {@code PlatformAiKeyService}）。
      */
-    public Map<String, Object> fetchAiKeyWith(String awdkKey) {
-        return fetchAiKeyWith(awdkKey, false, 0, baseUrl());
+    public Map<String, Object> fetchAiKeyWith(String awdkKey, String personCountries) {
+        return fetchAiKeyWith(awdkKey, false, 0, baseUrl(), personCountries);
     }
 
-    private Map<String, Object> fetchAiKeyWith(String key, boolean currentAccount, long requestVersion, String requestBaseUrl) {
-        AccountTransport.Reply reply = transport.send("POST", requestBaseUrl + "/api/account/ai-key", key, "{}");
+    private Map<String, Object> fetchAiKeyWith(String key, boolean currentAccount, long requestVersion, String requestBaseUrl, String personCountries) {
+        AccountTransport.Reply reply = sendFor(personCountries, "POST", requestBaseUrl + "/api/account/ai-key", key, "{}");
         if (reply.networkFailure()) {
             // 幂等端点；官网冷启动/瞬断时重试一次，别让新用户的唯一一次登录落成「额度尚未就绪」
-            reply = transport.send("POST", requestBaseUrl + "/api/account/ai-key", key, "{}");
+            reply = sendFor(personCountries, "POST", requestBaseUrl + "/api/account/ai-key", key, "{}");
         }
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         String bqtCode = reply.status() >= 400 ? businessErrorCode(reply.body()) : null;
         if (bqtCode != null && BqtBilling.ERROR_CODES.contains(bqtCode)) throw BqtBilling.rejected(bqtCode);
@@ -534,7 +585,7 @@ public class AccountService {
                 "POST", connection.baseUrl() + "/api/account/avatar", key,
                 new AccountTransport.Multipart("file", filename, contentType, content));
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         Map<String, Object> body = handleCurrent(reply, "", key, requestVersion);
         String updatedAt = str(body.get("avatarUpdatedAt"));
@@ -751,7 +802,7 @@ public class AccountService {
         }
         AccountTransport.Reply reply = transport.send("POST", connection.baseUrl() + "/api/payment/create", key, json);
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         return reply;
     }
@@ -840,7 +891,7 @@ public class AccountService {
                 + java.net.URLEncoder.encode(pluginId.trim(), StandardCharsets.UTF_8);
         AccountTransport.Reply reply = transport.send("GET", connection.baseUrl() + path, connection.key(), null);
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         Map<String, Object> plans = handle(reply, path);
         if (!BrandConfig.get().sells(currentSite(), "marketplace")) {
@@ -880,7 +931,7 @@ public class AccountService {
         }
         AccountTransport.Reply reply = transport.send("POST", connection.baseUrl() + "/api/payment/create", key, json);
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         return new LinkedHashMap<>(handlePaymentCreateReply(reply, key, requestVersion));
     }
@@ -916,7 +967,7 @@ public class AccountService {
         AccountTransport.Reply reply = transport.send(
                 "POST", connection.baseUrl() + "/api/account/plugin-assertion", key, json);
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         Map<String, Object> parsed = handleCurrent(reply, "/api/account/plugin-assertion", key, requestVersion);
         Object rawToken = parsed.get("token");
@@ -1252,7 +1303,7 @@ public class AccountService {
         AccountTransport.Reply reply = transport.send(
                 "POST", connection.baseUrl() + "/api/account/team/usage", key, payloadJson);
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         return handleCurrent(reply, "/api/account/team/usage", key, requestVersion);
     }
@@ -1275,7 +1326,7 @@ public class AccountService {
         }
         AccountTransport.Reply reply = transport.send(method, connection.baseUrl() + path, key, json);
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         return handleCurrent(reply, path, key, requestVersion);
     }
@@ -1521,14 +1572,14 @@ public class AccountService {
         long requestVersion = connection.generation();
         String key = connection.key();
         AccountTransport.Reply reply = transport.send("GET", connection.baseUrl() + path, key, null);
-        if (reply.networkFailure()) throw networkError();
+        if (reply.networkFailure()) throw reply.networkError();
         return handleCurrent(reply, path, key, requestVersion);
     }
 
     private Map<String, Object> getJson(String path, String key) {
         AccountTransport.Reply reply = transport.send("GET", baseUrl() + path, key, null);
         if (reply.networkFailure()) {
-            throw networkError();
+            throw reply.networkError();
         }
         return handle(reply, path);
     }
@@ -1684,11 +1735,6 @@ public class AccountService {
         } catch (Exception e) {
             return base;
         }
-    }
-
-    private static AccountException networkError() {
-        return new AccountException(AccountException.Kind.NETWORK,
-                LangText.branded("无法连接 [[brand]] 服务器，请检查网络后重试", "Could not connect to the [[brand]] server, please check your network and retry"));
     }
 
     private Map<String, Object> parse(String body) {
