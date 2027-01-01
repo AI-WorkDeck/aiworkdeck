@@ -719,6 +719,9 @@ test('a backend that could not copy the database first: why, and how much space 
   assert.deepEqual(withDatabaseNote(down, { dir, since }).database,
     { file: '/data/local.mv.db', backupDir: '/data/database-backups', stopped: 'space', missingBytes: 5e8 })
   assert.equal(withDatabaseNote(down, { dir: folder(t, note({ stopped: 'copy' })), since }).database.stopped, 'copy')
+  // The folder itself is the problem: say where it is, although there is no copy in it.
+  const unusable = withDatabaseNote(down, { dir: folder(t, note({ stopped: 'folder', latestBackup: null })), since }).database
+  assert.deepEqual([unusable.stopped, unusable.backupDir], ['folder', '/data/database-backups'])
   assert.equal(databaseStopped({ dir, since }), true)
   assert.equal(databaseStopped({ dir, since: Date.parse('2026-12-31T02:00:01Z') }), false, 'an earlier start')
   assert.equal(databaseStopped({ dir: folder(t, note()), since }), false, 'that one could not be read, which may be the overlay')

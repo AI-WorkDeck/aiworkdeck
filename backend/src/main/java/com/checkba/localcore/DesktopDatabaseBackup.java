@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.localcore;
 
+import com.fasterxml.jackson.core.json.JsonWriteFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.h2.mvstore.DataUtils;
 import org.h2.mvstore.MVStore;
@@ -21,6 +22,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -40,6 +42,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -60,7 +63,7 @@ import java.util.regex.Pattern;
 public final class DesktopDatabaseBackup implements ApplicationListener<SpringApplicationEvent>, Ordered {
     private static final Logger log = LoggerFactory.getLogger(DesktopDatabaseBackup.class);
     static final String FOLDER = "database-backups";
-    /** Exists from {@link #beforeOpen} until the application is ready; names the unclean copy it took. */
+    /** Exists from {@link #beforeOpen} until the application is ready; names the unclean copy it took, and of what. */
     private static final String PENDING = ".start-pending";
     private static final String DAILY = "daily", UNCLEAN = "unclean";
     private static final int KEEP_DAILY = 3, KEEP_UNCLEAN = 2;
@@ -133,19 +136,32 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
         // no more, or restart after restart would push the good copies out.
         boolean lastStartFailed = Files.exists(pending);
         String state = lastStartFailed ? Files.readString(pending) : "";
-        boolean wanted = unclean ? copies(database, UNCLEAN).stream().noneMatch(file -> state.equals(copied(file)))
-                : !lastStartFailed && !hasDailyOf(database, now);
+        boolean wanted = unclean ? !alreadyCopied(database, state, look) : !lastStartFailed && !hasDailyOf(database, now);
         if (!lastStartFailed) mark(pending, "");
         if (!wanted) return;
         String kind = unclean ? UNCLEAN : DAILY;
         Path target = folder.resolve(prefix(database) + STAMP.format(now) + "-" + kind + ".mv.db");
         copy(database, target, limits, look);
         look.kept = true;
-        if (unclean) mark(pending, copied(target));
+        if (unclean) mark(pending, copied(target) + state(database));
         prune(database, kind, unclean ? KEEP_UNCLEAN : KEEP_DAILY);
     }
 
-    private static String copied(Path copy) { return UNCLEAN + " " + copy.getFileName(); }
+    /**
+     * The failed start may have written to the database after the copy, which is no reason for another one. But an
+     * older version of the app may have been used since, which does not know the mark: a database that has to be
+     * corrected needs a copy of exactly what is there now.
+     */
+    private static boolean alreadyCopied(Path database, String state, Look look) throws IOException {
+        if (copies(database, UNCLEAN).stream().noneMatch(file -> state.startsWith(copied(file)))) return false;
+        return state.endsWith(state(database)) || !look.repairNeeded();
+    }
+
+    private static String copied(Path copy) { return UNCLEAN + " " + copy.getFileName() + " "; }
+
+    private static String state(Path database) throws IOException {
+        return Files.size(database) + " " + Files.getLastModifiedTime(database);
+    }
 
     /** Whether H2 would correct something in the file; reads it once, without writing, and only when asked. */
     private static final class Look {
@@ -184,10 +200,17 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
             missing = Files.size(database) + MIN_FREE_TO_REPAIR - Files.getFileStore(database.toAbsolutePath().getParent()).getUsableSpace();
         } catch (IOException | RuntimeException e) { /* then the reason is not the space */ }
         log.error("The local database has to be corrected and could not be copied first. It was not opened or changed: {}", database, reason);
-        boolean space = missing > 0;
-        note(database, space ? Map.of("stopped", "space", "missingBytes", missing) : Map.of("stopped", "copy"));
+        boolean folder = folderUnusable(folder(database), reason), space = !folder && missing > 0;
+        note(database, space ? Map.of("stopped", "space", "missingBytes", missing) : Map.of("stopped", folder ? "folder" : "copy"));
         throw new IllegalStateException("The local database could not be copied before correcting it ("
                 + (space ? (missing >> 20) + 1 + " MB more are needed on the disk" : reason) + "). It was not changed: " + database);
+    }
+
+    /** Then trying again does not help until the user has moved the folder away. */
+    private static boolean folderUnusable(Path folder, Exception reason) {
+        if (linked(folder) || linked(folder.resolve(PENDING))) return true;
+        if (Files.exists(folder) && !(Files.isDirectory(folder) && Files.isWritable(folder))) return true;
+        return reason instanceof AccessDeniedException denied && denied.getFile() != null && Path.of(denied.getFile()).startsWith(folder);
     }
 
     /** Checked again here: a copy may have taken half a minute since the first check. */
@@ -339,20 +362,31 @@ public final class DesktopDatabaseBackup implements ApplicationListener<SpringAp
         log.error("The local database cannot be read. The app did not clear or replace it: {}. Copies: {}", database, folder(database));
     }
 
-    /** Read by the desktop shell (desktop/main/services/database-note.js). */
+    /**
+     * Read by the desktop shell (desktop/main/services/database-note.js): from our output, which reaches it with no
+     * space left on the disk, and from the file, which a shell that did not start this backend can read too.
+     */
     private static void note(Path database, Map<String, ?> more) {
         try {
-            var latest = copies(database, DAILY + "|" + UNCLEAN).stream().findFirst();
+            var latest = latestCopy(database);
             var note = new LinkedHashMap<String, Object>();
             note.put("at", Instant.now().toString());
             note.put("file", database.toString());
             note.put("backupDir", folder(database).toString());
             note.put("latestBackup", latest.map(file -> file.getFileName().toString()).orElse(null));
             note.putAll(more);
+            System.out.println("AWD_DATABASE_NOTE " + new ObjectMapper().writer()
+                    .with(JsonWriteFeature.ESCAPE_NON_ASCII).writeValueAsString(note));
+            System.out.flush();
             Files.writeString(noteFile(database), new ObjectMapper().writeValueAsString(note));
         } catch (IOException | RuntimeException e) {
             log.warn("Could not leave a note about the local database: {}", e.toString());
         }
+    }
+
+    private static Optional<Path> latestCopy(Path database) {
+        try { return copies(database, DAILY + "|" + UNCLEAN).stream().findFirst(); }
+        catch (IOException | RuntimeException e) { return Optional.empty(); } // the folder may be what is wrong
     }
 
     static Path noteFile(Path database) { return database.resolveSibling(prefix(database).replaceFirst("-$", "") + ".unreadable.json"); }

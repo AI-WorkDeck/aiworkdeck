@@ -130,6 +130,7 @@ export default {
     "databaseNoBackup": "Il n’y a pas encore de sauvegarde.",
     "databaseCopying": "Sauvegarde de vos données en cours. Ne fermez pas l’application",
     "databaseNoSpace": "Vos données doivent être sauvegardées avant l’ouverture, mais il manque {size} d’espace libre sur le disque. Libérez de l’espace, puis rouvrez l’application. Vos données n’ont pas été modifiées.",
-    "databaseCopyFailed": "Vos données doivent être sauvegardées avant l’ouverture, mais cette sauvegarde a échoué. Vos données n’ont pas été modifiées. Vous pouvez réessayer."
+    "databaseCopyFailed": "Vos données doivent être sauvegardées avant l’ouverture, mais cette sauvegarde a échoué. Vos données n’ont pas été modifiées. Vous pouvez réessayer.",
+    "databaseFolder": "Vos données doivent être sauvegardées avant l’ouverture, mais le dossier de sauvegarde est inutilisable. Renommez ou déplacez l’élément situé à l’emplacement ci-dessous, puis rouvrez l’application. Elle créera un nouveau dossier. Vos données n’ont pas été modifiées."
   }
 }

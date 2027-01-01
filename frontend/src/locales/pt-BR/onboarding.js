@@ -130,6 +130,7 @@ export default {
     "databaseNoBackup": "Ainda não há backup.",
     "databaseCopying": "Fazendo backup dos seus dados. Não feche o aplicativo",
     "databaseNoSpace": "É preciso fazer backup dos seus dados antes de abri-los, mas faltam {size} de espaço livre no disco. Libere espaço e abra o aplicativo novamente. Seus dados não foram alterados.",
-    "databaseCopyFailed": "É preciso fazer backup dos seus dados antes de abri-los, mas este backup não foi concluído. Seus dados não foram alterados. Você pode tentar novamente."
+    "databaseCopyFailed": "É preciso fazer backup dos seus dados antes de abri-los, mas este backup não foi concluído. Seus dados não foram alterados. Você pode tentar novamente.",
+    "databaseFolder": "É preciso fazer backup dos seus dados antes de abri-los, mas não é possível usar a pasta de backup. Renomeie ou mova o item que está no local indicado abaixo e abra o aplicativo novamente. O aplicativo criará uma nova pasta. Seus dados não foram alterados."
   }
 }

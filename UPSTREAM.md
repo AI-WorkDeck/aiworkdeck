@@ -241,7 +241,8 @@ Local changes, each marked `LOCAL CHANGE` in the source; the upstream file heade
   or close.
 - `RandomAccessStore`, for files that were closed cleanly: if the layout map has two chunks at the same position, scan
   the whole file as above, and fail rather than open a version older than the one in the file header.
-- `RandomAccessStore.isRepairNeeded()`: whether opening the file for writing corrects something or leaves something out.
+- `RandomAccessStore.isRepairNeeded()`: whether opening the file for writing corrects something or leaves something out,
+  also when the version named in the file header is the damaged one.
   `DesktopDatabaseBackup` opens the file read-only to ask, and does not let H2 correct a file it could not copy.
 
 The file format is unchanged; files written with and without the patch open in both. `MVRTreeMap` (spatial

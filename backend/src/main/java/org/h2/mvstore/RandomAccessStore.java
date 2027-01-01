@@ -413,8 +413,11 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
                         "File is corrupted - version {0} can not be opened, only {1}",
                         newest.version, lastChunk.version);
             }
+            long opened = lastChunk == null ? 0 : lastChunk.version;
+            // a chunk whose own header or footer is damaged is not among the valid ones
+            incomplete |= DataUtils.readHexLong(storeHeader, FileStore.HDR_VERSION, 0) > opened;
             for (SFChunk chunk : validChunksByLocation.values()) {
-                incomplete |= chunk.version > lastChunk.version;
+                incomplete |= chunk.version > opened;
             }
         }
 

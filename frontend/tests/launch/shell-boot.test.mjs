@@ -408,6 +408,7 @@ test('the message for a database that was not opened names the missing space, ne
   const t = (key, values) => key.split('.').pop() + (values ? ' ' + values.size : '')
   assert.equal(databaseMessage({ stopped: 'space', missingBytes: 1.01e9 }, t), 'databaseNoSpace \u20661.1 GB\u2069')
   assert.equal(databaseMessage({ stopped: 'copy', missingBytes: 0 }, t), 'databaseCopyFailed')
+  assert.equal(databaseMessage({ stopped: 'folder', missingBytes: 0 }, t), 'databaseFolder')
   assert.equal(databaseMessage({}, t), 'databaseUnreadable')
   assert.equal(roomText(1), '\u20661 MB\u2069')
   assert.equal(roomText(300000001), '\u2066301 MB\u2069')

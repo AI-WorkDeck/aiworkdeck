@@ -17,7 +17,9 @@ import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStreamReader;
+import java.io.PrintStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -106,19 +108,104 @@ class DesktopDatabaseBackupTest {
     @Test void aDatabaseToBeCorrectedStaysClosedWhileItCannotBeCopied() throws Exception {
         Path db = createDatabase();
         byte[] before = listAChunkThatIsGone(db);
-        Files.writeString(backups(), "a file, not a folder");
-        for (int i = 0; i < 2; i++) {
-            var stopped = assertThrows(IllegalStateException.class, () -> DesktopDatabaseBackup.beforeOpen(db, DAY, Limits.DEFAULT));
-            assertFalse(DesktopDatabaseBackup.unreadable(stopped), "must not replace the note");
-            var note = new ObjectMapper().readTree(DesktopDatabaseBackup.noteFile(db).toFile());
-            assertEquals("copy", note.path("stopped").asText());
-            assertEquals(db.toString(), note.path("file").asText());
-            assertArrayEquals(before, Files.readAllBytes(db));
-        }
-        Files.delete(backups());
+        // Whatever goes wrong while copying: here the name is taken.
+        Files.createDirectories(backups().resolve("local-20261231-090000-unclean.mv.db"));
+        for (int i = 0; i < 2; i++) assertStaysClosed(db, before, "copy");
+        Files.delete(backups().resolve("local-20261231-090000-unclean.mv.db"));
         start(db, DAY);
         assertArrayEquals(before, Files.readAllBytes(backups().resolve(copies().get(0))));
         assertEquals(1, rows(db));
+    }
+
+    /** Trying again would never help there, the user has to move the folder away. */
+    @Test void aBackupFolderThatCannotBeUsedIsNamedAsTheReason() throws Exception {
+        Path db = createDatabase();
+        byte[] before = listAChunkThatIsGone(db);
+        Files.writeString(backups(), "a file, not a folder");
+        assertStaysClosed(db, before, "folder");
+        Files.delete(backups());
+        if (link(backups(), Files.createDirectory(dir.resolve("elsewhere")))) {
+            assertStaysClosed(db, before, "folder");
+            Files.delete(backups());
+        }
+        if (Files.getFileStore(dir).supportsFileAttributeView("posix")) {
+            Files.createDirectory(backups());
+            try {
+                for (String permissions : List.of("r-x------", "---------")) {
+                    Files.setPosixFilePermissions(backups(), PosixFilePermissions.fromString(permissions));
+                    if (!Files.isWritable(backups())) assertStaysClosed(db, before, "folder"); // root can write anyway
+                }
+            } finally {
+                Files.setPosixFilePermissions(backups(), PosixFilePermissions.fromString("rwx------"));
+            }
+            Files.delete(backups());
+        }
+        start(db, DAY);
+        assertArrayEquals(before, Files.readAllBytes(backups().resolve(copies().get(0))));
+        assertEquals(1, rows(db));
+    }
+
+    private void assertStaysClosed(Path db, byte[] before, String why) throws Exception {
+        Files.deleteIfExists(DesktopDatabaseBackup.noteFile(db));
+        var stopped = assertThrows(IllegalStateException.class, () -> DesktopDatabaseBackup.beforeOpen(db, DAY, Limits.DEFAULT));
+        assertFalse(DesktopDatabaseBackup.unreadable(stopped), "must not replace the note");
+        var note = new ObjectMapper().readTree(DesktopDatabaseBackup.noteFile(db).toFile());
+        assertEquals(why, note.path("stopped").asText());
+        assertEquals(db.toString(), note.path("file").asText());
+        assertEquals(backups().toString(), note.path("backupDir").asText());
+        assertArrayEquals(before, Files.readAllBytes(db));
+    }
+
+    /** The process was killed and the newest version is damaged: opening the file would go back to an older one. */
+    @Test void aDatabaseThatWouldGoBackToAnOlderVersionIsToBeCorrected() throws Exception {
+        Path db = dir.resolve("local.mv.db");
+        try (MVStore store = new MVStore.Builder().fileName(db.toString()).autoCommitDisabled().open()) {
+            for (int i = 0; i < 5; i++) { store.openMap("m").put(i, "x".repeat(9000)); store.commit(); }
+            store.close(0);
+        }
+        byte[] file = Files.readAllBytes(db);
+        long newest = 0;
+        for (int at : new int[] {0, 4096}) {
+            String header = new String(file, at, 4096, StandardCharsets.ISO_8859_1);
+            newest = Long.parseLong(header.replaceFirst("(?s).*?block:([0-9a-f]+).*", "$1"), 16);
+            String killed = header.substring(0, header.indexOf(",fletcher:")).replace(",clean:1", "");
+            byte[] bytes = killed.getBytes(StandardCharsets.ISO_8859_1);
+            killed += ",fletcher:" + Integer.toHexString(org.h2.mvstore.DataUtils.getFletcher32(bytes, 0, bytes.length)) + "\n";
+            java.util.Arrays.fill(file, at, at + 4096, (byte) 0);
+            System.arraycopy(killed.getBytes(StandardCharsets.ISO_8859_1), 0, file, at, killed.length());
+        }
+        Files.write(db, file);
+        assertFalse(DesktopDatabaseBackup.closedNormally(db));
+        DesktopDatabaseBackup.beforeOpen(db, DAY, FULL);
+        assertFalse(Files.exists(DesktopDatabaseBackup.noteFile(db)), "killed, but complete");
+
+        java.util.Arrays.fill(file, (int) newest * 4096, (int) newest * 4096 + 64, (byte) 0);
+        Files.write(db, file);
+        Files.createDirectories(backups().resolve("local-20261231-090000-unclean.mv.db"));
+        assertStaysClosed(db, file, "copy");
+        byte[] headersOnly = java.util.Arrays.copyOf(file, 9000);
+        Files.write(db, headersOnly);
+        for (int i = 0; i < 2; i++) assertStaysClosed(db, headersOnly, "copy"); // and the look lets go of the file
+    }
+
+    @Test void whyTheDatabaseStayedClosedIsSaidOnTheOutputWhenTheNoteCannotBeWritten() throws Exception {
+        Path db = createDatabase();
+        byte[] before = listAChunkThatIsGone(db);
+        Files.writeString(backups(), "a file, not a folder");
+        Files.createDirectory(DesktopDatabaseBackup.noteFile(db));
+        var output = new ByteArrayOutputStream();
+        PrintStream console = System.out;
+        System.setOut(new PrintStream(output, true, StandardCharsets.US_ASCII));
+        try {
+            assertThrows(IllegalStateException.class, () -> DesktopDatabaseBackup.beforeOpen(db, DAY, Limits.DEFAULT));
+        } finally {
+            System.setOut(console);
+        }
+        String line = output.toString(StandardCharsets.US_ASCII).lines().filter(l -> l.startsWith("AWD_DATABASE_NOTE ")).findFirst().orElseThrow();
+        var note = new ObjectMapper().readTree(line.substring("AWD_DATABASE_NOTE ".length()));
+        assertEquals("folder", note.path("stopped").asText());
+        assertEquals(db.toString(), note.path("file").asText());
+        assertArrayEquals(before, Files.readAllBytes(db));
     }
 
     /** One copy of the state before the correction is enough, also when that start never became ready. */
@@ -131,6 +218,17 @@ class DesktopDatabaseBackupTest {
         Files.delete(backups().resolve(copies().get(0)));
         DesktopDatabaseBackup.beforeOpen(db, DAY.plusHours(2), FULL);
         assertEquals(List.of("local-20261231-110000-unclean.mv.db"), copies());
+    }
+
+    /** The start that left the mark failed, then an older version of the app, which does not know it, was used. */
+    @Test void aCopyOfAnotherStateDoesNotCountForADatabaseToBeCorrected() throws Exception {
+        Path db = createDatabase();
+        kill(db);
+        DesktopDatabaseBackup.beforeOpen(db, DAY, Limits.DEFAULT); // never ready
+        byte[] now = listAChunkThatIsGone(db);
+        for (int hour = 1; hour < 3; hour++) DesktopDatabaseBackup.beforeOpen(db, DAY.plusHours(hour), Limits.DEFAULT);
+        assertEquals(List.of("local-20261231-090000-unclean.mv.db", "local-20261231-100000-unclean.mv.db"), copies());
+        assertArrayEquals(now, Files.readAllBytes(backups().resolve(copies().get(1))));
     }
 
     /** Neither a file that was cut short nor one that is no database can be judged. */

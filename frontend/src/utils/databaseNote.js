@@ -10,5 +10,6 @@ export function roomText(bytes) {
 
 export function databaseMessage(database, t) {
   if (database.stopped === 'space') return t('onboarding.launch.databaseNoSpace', { size: roomText(database.missingBytes) })
+  if (database.stopped === 'folder') return t('onboarding.launch.databaseFolder')
   return t('onboarding.launch.' + (database.stopped ? 'databaseCopyFailed' : 'databaseUnreadable'))
 }

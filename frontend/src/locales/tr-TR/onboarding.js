@@ -130,6 +130,7 @@ export default {
     "databaseNoBackup": "Henüz yedek yok.",
     "databaseCopying": "Verileriniz yedekleniyor. Lütfen uygulamayı kapatmayın",
     "databaseNoSpace": "Verileriniz açılmadan önce yedeklenmeli, ancak diskte {size} daha boş alan gerekiyor. Yer açıp uygulamayı yeniden açın. Verileriniz değiştirilmedi.",
-    "databaseCopyFailed": "Verileriniz açılmadan önce yedeklenmeli, ancak bu yedekleme başarısız oldu. Verileriniz değiştirilmedi. Yeniden deneyebilirsiniz."
+    "databaseCopyFailed": "Verileriniz açılmadan önce yedeklenmeli, ancak bu yedekleme başarısız oldu. Verileriniz değiştirilmedi. Yeniden deneyebilirsiniz.",
+    "databaseFolder": "Verileriniz açılmadan önce yedeklenmeli, ancak yedekleme klasörü kullanılamıyor. Aşağıdaki konumda bulunan öğeyi yeniden adlandırın veya taşıyın, ardından uygulamayı yeniden açın. Uygulama yeni bir klasör oluşturacak. Verileriniz değiştirilmedi."
   }
 }

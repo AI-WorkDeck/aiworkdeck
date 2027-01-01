@@ -130,6 +130,7 @@ export default {
     "databaseNoBackup": "Belum ada sandaran.",
     "databaseCopying": "Data anda sedang disandarkan. Jangan tutup aplikasi",
     "databaseNoSpace": "Data anda perlu disandarkan sebelum dibuka, tetapi ruang kosong pada cakera masih kurang {size}. Kosongkan ruang, kemudian buka semula aplikasi. Data anda tidak berubah.",
-    "databaseCopyFailed": "Data anda perlu disandarkan sebelum dibuka, tetapi sandaran kali ini gagal. Data anda tidak berubah. Anda boleh mencuba lagi."
+    "databaseCopyFailed": "Data anda perlu disandarkan sebelum dibuka, tetapi sandaran kali ini gagal. Data anda tidak berubah. Anda boleh mencuba lagi.",
+    "databaseFolder": "Data anda perlu disandarkan sebelum dibuka, tetapi folder sandaran tidak dapat digunakan. Namakan semula atau alihkan item di lokasi di bawah, kemudian buka semula aplikasi. Aplikasi akan mencipta folder baharu. Data anda tidak berubah."
   }
 }

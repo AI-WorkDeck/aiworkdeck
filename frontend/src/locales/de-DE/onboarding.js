@@ -130,6 +130,7 @@ export default {
     "databaseNoBackup": "Es gibt noch keine Sicherung.",
     "databaseCopying": "Ihre Daten werden gesichert. Bitte schließen Sie die App nicht",
     "databaseNoSpace": "Ihre Daten müssen vor dem Öffnen gesichert werden, aber auf dem Datenträger fehlen {size} freier Speicherplatz. Geben Sie Speicherplatz frei und öffnen Sie die App erneut. Ihre Daten wurden nicht geändert.",
-    "databaseCopyFailed": "Ihre Daten müssen vor dem Öffnen gesichert werden, aber diese Sicherung ist fehlgeschlagen. Ihre Daten wurden nicht geändert. Sie können es erneut versuchen."
+    "databaseCopyFailed": "Ihre Daten müssen vor dem Öffnen gesichert werden, aber diese Sicherung ist fehlgeschlagen. Ihre Daten wurden nicht geändert. Sie können es erneut versuchen.",
+    "databaseFolder": "Ihre Daten müssen vor dem Öffnen gesichert werden, aber der Sicherungsordner kann nicht verwendet werden. Benennen Sie das Element am unten angegebenen Ort um oder verschieben Sie es, und öffnen Sie die App erneut. Die App legt dann einen neuen Ordner an. Ihre Daten wurden nicht geändert."
   }
 }

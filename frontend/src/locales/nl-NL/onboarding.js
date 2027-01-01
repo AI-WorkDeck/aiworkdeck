@@ -130,6 +130,7 @@ export default {
     "databaseNoBackup": "Er is nog geen back-up.",
     "databaseCopying": "Er wordt een back-up van uw gegevens gemaakt. Sluit de app niet",
     "databaseNoSpace": "Voor het openen moet er een back-up van uw gegevens worden gemaakt, maar op de schijf ontbreekt {size} vrije ruimte. Maak ruimte vrij en open de app opnieuw. Uw gegevens zijn niet gewijzigd.",
-    "databaseCopyFailed": "Voor het openen moet er een back-up van uw gegevens worden gemaakt, maar deze back-up is mislukt. Uw gegevens zijn niet gewijzigd. U kunt het opnieuw proberen."
+    "databaseCopyFailed": "Voor het openen moet er een back-up van uw gegevens worden gemaakt, maar deze back-up is mislukt. Uw gegevens zijn niet gewijzigd. U kunt het opnieuw proberen.",
+    "databaseFolder": "Voor het openen moet er een back-up van uw gegevens worden gemaakt, maar de back-upmap kan niet worden gebruikt. Wijzig de naam van het item op de onderstaande locatie of verplaats het, en open de app opnieuw. De app maakt een nieuwe map aan. Uw gegevens zijn niet gewijzigd."
   }
 }
