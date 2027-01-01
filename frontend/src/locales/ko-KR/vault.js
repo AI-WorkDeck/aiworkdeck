@@ -206,6 +206,7 @@ export default {
   obSettingsNew: '아직 없음: AI로 만들기',
   // 知识库方案 A（dev-board#2472）：首页提问、已核 / 待核、存入对话框
   home: '지식 베이스 홈으로',
+  noteList: '노트 목록',
   scopeTeam: '팀 공개 · {count}명',
   scopeTeamNoCount: '팀 공개',
   scopeSelf: '나만 보기',

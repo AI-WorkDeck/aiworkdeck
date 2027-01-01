@@ -12,6 +12,7 @@ globalThis.uni = {
   showModal: options => { asked.push(options.title); options.success({ confirm: answer }) },
 }
 const { matterHandoverMethods, putDraftBack } = await import('../../src/pages/project-overview/matterHandover.js')
+const { createBackgroundRunFollower } = await import('../../src/composables/backgroundRunFollower.mjs')
 
 beforeEach(() => { box.clear(); user = { id: 1 }; asked = []; answer = true })
 
@@ -22,24 +23,25 @@ const chatOf = (id, text = '', files = [], running = false) => ({
   keepUnsent(words) { this.text = words; return true }, menuState: () => ({ aiRunning: running }),
 })
 const pageOf = ({ id, chat, panes = [], ...more }) => ({
-  projectId: id, project: { name: '案件' + id }, isFirmMode: true, firmPanes: panes, $refs: { chatInterface: chat }, $t: key => key,
+  firmTabs: [], firmFrontKey: 9, noteFirmTab() {}, keepFirmTabs(ids) { this.firmTabs = ids },
+  projectId: id, project: { name: '案件' + id }, isFirmMode: true, firmPanes: panes.map(pane => Object.assign(pane, { tabs: pane.tabs || (pane.conversationId ? [pane.conversationId] : []) })), $refs: { chatInterface: chat }, $t: key => key,
   $nextTick: async () => {}, firmPaneInfo: pane => pane.matter || { title: '标题' + pane.conversationId }, firmPaneChat: pane => pane.chat,
-  openChats() { return [this.$refs.chatInterface, ...this.firmPanes.map(pane => pane.chat)] },
-  addFirmPane(conversationId, matter, draft) { this.firmPanes.push({ conversationId, matter, draft }) },
+  addFirmPane(conversationId, matter, at, draft) { this.firmPanes.splice(at, 0, { conversationId, matter, draft, tabs: [] }) },
   ...matterHandoverMethods, ...more,
 })
 
 test('换到另一个案件：并排的都在，原案件的变成「别的案件」，那个案件的变成自己的', () => {
   pageOf({ id: 1, chat: chatOf('a'), panes: [
-    { conversationId: 'b', matter: null, chat: chatOf('b', '写了一半') },
+    { conversationId: 'b', matter: null, chat: chatOf('b', '写了一半'), tabs: ['b', 'b2'] },
     { conversationId: 'c', matter: { id: '2', name: '案件2', title: '丙' }, chat: chatOf('c') },
   ] }).saveHandover()
   const next = pageOf({ id: 2, chat: chatOf(null) })
   next.restoreFirmPanes('z')
   assert.deepEqual(next.firmPanes, [
-    { conversationId: 'b', matter: { id: '1', name: '案件1', title: '标题b', sourceChannel: null }, draft: { text: '写了一半', files: [] } },
-    { conversationId: 'c', matter: null, draft: null },
+    { conversationId: 'b', matter: { id: '1', name: '案件1', title: '标题b', sourceChannel: null }, draft: { text: '写了一半', files: [] }, tabs: ['b', 'b2'] },
+    { conversationId: 'c', matter: null, draft: null, tabs: ['c'] },
   ])
+  assert.equal(next.firmFrontKey, null) // 先从中间那条看起
   const again = pageOf({ id: 2, chat: chatOf(null) })
   again.restoreFirmPanes('z')
   assert.equal(again.firmPanes.length, 0) // 只接一次
@@ -53,11 +55,13 @@ test('没说过话的空格子不带；写了字的带着', () => {
 })
 
 test('从那一格换过去：它放到中间不再并排，写的话跟着它', async () => {
-  const pane = { conversationId: 'c', matter: { id: '2', name: '案件2' }, chat: chatOf('c', '接着问', [{ id: 9 }]) }
+  const pane = { conversationId: 'c', matter: { id: '2', name: '案件2' }, chat: chatOf('c', '接着问', [{ id: 9 }]), tabs: ['c', 'd'] }
   pageOf({ id: 1, chat: chatOf('a'), panes: [pane], _paneToMain: pane }).saveHandover()
   const next = pageOf({ id: 2, chat: chatOf('c') })
+  next.firmTabs = ['x', 'c']
   next.restoreFirmPanes('c')
   assert.equal(next.firmPanes.length, 0)
+  assert.deepEqual(next.firmTabs, ['x', 'c', 'd']) // 那一格的其余标签也排到中间
   await next.restoreMainDraft('c')
   assert.deepEqual([next.$refs.chatInterface.text, next.$refs.chatInterface.files], ['接着问', [{ id: 9 }]])
 })
@@ -138,4 +142,30 @@ test('AI 正改这里的文件才问；只是在回答、或已经停了都不�
   answer = false
   assert.equal(await page(true, ['a']).confirmLeaveWhileEditing(), false)
   assert.equal(asked.length, 2)
+})
+
+test('并排的别的案件正在改，也先问；只是在回答的不问', async () => {
+  answer = false
+  const other = () => ({ conversationId: 'c', matter: { id: '2', name: '案件2' }, chat: chatOf('c', '', [], true) })
+  const page = more => pageOf({ id: 1, chat: chatOf('a'), panes: [other()], _agentTouched: new Set(), ...more })
+  assert.equal(await page({ _matterScopes: new Map([['2', { _agentTouched: new Set(['c']) }]]) }).confirmLeaveWhileEditing(), false)
+  assert.equal(await page({ _matterScopes: new Map([['2', { _agentTouched: new Set() }]]) }).confirmLeaveWhileEditing(), true)
+  assert.equal(asked.length, 1)
+})
+
+test('收起或换走以后还在改的那条，也先问；那一轮结束了就不问', async () => {
+  answer = false
+  let send
+  const body = new ReadableStream({ start(controller) { send = text => controller.enqueue(new TextEncoder().encode(text)) } })
+  const follower = createBackgroundRunFollower({ open: async () => ({ ok: true, body }), onEvent() {} })
+  const page = pageOf({ id: 1, chat: chatOf('a'), _agentTouched: new Set(['gone']) })
+  follower.follow('gone', 0)
+  try {
+    assert.equal(await page.confirmLeaveWhileEditing(), false)
+    send('event: bubble_end\ndata: {}\n\n')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(follower.following(), true) // 还留着等下一轮
+    assert.equal(await page.confirmLeaveWhileEditing(), true)
+    assert.equal(asked.length, 1)
+  } finally { follower.stopAll() }
 })

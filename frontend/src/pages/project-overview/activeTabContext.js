@@ -25,7 +25,7 @@ const NUMERIC_ID = /^[1-9][0-9]*$/
 export function isContextEligibleTab(tab) {
   if (!tab || typeof tab !== 'object') return false
   if (tab.tabType && NON_FILE_TAB_TYPES.indexOf(tab.tabType) !== -1) return false
-  // 助理写在自己工作区里的文件（assistantTab.js）：不是当前案件的文档
+  // 助理写在自己工作区里的文件（assistantTab.js）、并排开着的别的案件的文件（matterScope.js）：不是当前案件的文档
   if (tab.workspaceProjectId) return false
   const id = tab.id == null ? '' : String(tab.id).trim()
   return NUMERIC_ID.test(id)
@@ -47,7 +47,7 @@ export function pickActiveContextTab({ focusedPane, activeFileLeft, activeFileRi
 export function isAssistantFileInFront(state = {}) {
   const { focusedPane, activeFileLeft, activeFileRight } = state
   const front = focusedPane === 'right' ? activeFileRight || activeFileLeft : activeFileLeft || activeFileRight
-  return !!(front && front.workspaceProjectId) && !pickActiveContextTab(state)
+  return !!(front && front.workspaceProjectId && front.matterName == null) && !pickActiveContextTab(state)
 }
 
 /** Keep open documents available when focus moves from a document to the assistant tab. */

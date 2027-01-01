@@ -352,10 +352,11 @@
     <!-- 1. Header Actions (Round-2 P1: clean two-row header so matter title is never crushed to 5 chars) -->
     <view class="chat-header">
        <view class="chat-header-title-row">
+          <slot name="title">
           <view class="header-left">
-             <text v-if="otherMatter" class="other-matter-name" :title="otherMatter">{{ otherMatter }}</text>
              <text ref="projectNameEl" class="project-name-display" :title="projectNameOverflow ? chatHeaderTitle : null" @mouseenter="syncProjectNameOverflow">{{ chatHeaderTitle }}</text>
           </view>
+          </slot>
           <view class="header-window-actions">
              <component :is="'button'" v-if="pane" type="button" class="icon-btn chat-split-btn" :disabled="!canSplit" :title="$t('workbench.firm.splitChat')" :aria-label="$t('workbench.firm.splitChat')" @click="$emit('split')">
                 <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -394,7 +395,7 @@
                    @edit-rules="showMoreMenu = false; openBuiltinWorkflowEditor(contractReviewWorkflow, contractReviewWorkflow?.activeVersionId)"
                    @toggle-suggestion="chatSuggestions.toggle" @toggle-decision-assist="toggleDecisionAssist" />
              </view>
-             <view v-if="!assistantMode && pane !== 'main'" class="icon-btn chat-close-btn" @tap="$emit('close')" :title="$t('common.close')">
+             <view v-if="!assistantMode && !pane" class="icon-btn chat-close-btn" @tap="$emit('close')" :title="$t('common.close')">
                 <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M18 6L6 18M6 6l12 12" />
                 </svg>
@@ -812,9 +813,10 @@
                        {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                     </view>
                     <AiAccountSwitch v-if="pane" compact @settings="openAiAccountSettings" />
-                    <ComposerModel v-if="pane" placement="down" :name="currentModelName" :groups="modelGroups" :current-model-id="currentModelId"
+                    <ComposerModel v-if="pane" placement="down" :name="currentModelName" :efforts="currentModelEfforts" :effort="currentEffort" :groups="modelGroups" :current-model-id="currentModelId"
                       :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :empty-state="modelsState"
-                      @open="refreshAiState" @select="selectModel" @retry="refreshChangedAiState" />
+                      @open="refreshAiState" @select="selectModel" @effort="pickEffort" @retry="refreshChangedAiState" />
+                    <DictationButton v-if="dictationShown" :state="dictationState" @toggle="toggleDictation" />
                     <button :title="$t('chat.stop')" v-if="isStreaming && !conversationOpening" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
                     <button :title="$t('chat.sendAria')" type="button" class="send-btn" :class="{ disabled: !inputPrompt.trim() || isUploadingPasted || conversationOpening }" :aria-disabled="conversationOpening || null" :aria-label="$t('chat.sendAria')" @click="handleSubmit(followUpMode)">
                        <text class="send-icon">↑</text>
@@ -1086,9 +1088,10 @@
                    {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                 </view>
                 <AiAccountSwitch v-if="pane" compact @settings="openAiAccountSettings" />
-                <ComposerModel v-if="pane" placement="up" :name="currentModelName" :groups="modelGroups" :current-model-id="currentModelId"
+                <ComposerModel v-if="pane" placement="up" :name="currentModelName" :efforts="currentModelEfforts" :effort="currentEffort" :groups="modelGroups" :current-model-id="currentModelId"
                   :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :empty-state="modelsState"
-                  @open="refreshAiState" @select="selectModel" @retry="refreshChangedAiState" />
+                  @open="refreshAiState" @select="selectModel" @effort="pickEffort" @retry="refreshChangedAiState" />
+                <DictationButton v-if="dictationShown" :state="dictationState" @toggle="toggleDictation" />
                 <button :title="$t('chat.stop')" v-if="isStreaming && !conversationOpening" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
                 <button :title="$t('chat.sendAria')" type="button" class="send-btn" :class="{ disabled: !inputPrompt.trim() || isUploadingPasted || conversationOpening }" :aria-disabled="conversationOpening || null" :aria-label="$t('chat.sendAria')" @click="handleSubmit(followUpMode)">
                    <text class="send-icon">↑</text>
@@ -1190,6 +1193,7 @@ import { selectableChatSkills } from '@/utils/chatSelectableSkills.mjs'
 import { getPendingAgentRestarts, resumeAgentRestart, getCloudAccountGeneration, getTurnCost } from '@/services/api.js'
 import { pollTurnCost } from '@/utils/turnCost.js'
 import { modelsSignedOut } from '@/utils/modelsEmptyState.js'
+import { EFFORT_KEY, modelEfforts, usableEffort } from '@/utils/reasoningEffort.js'
 import { rememberTurnRun, forgetTurnRun, uniTurnRunStore } from '@/utils/turnCostRuns.js'
 import { fileChangesForBubble, summarizeFileChanges } from '@/utils/chatFileChange.js'
 import RootBubble from './AgentMessage/RootBubble.vue'
@@ -1205,26 +1209,28 @@ import { beginUndoHold, formatUndoFiles, isEmptyFailedTurn, needsServerRollback,
 import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
-import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
+import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject, provide } from 'vue'
 import { dropChatDraft, stashChatDraft, takeChatDraft } from '@/utils/chatDraftCarry.js'
 import { askedId, lastAsked, turnState } from '@/utils/askedTurn.js'
-import { getCloudWriteHeaders, createFolder, createFile, importLocalFile, getProjectFiles, getApiBaseUrl, getAiHistory, rollbackConversation, performPptGeneration, getSkills, selectBuiltinWorkflowVersion, getCurrentUser as getCurrentUserApi, fetchAiModels, getAiConfig, cancelBackgroundTask, listPluginJobs, cancelPluginJob, getMeetingRecordings, resolveProjectFileByPath, retryMissingPptPages } from '@/services/api.js'
+import { dictateLocally, probeLocalAsr, getCloudWriteHeaders, createFolder, createFile, importLocalFile, getProjectFiles, getApiBaseUrl, getAiHistory, rollbackConversation, performPptGeneration, getSkills, selectBuiltinWorkflowVersion, getCurrentUser as getCurrentUserApi, fetchAiModels, getAiConfig, cancelBackgroundTask, listPluginJobs, cancelPluginJob, getMeetingRecordings, resolveProjectFileByPath, retryMissingPptPages } from '@/services/api.js'
 import { extractOfficialImageRetryRequired, isOfficialPermitInvalid, isSwitchAccountChoice } from '@/utils/officialImageConfirm.js'
 import { ownAiProviderDisplayName } from '@/utils/ownAiAccounts.js'
 import { audioNeedingTranscription, isTranscribableMedia, transcribedAudioFileIds } from '@/utils/audioAttachment.js'
 import { getAuthHeaders, getCurrentUser, getSessionId } from '@/utils/auth.js'
-import { host } from '@/services/host.js'
+import { host, isDesktopHost } from '@/services/host.js'
 import { watchLocalServiceRecovery } from '@/utils/localServiceRecovery.js'
 import { captureDroppedFiles, importDroppedFile, isPreImportReadError, savedUnderAnotherName } from '@/utils/fileTreeExternalDrop.js'
 import ChatSuggestionControl from './ChatSuggestionControl.vue'
 import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
 import { useKeepAsk } from '@/composables/useKeepAsk.js'
+import { isDictationKey, spaced, useDictation } from '@/composables/useDictation.js'
 import { memoryToOpen } from '@/composables/memoryToOpen.js'
 import KeepAsk from './AgentMessage/KeepAsk.vue'
 import AwdLoadingBlock from './AwdLoadingBlock.vue'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
 import AiAccountSwitch from './firm/AiAccountSwitch.vue'
 import ComposerModel from './chat/ComposerModel.vue'
+import DictationButton from './chat/DictationButton.vue'
 import CrossBorderConsentCard from './account/CrossBorderConsentCard.vue'
 import { mayLeaveMainland, processingGroups } from '@/utils/modelProcessing.js'
 import ReviewTaskCard from './chat/ReviewTaskCard.vue'
@@ -1291,7 +1297,7 @@ import {
 
 export default {
   name: 'ChatInterface',
-  components: { AwdLoadingBlock, OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, AiAccountSwitch, ComposerModel, CrossBorderConsentCard, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, KeepAsk, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
+  components: { AwdLoadingBlock, OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, AiAccountSwitch, ComposerModel, DictationButton, CrossBorderConsentCard, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, KeepAsk, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
   inject: { openSettingsTab: { default: null }, openFileCheckTab: { default: null } },
   methods: {
     goToMcpManagement() {
@@ -1413,6 +1419,7 @@ export default {
       pause,
       pausePending,
       setConversationId,
+      handOff,
       clearBubbles,
       parseAssistantHistory,
       onClientAction,
@@ -1439,7 +1446,7 @@ export default {
       inboxState,
       updateInbox,
       deleteInbox,
-    } = useAgentStream()
+    } = useAgentStream({ reasoningEffort: () => currentEffort.value })
 
     // 可选组件缺失闸（设计 §4.2）。下载走应用级单例（dev-board#581）：与首次登录面板、
     // 组件管理页同一份编排、同一份进度，顺序 pack → 模型 → ensure(service) 不能换。
@@ -1916,6 +1923,10 @@ export default {
     }
     const { followLatest, addWithoutMoving, handleMessageScroll, scrollToBottom, navigateToMessage, isMessageOffscreen } =
       useChatReadingPosition(messageList, messageContent, () => syncAttentionLocator())
+    // 气泡答完要不要马上把步骤收起来：人正往上翻着读时先不收
+    provide('chatReading', () => !followLatest.value)
+    // 事务所里思考一律是收着的一行字；另外两种布局照旧
+    provide('quietThinking', computed(() => !!props.pane))
     watch(attentionTarget, syncAttentionLocator, { flush: 'post' })
     const attentionNotice = computed(() => {
       const target = attentionOffscreen.value ? attentionTarget.value : null
@@ -2192,6 +2203,15 @@ export default {
       }
       const hit = availableModels.value.find(m => m.id === id)
       currentModelId.value = hit ? hit.id : (id || '')
+    }
+
+    // 思考深度：只有事务所的输入框旁有得选，别的布局看不到也就不带
+    const pickedEffort = ref(String(uni.getStorageSync(EFFORT_KEY) || ''))
+    const currentModelEfforts = computed(() => props.pane ? modelEfforts(availableModels.value, currentModelId.value) : [])
+    const currentEffort = computed(() => usableEffort(currentModelEfforts.value, pickedEffort.value))
+    const pickEffort = (level) => {
+      pickedEffort.value = level
+      uni.setStorageSync(EFFORT_KEY, level)
     }
 
     // 当前模型能不能直接读图。**三态**：true 支持 / false 不支持 / null 未知。
@@ -3370,7 +3390,7 @@ export default {
         // Or send { name: f.fileName, path: f.fileName }
         console.log('Opening file:', f.fileName, f.fileId)
         // fileId（dev-board#852）一并抛出：父级按 id 优先找，找不到再按名字
-        emit('open-file', { name: f.fileName, fileId: f.fileId ?? null })
+        emit('open-file', { name: f.fileName, fileId: f.fileId ?? null, ...(f.locator ? { locator: f.locator } : {}) })
         showModifiedPopup.value = false
         showNewPopup.value = false
     }
@@ -5142,6 +5162,64 @@ export default {
       conversationId: currentConversationId, projectId: () => props.projectId, streaming: isStreaming, hold: addWithoutMoving, input: richInput,
     })
     const viewKept = (saved) => { memoryToOpen.value = saved; emit('open-settings', { nav: 'memory' }) }
+    // 事务所：发出第一句，输入框从中间移到底部；打开旧对话不移
+    const firmRoot = props.pane ? getCurrentInstance() : null
+    const firmComposerTop = () => [...(firmRoot.proxy?.$el?.querySelectorAll?.('.input-card') || [])].map(el => [el, el.getBoundingClientRect()]).find(([, box]) => box.height)
+    watch(() => bubbles.value.length === 0 && !isStreaming.value, async (empty) => {
+      if (!firmRoot || empty || props.conversationOpening || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      const from = firmComposerTop()?.[1].top
+      await nextTick()
+      const [card, box] = firmComposerTop() || []
+      if (from && card && Math.abs(from - box.top) > 1) {
+        card.animate([{ transform: `translateY(${from - box.top}px)` }, { transform: 'none' }], { duration: 200, easing: 'ease-out' })
+      }
+    })
+    // 语音输入：桌面版的事务所里才有，只走本机识别
+    const dictationShown = !!props.pane && isDesktopHost()
+    const dictation = useDictation({
+      t,
+      probe: probeLocalAsr,
+      transcribe: dictateLocally,
+      confirm: options => new Promise(resolve => uni.showModal({ ...options, success: res => resolve(!!res.confirm), fail: () => resolve(false) })),
+      say: title => uni.showToast({ title, icon: 'none' }),
+      // 正在换对话时哪条都不算
+      conversation: () => (props.conversationOpening ? {} : currentConversationId.value),
+      install: () => emit('open-settings', { nav: 'components' }),
+      allowMic: () => (host.permissions ? host.permissions.openSettings('microphone') : emit('open-settings', { nav: 'permissions' })),
+      insert: writeDictation,
+    })
+    // 光标还在框里就写在光标处，不在就接在最后，不把焦点抢过来；正用输入法选字时等选完
+    let composing = false
+    function writeDictation(text) {
+      const box = richInput.value?.$el || richInput.value
+      if (!box) return
+      if (composing) { box.addEventListener('compositionend', () => setTimeout(() => writeDictation(text)), { once: true }); return }
+      const caret = window.getSelection()
+      if (box.contains(document.activeElement) && caret.rangeCount && box.contains(caret.getRangeAt(0).startContainer)) {
+        const before = caret.getRangeAt(0).cloneRange()
+        before.collapse(true)
+        before.setStart(box, 0)
+        document.execCommand('insertText', false, spaced(before.toString(), text))
+        return
+      }
+      box.append(spaced(box.innerText, text))
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    const chatRoot = getCurrentInstance()
+    const noteComposing = (e) => { composing = e.type === 'compositionstart' }
+    const onDictationKey = (e) => {
+      if (!isDictationKey(e) || !props.visible || !richInput.value) return
+      const at = document.activeElement
+      if (!chatRoot.proxy.$el?.contains?.(at) && !(props.pane === 'main' && (!at || at === document.body))) return
+      e.preventDefault()
+      dictation.toggle()
+    }
+    const DICTATION_EVENTS = { keydown: onDictationKey, compositionstart: noteComposing, compositionend: noteComposing }
+    if (dictationShown) onMounted(() => { for (const [name, run] of Object.entries(DICTATION_EVENTS)) document.addEventListener(name, run) })
+    onBeforeUnmount(() => {
+      for (const [name, run] of Object.entries(DICTATION_EVENTS)) document.removeEventListener(name, run)
+      dictation.dispose()
+    })
     let suggestAfterTurn = null
     // 一轮最多问一件事：要问「以后都这样」时，不再给下一句建议
     onTurnFinished((end) => (end?.keepAsk ? keepFinished() : suggestAfterTurn?.()))
@@ -6496,7 +6574,7 @@ export default {
       fillComposer, clearComposer, keepUnsent, composerText, typedText,
       addFile, loadMessages, loadConversationMetadata, sendExternalPrompt, resumeAfterRestart,
       attachCrossProjectFile, sendQuickPrompt, selectModel,
-      startNewChat, menuSetMode, menuStop, menuState,
+      startNewChat, menuSetMode, menuStop, menuState, handOff,
       // 某一问的下落（欢迎页示例据此给出下一步）
       lastAsked: () => lastAsked(bubbles.value),
       turnState: (id) => turnState(bubbles.value, id),
@@ -6533,6 +6611,7 @@ export default {
        backgroundComponentGate,
        inputPrompt,
        richInput,
+       dictationShown, dictationState: dictation.state, toggleDictation: dictation.toggle,
        decisionAssistEnabled, toggleDecisionAssist, isLocalOnlyProvider, decisionAssistAvailable,
        chatSuggestions, suggestionEnabled, visibleSuggestion, keepAsk, saveKeep, skipKeep, undoKeep, viewKept,
        followUpMode,
@@ -6627,6 +6706,9 @@ export default {
        networkRegionBasis,
        modelsRegionLimited,
        currentModelVision,
+       currentModelEfforts,
+       currentEffort,
+       pickEffort,
        // 「⋯」菜单与第一屏常用任务（dev-board#2460）
        showMoreMenu,
        moreMenuModelOpen,
@@ -6946,16 +7028,6 @@ export default {
   flex: 1;
   min-width: 0;
   margin-inline-end: 6px;
-}
-
-.header-left .other-matter-name {
-  flex: 0 1 auto;
-  max-width: 45%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--awd-panel-fs);
-  color: var(--awd-text-2);
 }
 
 .header-left .project-name-display {
@@ -7661,6 +7733,9 @@ export default {
   .in-pane:not(.is-opening) .input-footer.is-streaming { grid-template-columns: minmax(0, 1fr) auto; }
   .in-pane:not(.is-opening) .input-footer.is-streaming .composer-actions { flex-wrap: nowrap; }
 }
+/* 一格再窄也只缩模型名，不让右边这组盖住左边的按钮 */
+.in-pane:not(.is-opening) .input-footer:not(.is-streaming) { grid-template-columns: fit-content(55%) minmax(0, 1fr); }
+.in-pane:not(.is-opening) .input-footer:not(.is-streaming) .composer-actions { min-width: 0; margin-inline: 0; justify-content: flex-end; }
 /* 提示句占发送键左边的空处，长的语言折行也不撑高这一行 */
 .is-opening .input-footer { grid-template-columns: auto minmax(0, 1fr); }
 .is-opening .input-footer .composer-actions { flex-wrap: nowrap; justify-self: stretch; margin-inline: 0; }
@@ -7675,6 +7750,8 @@ export default {
   .action-bar-left { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; }
   .skill-selector { grid-column: 3; grid-row: 1; }
   .input-footer { align-items: end; }
+  .in-pane .input-footer { align-items: center; }
+  .in-pane .action-bar-left { display: flex; }
 }
 
 

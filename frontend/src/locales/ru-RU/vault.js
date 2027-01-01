@@ -206,6 +206,7 @@ export default {
   obSettingsNew: 'Пока нет: создать с помощью ИИ',
   // 知识库方案 A（dev-board#2472）：首页提问、已核 / 待核、存入对话框
   home: 'На главную базы знаний',
+  noteList: 'Список заметок',
   scopeTeam: 'Команда · {count} чел.',
   scopeTeamNoCount: 'Команда',
   scopeSelf: 'Только вы',

@@ -33,7 +33,7 @@ const EDIT_TOOL = /^(doc|sheet|slide|text)_/
 // 只读工具漏在这里，会被当成写进了 1 处；tests/chat/turn-writes.test.mjs 拿后端全部工具来比。
 const NOT_EDIT = /(^|_)(get|read|list|search|count|goto|select|audit|view|review|inspect|find_text|open|export|compare)(_|$)/
 /** 产出一份新文件，不是在原文件里改了几处；doc_start_stream 会往已有文件里写，算修改。 */
-const NEW_FILE = /_create_file$|^pdf_(to_word|merge|delete_pages|pages|add_page_numbers)$/
+export const NEW_FILE = /_create_file$|^pdf_(to_word|merge|delete_pages|pages|add_page_numbers)$/
 const TARGET_ARG = /"(?:searchText|findText|find|anchorText|oldText|expectedText|text|content|newText|replaceText|value|title|cellAddress|cell|rangeAddress|range|rowsJson|editsJson)"\s*:\s*"((?:[^"\\]|\\.)*)/
 
 /** 这一步没把修改写进去：'missing'（没有写入）| 'unknown'（分不清）| null。 */
@@ -68,7 +68,7 @@ const namesItsFile = name => /^(text|pdf)_/.test(name)
 const isFileId = id => /^\d+$/.test(id || '')
 
 /** 这一轮的工具步骤，各带文件：编号 | null（一直是开头那份，不知道编号）| '?n'（换过，认不出是哪份）。 */
-function turnSteps(procs, startFileId) {
+export function turnSteps(procs, startFileId) {
   let open = startFileId == null || startFileId === '' ? null : String(startFileId)
   const items = (procs || []).flatMap(proc => (proc && proc.items) || []).filter(item => item && item.type === 'tool')
   const steps = items.map((item, i) => {
@@ -133,7 +133,7 @@ const NOT_RUN = /EDITOR_(NOT_EXECUTED|BOOTING)/
 export const isEditTool = name => /^(doc|sheet|slide|text|pdf)_/.test(name) && !NOT_EDIT.test(name) && !NEW_FILE.test(name)
 
 /** 这一步写进了几处；没写、没改到、不是修改都是 0。与后端 TurnWrites.note 同一套规则。 */
-function placesWritten(item) {
+export function placesWritten(item) {
   const code = String(item.code || '')
   const name = toolNameOf(code)
   if (item.type !== 'tool' || item.status !== 'success' || !isEditTool(name)) return 0
@@ -182,4 +182,37 @@ export function interruptedWrites(procs, startFileId = null) {
     inFile: fileId => (stops.some(step => mayBe(step.file, fileId, others))
       ? written.filter(w => mayBe(w.file, fileId, others)).reduce((sum, w) => sum + w.n, 0) : 0),
   }
+}
+
+// —— 一份 Word 里这一轮改了哪几处 ——
+// 参数太长时后端会截断，所以逐个键取，不整段解析。
+const argText = (code, keys) => {
+  const m = String(code || '').match(new RegExp(`"(?:${keys})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`))
+  if (!m) return null
+  const raw = m[1].replace(/\.\.\.\((?:截断|truncated)\)\)?$/, '…')
+  try { return JSON.parse(`"${raw}"`) } catch { return raw }
+}
+// 撤销、重做、退回、处置修订之后，前面那几处还在不在说不准；逐字写长文没有「几处」可言
+const UNCOUNTABLE = /^doc_(undo|redo|restore_checkpoint|revisions|start_stream)$/
+
+/**
+ * 这一轮在这份 Word 里改了几处、各是什么：{ n, rows: [{ item, from, to, n, quote }] }。
+ * from / to 是原文和改后，取不到为 null；quote 是能在文件里找到这一处的字，太短会找错地方的不给。
+ * 说不准（别的格式、新建的文件、交给子任务、有一步认不出写在哪份上、后来又撤销过）返回 null。
+ */
+export function fileEdits(procs, startFileId, file) {
+  if (!file || !file.fileId || file.changeType === 'ADDED' || !/\.(docx?|wps|odt|rtf)$/i.test(file.fileName || '')) return null
+  const { steps } = turnSteps(procs, startFileId)
+  if (steps.some(step => step.name === 'dispatch_subtask')) return null
+  const written = steps.filter(step => placesWritten(step.item))
+  if (written.some(step => !isFileId(step.file))) return null
+  const mine = written.filter(step => step.file === String(file.fileId))
+  if (!mine.length || mine.some(step => !step.name.startsWith('doc_') || UNCOUNTABLE.test(step.name))) return null
+  const rows = mine.map(({ item, name }) => {
+    const from = argText(item.code, 'findText|expectedText')
+    const to = argText(item.code, 'replaceText|newText|text|content|comment')
+    const quote = !name.includes('comment') && to && [...to.trim()].length >= 4 ? to.replace(/…$/, '').trim() : ''
+    return { item, from, to, n: placesWritten(item), quote }
+  })
+  return { n: rows.reduce((sum, row) => sum + row.n, 0), rows }
 }

@@ -37,6 +37,7 @@ class OwnAiRoutingTest {
     private OwnAiSelection selection;
     private HttpServer server;
     private String serverBase;
+    private volatile String sent;
 
     @BeforeEach
     void setUp() throws IOException {
@@ -57,6 +58,7 @@ class OwnAiRoutingTest {
             try (OutputStream out = exchange.getResponseBody()) { out.write(sse); }
         });
         server.createContext("/v1/responses", exchange -> {
+            sent = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             byte[] sse = ("event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hello-oai\"}\n\n"
                     + "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"r1\",\"status\":\"completed\",\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}}\n\n")
                     .getBytes(StandardCharsets.UTF_8);
@@ -65,6 +67,7 @@ class OwnAiRoutingTest {
             try (OutputStream out = exchange.getResponseBody()) { out.write(sse); }
         });
         server.createContext("/v1/messages", exchange -> {
+            sent = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             byte[] sse = ("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-5-6\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n"
                     + "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"hello-claude\"}}\n\n"
                     + "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
@@ -119,6 +122,44 @@ class OwnAiRoutingTest {
         assertEquals("deepseek-flash", routing.auxModel());
         assertFalse(routing.askOnly());
         assertEquals(List.of("deepseek-v4-pro", "deepseek-flash"), routing.automaticReviewModels());
+    }
+
+    /** What the two services with documented levels are sent; a level the model does not take never goes out. */
+    @Test
+    void thePickedReasoningLevelReachesTheProvider() throws Exception {
+        accounts.replaceAll(Map.of("openai", new OwnAiAccounts.Account("sk-oai", null),
+                "claude", new OwnAiAccounts.Account("sk-ant", null), "deepseek", new OwnAiAccounts.Account("sk-ds", null)));
+        OwnAiRouting routing = new OwnAiRouting(accounts, selection, Map.of(
+                OwnAiProvider.OPENAI, serverBase + "/v1", OwnAiProvider.CLAUDE, serverBase, OwnAiProvider.DEEPSEEK, serverBase));
+
+        selection.setActive("openai");
+        assertEquals(List.of("low", "medium", "high"), routing.reasoningEfforts("gpt-6.2-sol"));
+        assertEquals("{\"effort\":\"high\",\"summary\":\"auto\"}", ask(routing, "gpt-6.2-sol", "high").path("reasoning").toString());
+        assertEquals("{\"summary\":\"auto\"}", ask(routing, "gpt-6.2-sol", null).path("reasoning").toString());
+        assertEquals("{\"summary\":\"auto\"}", ask(routing, "gpt-6.2-sol", "extreme").path("reasoning").toString());
+
+        selection.setActive("claude");
+        assertEquals("{\"effort\":\"medium\"}", ask(routing, "claude-opus-5-6", "medium").path("output_config").toString());
+        assertTrue(ask(routing, "claude-opus-5-6", null).path("output_config").isMissingNode());
+        assertEquals(List.of(), routing.reasoningEfforts("claude-haiku-5-5"));
+        assertTrue(ask(routing, "claude-haiku-5-5", "high").path("output_config").isMissingNode());
+
+        selection.setActive("deepseek");
+        assertEquals(List.of(), routing.reasoningEfforts("deepseek-v4-pro"));
+        selection.setActive(null);
+        assertEquals(List.of(), routing.reasoningEfforts("gpt-6.2-sol"));
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode ask(OwnAiRouting routing, String model, String effort) throws Exception {
+        var done = new java.util.concurrent.CompletableFuture<Void>();
+        routing.streaming(model, Duration.ofSeconds(5), effort).generate(List.of(UserMessage.from("hi")),
+                new dev.langchain4j.model.StreamingResponseHandler<AiMessage>() {
+                    @Override public void onNext(String token) { }
+                    @Override public void onComplete(Response<AiMessage> response) { done.complete(null); }
+                    @Override public void onError(Throwable error) { done.completeExceptionally(error); }
+                });
+        done.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        return new com.fasterxml.jackson.databind.ObjectMapper().readTree(sent);
     }
 
     @Test

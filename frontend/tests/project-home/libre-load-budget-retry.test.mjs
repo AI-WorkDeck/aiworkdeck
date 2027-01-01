@@ -79,6 +79,7 @@ function makeVm(exec, fileSize = 4096) {
   // 新引擎的 executor 由 mountEditor 接线；这里复用同一个桩（各用例可改它的 executeCommand）。
   const execStub = vm.executor
   vm.mountEditor = () => { vm.executor = execStub }
+  vm.teardownEngine = METHODS.teardownEngine
   vm.remountEditor = function () { vm.remounts++; return METHODS.remountEditor.call(vm) }
   return vm
 }

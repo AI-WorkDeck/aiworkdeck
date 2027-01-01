@@ -73,7 +73,8 @@ export function tabKind(tab) {
 }
 
 const SERIALIZERS = {
-  file: (t) => ({
+  // 别的案件的文件只在这一次并排里开着，不记进这个案件的标签
+  file: (t) => t.matterName != null ? null : ({
     id: t.id,
     name: str(t.name),
     fileType: str(t.fileType),

@@ -206,6 +206,7 @@ export default {
   obSettingsNew: 'ليس بعد: أنشئ واحدة بالذكاء الاصطناعي',
   // 知识库方案 A（dev-board#2472）：首页提问、已核 / 待核、存入对话框
   home: 'العودة إلى صفحة قاعدة المعرفة',
+  noteList: 'قائمة الملاحظات',
   scopeTeam: 'الفريق · {count} أشخاص',
   scopeTeamNoCount: 'الفريق',
   scopeSelf: 'أنت فقط',

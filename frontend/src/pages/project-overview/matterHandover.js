@@ -3,6 +3,7 @@
 // 事务所里换案件要整页换（leaveWorkbench）。并排开着的几格、各条对话里没发出去的话，经 sessionStorage 带过去；
 // AI 正动着文件时先问一声。照 firmLayout.js 的写法展开进 methods，`this` 是 project-overview 页面。
 import { getCurrentUser } from '../../utils/auth.js'
+import { followedRuns } from '../../composables/backgroundRunFollower.mjs'
 
 export const HANDOVER_KEY = 'awd_firm_handover'
 
@@ -11,9 +12,9 @@ const owner = () => String(getCurrentUser()?.id ?? '')
 const read = () => {
   try {
     const kept = JSON.parse(sessionStorage.getItem(HANDOVER_KEY) || 'null')
-    if (kept?.owner === owner()) return { owner: kept.owner, panes: kept.panes || [], drafts: kept.drafts || {} }
+    if (kept?.owner === owner()) return { owner: kept.owner, panes: kept.panes || [], drafts: kept.drafts || {}, mainTabs: kept.mainTabs || [] }
   } catch { /* 读不出就当没有 */ }
-  return { owner: owner(), panes: [], drafts: {} }
+  return { owner: owner(), panes: [], drafts: {}, mainTabs: [] }
 }
 const write = (kept) => { try { sessionStorage.setItem(HANDOVER_KEY, JSON.stringify(kept)) } catch { /* 存不下就不带 */ } }
 const draftKey = (projectId, conversationId) => `${projectId}/${conversationId || 'new'}`
@@ -36,10 +37,14 @@ export function putDraftBack(chat, conversationId, draft) {
 }
 
 export const matterHandoverMethods = {
-  /** AI 正在动这里的文件：换走以后它改不了，先问。没有就直接走 */
+  /** AI 正在动文件：换走以后它改不了，先问。并排的别的案件、切走或收起后还在改的都算。没有就直接走 */
   confirmLeaveWhileEditing() {
     if (!this.isFirmMode) return true
-    const editing = this.openChats().some(chat => chat.menuState?.().aiRunning && this._agentTouched?.has(chat.currentConversationId))
+    const chats = [this.$refs.chatInterface, ...this.firmPanes.map(pane => this.firmPaneChat(pane))]
+    const running = [...chats.filter(chat => chat?.menuState?.().aiRunning).map(chat => chat.currentConversationId), ...followedRuns()]
+    // 别的案件的改动记在它自己那一份上（matterScope.js）
+    const touched = [this, ...(this._matterScopes?.values() || [])].map(scope => scope._agentTouched)
+    const editing = running.some(id => touched.some(ids => ids?.has(id)))
     if (!editing) return true
     return new Promise(resolve => uni.showModal({
       title: this.$t('workbench.firm.leaveEditingTitle'),
@@ -62,7 +67,7 @@ export const matterHandoverMethods = {
   /** 离开前记下来。返回一个「没走成就还原」的函数 */
   saveHandover() {
     const before = read()
-    const next = { owner: before.owner, panes: [], drafts: { ...before.drafts } }
+    const next = { owner: before.owner, panes: [], drafts: { ...before.drafts }, mainTabs: [] }
     if (this.isFirmMode && this.projectId != null) {
       const main = this.$refs.chatInterface
       const words = this.isScratchWorkspace || this.carryDraftToMatter ? null : draftOf(main) // 这两种另有一条路带走
@@ -75,8 +80,10 @@ export const matterHandoverMethods = {
           name: this.isScratchWorkspace ? this.$t('workbench.chatMode.scratchTitle') : this.isLooseWorkspace ? this.$t('workbench.looseFiles') : this.project?.name || '',
         }
         // 正要换到这一格的案件去：它会放到中间，不再并排
-        if (pane === this._paneToMain) { if (draft) next.drafts[draftKey(matter.id, pane.conversationId)] = draft }
-        else if (pane.conversationId || draft) next.panes.push({ conversationId: pane.conversationId, matter, draft })
+        if (pane === this._paneToMain) {
+          if (draft) next.drafts[draftKey(matter.id, pane.conversationId)] = draft
+          next.mainTabs = pane.tabs
+        } else if (pane.conversationId || draft || pane.tabs.length) next.panes.push({ conversationId: pane.conversationId, matter, draft, tabs: pane.tabs })
       }
     }
     write(next)
@@ -87,13 +94,21 @@ export const matterHandoverMethods = {
   restoreFirmPanes(mainId) {
     if (!this.isFirmMode || this.projectId == null) return
     const kept = read()
-    if (!kept.panes.length) return
-    for (const { conversationId, matter, draft } of kept.panes) {
+    if (kept.mainTabs.length) {
+      this.noteFirmTab()
+      this.keepFirmTabs([...new Set([...this.firmTabs, ...kept.mainTabs])])
+    }
+    for (const { conversationId, matter, draft, tabs } of kept.panes) {
       if (conversationId && conversationId === mainId) {
         if (draft) kept.drafts[draftKey(matter.id, conversationId)] = draft
-      } else this.addFirmPane(conversationId, String(matter.id) === String(this.projectId) ? null : matter, draft)
+        continue
+      }
+      const at = this.firmPanes.length
+      this.addFirmPane(conversationId, String(matter.id) === String(this.projectId) ? null : matter, at, draft)
+      if (this.firmPanes[at]) this.firmPanes[at].tabs = (tabs || []).filter(id => id !== String(mainId || '')) // 要放到中间的那条不在两处都留
     }
-    write({ ...kept, panes: [] })
+    this.firmFrontKey = null // 先从中间那条看起
+    write({ ...kept, panes: [], mainTabs: [] })
   },
 
   /** 主对话打开后，把上次没发出去的放回去 */

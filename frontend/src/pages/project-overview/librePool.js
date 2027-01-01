@@ -38,6 +38,8 @@ const WINDOWS_ONE_ENGINE_BELOW_BYTES = 12 * 1024 ** 3
 const KEEP_PREVIOUS_MIN_AVAILABLE_BYTES = 2 * 1024 ** 3
 const KEEP_PREVIOUS_MAX_COMMIT_RATIO = 0.75
 const MEMORY_PRESSURE_CHECK_MS = 30000
+// AI 要改收起的那份、另一格的 AI 正忙：最多等这么久就照常恢复。
+const REST_WAIT_MAX_MS = 20000
 // 备胎延迟建：避开项目打开期（文件树/面板初始化）的资源竞争，同时尽早预热，
 // 让首开文档免整链冷启动。原 4s 偏长，用户常在 4s 内就点开第一份文档。
 const LIBRE_SPARE_DELAY_MS = 2000
@@ -121,6 +123,7 @@ export const librePoolMethods = {
         this.getLibreExecutorMap()[key] = executor
         this.syncLibreExecutor()
         this.scheduleLibreSpare() // 从前台装载完成重计，留出首次绘制的时间。
+        this.scheduleLibrePressureCheck?.()
         console.log('[ProjectOverview] LibreOffice editor ready (' + key + ') — agent commands routed to LibreOffice')
     },
     // 实例注册表（非响应式）：executor 按 'pane:fileId' 存，供活跃实例指针
@@ -160,13 +163,14 @@ export const librePoolMethods = {
     // 立刻回「编辑器未就绪」，模型只能瞎重试。这里列出挂着文件、尚未 ready、也没落
     // 失败态的实例，连同各自还该等多久（组件按引擎是否已就绪 + 文档字节数给出，见
     // LibreOfficeEditor.loadWaitBudgetMs），供 AI 命令等待。空白备胎不注册 _libreRefs，
-    // 天然不在列。
-    libreBootingInstances() {
+    // 天然不在列。并排开着的别的案件（matter 是它的案件号）各等各的。
+    libreBootingInstances(matter = '') {
         const refs = this._libreRefs || {}
         const out = []
         for (const k of Object.keys(refs)) {
             const ed = refs[k]
             if (!ed || !ed.file || ed.ready) continue
+            if ((ed.file.matterName == null ? '' : String(ed.file.workspaceProjectId)) !== matter) continue
             const st = String(ed.statusKey || '')
             if (st.endsWith('Failed') || st === 'desktopOnly' || st === 'unsupported') continue
             let budgetMs = 0
@@ -197,7 +201,8 @@ export const librePoolMethods = {
         const key = pane + ':' + fileId
         if (el) {
             refs[key] = el
-            const barrier = checkpointSaveBarrier(this.projectId, fileId)
+            const tab = [...(this.leftFiles || []), ...(this.rightFiles || [])].find(file => String(file.id) === String(fileId))
+            const barrier = checkpointSaveBarrier(this.tabProjectId?.(tab) ?? this.projectId, fileId)
             if (barrier && !barrier.instances?.includes(el)) {
                 barrier.invalidated = true
                 el.failCheckpointRestore?.(barrier.restoreId)
@@ -210,11 +215,12 @@ export const librePoolMethods = {
     // 旧的"唯一打开的文档也能收指令"行为）。
     // 活动编辑器尚未 ready（boot 中）时指针为 null，handleEditorCommand
     // 照旧回"编辑器未就绪"。
+    // 别的案件的文件不算：这个案件的 AI 改不到它，也不因为律师正看着它就停下。
     syncLibreExecutor() {
         const map = this.getLibreExecutorMap()
         const pick = (pane) => {
             const f = pane === 'right' ? this.activeFileRight : this.activeFileLeft
-            return (f && this.useLibreEditor(f)) ? (map[pane + ':' + f.id] || null) : null
+            return (f && f.matterName == null && this.useLibreEditor(f)) ? (map[pane + ':' + f.id] || null) : null
         }
         const exec = this.focusedPane === 'right' ? (pick('right') || pick('left')) : (pick('left') || pick('right'))
         this.libreOfficeExecutor = exec || null
@@ -229,8 +235,44 @@ export const librePoolMethods = {
             this.touchLibreLru(pane, file.id, file.fileSize)
             // 右窗格不能过继左侧备胎；首份文档直接右开时也不能多留一套空白引擎。
             if (useConservativeLibrePool() || this.singleDocumentWithoutSpare()) this.dropBlankLibreSpares()
+            this.wakeLibreInFront?.(pane)
         }
         this.syncLibreExecutor()
+    },
+    // 律师切回、点到一份收起的文件：马上恢复，不看内存也不等另一边。
+    wakeLibreInFront(pane = this.focusedPane) {
+        const side = pane === 'right' ? 'right' : 'left'
+        const inst = (this._libreRefs || {})[side + ':' + (side === 'right' ? this.activeFileIdRight : this.activeFileIdLeft)]
+        if (inst?.resting) inst.wake({ focus: side === this.focusedPane })
+    },
+    // 分屏时两格都开着引擎的那一对；少一格、没就绪或已收起一份都不算。
+    visibleLibrePair() {
+        if (!this.splitMode) return null
+        const refs = this._libreRefs || {}
+        const left = refs['left:' + this.activeFileIdLeft], right = refs['right:' + this.activeFileIdRight]
+        return left?.ready && right?.ready ? { left, right } : null
+    },
+    // AI 要改一份收起的文件（不给 fileId 就是这个案件收起的全部）：自动恢复，不抢焦点。
+    // 内存还紧、另一格的 AI 又正在改时，先等那边停下再换，界面写着「等另一边改完」；
+    // 最多等 20 秒，到时照常恢复，不让这边的活失败。
+    async wakeRestingLibre(fileId = null, matter = '') {
+        const refs = this._libreRefs || {}
+        await Promise.all(Object.keys(refs).map(async (key) => {
+            const inst = refs[key]
+            if (!inst?.resting || inst.restWaiting || !inst.file) return
+            if (fileId != null ? String(inst.file.id) !== String(fileId)
+                : (inst.file.matterName == null ? '' : String(inst.file.workspaceProjectId)) !== matter) return
+            if (windowsOneEngine() && !windowsRoomForPreviousEngine()) {
+                const other = key.startsWith('right:') ? refs['left:' + this.activeFileIdLeft] : refs['right:' + this.activeFileIdRight]
+                if (other?.ready) {
+                    inst.restWaiting = true
+                    const until = Date.now() + REST_WAIT_MAX_MS
+                    while (inst.resting && other.ready && other.aiBusy?.() && Date.now() < until) await new Promise(r => setTimeout(r, 500))
+                    if (inst.resting && other.ready) await other.rest?.({ timeoutMs: Math.max(0, until - Date.now()) })
+                }
+            }
+            await inst.wake({ focus: false })
+        }))
     },
 
     // ---- 预热备胎（spare）：首开文档免整链冷启动 ----
@@ -517,8 +559,9 @@ export const librePoolMethods = {
         if (!windowsOneEngine()) return
         const active = (k) => k === 'left:' + this.activeFileIdLeft || (this.splitMode && k === 'right:' + this.activeFileIdRight)
         const background = this.libreLruKeys.filter(k => !active(k) && (this.splitMode || !k.startsWith('right:')) && this.isLibreKeyOpen(k))
-        if (!background.length) return
-        if (!whenTight && !windowsRoomForPreviousEngine()) return
+        const pair = this.visibleLibrePair?.()
+        if (!background.length && !pair) return
+        if (!whenTight && !pair && !windowsRoomForPreviousEngine()) return
         const retrying = this._libreEvictRetryTimers || {}
         if (background.some(k => retrying[k])) return
         this._librePressureTimer = setTimeout(async () => {
@@ -529,6 +572,12 @@ export const librePoolMethods = {
             }
             const over = this.libreLruKeys.filter(k => this.exceedsLibreInstanceBudget(k))
             await Promise.all(over.map(k => this.evictLibreInstance(k)))
+            // 后台已经没有引擎可让，分屏两份都开着：收起律师没在用的那一格。
+            const both = !over.length && this.visibleLibrePair?.()
+            if (both) {
+                const side = this.focusedPane === 'right' ? 'left' : 'right'
+                await both[side].rest?.({ timeoutMs: Math.max(10000, Math.min(30000, this.libreWeightOf(side + ':' + both[side].file?.id) * 10000)) })
+            }
             this.scheduleLibrePressureCheck({ whenTight: true })
         }, MEMORY_PRESSURE_CHECK_MS)
     },

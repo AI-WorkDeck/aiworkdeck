@@ -939,6 +939,11 @@ export function probeLocalAsr() {
   });
 }
 
+/** 对话框语音输入：只走本机识别。第一次要先把识别服务拉起来，慢机器上要几分钟。 */
+export function dictateLocally({ audioBase64, format }) {
+  return request({ url: '/api/asr/local/dictate', method: 'POST', data: { audioBase64, format }, timeout: 15 * 60 * 1000, logBody: false });
+}
+
 // 获取插件列表
 export function getPlugins() {
   return request({
