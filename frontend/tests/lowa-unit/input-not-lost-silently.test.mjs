@@ -6,7 +6,7 @@ import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as loadFailure from '../../src/utils/editorLoadFailure.js'
-import { createTypingLedger, keyMayChangeText } from '../../src/utils/unsavedTyping.js'
+import { charactersOf, createTypingLedger, keyMayChangeText } from '../../src/utils/unsavedTyping.js'
 import { JSDOM } from 'jsdom'
 import { createHostPressWatch, eventWall, keyAtControl, onNotice } from '../../src/utils/hostKeyOwner.js'
 
@@ -14,7 +14,7 @@ const source = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue'
 const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
   .replace(/^import OfficeNavigation .*$/m, 'const OfficeNavigation = {}')
   .replace(/^import .*$/gm, '').replace(/export default \{/, 'return {')
-const scope = { ...loadFailure, createTypingLedger, keyMayChangeText, eventWall, keyAtControl, onNotice, pressMissedDocument: e => !!e.target.mask, documentPressed() {}, ReviewPanel: null, EditorToolbar: null, EvidenceStaleBar: null,
+const scope = { ...loadFailure, charactersOf, createTypingLedger, keyMayChangeText, eventWall, keyAtControl, onNotice, pressMissedDocument: e => !!e.target.mask, documentPressed() {}, ReviewPanel: null, EditorToolbar: null, EvidenceStaleBar: null,
   editNotAppliedNotice: () => ({ title: 'not applied', reason: 'click first' }),
   uni: { $emit() {}, showToast() {} }, host: { zetaoffice: { getEditor: async () => ({}) } } }
 const options = new Function(...Object.keys(scope), body)(...Object.values(scope))
@@ -197,9 +197,9 @@ test('a click on the dark part of a dialog, over the document: what is typed the
   at(mask); vm.say({ type: 'pointer', down: true }); say(key('c').ask, {}); assert.equal(vm.inputError, '', 'the document was pressed')
 })
 
-// What is said above the document belongs to it: in the row under the toolbar, or over the top of the page.
-for (const where of ['enr', 'libre-canvas-notices']) test(`a button of a notice was clicked (${where}): what is typed next is the document's, wherever the keyboard was before; a box beside it and Space on the button keep theirs`, t => {
-  const was = globalThis.document, { window } = new JSDOM(`<div id="list" tabindex="0"></div><div id="ed"><div class="${where}"><button>Details</button><input></div></div>`), doc = window.document
+// What is said above the document belongs to it: the row under the toolbar.
+test('a button of a notice was clicked: what is typed next is the document\'s, wherever the keyboard was before; a box beside it and Space on the button keep theirs', t => {
+  const was = globalThis.document, { window } = new JSDOM(`<div id="list" tabindex="0"></div><div id="ed"><div class="enr"><button>Details</button><input></div></div>`), doc = window.document
   t.after(() => { globalThis.document = was; window.close() }); globalThis.document = doc
   const vm = editor(t), sent = [], [details, box, list] = ['button', 'input', '#list'].map(q => doc.querySelector(q))
   const now = (type, target, o) => ({ type, target, isTrusted: true, timeStamp: performance.now(), preventDefault() { this.defaultPrevented = true }, stopPropagation() {}, ...o })

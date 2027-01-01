@@ -284,8 +284,8 @@ public class AgentOrchestrator {
             // 文件里都有出处：不标未核实，但引了用户自己贴的条文要写明「按您提供的文本」（dev-board#3050）
             return guard.lawSource.userTextAttribution(content);
         }
-        // 只是没查的带条号引用先交给回答下方的出处提醒（sourceNotice，dev-board#2969）；出处提醒没拿定的（没有案件文件服务、
-        // 没找完、交办运行）收尾时由 deferredNotice 在正文补（#3050 第五轮 B3）
+        // 只是没查的带条号引用先交给回答下方的出处提醒（sourceNotice，dev-board#2969；没核对完时它也会说一句）；
+        // 它没看过的（没有案件文件服务）收尾时由 deferredNotice 在正文补（#3050 第五轮 B3）。交办由回报里的那一行说
         return guard.lawSource.finalNotice(content, true);
     }
 
@@ -314,8 +314,10 @@ public class AgentOrchestrator {
             guard.writtenTexts.forEach(t -> written.addAll(LegalSourceCheck.find(t)));
         }
         List<LegalSourceCheck.Item> citedAll = List.copyOf(cited);
+        boolean looksAtLaw = !amountsOnly && !LegalSourceCheck.machineRead(answer);
         if (amounts.isEmpty() && cited.isEmpty() && written.isEmpty()
-                && (amountsOnly || guard.lawContent.notice(answer).isEmpty())) return "";
+                && (amountsOnly || guard.lawContent.notice(answer).isEmpty())
+                && (!looksAtLaw || guard.lawSource.neverRetrievedNotice(answer, written).isEmpty())) return "";
         guard.opinionInstructions.forEach(s -> {
             FileReadLedger.noteGiven(conversationId, s);
             FileReadLedger.noteLegal(conversationId, null, LegalSourceCheck.fromUser(s));
@@ -333,11 +335,8 @@ public class AgentOrchestrator {
         }
         cited.removeIf(c -> !guard.lawSource.isExplicitlyFailed(c) && LegalSourceCheck.known(c, sources, Map.of()));
         written.removeIf(c -> !guard.lawSource.isExplicitlyFailed(c) && LegalSourceCheck.known(c, sources, Map.of()));
-        if (sources == null) {   // 账记满了：出处不全，不说
-            cited.clear();
-            written.clear();
-            legalDecided = false;
-        }
+        // 没能核对完（账记满了或丢了、文件没查完、查的时候出错）：不点名，改说一句没核对完
+        boolean unfinished = sources == null && leftUnchecked(guard, cited, written);
         boolean inMatter = projectId != null && projectId.matches("\\d{1,18}"), everyFile = true;
         if (matterAmounts != null && !(amounts.isEmpty() && cited.isEmpty() && written.isEmpty())) try {
             Set<Long> projects = new java.util.LinkedHashSet<>();
@@ -345,23 +344,17 @@ public class AgentOrchestrator {
             FileReadLedger.chatReads(conversationId).read().stream().limit(50)
                     .forEach(id -> projectFileService.findFile(id).ifPresent(f -> projects.add(f.getProjectId())));
             var found = matterAmounts.of(projects, java.time.Duration.ofSeconds(5), !amounts.isEmpty(), !(cited.isEmpty() && written.isEmpty()));
-            everyFile = found.clear();   // 金额没找完也说（换一句）；法条没找完不说
-            if (!found.legalClear()) {
-                cited.clear();
-                written.clear();
-                legalDecided = false;
-            }
+            everyFile = found.clear();   // 金额没找完也说（换一句）；法条没找完的说没核对完
             amounts.removeIf(a -> LateChargeAmounts.known(a, found.numbers()));
             cited.removeIf(c -> !guard.lawSource.isExplicitlyFailed(c) && LegalSourceCheck.known(c, sources, found.legal()));
             written.removeIf(c -> !guard.lawSource.isExplicitlyFailed(c) && LegalSourceCheck.known(c, sources, found.legal()));
+            if (!found.legalClear()) unfinished |= leftUnchecked(guard, cited, written);
         } catch (RuntimeException e) {
-            log.warn("[LateCharge] could not check the files for {}: {}", conversationId, LogSafe.why(e));   // 法条查不了就不说；金额照说
+            log.warn("[LateCharge] could not check the files for {}: {}", conversationId, LogSafe.why(e));   // 法条查不了说没核对完；金额照说
             everyFile = false;
-            cited.clear();
-            written.clear();
-            legalDecided = false;   // 法条没查成：一条都没拿定，交给 deferredNotice 标「未核实」
+            unfinished |= leftUnchecked(guard, cited, written);
         }
-        if (legalDecided) guard.sourceDecided = citedAll;
+        if (legalDecided) guard.sourceDecided = citedAll;   // 点了名、找到出处，或说了没核对完：正文里都不再补
         List<String> notes = new java.util.ArrayList<>();
         if (!amounts.isEmpty()) {
             String text = LateChargeAmounts.find(answer).isEmpty() && guard.shownAmountText != null ? guard.shownAmountText : answer;
@@ -374,11 +367,24 @@ public class AgentOrchestrator {
         written.removeIf(w -> cited.stream().anyMatch(c -> c.key().equals(w.key())));
         if (!cited.isEmpty() || !written.isEmpty()) notes.add(com.checkba.service.assignment.AssignmentTexts.legalSourceNotice(
                 answer, LegalSourceCheck.named(cited), LegalSourceCheck.named(written)));
+        if (unfinished) notes.add(com.checkba.service.assignment.AssignmentTexts.legalCheckUnfinishedNotice(answer));
+        // 按条号查过、到最后也没查成的，回答里没提到也要说（dev-board#3050）
+        String neverRetrieved = looksAtLaw ? guard.lawSource.neverRetrievedNotice(answer, written) : "";
+        if (!neverRetrieved.isEmpty()) notes.add(neverRetrieved);
         if (!amountsOnly) {
             String mismatch = guard.lawContent.notice(answer);
             if (!mismatch.isEmpty()) notes.add(mismatch);
         }
         return String.join("\n", notes);
+    }
+
+    /** 法条没能核对完：不再点名（查到的也可能没记下来）。返回还有没有这一轮没查到过的条号，有才要说「没核对完」；只有利率的不说。 */
+    private static boolean leftUnchecked(RunGuard guard, List<LegalSourceCheck.Item> cited, List<LegalSourceCheck.Item> written) {
+        boolean left = java.util.stream.Stream.concat(cited.stream(), written.stream())
+                .anyMatch(c -> c.article() != null && !guard.lawSource.isLookedUp(c));
+        cited.clear();
+        written.clear();
+        return left;
     }
 
     /** 每一段给律师看过的文字里的违约金、利息金额都记下：后面可能还有一轮，最后一段里不一定再写。 */
@@ -6829,8 +6835,10 @@ public class AgentOrchestrator {
                 String toSave = before + content + (lawNote == null ? "" : lawNote);
                 if (!toSave.isBlank()) saveAssistantMessage(guard, projectId, userId, toSave);
             }
-            // 交给出处提醒、它却没拿定的带条号引用：在正文补「未核实」（#3050 第五轮 B3）
-            String deferredLaw = guard.lawSource.deferredNotice(guard.sourceDecided);
+            // 交给出处提醒、它却没看过的带条号引用：在正文补「未核实」（#3050 第五轮 B3）。
+            // 交办由回报最前面那一行说（AssignmentEngine），这里补会写进草稿文件
+            String deferredLaw = guard.assignmentRun && matterAmounts != null ? null
+                    : guard.lawSource.deferredNotice(guard.sourceDecided);
             if (deferredLaw != null && !lastRoundEmpty) {
                 sendTextDelta(guard, deferredLaw);
                 content = content + deferredLaw;

@@ -89,6 +89,7 @@ function harness(platform = 'darwin', engine = '', prepare = async () => {}) {
         './brand': require('../main/brand'),
         './window-state': require('../main/window-state'),
         './navigation-guard': require('../main/navigation-guard'),
+        './editor-keys': require('../main/editor-keys'),
         './renderer-recovery': require('../main/renderer-recovery'),
       }
       assert.ok(name in stubs, 'createMainWindow 里多了一个没桩的 require: ' + name)

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 const source = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
-const start = source.indexOf('    async onGuestProcessGone(reason) {')
+const start = source.indexOf('    async onGuestProcessGone(reason, { silent = false } = {}) {')
 const end = source.indexOf('    // 诊断落盘', start)
 const method = new Function('return ({' + source.slice(start, end) + '}).onGuestProcessGone')()
 for (const repeated of [false, true]) test(`guest exit settles an unlimited comparison before restart (repeated=${repeated})`, async () => {

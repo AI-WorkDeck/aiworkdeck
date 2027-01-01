@@ -42,7 +42,7 @@
 
 ## 修改未生效的统一提示（dev-board#2344，V01）
 
-- 一处提示：`LibreOfficeEditor.vue` 的 `.libre-not-applied`（浮在画布上，不挤版面）。换过引擎后的提示（`engineNoticeText`）也在同一个 `.libre-canvas-notices` 里，两条同时出现时上下排开；它在点击时撤掉，放进画布上方的文档流里，正文会跳一下，双击的第二下就落到别的行。文案与判定只在 `utils/editNotApplied.js` 的 `editNotAppliedNotice(res, {source, sure})`：有已知错误码（`editor.inputErrors.*` / `editor.sheetErrors.*`）用本地化原因；worker 的中文 message 只在中文界面原样显示，其他语言给通用原因；超时、`SHEET_*_PARTIAL` 用「可能未生效」标题；AI 来源用 `titleAi` + 「原因见右侧对话」。显示期间保存行写「之前的内容已保存」，下一次成功修改（`changed`）或点 × 清掉。
+- 一处提示：`LibreOfficeEditor.vue` 的 `.libre-not-applied`（在编辑器上方固定一行 `EditorNoticeRow` 里排最前，不推动也不盖住文档）。换过引擎后的提示（`engineNoticeText`）也在这一行里：点名没写进去的字、或请用户点一下时，和它同级、排在它后面；其余时候（`is-info`）排在待决定的保存提示之后。文案与判定只在 `utils/editNotApplied.js` 的 `editNotAppliedNotice(res, {source, sure})`：有已知错误码（`editor.inputErrors.*` / `editor.sheetErrors.*`）用本地化原因；worker 的中文 message 只在中文界面原样显示，其他语言给通用原因；超时、`SHEET_*_PARTIAL` 用「可能未生效」标题；AI 来源用 `titleAi` + 「原因见右侧对话」。显示期间保存行写「之前的内容已保存」，下一次成功修改（`changed`）或点 × 清掉。
 - 入口：打字/删除（IME 覆盖层与 `editor-main.js` 的拒绝回包）、工具栏（`EditorToolbar.showOpFailure` → `not-applied` 事件；菜单开着时只在菜单里写同一句，不再另起 toast）、AI 编辑（`agentClientActions.js` 发 `DOC_EDIT_FAILED_EVENT`，只对 `isDocEditAction` 的写入动作）。撤销/重做在栈空时（`undone === 0`）不是失败，不提示。
 - 地雷：worker `ui_command` 里转调 `EXEC.sheet_format_cells` / `EXEC.slide_format_text` 必须把内层 `{success:false}` 原样返回（`done(...)`），以前一律回 `{success:true}`，受保护工作表上点加粗无任何反应。新增转调同理。PDF 不在范围（文字只读，批注走自己的保存）。
 - 回归：`tests/lowa-unit/edit-not-applied.test.mjs`、`tests/editor-toolbar-sheet-errors.test.mjs`、`tests/project-home/libre-save-recovery.test.mjs`。

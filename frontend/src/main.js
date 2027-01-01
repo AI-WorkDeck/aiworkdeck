@@ -4,6 +4,7 @@ import {
 	createSSRApp
 } from "vue";
 import App from "./App.vue";
+import EditorNoticeRow from "./components/EditorNoticeRow.vue";
 import OfficeRecoveryBar from "./components/OfficeRecoveryBar.vue";
 import PendingRevisionBar from "./components/PendingRevisionBar.vue";
 import AssignmentDraftBar from "./components/assignments/AssignmentDraftBar.vue";
@@ -34,6 +35,8 @@ export function createApp() {
 	const mountNow = app.mount.bind(app);
 	const localeReady = initialLocaleReady();
 	app.mount = (...args) => { localeReady.then(() => mountNow(...args)); };
+	// 工具栏与文档之间高度固定的一行，编辑器上方的提示条都在它里面（LibreOfficeEditor 模板内使用）
+	app.component("EditorNoticeRow", EditorNoticeRow);
 	// 编辑器顶栏的外部修订待审条（LibreOfficeEditor 模板内使用）
 	app.component("PendingRevisionBar", PendingRevisionBar);
 	app.component("OfficeRecoveryBar", OfficeRecoveryBar);

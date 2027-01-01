@@ -8121,8 +8121,9 @@ function withViewOnlyChange(fn) {
 // margin views therefore run in the inline view (runRevisionResolution), and so
 // does every command there that edits (recordInline, dev-board#2212: a tracked
 // deletion recorded in the margin view hangs the engine on redo).
-// Undo/redo take the same inline detour only while such an entry is on top;
-// every other entry undoes where it is. Such an entry is known by its title: it
+// Undo/redo take the same inline detour while such an entry is on top. Every
+// other entry is undone and redone in the kind of view it was recorded in
+// (undoPlace). Such an entry is known by its title: it
 // ends with a character that shows nothing (word joiner). A position in the
 // stack cannot tell it: the stack stops at 100 entries and drops the oldest.
 const INLINE_UNDO_MARK = '\u2060';
@@ -8134,9 +8135,83 @@ function sameUndoEntry(a, b) { return !!a && !!b && a.model === b.model && a.dep
 let inlineRecording = 0;   // > 0 while recordInline runs a command from a margin view
 let inlineDetour = 0;      // > 0 while recordInline or undoStep has a margin view switched to the inline one
 function inlineUndoTitle(title) { return String(title) + INLINE_UNDO_MARK; }
-function topEntryIsInline(um, kind) {
-  try { return String(kind === 'undo' ? um.getCurrentUndoActionTitle() : um.getCurrentRedoActionTitle()).endsWith(INLINE_UNDO_MARK); }
-  catch (e) { return false; }   // an empty stack
+// Where each entry WITHOUT the mark was recorded. Undone in another kind of view than that, an entry takes characters out of
+// other reviewers' deletions, types into them, or hangs the engine. Those recorded before a margin view was turned on
+// belong in the inline view; Writer's own commands (menu Cut, Paste, Bold...) record in the margin view itself. Their number
+// cannot tell them apart (the stack stops growing at 100 and views come and go), so the engine reports each entry as it is
+// made. Listening starts when the user turns a margin view on and ends when they leave it with no entry of its own kind.
+let undoPlaces = null;   // { model, um, listener, on, depth, list, undone }: list = oldest first, '' inline or the margin view; its last `undone` ones are on the redo stack
+const UNKNOWN_PLACE = '?';
+function isMarginView(mode) { return mode === 'margin' || mode === 'balloons'; }
+function marked(title) { return String(title).endsWith(INLINE_UNDO_MARK); }
+function unmarkedCount(titles) { return titles.filter(function (t) { return !marked(t); }).length; }
+function listenForEntries(t, on) {
+  if (!t || t.on === on) return;
+  if (on) { t.depth = 0; t.um.addUndoManagerListener(t.listener); } else t.um.removeUndoManagerListener(t.listener);
+  t.on = on;
+}
+function forgetUndone(t) { if (t.undone) { t.list.length -= t.undone; t.undone = 0; } }
+function stopUndoPlaces() {
+  const t = undoPlaces;
+  undoPlaces = null;
+  try { listenForEntries(t, false); } catch (e) {}   // the document may be gone
+}
+function startUndoPlaces(known) {
+  stopUndoPlaces();
+  const um = xModel.getUndoManager(), undone = unmarkedCount(um.getAllRedoActionTitles());
+  const list = new Array(unmarkedCount(um.getAllUndoActionTitles()) + undone).fill(known ? '' : UNKNOWN_PLACE);
+  const t = { model: xModel, um: um, listener: null, on: false, depth: 0, list: list, undone: undone };
+  const added = function () {
+    if (t.depth) return;   // part of a group, which is one entry
+    forgetUndone(t);
+    try {
+      if (marked(um.getCurrentUndoActionTitle())) return;
+      t.list.push(readShowChangesInMargin() === true ? revisionViewState().mode : '');
+    } catch (e) { t.list.push(UNKNOWN_PLACE); }
+    if (t.list.length > 400) t.list.splice(0, 200);   // the stack keeps 100
+  };
+  const left = function () { t.depth = Math.max(0, t.depth - 1); }, entered = function () { t.depth++; };
+  t.listener = zetajs.unoObject([css.document.XUndoManagerListener], {
+    undoActionAdded: added, leftContext() { left(); added(); }, enteredContext: entered, enteredHiddenContext: entered,
+    leftHiddenContext: left, cancelledContext: left,
+    actionUndone(e) { if (!marked(e.UndoActionTitle)) t.undone++; }, actionRedone(e) { if (!marked(e.UndoActionTitle)) t.undone--; },
+    redoActionsCleared() { forgetUndone(t); }, allActionsCleared() { t.list = []; t.undone = 0; }, resetAll() { t.list = []; t.undone = t.depth = 0; },
+    disposing() {},
+  });
+  listenForEntries(t, true);
+  undoPlaces = t;
+}
+// The user chose a view. wasInMargin: the one before was a margin view too.
+function noteUndoPlaces(wasInMargin) {
+  const t = undoPlaces && undoPlaces.model === xModel ? undoPlaces : null;
+  try {
+    if (readShowChangesInMargin() === true) { if (!t) startUndoPlaces(!wasInMargin); }
+    else if (undoPlaces && !(t && t.list.some(Boolean))) stopUndoPlaces();
+  } catch (e) { stopUndoPlaces(); log('undo entries are not followed: ' + errStr(e)); }
+}
+// A command that records one marked entry runs without the listener: a long replace would call it thousands of times.
+function pauseUndoPlaces() {
+  const t = undoPlaces;
+  if (!t || !t.on || t.model !== xModel) return function () {};
+  listenForEntries(t, false);
+  return function () {
+    if (undoPlaces !== t) return;
+    try {
+      if (t.model === xModel && unmarkedCount(t.um.getAllRedoActionTitles()) < t.undone) forgetUndone(t);   // the new entry replaced them
+      listenForEntries(t, true);
+    } catch (e) { stopUndoPlaces(); log('undo entries are not followed: ' + errStr(e)); }
+  };
+}
+// The kind of view the next step to undo or redo belongs in: 'all', 'margin' or 'balloons'. '' = where it is, UNKNOWN_PLACE = not known.
+function undoPlace(um, kind) {
+  const t = undoPlaces && undoPlaces.model === xModel ? undoPlaces : null, inMargin = readShowChangesInMargin() === true;
+  if (!t && !inMargin) return '';
+  const undoing = kind === 'undo', done = um.getAllUndoActionTitles(), undone = um.getAllRedoActionTitles();
+  const title = (undoing ? done : undone)[0];
+  if (title === undefined) return '';
+  if (marked(title)) return 'all';
+  if (!t || t.undone !== unmarkedCount(undone) || t.list.length - t.undone < unmarkedCount(done)) return UNKNOWN_PLACE;
+  return t.list[t.list.length - t.undone - (undoing ? 1 : 0)] || 'all';
 }
 // A command's own undo group, for the commands recordInline must not wrap (SELF_GROUPED). Returns the title it opened.
 function enterUndoGroup(um, title) {
@@ -8186,24 +8261,31 @@ function dropManySelected() {
     ctrl.select(at);
   } catch (e) {} finally { releaseUno(sel, at); }
 }
-// One undo or redo step through `run` (the UndoManager, or Writer's own command).
+// One undo or redo step through `run` (the UndoManager, or Writer's own command). false: nothing was done, because it is
+// not known where the step was recorded; the host tells the user.
 function undoStep(um, kind, run) {
+  const place = isWriterDoc() ? undoPlace(um, kind) : '';
+  if (place === UNKNOWN_PLACE) { log(kind + ' refused: not known where the step was recorded'); post('undo-refused'); return false; }
   noteRedlinesMayHaveBeenRemoved();
-  const detour = isWriterDoc() && readShowChangesInMargin() === true && topEntryIsInline(um, kind);
   // dev-board#2173: one undo step can replay many document writes (a tracked edit in Final view
   // brings back each redline it touched), and each write calls back into the JS modify listener.
   // Take it off for the step and report one `modified` afterwards (resumeModifyListener), as the
   // batch commands do. Measured on tracked-1000 in Final view: undo 1.8 s -> 90 ms, heap +29 -> +14 MB.
   const step = function () { suspendModifyListener(); try { run(); } finally { resumeModifyListener(); dropManySelected(); } };
-  if (!detour) { step(); return; }
-  const before = revisionViewState().mode, release = holdPainting();
+  const inMargin = readShowChangesInMargin() === true;
+  if (!place || isMarginView(place) === inMargin) { step(); return true; }
+  // Into the view it was recorded in and back. To a margin view: recorded there by Writer's own command, and the user has left
+  // since. Nothing may be laid out in between: hiding the changes in the layout after a redone Cut hangs the engine.
+  const before = (inMargin ? revisionViewState() : userRevisionViewState()).mode, show = inMargin ? applyRevisionView : applyUserRevisionView;
+  const release = holdPainting();
   inlineDetour++;
   try {
-    applyRevisionView('all');
+    show(place);
     step();
   } finally {
-    try { applyRevisionView(before); } finally { inlineDetour--; release(); }
+    try { show(before); } finally { inlineDetour--; release(); }
   }
+  return true;
 }
 
 // ---- What hiding the changes would lose (dev-board#3162) -------------------
@@ -8613,7 +8695,9 @@ function applyUserRevisionView(mode, reserveGutter) {
       const e = setLayoutShowChanges(true);
       if (e) warnings.push('ShowTrackedChanges: ' + e);
     }
+    const wasInMargin = readShowChangesInMargin() === true;
     const st = applyRevisionView(want === 'final' ? 'all' : want, reserveGutter);
+    noteUndoPlaces(wasInMargin);
     if (st.warnings) warnings.push.apply(warnings, st.warnings);
     if (want === 'final' && st.mode === 'all' && !layoutHidesChanges()) {
       const e = setLayoutShowChanges(false);
@@ -8904,7 +8988,7 @@ function installReviewCommentInterceptor(controller) {
               const um = xModel.getUndoManager();
               let undone = url.Complete === '.uno:Undo';
               try { undone = undone && um.isUndoPossible(); } catch (e) {} // nothing to undo: nothing was taken back
-              undoStep(um, url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); });
+              if (!undoStep(um, url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); })) return;
               if (undone) post('undone');
             };
             const waiting = afterSlicedEdit(step);   // the engine refuses an undo while a long replace has its group open
@@ -14153,22 +14237,22 @@ const EXEC = {
   undo(p) {
     const um = xModel.getUndoManager();
     const want = Math.max(1, Math.min(Number(p && p.steps) || 1, 20));
-    let done = 0;
+    let done = 0, refused = false;
     for (; done < want; done++) {
-      try { undoStep(um, 'undo', function () { um.undo(); }); } catch (e) { break; } // empty stack ends the loop
+      try { refused = !undoStep(um, 'undo', function () { um.undo(); }); if (refused) break; } catch (e) { break; } // empty stack ends the loop
     }
     invalidateParaIndex();
-    return Object.assign({ success: done > 0, undone: done }, done > 0 ? verifySnapshot() : { message: 'nothing to undo' });
+    return Object.assign({ success: done > 0, undone: done }, done > 0 ? verifySnapshot() : { message: refused ? 'it is not known in which revision view this step was made; nothing was changed' : 'nothing to undo' });
   },
   redo(p) {
     const um = xModel.getUndoManager();
     const want = Math.max(1, Math.min(Number(p && p.steps) || 1, 20));
-    let done = 0;
+    let done = 0, refused = false;
     for (; done < want; done++) {
-      try { undoStep(um, 'redo', function () { um.redo(); }); } catch (e) { break; }
+      try { refused = !undoStep(um, 'redo', function () { um.redo(); }); if (refused) break; } catch (e) { break; }
     }
     invalidateParaIndex();
-    return Object.assign({ success: done > 0, redone: done }, done > 0 ? verifySnapshot() : { message: 'nothing to redo' });
+    return Object.assign({ success: done > 0, redone: done }, done > 0 ? verifySnapshot() : { message: refused ? 'it is not known in which revision view this step was made; nothing was changed' : 'nothing to redo' });
   },
   // ---- #104 文档变量域原语（VariablePanel via the getEditor adapter) ------------
   // list every variable field in the document: {fields: [{id, scope, varName, text}]}
@@ -16240,7 +16324,7 @@ const EXEC = {
       const um = xModel.getUndoManager();
       const at = Array.from(um.getAllUndoActionTitles()).findIndex(function (t) { return String(t).includes(tag); });
       if (at < 0 || at >= edits.length) return no('no undo step');
-      for (let i = 0; i <= at; i++) undoStep(um, 'undo', function () { um.undo(); });
+      for (let i = 0; i <= at; i++) if (!undoStep(um, 'undo', function () { um.undo(); })) return no('not known where it was recorded');
       invalidateParaIndex();
       return { success: true };
     }
@@ -19343,7 +19427,7 @@ function inlineTitle(action, p) {
 function recordInline(action, p, fn) {
   const model = xModel;
   const back = revisionViewState().mode;
-  let held = holdSelection(), um = null, release = null;
+  let held = holdSelection(), um = null, release = null, follow = null;
   // Typing at a caret deletes nothing, so it does not matter that the inline view shows the deletions: no layout change
   // and no reflow, which are most of the cost of a key.
   const atCaret = !held && (action === 'insert_at_cursor' || action === 'insert_paragraph');
@@ -19353,6 +19437,7 @@ function recordInline(action, p, fn) {
     let failed = null;
     const step = function (fn) { try { fn(); } catch (e) { failed = failed || e; } };
     if (um) leaveUndoGroup(um);
+    if (follow) follow();
     inlineRecording--;
     releasePlace(held);
     if (model === xModel) {
@@ -19367,6 +19452,7 @@ function recordInline(action, p, fn) {
   inlineRecording++; inlineDetour++;
   let out;
   try {
+    follow = pauseUndoPlaces();
     release = holdPainting();
     applyRevisionView('all');
     if (!atCaret) withViewOnlyChange(function () { setLayoutShowChanges(false); });

@@ -7,7 +7,7 @@
 
 export const eventWall = e => Date.now() - (performance.now() - e.timeStamp)
 
-const NOTICES = '.enr, .libre-canvas-notices', BOX = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]'
+const NOTICES = '.enr', BOX = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]'
 /** A notice of an editor: pressing its button ("Details", ×) is not leaving the document, what is typed next goes on there.
  *  A box to fill in beside a notice is one like any other. */
 export const onNotice = el => !!el?.closest?.(NOTICES) && !el.closest(BOX)

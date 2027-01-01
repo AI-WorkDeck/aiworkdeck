@@ -19,6 +19,7 @@ function rig(view) {
   const um = {
     enterUndoContext(title) { assert.equal(state.group, null, 'group inside a group'); state.group = { title, writes: [] } },
     leaveUndoContext() { const g = state.group; state.group = null; if (g.writes.length) { state.undo.unshift(g); state.redo = [] } },
+    getAllUndoActionTitles: () => state.undo.map(g => g.title), getAllRedoActionTitles: () => state.redo.map(g => g.title),
     getCurrentUndoActionTitle() { if (!state.undo.length) throw new Error('EmptyUndoStackException'); return state.undo[0].title },
     getCurrentRedoActionTitle() { if (!state.redo.length) throw new Error('EmptyUndoStackException'); return state.redo[0].title },
     undo() {

@@ -14,7 +14,7 @@
 //    have focus stolen or keys buffered; shortcuts are never buffered for delayed replay.
 // 6. Dual-visible split panes stay unlocked for direct clicks while only the focused pane
 //    arms host-level handoff buffering.
-import { createTypingLedger } from '../../src/utils/unsavedTyping.js'
+import { charactersOf, createTypingLedger } from '../../src/utils/unsavedTyping.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -530,7 +530,7 @@ function createPairedHostGuestHarness() {
       nextInputSwitchEpoch: () => (++ep),
       nowWallMs: () => performance.timeOrigin + performance.now(),
       isExternalInteractiveFocus: (a, b, o = {}) => isInteractiveFocusOutsideEditor(a, b, { ...o, document: doc, window: hw, checkModal: false }),
-      createTabInputHandoff, createTypingLedger,
+      createTabInputHandoff, charactersOf, createTypingLedger,
       document: doc, window: hw,
     }
     const opts = new Function(...Object.keys(env), body)(...Object.values(env))
@@ -1276,6 +1276,33 @@ for (const docKind of ['writer', 'calc', 'impress']) {
     }
   })
 }
+
+test('keys typed right after a button of the notices, before the keyboard is back, go in and close the list', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: true }), seen = []
+    let returning = false
+    e.vm.$refs.noticeRow = { isReturningFocus: () => returning, documentInput: msg => seen.push(msg) }
+    try {
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 200))
+      e.ops.length = seen.length = 0
+      Object.defineProperty(h.doc, 'activeElement', { value: h.doc.body, configurable: true })
+      returning = true // clicked, and the row let go of its button
+      assert.equal(e.hostKey('a', h.doc.body).defaultPrevented, true)
+      returning = false
+      e.vm.returnFocusFromToolbar()
+      await new Promise(r => setTimeout(r, 120))
+      assert.equal(h.doc.activeElement, e.el)
+      assert.equal(e.written(), 'a')
+      assert.deepEqual(seen.filter(m => m.type === 'user-input' && m.edit).length, 1)
+    } finally {
+      e.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
 
 // Keys that were already waiting in the busy page still arrive there after the editor confirmed it has the keyboard.
 for (const docKind of ['writer', 'calc', 'impress']) {
