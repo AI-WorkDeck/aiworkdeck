@@ -260,6 +260,10 @@
 | `AWD_HC_HEARTBEATS` 里写的名称 | 别的机器上的每日任务超过 26 小时没往 OSS 报到，或读不到（默认不启用；用于备份的站外核对，见 `deploy/backup/offsite-verify/README.md`） | 30 |
 | `报到检查设置`（同上，启用后才有） | `AWD_HC_HEARTBEATS` 或 `AWD_HC_HEARTBEAT_HOURS` 写错格式 | 30 |
 
+短信里的名称是中文，由 `AWD_HC_SMS_NAMES`（标签=名称）加检查种类拼成，例如「国内云端不可用」。**短信名称里不能出现网址或域名**，
+阿里云会拒收（`isv.PARAM_NOT_SUPPORT_URL`）；邮件和日志仍用 `addin-health` 这种原名。
+跨机拨测的短信名称取 `/etc/aiworkdeck/site-probe.json` 每个目标的 `sms_name`，同样写中文、不写域名。
+
 报一次后保持安静直到恢复（恢复只发邮件，短信模板只有「失败」一种），持续故障每 6 小时再提醒。
 `--dry-run` 只打印不发、不写状态；`--test` 发一条测试告警。阈值见 `deploy/ops/health-check.env.example`。
 

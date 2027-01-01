@@ -323,10 +323,24 @@ def send_email(subject, text):
         return f"email: {e.code}"
 
 
+# "addin=国内云端 case=国内案件库": which box and service, in words the person on call recognises
+SMS_LABELS = dict(p.split("=", 1) for p in ENV.get("AWD_HC_SMS_NAMES", "").split() if "=" in p)
+SMS_KINDS = {"health": "不可用", "5xx": "报错过多", "heap": "内存不足", "dbpool": "数据库排队", "disk": "磁盘不足", "ai": "AI全被拒"}
+DOMAIN = re.compile(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+
+
 def sms_name(key):
-    """The SMS template variable is cut at 20 characters: a model id would be truncated past recognition.
-    The zero-retention check gets a short fixed name; the e-mail and the log carry the model."""
-    return "AI-PPT配图模型无零留存" if key.startswith("zdr-") else key
+    """Chinese name for the SMS template variable (cut at 20 characters by send_sms).
+    Aliyun rejects a variable that looks like a URL (isv.PARAM_NOT_SUPPORT_URL), and a bare domain counts,
+    so anything domain-shaped is dropped here. The e-mail and the log keep the original key."""
+    if key.startswith("zdr-"):
+        return "AI-PPT配图模型无零留存"
+    label, _, kind = key.rpartition("-")
+    if kind in SMS_KINDS:
+        name = SMS_LABELS.get(label, label) + SMS_KINDS[kind]
+    else:
+        name = key
+    return DOMAIN.sub("", name).strip() or "服务异常"
 
 
 def notify(key, detail, recovered=False):
@@ -346,7 +360,7 @@ def safe_notify(key, detail, recovered=False):
 
 def main(argv):
     if "--test" in argv:
-        print(safe_notify("health-check-test", "test alert from awd-health-check --test"))
+        print(safe_notify("告警测试", "test alert from awd-health-check --test"))
         return 0
     dry = "--dry-run" in argv
     try:

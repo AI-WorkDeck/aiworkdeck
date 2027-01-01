@@ -148,7 +148,36 @@ class HealthCheckTest(unittest.TestCase):
         hc = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(hc)
         self.assertLessEqual(len(hc.sms_name("zdr-microsoft/mai-image-2.7-flash")), 20)
-        self.assertEqual(hc.sms_name("addin-heap"), "addin-heap")
+
+    def test_sms_names_are_chinese_and_never_look_like_a_url(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("hc", SCRIPT)
+        hc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hc)
+        self.assertEqual(hc.sms_name("addin-heap"), "addin内存不足")  # label not configured
+        hc.SMS_LABELS = {"addin": "国内云端", "case": "case.aiworkdeck.com 案件库"}
+        self.assertEqual(hc.sms_name("addin-heap"), "国内云端内存不足")
+        self.assertEqual(hc.sms_name("case-health"), "案件库不可用")  # a domain in the config is dropped too
+        self.assertEqual(hc.sms_name("addin.workdeck.ai"), "服务异常")
+        for kind in set(hc.NEEDED) - {"zdr", "ailog"}:  # ailog reports under the -ai key
+            name = hc.sms_name("addin-" + kind)
+            self.assertTrue(name.startswith("国内云端") and len(name) > 4, name)
+            self.assertLessEqual(len(name), 20)
+            self.assertNotIn(".", name)
+
+    def test_the_sms_that_is_sent_carries_the_chinese_name(self):
+        import importlib.util
+        import urllib.parse
+        spec = importlib.util.spec_from_file_location("hc", SCRIPT)
+        hc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hc)
+        hc.ENV = {"SMS_ACCESS_KEY_ID": "id", "SMS_ACCESS_KEY_SECRET": "secret", "AWD_HC_PHONES": "0"}
+        hc.SMS_LABELS = {"addin": "国内云端"}
+        sent = []
+        hc.fetch = lambda url, timeout=10: (sent.append(url), (200, '{"Code":"OK"}'))[1]
+        self.assertIn("sms: ok", hc.notify("addin-health", "detail"))
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(sent[0]).query)
+        self.assertEqual(json.loads(query["TemplateParam"][0])["name"], "国内云端不可用")
 
     def test_zdr_disabled_by_default(self):
         out = self.run_check(AWD_HC_ZDR_URL=f"http://127.0.0.1:{self.server.server_port}/zdr")
