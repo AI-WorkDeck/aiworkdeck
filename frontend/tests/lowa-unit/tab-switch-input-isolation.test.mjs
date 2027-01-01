@@ -110,13 +110,13 @@ function dispatchInput(win, target, data, init = {}) {
 test('deactivating overlay blocks post-switch IME & Qt canvas keys (Word/Excel/PPT) while allowing pre-switch in-flight key to finish in old file', () => {
   const env = mountOverlayInDom()
   try {
-    const nowWall = performance.timeOrigin + performance.now()
+    const now = performance.now(), nowWall = performance.timeOrigin + now
     // Simulate deactivation happening at nowWall
     env.overlay.setActive(false, { epoch: 1, deactivatedAtWallMs: nowWall })
     assert.equal(env.overlay.element.disabled, true, 'overlay input must be disabled when inactive')
 
     // A key physically pressed BEFORE the switch (30ms earlier) still belongs to the old file
-    const preSwitchTs = Math.max(1, performance.now() - 30)
+    const preSwitchTs = Math.max(1, now - 30)
     dispatchInput(env.window, env.overlay.element, 'P', { timeStamp: preSwitchTs })
     assert.deepEqual(env.commits, ['P'], 'in-flight key pressed before leaving must finish landing in old file')
 

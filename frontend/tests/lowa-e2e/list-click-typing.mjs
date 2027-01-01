@@ -101,6 +101,9 @@ const server = http.createServer((req, res) => {
   let body = fs.readFileSync(fp)
   // The build looks for a local backend on this address; the made-up one lives on this server.
   if (!engine && path.extname(fp) === '.js') body = Buffer.from(body.toString('utf8').replaceAll('http://localhost:9696', base))
+  // debug_busy stands for whatever keeps the engine from answering (a save, a long layout).
+  if (rel === 'zetaoffice/office_thread.js') body = Buffer.from(body.toString('utf8').replace('const EXEC = {', 'const EXEC = { debug_busy(p) { const t = Date.now(); while (Date.now() - t < p.ms) {} return { success: true }; },'))
+  if (/^zetaoffice\/assets\/editor-.*\.js$/.test(rel)) body = Buffer.from(body.toString('utf8').replace(/(['"])get_hyperlink_at_cursor\1/, (m) => m + ',"debug_busy"'))
   res.writeHead(200, headers)
   res.end(body)
 })
@@ -309,10 +312,24 @@ try {
       } finally { await clean(c.box, c.done) }
     })
 
+    // A notice belongs to the document: its button pressed, typing goes on where the caret was, whatever had the keyboard.
+    for (const [name, before] of [['the document', null], ['the file list', blank]]) for (const gap of [0, 200]) await check(`a notice closed with its button, ${name} used before it, typed in ${gap} ms later`, async () => {
+      await quiet(); await page.mouse.click(target.x, target.y); await sleep(600); if (before) { await before(); await sleep(400) }
+      try {
+        await editor((ed) => { ed.inputErrorTitle = 'Made up'; ed.inputError = 'Made up for this test' }); await sleep(200)
+        await at('.libre-not-applied uni-button, .libre-not-applied button', '×'); await sleep(gap)
+        await page.keyboard.type('wazu', { delay: 60 }); await sleep(1600)
+        const now = await body(), s = await said(), why = JSON.stringify({ s, line: now.split('\n')[LINE] })
+        assert.equal(lineOf(now, START), LINE, 'where the caret was: ' + why)
+        assert.equal(now.replace('wazu', ''), START, 'all of it: ' + why); assert.ok(now.includes('wazu'), why)
+        assert.equal(s.notice, '', 'nothing to tell: ' + why)
+      } finally { await clean() }
+    })
+
     // The search box looks 350 ms after the last letter typed in it, and selects what it finds. Here that falls behind the
     // click, before or in the middle of the word typed in the document. The letter is in the first line of the file too.
     // About 350 ms the command has just been sent when the click comes.
-    for (const gap of [100, 150, 200, 250, 300, 340, 355, 370]) for (const pause of [0, 700]) await check(`find box: a letter, document clicked ${gap} ms later and typed in${pause ? ' after a pause' : ''}`, async () => {
+    for (const gap of process.env.LIST_CLICK_FIND === 'replace' ? [] : [100, 150, 200, 250, 300, 340, 355, 370]) for (const pause of [0, 700]) await check(`find box: a letter, document clicked ${gap} ms later and typed in${pause ? ' after a pause' : ''}`, async () => {
       const c = CONTROLS['the find box']
       await quiet(); await c.use(); await sleep(400)
       try {
@@ -323,22 +340,42 @@ try {
         assert.equal(now.replace('wazuwazu', ''), START, 'all of it, and nothing overwritten: ' + why); assert.ok(now.includes('wazuwazu'), why)
       } finally { await clean(c.box, c.done) }
     })
+    const busy = (ms) => editor((ed, n) => { ed.executor.executeCommand('debug_busy', { ms: n }, { background: true }) }, ms)
+    // The command is already on its way to an engine that does not answer yet, and the click comes behind it.
+    for (const gap of [0, 30, 120, 300]) await check(`find box: the search sent to a busy engine, document clicked ${gap} ms later and typed in`, async () => {
+      const c = CONTROLS['the find box']
+      await quiet(); await c.use(); await sleep(400)
+      try {
+        await page.keyboard.press('z'); await sleep(200); await busy(1400); await sleep(200 + gap)
+        await page.mouse.click(target.x, target.y); await page.keyboard.type('wazuwazu', { delay: 60 }); await sleep(3000)
+        const now = await body(), why = JSON.stringify({ s: await said(), first: now.split('\n')[0], line: now.split('\n')[LINE] })
+        assert.equal(lineOf(now, START), LINE, 'where it was clicked: ' + why)
+        assert.equal(now.replace('wazuwazu', ''), START, 'all of it, and nothing overwritten: ' + why); assert.ok(now.includes('wazuwazu'), why)
+      } finally { await clean(c.box, c.done) }
+    })
     // "Replace": only what was found, and the caret stays where the document was clicked.
     const NEW = '.etb-find .etb-input ~ .etb-input input'
-    const replacing = (what, act) => check(`find box, Replace: ${what}`, async () => {
+    const replacing = (what, act, found = 1500) => check(`find box, Replace: ${what}`, async () => {
       const c = CONTROLS['the find box']
-      await quiet(); await c.use(); await page.keyboard.type('First'); await at(NEW); await page.keyboard.type('Last'); await sleep(1500)
+      await quiet(); await c.use(); await page.keyboard.type('First'); await at(NEW); await page.keyboard.type('Last'); await sleep(found)
       try {
         await act(() => at('.etb-find-b', 'Replace')); await sleep(1600)
-        const now = await body(), lines = now.split('\n'), why = JSON.stringify({ s: await said(), first: lines[0], line: lines[LINE] })
-        assert.equal(now.replace('wazu', '').replace('Last', 'First'), START, 'nothing else is overwritten: ' + why)
-        return { lines, why, replaced: now.includes('Last') }
+        const now = await body(), lines = now.split('\n'), was = START.split('\n')
+        const why = JSON.stringify({ s: await said(), line: lines[LINE], changed: lines.filter((t, i) => t !== was[i]) })
+        // Changes are tracked and the end both words share stays: what was taken out is still read, beside what was put in.
+        assert.equal(now.replace('wazu', '').replace(/LastFirst|FirstLast|FirLast|LaFirst|Last/, 'First'), START, 'nothing else is overwritten: ' + why)
       } finally { await clean(NEW, null); await clean(c.box, c.done) }
     })
     await replacing('another word was selected after it was found', async (replace) => { await page.mouse.click(target.x, target.y, { clickCount: 2 }); await sleep(900); await replace() })
-    for (const gap of [0, 30, 120, 300]) await replacing(`document clicked ${gap} ms later and typed in`, async (replace) => { await replace(); await sleep(gap); await page.mouse.click(target.x, target.y); await page.keyboard.type('wazu', { delay: 60 }); await sleep(1600); assert.match((await body()).split('\n')[LINE], /wazu/, 'where it was clicked') })
+    const typedAfter = (gap) => async () => { await sleep(gap); await page.mouse.click(target.x, target.y); await page.keyboard.type('wazu', { delay: 60 }); await sleep(3000); assert.match((await body()).split('\n')[LINE], /wazu/, 'where it was clicked') }
+    for (const gap of [0, 30, 120, 300]) {
+      await replacing(`document clicked ${gap} ms later and typed in`, async (replace) => { await replace(); await typedAfter(gap)() })
+      await replacing(`the engine is busy, document clicked ${gap} ms later and typed in`, async (replace) => { await busy(1000); await sleep(50); await replace(); await typedAfter(gap)() })
+      await replacing(`pressed before anything was found, document clicked ${gap} ms later and typed in`, async (replace) => { await replace(); await typedAfter(gap)() }, 0)
+    }
     if (process.env.LIST_CLICK_FIND) return
 
+    // XX
     // An input method cannot start over there: what the letter did there, then a phrase made in the document.
     for (const [name, c] of Object.entries(CONTROLS)) await check(`after ${name}, document clicked, then a phrase with the input method`, async () => {
       await quiet(); await c.use(); await sleep(400)
