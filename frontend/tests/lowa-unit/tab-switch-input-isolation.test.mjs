@@ -1277,6 +1277,33 @@ for (const docKind of ['writer', 'calc', 'impress']) {
   })
 }
 
+test('keys typed right after a button of the notices, before the keyboard is back, go in and close the list', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: true }), seen = []
+    let returning = false
+    e.vm.$refs.noticeRow = { isReturningFocus: () => returning, documentInput: msg => seen.push(msg) }
+    try {
+      e.setActive(true)
+      await new Promise(r => setTimeout(r, 200))
+      e.ops.length = seen.length = 0
+      Object.defineProperty(h.doc, 'activeElement', { value: h.doc.body, configurable: true })
+      returning = true // clicked, and the row let go of its button
+      assert.equal(e.hostKey('a', h.doc.body).defaultPrevented, true)
+      returning = false
+      e.vm.returnFocusFromToolbar()
+      await new Promise(r => setTimeout(r, 120))
+      assert.equal(h.doc.activeElement, e.el)
+      assert.equal(e.written(), 'a')
+      assert.deepEqual(seen.filter(m => m.type === 'user-input' && m.edit).length, 1)
+    } finally {
+      e.destroy()
+    }
+  } finally {
+    h.close()
+  }
+})
+
 // Keys that were already waiting in the busy page still arrive there after the editor confirmed it has the keyboard.
 for (const docKind of ['writer', 'calc', 'impress']) {
   test(`${docKind}: keys still queued in the page when the editor takes the keyboard back are not lost either`, async () => {

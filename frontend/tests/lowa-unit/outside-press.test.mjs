@@ -121,6 +121,13 @@ test('a press that a dialog over the document takes is one the document missed',
   doc.usable = () => false; assert.equal(at(mask, 400, 300), false)
 })
 
+test('the list of notices lies over the top of the document: a press on it or on a button in it is not one the document missed', () => {
+  const list = document.createElement('div'); list.dataset.box = '300,100,500,320'
+  list.innerHTML = '<button data-box="740,110,50,20">close</button><p data-box="310,140,400,20">words</p>'; document.getElementById('editor').append(list)
+  for (const [el, x, y] of [[list.querySelector('button'), 760, 120], [list.querySelector('p'), 330, 150], [list, 400, 300]])
+    assert.equal(pressMissedDocument({ target: el, clientX: x, clientY: y }, doc), false, el.tagName)
+})
+
 for (const [file, mask, opts] of [
   ['components/TabsPlusMenu.vue', '.tabs-plus-mask', t => [{ anchor: { left: 0, right: 0, bottom: 0 }, trigger: t }]],
   ['components/ExplorerCreateMenu.vue', '.explorer-create-mask', t => [{ x: 0, y: 0, trigger: t }]],

@@ -39,6 +39,7 @@ test('what was not saved, and what changed next to a linked passage, is in that 
   const all = list => list.filter(n => n.type === 1 && (classes(n).split(' ').includes('libre-not-applied') || n.tag === 'EvidenceStaleBar')).length
   assert.equal(all(nodes(root.find(n => n.tag === 'EditorNoticeRow'))), 5)
   assert.equal(all(root), 5)
+  for (const n of root.filter(n => n.type === 1 && classes(n).split(' ').includes('libre-not-applied'))) assert.ok(n.props.some(p => p.name === 'if'), 'each on its own: one never hides another')
   const css = (file, selector) => read(file).match(new RegExp('\\n\\' + selector + ' \\{([^}]*)\\}'))[1]
   assert.doesNotMatch(css('components/LibreOfficeEditor.vue', '.libre-not-applied'), /position:/)
   assert.doesNotMatch(css('components/EvidenceStaleBar.vue', '.esb'), /position:/)

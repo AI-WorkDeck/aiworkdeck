@@ -141,7 +141,7 @@
     ></view>
     <!-- EditorNoticeRow（main.js 全局注册）：高度固定的一行。往编辑器上方加新的提示条，都放进它里面，不许另占高度，
          否则提示条一出现或消失就会把文档推动，单击变成拖选。 -->
-    <EditorNoticeRow ref="noticeRow" class="libre-notice-row">
+    <EditorNoticeRow ref="noticeRow" class="libre-notice-row" @return-focus="returnFocusFromToolbar">
     <!-- 文件保存状态只反映当前编辑内容是否落盘；版本提交与同步在全局面板管理。 -->
     <view v-if="authorPromptVisible" class="libre-author-prompt" role="region" :aria-label="$t('editor.authorPrompt.text')">
       <text class="libre-author-prompt-text">{{ $t('editor.authorPrompt.text') }}</text>
@@ -201,7 +201,7 @@
       <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="closeInputError">×</button>
     </view>
     <!-- dev-board#2775: the file was changed outside the editor; the save went to a copy and the editor reloaded -->
-    <view v-else-if="diskConflictCopyName" class="libre-not-applied libre-disk-conflict" role="alert">
+    <view v-if="diskConflictCopyName" class="libre-not-applied libre-disk-conflict" role="alert">
       <view class="libre-not-applied-text">
         <text class="libre-not-applied-title">{{ $t('editor.diskConflict.title') }}</text>
         <text class="libre-not-applied-reason" user-select>{{ $t('editor.diskConflict.copySaved', { name: diskConflictCopyName }) }}</text>
@@ -209,7 +209,7 @@
       <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="diskConflictCopyName = ''">×</button>
     </view>
     <!-- dev-board#2775: the save would have changed text nobody edited; it went to a copy, the file is unchanged -->
-    <view v-else-if="textLossCopyName && !openNoticeHoldsCopy" class="libre-not-applied libre-text-loss" role="alert">
+    <view v-if="textLossCopyName && !openNoticeHoldsCopy" class="libre-not-applied libre-text-loss" role="alert">
       <view class="libre-not-applied-text">
         <text class="libre-not-applied-title">{{ $t('editor.textLoss.title') }}</text>
         <text class="libre-not-applied-reason" user-select>{{ textLossMessage() }}</text>
@@ -845,8 +845,9 @@ export default {
       // the answer came after a save had already written the file: say so and where the file as opened is
       lines.push(this.$t(this.openNotice.savedBefore ? 'editor.openLoss.savedBeforeCheck' : 'editor.openLoss.originalKept'))
       if (this.openNoticeHoldsCopy) {
-        lines.push(this.$t('editor.openLoss.copy', { name: this.textLossCopyName }))
-        if (this.textLossPreviousName) lines.push(this.$t('editor.textLoss.previousLeft', { previous: this.textLossPreviousName }))
+        // first: the single line of the notice row shows one sentence, and where the edits went is the newest
+        lines.unshift(this.$t('editor.openLoss.copy', { name: this.textLossCopyName }),
+          ...(this.textLossPreviousName ? [this.$t('editor.textLoss.previousLeft', { previous: this.textLossPreviousName })] : []))
       }
       return lines
     },
@@ -2251,8 +2252,8 @@ export default {
       if (!event || event.defaultPrevented) return
       if (this.isEditorInputActive() && this.paneFocused !== false && this._inputHandoff && !this.isEditorOpenFailed()) {
         let target = event.target || (typeof document !== 'undefined' ? document.activeElement : null)
-        // A toolbar button was just clicked and the page has been too busy to give the keyboard back yet (dev-board#3109).
-        const fromToolbar = !!this.$refs?.toolbar?.isReturningFocus?.()
+        // A button of the toolbar or of the notices was just clicked and the page has been too busy to give the keyboard back yet (dev-board#3109).
+        const fromToolbar = !!(this.$refs?.toolbar?.isReturningFocus?.() || this.$refs?.noticeRow?.isReturningFocus?.())
         if (fromToolbar) {
           this.blurToolbarButton()
           target = document.activeElement
@@ -2267,6 +2268,7 @@ export default {
         if (cap.handled) {
           event.preventDefault()
           event.stopPropagation()
+          this.$refs?.noticeRow?.documentInput?.({ type: 'user-input', edit: true }) // typed for the document, as if it had arrived there
           if (cap.queued && editorReady && !this._inputHandoff.isReplaying() && !this._awaitingActiveAck) {
             this.completeActivationHandoff(this._activeEpoch)
           } else if (cap.queued) {
