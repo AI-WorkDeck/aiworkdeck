@@ -295,6 +295,9 @@ jobs:
       - name: Text typed beside a symbol stays readable, note signs keep their font (every PR, dev-board#3200)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-symbol-fonts.mjs
+      - name: Date controls that say no date and ordinary controls do not break the file (every PR, dev-board#2775)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-date-controls.mjs
       - name: A tall wrapped picture in the page header does not stop the save (every PR, dev-board#3164)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-header-wrap.mjs

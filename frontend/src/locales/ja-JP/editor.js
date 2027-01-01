@@ -132,7 +132,7 @@ export default {
   "revisionsNotShown": "このファイルの変更履歴の一部を表示できませんでした。削除または追加された文字が、画面では通常の文字のように見える場合があります。Word または WPS での表示を正としてください。",
   "openLoss": {
     "kinds": "このファイルには、エディターで保持できない{kinds}があります。",
-    "kind": { "text": "文字", "revision": "変更履歴", "comment": "コメント", "link": "リンク", "picture": "画像や図形", "toc": "目次の章番号" },
+    "kind": { "text": "文字", "revision": "変更履歴", "comment": "コメント", "link": "リンク", "picture": "画像や図形", "toc": "目次の章番号", "mailMerge": "差し込み印刷の設定", "date": "日付の入力欄", "control": "コンテンツ コントロール", "chart": "グラフ", "frame": "レイアウト枠内の文字" },
     "joiner": "、",
     "deletedMayShow": "変更履歴の削除や挿入が、画面では通常の文字のように見える場合があります。",
     "originalKept": "元のファイルはそのまま残ります。",
@@ -140,6 +140,8 @@ export default {
     "unverifiedKept": "保存時には開いたときの元のファイルが保管されます。「元に戻す」で取り戻せます。",
     "savedBeforeCheck": "確認が終わる前に一度保存され、元のファイルに書き込まれました。開いたときの元のファイルは保管されており、「元に戻す」で取り戻せます。以降の保存はコピーに保存されます。",
     "copy": "編集内容は同じフォルダーのコピー「{name}」に保存されます。",
+    "copyMayNotOpen": "このコピーは Word で開けない可能性があります。元のファイルは変更されていません。",
+    "copyMayNotOpenOnly": "このコピーは Word で開けない可能性があります。",
   },
   "linkPreviewTitle": "リンクのプレビュー",
   "linkPreviewUnavailable": "この参照はプレビューできません。読んでいた位置はそのままです。",

@@ -234,7 +234,10 @@ public final class SaveConflictGuard {
         if (savedText == null) return null;
         List<DocxTextGuard.Loss> losses = DocxTextGuard.compare(onDisk, savedText, DocxTextGuard.SessionEdits.NONE, MAX_DIFFERENCES);
         if (losses.isEmpty()) losses = DocxFormulaGuard.compare(resolve.apply(file.getFilePath()), staged, MAX_DIFFERENCES);
-        return losses.isEmpty() ? null : new TextLoss(file, losses);
+        // First in the list: with some of these Word may not open the copy, and the editor says so.
+        List<DocxTextGuard.Loss> all = new java.util.ArrayList<>(DocxPlacementGuard.compare(resolve.apply(file.getFilePath()), staged));
+        all.addAll(losses);
+        return all.isEmpty() ? null : new TextLoss(file, List.copyOf(all.subList(0, Math.min(MAX_DIFFERENCES, all.size()))));
     }
 
     /** Result of {@link #textBaseline}: verdict clean|lossy|unchecked, the kinds lost, up to 3 examples. */
@@ -252,6 +255,7 @@ public final class SaveConflictGuard {
         }
         List<DocxTextGuard.Loss> all = new java.util.ArrayList<>(DocxTextGuard.compare(before, after, DocxTextGuard.SessionEdits.NONE, 200));
         all.addAll(DocxFormulaGuard.compare(original, reopened, MAX_DIFFERENCES));
+        all.addAll(DocxPlacementGuard.compare(original, reopened));
         boolean titles = DocxTextGuard.wrongCoreLink(reopened);
         if (all.isEmpty() && !titles) return new Baseline("clean", List.of(), List.of(), copyName);
         java.util.Set<String> kinds = new java.util.LinkedHashSet<>();

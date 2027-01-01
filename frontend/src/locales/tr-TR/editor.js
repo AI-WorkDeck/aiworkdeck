@@ -132,7 +132,7 @@ export default {
   "revisionsNotShown": "Bu dosyadaki bazı izlenen değişiklikler gösterilemedi. Silinen veya eklenen metin ekranda normal metin gibi görünebilir. Word veya WPS’te gördüğünüzü esas alın.",
   "openLoss": {
     "kinds": "Bu dosyada düzenleyicinin koruyamadığı öğeler var: {kinds}.",
-    "kind": { "text": "metin", "revision": "izlenen değişiklikler", "comment": "açıklamalar", "link": "bağlantılar", "picture": "resimler veya çizimler", "toc": "içindekiler tablosundaki bölüm numaraları" },
+    "kind": { "text": "metin", "revision": "izlenen değişiklikler", "comment": "açıklamalar", "link": "bağlantılar", "picture": "resimler veya çizimler", "toc": "içindekiler tablosundaki bölüm numaraları", "mailMerge": "adres mektup birleştirme ayarları", "date": "tarih alanları", "control": "içerik denetimleri", "chart": "grafikler", "frame": "çerçeveli metin" },
     "joiner": ", ",
     "deletedMayShow": "İzlenen silme ve eklemeler ekranda normal metin gibi görünebilir.",
     "originalKept": "Özgün dosya olduğu gibi kalır.",
@@ -140,6 +140,8 @@ export default {
     "unverifiedKept": "Kaydederken dosyanın açıldığı hâli saklanır; geri almak için “Özgün dosyayı geri yükle” düğmesini kullanın.",
     "savedBeforeCheck": "Denetim bitmeden dosyaya bir kayıt yazıldı. Dosyanın açıldığı hâli saklandı; geri almak için “Özgün dosyayı geri yükle” düğmesini kullanın. Sonraki kayıtlar bir kopyaya gider.",
     "copy": "Düzenlemeleriniz aynı klasördeki \"{name}\" kopyasına kaydedilir.",
+    "copyMayNotOpen": "Word bu kopyayı açamayabilir. Özgün dosya değiştirilmedi.",
+    "copyMayNotOpenOnly": "Word bu kopyayı açamayabilir.",
   },
   "linkPreviewTitle": "Bağlantı Önizlemesi",
   "linkPreviewUnavailable": "Bu referans önizlenemiyor. Okuma konumunuz değişmedi.",

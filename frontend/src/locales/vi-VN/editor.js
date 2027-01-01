@@ -132,7 +132,7 @@ export default {
   "revisionsNotShown": "Không thể hiển thị một số thay đổi được theo dõi trong tệp này. Văn bản đã xóa hoặc thêm có thể trông như văn bản thường trên màn hình. Hãy căn cứ vào nội dung hiển thị trong Word hoặc WPS.",
   "openLoss": {
     "kinds": "Tệp này có các thành phần mà trình soạn thảo không thể giữ lại: {kinds}.",
-    "kind": { "text": "văn bản", "revision": "thay đổi được theo dõi", "comment": "chú thích", "link": "liên kết", "picture": "hình ảnh hoặc hình vẽ", "toc": "số chương trong mục lục" },
+    "kind": { "text": "văn bản", "revision": "thay đổi được theo dõi", "comment": "chú thích", "link": "liên kết", "picture": "hình ảnh hoặc hình vẽ", "toc": "số chương trong mục lục", "mailMerge": "thiết đặt phối thư", "date": "trường ngày tháng", "control": "điều khiển nội dung", "chart": "biểu đồ", "frame": "văn bản trong khung" },
     "joiner": ", ",
     "deletedMayShow": "Nội dung đã xóa hoặc chèn trong thay đổi được theo dõi có thể trông như văn bản thường trên màn hình.",
     "originalKept": "Tệp gốc được giữ nguyên.",
@@ -140,6 +140,8 @@ export default {
     "unverifiedKept": "Khi lưu, tệp như lúc mở được giữ lại; dùng “Khôi phục bản gốc” để lấy lại.",
     "savedBeforeCheck": "Một lần lưu đã ghi vào tệp trước khi kiểm tra xong. Tệp như lúc mở đã được giữ lại; dùng “Khôi phục bản gốc” để lấy lại. Các lần lưu sau sẽ vào một bản sao.",
     "copy": "Các chỉnh sửa của bạn được lưu vào bản sao \"{name}\" ở cùng thư mục.",
+    "copyMayNotOpen": "Word có thể không mở được bản sao này. Tệp gốc không bị thay đổi.",
+    "copyMayNotOpenOnly": "Word có thể không mở được bản sao này.",
   },
   "linkPreviewTitle": "Xem trước liên kết",
   "linkPreviewUnavailable": "Không thể xem trước tham chiếu này. Vị trí đang đọc được giữ nguyên.",

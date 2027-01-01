@@ -132,7 +132,7 @@ export default {
   "revisionsNotShown": "Alcune revisioni di questo file non sono state visualizzate. Il testo eliminato o aggiunto può apparire sullo schermo come testo normale. Fare riferimento a quanto visualizzato in Word o WPS.",
   "openLoss": {
     "kinds": "Questo file contiene elementi che l’editor non può mantenere: {kinds}.",
-    "kind": { "text": "testo", "revision": "revisioni", "comment": "commenti", "link": "collegamenti", "picture": "immagini o disegni", "toc": "numeri di capitolo nell'indice generale" },
+    "kind": { "text": "testo", "revision": "revisioni", "comment": "commenti", "link": "collegamenti", "picture": "immagini o disegni", "toc": "numeri di capitolo nell'indice generale", "mailMerge": "impostazioni della stampa unione", "date": "campi data", "control": "controlli contenuto", "chart": "grafici", "frame": "testo nelle cornici" },
     "joiner": ", ",
     "deletedMayShow": "Le eliminazioni e gli inserimenti revisionati possono apparire sullo schermo come testo normale.",
     "originalKept": "Il file originale resta invariato.",
@@ -140,6 +140,8 @@ export default {
     "unverifiedKept": "Al salvataggio il file viene conservato com’era all’apertura; usa «Ripristina l’originale» per recuperarlo.",
     "savedBeforeCheck": "Un salvataggio ha scritto nel file prima della fine della verifica. Il file com’era all’apertura è conservato; usa «Ripristina l’originale» per recuperarlo. I salvataggi successivi andranno in una copia.",
     "copy": "Le tue modifiche vengono salvate nella copia \"{name}\" nella stessa cartella.",
+    "copyMayNotOpen": "Word potrebbe non riuscire ad aprire questa copia. Il file originale non è stato modificato.",
+    "copyMayNotOpenOnly": "Word potrebbe non riuscire ad aprire questa copia.",
   },
   "linkPreviewTitle": "Anteprima del collegamento",
   "linkPreviewUnavailable": "Impossibile visualizzare l’anteprima di questo riferimento. La posizione di lettura non è cambiata.",

@@ -7,6 +7,8 @@ import { rewriteEntry, showRevisionsInWord } from './docxAppProps.js'
 import { fieldCodeCheck, releaseFields, repairFieldStart, withoutFieldMarks } from './docxFieldText.js'
 import { isHeaderPart, headerWraps, withoutWrapMarks } from './docxHeaderWraps.js'
 import { numberingNames } from './docxFieldNames.js'
+import { controlKinds, ordinaryControls } from './docxControlKinds.js'
+import { dateNames, standardDates } from './docxDateControls.js'
 import { isPageName, pageNames, pageRestorer, pageWatch } from './docxPageFormats.js'
 
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
@@ -188,7 +190,7 @@ function checkPart(entry, deadline, onTag, onText, onClose) {
 
 // Capture only names, never retain the opened document's bytes: the parts whose XML
 // was already broken, the field codes that already had words in them, and the codes
-// of its index entries, numberings and page numbers. null means the
+// of its index entries, numberings and page numbers, its date controls and the kinds of all controls. null means the
 // baseline could not be checked: a later save must not guess that damage is new.
 // Page number formats are read all the same, however long that takes, for without them a save would
 // change the numbers without a word: such a set is marked `unread`, and counts as null for the rest.
@@ -205,8 +207,11 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
     for (const entry of Object.values(zip.files)) {
       if (entry.dir || !corePart.test(entry.name)) continue
       const fields = fieldCodeCheck(), pages = pageWatch()
-      if (!await checkPart(entry, deadline, tag => { fields.onTag(tag); pages.onTag(tag) }, text => { fields.onText(text); pages.onText(text) }, pages.onClose)) inherited.add(entry.name)
+      let dated = false, controls = false
+      if (!await checkPart(entry, deadline, tag => { fields.onTag(tag); pages.onTag(tag); dated ||= tag.name === 'w:date'; controls ||= tag.name === 'w:sdtPr' }, text => { fields.onText(text); pages.onText(text) }, pages.onClose)) inherited.add(entry.name)
       for (const place of [...fields.found(), ...fields.entries(entry.name)]) inherited.add(place)
+      if (dated) for (const control of dateNames(await entry.async('string'))) inherited.add(control)
+      if (controls) for (const kind of controlKinds(await entry.async('string'))) inherited.add(kind)
       if (isHeaderPart(entry.name)) for (const wrap of headerWraps(await entry.async('string'))) inherited.add(wrap)
       if (fields.numbered()) for (const place of numberingNames(entry.name, await entry.async('string'))) inherited.add(place)
       if (pages.paged()) paged.push(entry.name)
@@ -240,15 +245,16 @@ export function mergeBaselines(baselines) {
   return baselines.some(names => names.unread) ? Object.assign(all, { unread: true }) : all
 }
 
-const refused = (link, copy) => ({ success: false, code: INVALID_DOCX, message: INVALID_DOCX, retryable: false, ...(link && { link }), ...(copy && { copy }) })
+const refused = (link, copy, reason) => ({ success: false, code: INVALID_DOCX, message: INVALID_DOCX, retryable: false, ...(link && { link }), ...(copy && { copy }), ...(reason && { reason }) })
 
 /**
  * The refusal of a save that broke while our own marks were being taken out. The engine wrote it whole, so it goes along
  * as `copy`, for the user to keep: every word is in it, and what we changed for the engine stays changed, without its
  * marks. No copy when a core part of it is broken or has words in a field code, unless `baseline` says that the opened
- * file had that, or `checked` that `result` came through guardDocxExport, which has let it pass.
+ * file had that, or `checked` that `result` came through guardDocxExport, which has let it pass. `reason` names the cause
+ * for the editor, which says for some that Word may not open the copy (WORD_MAY_NOT_OPEN in LibreOfficeEditor.vue).
  */
-export async function refusedWithCopy({ bytes, revisionsHiddenInSettings }, { link, baseline, checked = false } = {}) {
+export async function refusedWithCopy({ bytes, revisionsHiddenInSettings }, { link, baseline, checked = false, reason } = {}) {
   let copy = null
   try {
     const zip = await JSZip.loadAsync(bytes), ends = []
@@ -263,12 +269,12 @@ export async function refusedWithCopy({ bytes, revisionsHiddenInSettings }, { li
       }
       const fields = fieldCodeCheck()
       const valid = await checkPart(zip.file(entry.name), Infinity, fields.onTag, fields.onText)
-      if (!checked && (valid ? fields.found().some(place => !baseline?.has(place)) : !baseline?.has(entry.name))) return refused(link)
+      if (!checked && (valid ? fields.found().some(place => !baseline?.has(place)) : !baseline?.has(entry.name))) return refused(link, null, reason)
     }
     copy = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
     if (revisionsHiddenInSettings) copy = await showRevisionsInWord(copy)
   } catch (error) { console.warn('[docx-save-check] No copy:', error) }
-  return refused(link, copy)
+  return refused(link, copy, reason)
 }
 
 /**
@@ -354,8 +360,14 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     return null
   }
   try {
-    const zip = await JSZip.loadAsync(bytes)
+    let zip = await JSZip.loadAsync(bytes)
     if (!zip.file('word/document.xml')) return result
+    // First of all, so that a copy kept by a refused save opens in Word too.
+    const names = Object.keys(zip.files), dated = await standardDates(await ordinaryControls(bytes, names, opened), names, opened)
+    if (dated !== bytes) {
+      result = { ...result, bytes: dated, size: dated.length }
+      zip = await JSZip.loadAsync(bytes = dated)
+    }
     knownInvalid = true
     bytes = await releaseFields(zip, bytes, baseline, rewritten)
     knownInvalid = false

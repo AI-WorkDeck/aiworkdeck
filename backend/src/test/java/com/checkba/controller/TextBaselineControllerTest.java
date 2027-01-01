@@ -110,6 +110,28 @@ class TextBaselineControllerTest {
         assertEquals("clean", check(opened, sha(opened)).getBody().get("verdict"));
     }
 
+    /** The words are all there; Word could not open the one, and the other is no mail merge any more. */
+    @Test void aGraphicInATextControlAndLostMailMergeSettingsAreLossy() throws Exception {
+        String control = "<w:sdt><w:sdtPr><w:id w:val=\"5\"/><w:date/></w:sdtPr><w:sdtContent>%s</w:sdtContent></w:sdt>", drawing = "<w:r><w:drawing/></w:r>";
+        String settings = "<w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">%s</w:settings>";
+        byte[] opened = docx("<w:p>" + drawing + control.formatted(run("2 January 2026")) + "</w:p>", "", "word/settings.xml", settings.formatted("<w:mailMerge/>"));
+        Files.write(document, opened);
+        var response = check(docx("<w:p>" + control.formatted(drawing + run("2 January 2026")) + "</w:p>", "", "word/settings.xml", settings.formatted("")), sha(opened));
+        assertEquals("lossy", response.getBody().get("verdict"));
+        assertEquals(List.of("control", "mailMerge"), response.getBody().get("kinds"));
+        assertEquals("clean", check(opened, sha(opened)).getBody().get("verdict"));
+    }
+
+    @Test void aDateControlWithWordsForItsDateIsLossy() throws Exception {
+        String control = "<w:p><w:sdt><w:sdtPr><w:id w:val=\"5\"/><w:date%s/></w:sdtPr><w:sdtContent>" + run("待定") + "</w:sdtContent></w:sdt></w:p>";
+        byte[] opened = docx(control.formatted(""), "");
+        Files.write(document, opened);
+        var response = check(docx(control.formatted(" w:fullDate=\"待定\""), ""), sha(opened));
+        assertEquals("lossy", response.getBody().get("verdict"));
+        assertEquals(List.of("date"), response.getBody().get("kinds"));
+        assertEquals("clean", check(docx(control.formatted(""), ""), sha(opened)).getBody().get("verdict"));
+    }
+
     private static String formula(String text) {
         return "<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"><m:r><m:t>" + text + "</m:t></m:r></m:oMath>";
     }

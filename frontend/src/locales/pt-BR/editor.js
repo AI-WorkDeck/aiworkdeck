@@ -132,7 +132,7 @@ export default {
   "revisionsNotShown": "Não foi possível exibir algumas alterações controladas deste arquivo. O texto excluído ou adicionado pode aparecer na tela como texto comum. Considere o que aparece no Word ou no WPS.",
   "openLoss": {
     "kinds": "Este arquivo contém itens que o editor não consegue manter: {kinds}.",
-    "kind": { "text": "texto", "revision": "alterações controladas", "comment": "comentários", "link": "links", "picture": "imagens ou desenhos", "toc": "números de capítulo do sumário" },
+    "kind": { "text": "texto", "revision": "alterações controladas", "comment": "comentários", "link": "links", "picture": "imagens ou desenhos", "toc": "números de capítulo do sumário", "mailMerge": "configurações de mala direta", "date": "campos de data", "control": "controles de conteúdo", "chart": "gráficos", "frame": "texto em quadros" },
     "joiner": ", ",
     "deletedMayShow": "Exclusões e inserções controladas podem aparecer na tela como texto comum.",
     "originalKept": "O arquivo original permanece como está.",
@@ -140,6 +140,8 @@ export default {
     "unverifiedKept": "Ao salvar, o arquivo como foi aberto é preservado; use “Restaurar original” para recuperá-lo.",
     "savedBeforeCheck": "Um salvamento gravou no arquivo antes de a verificação terminar. O arquivo como foi aberto está preservado; use “Restaurar original” para recuperá-lo. Os próximos salvamentos vão para uma cópia.",
     "copy": "Suas edições são salvas na cópia \"{name}\" na mesma pasta.",
+    "copyMayNotOpen": "Talvez o Word não consiga abrir esta cópia. O arquivo original não foi alterado.",
+    "copyMayNotOpenOnly": "Talvez o Word não consiga abrir esta cópia.",
   },
   "linkPreviewTitle": "Pré-visualização do link",
   "linkPreviewUnavailable": "Não é possível pré-visualizar esta referência. Sua posição de leitura foi mantida.",

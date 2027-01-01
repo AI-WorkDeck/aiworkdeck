@@ -102,7 +102,10 @@ public final class DocxTextGuard {
      * One place where text of the original is gone or different. before/after are readable excerpts. kind: what
      * went: "text" (words, plain text, notes, fields), "revision" (tracked changes), "comment" (comment ranges),
      * "link" (a link address), "picture" (a picture, chart, SmartArt or drawing shape fewer in a story),
-     * "toc" (the chapter numbers before the page numbers of a table of contents).
+     * "toc" (the chapter numbers before the page numbers of a table of contents), "mailMerge" (the mail merge
+     * settings), "date" (a date control that Word cannot read), "control" (a content control with something it may not hold),
+     * "chart" (a chart without its type), "frame" (a framed paragraph inside the table it stood above, or with two frames),
+     * "commentRef" (the mark of a comment that is not there). Without excerpts the editor shows the name of the kind.
      */
     public record Loss(String story, String before, String after, String kind) {
         public Loss(String story, String before, String after) { this(story, before, after, "text"); }
