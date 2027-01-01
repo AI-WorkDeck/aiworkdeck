@@ -51,15 +51,17 @@ function chain(id, styles) {
   return [...found].map(style => style.text)
 }
 
-// Every table of a part, those in others too, in order. The old look of a drawing repeats its tables: not counted.
+// Every table of a part, those in others too, in order, each with its own words. The old look of a drawing repeats its
+// tables: not counted. Nor are cells merged into the one before (hMerge), which Writer saves as one.
 function tablesIn(xml, styles) {
   const all = [], open = []
   let skipped = 0
-  for (const m of xml.matchAll(/<(\/?)(?:w:(tbl|tc|txbxContent)|(mc:Fallback))(?: [^>]*[^/])?>|<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)) {
-    const [, end, name, old, text] = m
+  for (const m of xml.matchAll(/<(\/?)(?:w:(tbl|tc|txbxContent)|(mc:Fallback))(?: [^>]*[^/])?>|<w:t(?: [^>]*)?>([^<]*)<\/w:t>|(<w:hMerge(?: [^>]*)?\/>)/g)) {
+    const [, end, name, old, text, merged] = m
     if (old) skipped += end ? -1 : 1
     if (old || skipped) continue
-    if (text !== undefined) { for (const table of open) if (table) table.words += text }
+    if (text !== undefined) { if (open.at(-1)) open.at(-1).words += text }
+    else if (merged) { if (open.at(-1) && attr(merged, 'val') !== 'restart') open.at(-1).cells-- }
     else if (name === 'tc') { if (!end && open.at(-1)) open.at(-1).cells++ }
     else if (end) open.pop()
     else if (name === 'txbxContent') open.push(null)

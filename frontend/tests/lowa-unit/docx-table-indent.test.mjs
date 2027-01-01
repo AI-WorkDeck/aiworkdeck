@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // A table nobody touched keeps its left indent, however often it is saved (dev-board#3197). `engine` below does to it
-// what Writer does on reading and writing; tests/lowa-e2e/docx-table-indent.mjs runs the engine itself.
+// what Writer does on reading and writing; tests/lowa-e2e/docx-cell-margins.mjs runs the engine itself.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import JSZip from 'jszip'
 import { withEngineShape } from '../../src/utils/docxEngineShape.js'
-import { endsInBlank, outdent } from '../../src/utils/docxTableIndent.js'
+import { endsInBlank, indentsOf, keepIndents, learnIndents, outdent } from '../../src/utils/docxTableIndent.js'
 import { docx as written } from '../lowa-e2e/fixtures/untouched-text-docx.mjs'
 
 const p = (text = '') => `<w:p>${text && `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`}</w:p>`
@@ -135,4 +135,15 @@ test('a large file with many tables holds up no save', async () => {
   const start = Date.now(), { bytes } = await saved(await docx(many, { mode: 12 }))
   assert.ok(Date.now() - start < 8000, `${Date.now() - start} ms`)
   assert.deepEqual(indents(await part(bytes)), indents(many))
+})
+test('a table with merged cells is known, and one in thousands of others takes no time', () => {
+  const indents = indentsOf(new Map([['word/document.xml', table(margin(), '甲', '').replace('<w:tc><w:p><w:r><w:t xml:space="preserve">乙方', '<w:tc><w:tcPr><w:hMerge/></w:tcPr><w:p/></w:tc>$&')]]), '')
+  const out = new Map([['word/document.xml', table(ind(113) + margin(), '甲')]])
+  learnIndents(indents, out)
+  assert.equal(keepIndents(indents, out).get('word/document.xml'), table(margin(), '甲'))
+  let deep = ''
+  for (let i = 0; i < 5000; i++) deep += '<w:tbl><w:tblPr/><w:tr><w:tc>' + p('第' + i)
+  const start = Date.now()
+  indentsOf(new Map([['word/document.xml', deep + '</w:tc></w:tr></w:tbl>'.repeat(5000)]]), '')
+  assert.ok(Date.now() - start < 1500, `${Date.now() - start} ms`)
 })
