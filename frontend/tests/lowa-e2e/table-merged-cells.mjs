@@ -168,12 +168,14 @@ await session(served(), async page => {
   async function deletion(rows, before, axis, at, n, agent) {
     const cut = axis === 'row' ? { rows: withoutRows(rows, at, n) } : withoutCols(rows, at, n), expected = tidy(cut.rows)
     const what = `删第 ${at + 1} ${axis === 'row' ? '行' : '列'}${n > 1 ? `起 ${n} ${axis === 'row' ? '行' : '列'}` : ''}`
-    const r = await call('table_delete_' + axis, { tableIndex: 0, position: axis === 'row' ? at + 1 : COLS[at], count: n, ...(agent ? { __agent: true } : {}) })
+    // the toolbar says in which row the cursor is (here one without cells merged across, where there is one); the AI counts by the first row
+    const widest = Math.max(...rows.map(row => row.length)), unclear = agent && axis === 'col' && at + n > 1 && rows[0].length < widest
+    const r = await call('table_delete_' + axis, { tableIndex: 0, position: axis === 'row' ? at + 1 : COLS[at], count: n, ...(agent ? { __agent: true } : { row: rows.findIndex(row => row.length === widest) + 1 }) })
     const after = await save(), problems = []
     const same = (a, b, name) => { if (JSON.stringify(a) !== JSON.stringify(b)) problems.push(`${name}：要 ${JSON.stringify(b)}，是 ${JSON.stringify(a)}`) }
     // hidden: every row has the same number of cells, so the widest one does not show all columns; one that meets a merged cell is refused
     const hidden = cells(rows).every((row, i, all) => row.length === all[0].length) && met(rows, 0, gridCols(rows))
-    const refuse = axis === 'col' && (hidden ? met(rows, at, n) : cut.mayRefuse)
+    const refuse = axis === 'col' && (unclear || (hidden ? met(rows, at, n) : cut.mayRefuse))
     if (!refuse) {
       if (r.success !== true) problems.push('报没成：' + (r.error || JSON.stringify(r)))
       same(show(after.rows), show(expected), '文件里的表格')
@@ -212,7 +214,7 @@ await session(served(), async page => {
       const widest = Math.max(...rows.map(r => r.length))   // the columns as the editor counts them
       for (const [axis, total] of [['row', rows.length], ['col', widest]]) for (let at = 0; at <= total; at++) {
         const what = `在第 ${at + 1} ${axis === 'row' ? '行' : '列'}前插：`
-        const r = await call('table_add_' + axis, { tableIndex: 0, ...(at < total ? { position: axis === 'row' ? at + 1 : COLS[at] } : {}), __agent: true })
+        const r = await call('table_add_' + axis, { tableIndex: 0, ...(at < total ? { position: axis === 'row' ? at + 1 : COLS[at], ...(axis === 'col' ? { row: rows.findIndex(r => r.length === widest) + 1 } : {}) } : {}), __agent: true })
         const after = await save()
         if (r.success !== true) {
           // the engine counts columns by the first row: a place inside one of its merged cells cannot be reached
@@ -245,6 +247,52 @@ await session(served(), async page => {
       assert.equal(problems.join('\n'), '')
     })
   }
+
+  // The same column has another number in a row with merged cells. What the button sends is taken from the toolbar itself.
+  const vue = fs.readFileSync(new URL('../../src/components/EditorToolbar.vue', import.meta.url), 'utf8')
+  const method = (from, to) => vue.slice(vue.indexOf(from), vue.indexOf(to, vue.indexOf(from)))
+  const { cellPos, tableOp } = Function('return ({' + method('    cellPos() {', '    // 超链接') + method('    async tableOp(op) {', '    startLink() {') + '})')()
+  const button = async (cellName, op = 'delCol') => {
+    let reply = null
+    const bar = { call: async (action, params) => (reply = await call(action, { tableIndex: 0, ...params })), showOpFailure() {}, after: r => r }
+    bar.cellPos = cellPos.call({ state: { selection: { cellName } } })
+    await tableOp.call(bar, op)
+    return reply
+  }
+  const body = r => ['a', 'b', 'c', 'd'].map(c => c + r), titled = [[H('标的', 2), '数量', '备注'], body(1), body(2), body(3)], subtotal = [['序号', '品名', '数量', '备注'], body(1), [H('小计', 2), 'c2', 'd2'], body(3)]
+  for (const [what, rows, remove] of [
+    ['AI 照读到的第一行数，说第 3 列', titled, () => call('table_delete_col', { tableIndex: 0, position: 3, __agent: true })],
+    ['AI 照读到的第一行数，说前 2 列', titled, () => call('table_delete_col', { tableIndex: 0, position: 1, count: 2, __agent: true })],
+    ['插件说第 3 列，没说按哪一行数', titled, () => call('table_delete_col', { tableIndex: 0, position: 3 })],
+    ['AI 照读到的第一行数，插在第 3 列前', titled, () => call('table_add_col', { tableIndex: 0, position: 3, __agent: true })],
+    ['光标在横着合并的格里，删本列', titled, () => button('A1')],
+    ['光标在第三行横着合并的格里，删本列', subtotal, () => button('A3')],
+  ]) await check('认不准是哪一列，或者只占合并格的一半：' + what + '，一格不动', async () => {
+    await load(rows)
+    const before = await save(), r = await remove(), after = await save()
+    assert.deepEqual([r.success, show(after.rows)], [false, show(before.rows)], JSON.stringify(r))
+    assert.match(r.error, /请手动处理。（表格一格都没有改动/)
+    assert.equal(after.xml, before.xml)
+  })
+  await check('工具栏按光标所在的格子删：光标在哪一行，删的都是那一列', async () => {
+    for (const [rows, cell, at] of [[titled, 'B1', 2], [titled, 'C1', 3], [titled, 'D2', 3], [titled, 'C4', 2], [subtotal, 'B3', 2], [subtotal, 'C3', 3], [subtotal, 'D1', 3], [subtotal, 'C2', 2]]) {
+      await load(rows)
+      const r = await button(cell)
+      assert.equal(r.success, true, cell + ': ' + JSON.stringify(r))
+      assert.deepEqual(show((await save()).rows), show(withoutCols(rows, at, 1).rows), cell)
+    }
+  })
+  await check('工具栏在光标所在的格子左边、右边插列：插在那里，原来的字不动', async () => {
+    for (const [rows, cell, op, at] of [[titled, 'C1', 'colLeft', 3], [titled, 'C1', 'colRight', 4], [titled, 'B1', 'colLeft', 2], [titled, 'A1', 'colRight', 2], [titled, 'C2', 'colLeft', 2], [subtotal, 'C3', 'colLeft', 3], [subtotal, 'C3', 'colRight', 4], [subtotal, 'B3', 'colRight', 3]]) {
+      await load(rows)
+      const r = await button(cell, op), after = (await save()).rows, what = cell + ' ' + op + ': '
+      assert.equal(r.success, true, what + JSON.stringify(r))
+      const full = cells(rows).findIndex(row => row.length === 4), want = cells(rows)[full].map(c => c.t)
+      want.splice(at, 0, '')
+      assert.deepEqual(after[full].map(c => c.t), want, what)
+      assert.deepEqual(after.map(row => row.map(c => c.t).filter(Boolean)), cells(rows).map(row => row.map(c => c.t)), what)
+    }
+  })
 
   await check('存盘再打开：字还在，再读一遍对得上', async () => {
     await load(TABLES.竖着合并)

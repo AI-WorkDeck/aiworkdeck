@@ -2052,10 +2052,10 @@ export default {
       const map = {
         rowAbove: ['table_add_row', { position: pos.row }],
         rowBelow: ['table_add_row', { position: pos.row + 1 }],
-        colLeft: ['table_add_col', { position: colNum }],
-        colRight: ['table_add_col', { position: colNum + 1 }],
+        colLeft: ['table_add_col', { position: colNum, row: pos.row }],
+        colRight: ['table_add_col', { position: colNum + 1, row: pos.row }],
         delRow: ['table_delete_row', { position: pos.row }],
-        delCol: ['table_delete_col', { position: colNum }],
+        delCol: ['table_delete_col', { position: colNum, row: pos.row }],
       }
       const spec = map[op]
       if (!spec) return null

@@ -5809,6 +5809,19 @@ function tableLeftChanged(p, before, now) {
     + '。请如实告诉用户，并请用户用「撤销」恢复；不要说没有改动。';
   return { success: !!(p && p.__agent), code: 'TABLE_CHANGE_PARTIAL', incomplete: true, detail: detail, error: msg, message: msg };
 }
+// Which column of the table begins where cell c of a row begins (c = its number of cells: behind the last one)? A row with
+// merged cells has fewer cells, so its numbers stand for other columns; `row` (from 1) says which row was counted. Without
+// it that was the first row, and only its beginning is sure. -1: not found out.
+function tableColumn(before, edges, row, c) {
+  const at = Number(row) - 1, line = before.grid[at] || before.grid[0];
+  if (!c || line.length === before.cols) return c;
+  if (!edges || !before.grid[at] || c > line.length) return -1;
+  if (c === line.length) return before.cols;
+  const wide = edges[before.grid.findIndex(function (l) { return l.length === before.cols; })], left = edges[at][c][0];
+  return wide.findIndex(function (k, i) {
+    return Math.abs(k[0] - left) <= Math.min(k[1] - k[0], i ? wide[i - 1][1] - wide[i - 1][0] : Infinity) / 4;
+  });
+}
 // The engine counts columns by the cells of the first row. When that row is shorter than the table, every index it may have
 // there is tried; the check tells which one was right.
 function columnIndexes(before, c) {
@@ -13900,7 +13913,7 @@ const EXEC = {
     };
   },
   // [表格·改] 插入列。position = 列字母（A/B/AA）或 1 开始的列号，新列插在该列之前；
-  // 缺省追加到最右。
+  // 缺省追加到最右。row = 列号是按哪一行的格子数的（工具栏传光标所在行）；缺省按第一行，读表的人就是照它数的。
   table_add_col(p) {
     const r = resolveWriterTable(p);
     if (r.error) return tableFail(r.error);
@@ -13915,7 +13928,12 @@ const EXEC = {
       if (c == null || c > before.cols) {
         return tableFail('列定位非法或越界: ' + p.position + '（表格共 ' + before.cols + ' 列；position 用列字母如 B 或 1 开始的列号，新列插在该列之前，缺省追加到最右）');
       }
-      at = c;
+      let edges = null;
+      if ((before.grid[Number(p.row) - 1] || before.grid[0]).length < before.cols) {
+        try { edges = cellEdges(r.name, before); } catch (e) { log('cellEdges: ' + errStr(e)); }
+      }
+      at = tableColumn(before, edges, p.row, c);
+      if (at < 0) return notInsertedRefusal();
     }
     const done = changeTable(p, r, before, '插入列', columnIndexes(before, at).map(function (i) {
       return function () { r.table.getColumns().insertByIndex(i, count); };
@@ -13928,6 +13946,7 @@ const EXEC = {
     };
   },
   // [表格·改] 删除列。position = 列字母或 1 开始的列号，count 连删几列。
+  // row = 列号是按哪一行的格子数的（工具栏传光标所在行）；缺省按第一行，读表的人就是照它数的。
   // 与删除行同样的修订口径（API 路线直接删除，不留修订痕迹）。
   table_delete_col(p) {
     const r = resolveWriterTable(p);
@@ -13948,10 +13967,11 @@ const EXEC = {
     if (count >= before.cols) return tableFail('不能删掉表格的全部列——表格至少要留一列');
     let edges = null;
     try { edges = cellEdges(r.name, before); } catch (e) { log('cellEdges: ' + errStr(e)); }
-    const expected = edges && gridWithoutColumns(before, edges, c, count);
+    const from = tableColumn(before, edges, p.row, c), end = c || count > 1 ? tableColumn(before, edges, p.row, c + count) : 1;
+    const expected = edges && from >= 0 && end === from + count ? gridWithoutColumns(before, edges, from, count) : null;
     if (!expected) return mergedCellsRefusal();   // not found out: as if merged
     const rlBefore = countRedlines();
-    const attempts = columnIndexes(before, c).map(function (i) {
+    const attempts = columnIndexes(before, from).map(function (i) {
       return function () { r.table.getColumns().removeByIndex(i, before.grid[0].length - expected[0].length); };
     });
     const done = changeTable(p, r, before, '删除列', attempts, function (grid) {
@@ -13963,7 +13983,7 @@ const EXEC = {
     const rlDelta = countRedlines() - rlBefore;
     return {
       success: true, table: r.name, tableIndex: r.index,
-      deletedAt: colLetterOf(c), count: count, removedCols: removed,
+      deletedAt: colLetterOf(from), count: count, removedCols: removed,
       rows: after.rows, cols: after.cols,
       recordChanges: recordChangesState(xModel), redlineDelta: rlDelta,
       trackedAsRevision: removed !== count && rlDelta > 0,

@@ -20,6 +20,7 @@
 - **有合并单元格的表增删行列：要么只动要求的那几行几列，要么一格不动**。引擎（实测 r17）删一列时，碰到的横着合并的格整格删掉；删竖着合并的格的第一行，格里的内容一起没；一次删多行且里面有竖着合并的开头，合并剩下的行也会被删；列数、列下标按首行格子数算。所以 `table_add_row` / `table_add_col` / `table_delete_row` / `table_delete_col` 都走 `changeTable`，不要直接调 `removeByIndex` / `insertByIndex`：先算出改完应当是什么样（`gridWithoutRows`、`gridWithoutColumns`），改完核对整张表，对不上就撤回并核对和原来一样。撤回后仍不一样才回 `TABLE_CHANGE_PARTIAL`（对 AI `success` 为 true，文档确实变了，才有「撤销本次 AI 修改」；宿主同时说清少了什么）。
   - 删行：竖着合并的格只被删掉第一行时，内容连同格式先搬到下面那一行（`removeRowsKeeping`，搬完用 `cellSignature` 逐段核对）；格里有批注、修订、域、图片、另一张表等搬不全的，整个不删，回 `TABLE_MERGED_CELLS`「这张表有合并单元格，没有删除，请手动处理」。
   - 删列：横着合并的格盖住哪几列，接口不给，`cellEdges` 把文档导成平面 ODF（8000 段约 0.35 秒，57 MB 图片约 2 秒）来读。合并格整个在要删的列里就一起删，伸到外面就不删，回 `TABLE_MERGED_CELLS`。每行格数相同但合并错开的表只有这里看得出来；边线差不到四分之一格宽的算同一列（格数少的行还要看旁边那列的宽度，否则很窄的列和旁边合并会被当成边线不齐）；读不出来就当有合并，不删。
+  - **同一列在有合并的行里列号不一样**（那一行格子少），所以 `table_delete_col` / `table_add_col` 收 `row`：列号是按哪一行数的，工具栏传光标所在行，`tableColumn` 按格子边线换算成整张表的列；不传按第一行（读表的人照它数），第一行格子不全、又不是第 1 列时认不准，一格不动，别去猜。
   - Excel `sheet_edit_rows_cols` 删合并格的第一行（第一列）、后面还有剩的同样丢内容，`removeLinesKeepingMerged` 先搬到留下的第一行（列）再删；那里藏着别的内容就不删。
   - 回归 `frontend/tests/lowa-e2e/table-merged-cells.mjs`（含没有合并的 19 种表，误拦必须是 0）。
 - **`tableDims().cols` 是首行的格子数，首行有合并时偏少**：要整张表的列数用 `widestRow`，要逐格内容用 `tableShape`；格名用 `boxName`（第 27 列是 `a`，`AA` 是第 53 列），不要用 `cellName` 去取格。`doc_table_read` 的回包有合并时带 `note`；确认卡读表传 `checkMerged: true`，连只有文件里才看得出的合并也查，`DestructiveConfirmation` 见到 `note` 就只写位置、提醒先看一眼。`table_set_cell` 不写被竖着合并盖住的格（写进去看不见）。
