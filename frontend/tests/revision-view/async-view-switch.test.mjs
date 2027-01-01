@@ -11,7 +11,7 @@ function harness(initial = 'all') {
   const results = []
   const switches = []
   const ctx = vm.createContext({
-    formatReadOnlyModel: null, inputHeldRefuses: () => false, paintWaiting: null, readShowChangesInMargin: () => false, xModel: recordingDoc(), docSeq: 1, INFLIGHT: {}, CANCELLED: {}, AI_AUTHOR: 'AI WorkDeck', humanAuthor: 'Editor',
+    formatReadOnlyModel: null, inputHeldRefuses: () => false, noteTyped() {}, paintWaiting: null, readShowChangesInMargin: () => false, xModel: recordingDoc(), docSeq: 1, INFLIGHT: {}, CANCELLED: {}, AI_AUTHOR: 'AI WorkDeck', humanAuthor: 'Editor',
     setRedlineAuthor: value => { author = value }, log() {}, errStr: String,
     post: (kind, data) => { if (kind === 'result') results.push(data) },
     isWriterDoc: () => true, isImpressDoc: () => false, revisionViewState: () => ({ mode }), hasAnyRedline: () => true, hasParagraphSpanningDeletion: () => false, noteRedlinesMayHaveBeenRemoved() {}, releaseRetiredParaRanges() {}, bulkFinalTextPlan: () => null,

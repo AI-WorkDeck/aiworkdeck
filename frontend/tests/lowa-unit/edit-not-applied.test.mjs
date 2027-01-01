@@ -40,7 +40,7 @@ test('the notice floats over the canvas, "Saved" steps back, and a later edit cl
   const vue = read('src/components/LibreOfficeEditor.vue')
   assert.ok(vue.indexOf('class="libre-canvas-wrap"') < vue.indexOf('class="libre-not-applied"'), 'inside the canvas')
   assert.match(vue, /\.libre-not-applied \{ position: absolute;/)
-  assert.match(vue, /if \(this\.inputError\) return this\.\$t\('editor\.notApplied\.earlierSaved'\)\n\s+return this\.\$t\('editor\.status\.'/)
+  assert.match(vue, /if \(this\.inputError \|\| this\.typingUnsure\) return this\.\$t\('editor\.notApplied\.earlierSaved'\)\n\s+return this\.\$t\('editor\.status\.'/)
   assert.match(vue, /@changed="inputError = ''; onDocModified\(\)"\n\s+@not-applied="showEditNotApplied"/)
 })
 test('undo with nothing left to undo is not a failed edit', () => {

@@ -26,7 +26,7 @@ function harness(kind = 'impress', operation = () => ({ success: true })) {
     send(message) { relayed.push(message); receive(message) },
   })
   const state = {
-    formatReadOnlyModel: null, inputHeldRefuses: () => false, xModel: {}, docSeq: 7, CANCELLED: {}, INFLIGHT: {},
+    formatReadOnlyModel: null, inputHeldRefuses: () => false, noteTyped() {}, xModel: {}, docSeq: 7, CANCELLED: {}, INFLIGHT: {},
     EXEC: Object.fromEntries([...actions, 'insert_at_cursor', 'ui_command', 'get_ui_state'].map(action => [action, operation])),
     RESOLVE_REVISION_ACTIONS: new Set(), wantsFinalText: () => false,
     humanAuthor: 'Test', AI_AUTHOR: 'Test AI', setRedlineAuthor() {}, errStr: String, log() {}, noteRedlinesMayHaveBeenRemoved() {}, releaseRetiredParaRanges() {}, bulkFinalTextPlan: () => null,
