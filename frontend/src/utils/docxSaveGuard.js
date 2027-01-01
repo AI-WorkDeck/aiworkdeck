@@ -406,7 +406,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     if (!result.listsUpdated) bytes = await restoreContents(bytes, baseline, () => repairedDocument ?? zip.file('word/document.xml').async('string'), async xml => {
       const fields = fieldCodeCheck()
       return await checkPart(new JSZip().file('word/document.xml', xml).file('word/document.xml'), deadline, fields.onTag, fields.onText) && !losesWords(fields)
-    })
+    }, result.listsUpdated === false)
     return output()
   } catch (error) {
     if (knownInvalid || unchecked) return blocked()

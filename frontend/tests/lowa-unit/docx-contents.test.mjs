@@ -75,7 +75,7 @@ test('special characters in the words count as one', () => {
 })
 test('entries with other words or another target are not touched, the rest is', () => {
   const rest = ['_Toc3', '价款', '2'], changed = written('_Toc1', '总则（修订）', '1')
-  return restored(opened, list(WRITER, changed, written('_Toc2', '定义', '2'), written(...rest)), list(TOC, changed, entry('_Toc2', '定义', '2'), entry(...rest)))
+  return restored(opened, list(WRITER, changed, written('_Toc2', '定义', '2'), written(...rest)), list(TOC, entry('_Toc1', '总则（修订）', '1'), entry('_Toc2', '定义', '2'), entry(...rest)))
 })
 test('a table of contents after an update stays as Writer has it', async () => {
   await untouched(opened, list(WRITER, ...['总则', '定义', '价款'].map((title, i) => written('__RefHeading___Toc' + i, title, '2'))))
@@ -93,9 +93,9 @@ test('entries with the same words need their target or their count', async () =>
   await untouched(bare, list(WRITER, text('附件') + tab + text('1')))
 })
 test('revisions and other fields in an entry leave it alone', async () => {
-  const revised = link('_Toc1', text('总则'), `<w:ins w:id="1" w:author="甲" w:date="2026-01-01T00:00:00Z">${text('')}</w:ins>`, page('_Toc1', tab, text('1')))
-  await restored(opened, list(TOC, revised, entry('_Toc2', '定义', '2'), entry('_Toc3', '价款', '2')), list(TOC, revised, entry('_Toc2', '定义', '2'), entry('_Toc3', '价款', '2')))
-  const other = link('_Toc1', text('总则'), page('_Toc1', tab, field(' QUOTE 1 ', text('1'))))
+  const revised = (...number) => link('_Toc1', text('总则'), `<w:ins w:id="1" w:author="甲" w:date="2026-01-01T00:00:00Z">${text('')}</w:ins>`, ...number)
+  await restored(opened, list(TOC, revised(page('_Toc1', tab, text('1'))), entry('_Toc2', '定义', '2'), entry('_Toc3', '价款', '2')), list(TOC, revised(tab, page('_Toc1', text('1'))), entry('_Toc2', '定义', '2'), entry('_Toc3', '价款', '2')))
+  const other = link('_Toc1', text('总则'), tab, page('_Toc1', field(' QUOTE 1 ', text('1'))))
   await restored(opened, list(TOC, other, entry('_Toc2', '定义', '2'), entry('_Toc3', '价款', '2')), list(TOC, other, entry('_Toc2', '定义', '2'), entry('_Toc3', '价款', '2')))
 })
 test('an index keeps its code, a new table of contents keeps its own', async () => {
@@ -169,7 +169,7 @@ test('after the user updated a list, nothing of the old one comes back', async (
 })
 test('the code comes back with half of the entries, not with fewer', async () => {
   const names = ['总则', '定义', '价款', '附则'], was = names.map((name, i) => entry('_Toc' + i, name, '1'))
-  const now = changed => names.map((name, i) => written('_Toc' + i, i < changed ? name + '（改）' : name, '1')), own = changed => names.map((name, i) => i < changed ? written('_Toc' + i, name + '（改）', '1') : was[i])
+  const now = changed => names.map((name, i) => written('_Toc' + i, i < changed ? name + '（改）' : name, '1')), own = changed => names.map((name, i) => i < changed ? entry('_Toc' + i, name + '（改）', '1') : was[i])
   await restored(list(TOC, ...was), list(WRITER, ...now(2)), list(TOC, ...own(2)))
   await restored(list(TOC, ...was), list(WRITER, ...now(3)), list(WRITER, ...own(3)))
 })
@@ -199,4 +199,53 @@ test('an empty paragraph in one tag counts in a comment on a list', async () => 
   assert.ok((await saveWith([body, own(p(text('行1')) + p(text('行2')))], [body, now]))[1].includes(now))
   const back = (await saveWith([body, own(p(text('行1')) + '<w:p w:rsidR="001"/>' + p(text('行2')))], [body, own(p(text('行1行2')))]))[1]
   assert.deepEqual(words(back), ['行1', '', '行2'])
+})
+
+const change = (kind, xml) => `<w:${kind} w:id="1" w:author="甲" w:date="2026-01-01T00:00:00Z">${kind === 'del' ? xml.replace(/<(\/?)w:t(?=[ >])/g, '<$1w:delText').replace(/<(\/?)w:instrText/g, '<$1w:delInstrText') : xml}</w:${kind}>`
+test('the tab leaves the page field of an entry inside a revision', async () => {
+  for (const kind of ['ins', 'del']) {
+    const was = [link('_Toc1', change(kind, text('总则') + tab + page('_Toc1', text('1')))), entry('_Toc2', '定义', '2'), entry('_Toc3', '价款', '2')]
+    for (const number of [tab + text('1'), run('<w:tab/><w:t xml:space="preserve">1</w:t>')]) {
+      const now = [link('_Toc1', change(kind, text('总则')) + change(kind, page('_Toc1', number))), written('_Toc2', '定义', '2'), written('_Toc3', '价款', '2')]
+      const own = [link('_Toc1', change(kind, text('总则')) + change(kind, tab + page('_Toc1', text('1')))), ...was.slice(1)]
+      await restored(list(TOC, ...was), list(WRITER, ...now), list(TOC, ...own))
+    }
+  }
+})
+test('a list whose only entry was edited keeps its code when the editor knows that it was not updated', async () => {
+  const was = list(TOC, entry('_Toc1', '总则', '1')), now = list(WRITER, written('_Toc1', '总则（改）', '1')), own = list(TOC, entry('_Toc1', '总则（改）', '1'))
+  assert.equal((await save(was, now, { listsUpdated: false })).shape, shape(own))
+  assert.equal((await save(was, now)).same, true) // not told: nothing is guessed
+  const bare = (code, title) => list(code, text(title) + tab + text('1'))
+  assert.equal((await save(bare(TOC, '总则'), bare(WRITER, '总则（改）'), { listsUpdated: false })).shape, shape(bare(TOC, '总则（改）')))
+  // Without \\h the entries are no links, and Writer leaves the page field of such an entry out as well.
+  const unlinked = (title, page) => list(TOC, text(title) + tab + page)
+  assert.equal((await save(unlinked('总则', field(' PAGEREF _Toc1 \\h ', text('1'))), bare(WRITER, '总则（改）'), { listsUpdated: false })).shape, shape(unlinked('总则（改）', field(' PAGEREF _Toc1 \\h ', text('1')))))
+  const added = `<w:ins w:id="7" w:author="A">${text('改')}</w:ins>`
+  const revised = (instruction, number) => list(instruction, added + text('总则') + tab + number)
+  assert.equal((await save(unlinked('总则', field(' PAGEREF _Toc1 \\h ', text('1'))), revised(WRITER, text('1')), { listsUpdated: false })).shape, shape(revised(TOC, field(' PAGEREF _Toc1 \\h ', text('1')))))
+  // Another number than the opened one is not the field's.
+  assert.equal((await save(unlinked('总则', field(' PAGEREF _Toc1 \\h ', text('1'))), list(WRITER, text('总则') + tab + text('12')), { listsUpdated: false })).shape, shape(list(TOC, text('总则') + tab + text('12'))))
+  // Other targets are from an update, another number of lists from the user.
+  assert.equal((await save(was, list(WRITER, written('__RefHeading___Toc1', '总则（改）', '1')), { listsUpdated: false })).same, true)
+  assert.equal((await save(was, now + list(WRITER, written('_Toc9', '新目录', '1')), { listsUpdated: false })).same, true)
+})
+test('a list Writer wrote without its field is a list again', async () => {
+  const one = ['_Toc1', '总则', '1'], two = ['_Toc2', '定义', '2'], rest = ['_Toc8', '图一', '3']
+  const was = list(TOC, entry(...one), entry(...two)) + list(' TOC \\h \\c &quot;图&quot; ', entry(...rest))
+  const lines = (...entries) => entries.map(p).join('') + p('')
+  const own = (code, ...entries) => entries.map((xml, i) => p((i ? '' : mark('begin') + code + mark('separate')) + xml + (i === entries.length - 1 ? mark('end') : ''))).join('') + p('')
+  const now = lines(written(...one), written(...two)) + lines(written(...rest))
+  assert.equal((await save(was, now, { listsUpdated: false })).shape, shape(own(code(TOC), entry(...one), entry(...two)) + own(code(' TOC \\h \\c &quot;图&quot; '), entry(...rest))))
+  assert.equal((await save(was, now)).same, true)
+  // Not when an entry is missing or has other words, and not inside another list.
+  for (const other of [lines(written(...one)), lines(written(...one), p('') + written('_Toc2', '定义（改）', '2')), lines(written(...one), text('夹在中间'), written(...two))]) assert.equal((await save(list(TOC, entry(...one), entry(...two)), other, { listsUpdated: false })).same, true)
+})
+test('an empty table of contents is carried past Writer, which would drop it', async () => {
+  const empty = p(mark('begin') + code(TOC) + mark('separate') + mark('end'))
+  const held = holdFieldText(empty, 'word/document.xml')
+  assert.match(held, /ADDIN awdw /)
+  const zip = await JSZip.loadAsync(await docx(held)), bytes = await releaseFields(zip, await docx(held), new Set())
+  assert.equal(shape((await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')).match(/<w:body>(.*)<\/w:body>/s)[1]), shape(empty))
+  assert.equal(holdFieldText(opened, 'word/document.xml').includes('ADDIN awd'), false)
 })

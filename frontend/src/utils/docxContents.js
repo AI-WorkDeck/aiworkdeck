@@ -8,7 +8,7 @@
 //                [SEQ chapter: 1]-[PAGEREF: 4] ->  [PAGEREF: 1-4]
 // "Update page numbers only" in Word then replaces the tab or the title by a number. So a save puts the fields of an
 // entry back around the same words, and the code of a list that still has most of its entries. An entry with other
-// words or another target is the user's or comes from an update: it stays as Writer has it.
+// words or another target is the user's or comes from an update: only the tab before its number leaves the page field.
 import { rewriteEntry } from './docxAppProps.js'
 
 const DOCUMENT = 'word/document.xml', PLACE = 'contents\0'
@@ -34,7 +34,7 @@ function listsOf(xml) {
   const startEntry = at => { entry = { text: '', target: undefined, fields: [], whole: true, start: at, end: -1 }; list?.entries.push(entry) }
   // The paragraph a list starts or ends in may show nothing of the list: it is no entry then.
   const leave = () => { if (entry && !entry.fields.length && entry.text.length === (entry.before || 0)) entry.outside = true }
-  const tokens = /<w:p(?=[ >])(?:[^>]*[^/>])?>|<\/w:p>|<w:fldChar\b[^>]*?w:fldCharType="(begin|separate|end)"[^>]*>|<w:(?:instrText|delInstrText)\b[^>]*?(?:\/>|>([^<]*))|<w:t(?: [^>]*)?>([^<]*)|<w:(tab|br|cr|noBreakHyphen|softHyphen)(?: w:(?:type|clear)="[^"]*")*\/>|<w:fldSimple\b[^>]*?\sw:instr="([^"]*)"[^>]*?(\/?)>|<\/w:fldSimple>|<w:hyperlink\b[^>]*>|<w:(?:ins|del|moveFrom|moveTo|txbxContent|sym|delText)[ >]/g
+  const tokens = /<w:p(?=[ >])(?:[^>]*[^/>])?>|<\/w:p>|<w:fldChar\b[^>]*?w:fldCharType="(begin|separate|end)"[^>]*>|<w:(?:instrText|delInstrText)\b[^>]*?(?:\/>|>([^<]*))|<w:t(?: [^>]*)?>([^<]*)|<w:(tab|br|cr|noBreakHyphen|softHyphen)(?: w:(?:type|clear)="[^"]*")*\/>|<w:fldSimple\b[^>]*?\sw:instr="([^"]*)"[^>]*?(\/?)>|<\/w:fldSimple>|<w:hyperlink\b[^>]*>|<w:(?:del|moveFrom|moveTo|txbxContent|sym|delText)[ >]/g
   tokens.lastIndex = begin
   for (let m; (m = tokens.exec(xml));) {
     const [token, kind, code, words, special, instruction, empty] = m, field = open.at(-1)
@@ -102,8 +102,8 @@ function withFields(paragraph, fields) {
   let at = 0, place = 0
   for (const [piece, content] of paragraph.matchAll(/<w:r(?: [^>]*)?>([\s\S]*?)<\/w:r>|<[^>]*>|[^<]+/g)) {
     if (content === undefined) {
-      if (/^<w:(?:hyperlink|sdt|smartTag|customXml)[ >]/.test(piece) && !piece.endsWith('/>')) places.push(place = pieces.length + 1)
-      else if (/^<\/w:(?:hyperlink|sdt|smartTag|customXml)>/.test(piece)) { places.pop(); place = places.at(-1) || 0 }
+      if (/^<w:(?:hyperlink|sdt|smartTag|customXml|ins)[ >]/.test(piece) && !piece.endsWith('/>')) places.push(place = pieces.length + 1)
+      else if (/^<\/w:(?:hyperlink|sdt|smartTag|customXml|ins)>/.test(piece)) { places.pop(); place = places.at(-1) || 0 }
       pieces.push({ xml: piece })
       continue
     }
@@ -132,6 +132,7 @@ function withFields(paragraph, fields) {
       pieces.push({ xml: piece })
       continue
     }
+    if (!parts.some(([, , words, special]) => words || special)) { pieces.push({ xml: piece }); continue }
     // One run may be cut where a field starts or ends.
     const cuts = new Set(fields.flatMap(({ from, to }) => [from, to]))
     let held = '', from = at
@@ -177,25 +178,71 @@ function pairs(now, was) {
   })
 }
 
-function restore(xml, opened) {
-  const left = [...opened], edits = []
-  for (const list of listsOf(xml)) {
-    const [best] = left.map(was => ({ was, found: pairs(list.entries, was.entries) })).map(one => ({ ...one, count: one.found.filter(Boolean).length })).sort((a, b) => b.count - a.count)
-    if (!best?.count) continue
+// The fields of an entry whose title the user edited, when everything from the tab before its number on is as it was.
+function fieldsAfter(now, was) {
+  if (!was?.whole || !was.fields.length || now.target && now.target !== was.target) return undefined
+  const end = was.text.slice(Math.min(...was.fields.map(field => field.from)) - 1), by = now.text.length - was.text.length
+  return end.startsWith('\t') && now.text.endsWith(end) ? was.fields.map(({ from, to, code }) => ({ from: from + by, to: to + by, code })) : undefined
+}
+
+// A page field that starts with the tab, in an entry with revisions: the tab goes in front, in the same revision.
+const FORMAT = String.raw`(?:<w:rPr>(?:(?!</w:r>|<w:(?:t|tab|fldChar|instrText|delInstrText)[ >/])[\s\S])*</w:rPr>)?`, RUN = `<w:r(?: [^>]*)?>${FORMAT}`
+const TAB_INSIDE = new RegExp(String.raw`(${RUN}<w:fldChar\b[^>]*?w:fldCharType="begin"[^>]*?(?:/>|></w:fldChar>)</w:r>${RUN}<w:(instrText|delInstrText)\b[^>]*>\s*PAGEREF\s[^<]*</w:\2></w:r>${RUN}<w:fldChar\b[^>]*?w:fldCharType="separate"[^>]*?(?:/>|></w:fldChar>)</w:r>)(${RUN})<w:tab/>((?:<w:(t|delText)\b[^>]*>[^<]*</w:\5>)?)</w:r>`, 'g')
+const tabsOut = paragraph => paragraph.replace(TAB_INSIDE, (all, field, kind, run, number) => `${run}<w:tab/></w:r>${field}${number && `${run}${number}</w:r>`}`)
+
+// Two lists in one content control: Writer keeps their entries and drops the fields around them. Such a field goes back
+// around paragraphs that are exactly the entries of the opened list, in its order.
+function relist(xml, { code, entries }) {
+  const targets = entries.map(one => one.target)
+  if (!code || !targets.length || targets.some(target => !target)) return null
+  const [first, last] = [targets[0], targets.at(-1)].map(target => {
+    const link = `<w:hyperlink w:anchor="${target}"`, at = xml.indexOf(link)
+    return at === xml.lastIndexOf(link) ? at : -1
+  })
+  const start = Math.max(xml.lastIndexOf('<w:p>', first), xml.lastIndexOf('<w:p ', first)), end = xml.indexOf('</w:p>', last)
+  if (first < 0 || last < first || start < 0 || end < 0) return null
+  const head = xml.slice(start, first).match(/^<w:p(?: [^>]*)?>(?:<w:pPr>(?:(?!<w:pPr[ >]|<\/w:pPr>)[\s\S])*<\/w:pPr>)?/)?.[0]
+  if (!head) return null
+  const mark = kind => `<w:r><w:fldChar w:fldCharType="${kind}"/></w:r>`, at = start + head.length
+  const open = mark('begin') + '<w:r><w:instrText xml:space="preserve">'
+  const own = xml.slice(0, at) + open + code + '</w:instrText></w:r>' + mark('separate') + xml.slice(at, end) + mark('end') + xml.slice(end)
+  const list = listsOf(own).find(one => one.at === at + open.length)
+  return list?.entries.length === entries.length && list.entries.every((one, i) => one.whole && one.text === entries[i].text && one.target === targets[i]) ? own : null
+}
+
+// `kept`: the editor knows that no list was updated, added or removed.
+function restore(xml, opened, kept) {
+  let lists = listsOf(xml)
+  if (kept && lists.length < opened.length) {
+    const known = new Set(lists.flatMap(list => list.entries.map(one => one.target)))
+    for (const was of opened) if (!was.entries.some(one => known.has(one.target))) xml = relist(xml, was) ?? xml
+    lists = listsOf(xml)
+  }
+  const left = [...opened], edits = [], targets = list => new Set(list.entries.map(one => one.target).filter(Boolean))
+  // The opened list at the same place, unless its entries all have other targets now.
+  const same = (list, i) => {
+    if (!kept || lists.length !== opened.length || !left.includes(opened[i])) return undefined
+    const now = targets(list), was = targets(opened[i])
+    return (now.size ? [...now].some(target => was.has(target)) : list.entries.length === opened[i].entries.length) ? opened[i] : undefined
+  }
+  for (const [index, list] of lists.entries()) {
+    let [best] = left.map(was => ({ was, found: pairs(list.entries, was.entries) })).map(one => ({ ...one, count: one.found.filter(Boolean).length })).sort((a, b) => b.count - a.count)
+    const own = same(list, index)
+    if (own && !best?.count) best = { was: own, found: [], count: 0 }
+    if (!best || !best.count && !own) continue
     left.splice(left.indexOf(best.was), 1)
     const { was: { code, entries }, found, count } = best
     // An update gives the entries other targets. Without any, only a list that still has every entry is the opened one.
-    const most = Math.max(list.entries.length, entries.length), kept = list.entries.some(one => one.target) ? count * 2 >= most : count === most
-    let ownCode = kept && list.at >= 0 && code && list.code !== code
+    const most = Math.max(list.entries.length, entries.length), enough = own === best.was || (list.entries.some(one => one.target) ? count * 2 >= most : count === most)
+    let ownCode = enough && list.at >= 0 && code && list.code !== code
     list.entries.forEach((now, i) => {
-      const was = found[i]
-      if (!was || !now.whole || !was.whole || JSON.stringify(now.fields) === JSON.stringify(was.fields)) return
+      const edited = own === best.was && list.entries.length === entries.length && !found[i] ? fieldsAfter(now, entries[i]) : undefined
+      const fields = found[i]?.whole ? found[i].fields : edited || now.fields.map(field => mended(now.text, field))
+      if (now.whole && JSON.stringify(now.fields) === JSON.stringify(fields)) return
       let paragraph = xml.slice(now.start, now.end)
       const at = list.at - now.start, first = ownCode && at >= 0 && list.to <= now.end // the code of a list stands in its first entry
       if (first) paragraph = paragraph.slice(0, at) + code + paragraph.slice(list.to - now.start)
-      const own = withFields(paragraph, was.fields)
-      if (!own) return
-      edits.push([now.start, now.end, own])
+      edits.push([now.start, now.end, now.whole && withFields(paragraph, fields) || tabsOut(paragraph)])
       if (first) ownCode = false
     })
     if (ownCode) edits.push([list.at, list.to, code])
@@ -205,11 +252,11 @@ function restore(xml, opened) {
   return out + xml.slice(at)
 }
 
-/** The exported bytes with the lists of the opened document as they were, `opened` being what readDocxBaseline knows of it and `current` the document part of these bytes. What is put back is written only when `sound` accepts the whole part. */
-export async function restoreContents(bytes, opened, current, sound) {
+/** The exported bytes with the lists of the opened document as they were, `opened` being what readDocxBaseline knows of it, `current` the document part of these bytes and `kept` whether the editor knows that no list was updated, added or removed. What is put back is written only when `sound` accepts the whole part. */
+export async function restoreContents(bytes, opened, current, sound, kept) {
   const lists = [...opened || []].filter(name => name.startsWith(PLACE)).flatMap(name => JSON.parse(name.slice(PLACE.length)))
   if (!lists.length) return bytes
-  const xml = await current(), restored = restore(xml, lists)
+  const xml = await current(), restored = restore(xml, lists, kept)
   if (restored === xml || !await sound(restored)) return bytes
   return rewriteEntry(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), DOCUMENT, () => restored)
 }

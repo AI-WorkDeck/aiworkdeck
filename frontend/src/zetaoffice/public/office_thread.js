@@ -613,7 +613,7 @@ function fieldUpdateDispatch(native, url) {
 
 // A save puts the code of an untouched table of contents or index back (dev-board#3118, docxContents.js). Not after the
 // user updated one or changed what it lists: the commands below, a dialog, an AI command. Read on opening and on saving.
-const openedLists = new WeakMap(); // model -> { settings: name -> what it lists, updated }
+const openedLists = new WeakMap(); // model -> { settings: name -> what it lists, or null when not read, updated }
 function listSettings(model) {
   const settings = new Map();
   try {
@@ -625,14 +625,17 @@ function listSettings(model) {
       }
       settings.set(list.getName(), kept.join());
     }
-  } catch (e) { log('lists not read: ' + errStr(e)); }
+  } catch (e) { log('lists not read: ' + errStr(e)); return null; }
   return settings;
 }
+// True or false when that is known, undefined when it is not: a list is new or gone.
 function listsUpdated() {
   const opened = isWriterDoc() && openedLists.get(xModel);
-  if (!opened || opened.updated || !opened.settings.size) return !!opened && opened.updated;
+  if (!opened || opened.updated) return opened ? true : undefined;
   const now = listSettings(xModel);
-  return Array.from(opened.settings).some(function ([name, kept]) { return now.has(name) && now.get(name) !== kept; });
+  if (!now || !opened.settings) return undefined;
+  if (Array.from(opened.settings).some(function ([name, kept]) { return now.has(name) && now.get(name) !== kept; })) return true;
+  return now.size === opened.settings.size && Array.from(now.keys()).every(function (name) { return opened.settings.has(name); }) ? false : undefined;
 }
 
 // On the frame of every loaded document. A provider of its own: the one for comments keeps its fixed list of commands.
@@ -12679,7 +12682,7 @@ const EXEC = {
     const done = function (bytes) { return Object.assign(written(bytes), revisionMarks ? { revisionMarks: revisionMarks.marks } : {}); };
     const written = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, officeFeatures === undefined ? {} : { officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, edit.listsUpdated ? { listsUpdated: true } : {}, drained ? {} : { inputNotApplied: true });
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, officeFeatures === undefined ? {} : { officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, typeof edit.listsUpdated === 'boolean' ? { listsUpdated: edit.listsUpdated } : {}, drained ? {} : { inputNotApplied: true });
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
@@ -19163,7 +19166,7 @@ function formatReadOnlyAllows(action, params) {
 // dev-board#3142: a Word save counts only when the host asks: the server found revisions or comments missing, and the
 // document moved on after the sliced count the host already has (officeCountedAt). Excel and PPT are counted as before.
 function exportFeatures(p, edit) {
-  if (typeof listsUpdated === 'function' && listsUpdated()) edit.listsUpdated = true; // told with the bytes
+  if (typeof listsUpdated === 'function') edit.listsUpdated = listsUpdated(); // told with the bytes
   const at = p && p.officeCountedAt;
   if (isWriterDoc() && (!at || (at.editSession === edit.editSession && at.editGen === edit.editGen))) return undefined;
   return officeModelFeatures();

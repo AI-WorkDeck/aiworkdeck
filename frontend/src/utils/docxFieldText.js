@@ -88,6 +88,7 @@ export function holdFieldText(xml, name, sequences) {
       const empty = separate < 0 || !/<w:(?!(?:r|rPr|fldChar|bookmarkStart|bookmarkEnd|proofErr)[\s/>])/.test(xml.slice(separate, end).replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, ''))
       // Writer has no field in both, and would write our words as never deleted.
       if (empty && lostWithoutResult(code) && revisionsAt(xml, start.at).length > 1) return
+      if (empty && !inner && isContents(code)) return unseen() // Writer has no empty list
       const shown = empty && !inner && shownByCode(code)
       if (shown) return carry(end, 'q', resultFor(shown, formatAt(xml, start.at), deleted))
       if (separate < 0 ? lostWithoutResult(code) : empty && isSymbol(code)) return unseen()
