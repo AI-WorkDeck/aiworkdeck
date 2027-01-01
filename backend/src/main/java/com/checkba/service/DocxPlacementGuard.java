@@ -24,7 +24,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * dev-board#2775: nine things the editor's save does to a .docx without a word being lost, so that {@link DocxTextGuard}
+ * dev-board#2775: ten things the editor's save does to a .docx without a word being lost, so that {@link DocxTextGuard}
  * has nothing to say.
  * <ul><li>A drawing beside a date or plain text content control ends up inside it, or an ordinary control with a
  * drawing in it is written as a plain text one. Such a control may hold text only; Word can refuse to open the file.
@@ -37,6 +37,7 @@ import java.util.zip.ZipFile;
  * <li>A framed paragraph (w:framePr) above a table is written into the first cell of it, frame and all. Word then takes
  * the whole table for one frame that cannot break across pages, and what is past the end of the page is not seen.
  * <li>A paragraph is written with two frames (w:framePr), and Word shows less of it.
+ * <li>White WordArt without an outline (v:textpath) is written without the gradient or shadow that made it visible.
  * <li>The mail merge settings (w:mailMerge: kind of document, data source, query) are gone.
  * <li>A date control has words where its date belongs (w:fullDate); Word does not open the file. The editor puts that
  * right itself (docxDateControls.js), so this is for a save it could not put right.</ul>
@@ -61,6 +62,9 @@ final class DocxPlacementGuard {
     private static final Set<String> GRAPHICS = Set.of("drawing", "pict", "object", "AlternateContent");
     /** What a plain text control may not hold, besides graphics and controls. */
     private static final Set<String> FOREIGN = Set.of("fldChar", "fldSimple", "hyperlink", "footnoteReference", "endnoteReference", "oMath");
+    private static final String VML = "urn:schemas-microsoft-com:vml";
+    /** What a v:shape can be filled with besides one colour. */
+    private static final Pattern PAINTED = Pattern.compile("gradient\\w*|pattern|tile|frame"), WHITE = Pattern.compile("(?i)(?:white|#fff|#ffffff)?(?:\\s*\\[.*)?");
     private static final XMLInputFactory XML = XMLInputFactory.newFactory();
     static {
         XML.setProperty(XMLInputFactory.SUPPORT_DTD, false);
@@ -72,7 +76,7 @@ final class DocxPlacementGuard {
         List<DocxTextGuard.Loss> losses = new ArrayList<>();
         try (ZipFile before = new ZipFile(original.toFile()); ZipFile after = new ZipFile(saved.toFile())) {
             Found is = scan(after);
-            if (!is.controls.isEmpty() || !is.comments.isEmpty() || !is.dates.isEmpty() || !is.frames.isEmpty() || is.charts.values().stream().anyMatch(c -> c.contains(false))) {
+            if (!is.controls.isEmpty() || !is.comments.isEmpty() || !is.dates.isEmpty() || !is.frames.isEmpty() || !is.unseen.isEmpty() || is.charts.values().stream().anyMatch(c -> c.contains(false))) {
                 Found was = scan(before);
                 report(losses, is.controls, was.controls, "control");
                 report(losses, is.dates, was.dates, "date");
@@ -82,6 +86,10 @@ final class DocxPlacementGuard {
                 is.frames.forEach((story, now) -> {
                     Frames had = was.frames.getOrDefault(story, new Frames(0, 0));
                     if (now.inTables > had.inTables || now.twice > had.twice) losses.add(new DocxTextGuard.Loss(story, "", "", "frame"));
+                });
+                is.unseen.forEach((story, now) -> {
+                    Map<String, Integer> helped = was.helped.getOrDefault(story, Map.of()), had = was.unseen.getOrDefault(story, Map.of());
+                    if (now.keySet().stream().anyMatch(words -> helped.containsKey(words) && now.get(words) > had.getOrDefault(words, 0))) losses.add(new DocxTextGuard.Loss(story, "", "", "wordArt"));
                 });
                 is.charts.forEach((story, charts) -> {
                     if (emptied(was.charts.getOrDefault(story, List.of()), charts)) losses.add(new DocxTextGuard.Loss(story, "", "", "chart"));
@@ -118,14 +126,17 @@ final class DocxPlacementGuard {
      * them, and the names of the bookmarks with one end in a control of WORDS. comments: the ids of the marks without a
      * comment. dates: what date controls hold that is no standard date and time. frames: see Frames; the most in one
      * part, as one header may be written once for each section. charts: for each one, in order, whether it has a type.
+     * unseen, helped: white WordArt without an outline, by its words, that has nothing to be seen by, and that has a
+     * gradient or a shadow; how many, the most in one part.
      */
-    private record Found(Map<String, Set<String>> controls, Map<String, Set<String>> comments, Map<String, Set<String>> dates, Map<String, Frames> frames, Map<String, List<Boolean>> charts) {}
+    private record Found(Map<String, Set<String>> controls, Map<String, Set<String>> comments, Map<String, Set<String>> dates, Map<String, Frames> frames, Map<String, List<Boolean>> charts,
+                         Map<String, Map<String, Integer>> unseen, Map<String, Map<String, Integer>> helped) {}
 
     /** How many tables begin with a framed paragraph (one further down the cell does not count), and how many paragraphs have more than one frame. */
     private record Frames(int inTables, int twice) {}
 
     private static Found scan(ZipFile docx) throws IOException, XMLStreamException {
-        Found found = new Found(new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>());
+        Found found = new Found(new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>());
         for (var entries = docx.entries(); entries.hasMoreElements(); ) {
             ZipEntry entry = entries.nextElement();
             var part = STORIES.matcher(entry.getName());
@@ -139,6 +150,7 @@ final class DocxPlacementGuard {
                 Frames frames = frames(xml);
                 if (frames.inTables + frames.twice > 0) found.frames.merge(story, frames, (a, b) -> new Frames(Math.max(a.inTables, b.inTables), Math.max(a.twice, b.twice)));
             }
+            if (xml.contains("textpath")) wordArt(xml.getBytes(StandardCharsets.ISO_8859_1), story, found);
             if (xml.contains("commentReference")) {
                 Set<String> comments = new LinkedHashSet<>();
                 for (var one = COMMENT.matcher(text(docx, docx.getEntry("word/comments.xml"))); one.find(); ) comments.add(one.group(1));
@@ -203,6 +215,51 @@ final class DocxPlacementGuard {
     private static String text(ZipFile docx, ZipEntry entry) throws IOException {
         if (entry == null) return "";
         try (InputStream in = docx.getInputStream(entry)) { return new String(in.readAllBytes(), StandardCharsets.ISO_8859_1); }
+    }
+
+    /** A v:shape as it is read. Without a word about it, one is white and has an outline. */
+    private static final class Shape {
+        String words = "", colour, fill = "";
+        boolean filled, outline, shadow;
+    }
+
+    private static void wordArt(byte[] xml, String story, Found found) throws XMLStreamException {
+        Map<String, Integer> unseen = new LinkedHashMap<>(), helped = new LinkedHashMap<>();
+        Deque<Shape> open = new ArrayDeque<>();
+        for (XMLStreamReader r = XML.createXMLStreamReader(new ByteArrayInputStream(xml)); r.hasNext(); ) {
+            int event = r.next();
+            if (event != XMLStreamConstants.START_ELEMENT && event != XMLStreamConstants.END_ELEMENT || !VML.equals(r.getNamespaceURI())) continue;
+            String name = r.getLocalName();
+            if (event == XMLStreamConstants.END_ELEMENT) {
+                if (!name.equals("shape")) continue;
+                Shape shape = open.pop();
+                if (shape.words.isEmpty() || shape.outline || shape.filled && !WHITE.matcher(shape.colour).matches()) continue;
+                (shape.shadow || shape.filled && PAINTED.matcher(shape.fill).matches() ? helped : unseen).merge(shape.words, 1, Integer::sum);
+            } else if (name.equals("shape")) {
+                Shape shape = new Shape();
+                shape.colour = attribute(r, "fillcolor").trim();
+                shape.filled = on(r, "filled", true);
+                shape.outline = on(r, "stroked", true);
+                open.push(shape);
+            } else if (!open.isEmpty()) switch (name) {
+                case "textpath" -> open.peek().words = attribute(r, "string").replaceAll("\\s+", "");     // line ends are written differently
+                case "fill" -> {
+                    open.peek().fill = attribute(r, "type");
+                    open.peek().filled = on(r, "on", open.peek().filled);
+                    if (!attribute(r, "color").isBlank()) open.peek().colour = attribute(r, "color").trim();
+                }
+                case "stroke" -> open.peek().outline = on(r, "on", open.peek().outline);
+                case "shadow" -> open.peek().shadow = on(r, "on", false);
+                default -> {}
+            }
+        }
+        unseen.forEach((words, n) -> found.unseen.computeIfAbsent(story, s -> new LinkedHashMap<>()).merge(words, n, Math::max));
+        helped.forEach((words, n) -> found.helped.computeIfAbsent(story, s -> new LinkedHashMap<>()).merge(words, n, Math::max));
+    }
+
+    private static boolean on(XMLStreamReader r, String name, boolean otherwise) {
+        String value = attribute(r, name);
+        return value.isEmpty() ? otherwise : value.startsWith("t") || value.equals("1");
     }
 
     private static final class Control {

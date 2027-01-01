@@ -198,6 +198,39 @@ class DocxPlacementGuardTest {
         assertEquals(List.of(), compare(charts(BARS, PIE), charts(PIE)), "a chart the user deleted");
     }
 
+    private static final String GRADIENT = "<v:fill color2=\"#aaa\" type=\"gradient\"/>", SHADOW = "<v:shadow on=\"t\" color=\"#4d4d4d\"/>";
+    private static final String BARE = "stroked=\"f\"", WHITE = "fillcolor=\"white\" stroked=\"f\"", PLAIN = "<v:fill color2=\"#aaaaaa\"/>";
+
+    @Test void whiteWordArtThatLostWhatMadeItVisibleIsFound() throws Exception {
+        var unseen = List.of(new DocxTextGuard.Loss("body", "", "", "wordArt"));
+        String now = art(WHITE, PLAIN, "My text");
+        for (String by : List.of(GRADIENT, SHADOW, GRADIENT + SHADOW, "<v:fill type=\"gradientRadial\"/>", "<v:fill type=\"pattern\"/>")) {
+            for (String white : List.of(BARE, WHITE, "fillcolor=\"#FFF\" stroked=\"false\"", "fillcolor=\"white [3212]\" stroked=\"f\"")) {
+                assertEquals(unseen, compare(Map.of("document", art(white, by, "My text&#xA;")), Map.of("document", now)), white + by);
+            }
+        }
+        assertEquals(unseen, compare(Map.of("document", art("", "<v:stroke on=\"f\"/>" + SHADOW, "My text")), Map.of("document", now)), "no outline, said in an element");
+        assertEquals(unseen, compare(Map.of("document", art("filled=\"f\" stroked=\"f\"", SHADOW, "My text")), Map.of("document", art("filled=\"f\" stroked=\"f\"", "", "My text"))), "only its shadow");
+        assertEquals(unseen, compare(Map.of("document", art(BARE, GRADIENT, "My text") + art(BARE, "", "My text")), Map.of("document", now + now)), "beside one not seen before");
+        assertEquals(List.of(new DocxTextGuard.Loss("header", "", "", "wordArt")),
+                compare(Map.of("document", "", "header1", art(BARE, SHADOW, "Draft")), Map.of("document", "", "header1", art(WHITE, PLAIN, "Draft"), "header2", art(WHITE, PLAIN, "Draft"))));
+    }
+
+    @Test void wordArtThatCanBeSeenOrWasNotSeenBeforeIsNoLoss() throws Exception {
+        String was = art(BARE, GRADIENT + SHADOW, "My text"), now = art(WHITE, PLAIN, "My text");
+        for (String seen : List.of(art("fillcolor=\"white\" stroked=\"t\"", PLAIN, "My text"), art("fillcolor=\"white\"", PLAIN, "My text"), art(WHITE, GRADIENT, "My text"), art(WHITE, PLAIN + SHADOW, "My text"),
+                art("fillcolor=\"#aaa\" stroked=\"f\"", "", "My text"), art(WHITE, "<v:fill color=\"red\"/>", "My text"))) {
+            assertEquals(List.of(), compare(Map.of("document", was), Map.of("document", seen)), "saved as " + seen);
+        }
+        for (String other : List.of(art("", SHADOW, "My text"), art("fillcolor=\"yellow\" stroked=\"f\"", GRADIENT + SHADOW, "My text"), art(BARE, "<v:shadow color=\"#868686\"/>", "My text"), art(BARE, GRADIENT, "Other"))) {
+            assertEquals(List.of(), compare(Map.of("document", other), Map.of("document", now)), "opened as " + other);
+        }
+        assertEquals(List.of(), compare(Map.of("document", now), Map.of("document", now)), "not seen in the original");
+        assertEquals(List.of(), compare(Map.of("document", was), Map.of("document", "")), "deleted");
+        assertEquals(List.of(), compare(Map.of("document", "", "header1", now, "header2", was), Map.of("document", "", "header1", now, "header2", was, "header3", now)), "one header written per section");
+        assertEquals(List.of(), compare(Map.of("document", was), Map.of("document", "<v:shape stroked=\"f\"><v:textbox>" + was + "</v:textbox></v:shape>")), "inside another shape");
+    }
+
     @Test void aFileThatCannotBeReadIsLeftToTheOtherCheck() throws Exception {
         Path broken = Files.writeString(directory.resolve("broken.docx"), "not a zip");
         assertEquals(List.of(), DocxPlacementGuard.compare(broken, broken));
@@ -209,6 +242,10 @@ class DocxPlacementGuardTest {
     private static DocxTextGuard.Loss moved(String story) { return new DocxTextGuard.Loss(story, "", "", "control"); }
 
     private static DocxTextGuard.Loss broken(String story) { return new DocxTextGuard.Loss(story, "", "", "date"); }
+
+    private static String art(String look, String inside, String words) {
+        return "<w:r><w:pict><v:shape type=\"#_x0000_t136\" " + look + ">" + inside + "<v:textpath on=\"t\" string=\"" + words + "\"/></v:shape></w:pict></w:r>";
+    }
 
     private static String words() { return "<w:r><w:t>2 January 2026</w:t></w:r>"; }
 
@@ -227,7 +264,7 @@ class DocxPlacementGuardTest {
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(path))) {
             for (var part : parts.entrySet()) {
                 zip.putNextEntry(new ZipEntry("word/" + part.getKey() + (part.getKey().endsWith(".rels") ? "" : ".xml")));
-                zip.write(("<w:x xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\">"
+                zip.write(("<w:x xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:v=\"urn:schemas-microsoft-com:vml\">"
                         + part.getValue() + "</w:x>").getBytes(StandardCharsets.UTF_8));
                 zip.closeEntry();
             }

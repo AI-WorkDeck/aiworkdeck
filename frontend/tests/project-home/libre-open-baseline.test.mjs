@@ -393,7 +393,7 @@ test('a table of contents that loses its chapter numbers: the open notice and th
 
 test('a loss without excerpts is named by its kind: a graphic that moved, mail merge settings, a date control', async () => {
   const { vm } = makeVm({ upload: () => JSON.stringify({ code: 0, textLoss: { first: true, copy: { fileId: 8, name: 'c.docx' },
-    differences: [{ story: 'header', before: '', after: '', kind: 'picture' }, { story: 'settings', before: '', after: '', kind: 'mailMerge' }, { story: 'body', before: '', after: '', kind: 'date' }, { story: 'body', before: '', after: '', kind: 'control' }, { story: 'body', before: '', after: '', kind: 'chart' }, { story: 'body', before: '', after: '', kind: 'frame' }] } }) })
+    differences: [{ story: 'header', before: '', after: '', kind: 'picture' }, { story: 'settings', before: '', after: '', kind: 'mailMerge' }, { story: 'body', before: '', after: '', kind: 'date' }, { story: 'body', before: '', after: '', kind: 'control' }, { story: 'body', before: '', after: '', kind: 'chart' }, { story: 'body', before: '', after: '', kind: 'frame' }, { story: 'body', before: '', after: '', kind: 'wordArt' }] } }) })
   vm.openNotice = { kinds: ['mailMerge'], copyName: '' }
   assert.equal(lines(vm)[0], 'editor.openLoss.kinds{"kinds":"editor.openLoss.kind.mailMerge"}')
   assert.equal(await vm.saveDocument(), false)
@@ -402,7 +402,8 @@ test('a loss without excerpts is named by its kind: a graphic that moved, mail m
     'editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.date"}',
     'editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.control"}',
     'editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.chart"}',
-    'editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.frame"}'])
+    'editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.frame"}',
+    'editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.wordArt"}'])
 })
 
 // ---- a copy that Word may not open
@@ -413,7 +414,7 @@ const keptWith = kinds => () => JSON.stringify({ code: 0, textLoss: { first: tru
 
 test('a copy that Word may not open says so, in the open notice and in the copy message; one that Word opens does not', async () => {
   const mayNotOpen = { control: 'a content control with something it may not hold', chart: 'a chart without its type', date: 'a date Word cannot read', commentRef: 'the mark of a comment that is not there' }
-  const opens = ['mailMerge', 'frame', 'text', 'revision', 'comment', 'link', 'picture', 'toc']
+  const opens = ['mailMerge', 'frame', 'wordArt', 'text', 'revision', 'comment', 'link', 'picture', 'toc']
   for (const kind of [...Object.keys(mayNotOpen), ...opens]) {
     const says = kind in mayNotOpen ? [WARNING] : []
     const warned = list => list.filter(line => line.startsWith(WARNING))

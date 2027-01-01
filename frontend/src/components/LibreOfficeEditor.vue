@@ -417,7 +417,7 @@ const FORCE_SAVE_DIRTY_AGE_MS = 10000
 // dev-board#2775: the open-time text check. The backend compares the engine's export of the file just opened (nothing
 // edited yet) with the file on disk and answers what a save would lose. A save waits for that answer; anything other
 // than a definite answer is 'none' (the backend then checks the save itself), never 'clean'.
-const OPEN_LOSS_KINDS = ['text', 'revision', 'comment', 'link', 'picture', 'toc', 'mailMerge', 'date', 'control', 'chart', 'frame', 'commentRef']
+const OPEN_LOSS_KINDS = ['text', 'revision', 'comment', 'link', 'picture', 'toc', 'mailMerge', 'date', 'control', 'chart', 'frame', 'wordArt', 'commentRef']
 // Kinds shown under another one's name.
 const OPEN_LOSS_NAMES = { commentRef: 'comment' }
 // Why a save went to a copy that Word may not open: kinds of the text check, and reasons of a refused save

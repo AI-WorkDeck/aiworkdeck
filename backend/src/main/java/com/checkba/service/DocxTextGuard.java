@@ -105,7 +105,8 @@ public final class DocxTextGuard {
      * "toc" (the chapter numbers before the page numbers of a table of contents), "mailMerge" (the mail merge
      * settings), "date" (a date control that Word cannot read), "control" (a content control with something it may not hold),
      * "chart" (a chart without its type), "frame" (a framed paragraph inside the table it stood above, or with two frames),
-     * "commentRef" (the mark of a comment that is not there). Without excerpts the editor shows the name of the kind.
+     * "commentRef" (the mark of a comment that is not there), "wordArt" (white WordArt without
+     * what made it visible). Without excerpts the editor shows the name of the kind.
      */
     public record Loss(String story, String before, String after, String kind) {
         public Loss(String story, String before, String after) { this(story, before, after, "text"); }
