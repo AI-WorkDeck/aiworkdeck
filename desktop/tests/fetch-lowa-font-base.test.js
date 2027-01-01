@@ -5,7 +5,7 @@ const assert = require('node:assert')
 const http = require('node:http')
 const crypto = require('node:crypto')
 
-// dev-board#1940: LOWA_FONT_BASE (the demo's Beijing OSS copy) is tried first for every pinned font.
+// dev-board#1940: LOWA_FONT_BASE (a copy of the fonts, if one is configured) is tried first for every pinned font.
 // Only bytes matching the pin are used; a 404 or a wrong sha returns null so the caller falls back to upstream.
 
 const good = Buffer.alloc(4096, 7)

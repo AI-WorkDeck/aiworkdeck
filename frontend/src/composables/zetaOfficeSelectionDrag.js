@@ -153,6 +153,11 @@ export function attachSelectionDrag({ canvas, execute, whenIdle, onAfterDrop, on
   let dragState = null
   let refreshTimer = 0
   let refreshSeq = 0
+  // The last input was a key: measure the selection when the mouse next moves, not between two key presses
+  // (dev-board#3163). Measuring moves the view cursor, and Writer then forgets the column Shift+Up/Down aim for.
+  // The result is only needed for a press of the mouse inside the selection.
+  let measureOnMove = false
+  let lastPoint = null
   let disposed = false
 
   function hideIndicator() {
@@ -177,7 +182,7 @@ export function attachSelectionDrag({ canvas, execute, whenIdle, onAfterDrop, on
   }
 
   function refreshSelection(delayMs = 35) {
-    if (disposed || pointerDown || dragState) return
+    if (disposed || pointerDown || dragState || measureOnMove) return
     clearTimeout(refreshTimer)
     const seq = ++refreshSeq
     refreshTimer = setTimeout(async () => {
@@ -261,6 +266,7 @@ export function attachSelectionDrag({ canvas, execute, whenIdle, onAfterDrop, on
   function onMouseDown(ev) {
     if (disposed || forwarded.has(ev) || ev.target !== canvas) return
     pointerDown = true
+    measureOnMove = false
     selectionPointer = ev.button === 0 && !ev.ctrlKey && !ev.metaKey ? { x: ev.clientX, y: ev.clientY } : null
     clearTimeout(refreshTimer)
     refreshTimer = 0
@@ -291,7 +297,14 @@ export function attachSelectionDrag({ canvas, execute, whenIdle, onAfterDrop, on
 
   function onMouseMove(ev) {
     if (disposed || forwarded.has(ev)) return
+    // The browser also sends a mousemove when the page changes under a mouse that stays still.
+    const moved = !lastPoint || lastPoint.x !== ev.clientX || lastPoint.y !== ev.clientY
+    lastPoint = { x: ev.clientX, y: ev.clientY }
     if (!dragState) {
+      if (measureOnMove && moved && !pointerDown && ev.target === canvas) {
+        measureOnMove = false
+        refreshSelection(0)
+      }
       if (selectionPointer && (ev.buttons & 1)) selectionPointer = { x: ev.clientX, y: ev.clientY }
       if (!pointerDown && ev.target === canvas) {
         const hit = hitSelectionRects(ev.clientX, ev.clientY, cachedSelectionBoxes)
@@ -402,6 +415,10 @@ export function attachSelectionDrag({ canvas, execute, whenIdle, onAfterDrop, on
       hideIndicator()
     }
     cachedSelectionBoxes = []
+    clearTimeout(refreshTimer)
+    refreshTimer = 0
+    refreshSeq++
+    measureOnMove = true
   }
 
   function onBlur() {

@@ -26,7 +26,7 @@
 
 ### 我们对 `zeta.js` 的本地改动
 
-上游原文之外有四处改动，仍在 MIT 之下：
+上游原文之外有五处改动，仍在 MIT 之下：
 
 - 2026-08-01，PR #230（commit `c7402cb4`）：`translateTypeDescriptionAndDelete` 补
   `TypeClass.TYPEDEF` 分支，解析 typedef（如 `com.sun.star.util.Color = long`）到被引用类型，
@@ -45,8 +45,12 @@
 - 2026-12-31，dev-board#3159：`proxy()` 按接口名记住成员表（`readInterface` / `interfaces`）。上游每造一个代理都用类型反射
   把它的几十个接口重读一遍，文档模型约 1.6 ms、一个域或一处修订约 0.3～0.5 ms（记住之后 0.2 ms 与 0.1 ms，安装包所用引擎实测）；打开、保存时成百地造。接口类型在引擎运行期间
   不会变，读一次即可。成员、顺序、可写性与逐次反射一致，由 `tests/lowa-e2e/proxy-members.mjs` 守。代码处有 `Local change` 注释。
+- 2027-01-01：`keepStack` 包住 `invokeMethod` / `invokeGetter` / `invokeSetter`。引擎里抛出的 UNO 异常到了 JS，中间的 wasm
+  帧没走收尾，栈指针停在抛出的地方；每次至少 368 字节收不回，引擎线程的栈只有 128 KB，漏完引擎就中止。现在出错时把栈指针放回
+  这次调用进来时的位置，再照旧抛出。用引擎 `soffice.js` 自带的 `stackSave` / `stackRestore`。由
+  `tests/lowa-e2e/engine-stack-kept.mjs` 守。代码处有 `Local change` 注释。
 
-**不要给 `zeta.js` 加我们自己的版权头，也不要把它挪出本目录**：它是上游原文（加一处对齐上游的修复、一处字节序列快路径、代理显式释放和接口成员表缓存），
+**不要给 `zeta.js` 加我们自己的版权头，也不要把它挪出本目录**：它是上游原文（加一处对齐上游的修复、一处字节序列快路径、代理显式释放、接口成员表缓存和出错时还原栈指针），
 且引导器按相对路径取它——`frontend/src/composables/zetaOfficeBoot.js` 的默认值
 `zetaJsUrl = './zeta.js'`，`frontend/src/zetaoffice/editor-main.js` 也只在 URL 参数缺席时回落到它。
 本目录是 publicDir，文件原样进产物，路径就是运行期路径，挪走等于加载失败。

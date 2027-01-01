@@ -72,6 +72,21 @@ public class MemoryTools implements AgentToolComponent {
         this.matterNames = matterNames;
     }
 
+    /** 这个用户已有的同一标题的个人记忆；没有就是 null。查失败照常抛出，由 save_memory 报错、什么都不存（dev-board#2669）。 */
+    private MemoryEntry existingPersonal(Long userId, String key) {
+        java.util.Optional<MemoryEntry> found = memoryManager.findPersonalEntry(userId, key);
+        return found == null ? null : found.orElse(null);
+    }
+
+    /** 查不了已有的个人记忆：分不清是改个人记忆还是新存，这一步不执行（dev-board#2669）。 */
+    private static String personalLookupFailed() {
+        return "Error: " + com.checkba.service.LangText.of(
+                "暂时查不到你已有的个人记忆，没法确定这条该改哪一条、存在哪里。这一步没有执行，什么都没有保存。"
+                        + "请如实告诉用户这次没有保存，稍后再试一次。",
+                "Your existing personal memory could not be checked just now, so it is unclear which note this changes and where it belongs. "
+                        + "This step was not run and nothing was saved. Tell the user it was not saved and to try again shortly.");
+    }
+
     /** 要写进个人记忆的话里属于本案的词（dev-board#2816）；没有就是空。 */
     private java.util.Optional<String> onlyThisMatter(String text, String before) {
         return matterNames == null ? java.util.Optional.empty()
@@ -87,6 +102,18 @@ public class MemoryTools implements AgentToolComponent {
                         + "it applies only to this matter, other matters will not use it, and the other members of the project, except clients, can see it. "
                         + "When you reply, tell the user it was saved in this project and that the other project members, except clients, can see it; "
                         + "do not say it now applies to all matters. If part of it holds for every matter, save that part again without the matter's names and numbers.");
+    }
+
+    /** 改已有的个人记忆、加进了本案的名称：留在个人记忆，不替用户移到本项目；要移先问。 */
+    private static String keptPersonalAsk(String word) {
+        return "\n" + com.checkba.service.LangText.of(
+                "新内容里有本案的「" + word + "」。这条仍留在个人记忆，没有移到本项目：移到项目笔记后，项目成员都能看到，"
+                        + "只有用户明确同意才可以移。要移就先用 ask_user 问用户并说明这一点；用户不同意或没有回答，就留在个人记忆。"
+                        + "回复用户时不要说已经存进本项目。",
+                "The new text mentions \"" + word + "\" from this matter. It stays in personal memory and was not moved to this project: "
+                        + "in the project notes, project members can see it, so move it only if the user clearly agrees. "
+                        + "To move it, first ask the user with ask_user and say this; if the user says no or does not answer, leave it in personal memory. "
+                        + "Do not tell the user it was saved in this project.");
     }
 
     /** 带本案名称的个人记忆要改存本项目，而当前用户在本项目只能读（dev-board#2673）。 */
@@ -137,7 +164,18 @@ public class MemoryTools implements AgentToolComponent {
         // 用户级/通用知识不强依赖项目上下文，其余作用域必须有项目ID
         boolean projectFree = MemoryEntry.MemoryScope.USER.equals(normalizedScope)
                 || MemoryEntry.MemoryScope.GLOBAL.equals(normalizedScope);
-        String matterWord = projectFree ? onlyThisMatter(key + "\n" + value, null).orElse(null) : null;
+        // 再存一次已有的个人记忆：照旧原位改个人记忆，不另存一份到本项目；新加进来的本案名称只提醒要先问（dev-board#2669）。
+        MemoryEntry personal;
+        try {
+            personal = MemoryEntry.MemoryScope.USER.equals(normalizedScope) && userId != null
+                    ? existingPersonal(userId, key) : null;
+        } catch (RuntimeException e) {
+            log.warn("Personal memory lookup failed: {}", LogSafe.why(e));
+            return personalLookupFailed();
+        }
+        String keptWord = personal == null ? null
+                : onlyThisMatter(key + "\n" + value, personal.getMemoryKey() + "\n" + personal.getMemoryValue()).orElse(null);
+        String matterWord = projectFree && personal == null ? onlyThisMatter(key + "\n" + value, null).orElse(null) : null;
         if (matterWord != null) {
             normalizedScope = MemoryEntry.MemoryScope.PROJECT;
             projectFree = false;
@@ -181,7 +219,8 @@ public class MemoryTools implements AgentToolComponent {
 
             return String.format("✓ 记忆已保存\n- 层级: %s (%s)\n- 类型: %s\n- 作用域: %s\n- 关键词: %s\n- 受保护: %s",
                     tier.code(), tier.labelZh(), type, normalizedScope, key, isProtected ? "是" : "否")
-                    + (matterWord == null ? "" : keptInMatter(matterWord));
+                    + (matterWord == null ? "" : keptInMatter(matterWord))
+                    + (keptWord == null ? "" : keptPersonalAsk(keptWord));
         } catch (Exception e) {
             log.error("Failed to save memory: {}", LogSafe.why(e), LogSafe.trace(e));
             return "错误：保存记忆时出错: " + e.getMessage();
@@ -481,7 +520,19 @@ public class MemoryTools implements AgentToolComponent {
         try {
             MemorySpaceView space = resolveDocumentSpace(scope);
             requireWritable(space);
-            String word = "user".equals(space.scope()) ? onlyThisMatter(path + "\n" + content, currentText(space, path)).orElse(null) : null;
+            String existing;
+            try {
+                existing = "user".equals(space.scope()) ? existingText(space, path) : null;
+            } catch (RuntimeException lookupFailed) {
+                log.warn("Personal memory file lookup failed: {}", LogSafe.why(lookupFailed));
+                return personalLookupFailed();
+            }
+            String word = "user".equals(space.scope()) ? onlyThisMatter(path + "\n" + content, existing == null ? "" : existing).orElse(null) : null;
+            // 改已有的个人记忆：没得到用户同意就留在个人记忆。文件已在、却传了 revision 0，也按改原文件办：撞版本就报错，不另存到本项目
+            if (word != null && (existing != null || expectedRevision > 0)) {
+                MemoryFileView file = memoryDocumentService.write(currentUser(), space.id(), path, content, expectedRevision);
+                return "✓ 记忆已保存: " + file.path() + " revision=" + file.revision() + keptPersonalAsk(word);
+            }
             if (word != null) {
                 space = resolveDocumentSpace("project");
                 if (!space.writable()) return matterRuleReadOnly(word);
@@ -518,13 +569,9 @@ public class MemoryTools implements AgentToolComponent {
             String content = current.content().substring(0, first) + replacement
                     + current.content().substring(first + oldText.length());
             String word = "user".equals(space.scope()) ? onlyThisMatter(replacement, current.content()).orElse(null) : null;
-            if (word != null) {
-                return "错误：没有修改。新文字里有本案的「" + word + "」，不能写进个人记忆（所有案件都会用到）。"
-                        + "这一条用 save_memory(scope=project) 存到本案。";
-            }
             MemoryFileView updated = memoryDocumentService.write(
                     currentUser(), space.id(), path, content, expectedRevision);
-            return "✓ 记忆已编辑: " + updated.path() + " revision=" + updated.revision();
+            return "✓ 记忆已编辑: " + updated.path() + " revision=" + updated.revision() + (word == null ? "" : keptPersonalAsk(word));
         } catch (Exception e) {
             return documentError("编辑记忆文件", e);
         }
@@ -565,11 +612,18 @@ public class MemoryTools implements AgentToolComponent {
 
     /** 这个路径现在的正文；没有就是空串。 */
     private String currentText(MemorySpaceView space, String path) {
+        String text = existingText(space, path);
+        return text == null ? "" : text;
+    }
+
+    /** 文件在（没删）就给正文，不在给 null。别的读取失败照常抛出，不当成「没有这个文件」（dev-board#2669）。 */
+    private String existingText(MemorySpaceView space, String path) {
         try {
             String text = memoryDocumentService.read(currentUser(), space.id(), path).content();
             return text == null ? "" : text;
-        } catch (RuntimeException notFound) {
-            return "";
+        } catch (com.checkba.service.ai.memory.document.MemoryDocumentException notFound) {
+            if (notFound.status() != 400) throw notFound;
+            return null;
         }
     }
 
