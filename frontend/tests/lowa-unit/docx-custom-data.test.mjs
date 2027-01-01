@@ -45,7 +45,7 @@ async function save(opened, exported) {
   const zip = await JSZip.loadAsync(result.bytes, { checkCRC32: true })
   for (const name of Object.keys(zip.files).map(name => /^customXml\/(item\d+\.xml)$/.exec(name)?.[1]).filter(Boolean)) {
     const rels = await zip.file(`customXml/_rels/${name}.rels`)?.async('string')
-    assert.match(rels || '', new RegExp(`Type="${RELS}/customXmlProps" Target="${name.replace('item', 'itemProps')}"`))
+    assert.ok(rels?.includes(`Type="${RELS}/customXmlProps" Target="${name.replace('item', 'itemProps')}"`), `${name}: ${rels}`)
     assert.ok((await zip.file('[Content_Types].xml').async('string')).includes(`PartName="/customXml/${name.replace('item', 'itemProps')}"`))
   }
   return { bytes: result.bytes, text: name => zip.file(name).async('string') }
