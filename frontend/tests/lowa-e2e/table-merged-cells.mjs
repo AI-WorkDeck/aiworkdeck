@@ -530,6 +530,29 @@ await session(served(), async page => {
       if (r.success) { assert.equal(which, 2); assert.deepEqual(tablesIn(after)[2], plain.map(l => l.slice(1))) } else { assert.equal(r.code, 'TABLE_MERGED_CELLS'); assert.equal(after, before) }
     }
   })
+  await check('两张表的字一样、都没有合并，列宽不同：哪一张的哪一列都照删', async () => {
+    const blank = [1, 2, 3].map(() => ['', '', '']), sign = [['甲方（盖章）：', '乙方（盖章）：'], ['', ''], ['日期：', '日期：']]
+    const problems = []
+    for (const [what, rows, widths] of [['空白表', blank, [[3000, 3000, 3000], [1000, 5000, 3000]]], ['签字栏，差一点点', sign, [[4500, 4500], [4480, 4520]]], ['签字栏，差很多', sign, [[4500, 4500], [2500, 6500]]]]) {
+      for (const undone of [false, true]) for (const agent of [true, false]) for (const which of [1, 2]) for (let c = 1; c <= rows[0].length; c++) {
+        await load(tableXml(withFields(FIELDS.编号, 'b')) + para('') + tableXml(rows, widths[0]) + para('') + tableXml(rows, widths[1]))
+        if (undone) { await ok('table_delete_row', { tableIndex: 0, position: 3 }); await ok('undo') }
+        const before = tablesIn((await save()).xml), r = await call('table_delete_col', { tableIndex: which, position: c, ...(agent ? { __agent: true } : {}) }), after = tablesIn((await save()).xml)
+        const expected = before.map((t, i) => (i === which ? t.map(l => l.filter((_, k) => k !== c - 1)) : t))
+        if (!r.success || JSON.stringify(after) !== JSON.stringify(expected)) problems.push(`${undone ? '撤销过，' : ''}${what}，第 ${which} 张，第 ${c} 列，${agent ? 'AI' : '用户'}：${r.success ? JSON.stringify(after[which]) : r.code || r.error}`)
+      }
+    }
+    assert.equal(problems.join('\n'), '')
+  })
+  await check('两张空白表，只有一张合并错开：碰到合并的列哪一张都不删，文件不变', async () => {
+    const merged = [['', H('', 2)], [H('', 2), ''], ['', H('', 2)]], plain = merged.map(l => l.map(() => ''))
+    for (const agent of [true, false]) for (const which of [0, 1]) for (const c of [1, 2]) {
+      await load(tableXml(merged) + para('') + tableXml(plain))
+      const before = (await save()).xml, r = await call('table_delete_col', { tableIndex: which, position: c, ...(agent ? { __agent: true } : {}) })
+      assert.deepEqual([r.success, r.code], [false, 'TABLE_MERGED_CELLS'], `${which} ${c} ${agent}`)
+      assert.equal((await save()).xml, before)
+    }
+  })
   // Which table of the saved file is the one in the editor? Notes, and text boxes, have tables too.
   const numberOf = async text => { for (let i = 0; ; i++) if (JSON.stringify(await ok('table_read', { tableIndex: i })).includes(text)) return i }
   const undoneRow = async () => { await ok('table_delete_row', { tableIndex: await numberOf('a1'), position: 3 }); await ok('undo') }
@@ -719,7 +742,7 @@ await session(served(src => {
   const at = src.indexOf('function changeTable('), cut = "undoStep(um, 'undo', function () { um.undo(); });"
   const i = at < 0 ? -1 : src.indexOf(cut, at)
   // and the merge is not noticed beforehand
-  return i < 0 ? src : (src.slice(0, i) + src.slice(i + cut.length)).replace('if (!edges || !columnsLineUp(edges, before, c, count)) return', 'if (false) return')
+  return i < 0 ? src : (src.slice(0, i) + src.slice(i + cut.length)).replace('if (!columnsLineUp(edges, before, c, count)) return', 'if (false) return')
 }), async page => {
   const { call, load, save } = tools(page)
   for (const agent of [true, false]) await check(`放不回原样，${agent ? 'AI' : '用户'}：如实说少了什么`, async () => {
@@ -762,7 +785,7 @@ await session(served(src => {
   })
 })
 // Where the cells are cannot be found out.
-await session(served(src => src.replace(/(function cellEdges\(before\) \{)/, '$1 return null;')), async page => {
+await session(served(src => src.replace(/(function cellEdges\(before\) \{)/, '$1 return [];')), async page => {
   const { call, load, save } = tools(page)
   await check('认不准有没有合并：AI 删列一格不动并提示，读表注明', async () => {
     await load(TABLES.无合并)

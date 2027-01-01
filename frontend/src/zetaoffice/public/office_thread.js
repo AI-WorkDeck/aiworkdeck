@@ -5578,7 +5578,7 @@ function openNumbers(before, now) {
   before.grid.forEach(function (l) { l.forEach(function (c) { known.add(c.t); }); });
   if (now.grid.every(function (l) { return l.every(function (c) { return known.has(c.t); }); })) return now;
   try {
-    const rows = cellEdges(now);
+    const rows = cellEdges(now)[0];
     now.grid.forEach(function (l, r) {
       l.filter(function (c) { return c.s > 0; }).forEach(function (c, i) { if (!known.has(c.t)) c.like = openParts(rows, rows[r][i]); });
     });
@@ -5639,7 +5639,8 @@ function mergedCellsRefusal() {
   return tableRefusal('TABLE_MERGED_CELLS', '这张表有合并单元格，没有删除，请手动处理。（表格一格都没有改动。请把这句话告诉用户，不要说已经删除，也不要换别的办法去删。）');
 }
 // Left and right edge of every cell, row by row, without the cells covered from above. Rows can have the same number of cells and
-// still be merged at different places, and nothing in the API shows it; the docx of the document does. null: not found out.
+// still be merged at different places, and nothing in the API shows it; the docx of the document does. A list: of tables that read
+// the same there is no telling which one it is, so what is done has to be right for each. Empty: not found out.
 // Each cell also has where its content begins and ends in .xml.
 // Never from the flat ODF, which has the merges by table name: once a row or column with a field in it was deleted and brought back,
 // the engine (r17) breaks off in the middle of that export, and the document is left with "modified" and change tracking switched off:
@@ -5673,8 +5674,7 @@ function cellEdges(before) {
       return rows.every(function (l, r) { return l.every(function (k, i) { return fits(docxParts(rows.xml.slice(k[2], k[3])), grid[r][i].t); }); });
     });
   }
-  const places = function (rows) { return JSON.stringify(rows.map(function (l) { return l.map(function (k) { return [k[0], k[1]]; }); })); };
-  return found.length && found.every(function (rows) { return places(rows) === places(found[0]); }) ? found[0] : null;   // merged at different places: no telling which
+  return found;
 }
 // Every table of a part of a docx, as cellEdges has them.
 function docxTables(xml) {
@@ -5698,8 +5698,11 @@ function docxTables(xml) {
   return all;
 }
 // Does every row have cells of its own exactly at the columns [c, c + count) of the widest row? Edges a little apart (dragged by
-// hand in Word) are the same column.
-function columnsLineUp(rows, before, c, count) {
+// hand in Word) are the same column. `tables` as from cellEdges: every one of them has to, and none is a no.
+function columnsLineUp(tables, before, c, count) {
+  return tables.length > 0 && tables.every(function (rows) { return rowsLineUp(rows, before, c, count); });
+}
+function rowsLineUp(rows, before, c, count) {
   const wide = before.grid.findIndex(function (l) { return l.length === before.cols; });
   // the cells covered from above are in the grid and not in rows
   const i = before.grid[wide].slice(0, c).filter(function (k) { return k.s > 0; }).length, first = rows[wide][i], last = rows[wide][i + count - 1];
@@ -5714,9 +5717,9 @@ function columnsLineUp(rows, before, c, count) {
 function mayHaveMergedCells(shape) {
   if (hasMergedCells(shape)) return true;
   try {
-    const rows = cellEdges(shape);
-    for (let c = 0; rows && c < shape.cols; c++) if (!columnsLineUp(rows, shape, c, 1)) return true;
-    return !rows;
+    const tables = cellEdges(shape);
+    for (let c = 0; c < shape.cols; c++) if (!columnsLineUp(tables, shape, c, 1)) return true;
+    return false;
   } catch (e) { log('cellEdges: ' + errStr(e)); return true; }
 }
 // The engine (r17) cannot save the document any more once a row or column with a table in one of its cells was deleted and brought
@@ -13910,9 +13913,9 @@ const EXEC = {
     const strict = !!p.__agent, merged = hasMergedCells(before);
     if (strict && before.grid.some(function (l) { return l.length === before.cols && l.slice(c, c + count).some(function (k) { return k.s !== 1; }); })) return mergedCellsRefusal();
     if (!r.inner && (strict || !merged)) {
-      let edges = null;
+      let edges = [];
       try { edges = cellEdges(before); } catch (e) { log('cellEdges: ' + errStr(e)); }
-      if (!edges || !columnsLineUp(edges, before, c, count)) return mergedCellsRefusal();   // not found out: as if merged
+      if (!columnsLineUp(edges, before, c, count)) return mergedCellsRefusal();   // not found out: as if merged
     }
     const attempts = [];
     for (const i of columnIndexes(before, c)) {
