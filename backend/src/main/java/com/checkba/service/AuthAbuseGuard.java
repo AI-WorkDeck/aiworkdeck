@@ -26,7 +26,8 @@ import java.util.function.LongSupplier;
  *   <li><b>凭据失败锁定</b>：按 IP+用户名维度计失败次数，{@value #MAX_LOGIN_FAILURES} 次
  *       失败锁 {@code LOCKOUT} 分钟。锁定期内的请求在校验凭据之前就被拒绝，不再计数
  *       （否则轮询会把锁无限续期）。转发官网的入口、客户访问码、认证器绑定与解绑走
- *       {@link #reserveAttempt}：先占名额再核对，上限与锁定时长相同。</li>
+ *       {@link #reserveAttempt}：先占名额再核对，上限与锁定时长相同；账户 Key 桥接走
+ *       {@link #reserveKeyLogin}，同一份失效的 Key 只计一次。</li>
  *   <li><b>注册限频</b>：按 IP 每小时最多 {@value #MAX_REGISTRATIONS_PER_WINDOW} 个新账号。</li>
  *   <li><b>成员查询限频</b>：按发起的项目管理员，每 10 分钟最多
  *       {@value #MAX_MEMBER_LOOKUPS_PER_WINDOW} 次「按手机号找同事」——查人与加人
@@ -53,6 +54,9 @@ public class AuthAbuseGuard {
     static final Duration LOCKOUT = Duration.ofMinutes(10);
     /** 失败计数窗口：距上次失败超过该时长则计数归零重来。 */
     static final Duration FAILURE_WINDOW = Duration.ofMinutes(10);
+
+    /** 官网答过「无效」的账户 Key 记这么久，见 {@link #reserveKeyLogin}。 */
+    static final Duration REFUSED_KEY_MEMORY = Duration.ofMinutes(10);
 
     static final int MAX_REGISTRATIONS_PER_WINDOW = 10;
     static final Duration REGISTRATION_WINDOW = Duration.ofHours(1);
@@ -85,6 +89,7 @@ public class AuthAbuseGuard {
     private final Map<String, WindowCounter> memberLookups = new ConcurrentHashMap<>();
     private final Map<String, WindowCounter> clientCodeFailures = new ConcurrentHashMap<>();
     private final FailedAttemptLimiter attempts;
+    final RefusedKeys refusedKeys;
 
     @Autowired
     public AuthAbuseGuard(
@@ -99,6 +104,7 @@ public class AuthAbuseGuard {
         this.registrationMode = registrationMode;
         this.nowMillis = nowMillis;
         this.attempts = new FailedAttemptLimiter(MAX_LOGIN_FAILURES, FAILURE_WINDOW, LOCKOUT, nowMillis);
+        this.refusedKeys = new RefusedKeys(REFUSED_KEY_MEMORY, nowMillis);
     }
 
     // ==================== 注册闸 ====================
@@ -127,6 +133,13 @@ public class AuthAbuseGuard {
                 "尝试次数过多，该账号已临时锁定，" + LOCKOUT.toMinutes() + " 分钟后自动解除",
                 "Too many attempts. This account is temporarily locked and will unlock automatically in "
                         + LOCKOUT.toMinutes() + " minutes"));
+    }
+
+    /** 账户 Key 桥接锁的是来源地址，不是哪个账号，所以不说「该账号」。文案红线见类注释。 */
+    private static IllegalArgumentException keyLoginLockedOut() {
+        return new IllegalArgumentException(LangText.of(
+                "尝试次数过多，请 " + LOCKOUT.toMinutes() + " 分钟后再试",
+                "Too many attempts. Please try again in " + LOCKOUT.toMinutes() + " minutes"));
     }
 
     /** 同 ip+用户名的登录串行化用的监视器：让每次尝试都能看到上一次的失败记录。local-mode 不限流，不需要串行。 */
@@ -167,10 +180,75 @@ public class AuthAbuseGuard {
      * @param account 实际核对的账号；认不出账号的入口传 null
      */
     public ReservedAttempt reserveAttempt(String ip, String entry, String account) {
+        return reserve(ip, entry, account, AuthAbuseGuard::lockedOut);
+    }
+
+    private ReservedAttempt reserve(String ip, String entry, String account,
+                                    java.util.function.Supplier<IllegalArgumentException> locked) {
         if (localMode) return ReservedAttempt.UNLIMITED;
-        return attempts.reserve(loginKey(ip, entry), account, AuthAbuseGuard::lockedOut,
-                () -> new IllegalArgumentException(LangText.branded("[[brand]] 服务器暂时不可用，请稍后重试",
-                        "The [[brand]] server is temporarily unavailable, please retry shortly")));
+        return attempts.reserve(loginKey(ip, entry), account, locked, AuthAbuseGuard::busy);
+    }
+
+    private static IllegalArgumentException busy() {
+        return new IllegalArgumentException(LangText.branded("[[brand]] 服务器暂时不可用，请稍后重试",
+                "The [[brand]] server is temporarily unavailable, please retry shortly"));
+    }
+
+    // ==================== 账户 Key 桥接 ====================
+
+    /** 同一来源刚拿同一份 Key 来过，官网答的是无效：不再问官网，也不再计失败。 */
+    public static final class KeyAlreadyRefused extends IllegalArgumentException {
+    }
+
+    /**
+     * {@link #reserveAttempt} 用在账户 Key 上的写法：同一来源的同一份 Key 只计一次失败，不同的 Key 照旧每份计一次。
+     * 客户端不知道自己的 Key 已经失效时会一直拿它来试，逐次计数会把同一办公室的其他人一起锁在外面。
+     *
+     * <p>官网明确答了无效就 {@link ReservedAttempt#keepOnce()}，其余结果照 {@link #reserveAttempt} 了结；
+     * 记不下来（条数满、摘要算不出）时 {@code keepOnce} 等同 {@code keep}。
+     *
+     * @throws KeyAlreadyRefused 这份 Key 在期限内已被答过无效
+     */
+    public ReservedAttempt reserveKeyLogin(String ip, String entry, String key) {
+        if (localMode) return ReservedAttempt.UNLIMITED;
+        String source = ip == null ? "-" : ip;
+        String digest = refusedKeys.digest(source, key == null ? "" : key.trim());
+        if (digest == null) return reserve(ip, entry, null, AuthAbuseGuard::keyLoginLockedOut);
+        switch (refusedKeys.begin(source, digest)) {
+            case REFUSED -> throw new KeyAlreadyRefused();
+            case BUSY -> throw busy();
+            case ASK -> { }
+        }
+        ReservedAttempt slot;
+        try {
+            slot = reserve(ip, entry, digest, AuthAbuseGuard::keyLoginLockedOut);
+        } catch (RuntimeException e) {
+            refusedKeys.done(digest);
+            throw e;
+        }
+        return new ReservedAttempt(
+                () -> settle(slot::keep, digest),
+                () -> settle(refusedKeys.remember(source, digest) ? slot::keepOnce : slot::keep, digest),
+                () -> settle(slot::succeed, digest),
+                () -> settle(slot::close, digest));
+    }
+
+    private void settle(Runnable how, String digest) {
+        try {
+            how.run();
+        } finally {
+            refusedKeys.done(digest);
+        }
+    }
+
+    /** 测试用：这个来源在这个入口有几个请求在等名额。 */
+    int waitingForSlot(String ip, String entry) {
+        return attempts.waiting(loginKey(ip, entry));
+    }
+
+    /** 这个来源在这个入口还要等几秒；没锁是 0。 */
+    public long lockedSeconds(String ip, String entry) {
+        return localMode ? 0 : (attempts.lockedMillis(loginKey(ip, entry)) + 999) / 1000;
     }
 
     // ==================== 客户访问码全站上限 ====================

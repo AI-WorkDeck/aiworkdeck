@@ -224,7 +224,7 @@ class AuthControllerHardeningTest {
     }
 
     @Test
-    @DisplayName("awdk-login 无效 Key 连续 5 次后锁定：第 6 次不再出站")
+    @DisplayName("awdk-login 不同的无效 Key 连续 5 次后锁定：第 6 次不再出站")
     void awdkLoginLockoutAfterRepeatedInvalidKeys() {
         AwdkLoginService awdkLoginService = mock(AwdkLoginService.class);
         when(awdkLoginService.login(anyString(), any())).thenThrow(new AccountException(
@@ -234,11 +234,11 @@ class AuthControllerHardeningTest {
                 mock(com.checkba.service.account.AccountDeletionService.class), null);
 
         for (int i = 0; i < 5; i++) {
-            assertEquals(1, controller.awdkLogin(Map.of("key", "awdk_bad"), http()).get("code"));
+            assertEquals(1, controller.awdkLogin(Map.of("key", "awdk_bad" + i), http()).get("code"));
         }
         Map<String, Object> locked = controller.awdkLogin(Map.of("key", "awdk_bad"), http());
         assertEquals(1, locked.get("code"));
-        assertTrue(String.valueOf(locked.get("message")).contains("临时锁定"));
+        assertEquals("尝试次数过多，请 10 分钟后再试", locked.get("message"));
         verify(awdkLoginService, times(5)).login(anyString(), any());
     }
 

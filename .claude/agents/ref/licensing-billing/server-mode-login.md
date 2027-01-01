@@ -10,6 +10,8 @@
   Key 有两种来源，桥接之后完全相同：**账户登录**（`loginWithPhone`/`loginWithPassword`，先调官网 `/api/auth/exchange-key` 换出 Key，用户看不见它；配套 `sendLoginCode`）与**手工粘贴**（`login(key)`，私有部署与团队服务器）。两者共用开关 `security.awdk-login-enabled`（默认 false）——同一条桥的两个入口，**刻意不拆成两个开关**，否则会出现「登录能用但桥是关的」这种自相矛盾的配置。
   端点全在 `AuthController`，全部匿名：`POST /api/auth/awdk-login`、`POST /api/auth/account-login`、`POST /api/auth/account-login/send-code`。
   **`/awdk-login` 的回包是跨端契约**（Office 插件云后端与桌面端的官方案件库直连都吃它）：`{token, userId, username, displayName, tokenId}`，`displayName`/`tokenId` 是 dev-board#439 加的（`BridgeSession` 同步加了两个分量）——桌面端存下 `tokenId` 才撤得掉远端那枚长期设备令牌，否则「退出这个案件库」只做成本地断开、凭据留在服务器上继续有效。**`tokenId` 缺失时整个键不下发**，回落成 0 会让调用方存下一个不存在的令牌行 id。
+  没成时另带可选的 `kind`：`invalid`（这份 Key 无效，再试没用）、`locked`（来源暂时锁定，带 `retryAfterSeconds`）；网络不通、官网报错、本服务器忙都不带；官网回 403 也不带（可能来自它前面的防护层），但照样计一次失败。
+  `code`、`message` 与 HTTP 200 不变，旧客户端只看 `message`。不存在、停用、过期的回话必须逐字相同，第一次和重复来试也相同，不许再细分。
   **转发官网时带用户地址**：`sms-login/send-code`、`mail-login/send-code`、`password/reset/send-code`、`captcha-challenge`、`exchange-key`、`password/reset` 六条（`password/setup` 不带）由 `RelayClientSigner` 加 `X-AWD-Relay-Client-IP` / `X-AWD-Relay-Sig`（每次现签，官网一个签名只认一次），官网据此按用户计发码次数和输错密码次数。密钥 `AWD_RELAY_SIG_SECRET`，没配或 local-mode 不带，取到内网或本机地址也不带；官网侧变量名是 `AWD_RELAY_SECRET`，值相同且按原样使用。地址只能传 `ClientIp.of` 的结果；签名里的路径、账号必须与实际发出的逐字相同，改 trim 或字段名时两处一起看。新增官网按来源计次的转发要走 `postRelayed`。
   与官网的出站在 `AccountLoginExchange`（桌面 `AccountService` 与云端 `AwdkLoginService` 共用一份 error code 表——`invalid_code`/`invalid_credentials`/`sms_not_supported_on_site`/`phone_binding_required` 等是与官网仓约定的字面量，写两份必漂）。
   签名协议唯一来源是官网 `doc/relay-client-ip.md`；每次请求（含同一毫秒内重发）用新的毫秒时间戳，少于 32 字符的密钥按没配处理。cloud/case 的 RemoteIpValve 仅信回环 nginx 覆盖写入的 `X-Real-IP`，不读 `X-Forwarded-For`。两站都须先发布隐私说明再启用；密钥、签名和用户地址不进日志。护栏：`RelayClientSignerTest`、`ClientIpBehindProxyTest`。
@@ -79,6 +81,15 @@
     等结果（`FailedAttemptLimiter`，最多 12 秒），不当作超限。成功只清同一账号自己的失败数，不清同一地址其他人的；
     认不出账号的入口传 null。新增转发入口照此接。表格分享密码用同一个 `FailedAttemptLimiter`。
     护栏 `AttemptCountTest`、`FailedAttemptLimiterTest`。
+    **awdk-login 走 `reserveKeyLogin`**：同一来源的同一份 Key，官网明确答过无效（只认 401）以后，再来直接回「无效」，不问官网、不再计数
+    （`RefusedKeys`），所以一台拿着失效 Key 反复试的电脑锁不住同一办公室的人；不同的 Key 照旧每份计一次，到数就锁。
+    只在内存里存「来源 + Key」的 HMAC 摘要，密钥随进程启动随机生成，到期重新核对、重复来试不延长，按来源和总数各有上限；满了或算不出就照原来的办法每次计数。
+    超时、限速、官网报错、403 都不记。这条只用在 awdk-login，不许搬到密码和验证码登录上（那里的「同一份」就是在猜）。
+    计数与记录都是每个进程各记各的，重启清空；前面放多个后端进程时，同一份 Key 在每个进程各核一次、各计一次。
+    剩下的情况：一个办公室有多台电脑各拿不同的失效 Key，仍会锁住大家，要靠桌面端收到 `invalid` 就停。
+    锁的是来源地址，不是哪个账号：这一处的锁定文案用 `keyLoginLockedOut`，不说「该账号」，也不带「登录」二字（账户类报错带了会被当成登录失效）；密码和验证码登录的锁定文案不变。
+    每次没成都有一行 `awdk-login refused reason=<invalid|repeat|locked|busy|unavailable> source=<来源>`，重复来试的也有，告警按它数；不写 Key 和摘要。
+    护栏 `KeyLoginRefusalTest`、`RefusedKeysTest`。
     `account-login` 同款，并且**多排除一类**：`CONFLICT`（`phone_binding_required`，过了补绑硬期限）
     的用户凭据本来就是对的，锁他没有意义。
     这两条匿名端点的限速维度是**整条桥 + IP**（`ACCOUNT_LOGIN_RATE_KEY`），刻意不按手机号/邮箱分桶：

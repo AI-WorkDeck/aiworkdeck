@@ -60,6 +60,16 @@ import java.util.Optional;
 @Slf4j
 public class AwdkLoginService {
 
+    /**
+     * 官网明确答了这份 Key 无效。用类型区分，不放进 {@link AccountException#getReason}：
+     * 账号密码与验证码登录也会走到这里，它们把 reason 原样回给客户端，不能因此多出一个值。
+     */
+    public static final class KeyRefused extends AccountException {
+        KeyRefused() {
+            super(Kind.UNAUTHORIZED, invalidKeyMessage());
+        }
+    }
+
     static final String KEY_PREFIX = "awdk_";
     /** 首登自动建号的用户名前缀，与人工注册的账号空间隔离。 */
     static final String USERNAME_PREFIX = "awd_";
@@ -385,6 +395,12 @@ public class AwdkLoginService {
         action.run();
     }
 
+    /** Key 不存在、已停用、已过期都是这一句，不让人分辨是哪一种。 */
+    public static String invalidKeyMessage() {
+        return LangText.of("账户 Key 无效或已被撤销，请到官网账户页重新生成",
+                "Account key is invalid or has been revoked; please generate a new one on the website account page");
+    }
+
     private void requireEnabled() {
         if (!enabled) {
             throw new IllegalArgumentException(LangText.of("本服务器未开启账户桥接功能", "This server has not enabled account bridging"));
@@ -397,9 +413,10 @@ public class AwdkLoginService {
             throw reply.networkError();
         }
         int status = reply.status();
-        if (status == 401 || status == 403) {
-            throw new AccountException(AccountException.Kind.UNAUTHORIZED,
-                    LangText.of("账户 Key 无效或已被撤销，请到官网账户页重新生成", "Account key is invalid or has been revoked; please generate a new one on the website account page"));
+        // 只有 401 是官网认定这份 Key 无效；403 也可能来自中间的防护层，不能据此记住它
+        if (status == 401) throw new KeyRefused();
+        if (status == 403) {
+            throw new AccountException(AccountException.Kind.UNAUTHORIZED, invalidKeyMessage());
         }
         if (status >= 500) {
             throw new AccountException(AccountException.Kind.NETWORK,

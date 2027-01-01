@@ -348,7 +348,11 @@ public class AuthController {
     /**
      * awdk_ → server 会话桥（插件云后端）：官网账户 Key 换本服务器的 awdt_ 设备令牌。
      * 匿名端点；开关 security.awdk-login-enabled 默认 false。限速与密码登录共用一套
-     * 失败锁定（按 IP + 固定桥接维度）。
+     * 失败锁定（按 IP + 固定桥接维度），同一份失效的 Key 只计一次（{@link AuthAbuseGuard#reserveKeyLogin}）。
+     *
+     * <p>没成时除了 {@code code} 与 {@code message}，能说清原因的再带 {@code kind}：{@code invalid} 是这份 Key
+     * 无效，再试也没用；{@code locked} 是这个来源暂时锁定，{@code retryAfterSeconds} 秒后再来。其余情况不带。
+     * 不认识这两个键的旧客户端照旧只看 {@code message}。
      */
     @PostMapping("/awdk-login")
     public Map<String, Object> awdkLogin(@RequestBody(required = false) Map<String, String> body,
@@ -357,11 +361,13 @@ public class AuthController {
         Map<String, Object> result = new HashMap<>();
         ReservedAttempt attempt;
         try {
-            attempt = authAbuseGuard.reserveAttempt(ip, AWDK_BRIDGE_RATE_KEY, null);
+            attempt = authAbuseGuard.reserveKeyLogin(ip, AWDK_BRIDGE_RATE_KEY, body == null ? null : body.get("key"));
+        } catch (com.checkba.service.AuthAbuseGuard.KeyAlreadyRefused e) {
+            return keyLoginRefused(result, com.checkba.service.account.AwdkLoginService.invalidKeyMessage(), "invalid", "repeat", ip);
         } catch (IllegalArgumentException e) {
-            result.put("code", 1);
-            result.put("message", e.getMessage());
-            return result;
+            long seconds = authAbuseGuard.lockedSeconds(ip, AWDK_BRIDGE_RATE_KEY);
+            if (seconds > 0) result.put("retryAfterSeconds", seconds);
+            return keyLoginRefused(result, e.getMessage(), seconds > 0 ? "locked" : null, seconds > 0 ? "locked" : "busy", ip);
         }
         try {
             // deviceName 可选：桌面端连官方案件库时传本机主机名，协作事件行据此说
@@ -384,11 +390,12 @@ public class AuthController {
             result.put("data", data);
         } catch (com.checkba.service.account.AccountException e) {
             // 只有官网明确拒绝（Key 无效）才计失败；网络不可达不该消耗尝试次数
-            if (e.getKind() == com.checkba.service.account.AccountException.Kind.UNAUTHORIZED) {
-                attempt.keep();
-            }
-            result.put("code", 1);
-            result.put("message", e.getMessage());
+            boolean counted = e.getKind() == com.checkba.service.account.AccountException.Kind.UNAUTHORIZED;
+            // 403 也计失败，但可能来自官网前面的防护层，说不准 Key 是不是无效：不带 kind
+            boolean keyRefused = e instanceof com.checkba.service.account.AwdkLoginService.KeyRefused;
+            if (keyRefused) attempt.keepOnce();
+            else if (counted) attempt.keep();
+            keyLoginRefused(result, e.getMessage(), keyRefused ? "invalid" : null, counted ? "invalid" : "unavailable", ip);
         } catch (IllegalArgumentException e) {
             // 开关关闭等业务态
             result.put("code", 1);
@@ -396,6 +403,16 @@ public class AuthController {
         } finally {
             attempt.close();
         }
+        return result;
+    }
+
+    /** 每次没成都留一行，重复来试的也算，供按来源计数的告警用；不写 Key，也不写它的摘要。 */
+    private static Map<String, Object> keyLoginRefused(Map<String, Object> result, String message, String kind,
+                                                       String logged, String ip) {
+        log.info("awdk-login refused reason={} source={}", logged, ip);
+        result.put("code", 1);
+        result.put("message", message);
+        if (kind != null) result.put("kind", kind);
         return result;
     }
 

@@ -45,6 +45,18 @@ public final class FailedAttemptLimiter {
         return state != null && state.lockedUntil > nowMillis.getAsLong();
     }
 
+    /** 还要锁多久；没锁是 0。 */
+    public synchronized long lockedMillis(String key) {
+        State state = states.get(key);
+        return state == null ? 0 : Math.max(0, state.lockedUntil - nowMillis.getAsLong());
+    }
+
+    /** 测试用：有几个请求在等名额。 */
+    synchronized int waiting(String key) {
+        State state = states.get(key);
+        return state == null ? 0 : state.waiting;
+    }
+
     /**
      * @param account 失败记在谁名下；null 表示这个入口认不出账号，成功时只退回自己占的名额
      * @param locked  锁定期内抛什么
@@ -75,7 +87,8 @@ public final class FailedAttemptLimiter {
         }
         state.inFlight++;
         return new ReservedAttempt(
-                () -> settle(key, state, () -> fail(state, account)),
+                () -> settle(key, state, () -> fail(state, account, false)),
+                () -> settle(key, state, () -> fail(state, account, true)),
                 () -> settle(key, state, () -> { if (account != null) state.failures.remove(account); }),
                 () -> settle(key, state, () -> { }));
     }
@@ -87,9 +100,11 @@ public final class FailedAttemptLimiter {
         notifyAll();
     }
 
-    private void fail(State state, String account) {
+    /** @param once 同一份凭据窗口里已经计过就不再计，也不延长窗口 */
+    private void fail(State state, String account, boolean once) {
         long now = nowMillis.getAsLong();
         if (now - state.lastFailureAt > failureWindowMillis) state.failures.clear();
+        if (once && account != null && state.failures.containsKey(account)) return;
         state.failures.merge(account == null ? "" : account, 1, Integer::sum);
         state.lastFailureAt = now;
         if (state.failed() >= maxFailures) {
