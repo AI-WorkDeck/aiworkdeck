@@ -56,8 +56,23 @@ class LawUnverifiedFullList3050Test {
         return text.codePoints().noneMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
     }
 
-    /** 跑一遍，返回 {补标轮跑了没有, 给用户看的最后正文, 回答下方那几行提醒}。 */
+    /**
+     * 跑一遍，返回 {补标轮跑了没有, 给用户看的最后正文, 回答下方那几行提醒}。这个类要跑几百遍，每遍十几个 mock；
+     * Mockito 的内联 mock 被自己的桩引用着回收不掉，所以每遍跑完就放掉这一遍建的，免得整套后端测试内存用尽。
+     */
     private static Object[] run(Lookups path, String answer) {
+        List<Object> mocks = new ArrayList<>();
+        org.mockito.listeners.MockCreationListener created = (mock, settings) -> mocks.add(mock);
+        org.mockito.Mockito.framework().addListener(created);
+        try {
+            return replay(path, answer);
+        } finally {
+            org.mockito.Mockito.framework().removeListener(created);
+            mocks.forEach(org.mockito.Mockito.framework()::clearInlineMock);
+        }
+    }
+
+    private static Object[] replay(Lookups path, String answer) {
         EvalCase c = new EvalCase();
         c.id = "law-full-list";
         c.mode = path.mode();
