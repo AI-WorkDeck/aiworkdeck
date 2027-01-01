@@ -119,6 +119,7 @@ export default {
   "keepEditing": "編集を続ける",
   "pdfExporting": "PDFを書き出し中…",
   "pdfExported": "PDFを書き出しました：{name}",
+  "pdfHeaderPicturesNote": "（ヘッダーまたはフッターの画像が文字に重なっている可能性があります。PDF をご確認ください）",
   "pdfExportFailed": "PDFの書き出しに失敗しました：{reason}",
   "saveCopyAs": "名前を付けて保存…",
   "savedCopyAs": "コピーを保存しました：{name}（プロジェクト内の元ファイルは未更新のままです）",
