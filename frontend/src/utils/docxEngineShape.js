@@ -208,8 +208,10 @@ const BLANK = 'awdBlank_'
  * there is none to take over, Word leaves the first page blank and the engine repeats the usual one: it gets a blank one.
  * `early`: a first-page one is named before another, or the first-page footer before the header. The engine drops its
  * words when it comes to the other one, and fills a blank one with the usual words.
+ * `runsOn` says of a section, by its first two, whether the engine lets it run on in the one before: it has no first page,
+ * and the engine would make two sections of one with a blank one. The next section that has one gets it instead.
  */
-function headersOf(sections, headerText) {
+function headersOf(sections, headerText, runsOn) {
   const current = {}, ids = {}
   let shown = {}, title = false
   return sections.map(({ sect, title: own }, i) => {
@@ -224,16 +226,17 @@ function headersOf(sections, headerText) {
     if (own && !before) {
       for (const kind of ['header', 'footer']) if (taken[kind + ' first']) missing.push('<w:' + kind + 'Reference w:type="first" r:id="' + taken[kind + ' first'] + '"/>')
     }
-    // On the first page of the file it does so only when one of the two is there.
-    if (own && (i > 0 || ids['header first'] || ids['footer first'])) {
-      for (const kind of ['header', 'footer']) if (!ids[kind + ' first'] && current[kind + ' default']) missing.push('<w:' + kind + 'Reference w:type="first" r:id="' + (ids[kind + ' first'] = BLANK + kind) + '"/>')
-    }
     shown = {}
     title = own
     for (const [key, text] of Object.entries(current)) {
       if (!key.endsWith('first') || own) shown[key] = text
     }
-    return { own: Object.keys(shown).some(key => shown[key] !== (previous[key] || '')), any: Object.values(current).some(Boolean), missing: missing.join(''), early: own && /"first"[^]*Reference\s[^>]*w:type="(?:default|even)"|footerReference\s[^>]*w:type="first"[^]*headerReference\s/.test(sect) }
+    const has = { own: Object.keys(shown).some(key => shown[key] !== (previous[key] || '')), any: Object.values(current).some(Boolean) }
+    // On the first page of the file it does so only when one of the two is there.
+    if (!runsOn(i, has) && own && (i > 0 || ids['header first'] || ids['footer first'])) {
+      for (const kind of ['header', 'footer']) if (!ids[kind + ' first'] && current[kind + ' default']) missing.push('<w:' + kind + 'Reference w:type="first" r:id="' + (ids[kind + ' first'] = BLANK + kind) + '"/>')
+    }
+    return { missing: missing.join(''), early: own && /"first"[^]*Reference\s[^>]*w:type="(?:default|even)"|footerReference\s[^>]*w:type="first"[^]*headerReference\s/.test(sect) }
   })
 }
 
@@ -274,12 +277,12 @@ function keepPageBreaks(xml, styles) {
 
 /** `token` tells this opening's marks from ones pasted in from another document; `kept` gets what the marks stand for. */
 function shapeSections(xml, headerText, token, kept) {
-  const sections = sectionsOf(xml), read = sections.map(({ start, end }) => readSection(xml.slice(start, end))), headers = headersOf(read, headerText), edits = []
+  const sections = sectionsOf(xml), read = sections.map(({ start, end }) => readSection(xml.slice(start, end))), edits = [], needs = []
   // The rest of the paragraph holding a break is still the section before, with any text box anchored in it.
   const froms = sections.map((_, i) => { const before = sections[i - 1]; return before ? Math.max(before.end, elementEnd(xml, lastStart(xml, before.start, 'w:p'), 'w:p')) : 0 })
   let styled = read[0]
-  const needs = read.map((was, i) => {
-    const { own, any } = headers[i], continuous = was.type === 'continuous' && i > 0
+  const headers = headersOf(read, headerText, (i, { own, any }) => {
+    const was = read[i], continuous = was.type === 'continuous' && i > 0
     // Such a break and a section that runs on are one to the engine: a section on a new page, or none of its own when both
     // look the same. It gets the former to begin with, without the break.
     if (continuous && ENDS_IN_BREAK.test(xml.slice(sections[i - 1].end, froms[i]))) was.breaks = pageBreaks(xml.slice(sections[i - 1].end, froms[i]))
@@ -289,7 +292,8 @@ function shapeSections(xml, headerText, token, kept) {
     // After a continuous section the engine lets one that starts with a table run on as well.
     was.table = i > 0 && !continuous && read[i - 1].type === 'continuous' && /<w:(?:p|tbl)[\s/>]/.exec(xml.slice(froms[i], froms[i] + 5000))?.[0].startsWith('<w:tbl')
     const lost = was.table || was.type === 'nextColumn' || was.chapStyle || (continuous && !paged ? was.title !== styled.title || was.start || was.format !== 'decimal' : written(was.format) !== was.format)
-    return { paged, lost }
+    needs.push({ paged, lost })
+    return continuous && !paged
   })
   // Every section of several gets a mark: of two made one by deleting the break, the first says what it is.
   const marked = read.length > 1 || needs.some(({ paged, lost }) => paged || lost)
