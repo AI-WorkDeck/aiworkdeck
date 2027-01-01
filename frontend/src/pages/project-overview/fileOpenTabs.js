@@ -674,10 +674,9 @@ export const fileOpenTabsMethods = {
                 content: [this.$t(copy ? 'editor.copyCloseBody' : 'editor.unsavedCloseBody', { name: copy }), inst.untoldLoss?.() || (copy ? '' : inst.unsavedCloseDetail?.())].filter(Boolean).join('\n'),
                 confirmText: this.$t(copy ? 'common.close' : 'editor.discardAndClose'),
                 cancelText: this.$t('editor.keepEditing'),
-                success: (res) => resolve(!!res.confirm),
+                success: (res) => { inst.lossTold?.(); resolve(!!res.confirm) },
                 fail: () => resolve(false),
               }))
-              inst.lossTold?.()
               if (!discard) return
               inst.discardPendingSave()
             }

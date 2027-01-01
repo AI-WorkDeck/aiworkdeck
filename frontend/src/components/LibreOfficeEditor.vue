@@ -3008,10 +3008,11 @@ export default {
         // Every command is timed until the engine itself answers (dev-board#3178). "Timed out" and "closed" are the
         // page or the relay speaking, not the engine.
         const relayExec = async (action, params, callOpts) => {
-          const n = watch.gave(commandAllowanceMs(action, { fileMs: this._fileWorkMs, tookMs: this._readMs?.[action], waitForCompletion: callOpts?.waitForCompletion }))
+          const n = watch.asked(commandAllowanceMs(action, { fileMs: this._fileWorkMs, tookMs: this._readMs?.[action], waitForCompletion: callOpts?.waitForCompletion }))
           const sentAt = Date.now()
           const result = await sendExec(action, params, callOpts)
           if (!result?.outcomeUnknown && !['EDITOR_DISPOSED', 'EDITOR_ENGINE_FAILED'].includes(result?.code)) watch.answered(n)
+          else watch.unanswered(n)
           // how long this file keeps the engine busy: only from answers, a wait that ran out says nothing about it
           if (result?.success && ['load_document', 'export_document'].includes(action)) this._fileWorkMs = Math.max(this._fileWorkMs || 0, Date.now() - sentAt)
           if (result?.success && isWholeRead(action)) this._readMs = { ...this._readMs, [action]: Math.max(1, this._readMs?.[action] || 0, Date.now() - sentAt) }
@@ -3451,7 +3452,7 @@ export default {
       watch?.tick()
       if (this.engineLoss && !this.ready) { this.watchReopening(); return }
       if (!watch?.owes() || !this.ready || !this.file || this.docLoadFailed || this._nativeSurface || !this.executor) return
-      // the page's own reads are not seen here, only how long the engine was silent before it answered again
+      // the page's own reads are not seen here, only how long a question waited until the engine answered again
       this._fileWorkMs = Math.max(this._fileWorkMs || 0, watch.longestMs())
       const silent = watch.silentMs()
       if (silent >= Math.max(STALL_MIN_MS, STALL_WORK_FACTOR * (this._fileWorkMs || 0), watch.allowMs())) {

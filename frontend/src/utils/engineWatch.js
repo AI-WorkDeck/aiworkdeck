@@ -19,32 +19,53 @@ export const CLOSE_MIN_MS = 20000
 export const CLOSE_MAX_MS = 120000
 
 export function createEngineWatch({ now = Date.now } = {}) {
-  let given = 0, settled = 0, silent = 0, longest = 0, last = now(), long = [] // the commands in hand that may take long
-  const heard = () => { longest = Math.max(longest, silent); silent = 0 }
-  const settle = (n) => { heard(); settled = Math.max(settled, n); long = long.filter(c => c.n > settled) }
+  let given = 0, settled = 0, silent = 0, longest = 0, last = now(), asked = [] // the commands not answered yet
+  // The silence there already was when a question went out. A key may have no answer, so the time before the first
+  // question can be the user reading: it counts towards a stop, never as how long this file keeps the engine busy.
+  let before = null
+  const owes = () => settled < given
+  const count = () => {
+    const at = now()
+    if (owes()) silent += Math.max(0, Math.min(at - last, WATCH_TICK_MS * 1.5))
+    last = at
+  }
+  const heard = () => {
+    if (before !== null) longest = Math.max(longest, silent - before)
+    silent = 0
+    before = asked.some(c => c.waited) ? 0 : null
+  }
+  const gave = () => {
+    count()
+    if (!owes()) silent = 0
+    return ++given
+  }
   return {
-    /** Something the engine has to handle. Returns its number, for answered(). */
-    gave(ms = 0) {
-      if (settled >= given) silent = 0
-      given++
-      if (ms > 0) long.push({ n: given, ms })
-      return given
+    /** A key or a click: something the engine has to handle, with no answer of its own. */
+    gave,
+    /** A command, which may take ms. Returns its number, for answered() and unanswered(). */
+    asked(ms = 0) {
+      const n = gave()
+      before ??= silent
+      asked.push({ n, ms, waited: true })
+      return n
     },
     /** The engine answered number n, so it has handled everything given before it (it works in order). */
-    answered: settle,
+    answered(n) {
+      settled = Math.max(settled, n)
+      asked = asked.filter(c => c.n > settled)
+      heard()
+    },
+    /** Nobody waits for the answer to number n any more. It may still come, so what it may take stays allowed. */
+    unanswered(n) { for (const c of asked) if (c.n === n) c.waited = false },
     /** Any other sign of life: progress, a change it reports, a late result. */
     heard,
-    owes: () => settled < given,
-    silentMs: () => (settled < given ? silent : 0),
-    /** The longest silence that ended by itself: this file does keep the engine that busy. A stop never ends, so never counts. */
+    owes,
+    silentMs: () => (owes() ? silent : 0),
+    /** The longest wait for an answer that did end: this file does keep the engine that busy. A stop never ends, so never counts. */
     longestMs: () => longest,
     /** The longest wait the work in hand may take. */
-    allowMs: () => Math.max(0, ...long.map(c => c.ms)),
-    tick() {
-      const at = now()
-      if (settled < given) silent += Math.max(0, Math.min(at - last, WATCH_TICK_MS * 1.5))
-      last = at
-    },
+    allowMs: () => Math.max(0, ...asked.map(c => c.ms)),
+    tick: count,
   }
 }
 

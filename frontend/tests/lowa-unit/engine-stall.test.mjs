@@ -9,7 +9,7 @@ import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
 import * as loadFailure from '../../src/utils/editorLoadFailure.js'
 import { createTypingLedger } from '../../src/utils/unsavedTyping.js'
-import { test } from 'node:test'
+import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 const watch = await import('../../src/utils/engineWatch.js').catch(() => ({}))
@@ -19,6 +19,7 @@ const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</scri
   .replace(/^import OfficeNavigation .*$/m, 'const OfficeNavigation = {}')
   .replace(/^import .*$/gm, '').replace(/export default \{/, 'return {')
 const mounted = []
+after(() => { for (const vm of mounted) vm.executor?.dispose() }) // a command left unanswered keeps its own timer for minutes
 let clock = 0, late
 const at = () => clock
 const scope = { ...barriers, ...loadFailure, ...watch, createEngineWatch: () => watch.createEngineWatch({ now: at }), observeLocalContentBackend, exportHasLatestInput, createTypingLedger, createRelayExecutor: o => { late = o.onLateResult; return createRelayExecutor(o) },
@@ -39,6 +40,7 @@ function editor(answer = () => ({ success: true }), extra = {}) {
     send: msg => { if (msg.type !== 'exec') return; vm.asked.push(msg.action); const r = answer(msg, vm); if (r !== undefined) setTimeout(() => vm.say({ type: 'result', reqId: msg.reqId, result: r }), 0) } }
   vm.say = m => { for (const s of [...subs]) s({ __lo: 'lo-relay', ...m }) }
   Object.assign(vm, { log: [], appendLog(m) { vm.log.push(m) }, scheduleAutoSave() {}, announceDocActivity() {}, probeTyping: async () => {} }, extra)
+  mounted.push(vm)
   vm.wireExecutor(transport, 'test'); vm.statusKey = 'ready'; vm.late = late
   vm.subscribeHostEvents(transport)
   const gone = vm.onGuestProcessGone
@@ -188,7 +190,7 @@ test('once silent for a while and then answering: from then on this file is give
   let up = false
   const vm = editor(() => (up ? { success: true } : undefined))
   key(vm)
-  await pass(vm, 40)
+  await pass(vm, 50) // asked after ten
   up = true
   vm.say({ type: 'modified' }); vm._engineAsked = false
   await vm.executor.executeCommand('get_ui_state', {}, { background: true })
@@ -198,6 +200,49 @@ test('once silent for a while and then answering: from then on this file is give
   assert.deepEqual(vm.gone, [])
   await pass(vm, 20)
   assert.equal(vm.gone.length, 1)
+})
+
+// An arrow key or a click has no answer of its own. The time until something is asked is the user reading, not this
+// file keeping the engine busy; it used to count, and closing a one-page file then waited 40 to 70 seconds.
+const closesAt = async vm => { key(vm); for (let s = 5; s <= 120; s += 5) { clock += 5000; vm._engineWatch.tick(); if (vm.engineSilentForClose()) return s } }
+const arrow = vm => vm.say({ type: 'user-input' })
+test('an arrow key, then reading: the time before the question is not the time this file takes', async () => {
+  for (const wait of [5000, 7480, 30000]) { // on time; a slowed-down page; a computer that slept
+    let up = true
+    const vm = editor(() => (up ? { success: true } : undefined), { _fileWorkMs: 1000 })
+    for (let i = 0; i < 3; i++) {
+      arrow(vm); clock += 4980; vm.watchEngine(); clock += wait; vm.watchEngine(); await settle()
+      await pass(vm, 10)
+    }
+    assert.ok(vm.asked.length >= 3, 'asked ' + vm.asked)
+    arrow(vm); vm.watchEngine()
+    assert.equal(vm._fileWorkMs, 1000)
+    up = false
+    assert.equal(await closesAt(vm), 20)
+  }
+})
+test('an arrow key, nine seconds of reading, then a letter or a command answered at once: not counted either', async () => {
+  for (const next of [vm => { key(vm); vm.say({ type: 'modified' }) }, vm => vm.executor.executeCommand('get_selection', {})]) {
+    const vm = editor(undefined, { _fileWorkMs: 1000 })
+    arrow(vm); clock += 5000; vm.watchEngine(); clock += 4500; vm._engineWatch.tick()
+    await next(vm); await settle()
+    arrow(vm); vm.watchEngine()
+    assert.equal(vm._fileWorkMs, 1000)
+  }
+})
+test('a question nobody answered, then a sign of life: reading after that is not counted', async () => {
+  let reply = guestTimedOut
+  const vm = editor(() => reply, { _fileWorkMs: 1000 })
+  arrow(vm); await pass(vm, 10)
+  vm.say({ type: 'modified' }); reply = { success: true }
+  arrow(vm); await pass(vm, 15)
+  arrow(vm); vm.watchEngine()
+  assert.equal(vm._fileWorkMs, 1000)
+})
+test('a key pressed just before the look is not five seconds of silence', async () => {
+  const vm = editor(() => undefined)
+  clock += 4900; arrow(vm); clock += 100; vm.watchEngine()
+  assert.equal(vm._engineWatch.silentMs(), 100)
 })
 
 test('autosave waiting on a stopped engine does not hide it once an export was timed', async () => {

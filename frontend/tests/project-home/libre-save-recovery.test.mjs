@@ -331,6 +331,19 @@ test('保存失败状态也必须尝试落盘；取消放弃时文档留在标�
   assert.deepEqual(counts(), { flushed: 1, discarded: 0 })
 })
 
+test('the question could not be put on screen (dev-board#3178): the file stays, and the words that may be missing are still to be told', async () => {
+  for (const dirty of [true, false]) {
+    const { vm, close, modals } = makeCloseVm(true)
+    globalThis.uni.showModal = opts => { modals.push(opts); opts.fail() }
+    let untold = 'last words may be missing'
+    Object.assign(vm._libreRefs['left:7'], { dirty, flushSave: async () => !dirty, untoldLoss: () => untold, lossTold: () => { untold = '' } })
+    await close(7, 'left')
+    assert.equal(modals.length, 1)
+    assert.equal(vm.leftFiles.length, 1)
+    assert.notEqual(untold, '')
+  }
+})
+
 test('words may be missing and were not shown yet (dev-board#3178): closing says so, whether it is still opening again or not', async () => {
   for (const ready of [false, true]) for (const leave of [false, true]) {
     const { vm, close, modals } = makeCloseVm(leave)
