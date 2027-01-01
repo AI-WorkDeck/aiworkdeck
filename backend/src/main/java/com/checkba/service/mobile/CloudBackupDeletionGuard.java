@@ -10,7 +10,8 @@ import java.sql.*;
 /**
  * dev-board#3176: PostgreSQL itself notes a backup row that goes without a {@code cloud_backup_deletion} record: an
  * older server after a rollback, a hand-written statement, code that forgot. The check runs at commit, never blocks the
- * deletion, and its record does not allow removing the second copy. Runs at every start; adds only.
+ * deletion, and its record does not allow removing the second copy. Runs at every start; adds only. Marked rows without a
+ * record are explained once, when the check is first put on their table: later such a mark is itself unexplained.
  */
 @Component
 @Slf4j
@@ -53,17 +54,20 @@ public class CloudBackupDeletionGuard {
                     }
                     s.execute("create constraint trigger "+table+"_unexplained after delete or update of storage_path on "+table
                             +" deferrable initially deferred for each row execute function cloud_backup_unexplained()");
+                    legacy(s,table);
                 }
-                // What an earlier server marked and has not removed yet.
-                for (String table:TABLES) s.execute("insert into cloud_backup_deletion(user_id,storage_path,reason,device_id,project_key,created_at)"
-                        +" select b.user_id,b.storage_path,'LEGACY',b.device_id,b.project_key,localtimestamp from "+table+" b"
-                        +" where b.pending_deletion and b.storage_path is not null and not exists (select 1 from cloud_backup_deletion d"
-                        +" where d.storage_path=b.storage_path and d.user_id=b.user_id and d.cancelled_at is null)");
                 c.commit();
             } catch (SQLException e) { c.rollback();throw e; }
             finally { c.setAutoCommit(auto); }
         } catch (SQLException e) {
             log.error("dev-board#3176: could not install the check for unexplained backup deletions ({})",e.getMessage());
         }
+    }
+    /** What an earlier server marked and has not removed yet. */
+    private static void legacy(Statement s,String table) throws SQLException {
+        s.execute("insert into cloud_backup_deletion(user_id,storage_path,reason,device_id,project_key,created_at)"
+                +" select b.user_id,b.storage_path,'LEGACY',b.device_id,b.project_key,localtimestamp from "+table+" b"
+                +" where b.pending_deletion and b.storage_path is not null and not exists (select 1 from cloud_backup_deletion d"
+                +" where d.storage_path=b.storage_path and d.user_id=b.user_id and d.cancelled_at is null)");
     }
 }

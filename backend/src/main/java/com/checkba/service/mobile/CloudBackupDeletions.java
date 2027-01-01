@@ -49,7 +49,7 @@ public class CloudBackupDeletions {
     /** Support made the file visible again. */
     public void restored(MobileFileBackup row) {
         for (var record:records.findByUserIdAndStoragePathAndCancelledAtIsNull(row.getUserId(),row.getStoragePath()))
-            if (record.getReason()==Reason.FILE_DELETED) { record.setCancelledAt(LocalDateTime.now());records.save(record); }
+            if (record.getReason()==Reason.FILE_DELETED || record.getReason()==Reason.LEGACY) { record.setCancelledAt(LocalDateTime.now());records.save(record); }
     }
     /** The bill was paid before the bytes went. */
     public void withdrawn(Long user,String path,String job) {

@@ -203,8 +203,9 @@ public class CloudBackupCopyService {
         Map<String, Row> live = live();
         Map<String, BackupCopyStore.Copy> there = copies.all().stream().collect(Collectors.toMap(BackupCopyStore.Copy::path, Function.identity()));
         // What is no longer there needs no deleting, whether or not its record was ever confirmed.
-        tx.executeWithoutResult(status -> records.findDue(now).stream().map(id -> records.findById(id).orElseThrow())
-                .filter(r -> r.getStoragePath() != null && !there.containsKey(r.getStoragePath())).forEach(r -> { r.setCopyDeletedAt(now); records.save(r); }));
+        records.findDue(now).stream().flatMap(id -> records.findById(id).stream())
+                .filter(r -> r.getStoragePath() != null && !there.containsKey(r.getStoragePath()))
+                .map(CloudBackupDeletion::getUserId).distinct().forEach(user -> settle(user, now));
 
         var open = records.findByCancelledAtIsNull();
         Set<String> explained = open.stream().map(CloudBackupDeletion::getStoragePath).filter(Objects::nonNull).collect(Collectors.toSet());
@@ -231,6 +232,20 @@ public class CloudBackupCopyService {
         else log.error("dev-board#3176: backup copies need a look: {}", report);
         forgetOldRecords(there.keySet());
         return report;
+    }
+    /** Looks again under the lock: a copy may have been made, or the file restored, since the list was read. */
+    private void settle(Long user, LocalDateTime due) {
+        tx.executeWithoutResult(status -> {
+            users.lockStorageOwner(user);
+            Set<String> now = paths(copies.of(user));
+            for (var r : records.findByUserIdAndCancelledAtIsNull(user)) {
+                if (r.getCopyDeletedAt() != null || r.getCopyDeleteAfter() == null || r.getCopyDeleteAfter().isAfter(due)) continue;
+                if (r.getStoragePath() != null && !now.contains(r.getStoragePath()) && !live(user, r.getStoragePath())) {
+                    r.setCopyDeletedAt(due);
+                    records.save(r);
+                }
+            }
+        });
     }
     private String sha256(BackupCopyStore.Copy copy) {
         try (InputStream in = new DigestInputStream(copies.open(copy), MessageDigest.getInstance("SHA-256"))) {
