@@ -4,6 +4,7 @@
 package com.checkba.service.team;
 
 import com.checkba.service.LocalIdentityService;
+import com.checkba.service.account.AccountException;
 import com.checkba.service.account.AccountService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -17,6 +18,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -370,5 +372,84 @@ class TeamUsageUploadServiceTest {
         assertEquals("disabled", result.get("reason"));
         assertEquals(false, fresh.firmOptInStatus().get("required"));
         verifyNoInteractions(accountService, rollupService);
+    }
+
+    // ==================== dev-board#3198 ====================
+
+    /** The site keeps the last copy to arrive, so an old one arriving late must not win over a new one. */
+    @Test
+    @DisplayName("团队用量：旧的晚到，不盖掉新的")
+    void anOlderDayArrivingLateDoesNotReplaceTheNewOne() {
+        var stored = new java.util.concurrent.ConcurrentHashMap<String, String>();
+        onlyYesterdayIsLeft(stored);
+        String[] today = {"10"};
+        when(rollupService.toJson(any())).thenAnswer(i -> today[0]);
+        var onItsWay = new java.util.ArrayList<String>();
+        var atTheSite = new java.util.ArrayList<String>(); // the last one is what the site shows
+        when(accountService.uploadTeamUsage(anyString())).thenAnswer(i -> {
+            if (onItsWay.isEmpty()) {
+                onItsWay.add(i.getArgument(0));
+                throw new AccountException(AccountException.Kind.NETWORK, "no answer", AccountException.REASON_MAYBE_PROCESSED);
+            }
+            atTheSite.add(i.getArgument(0));
+            return Map.of();
+        });
+        restarted(stored).sync();
+        today[0] = "25";
+        restarted(stored).sync();
+        var told = assertThrows(AccountException.class, () -> restarted(stored).uploadNow());
+        assertTrue(told.getMessage().contains("10"), told.getMessage());
+        assertEquals(java.util.List.of(), atTheSite, "the older copy may still arrive");
+
+        atTheSite.addAll(onItsWay); // now it does
+        stored.put(TeamUsageSettings.KEY_SENT_AT, java.time.Instant.now().minusSeconds(601).toString());
+        assertEquals(1, restarted(stored).uploadNow().get("uploaded"));
+        assertEquals(java.util.List.of("10", "25"), atTheSite);
+        assertEquals("", stored.get(TeamUsageSettings.KEY_SENT_AT));
+    }
+
+    @Test
+    void whenTheSiteWasNeverReachedTheUserCanTryAgainAtOnce() {
+        var stored = new java.util.concurrent.ConcurrentHashMap<String, String>();
+        onlyYesterdayIsLeft(stored);
+        when(accountService.uploadTeamUsage(anyString()))
+                .thenThrow(new AccountException(AccountException.Kind.NETWORK, "offline")).thenReturn(Map.of());
+        var upload = restarted(stored);
+        assertThrows(AccountException.class, upload::uploadNow);
+        assertEquals(1, upload.uploadNow().get("uploaded"));
+    }
+
+    @Test
+    void theButtonAndTheTimerNeverHaveTwoCopiesOfADayOnTheirWay() throws Exception {
+        var stored = new java.util.concurrent.ConcurrentHashMap<String, String>();
+        onlyYesterdayIsLeft(stored);
+        var sent = new java.util.concurrent.atomic.AtomicInteger();
+        when(accountService.uploadTeamUsage(anyString())).thenAnswer(i -> {
+            sent.incrementAndGet();
+            Thread.sleep(200);
+            return Map.of();
+        });
+        var upload = restarted(stored);
+        Thread timer = new Thread(upload::sync);
+        timer.start();
+        upload.uploadNow();
+        timer.join();
+        assertEquals(1, sent.get(), "the second round finds the day already uploaded");
+    }
+
+    private void onlyYesterdayIsLeft(Map<String, String> stored) {
+        stored.put(TeamUsageSettings.KEY_ENABLED, "true");
+        stored.put(TeamUsageSettings.KEY_UPLOADED_DATES, java.util.stream.IntStream.rangeClosed(2, 30)
+                .mapToObj(i -> LocalDate.now().minusDays(i).toString()).collect(java.util.stream.Collectors.joining(",")));
+        when(projectNameNotice.decided()).thenReturn(true);
+        when(projectNameNotice.granted()).thenReturn(true);
+    }
+
+    private TeamUsageUploadService restarted(Map<String, String> stored) {
+        var store = mock(com.checkba.service.SystemSettingService.class);
+        when(store.get(anyString(), any())).thenAnswer(i -> stored.getOrDefault(i.<String>getArgument(0), i.getArgument(1)));
+        org.mockito.Mockito.doAnswer(i -> stored.put(i.getArgument(0), i.getArgument(1))).when(store).set(anyString(), any());
+        return new TeamUsageUploadService(new TeamUsageSettings(store), rollupService, accountService,
+                localIdentity, teamSettingsCache, projectNameNotice);
     }
 }

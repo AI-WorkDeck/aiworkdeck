@@ -16,8 +16,8 @@ test('verify archive sends multipart with session and language but no JSON Conte
     return { ok: true, json: async () => ({ code: 0, data: { valid: true } }) }
   }
   const getAuthHeaders = () => ({ 'Content-Type': 'application/json', 'X-App-Language': 'en-US', 'X-Session-Id': 'test-session' })
-  const verify = new Function('fetch', 'getApiBaseUrl', 'getAuthHeaders', 't', `${code}; return verifyMatterArchive`)(
-    fetch, () => 'http://localhost:9696', getAuthHeaders, (k) => k)
+  const verify = new Function('fetch', 'getApiBaseUrl', 'getAuthHeaders', 't', 'noteResponse', `${code}; return verifyMatterArchive`)(
+    fetch, () => 'http://localhost:9696', getAuthHeaders, (k) => k, async () => null)
 
   assert.deepEqual(await verify(new Blob(['PK']), { projectId: 7 }), { valid: true })
   assert.equal(calls[0].url, 'http://localhost:9696/api/projects/7/archive/verify')

@@ -21,6 +21,8 @@ const LIVE = {
   rateLimited: ['errors', 'rateLimited'],
   modelUnavailable: ['errors', 'modelUnavailable'],
   serverError: ['errors', 'serverError'],
+  maintenance: ['errors', 'maintenance'],
+  maybeProcessed: ['errors', 'maybeProcessed'],
   requestOutcomeUncertain: ['errors', 'requestOutcomeUncertain'],
   unknown: ['errors', 'unknown'],
   localOnlyChat: ['errors', 'localOnlyChat'],

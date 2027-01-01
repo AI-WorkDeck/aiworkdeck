@@ -517,6 +517,58 @@ class MobileRelayClientHttpTest {
         assertEquals(1, bridgeBodies.size(), "令牌已持久化，不该重复桥接");
     }
 
+    /** The cloud stored the new name and only its answer was lost; the old name coming back must still be sent. */
+    @Test
+    void aDirectoryWhoseAnswerWasLostIsSentAgainEvenWhenItIsBackToTheLastConfirmedOne() {
+        Project project = projectRepository.findByUserIdOrderByCreatedAtDesc(7L).get(0);
+        String name = project.getName();
+        var status = new java.util.concurrent.atomic.AtomicInteger(200);
+        server.removeContext("/api/mobile/projects");
+        server.createContext("/api/mobile/projects", ex -> {
+            dirBodies.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] out = (status.get() == 200 ? "{\"code\":0,\"count\":1,\"totalCount\":1,\"truncated\":false}" : "<html>502</html>")
+                    .getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(status.get(), out.length);
+            ex.getResponseBody().write(out);
+            ex.close();
+        });
+        MobileRelayClientService svc = service();
+        svc.pushDirectory();
+        project.setName("Renamed fixture");
+        status.set(502);
+        svc.pushDirectory();
+        project.setName(name);
+        status.set(200);
+        svc.pushDirectory();
+        assertEquals(3, dirBodies.size());
+        assertTrue(dirBodies.get(2).contains(name));
+        assertTrue(dirBodies.get(2).contains("\"sourceUpdatedAt\""));
+        svc.pushDirectory();
+        assertEquals(3, dirBodies.size(), "Confirmed and unchanged: not sent again");
+    }
+
+    /** Refused as older than what the cloud has: sent again at once with a later time, and not taken for stored until it is. */
+    @Test
+    void aDirectoryRefusedAsOlderIsSentAgainAndNotTakenForStored() {
+        long newest = java.time.Instant.now().plusSeconds(240).toEpochMilli();
+        var refuse = new java.util.concurrent.atomic.AtomicInteger(3);
+        server.removeContext("/api/mobile/projects");
+        server.createContext("/api/mobile/projects", ex -> {
+            dirBodies.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            respond(ex, 200, refuse.getAndDecrement() > 0
+                    ? "{\"code\":1,\"reason\":\"OLDER_SOURCE\",\"newestSourceAt\":" + newest + ",\"message\":\"older\"}"
+                    : "{\"code\":0,\"count\":1,\"totalCount\":1,\"truncated\":false}");
+        });
+        MobileRelayClientService svc = service();
+        svc.pushDirectory();
+        assertEquals(2, dirBodies.size(), "Once more in the same round, not endlessly");
+        assertTrue(dirBodies.get(1).contains("\"sourceUpdatedAt\":\"" + java.time.Instant.ofEpochMilli(newest + 1) + "\""));
+        svc.pushDirectory();
+        assertEquals(4, dirBodies.size(), "Refused twice: still not stored, so the next round sends it");
+        svc.pushDirectory();
+        assertEquals(4, dirBodies.size(), "Stored and unchanged");
+    }
+
     @Test
     @DisplayName("助理自有工作区不进手机目录：与正式项目并存时只推正式项目，只有它时一条都不发")
     void pushDirectoryLeavesOutAssistantWorkspaces() {
@@ -1649,7 +1701,7 @@ class MobileRelayClientHttpTest {
             server.createContext("/api/mobile/backup/", ex -> {
                 String query = String.valueOf(ex.getRequestURI().getRawQuery());
                 if (ex.getRequestMethod().equals("DELETE")) {
-                    removed.add(query.replaceAll(".*fileId=", "")); respond(ex, 200, "{\"code\":0}");
+                    removed.add(query.replaceAll(".*fileId=|&.*", "")); respond(ex, 200, "{\"code\":0}");
                 } else if (ex.getRequestMethod().equals("GET")) {
                     // As the cloud does: only the copies this device made.
                     var mine = query.contains("deviceId=" + device) ? copies : List.of();

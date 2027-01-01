@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -60,6 +61,19 @@ class LlmErrorClassifierTest {
         assertEquals(LlmErrorClassifier.Kind.MODEL_UNAVAILABLE, kind);
         assertFalse(kind.retryable(), "重试多少次模型也不会回来");
         assertTrue(kind.failoverable(), "必须允许切模型");
+    }
+
+    @Test
+    @DisplayName("只有 502 表示可能已经处理过；500、503、504、断线都不是（dev-board#3198）")
+    void onlyA502MayHaveBeenProcessed() {
+        assertTrue(LlmErrorClassifier.isMaybeProcessed(new RuntimeException("x",
+                new dev.ai4j.openai4j.OpenAiHttpException(502, "Bad gateway"))));
+        assertTrue(LlmErrorClassifier.isMaybeProcessed(new RuntimeException("status code: 502; body: x")));
+        for (int code : new int[]{500, 503, 504, 429}) {
+            assertFalse(LlmErrorClassifier.isMaybeProcessed(new dev.ai4j.openai4j.OpenAiHttpException(code, "error 502 inside")), "HTTP " + code);
+        }
+        assertFalse(LlmErrorClassifier.isMaybeProcessed(new java.net.ConnectException("refused")));
+        assertFalse(LlmErrorClassifier.isMaybeProcessed((Throwable) null));
     }
 
     @Test
@@ -346,6 +360,46 @@ class LlmErrorClassifierTest {
         assertEquals("没有给出回答", LlmErrorClassifier.Kind.EMPTY_ANSWER.userFacingReason());
     }
 
+    /** dev-board#3198: the AI service answered with its maintenance body; the notice says so instead of "something went wrong". */
+    @Test
+    void maintenanceHasItsOwnNotice() {
+        var err = new RuntimeException("stream failed", new RuntimeException("status code: 503; body: {\"code\":503,\"maintenance\":{\"until\":null},\"message\":\"x\"}"));
+        assertEquals("maintenance", AiFailureNotices.keyFor(null, err));
+        assertNotEquals("maintenance", AiFailureNotices.keyFor(null, new RuntimeException("503 Service Unavailable")));
+        assertTrue(AiFailureNotices.text("maintenance").contains("正在维护"));
+        String body = "{\"maintenance\":{\"until\":null}}";
+        assertEquals("maintenance", AiFailureNotices.keyFor(null, new dev.ai4j.openai4j.OpenAiHttpException(503, body)));
+        // The same words in the body of another status are only quoted text
+        for (int status : new int[]{400, 500, 502}) {
+            assertNotEquals("maintenance", AiFailureNotices.keyFor(null, new dev.ai4j.openai4j.OpenAiHttpException(status, body)), "" + status);
+            assertNotEquals("maintenance", AiFailureNotices.keyFor(null, new RuntimeException("status code: " + status + " - " + body)), "" + status);
+        }
+    }
+
+    /** dev-board#3198: only HTTP 503 whose whole body is valid JSON with a maintenance object at the top level. */
+    @Test
+    void maintenanceTakesAValidBodyWithTheObjectAtTheTop() {
+        String body = "{\"code\":503,\"maintenance\":{\"until\":null}}";
+        assertTrue(LlmErrorClassifier.isMaintenance(new RuntimeException("x", new dev.ai4j.openai4j.OpenAiHttpException(503, body))));
+        for (String said : List.of("status code: 503; body: " + body, "HTTP 503 - " + body, "HTTP 503: " + body + "\n")) {
+            assertTrue(LlmErrorClassifier.isMaintenance(new RuntimeException(said)), said);
+        }
+        for (String other : List.of(
+                "<html><script>var x = {\"maintenance\": {}}</script></html>",   // a page that quotes it
+                "{\"error\":{\"maintenance\":{\"until\":null}}}",               // not at the top
+                "{\"error\":\"said {\\\"maintenance\\\": {}}\"}",                // inside a text
+                "{\"maintenance\":{\"until\":null}",                            // cut short
+                "{\"maintenance\":{\"until\":null}} <html></html>",             // something after it
+                "[" + body + "]", "{\"maintenance\":true}", "{\"maintenance\":null}")) {
+            assertFalse(LlmErrorClassifier.isMaintenance(new dev.ai4j.openai4j.OpenAiHttpException(503, other)), other);
+            assertFalse(LlmErrorClassifier.isMaintenance(new RuntimeException("status code: 503; body: " + other)), other);
+        }
+        // No HTTP status, or a 503 that is not the status
+        assertFalse(LlmErrorClassifier.isMaintenance(new RuntimeException(body)));
+        assertFalse(LlmErrorClassifier.isMaintenance(new RuntimeException("status code: 500; body: {\"error\":\"HTTP 503\"} " + body)));
+        assertFalse(LlmErrorClassifier.isMaintenance(new dev.ai4j.openai4j.OpenAiHttpException(500, "HTTP 503 " + body)));
+    }
+
     @Test
     @DisplayName("dev-board#3172：官网网关 409 service_unavailable 与 nginx 405 不算没扣费、不重试不换模型、走专属提示")
     void gatewayUncertain409AndNginx405AreNotSurelyUnchargedAndGetOwnNotice() {
@@ -468,7 +522,7 @@ class LlmErrorClassifierTest {
         // Direct channel (websiteGateway=false) keeps original notices for timeout/disconnect/502/OpenRouter 500
         assertEquals("networkUnreachable", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.TRANSIENT, readTimeout, false));
         assertEquals("networkUnreachable", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.TRANSIENT, connReset, false));
-        assertEquals("serverError", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.TRANSIENT, badGateway502, false));
+        assertEquals("maybeProcessed", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.TRANSIENT, badGateway502, false));
         assertEquals("serverError", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.TRANSIENT,
                 new dev.ai4j.openai4j.OpenAiHttpException(500, "{\"error\":{\"code\":500,\"message\":\"Provider returned error\"}}"), false));
 

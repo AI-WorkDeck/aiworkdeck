@@ -94,3 +94,5 @@ TRANSCRIBING/FAILED 时异步复核账户，覆盖内置面板、播放器和 vo
     （`localhost` / `127.0.0.0/8` / `::1`），主机判据用 IPv4 字面量正则而非前缀——`startsWith("127.")`
     会放行 `127.0.0.1.evil.com`。另外 `HttpAccountTransport` 固定 HTTP/1.1：JDK HttpClient 默认 HTTP_2，
     对明文地址先发 h2c 升级，Next 开发服务器收到后不回字节，上层只看到「无法连接服务器」。
+
+- **官网维护不是登录失效（dev-board#3198）**：官网答维护用的 503 时抛 `AccountException.serverDown`，信封带 `reason:"maintenance"`，保留连接与凭证；只有 401 才按失效处理。规则见 `.claude/agents/ref/eng-infra/server-maintenance.md`。

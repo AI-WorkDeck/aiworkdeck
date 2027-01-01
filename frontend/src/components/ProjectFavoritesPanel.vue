@@ -84,6 +84,7 @@ import { ICONS } from '@/config/icons.js'
 import { isDesktopHost } from '@/services/host.js'
 import { shouldAcceptResponse } from '@/utils/requestGeneration.js'
 import { favoriteKind } from '@/utils/personalCollections.js'
+import { errorText } from '@/utils/errorToast.js'
 
 export default {
 
@@ -264,7 +265,7 @@ export default {
         uni.showToast({ title: this.$t('panels.pfDeleteSuccess'), icon: 'success' })
       } catch (e) {
         console.error('删除收藏失败:', e)
-        uni.showToast({ title: this.$t('panels.pfDeleteFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('panels.pfDeleteFailed'), { fixed: true }), icon: 'none' })
       }
     }
   }

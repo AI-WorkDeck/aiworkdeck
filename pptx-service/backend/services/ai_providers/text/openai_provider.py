@@ -38,8 +38,10 @@ class OpenAITextProvider(TextProvider):
                 limits=httpx_mod.Limits(max_keepalive_connections=0, keepalive_expiry=0),
                 headers={"Connection": "close"},
             )
-        elif no_redirects and client_cls is not None:
-            http_client = client_cls(follow_redirects=False)
+        elif client_cls is not None:
+            # [checkba] dev-board#3198: the SDK repeats a 502 by itself; the hook stops that one
+            http_client = client_cls(event_hooks=image_policy.NO_RESEND_HOOKS,
+                                     **({'follow_redirects': False} if no_redirects else {}))
         self.client = OpenAI(
             api_key=api_key,
             base_url=api_base,

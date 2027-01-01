@@ -185,6 +185,7 @@ export default {
     "versionSaveBusy": "El historial de versiones está ocupado; los cambios aún no se han guardado. Inténtalo de nuevo en breve.",
     "localVersionSaveBusy": "El historial de versiones está ocupado; el resultado del guardado no está confirmado. Inténtalo de nuevo en breve.",
     "saveRetryScheduled": "No se pudo guardar; se reintentará automáticamente en {seconds} s",
+    "notSavedYet": "Aún no se ha guardado. Sus cambios siguen en esta ventana",
     "latestUnsaved": "Tus últimos cambios aún no se han guardado",
     "saveUnconfirmed": "No se pudo confirmar que se guardaran tus últimos cambios",
     "calcCellEditing": "Todavía se está editando una celda. Pulsa Intro y vuelve a guardar",
@@ -245,6 +246,7 @@ export default {
     "copying": "Guardando copia…",
     "copySaved": "Guardado como {name} (misma contraseña)",
     "copyFailed": "No se pudo guardar la copia: {reason}",
+    "copyUnsure": "No se sabe con certeza si se creó la copia. Compruebe la carpeta.",
     "readOnlyOldFormat": "Formato de Office antiguo (anterior a Office 97): solo lectura",
     "saveCopyPlain": "Guardar como .{ext} y abrir",
     "copySavedPlain": "Guardado como {name}",
@@ -428,6 +430,7 @@ export default {
     "preview": "Vista previa",
     "unsaved": "Sin guardar",
     "saveFailedRetry": "Error al guardar: pulsa para reintentar",
+    "notSavedRetry": "Aún no se ha guardado. Sus cambios siguen en esta ventana. Haga clic para reintentar",
     "search": {
       "find": "Buscar",
       "replace": "Reemplazar",

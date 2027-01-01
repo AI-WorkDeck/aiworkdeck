@@ -274,6 +274,17 @@ class PluginProjectAndBidLeadsControllerTest {
     }
 
     @Test
+    void bidLeadsSayMaintenanceInsteadOfNotOpen() {
+        mockPlugin("pitch-materials", true, null, List.of("network"));
+        when(bidLeadService.search(eq(USER_ID), any(), any())).thenThrow(GatewayException.maintenance());
+        ResponseEntity<Map<String, Object>> resp = bidLeadsController.invoke(
+                "pitch-materials", "search", Map.of("keywords", List.of("法律顾问")), SESSION);
+        assertEquals(HttpStatus.CONFLICT, resp.getStatusCode());
+        assertEquals("maintenance", resp.getBody().get("reason"));
+        assertEquals("正在维护，稍后恢复。", resp.getBody().get("message"));
+    }
+
+    @Test
     void bidLeadsControllerPassesTheShownPriceAndReportsAMissingOne() {
         mockPlugin("pitch-materials", true, null, List.of("network"));
         when(bidLeadService.search(eq(USER_ID), any(), eq("¥0.36 / 次")))

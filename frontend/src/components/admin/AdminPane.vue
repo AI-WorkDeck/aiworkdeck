@@ -2059,7 +2059,7 @@ export default {
           this.telemetrySettings.eventsEnabled = !!r.eventsEnabled
         }
       } catch (e) {
-        uni.showToast({ title: this.$t('admin.saveFailedPleaseRetry'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('admin.saveFailedPleaseRetry'), { fixed: true }), icon: 'none' })
         // 回读真实状态，避免开关显示与后端不一致
         this.loadTelemetry()
       } finally {
@@ -2734,7 +2734,7 @@ export default {
         // 新状态由 awd:consent-changed 写回（_onConsentChanged）
         await (this.crossBorderConsented ? withdrawCrossBorderConsent() : acceptCrossBorderConsent())
       } catch (e) {
-        uni.showToast({ title: this.$t('onboarding.unlock.consentFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('onboarding.unlock.consentFailed'), { fixed: true }), icon: 'none' })
       } finally {
         this.consentBusy = false
       }

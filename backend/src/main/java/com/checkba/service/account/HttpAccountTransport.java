@@ -4,6 +4,7 @@
 package com.checkba.service.account;
 
 import com.checkba.service.CompanyNetworkBlock;
+import com.checkba.service.ServerMaintenance;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -74,12 +75,15 @@ public class HttpAccountTransport implements AccountTransport {
             return reply(response);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return new Reply(Reply.NETWORK_FAILURE, null);
+            return new Reply(Reply.NETWORK_FAILURE, null, !"GET".equals(method)); // the app may be closing with the request on its way
         } catch (Exception e) {
             // 上层只会给用户一句「无法连接服务器」，具体死因必须留在日志里，否则无从排查。
             // URL 可以打，Key 只在 header 里，不会随异常信息泄露
             log.debug("账户请求失败 {} {}: {}", method, url, e.toString());
-            return new Reply(Reply.networkStatus(CompanyNetworkBlock.of(e)), null);
+            CompanyNetworkBlock block = CompanyNetworkBlock.of(e);
+            boolean maybeProcessed = block == null && !"GET".equals(method) && e instanceof java.io.IOException
+                    && !com.checkba.service.BackgroundRetry.neverSent(e);
+            return new Reply(Reply.networkStatus(block), null, maybeProcessed);
         }
     }
 
@@ -128,7 +132,9 @@ public class HttpAccountTransport implements AccountTransport {
     /** 代理的 407 不是官网的答复：当成连不上，别落进 4xx 被说成验证码或口令不对（dev-board#1918）。 */
     private static Reply reply(HttpResponse<String> response) {
         CompanyNetworkBlock block = CompanyNetworkBlock.of(response.statusCode());
-        return block == null ? new Reply(response.statusCode(), response.body()) : new Reply(Reply.networkStatus(block), null);
+        if (block == null) ServerMaintenance.note(String.valueOf(response.uri()), response.statusCode(), response.body());
+        boolean maybeProcessed = response.statusCode() == 502 && !"GET".equals(response.request().method());
+        return block == null ? new Reply(response.statusCode(), response.body(), maybeProcessed) : new Reply(Reply.networkStatus(block), null);
     }
 
     private static byte[] concat(byte[]... parts) {

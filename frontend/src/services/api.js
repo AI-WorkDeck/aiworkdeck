@@ -17,11 +17,15 @@ import { noticeLocalOnly } from '@/utils/localOnlyNotice.js'
 import { isPackageIconPath } from '@/config/pluginIcons.js'
 import { subscribeProjectFileChanges } from '@/utils/projectFileChanges.js'
 
+import { checkRemoteMaintenance, noteAnswer, noteResponse, noteXhr } from '@/services/maintenance.js'
 import { createCloudEpochGate, needsCloudEpoch } from '../../../shared/cloud-epoch.mjs'
 
 const cloudEpochGate = createCloudEpochGate((origin, header) => new Promise((resolve, reject) => {
-  uni.request({ url: origin + '/api/mobile/billing/cloud-state', method: 'GET', header,
+  const url = origin + '/api/mobile/billing/cloud-state'
+  uni.request({ url, method: 'GET', header,
     success(res) {
+      const down = noteAnswer(url, res.statusCode, res.data, res.header)
+      if (down) { reject(down); return }
       if (res.statusCode === 404) { resolve(null); return }
       if (res.statusCode !== 200 || (res.data?.code != null && res.data.code !== 0)) { reject(new Error(t('common.networkError'))); return }
       resolve(res.data?.data || res.data)
@@ -35,7 +39,7 @@ export async function getCloudWriteHeaders(url, method = 'POST', auth = getAuthH
   const base = getApiBaseUrl()
   let epoch
   try { epoch = await cloudEpochGate.headers(url, method, auth) }
-  catch { throw new Error(t('common.cloudAccessRefresh')) }
+  catch (e) { throw e?.maintenance ? e : new Error(t('common.cloudAccessRefresh')) }
   if (session !== getSessionId() || generation !== getCloudAccountGeneration() || base !== getApiBaseUrl()) throw new Error(t('common.cloudAccessRefresh'))
   return { ...auth, ...epoch }
 }
@@ -53,7 +57,7 @@ function cloudAccountChanged(result) {
 }
 // Only in-memory identity scoping; never persist or log the session value.
 const observeCloudConnectivity = createCloudConnectivity(() =>
-  JSON.stringify([getApiBaseUrl(), getSessionId(), getCloudAccountGeneration()]))
+  JSON.stringify([getApiBaseUrl(), getSessionId(), getCloudAccountGeneration()]), () => checkRemoteMaintenance())
 
 /**
  * 功能未配置时的统一引导（#18 T7）。
@@ -297,6 +301,11 @@ async function request(options) {
             }
           }
         }
+
+        // Server maintenance comes first: it is neither an expired sign-in nor an ordinary error.
+        // Also a request the server may have carried out before it broke off (502).
+        const down = noteAnswer(url, status, res.data, res.header, options.method);
+        if (down) { reject(down); return; }
 
         // A stale browser/device session must not poison the independent desktop account.
         const sessionRejected = res.data?.code === 4010 || (status === 401 && !accountAuthAttempt);
@@ -1402,6 +1411,8 @@ export async function importSkillMdZip(file, options = {}) {
     headers,
     body: form,
   });
+  const down = await noteResponse(resp.url, resp, 'POST');
+  if (down) throw down;
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || (data && data.code !== undefined && data.code !== 0)) {
     const err = new Error((data && data.message) || t('common.serviceErrorRetryLater'));
@@ -2011,7 +2022,7 @@ export function uploadAccountAvatar(filePath) {
             reject(new Error(t('common.parseResponseFailed')))
           }
         } else {
-          reject(new Error('HTTP Error ' + uploadFileRes.statusCode))
+          reject(noteAnswer(url, uploadFileRes.statusCode, uploadFileRes.data, undefined, 'POST') || new Error('HTTP Error ' + uploadFileRes.statusCode))
         }
       },
       fail: (err) => {
@@ -2426,7 +2437,7 @@ export function uploadAvatar(filePath) {
             reject(new Error(t('common.parseResponseFailed')))
           }
         } else {
-          reject(new Error('HTTP Error ' + uploadFileRes.statusCode))
+          reject(noteAnswer(url, uploadFileRes.statusCode, uploadFileRes.data, undefined, 'POST') || new Error('HTTP Error ' + uploadFileRes.statusCode))
         }
       },
       fail: (err) => {
@@ -2794,6 +2805,8 @@ export async function fetchPrintablePdf(projectId, fileId) {
     headers: getAuthHeaders() || {},
   })
   if (!res.ok) {
+    const down = await noteResponse(res.url, res)
+    if (down) throw down
     let message = ''
     try { message = (await res.json()).message || '' } catch (e) { /* 非 JSON 报错体 */ }
     throw new Error(message || `HTTP ${res.status}`)
@@ -2935,7 +2948,7 @@ export function listOfficeRecoveryDrafts(projectId, fileId) {
 export async function readOfficeRecoveryDraft(projectId, fileId, draft) {
   const url = `${getApiBaseUrl().replace(/\/$/, '')}/api/files/${fileId}/office-drafts/${encodeURIComponent(draft.id)}?projectId=${encodeURIComponent(projectId)}&documentSession=${encodeURIComponent(draft.context.documentSession)}&sha256=${encodeURIComponent(draft.sha256)}`
   const response = await fetch(url, { headers: getAuthHeaders(), cache: 'no-store' })
-  if (!response.ok) throw new Error('OFFICE_DRAFT_UNAVAILABLE')
+  if (!response.ok) throw (await noteResponse(url, response)) || new Error('OFFICE_DRAFT_UNAVAILABLE')
   const bytes = new Uint8Array(await response.arrayBuffer())
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('')
   if (bytes.length !== draft.size || hash !== draft.sha256) throw new Error('OFFICE_DRAFT_DAMAGED')
@@ -3377,7 +3390,7 @@ export async function saveClipboardFile(fileObj, type = 'FILE') {
           reject(new Error(t('common.parseResponseFailed')))
         }
       } else {
-        reject(new Error('HTTP Error ' + xhr.status))
+        reject(noteXhr(url, xhr, 'POST') || new Error('HTTP Error ' + xhr.status))
       }
     }
 
@@ -3422,7 +3435,7 @@ export function submitFeedback(payload, files = []) {
     if (sessionId) xhr.setRequestHeader('X-Session-Id', sessionId)
     xhr.onload = () => {
       if (xhr.status !== 200) {
-        reject(new Error(t('common.submitFailedWithStatus', { status: xhr.status })))
+        reject(noteXhr(xhr.responseURL, xhr, 'POST') || new Error(t('common.submitFailedWithStatus', { status: xhr.status })))
         return
       }
       try {
@@ -4230,6 +4243,8 @@ export async function continueProjectVersionMergeFile({ operationId, conversatio
     Object.entries(writeHeaders).forEach(([key, value]) => xhr.setRequestHeader(key, value))
     xhr.timeout = 180000
     xhr.onload = () => {
+      const down = noteXhr(url, xhr, 'POST')
+      if (down) { reject(down); return }
       try {
         const data = JSON.parse(xhr.responseText)
         if (xhr.status === 200 && data.code === 0) resolve(data)
@@ -4250,6 +4265,7 @@ export function getCheckpointRestoreWriteState(conversationId, fileId, restoreId
 
 /** requestId -> 认领到它时用的凭证。之后回报这条指令的结果都要带上，后端只认持有凭证的一方说「没有写入」。 */
 const wonClaims = new Map()
+const unansweredSuccesses = new Set()
 
 /**
  * 执行一条编辑器指令前向后端认领。返回 false = 不许执行：后端已经不等它了，或同一条已经认领过。
@@ -4270,7 +4286,10 @@ export async function claimEditorCommand(conversationId, requestId) {
       if (res?.mayRun !== true) return false
       wonClaims.set(requestId, claimToken)
       return true
-    } catch (e) { /* 没连上，再试一次 */ }
+    } catch (e) {
+      if (e?.maybeProcessed || e?.status === 502 || e?.maintenance) break // 可能已经处理，或正在维护：不再自动发第二次（dev-board#3198）
+      /* 没连上，再试一次 */
+    }
   }
   const error = t('agentStream.docStreamReasonBlocked')
   sendEditorResult(conversationId, requestId, false, { error, code: 'EDITOR_NOT_EXECUTED', retryable: true }, error, claimToken).catch(() => {})
@@ -4278,6 +4297,9 @@ export async function claimEditorCommand(conversationId, requestId) {
 }
 
 /**
+ * 一条指令只有一个结果：「做成了」那次回报得了 502 或维护中，执行处的 catch 随后报的「没做成」不发，
+ * 否则后端会以为没写入、让 AI 再写一遍（dev-board#3198）。
+ *
  * 发送编辑器操作结果到后端（双轨迁移：新路由 /editor-result；后端同版本起
  * 保留旧路由 /wps-result 别名供旧前端使用，见 docs/AI_ARCHITECTURE.md Phase 3）
  * @param {string} conversationId - 会话 ID
@@ -4288,6 +4310,7 @@ export async function claimEditorCommand(conversationId, requestId) {
  * @param {string} claimToken - 认领凭证；默认用认领时记下的那张
  */
 export function sendEditorResult(conversationId, requestId, success, data, error = null, claimToken = wonClaims.get(requestId)) {
+  if (!success && unansweredSuccesses.has(requestId)) return Promise.resolve(null)
   const sent = request({
     url: '/api/ai/agent/editor-result',
     method: 'POST',
@@ -4302,7 +4325,7 @@ export function sendEditorResult(conversationId, requestId, success, data, error
     header: { 'Content-Type': 'application/json' }
   })
   // 后端收下以后凭证就没用了；没送到的留着，重发还要带
-  sent.then(() => wonClaims.delete(requestId), () => {})
+  sent.then(() => wonClaims.delete(requestId), e => { if (success && (e?.maybeProcessed || e?.status === 502 || e?.maintenance)) unansweredSuccesses.add(requestId) })
   return sent
 }
 
@@ -4815,6 +4838,8 @@ export async function fetchVersionFileBytes(projectId, ref, path) {
   const baseUrl = getApiBaseUrl();
   const url = `${baseUrl.replace(/\/$/, '')}/api/projects/${projectId}/version/versions/${encodeURIComponent(ref)}/file-bytes?path=${encodeURIComponent(path)}`;
   const resp = await fetch(url, { headers: getAuthHeaders() });
+  const down = await noteResponse(url, resp);
+  if (down) throw down;
   const ct = resp.headers.get('content-type') || '';
   if (ct.includes('application/json')) {
     const j = await resp.json();
@@ -4926,7 +4951,7 @@ export async function postMergeResolveFile(projectId, { path, mode, decisions, b
     Object.entries(writeHeaders).forEach(([key, value]) => xhr.setRequestHeader(key, value))
     xhr.onload = () => {
       if (xhr.status !== 200) {
-        reject(new Error(t('common.submitFailedWithStatus', { status: xhr.status })))
+        reject(noteXhr(xhr.responseURL, xhr, 'POST') || new Error(t('common.submitFailedWithStatus', { status: xhr.status })))
         return
       }
       try {
@@ -4963,6 +4988,8 @@ export async function createComparisonFile(projectId, { bytes, name, baseFileId,
     Object.entries(writeHeaders).forEach(([key, value]) => xhr.setRequestHeader(key, value))
     xhr.timeout = timeoutMs
     xhr.onload = () => {
+      const down = noteXhr(xhr.responseURL, xhr, 'POST')
+      if (down) { reject(down); return }
       let data
       try { data = JSON.parse(xhr.responseText) } catch (e) {
         reject(new Error(t('common.parseResponseFailed')))
@@ -5815,6 +5842,8 @@ export async function exportMatterArchive(projectId, { sign } = {}) {
   });
   const contentType = resp.headers.get('content-type') || '';
   if (!resp.ok || contentType.includes('application/json')) {
+    const down = await noteResponse(url, resp, 'POST');
+    if (down) throw down;
     let msg = t('version.archiveExportFailed');
     try {
       const json = await resp.json();
@@ -5862,6 +5891,8 @@ export async function verifyMatterArchive(file, { projectId = null, publicKeyPem
     headers,
     body: form,
   });
+  const down = await noteResponse(endpoint, resp);
+  if (down) throw down;
   let payload = null;
   try {
     payload = await resp.json();

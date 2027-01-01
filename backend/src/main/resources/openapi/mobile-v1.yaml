@@ -128,7 +128,8 @@ components:
         usage: { type: object, additionalProperties: true, description: "code=4003（额度已满）附带的用量明细" }
         gatewayKind: { type: string, description: "code=1（平台网关失败）附带" }
         canUseOwnKey: { type: boolean, description: "code=1（平台网关失败）附带，是否可用自备 Key 绕过" }
-        reason: { type: string, description: 账户密码操作的机器错误码 }
+        reason: { type: string, description: "机器错误码：账户密码操作；/api/mobile/media 的 CAPTURE_ORGANIZING" }
+        newestSourceAt: { type: integer, format: int64, description: "reason=OLDER_SOURCE 附带：云端已有内容的时间（毫秒）" }
         kind:
           type: string
           enum: [DISABLED, UNAVAILABLE, NOT_CONNECTED, NOT_FOUND, REJECTED, REVIEW_ACCOUNT, ALREADY_PAID, IDEMPOTENCY_CONFLICT, password_login_required, MOVE_NOT_REGISTERED]
@@ -2279,6 +2280,7 @@ paths:
         - { name: path, in: query, required: true, schema: { type: string } }
         - { name: parentId, in: query, schema: { type: string } }
         - { name: sha256, in: query, required: true, schema: { type: string } }
+        - { name: sourceUpdatedAt, in: query, description: '桌面读取这份文件的时间；比云端已有的早就什么都不改，返回 code 1、reason=OLDER_SOURCE、newestSourceAt', schema: { type: string, format: date-time } }
       requestBody:
         required: true
         content:
@@ -2305,6 +2307,7 @@ paths:
         - { name: deviceId, in: query, required: true, schema: { type: string } }
         - { name: projectKey, in: query, required: true, schema: { type: string } }
         - { name: fileId, in: query, required: true, schema: { type: string } }
+        - { name: sourceUpdatedAt, in: query, description: '桌面决定删除的时间；比云端已有的早就什么都不改，返回 code 1、reason=OLDER_SOURCE、newestSourceAt', schema: { type: string, format: date-time } }
       responses:
         "200":
           description: 处理结果
@@ -2327,6 +2330,7 @@ paths:
                 deviceId: { type: string }
                 projectKey: { type: string }
                 totalCount: { type: integer }
+                sourceUpdatedAt: { type: string, format: date-time, description: 桌面读出清单的时间；比云端已有的早就什么都不改，返回 code 1、reason=OLDER_SOURCE、newestSourceAt }
                 files:
                   type: array
                   items: { $ref: '#/components/schemas/TransferFile' }
@@ -2752,6 +2756,7 @@ paths:
               properties:
                 deviceId: { type: string }
                 deviceName: { type: string, nullable: true }
+                sourceUpdatedAt: { type: string, format: date-time, description: 桌面端读出这份目录的时间，可选；比云端已有的早就什么都不改，返回 code 1、reason=OLDER_SOURCE、newestSourceAt }
                 projects:
                   type: array
                   items:
@@ -2777,7 +2782,7 @@ paths:
   /api/mobile/media:
     post:
       summary: 手机采集归档（幂等键 clientMediaId）
-      description: deviceId=cloud 时 projectKey 为目录返回的云项目编号，保存至订阅持久云空间并立即 delivered；其他设备走 ACK 即删的临时中转。organize=true 明确同意按账户现有额度调用低成本辅助模型预读（照片/视频30秒、录音60秒有界；录音仅前30秒抽样），按固定规则命名并打标签；不改变原字节。结果按账户和采集UUID持久化，重试不再次调用模型；失败/跳过保留原名上传，未知结果先重试同UUID，不承诺失败无费用。处理中并发重试返回业务错误，需稍后使用同UUID重试。
+      description: deviceId=cloud 时 projectKey 为目录返回的云项目编号，保存至订阅持久云空间并立即 delivered；其他设备走 ACK 即删的临时中转。organize=true 明确同意按账户现有额度调用低成本辅助模型预读（照片/视频30秒、录音60秒有界；录音仅前30秒抽样），按固定规则命名并打标签；不改变原字节。结果按账户和采集UUID持久化，重试不再次调用模型；失败/跳过保留原名上传，未知结果先重试同UUID，不承诺失败无费用。同一件仍在整理时再次上传返回 code=1、reason=CAPTURE_ORGANIZING（只在这一种情况下带），稍后使用同UUID重试；整理超过120秒没有结果的，再次上传按原名保存、不再调用模型。
       parameters: [{ $ref: '#/components/parameters/SessionId' }]
       requestBody:
         required: true

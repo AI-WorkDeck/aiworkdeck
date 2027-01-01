@@ -22,7 +22,7 @@
 
 <script>
 import {
-  recorderState, stopRecording, pauseRecording, resumeRecording, formatSeconds, isRecordingActive
+  recorderState, stopRecording, pauseRecording, resumeRecording, formatSeconds, isRecordingActive, resumeLeftTakes
 } from '@/utils/meetingRecorder.js'
 // 挂在页面树之外（独立 app 实例），不保证有 this.$t，用模块级翻译入口
 import { t } from '@/i18n'
@@ -43,6 +43,14 @@ export default {
       return formatSeconds(this.state.seconds)
     }
   },
+  watch: {
+    // 面板没开着也要让用户知道（dev-board#3198）
+    'state.unsent'(unsent) {
+      if (!unsent) return
+      try { uni.showToast({ title: t(this.state.unsentKept ? 'meeting.uploadHeldKept' : 'meeting.uploadHeld'), icon: 'none', duration: 5000 }) } catch (e) { /* ignore */ }
+    }
+  },
+  mounted() { resumeLeftTakes() },
   methods: {
     t,
     togglePause() {

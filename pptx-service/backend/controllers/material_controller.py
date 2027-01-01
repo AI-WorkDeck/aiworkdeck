@@ -5,6 +5,7 @@ from flask import Blueprint, request, current_app, send_file
 from models import db, Project, Material, Task
 from utils import success_response, error_response, not_found, bad_request
 from services import FileService
+from services.ai_providers.image import image_policy
 from services.ai_service_manager import get_ai_service
 from services.task_manager import task_manager, generate_material_image_task
 from pathlib import Path
@@ -46,11 +47,12 @@ def _generate_image_caption(filepath: str) -> str:
         caption_model = current_app.config.get('IMAGE_CAPTION_MODEL', 'gemini-3-flash-preview')
 
         if provider_format == 'openai':
-            from openai import OpenAI
+            from openai import DefaultHttpxClient, OpenAI
             api_key = current_app.config.get('OPENAI_API_KEY', '')
             if not api_key:
                 return ""
             client = OpenAI(
+                http_client=DefaultHttpxClient(event_hooks=image_policy.NO_RESEND_HOOKS),  # [checkba] a 502 is not sent again
                 api_key=api_key,
                 base_url=current_app.config.get('OPENAI_API_BASE') or None
             )

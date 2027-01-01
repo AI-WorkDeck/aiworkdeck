@@ -411,6 +411,7 @@ public class ImAgentService {
             case NETWORK -> com.checkba.service.LangText.of("账户服务暂时无法连接，请稍后重试", "Account service is temporarily unreachable; please try again later");
             default -> com.checkba.service.LangText.of("账户暂时无法使用AI，请检查账户设置后重试", "Account cannot use AI right now; please check your account settings and try again");
         };
+        if (failure instanceof com.checkba.service.platform.GatewayException gateway && gateway.isMaintenance()) return gateway.getMessage();
         if (failure instanceof com.checkba.service.platform.GatewayException gateway) return switch(gateway.getKind()) {
             case NO_CREDITS -> com.checkba.service.account.TopUp.text("creditsUsedUp", "账户余额不足，充值后重试", "Your balance is insufficient; please top up and try again");
             case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.branded("请重新连接[[brand]]账户后重试", "Please reconnect your [[brand]] account and try again");

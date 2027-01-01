@@ -26,7 +26,7 @@
           <!-- 保存状态：成功不出声（同 LOWA 口径，成功提示只会闪变打扰）；
                「未保存」小字常显、失败醒目并给当场重试。 -->
           <view v-if="saveFailed" class="ptx-save-failed" role="button" @tap="save">
-            {{ $t('editor.plainText.saveFailedRetry') }}
+            {{ $t(saveHeld ? 'editor.plainText.notSavedRetry' : 'editor.plainText.saveFailedRetry') }}
           </view>
           <text v-else-if="dirty || saving" class="ptx-dirty">{{ $t('editor.plainText.unsaved') }}</text>
         </view>
@@ -99,9 +99,13 @@ import { reanchorComment, buildPlanReviewPrompt } from '@/utils/planReview.js'
 import { createReviewExtensions } from '@/utils/planReviewExtensions.js'
 import PlanReviewBar from './PlanReviewBar.vue'
 import PlanReviewComments from './PlanReviewComments.vue'
+import { errorText } from '@/utils/errorToast.js'
 
 const AUTOSAVE_DELAY = 3000
-const RETRY_DELAY = 15000
+// 保存失败后的自动再存：间隔逐次拉长。502 = 请求交给了服务器、回答没收到，可能已经存上（dev-board#3198）：
+// 带保存序号再存，晚到的旧内容盖不掉新的；到上限后停下，明说还没存上，由用户重试。
+const RETRY_DELAYS = [15000, 30000, 60000]
+const MAX_UNCONFIRMED_SAVES = 8
 const REVIEW_STATS_DELAY = 200
 
 // 已经用来开过审阅的 review prop 对象（按对象身份）。标签切走即销毁本组件、切回来重挂载时
@@ -186,6 +190,7 @@ export default {
       dirty: false,
       saving: false,
       saveFailed: false,
+      saveHeld: false, // 自动再存到上限，停下等用户重试
       previewMode: false,
       previewHtml: '',
       reviewRecord: null,        // 后端审阅记录 { id, fileId, conversationId, artifactId, status, baselineText, ... }
@@ -354,7 +359,7 @@ export default {
       try {
         this._inflight = this._vault.save(content)
         await this._inflight
-        this.saveFailed = false
+        this.noteSaved()
         if (this._seq === seq) this.dirty = false
         else this.scheduleSave()
         return true
@@ -362,10 +367,7 @@ export default {
         console.warn('[PlainTextEditor] vault save failed:', e)
         this.saveFailed = true
         // 冲突（别处改过）不自动重试：交给宿主让用户选保留哪一份
-        if (!(e && e.conflict)) {
-          clearTimeout(this._retryTimer)
-          this._retryTimer = setTimeout(() => { this._retryTimer = null; if (this.dirty) this.save() }, RETRY_DELAY)
-        }
+        if (!(e && e.conflict)) this.scheduleRetry(e)
         return false
       } finally {
         this._inflight = null
@@ -488,6 +490,26 @@ export default {
       this._saveTimer = setTimeout(() => { this._saveTimer = null; this.save() }, AUTOSAVE_DELAY)
     },
 
+    scheduleRetry(e) {
+      clearTimeout(this._retryTimer)
+      this._retryTimer = null
+      this._failedSaves = (this._failedSaves || 0) + 1
+      if (e?.status === 502) this._unconfirmedSaves = (this._unconfirmedSaves || 0) + 1
+      this.saveHeld = e?.status === 502 && this._unconfirmedSaves >= MAX_UNCONFIRMED_SAVES
+      if (this.saveHeld) return
+      this._retryTimer = setTimeout(() => { this._retryTimer = null; if (this.dirty) this.save() },
+        RETRY_DELAYS[Math.min(this._failedSaves, RETRY_DELAYS.length) - 1])
+    },
+
+    noteSaved() {
+      clearTimeout(this._retryTimer)
+      this._retryTimer = null
+      this.saveFailed = false
+      this.saveHeld = false
+      this._failedSaves = 0
+      this._unconfirmedSaves = 0
+    },
+
     getText() {
       return this._view ? this._view.state.doc.toString() : ''
     },
@@ -519,7 +541,7 @@ export default {
         await this._inflight
         published = true
         uni.$emit('awd:file-saved', { projectId: savedProjectId, fileId: savedFileId })
-        this.saveFailed = false
+        this.noteSaved()
         // 保存期间又有输入的话保持脏、让防抖继续跑；没有才清脏
         if (this._seq === seq) this.dirty = false
         else this.scheduleSave()
@@ -527,8 +549,7 @@ export default {
       } catch (e) {
         console.warn('[PlainTextEditor] save failed:', e)
         this.saveFailed = true
-        clearTimeout(this._retryTimer)
-        this._retryTimer = setTimeout(() => { this._retryTimer = null; if (this.dirty) this.save() }, RETRY_DELAY)
+        this.scheduleRetry(e)
         return false
       } finally {
         saveLease.finish(published)
@@ -542,7 +563,10 @@ export default {
       if (!id) return Promise.reject(new Error('no file id'))
       const mime = this.isMarkdown ? 'text/markdown' : 'text/plain'
       const blob = new Blob([content], { type: mime + ';charset=utf-8' })
-      const url = getFileWriteUrl(id)
+      if (!this._saveSessionId) this._saveSessionId = globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-')
+      this._saveSeq = (this._saveSeq || 0) + 1
+      const target = getFileWriteUrl(id)
+      const url = target + (target.includes('?') ? '&' : '?') + 'saveSession=' + encodeURIComponent(this._saveSessionId) + '&saveSeq=' + this._saveSeq
       const headers = await getCloudWriteHeaders(url)
       if (id !== this.fileRef()) throw new Error(this.$t('editor.saveCancelled'))
       return new Promise((resolve, reject) => {
@@ -552,7 +576,7 @@ export default {
         xhr.open('POST', url, true)
         xhr.timeout = 60000
         Object.keys(headers).forEach((k) => { if (k.toLowerCase() !== 'content-type') xhr.setRequestHeader(k, headers[k]) })
-        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve(xhr.response) : reject(new Error('HTTP ' + xhr.status)))
+        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve(xhr.response) : reject(Object.assign(new Error('HTTP ' + xhr.status), { status: xhr.status })))
         xhr.onerror = () => reject(new Error('network error'))
         xhr.ontimeout = () => reject(new Error('timeout'))
         xhr.send(form)
@@ -667,7 +691,7 @@ export default {
         this.applyReviewSnapshot(snap)
       } catch (e) {
         console.warn('[PlainTextEditor] load review failed:', e)
-        if (req) uni.showToast({ title: this.$t('editor.planReview.openFailed'), icon: 'none' })
+        if (req) uni.showToast({ title: errorText(e, this.$t('editor.planReview.openFailed'), { fixed: true }), icon: 'none' })
       }
     },
 
@@ -727,7 +751,7 @@ export default {
         this.refreshReviewStats()
       } catch (e) {
         console.warn('[PlainTextEditor] add comment failed:', e)
-        uni.showToast({ title: this.$t('editor.planReview.commentFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('editor.planReview.commentFailed'), { fixed: true }), icon: 'none' })
       } finally {
         this.reviewCommentSaving = false
       }
@@ -742,7 +766,7 @@ export default {
         this.refreshReviewStats()
       } catch (e) {
         console.warn('[PlainTextEditor] delete comment failed:', e)
-        uni.showToast({ title: this.$t('editor.planReview.commentFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('editor.planReview.commentFailed'), { fixed: true }), icon: 'none' })
       }
     },
 
@@ -830,7 +854,7 @@ export default {
         this.exitReviewMode('submitted')
       } catch (e) {
         console.warn('[PlainTextEditor] submit review failed:', e)
-        uni.showToast({ title: this.$t('editor.planReview.submitFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('editor.planReview.submitFailed'), { fixed: true }), icon: 'none' })
       } finally {
         this.reviewSubmitting = false
       }
@@ -869,7 +893,7 @@ export default {
         this._discarding = false
         // 没放弃成功：本地修订仍是用户的内容，照常存
         if (this.dirty) this.scheduleSave()
-        uni.showToast({ title: this.$t('editor.planReview.discardFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('editor.planReview.discardFailed'), { fixed: true }), icon: 'none' })
       } finally {
         this._discarding = false
         this.reviewSubmitting = false

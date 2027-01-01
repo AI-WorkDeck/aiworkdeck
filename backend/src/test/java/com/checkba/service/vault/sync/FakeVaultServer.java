@@ -213,6 +213,9 @@ final class FakeVaultServer {
 
         @Override
         public WriteResult putAttachment(String vaultId, String path, byte[] bytes, long base, String key) {
+            Runnable during = duringNextPut;
+            duringNextPut = null;
+            if (during != null) during.run();
             return put(path, bytes, base, key);
         }
 

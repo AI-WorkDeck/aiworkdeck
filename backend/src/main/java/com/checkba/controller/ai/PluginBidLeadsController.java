@@ -109,6 +109,12 @@ public class PluginBidLeadsController {
      * session-expiry logouts (never emits HTTP 401 or phrases like "登录失效"/"未授权"/"请重新登录").
      */
     private static ResponseEntity<Map<String, Object>> mapGatewayException(GatewayException e) {
+        if (e.isMaintenance()) {
+            Map<String, Object> body = error("MAINTENANCE", e.getMessage());
+            body.put("reason", e.getReason());
+            com.checkba.service.ServerMaintenance.addUntil(body, e.getReason());
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+        }
         GatewayException.Kind kind = e.getKind() == null ? GatewayException.Kind.UPSTREAM_FAILED : e.getKind();
         return switch (kind) {
             case NOT_CONNECTED, UNAUTHORIZED -> ResponseEntity.status(HttpStatus.CONFLICT)

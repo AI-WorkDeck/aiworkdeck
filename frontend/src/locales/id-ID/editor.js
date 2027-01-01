@@ -185,6 +185,7 @@ export default {
     "versionSaveBusy": "Riwayat versi sedang sibuk; perubahan belum disimpan. Silakan coba lagi sesaat.",
     "localVersionSaveBusy": "Riwayat versi sedang sibuk; hasil penyimpanan belum terkonfirmasi. Silakan coba lagi sesaat.",
     "saveRetryScheduled": "Gagal menyimpan; akan dicoba lagi otomatis dalam {seconds} dtk",
+    "notSavedYet": "Belum tersimpan. Perubahan Anda masih ada di jendela ini",
     "latestUnsaved": "Perubahan terakhir Anda belum disimpan",
     "saveUnconfirmed": "Tidak dapat memastikan perubahan terbaru Anda telah disimpan",
     "calcCellEditing": "Sel masih sedang diedit. Tekan Enter, lalu simpan lagi",
@@ -245,6 +246,7 @@ export default {
     "copying": "Menyimpan salinan…",
     "copySaved": "Disimpan sebagai {name} (kata sandi sama)",
     "copyFailed": "Gagal menyimpan salinan: {reason}",
+    "copyUnsure": "Belum pasti apakah salinan sudah dibuat. Silakan periksa foldernya.",
     "readOnlyOldFormat": "Format Office lama (sebelum Office 97) — hanya baca",
     "saveCopyPlain": "Simpan sebagai .{ext} dan buka",
     "copySavedPlain": "Disimpan sebagai {name}",
@@ -428,6 +430,7 @@ export default {
     "preview": "Pratinjau",
     "unsaved": "Belum disimpan",
     "saveFailedRetry": "Gagal menyimpan - ketuk untuk mencoba lagi",
+    "notSavedRetry": "Belum tersimpan. Perubahan Anda masih ada di jendela ini. Klik untuk mencoba lagi",
     "search": {
       "find": "Cari",
       "replace": "Ganti",

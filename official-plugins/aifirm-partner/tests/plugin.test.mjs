@@ -72,7 +72,7 @@ test('manifest: unique panel-only tools, the JAR it declares, views, connection 
   // US office only (dev-board#2056): since the Draft AI split (2026-11-28) the server serves AI WorkDeck lawyers the
   // US office alone; office=tw calls answer 404 unknown_office (the 台北 tab's "Service returned HTTP 404").
   assert.match(firm, /"offices":\["sv"\]/)
-  assert.equal(manifest.version, '1.0.16')
+  assert.equal(manifest.version, '1.0.17')
   assert.equal(manifest.minHostVersion, '0.89.0')
   assert.equal(conn.auth.type, 'awd-account')
   assert.equal(conn.operations.marketplacePreview.anonymousFallback, true)
@@ -169,7 +169,7 @@ test('framing calls (#2069 B3b): every fr.* key defined; a booked call goes on t
   assert.deepEqual([...used].filter((k) => !('panel.m.fr.' + k in zh)), [])
   assert.match(fr, /'calendar', 'create', \{ data: \{ projectId: F\.cal\.project, type: 'MEETING'/)
   assert.match(fr, /const callKey = \(m\) => m\.id \+ '@' \+ m\.consult\.scheduledAt/)
-  assert.match(fr, /if \(F\.cal\.project && !rec\.task\)/, 'never twice, never before a project is chosen')
+  assert.match(fr, /if \(F\.cal\.project && !rec\.task && !rec\.unsure\)/, 'never twice, never before a project is chosen')
   assert.match(fr, /notifications\.publish\(\{ eventKey: 'framing\/' \+ k/)
   assert.doesNotMatch(fr, /'voice'/, 'recording needs the speech permission; not in this port')
   assert.ok(!manifest.permissions.includes('speech'))
@@ -263,7 +263,7 @@ test('film-prep polish (#2069): count-aware reshare, answered question chip, qui
   assert.equal(en['panel.m.changes.editedOne'], 'You changed 1 item since sharing. Share again.')
   assert.equal(en['panel.m.changes.reply.askedUpdated'], 'Client asked: {text} · Updated')
   assert.ok(!('panel.m.changes.edited' in en), 'the count-less line is gone')
-  assert.match(fr, /if \(F\.cal && F\.cal\.project && !F\.calErr\[k\] && !F\.calChange\)/)
+  assert.match(fr, /if \(F\.cal && F\.cal\.project && !failed && !F\.calChange\)/)
   assert.match(fr, /t\('calChange'\)/)
   assert.equal(en['panel.m.fr.calOn'], 'On the calendar: {project}')
 })

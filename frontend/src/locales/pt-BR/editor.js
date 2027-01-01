@@ -185,6 +185,7 @@ export default {
     "versionSaveBusy": "O histórico de versões está ocupado; as alterações ainda não foram salvas. Tente novamente em instantes.",
     "localVersionSaveBusy": "O histórico de versões está ocupado; o resultado do salvamento não foi confirmado. Tente novamente em instantes.",
     "saveRetryScheduled": "Falha ao salvar; nova tentativa automática em {seconds} s",
+    "notSavedYet": "Ainda não foi salvo. Suas alterações continuam nesta janela",
     "latestUnsaved": "Suas últimas alterações ainda não foram salvas",
     "saveUnconfirmed": "Não foi possível confirmar que suas últimas alterações foram salvas",
     "calcCellEditing": "Uma célula ainda está sendo editada. Pressione Enter e salve novamente",
@@ -245,6 +246,7 @@ export default {
     "copying": "Salvando cópia…",
     "copySaved": "Salvo como {name} (mesma senha)",
     "copyFailed": "Não foi possível salvar a cópia: {reason}",
+    "copyUnsure": "Não é possível saber se a cópia foi criada. Verifique a pasta.",
     "readOnlyOldFormat": "Formato do Office antigo (anterior ao Office 97) — somente leitura",
     "saveCopyPlain": "Salvar como .{ext} e abrir",
     "copySavedPlain": "Salvo como {name}",
@@ -428,6 +430,7 @@ export default {
     "preview": "Pré-visualização",
     "unsaved": "Não salvo",
     "saveFailedRetry": "Falha ao salvar — toque para tentar novamente",
+    "notSavedRetry": "Ainda não foi salvo. Suas alterações continuam nesta janela. Clique para tentar de novo",
     "search": {
       "find": "Localizar",
       "replace": "Substituir",

@@ -510,7 +510,7 @@ public class DocInsightService {
                 // 可重试类（超时、瞬时 5xx、本机暂时连不上）在服务端自己重试一次再报失败：
                 // 把重试推给用户，等于让他再等一轮并自己判断「是不是该重试」（D4 现场）。
                 // 走网站网关时不自动重发（dev-board#3172），直接报失败供用户手动重试。
-                boolean retrying = !websiteGateway && isRetryableDeepReason(reason)
+                boolean retrying = !websiteGateway && isRetryableDeepReason(reason) && !LlmErrorClassifier.isMaybeProcessed(e)
                         && deadline - nanoTime.getAsLong() >= deepBudget.minAttemptNanos() && run.tryRetry();
                 if (!retrying) run.fail(reason);
                 logDeepFailure(index, total, chunk, reason,

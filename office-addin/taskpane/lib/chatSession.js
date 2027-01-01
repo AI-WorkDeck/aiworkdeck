@@ -20,6 +20,7 @@ import {
 import { isReadOnlyCommand, captureDocumentBytes, sha256Hex } from './docSnapshot.js'
 import { t, getLang, getLangTag } from './i18n.js'
 import { errorText } from './errorText.js'
+import { serverMaintenance, maintenanceText, onServerRecovered } from './maintenance.js'
 import { sellsTopUp } from './site.js'
 import { formatOwnAiError } from './ownAiError.js'
 import {
@@ -469,6 +470,70 @@ function sessionIdentityKey(settings, pid) {
   return `${cfg.serverUrl || ''}|${cfg.token || ''}|${pid || ''}|${docScope()}`
 }
 
+/** 服务器维护中没取到历史（dev-board#3198）：会话不是空的，界面照实说在维护，恢复后再取 */
+export const historyWaiting = ref(false)
+let waitingHistoryLoad = null
+/** 维护中没补取到正文的空气泡 {target, gen}，恢复后再取一次 */
+let waitingBubble = null
+
+function resetWaiting() {
+  historyWaiting.value = false
+  waitingHistoryLoad = null
+  waitingBubble = null
+}
+
+/** 取回既有会话的历史并显示。返回 false 表示等的时候会话身份变了，结果作废。 */
+async function restoreHistory(settings, convId, gen) {
+  let history
+  try {
+    history = await fetchConversationHistory(settings, convId)
+  } catch (e) {
+    if (!e?.maintenance) throw e
+    if (gen !== generation) return false
+    historyWaiting.value = true
+    // 还不知道有没有落库消息：当作有，免得恢复后一次 403 就把会话 ID 换掉
+    conversationPersisted = true
+    return true
+  }
+  if (gen !== generation) return false
+  historyWaiting.value = false
+  // 服务端有落库消息 = 这条会话是真实存在的，之后再 403 就不是「已失效」而是归属问题
+  conversationPersisted = history.length > 0
+  if (history.length) {
+    messages.value = historyToMessages(history)
+    sealStaleQuestions()
+    bumpScroll()
+  }
+  return true
+}
+
+/** 补取维护中没取到的历史；恢复处理与发送同时来时共用一次 */
+function fetchWaitingHistory() {
+  if (waitingHistoryLoad) return waitingHistoryLoad
+  const load = restoreHistory(ctx.settings, conversationId, generation)
+    .finally(() => { if (waitingHistoryLoad === load) waitingHistoryLoad = null })
+  waitingHistoryLoad = load
+  return load
+}
+
+onServerRecovered(async () => {
+  if (!ctx.projectId || !ctx.settings || !isConfigured(ctx.settings)) return
+  const gen = generation
+  if (!modelCatalog.value) refreshCatalogs()
+  try {
+    if (historyWaiting.value) await fetchWaitingHistory()
+    if (gen !== generation || historyWaiting.value) return
+    if (waitingBubble && waitingBubble.gen === gen) recoverEmptyBubble(waitingBubble.target)
+    waitingBubble = null
+    if (connection) return await connection.resume()
+    if (conversationPersisted && !streaming.value) restorePending = true
+    await preconnect()
+  } catch (e) {
+    if (gen === generation) restorePending = false
+    console.warn('[Addin] 服务器恢复后重连失败', e)
+  }
+})
+
 export async function activateSession({ settings, projectId }) {
   ctx.settings = settings
   const pid = projectId || ''
@@ -480,6 +545,7 @@ export async function activateSession({ settings, projectId }) {
   forceDocumentRebind = false
   ctx.projectId = pid
   const gen = ++generation
+  resetWaiting()
 
   closeConsent()
   // 换了项目或账户：旧会话的连接与消息一律丢弃
@@ -514,15 +580,7 @@ export async function activateSession({ settings, projectId }) {
   const stored = recallConversation(pid)
   if (stored) {
     setConversationId(stored)
-    const history = await fetchConversationHistory(settings, stored)
-    if (gen !== generation) return
-    // 服务端有落库消息 = 这条会话是真实存在的，之后再 403 就不是「已失效」而是归属问题
-    conversationPersisted = history.length > 0
-    if (history.length) {
-      messages.value = historyToMessages(history)
-      sealStaleQuestions()
-      bumpScroll()
-    }
+    if (!(await restoreHistory(settings, stored, gen))) return
     // 本次建连属于「回灌」，首个 run_state 是权威状态（见 handleRunState）
     restorePending = true
   }
@@ -822,7 +880,7 @@ export async function uploadLocalFiles(fileList) {
     const created = await ensureAddinDefaultProject(ctx.settings)
     if (created) pid = String(created.id)
   }
-  if (!pid) {
+  if (!pid && !serverMaintenance.active) {
     banner.value = t('noProjectBanner')
     return
   }
@@ -836,6 +894,12 @@ export async function uploadLocalFiles(fileList) {
     if ((file.size || 0) > UPLOAD_MAX_BYTES) {
       entry.status = 'failed'
       entry.error = t('uploadTooLarge')
+      continue
+    }
+    if (!pid) {
+      // 维护中定不下存进哪个项目：文件留在条目上，恢复后点重试
+      entry.status = 'failed'
+      entry.error = t('uploadFailed')
       continue
     }
     tasks.push(runUpload(entry))
@@ -864,7 +928,9 @@ async function runUpload(entry) {
     }
   } catch (e) {
     entry.status = 'failed'
+    // 维护由顶部状态条说明；条目上的字在恢复后还留着，只写没传成
     entry.error = errorText(e, t('uploadFailed'))
+    if (e?.maintenance) entry.error = t('uploadFailed')
   }
 }
 
@@ -877,6 +943,8 @@ export async function retryUpload(key) {
   if (!entry || entry.status !== 'failed') return
   // 超限的重试没有意义（文件没变），保持失败态等用户移除
   if ((entry.file.size || 0) > UPLOAD_MAX_BYTES) return
+  if (!entry.projectId) entry.projectId = ctx.projectId
+  if (!entry.projectId) return
   entry.status = 'uploading'
   entry.error = ''
   await runUpload(entry)
@@ -904,6 +972,7 @@ export async function switchConversation(convId) {
   if (!ctx.projectId || !ctx.settings || !isConfigured(ctx.settings)) return
   if (streaming.value) return
   const gen = ++generation
+  resetWaiting()
   closeConnection()
   messages.value = []
   currentAssistant = null
@@ -916,14 +985,7 @@ export async function switchConversation(convId) {
   resetDocCache()
   setConversationId(convId)
   rememberConversation(convId)
-  const history = await fetchConversationHistory(ctx.settings, convId)
-  if (gen !== generation) return
-  conversationPersisted = history.length > 0
-  if (history.length) {
-    messages.value = historyToMessages(history)
-    sealStaleQuestions()
-    bumpScroll()
-  }
+  if (!(await restoreHistory(ctx.settings, convId, gen))) return
   restorePending = true
   try {
     await preconnect()
@@ -1333,6 +1395,14 @@ async function recoverEmptyBubble(target) {
         break // 只认最后一条助手消息，再往前就是上一轮了
       }
     } catch (e) {
+      if (gen !== generation || conversationId !== convId) return
+      if (e?.maintenance) {
+        waitingBubble = { target, gen }
+        target.notice = maintenanceText()
+        target.done = true
+        bumpScroll()
+        return
+      }
       console.warn('[Addin] 空气泡补取历史失败', e)
     }
   }
@@ -2175,6 +2245,18 @@ export async function send(overrideText, sendOpts) {
   // 「等你回答/等你确认」的提示随本轮发送作废，别悬在下一轮的流式过程里
   notice.value = ''
   if (!ctx.settings || !isConfigured(ctx.settings)) return { needSettings: true }
+  if (historyWaiting.value) {
+    const gen = generation
+    await fetchWaitingHistory()
+    if (gen !== generation) return { needSettings: false }
+  }
+  if (historyWaiting.value || (!ctx.projectId && serverMaintenance.active)) {
+    // 还在维护：原文留在输入框里，给「重试」；为什么发不出由顶部状态条说明
+    if (override !== null && !input.value.trim()) input.value = override
+    banner.value = t('sendFailed')
+    sendFailed.value = true
+    return { needSettings: false }
+  }
   if (!ctx.projectId) {
     banner.value = t('noProjectBanner')
     return { needSettings: false }
@@ -2346,6 +2428,8 @@ export async function acceptConsent() {
 function sendErrorText(e) {
   const status = e && e.status
   if (e && e.authExpired) return t('sessionExpired')
+  // 维护由顶部状态条说明；这句在恢复后还留在横幅上，只写没发出去
+  if (e && e.maintenance) return t('sendFailed')
   const ownAiError = formatOwnAiError((e && (e.ownAiRaw || e.message)) || e, t)
   if (ownAiError) return ownAiError
   if (status === 403 || status === 404) {
@@ -2457,6 +2541,7 @@ export function newConversation() {
   // 换会话 = 换会话身份：in-flight 的旧预连（连同它已经签发的 ID）就此作废，
   // 不能被下面这次 preconnect 复用，也不该再把结果写回来（dev-board#764）
   generation++
+  resetWaiting()
   clearTrackingChoices(docScope())
   closeConnection()
   rememberConversation('')

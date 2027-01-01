@@ -185,6 +185,7 @@ export default {
     "versionSaveBusy": "سجل الإصدارات مشغول؛ لم يتم حفظ التغييرات بعد. يرجى المحاولة بعد قليل.",
     "localVersionSaveBusy": "سجل الإصدارات مشغول؛ لم يتم تأكيد نتيجة الحفظ بعد. يرجى المحاولة بعد قليل.",
     "saveRetryScheduled": "فشل الحفظ؛ ستتم إعادة المحاولة تلقائيًا خلال {seconds} ثانية",
+    "notSavedYet": "لم يُحفظ بعد. لا تزال تغييراتك في هذه النافذة",
     "latestUnsaved": "لم يتم حفظ تغييراتك الأخيرة بعد",
     "saveUnconfirmed": "تعذّر التأكد من حفظ تغييراتك الأخيرة",
     "calcCellEditing": "لا تزال الخلية قيد الكتابة. اضغط Enter ثم احفظ مرة أخرى",
@@ -245,6 +246,7 @@ export default {
     "copying": "جارٍ حفظ النسخة…",
     "copySaved": "تم الحفظ باسم {name} (كلمة المرور نفسها)",
     "copyFailed": "تعذّر حفظ النسخة: {reason}",
+    "copyUnsure": "لا يمكن التأكد من إنشاء النسخة. يُرجى التحقق من المجلد",
     "readOnlyOldFormat": "تنسيق Office قديم (قبل Office 97) — للقراءة فقط",
     "saveCopyPlain": "حفظ بصيغة .{ext} وفتحه",
     "copySavedPlain": "تم الحفظ باسم {name}",
@@ -428,6 +430,7 @@ export default {
     "preview": "معاينة",
     "unsaved": "غير محفوظ",
     "saveFailedRetry": "فشل الحفظ - انقر لإعادة المحاولة",
+    "notSavedRetry": "لم يُحفظ بعد. لا تزال تغييراتك في هذه النافذة. انقر لإعادة المحاولة",
     "search": {
       "find": "بحث",
       "replace": "استبدال",

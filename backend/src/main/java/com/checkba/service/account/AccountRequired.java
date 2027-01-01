@@ -67,6 +67,8 @@ public final class AccountRequired {
         result.put("message", e.getMessage());
         if (e.getReason() != null) {
             result.put("reason", e.getReason());
+            // The page shows the expected time when there is one (dev-board#3198)
+            com.checkba.service.ServerMaintenance.addUntil(result, e.getReason());
         }
         return result;
     }

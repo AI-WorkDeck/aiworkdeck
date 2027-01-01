@@ -390,6 +390,23 @@ class AccountServiceTest {
     }
 
     @Test
+    @DisplayName("官网维护（dev-board#3198）：说明在维护，连接和凭证都留着；401 照旧算 Key 失效")
+    void maintenanceKeepsTheConnectionAndA401StillMeansTheKeyIsGone() {
+        AccountService service = connected();
+        transport.enqueue(503, com.checkba.service.ServerMaintenance.BODY);
+        AccountException down = assertThrows(AccountException.class, service::fetchEntitlements);
+        assertEquals(AccountException.Kind.NETWORK, down.getKind());
+        assertEquals(com.checkba.service.ServerMaintenance.REASON, down.getReason());
+        assertTrue(service.isConnected());
+        assertTrue(Files.exists(tempDir.resolve("account.json")));
+
+        transport.enqueue(401, "{\"error\":\"unauthorized\"}");
+        AccountException expired = assertThrows(AccountException.class, service::fetchEntitlements);
+        assertEquals(AccountException.Kind.UNAUTHORIZED, expired.getKind());
+        assertNotEquals(com.checkba.service.ServerMaintenance.REASON, expired.getReason());
+    }
+
+    @Test
     @DisplayName("Key 格式不对：本地直接拒绝，一个请求都不发")
     void malformedKeyRejectedWithoutRequest() {
         transport = new StubTransport();

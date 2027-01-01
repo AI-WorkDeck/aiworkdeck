@@ -198,9 +198,11 @@ public class PlatformGatewayClient {
      * 状态码 + error 码 → Kind。
      *
      * <p><b>401 是唯一的凭据问题</b>；其余全是业务错误，绝不能让上层把它们当成掉线。
-     * 5xx 也分两种：502/504 是上游挂了（其余服务不受影响），503 是我们没配好。
+     * 5xx 也分两种：502/504 是上游挂了（其余服务不受影响），503 是我们没配好；
+     * 带 {@code maintenance} 的 503 是停机维护，最先认（dev-board#3198）。
      */
     private GatewayException mapError(PlatformGatewayTransport.Reply reply) {
+        if (com.checkba.service.ServerMaintenance.in(reply.status(), reply.body())) return GatewayException.maintenance();
         String code = "";
         String serverMessage = "";
         try {

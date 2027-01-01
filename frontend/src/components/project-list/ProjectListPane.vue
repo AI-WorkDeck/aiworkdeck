@@ -216,6 +216,7 @@
 </template>
 
 <script>
+import { onServerRecovered } from '@/services/maintenance.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { errorText } from '@/utils/errorToast.js'
 /**
@@ -390,6 +391,7 @@ export default {
     this._overlayHolder = 'project-list-pane-' + overlaySeq
   },
   mounted() {
+    this._stopServerWatch = onServerRecovered(() => { if (this.projectsLoadError?.maintenance) this.loadProjects() })
     this.restoreSort()
     this.loadUserInfo()
     this.loadProjects()
@@ -399,6 +401,7 @@ export default {
     }
   },
   beforeUnmount() {
+    this._stopServerWatch?.()
     setGlobalOverlay(false, this._overlayHolder)
   },
   methods: {
@@ -759,7 +762,7 @@ export default {
         uni.showToast({ title: this.$t('projects.renameSuccess'), icon: 'success' })
       } catch (e) {
         console.error('重命名失败', e)
-        uni.showToast({ title: this.$t('projects.renameFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('projects.renameFailed'), { fixed: true }), icon: 'none' })
       }
     },
     cancelRename() {

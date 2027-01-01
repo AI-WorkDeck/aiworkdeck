@@ -27,4 +27,5 @@ export async function stopRecording() {
 }
 export async function pauseRecording() { await voice('pause'); await refreshRecorder() }
 export async function resumeRecording() { await voice('resume'); await refreshRecorder() }
+export async function retryHeldUploads() { const sent = await voice('retryUpload', {}, { timeoutMs: 120000 }); await refreshRecorder(); return sent }
 export function formatSeconds(total) { const seconds = Math.max(0, Math.floor(Number(total) || 0)); return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') }

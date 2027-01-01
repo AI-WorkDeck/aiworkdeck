@@ -108,7 +108,7 @@
     "29898d7c8b1f9625782057a22d2fa28a431fa6486e6cf2b0459fa2f8fb9414b9  frontend/src/utils/packFailureText.js",
     "a58524034ccf5230bcc584e60c264c069d4716e5163d666efb3667a17cfe38d4  frontend/src/utils/requireAccountCore.js",
     "89a6cb65b64f6d20c2099edf437dc6db187278580f9a2e9420211d6840190e8e  frontend/src/utils/toolDisplayNames.js",
-    "1cd36c9db332b7eac5dbf6e22cf6eeeafe2923faceecb5992496ef41a215274d  frontend/src/utils/userMessage.js",
+    "157aa920dff86bd97c7574c12074598d3458ea72c25b1c0e4ca77ee9a500d10a  frontend/src/utils/userMessage.js",
     "368824b7464f092dec46e71e5e704effd0135aa999191eab8817fc9499753eae  frontend/vite.business-plugins.config.js",
     "e0fb272850466140ee5974ee2532978496ff0047274d9d0ba6127e097e58a79a  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
@@ -126,11 +126,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "33c2ad233760ec72945e31c0c5832ac28d7fc0edce720a7dc97118a10504974a  official-plugins/litigation-visual/web/assets/index-CbLYELoq.js",
     "7285136bd12d7f424bc43f48383836260e8196e60359191f03044982c83d38c5  official-plugins/litigation-visual/web/assets/index-D85nzRdr.css",
-    "c1e7bb6f0f19f013b1e7be3f7f419693d768f355b9ae01c6ba96af83a2e33835  official-plugins/litigation-visual/web/assets/pages-panel.Ctf1h5XO.js",
+    "e55fd822ad247697c44f78a291199d79690dcdac8bac1aeda55aa2b16dc2050a  official-plugins/litigation-visual/web/assets/index-DwLWH4I9.js",
+    "25d78885c030eb4458c9ebd1e6f7dea542f2f503a7093e1553488e1a32f83b3a  official-plugins/litigation-visual/web/assets/pages-panel.CL_N0g19.js",
     "9d08c2bf111502588a20ee7b1765feafd2734acd92b84439e75ae0936b0b208c  official-plugins/litigation-visual/web/assets/panel-AvbKI9XI.css",
     "e2209341f39bc535dbc514cc44aa31d8cff5507df6ee8c127e048cf98db4d170  official-plugins/litigation-visual/web/assets/uni.9c374c3b.css",
-    "002d076c9b7ca807fdeb72acc0bb106cce606a69c7c3841702db57e755f6061a  official-plugins/litigation-visual/web/index.html"
+    "bf6d98085b544fb930354386927ff208a6bacb051ceacf0f94142af2cfb13775  official-plugins/litigation-visual/web/index.html"
   ]
 }

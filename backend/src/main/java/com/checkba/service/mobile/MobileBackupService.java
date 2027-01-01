@@ -12,6 +12,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.scheduling.annotation.Scheduled;
 import java.io.*;
 import java.security.*;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -92,6 +93,11 @@ public class MobileBackupService {
     }
     @Transactional
     public void manifest(Long id,String device,String key,List<Map<String,Object>> entries,Integer totalCount) {
+        manifest(id,device,key,entries,totalCount,null);
+    }
+    /** @param sourceUpdatedAt when the desktop read the list; one arriving after a newer one is refused (dev-board#3198) */
+    @Transactional
+    public void manifest(Long id,String device,String key,List<Map<String,Object>> entries,Integer totalCount,Instant sourceUpdatedAt) {
         users.lockStorageOwner(id).orElseThrow();requirePublication(id);
         requireEligible(id);requireProject(id,device,key);
         List<Map<String,Object>> clean=new ArrayList<>();
@@ -115,6 +121,9 @@ public class MobileBackupService {
         }
         int total=Math.max(totalCount==null?clean.size():totalCount,entries==null?0:entries.size());
         var row=manifests.findByUserIdAndDeviceIdAndProjectKey(id,device,key).orElseGet(MobileProjectManifest::new);
+        Long sourceAt=MobileSourceTime.comparable(sourceUpdatedAt);
+        MobileSourceTime.requireNotOlder(sourceAt,row.getSourceAt());
+        row.setSourceAt(sourceAt);
         row.setUserId(id);row.setDeviceId(device);row.setProjectKey(key);row.setUpdatedAt(LocalDateTime.now());
         try { row.setPayloadJson(mapper.writeValueAsString(Map.of("files",clean,"totalCount",total,"truncated",total>clean.size(),"aiBlocked",aiBlocked))); }
         catch (IOException e) { throw new IllegalStateException(e); }manifests.save(row);
@@ -136,6 +145,15 @@ public class MobileBackupService {
     @Transactional
     public Map<String,Object> put(Long id,String device,String key,String fileId,String uid,String name,String path,
             String parentId,String sha256,InputStream content,long size) throws IOException {
+        return put(id,device,key,fileId,uid,name,path,parentId,sha256,content,size,null);
+    }
+    /**
+     * @param sourceUpdatedAt when the desktop read the file. A copy arriving after a newer one, or after the file was
+     *     deleted, is refused: it would remove the newer bytes from the cloud (dev-board#3198).
+     */
+    @Transactional
+    public Map<String,Object> put(Long id,String device,String key,String fileId,String uid,String name,String path,
+            String parentId,String sha256,InputStream content,long size,Instant sourceUpdatedAt) throws IOException {
         users.lockStorageOwner(id).orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("用户不存在", "User not found")));
         requirePublication(id);
         requireEligible(id);requireProject(id,device,key);MobilePreviewPolicy.requireSupported(name);
@@ -145,6 +163,12 @@ public class MobileBackupService {
                 || sha256==null || !sha256.matches("[a-fA-F0-9]{64}") || size<0 || size>MobileTransferService.MAX_TRANSFER_BYTES)
             throw new IllegalArgumentException(com.checkba.service.LangText.of("备份文件信息无效", "Invalid backup metadata"));
         MobileFileBackup row=backups.findByUserIdAndDeviceIdAndProjectKeyAndFileId(id,device,key,fileId).orElseGet(MobileFileBackup::new);
+        Long sourceAt=MobileSourceTime.comparable(sourceUpdatedAt);
+        Long newest=row.getSourceAt();
+        if (sourceAt!=null) for (MobileFileBackup other:backups.findByUserIdAndDeviceIdAndProjectKey(id,device,key))
+            if (!Objects.equals(other.getId(),row.getId()) && (newest==null || MobileSourceTime.isOlder(newest,other.getSourceAt()))
+                    && (replaces(uid,path,sha256,other) || inPlace(path,other))) newest=other.getSourceAt();
+        MobileSourceTime.requireNotOlder(sourceAt,newest);
         quota.requireBackupCapacity(id,size);
         String old=row.getStoragePath();
         MessageDigest digest;
@@ -167,9 +191,8 @@ public class MobileBackupService {
         // restored copy when another file comes to its place: one path is never listed twice.
         for (MobileFileBackup other:backups.findByUserIdAndDeviceIdAndProjectKey(id,device,key)) {
             if (Objects.equals(other.getId(),row.getId())) continue;
-            boolean current=!other.isPendingDeletion() && path.equals(other.getPath());
-            if ((current || other.isHeld() || other.getKeepUntil()!=null) && supersedes(uid,path,sha256,other)) other.purgeNow();
-            else if (current) other.hold(now.plusDays(DELETED_FILE_DAYS));
+            if (replaces(uid,path,sha256,other)) other.purgeNow();
+            else if (inPlace(path,other)) other.hold(now.plusDays(DELETED_FILE_DAYS));
             else continue;
             backups.save(other);
         }
@@ -179,7 +202,7 @@ public class MobileBackupService {
             obsolete.setUserId(id);obsolete.setDeviceId(device);obsolete.setProjectKey(key);
             obsolete.setFileId("deleted-"+UUID.randomUUID());obsolete.setUid(row.getUid());obsolete.setName(row.getName());
             obsolete.setPath(row.getPath());obsolete.setParentId(row.getParentId());obsolete.setSha256(row.getSha256());
-            obsolete.setSize(row.getSize());obsolete.setStoragePath(old);obsolete.setUpdatedAt(now);
+            obsolete.setSize(row.getSize());obsolete.setStoragePath(old);obsolete.setUpdatedAt(now);obsolete.setSourceAt(row.getSourceAt());
             obsolete.setPendingDeletion(row.isPendingDeletion());obsolete.setPurgeAfter(row.getPurgeAfter());
             // A rebuilt local index can hand this file id to another file; the held or restored one keeps its time.
             LocalDateTime keep=row.isHeld()?row.getPurgeAfter()
@@ -190,7 +213,12 @@ public class MobileBackupService {
         row.setUserId(id);row.setDeviceId(device);row.setProjectKey(key);row.setFileId(fileId);row.setUid(uid);
         row.setName(name);row.setPath(path);row.setParentId(parentId);row.setSha256(sha256.toLowerCase(Locale.ROOT));
         row.setSize(saved.size());row.setStoragePath(saved.locator());row.setPendingDeletion(false);row.setPurgeAfter(null);row.setKeepUntil(null);row.setUpdatedAt(now);
+        row.setSourceAt(sourceAt);
         backups.save(row);return entry(row);
+    }
+    private static boolean inPlace(String path,MobileFileBackup other) { return !other.isPendingDeletion() && path.equals(other.getPath()); }
+    private static boolean replaces(String uid,String path,String sha256,MobileFileBackup other) {
+        return (inPlace(path,other) || other.isHeld() || other.getKeepUntil()!=null) && supersedes(uid,path,sha256,other);
     }
     private static boolean supersedes(String uid,String path,String sha256,MobileFileBackup old) {
         return uid.equals(old.getUid()) || path.equals(old.getPath()) && sha256.equalsIgnoreCase(old.getSha256());
@@ -200,13 +228,20 @@ public class MobileBackupService {
      * missing on that computer, so the copy is hidden now and removed after {@link #DELETED_FILE_DAYS} days (dev-board#3025).
      */
     @Transactional
-    public void delete(Long id,String device,String key,String fileId) {
+    public void delete(Long id,String device,String key,String fileId) { delete(id,device,key,fileId,null); }
+    /**
+     * @param sourceUpdatedAt when the desktop decided it. One arriving after a newer copy is refused (dev-board#3198).
+     */
+    @Transactional
+    public void delete(Long id,String device,String key,String fileId,Instant sourceUpdatedAt) {
         users.lockStorageOwner(id).orElseThrow(() -> new IllegalArgumentException(com.checkba.service.LangText.of("用户不存在", "User not found")));
         quota.storageChanging(id);
         backups.findByUserIdAndDeviceIdAndProjectKeyAndFileId(id,device,key,fileId).ifPresent(row -> {
             LocalDateTime now=LocalDateTime.now();
             if (row.isPendingDeletion() || row.getKeepUntil()!=null && row.getKeepUntil().isAfter(now)) return;
-            row.hold(now.plusDays(DELETED_FILE_DAYS));backups.save(row);
+            Long sourceAt=MobileSourceTime.comparable(sourceUpdatedAt);
+            MobileSourceTime.requireNotOlder(sourceAt,row.getSourceAt());
+            row.setSourceAt(sourceAt);row.hold(now.plusDays(DELETED_FILE_DAYS));backups.save(row);
         });
     }
     /** Held copies of one account, by computer and project. No file names: support does not need them. */

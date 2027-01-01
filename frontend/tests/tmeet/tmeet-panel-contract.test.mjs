@@ -3,13 +3,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { errorText } from '../_lib/error-text.mjs'
 
 const source = readFileSync(new URL('../../src/components/tmeet/TencentMeetingPanel.vue', import.meta.url), 'utf8')
 const script = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
   .replace(/import[\s\S]*?from\s+['"][^'"]+['"]/g, '').replace('export default', 'return')
 function panel(api = {}) {
-  const names = ['AwdSwitch', 'AwdSelect', 'getTmeetAuthStatus', 'loginTmeet', 'logoutTmeet', 'getTmeetSyncConfig', 'updateTmeetSyncConfig', 'syncTmeetMeetings', 'getTmeetMeetings', 'exportTmeetToDoc', 'getTmeetMinutesPrompt', 'getTmeetTodosPrompt', 'uni']
-  const component = new Function(...names, script)(...names.map(n => api[n] || (n === 'uni' ? { showToast() {} } : async () => ({ data: {} }))))
+  const names = ['AwdSwitch', 'AwdSelect', 'getTmeetAuthStatus', 'loginTmeet', 'logoutTmeet', 'getTmeetSyncConfig', 'updateTmeetSyncConfig', 'syncTmeetMeetings', 'getTmeetMeetings', 'exportTmeetToDoc', 'getTmeetMinutesPrompt', 'getTmeetTodosPrompt', 'uni', 'errorText']
+  const component = new Function(...names, script)(...names.map(n => api[n] || (n === 'errorText' ? errorText : n === 'uni' ? { showToast() {} } : async () => ({ data: {} }))))
   const events = []
   const vm = { ...component.data(), $t: key => key, $emit: (...args) => events.push(args), projectId: 1 }
   for (const [name, fn] of Object.entries(component.methods)) vm[name] = fn.bind(vm)

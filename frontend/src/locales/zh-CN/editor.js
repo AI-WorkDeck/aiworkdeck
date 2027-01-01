@@ -191,6 +191,7 @@ export default {
     versionSaveBusy: '正在整理版本，改动尚未保存，请稍后重试',
     localVersionSaveBusy: '正在整理版本，保存结果待确认，请稍后重试',
     saveRetryScheduled: '保存失败，{seconds} 秒后自动重试',
+    notSavedYet: '还没存上，内容还在这个窗口里',
     latestUnsaved: '刚改的内容还没有保存',
     saveUnconfirmed: '无法确认刚改的内容已经保存',
     calcCellEditing: '单元格仍在输入，按 Enter 后再保存',
@@ -252,6 +253,7 @@ export default {
     copying: '正在另存…',
     copySaved: '已另存为 {name}（同一密码）',
     copyFailed: '另存失败：{reason}',
+    copyUnsure: '不确定副本有没有建成，请到文件夹里看一下',
     readOnlyOldFormat: '旧版格式文件（早于 Office 97），只读',
     saveCopyPlain: '另存为 .{ext} 并打开',
     copySavedPlain: '已另存为 {name}',
@@ -436,6 +438,7 @@ export default {
     preview: '预览',
     unsaved: '未保存',
     saveFailedRetry: '保存失败，点击重试',
+    notSavedRetry: '还没存上，内容还在这个窗口里，点击重试',
     search: {
       find: "查找",
       replace: "替换",

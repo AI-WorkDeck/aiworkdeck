@@ -3,7 +3,9 @@
 
 package com.checkba.service.team;
 
+import com.checkba.service.LangText;
 import com.checkba.service.LocalIdentityService;
+import com.checkba.service.account.AccountException;
 import com.checkba.service.account.AccountService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -210,7 +212,7 @@ public class TeamUsageUploadService {
     }
 
     /** @return 本轮成功上报的天数 */
-    private int run() {
+    private synchronized int run() {
         if (!settings.enabled()) throw new SkippedException("disabled");
         if (!localIdentityService.isLocalMode()) throw new SkippedException("not_local_mode");
         if (!accountService.isConnected()) throw new SkippedException("not_connected");
@@ -218,6 +220,14 @@ public class TeamUsageUploadService {
         // 律所级同意（dev-board#1890）：hasTeam() 刚用权威值刷新过缓存，这里读到的是本轮的真值
         if (firmOptInRequired && !teamSettingsCache.workloadBoardEnabled()) {
             throw new SkippedException("firm_not_opted_in");
+        }
+
+        // The site replaces a day with whatever arrives last. So one round at a time (this method is synchronized), and
+        // after a request without a definite answer nothing is sent until it can no longer arrive (dev-board#3198)
+        if (settings.mayStillArrive()) {
+            throw new AccountException(AccountException.Kind.NETWORK, LangText.of(
+                    "上一次上报还没有确认结果，请约 10 分钟后再试",
+                    "The last upload has not been confirmed yet. Try again in about 10 minutes"));
         }
 
         Long userId = localIdentityService.localUserId();
@@ -235,7 +245,14 @@ public class TeamUsageUploadService {
                 continue;
             }
             if (!settleProjectNames(payload)) throw new SkippedException("project_names_pending");
-            accountService.uploadTeamUsage(rollupService.toJson(payload));
+            settings.setSentAt(java.time.Instant.now());
+            try {
+                accountService.uploadTeamUsage(rollupService.toJson(payload));
+            } catch (AccountException e) {
+                if (!AccountException.REASON_MAYBE_PROCESSED.equals(e.getReason())) settings.setSentAt(null);
+                throw e;
+            }
+            settings.setSentAt(null);
             settings.markUploaded(date);
             uploaded++;
         }

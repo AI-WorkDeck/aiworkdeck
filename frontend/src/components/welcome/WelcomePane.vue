@@ -222,6 +222,7 @@ import { modelsSignedOut } from '@/utils/modelsEmptyState.js'
 import { processingGroups } from '@/utils/modelProcessing.js'
 import { ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import CloudAcceptDialog from '@/components/CloudAcceptDialog.vue'
+import { onServerRecovered } from '@/services/maintenance.js'
 import { createLocalServiceRetry } from '@/utils/localServiceRetry.js'
 
 // dev-board#2364: a list that failed while the local service was starting reloads by itself once it is healthy
@@ -351,6 +352,10 @@ export default {
   },
   mounted() {
     this.watchServiceRecovery()
+    this._stopServerWatch = onServerRecovered(() => {
+      if (this.recentState === 'error') this.loadRecent()
+      if (this.modelsState === 'failed') this.loadModels(false)
+    })
     this.loadRecent()
     this.loadTelemetryState()
     this.loadModels(false)
@@ -360,6 +365,7 @@ export default {
   },
   beforeUnmount() {
     try { uni.$off(ACCOUNT_CHANGED_EVENT, this._onAccountChanged) } catch (e) { /* ignore */ }
+    this._stopServerWatch?.()
     this._modelLoadGeneration = (this._modelLoadGeneration || 0) + 1
     setGlobalOverlay(false, this._overlayHolder)
     for (const watcher of [this._recentRetry, this._modelsRetry]) if (watcher) watcher.dispose()

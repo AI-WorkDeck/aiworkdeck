@@ -257,3 +257,35 @@ test('卸载时有保存在途但期间没再输入：不重复上传；在途�
   assert.equal(bad.uploads.length, 2)
   assert.equal(bad.uploads[1].content, 'v2')
 })
+
+// dev-board#3198：回了 502 的保存可能已经存上。再存一次要带更大的序号（后端据此挡住晚到的旧内容），次数有上限。
+test('502 后自动再存：同一会话、序号递增；间隔拉长，到上限停下并明说还没存上，内容不丢，手动重试可存上', async () => {
+  const { edit, inst } = makeEditor()
+  const timers = [], urls = []
+  let status = 502
+  const opts = new Function('setTimeout', 'clearTimeout', 'uni', 'beginDocumentSave', 'checkpointSaveBarrier', 'getFileWriteUrl', 'getCloudWriteHeaders', 'XMLHttpRequest', 'FormData',
+    SFC.slice(SFC.indexOf('<script>') + 8, SFC.indexOf('</script>')).replace(/^import .*$/gm, '').replace('export default', 'return'))(
+    (fn, ms) => { if (ms > 3000) timers.push({ fn, ms }); return 1 }, () => {}, { $emit() {} }, beginDocumentSave, checkpointSaveBarrier,
+    (id) => '/api/files/' + id + '/upload', async () => ({}),
+    class { open(_m, url) { urls.push(new URL(url, 'http://x').searchParams) } setRequestHeader() {} send() { this.status = status; queueMicrotask(() => this.onload()) } },
+    class { append() {} })
+  for (const [k, fn] of Object.entries(opts.methods)) inst[k] = fn.bind(inst)
+  edit('写到一半')
+  assert.equal(await inst.save(), false)
+  const waits = []
+  while (timers.length) {
+    const t = timers.shift(); waits.push(t.ms); t.fn()
+    while (inst.saving) await tick()
+  }
+  assert.deepEqual(waits, [15000, 30000, 60000, 60000, 60000, 60000, 60000])
+  assert.equal(urls.length, 8)
+  assert.equal(new Set(urls.map((q) => q.get('saveSession'))).size, 1)
+  assert.deepEqual(urls.map((q) => Number(q.get('saveSeq'))), [1, 2, 3, 4, 5, 6, 7, 8])
+  assert.equal(inst.saveHeld, true)
+  assert.equal(inst.saveFailed, true)
+  assert.equal(inst.dirty, true, '绝不当作已保存')
+  assert.equal(inst.getText(), '写到一半')
+  status = 200
+  assert.equal(await inst.save(), true)
+  assert.deepEqual([inst.dirty, inst.saveFailed, inst.saveHeld], [false, false, false])
+})

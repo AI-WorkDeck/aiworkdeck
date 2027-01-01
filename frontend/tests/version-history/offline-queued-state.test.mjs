@@ -22,14 +22,15 @@ function body(src, name) {
 }
 const fn = (src, name, deps = {}) => vm.runInNewContext(`({${body(src, name)}}).${name}`, deps)
 const t = (k) => k
+const unreachableText = (s) => s
 
-function pageState(o) {
+function pageState(o, say = unreachableText) {
   const v = { documentMergeState: {}, adoptConflictPending: false, versionWorkStatus: {}, versionUnsaved: true,
     collabChecking: false, collabCheckedAt: 1, collabNow: 2, $t: t, collabRetryQueued: true,
     collabCloud: { linked: true, offline: true }, ...o }
   Object.defineProperty(v, 'collabFresh', { get: () => fn(page, 'collabFresh', { COLLAB_FRESH_MS }).call(v) })
   return {
-    text: fn(page, 'collabStateText', { remoteAheadText: () => 'ahead', collabAgeText, withoutOwner }).call(v),
+    text: fn(page, 'collabStateText', { remoteAheadText: () => 'ahead', collabAgeText, withoutOwner, unreachableText: say }).call(v),
     tone: fn(page, 'collabTone', { withoutOwner }).call(v),
   }
 }
@@ -59,9 +60,22 @@ test('C50: the version rail shows ↑ (waiting to upload), not a red 「!」, fo
 
 test('C50: the collab dialog says the submit is queued', () => {
   const v = { conflictPending: false, working: true, queued: true, $t: t, cloud: { linked: true, offline: true } }
-  assert.equal(fn(dialog, 'stateText', { remoteAheadText: () => 'ahead', withoutOwner }).call(v), 'workbench.collabQueuedOffline')
+  assert.equal(fn(dialog, 'stateText', { remoteAheadText: () => 'ahead', withoutOwner, unreachableText }).call(v), 'workbench.collabQueuedOffline')
   assert.equal(fn(dialog, 'stateClass', { withoutOwner }).call(v), 'collab-dot-blue')
-  assert.equal(fn(dialog, 'stateText', { remoteAheadText: () => 'ahead', withoutOwner }).call({ ...v, queued: false }), 'version.libraryUnreachable')
+  assert.equal(fn(dialog, 'stateText', { remoteAheadText: () => 'ahead', withoutOwner, unreachableText }).call({ ...v, queued: false }), 'version.libraryUnreachable')
   assert.match(dialog, /queued: \{ type: Boolean, default: false \}/)
   assert.match(page, /<CollabDialog[\s\S]{0,400}:queued="collabRetryQueued"/)
+})
+
+test('while the server is under maintenance no surface says this computer is offline (dev-board#3198)', () => {
+  const down = () => 'maintenance'
+  for (const cloud of [{ linked: true, offline: true }, { linked: true, pendingUpload: true }]) {
+    assert.equal(pageState({ collabCloud: cloud }, down).text, 'maintenance')
+    const v = { conflictPending: false, working: true, queued: true, $t: t, cloud }
+    assert.equal(fn(dialog, 'stateText', { remoteAheadText: () => 'ahead', withoutOwner, unreachableText: down }).call(v), 'maintenance')
+    const entry = versionEntryState(t, { cloud, queued: true, unreachable: down })
+    assert.match(entry.title, /maintenance/)
+    assert.doesNotMatch(entry.title, /collabQueuedOffline/)
+  }
+  assert.match(page, /queued: this\.collabRetryQueued, unreachable: unreachableText/)
 })

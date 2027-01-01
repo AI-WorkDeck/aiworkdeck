@@ -170,6 +170,7 @@ export function createPluginVoiceServices({ projectId, permissions, isCurrent, a
         await recorder.startRecording(projectId(), deviceId, { signal, isCurrent })
         return clone(recorder.recorderState)
       }
+      if (operation === 'retryUpload') { allowed('file_write'); return recorder.retryHeldUploads() }
       if (['pause', 'resume', 'stop'].includes(operation)) {
         allowed('file_write')
         if (String(recorder.recorderState.projectId) !== String(projectId())) error('permission_denied', 'Recording belongs to another project')

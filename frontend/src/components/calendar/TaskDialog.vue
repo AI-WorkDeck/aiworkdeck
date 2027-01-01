@@ -634,7 +634,7 @@ export default {
             this.close()
           } catch (e) {
             console.error('[TaskDialog] 删除事项失败', e)
-            uni.showToast({ title: this.$t('calendar.deleteFailed'), icon: 'none' })
+            uni.showToast({ title: errorText(e, this.$t('calendar.deleteFailed'), { fixed: true }), icon: 'none' })
           } finally {
             this.busy = false
           }

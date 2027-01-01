@@ -420,6 +420,10 @@ opaque origin 使然，不能靠 `event.origin` 判断。
 对应新错误码：`action_not_allowed`（doc.exec 原语不对插件开放）、`ai_failed`（模型调用失败）、
 `experimental_not_allowed`（x- 实验方法仅对 dev 安装开放，§12.4）。
 
+要经过服务端的方法（`ai.request`、`services.request`、`bidLeads.*`、`projects.create`、`im.request`、`lawfirm.request`、`tools.invoke` 等）另有两个**不许自动重发**的错误码（dev-board#3198）：
+`maybe_processed`（请求已送到、没等到结果，可能已经处理并计费：把 `message` 给用户看，由用户刷新确认后决定）、
+`maintenance`（服务正在维护：停下，不连续重试）。
+
 **表格化审阅补齐（宿主 0.81.0 起，待发版；老宿主按 `unknown_method` / 忽略 `locator` 降级）**：
 
 | 方法 | 参数 | 返回 | 权限 |

@@ -99,6 +99,11 @@ class HttpMobileBillingClientTest {
         assertEquals(om.readTree("{\"action\":\"content-check\",\"stage\":\"question\",\"text\":\"合成\\\"问题\"}"), om.readTree(lastRequest.get()));
         assertEquals("", stubbed(200, "{}").contentCheck("answer", "合成"));
         assertThrows(MobileBillingException.class, () -> stubbed(503, "{\"error\":\"check_failed\"}").contentCheck("answer", "合成"));
+        // dev-board#3198: the caller can tell "may have run" from "not available"
+        for (int status : new int[]{502, 503}) {
+            var failed = assertThrows(MobileBillingException.class, () -> stubbed(status, "{}").contentCheck("answer", "合成"));
+            assertEquals(status == 502, com.checkba.service.ai.LlmErrorClassifier.isMaybeProcessed(failed), "" + status);
+        }
         stubbed(200, "{\"waived\":1,\"pending\":0}").cloudOperation("acc", "waive-turn", java.util.Map.of("turnTag", "0123456789abcdef0123456789abcdef"));
         assertEquals("waive-turn", om.readTree(lastRequest.get()).path("action").asText());
         assertEquals("acc", om.readTree(lastRequest.get()).path("accountId").asText());

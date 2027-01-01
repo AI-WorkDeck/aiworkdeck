@@ -11,10 +11,11 @@ from google import genai
 from google.genai import types
 from PIL import Image
 from io import BytesIO
-from tenacity import retry, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 from .base import ImageProvider
 from config import get_config
 from ..genai_client import make_genai_client
+from . import image_policy
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,7 @@ class GenAIImageProvider(ImageProvider):
     @retry(
         stop=stop_after_attempt(get_config().GENAI_MAX_RETRIES + 1),
         wait=wait_exponential(multiplier=1, min=2, max=10),
+        retry=retry_if_exception(image_policy.may_resend),  # [checkba] never after a 502
         reraise=True
     )
     def generate_image(

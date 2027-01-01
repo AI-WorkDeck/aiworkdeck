@@ -83,4 +83,23 @@ class GlobalExceptionHandlerAccountRequiredTest {
     void neverFourTen() {
         assertNotEquals(GlobalExceptionHandler.CODE_UNAUTHENTICATED, AccountRequired.CODE);
     }
+
+    @Test
+    @DisplayName("停机维护（dev-board#3198）：网关失败带 reason=maintenance 与预计恢复时间，恢复后不再带时间")
+    void gatewayMaintenanceCarriesTheExpectedTime() {
+        String server = "https://gateway-maintenance.test";
+        com.checkba.service.ServerMaintenance.note(server, 503, "{\"code\":503,\"maintenance\":{\"until\":\"2031-01-03T01:40:00+08:00\"}}");
+        try {
+            Map<String, Object> body = handler.handleGateway(GatewayException.maintenance()).getBody();
+            assertEquals(1, body.get("code"));
+            assertEquals("maintenance", body.get("reason"));
+            assertEquals("2031-01-03T01:40+08:00", body.get("maintenanceUntil"));
+            assertEquals("正在维护，稍后恢复。", body.get("message"));
+            assertFalse(handler.handleGateway(new GatewayException(GatewayException.Kind.SERVICE_DISABLED, "x"))
+                    .getBody().containsKey("maintenanceUntil"));
+        } finally {
+            com.checkba.service.ServerMaintenance.note(server, 200, "");
+        }
+        assertFalse(handler.handleGateway(GatewayException.maintenance()).getBody().containsKey("maintenanceUntil"));
+    }
 }

@@ -270,7 +270,8 @@ public class MobileAssistantService {
             if(response.tokenUsage()!=null) usage.recordPlatformUsage(null,user,model.modelId(),response.tokenUsage(),"mobile-summary");
             return response.content()==null ? "" : Objects.toString(response.content().text(),"");
         }); } catch (RuntimeException e) {
-            if (usedWebsiteGateway[0]) {
+            // A 502 may have been answered and charged on any channel: pause instead of asking again on the next sync (dev-board#3198)
+            if (usedWebsiteGateway[0] || com.checkba.service.ai.LlmErrorClassifier.isMaybeProcessed(e)) {
                 String kind=recordFailedSummary(user,revision,device,key,dir.getName(),sourceDate,sourceTime,sourceHash,backupHash,context,e);
                 if (timedOut(e)) {
                     if (FAILURE_BACKOFF.equals(kind)) {

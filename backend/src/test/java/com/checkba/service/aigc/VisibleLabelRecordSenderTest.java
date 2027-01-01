@@ -87,6 +87,30 @@ class VisibleLabelRecordSenderTest {
         assertTrue(service.outbox().isEmpty());
     }
 
+    /** The site knows a record by its id and answers 200 to one it already has (dev-board#3198). */
+    @Test
+    @DisplayName("官网收下了、回答是 502：再送的是同一编号同一内容，官网只有一条，先后不变")
+    void aRecordWhoseAnswerWasLostIsSentAgainAsTheSameRecord() {
+        Map<Object, Map<String, Object>> site = new LinkedHashMap<>();
+        doAnswer(i -> {
+            Map<String, Object> body = new LinkedHashMap<>(i.<Map<String, Object>>getArgument(1));
+            sent.add(body);
+            Map<String, Object> had = site.putIfAbsent(body.get("id"), body);
+            if (had != null && !had.equals(body)) return 409;
+            return sent.size() == 1 ? 502 : 200;
+        }).when(account).sendVisibleLabelRecord(any(), anyMap());
+        service.rememberTerms("v1");
+        service.answer(true, "v1");
+        service.answer(false, "v1");
+        send();
+        assertEquals(2, service.outbox().size());
+        send();
+        assertEquals(List.of("off", "off", "on"), answers());
+        assertEquals(sent.get(0), sent.get(1));
+        assertEquals(List.of("off", "on"), site.values().stream().map(m -> m.get("answer")).toList());
+        assertTrue(service.outbox().isEmpty());
+    }
+
     @Test
     @DisplayName("送不出去时先停十分钟，不反复敲官网；被拒的 Key 不再试")
     void aFailurePauses() {

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as reviewTaskUtils from '../../src/utils/reviewTask.js'
 import { extractParties, shortPartyName, guessOurParty, reviewOutputName, partyOptionLabel, buildReviewPrompt, isReviewableDoc } from '../../src/utils/reviewTask.js'
+import { errorText } from '../_lib/error-text.mjs'
 
 const NDA = `保密协议
 甲方（披露方）：东岳电子科技股份有限公司
@@ -97,7 +98,7 @@ async function runStart({ rename, siblings = [] }) {
     emit: (event, payload) => { if (event === 'open-file') opened.push(payload.name) },
     waitForActiveTab: async () => true, switchToAgentForTask: () => {}, saveReviewRuns: () => {},
     handleSubmit: async () => { sent = pendingTaskMessage.value; return 'r1' },
-    t: (k, p) => `${k}${p ? JSON.stringify(p) : ''}`, console: { warn: () => {} },
+    t: (k, p) => `${k}${p ? JSON.stringify(p) : ''}`, console: { warn: () => {} }, errorText,
   }
   const run = new Function(...Object.keys(deps), chat.slice(start, end) + '\nreturn startReviewTask')(...Object.values(deps))
   await run({ party: { label: '甲方', name: '某某公司' }, commercial: 'suggest' })

@@ -1442,12 +1442,12 @@ class AgentOrchestratorFailoverFlowTest {
     }
 
     @Test
-    @DisplayName("#2894 R1：换来的模型跑完一轮之后再遇 502 → 常规重试照旧，仍不换第三个模型")
+    @DisplayName("#2894 R1：换来的模型跑完一轮之后再遇 503 → 常规重试照旧，仍不换第三个模型")
     void afterACompletedRoundTheOrdinaryRetryIsBack() throws Exception {
         failover.setModels(List.of(BACKUP, THIRD));
         tool("extract_file_text", true, true);
         script(PRIMARY, empty(10, 2));
-        var backup = script(BACKUP, callsTool("extract_file_text"), fails("status code: 502 - upstream"), answers("好的。"));
+        var backup = script(BACKUP, callsTool("extract_file_text"), fails("status code: 503 - upstream"), answers("好的。"));
         var third = script(THIRD, answers("不该问到"));
         run("conv-empty-later-502");
         assertTrue(allText().contains("秒后自动重试"), allText());
@@ -1456,6 +1456,23 @@ class AgentOrchestratorFailoverFlowTest {
                 && System.currentTimeMillis() < deadline) Thread.sleep(50);
         assertEquals(List.of(3, 0), List.of(backup.get(), third.get()));
         assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-empty-later-502").status());
+    }
+
+    @Test
+    @DisplayName("#3198：回答丢了（502）→ 这一问可能已经扣费，同一模型不重发、也不换备用模型；对照 503 照旧重试")
+    void aLostAnswerIsNeverAskedAgain() {
+        failover.setModels(List.of(BACKUP));
+        var primary = script(PRIMARY, fails("status code: 502 - upstream"), answers("不该再问"));
+        var backup = script(BACKUP, answers("不该问到"));
+        run("conv-lost-answer");
+        assertEquals(List.of(1, 0), List.of(primary.get(), backup.get()));
+        assertFalse(allText().contains("秒后自动重试"), allText());
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-lost-answer").status());
+        assertTrue(errorEvent().endsWith(AiFailureNotices.tag("maybeProcessed")), errorEvent());
+
+        script(PRIMARY, fails("status code: 503 - upstream"), answers("好的。"));
+        run("conv-plain-failure");
+        assertTrue(allText().contains("秒后自动重试"), allText());
     }
 
     @Test

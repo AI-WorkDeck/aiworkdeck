@@ -20,6 +20,7 @@ function setup(fetch, { lastEventId = '', cursorConversation = 'conv', conversat
     const linkStatus = { value: {} };
     const currentConversationId = { value: 'conv' };
     const runsEditorCommands = () => false;
+    const noteAnswer = () => null, watchRecovery = () => {};
     const getApiBaseUrl = () => '', getSessionId = () => 'sess', t = key => key;
     const clientInstanceId = () => 'instance-abc';
     const startHeartbeatMonitor = () => {}, stopHeartbeatMonitor = () => {},

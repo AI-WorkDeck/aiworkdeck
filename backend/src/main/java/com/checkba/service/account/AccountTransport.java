@@ -15,7 +15,10 @@ import com.checkba.service.LangText;
 public interface AccountTransport {
 
     /** 出站响应。status &lt; 0 表示请求根本没发出去（连接失败/超时）。 */
-    record Reply(int status, String body) {
+    record Reply(int status, String body, boolean maybeProcessed) {
+        /** maybeProcessed：写请求已经交给官网、处理到一半断开（502），或发出去以后没等到回答，不能当成没做（dev-board#3198）。 */
+        public Reply(int status, String body) { this(status, body, false); }
+
         public static final int NETWORK_FAILURE = -1;
         private static final int PROXY_PASSWORD = -2;
         private static final int INSPECTED = -3;

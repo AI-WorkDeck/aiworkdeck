@@ -31,6 +31,8 @@ public class MobileFileBackup {
     private LocalDateTime purgeAfter;
     /** dev-board#3025: set when support restores a held copy; until then a desktop delete for it is ignored. */
     private LocalDateTime keepUntil;
+    /** dev-board#3198: when the desktop read this copy, or reported it deleted (milliseconds). Null from older desktops. */
+    private Long sourceAt;
 
     public static final LocalDateTime PURGE_NOW=LocalDateTime.of(2000,1,1,0,0);
     /** Hidden from the owner, takes no space and is not metered, also while a late physical deletion is retried. */

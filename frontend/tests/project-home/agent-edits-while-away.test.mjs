@@ -618,6 +618,7 @@ function claimApi(request) {
   const pick = pattern => source.match(pattern)?.[0].replace(/^export /, '') || ''
   return new Function('request', 't',
     `${pick(/^const wonClaims = .*$/m)}
+${pick(/^const unansweredSuccesses = .*$/m)}
 ${pick(/^export async function claimEditorCommand\([\s\S]*?^\}/m)}
 ${pick(/^export function sendEditorResult\([\s\S]*?^\}/m)}
 return { claimEditorCommand, sendEditorResult }`)(request, key => key)
@@ -668,6 +669,17 @@ test('后端收下回执后凭证就清掉；没送到的留着，重发仍带�
   assert.deepEqual(sent, [sent[0], sent[0], undefined])
 })
 
+for (const maybeProcessed of [true, undefined]) test(`认领回了 502（${maybeProcessed ? '代理断开' : '后端自己答的'}）：不自动认领第二次，也不执行`, async () => {
+  const sent = []
+  const api = claimApi(async ({ url, data }) => {
+    sent.push({ url, data })
+    if (url.endsWith('editor-claim')) throw Object.assign(new Error('x'), { status: 502, maybeProcessed })
+  })
+  assert.equal(await api.claimEditorCommand('c1', 'r1'), false)
+  assert.deepEqual(sent.map(s => s.url.split('/').at(-1)), ['editor-claim', 'editor-result'])
+  assert.equal(sent[1].data.data.code, 'EDITOR_NOT_EXECUTED')
+})
+
 test('认领两次都没连上：不执行，带着凭证告诉后端没有写入', async () => {
   const sent = []
   const api = claimApi(async ({ url, data }) => {
@@ -679,3 +691,27 @@ test('认领两次都没连上：不执行，带着凭证告诉后端没有写�
   assert.equal(sent[2].data.code, 'EDITOR_NOT_EXECUTED')
   assert.equal(sent[2].claimToken, sent[0].claimToken)
 })
+
+test('认领时正在维护：不自动认领第二次，也不执行', async () => {
+  const sent = []
+  const api = claimApi(async ({ url }) => {
+    sent.push(url.split('/').at(-1))
+    if (url.endsWith('editor-claim')) throw Object.assign(new Error('x'), { status: 503, maintenance: true })
+  })
+  assert.equal(await api.claimEditorCommand('c1', 'r1'), false)
+  assert.deepEqual(sent, ['editor-claim', 'editor-result'])
+})
+
+for (const [name, mark] of [['502', { status: 502, maybeProcessed: true }], ['只有状态码的 502', { status: 502 }], ['维护中', { status: 503, maintenance: true }]]) {
+  test(`「做成了」的回报得了 ${name}：同一条指令不再报「没做成」，别的指令照报`, async () => {
+    const sent = []
+    const api = claimApi(async ({ data }) => {
+      sent.push([data.requestId, data.success])
+      if (data.success) throw Object.assign(new Error('x'), mark)
+    })
+    await assert.rejects(api.sendEditorResult('c1', 'r1', true, {}))
+    await api.sendEditorResult('c1', 'r1', false, {}, 'x')
+    await api.sendEditorResult('c1', 'r2', false, {}, '真的没做成')
+    assert.deepEqual(sent, [['r1', true], ['r2', false]])
+  })
+}

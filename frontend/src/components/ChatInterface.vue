@@ -679,7 +679,7 @@
        <view class="empty-middle-section">
           <text v-if="assistantMode && localModeNotice" class="input-images-note assistant-mode-note">{{ localModeNotice }}</text>
           <view v-if="modelsUnavailable" class="models-unavailable" :class="{ 'is-signin': modelsState === 'signin' }" :role="modelsState === 'signin' ? 'status' : 'alert'">
-            <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
+            <text>{{ modelsState === 'signin' ? $t('chat.modelsUnavailableSignin') : unreachableText($t('chat.modelsUnavailableFailed')) }}</text>
             <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
           </view>
           <CrossBorderConsentCard v-if="pendingModel" :key="pendingModel.id" class="composer-consent" can-switch :model-name="pendingModel.name" @accepted="usePendingModel" @use-mainland="switchToMainland" />
@@ -949,7 +949,7 @@
        </view>
        <text v-if="assistantMode && localModeNotice" class="input-images-note assistant-mode-note">{{ localModeNotice }}</text>
        <view v-if="modelsUnavailable" class="models-unavailable" :class="{ 'is-signin': modelsState === 'signin' }" :role="modelsState === 'signin' ? 'status' : 'alert'">
-            <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
+            <text>{{ modelsState === 'signin' ? $t('chat.modelsUnavailableSignin') : unreachableText($t('chat.modelsUnavailableFailed')) }}</text>
             <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
           </view>
           <CrossBorderConsentCard v-if="pendingModel" :key="pendingModel.id" class="composer-consent" can-switch :model-name="pendingModel.name" @accepted="usePendingModel" @use-mainland="switchToMainland" />
@@ -1200,6 +1200,7 @@ import { ownAiProviderDisplayName } from '@/utils/ownAiAccounts.js'
 import { audioNeedingTranscription, isTranscribableMedia, transcribedAudioFileIds } from '@/utils/audioAttachment.js'
 import { getAuthHeaders, getCurrentUser, getSessionId } from '@/utils/auth.js'
 import { host } from '@/services/host.js'
+import { noteXhr, onServerRecovered, unreachableText } from '@/services/maintenance.js'
 import { watchLocalServiceRecovery } from '@/utils/localServiceRecovery.js'
 import { captureDroppedFiles, importDroppedFile, isPreImportReadError, savedUnderAnotherName } from '@/utils/fileTreeExternalDrop.js'
 import ChatSuggestionControl from './ChatSuggestionControl.vue'
@@ -2894,7 +2895,7 @@ export default {
         }
       } catch (e) {
         console.warn('[review-task] start failed', e)
-        if (!cancelled()) reviewTask.error = t('chat.reviewStartFailed', { output: reviewTask.outputName })
+        if (!cancelled()) reviewTask.error = errorText(e, t('chat.reviewStartFailed', { output: reviewTask.outputName }), { fixed: true })
       } finally {
         pendingTaskMessage.value = null
         if (run === reviewRunSeq) reviewTask.busy = false
@@ -3060,7 +3061,7 @@ export default {
         reviewExport.open = false
       } catch (e) {
         console.warn('[review-export] failed', e)
-        reviewExport.error = t('chat.reviewExportFailed')
+        reviewExport.error = errorText(e, t('chat.reviewExportFailed'), { fixed: true })
       } finally {
         reviewExport.busy = false
       }
@@ -3353,8 +3354,11 @@ export default {
     }
 
     // v-show 保留的聊天不会重新挂载，因此还需账户/配置事件与打开选择器时刷新。
+    let stopServerRecovered = null
     onMounted(() => {
       uni.$on(ACCOUNT_CHANGED_EVENT, refreshChangedAiState)
+      // dev-board#3198: the list that maintenance kept from loading; a loaded one stays as it is
+      stopServerRecovered = onServerRecovered(() => { if (modelsUnavailable.value) refreshAiState(true) })
       uni.$on('awd:ai-config-changed', onAiConfigChanged)
       refreshAiState()
       restoreRunningPluginJobs()
@@ -3363,6 +3367,7 @@ export default {
       aiRefreshDisposed = true
       aiRefreshGeneration++
       uni.$off(ACCOUNT_CHANGED_EVENT, refreshChangedAiState)
+      stopServerRecovered?.()
       uni.$off('awd:ai-config-changed', onAiConfigChanged)
     })
 
@@ -4429,7 +4434,9 @@ export default {
         const refusedText = visibleText || displayText || prompt
         if (!visibleText && refusedText && currentConversationId.value === conversationId) { await nextTick(); applyRecall(refusedText) }
         keepUnsentDraftAcrossReload(refusedText)
-        uni.showToast({ title: t('chat.sendFailedDraftKept'), icon: 'none' })
+        // dev-board#3198: the server may have taken the question before it broke off, so this is not "failed"
+        const unsure = bubbles.value.some((b) => b.originClientRequestId === attempt.clientRequestId && b.errorNotice?.key === 'maybeProcessed')
+        uni.showToast({ title: t(unsure ? 'errors.maybeProcessed' : 'chat.sendFailedDraftKept'), icon: 'none' })
         return
       }
       keepUnsentDraftAcrossReload('')
@@ -6092,8 +6099,11 @@ export default {
         xhr.setRequestHeader('X-File-Total-Size', String(totalSize))
 
         xhr.onload = () => {
+          let down = null
           if (xhr.status >= 200 && xhr.status < 300) {
             resolve()
+          } else if ((down = noteXhr(url, xhr, 'POST'))) {
+            reject(down) // dev-board#3198: kept as a failed item, Retry works once the server is back
           } else if (xhr.status === 429) {
             // 服务器按用户限频：该项标为失败、可重试（建好的文件行会被复用）
             reject(Object.assign(new Error(t('common.tooManyRequests')), { status: 429 }))
@@ -6600,6 +6610,7 @@ export default {
        openModelPicker,
        setModeById,
        modelsUnavailable,
+       unreachableText,
        signInForModels,
        homeTasks,
        sendOpener,

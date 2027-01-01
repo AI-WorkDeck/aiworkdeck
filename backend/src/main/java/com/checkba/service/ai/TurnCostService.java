@@ -279,7 +279,7 @@ public class TurnCostService {
     // ---- report every platform call, not only those of a turn whose footer is on screen (dev-board#2632) ----
 
     /** After the call; then after a failed try. The website stops looking for a call after 15 minutes. */
-    private long[] reportDelaysMs = {3_000, 30_000, 120_000, 300_000, 600_000};
+    private long[] reportDelaysMs = {3_000, 60_000, 180_000, 300_000, 600_000};
     private static final Duration SETTLEMENT_OFF = Duration.ofHours(1);
     /** The connection that pays for a tag's calls: they are never reported to another account. */
     private final Map<String, AccountService.ConnectionSnapshot> payers = java.util.Collections.synchronizedMap(
@@ -391,7 +391,7 @@ public class TurnCostService {
             if (status == 404) offUntil = LocalDateTime.now().plus(SETTLEMENT_OFF);
             if (status == 200) readLater(tag, 0);
             if ((status == 429 || status >= 500) && attempt + 1 < reportDelaysMs.length && waiting.add(tag)) reportLater(tag, attempt + 1);
-        }, reportDelaysMs[attempt]);
+        }, attempt == 0 ? reportDelaysMs[0] : com.checkba.service.BackgroundRetry.spread(reportDelaysMs[attempt]));
         if (!queued) waiting.remove(tag);
     }
 

@@ -136,6 +136,24 @@ class PluginControllerAiCompleteTest {
     }
 
     @Test
+    @DisplayName("502 与维护中各有自己的错误码，面板不会当成 ai_failed 自动再发（dev-board#3198）")
+    void failuresThatMustNotBeSentAgainHaveTheirOwnCodes() {
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession(any())).thenReturn(7L);
+            when(projectMemberService.hasWritePermission(1L, 7L)).thenReturn(true);
+            Map<String, RuntimeException> failures = Map.of(
+                    "maybe_processed", new dev.ai4j.openai4j.OpenAiHttpException(502, "{\"error\":\"bad gateway\"}"),
+                    "maintenance", new dev.ai4j.openai4j.OpenAiHttpException(503, "{\"maintenance\":{\"until\":null}}"),
+                    "ai_failed", new dev.ai4j.openai4j.OpenAiHttpException(500, "{}"));
+            failures.forEach((code, failure) -> {
+                doThrow(failure).when(auxModel).generate(any(List.class));
+                var res = controller.aiComplete("ai-demo", body(1L, "hi"), "s");
+                assertTrue(res.getBody().containsValue(code), code + " " + res.getBody());
+            });
+        }
+    }
+
+    @Test
     @DisplayName("prompt+system 超 16000 字符：200 + quota_exceeded")
     void tooLong() {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {

@@ -169,4 +169,60 @@ class FeedbackIngestAtomicityTest {
         }
         assertEquals(6, ok);
     }
+
+    /** dev-board#3198: the inbox stored the feedback, only its answer was lost (502). The next round must not make a second one. */
+    @Test
+    void feedbackWhoseAnswerWasLostIsSentAgainAndStaysOne() {
+        var row = new com.checkba.model.entity.UserFeedback();
+        row.setId(9L);
+        row.setKind("BUG");
+        row.setText("synthetic feedback");
+        var local = org.mockito.Mockito.mock(UserFeedbackRepository.class);
+        when(local.findByUploadedFalseAndSourceOrderByIdAsc(any(), any())).thenAnswer(i -> row.isUploaded() ? List.of() : List.of(row));
+        var localService = org.mockito.Mockito.mock(FeedbackService.class);
+        doAnswer(i -> { row.setUploaded(true); return null; }).when(localService).markUploaded(row);
+        var identity = org.mockito.Mockito.mock(com.checkba.service.telemetry.InstallIdentityService.class);
+        when(identity.installId()).thenReturn("install-lost");
+        AtomicInteger posts = new AtomicInteger();
+        var uploader = new FeedbackUploadService(local, localService, identity, true, "https://example.invalid/ingest", (url, type, body) -> {
+            String text = new String(body, java.nio.charset.StandardCharsets.UTF_8);
+            ResponseEntity<?> answer = controller.ingest(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1), List.of(), from("198.51.100.92"));
+            assertEquals(200, answer.getStatusCode().value());
+            if (posts.incrementAndGet() == 1) return new FeedbackUploadService.Transport.Response(502, "");
+            return new FeedbackUploadService.Transport.Response(200, new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(answer.getBody()));
+        });
+        uploader.flush();
+        assertFalse(row.isUploaded());
+        uploader.flush();
+        assertTrue(row.isUploaded());
+        uploader.flush();
+        assertEquals(2, posts.get());
+        assertEquals(1, feedbackRepository.count());
+    }
+
+    /** The second copy arrives while the first is still being stored: one feedback, one screenshot, the same answer. */
+    @Test
+    void theSameFeedbackArrivingTwiceAtTheSameMomentStaysOne() throws Exception {
+        var together = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 5; round++) {
+                String ref = "both-" + round;
+                var start = new java.util.concurrent.CountDownLatch(1);
+                java.util.concurrent.Callable<ResponseEntity<?>> send = () -> {
+                    start.await();
+                    return controller.ingest(payload("install-both", ref), List.of(shot("a.png", false)), from("198.51.100.93"));
+                };
+                var first = together.submit(send);
+                var second = together.submit(send);
+                start.countDown();
+                assertEquals(200, first.get().getStatusCode().value());
+                assertEquals(200, second.get().getStatusCode().value());
+                assertEquals(first.get().getBody(), second.get().getBody());
+                assertEquals(round + 1, feedbackRepository.count());
+                assertEquals(round + 1, attachmentRepository.count());
+            }
+        } finally {
+            together.shutdownNow();
+        }
+    }
 }

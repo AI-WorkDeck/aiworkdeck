@@ -327,7 +327,8 @@ import ReviewPanel from '@/components/ReviewPanel.vue'
 import OfficeNavigation from '@/components/OfficeNavigation.vue'
 import EditorToolbar from '@/components/EditorToolbar.vue'
 import EvidenceStaleBar from '@/components/EvidenceStaleBar.vue'
-import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath, labelExportedPdf, getAiConfig, getFileDetail, restoreFile } from '@/services/api.js'
+import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath, labelExportedPdf, getAiConfig, getFileDetail, getProjectFiles, restoreFile } from '@/services/api.js'
+import { isNameTaken } from '@/utils/reviewTask.js'
 import { createInputRecorder } from '@/utils/officeInputRecovery.js'
 import { officeInputStore } from '@/services/officeInputRecovery.js'
 import { pageUrl } from '../../../shared/page-url.mjs'
@@ -406,6 +407,9 @@ let authorPromptDismissed = false
 function readAuthorOverride() { try { return uni.getStorageSync(REDLINE_AUTHOR_KEY) || '' } catch (e) { return '' } }
 // 保存失败后的有界退避（B7）：第 n 次连续失败等 SAVE_RETRY_DELAYS_MS[n]，封顶 60 秒。
 const SAVE_RETRY_DELAYS_MS = [5000, 15000, 30000, 60000]
+// 502：请求交给了服务器、回答没收到，可能已经存上（dev-board#3198）。自动再存有序号围栏，但有次数上限；
+// 到上限后停下，明说还没存上，由用户重试。
+const MAX_UNCONFIRMED_SAVES = 8
 // 自动保存所需的空闲时长：上次导出耗时的 2 倍，夹在 1.5–8 秒（office-tier1 O8）
 function autoSaveIdleMs(lastExportMs) {
   return Math.max(1500, Math.min(8000, 2 * (Number(lastExportMs) || 0)))
@@ -628,6 +632,7 @@ export default {
       versionSaveBusy: false,
       // >0：保存失败且已排上自动重试（秒数只用于状态文案）；0：只能手动重试。
       saveRetryDelaySec: 0,
+      saveHeld: false, // 自动再存到上限，停下等用户重试
       localSaveReason: null,
       invalidDocxCopied: false, // the refused save left a copy that opens
       invalidDocxLink: null, // which link stops the save, when undoing would not help
@@ -760,6 +765,7 @@ export default {
       if (this.waitingVerdict) return this.$t('editor.status.checkingFile')
       if (this.saving) return this.$t('editor.status.saving')
       if (this.localContentSaveText) return this.localContentSaveText
+      if (this.statusKey === 'saveFailed' && this.saveHeld) return this.$t('editor.status.notSavedYet')
       if (this.statusKey === 'saveFailed' && this.saveRetryDelaySec > 0) return this.$t('editor.status.saveRetryScheduled', { seconds: this.saveRetryDelaySec })
       // 版本操作忙、服务已恢复这两句说的是「为什么没存、该做什么」，要排在
       // 「刚改的内容还没有保存」之前，否则被它盖住（dev-board#2657 复核发现 5）
@@ -4379,6 +4385,7 @@ export default {
       clearTimeout(this._saveRetryTimer)
       this._saveRetryTimer = null
       this.saveRetryDelaySec = 0
+      this.saveHeld = false
       const generation = documentCheckpointGeneration(this.projectId, f.id)
       const barrier = checkpointSaveBarrier(this.projectId, f.id)
       if ((barrier && !barrier.instances?.includes(this)) ||
@@ -4642,6 +4649,7 @@ export default {
         this._savePaused = false
         this._invalidDocxCopy = null; this.invalidDocxCopied = false; this._invalidDocxAsked = false
         this._saveRetryAttempt = 0
+        this._unconfirmedSaves = 0
         this._exportUnsettled = false
         this.statusKey = prevStatusKey
         this.latestUnsaved = false
@@ -4781,7 +4789,11 @@ export default {
           this._exportUnsettled = true
           this._saveRetryKind = 'export'
         } else if (notPublished || this.versionSaveBusy) this._saveRetryKind = 'busy'
-        else if (uploadRecoverySeq !== null && e?.backendUnavailable === true) this._saveRetryKind = 'upload'
+        else if (uploadRecoverySeq !== null && e?.backendUnavailable === true) {
+          if (e.status === 502) this._unconfirmedSaves = (this._unconfirmedSaves || 0) + 1
+          this.saveHeld = e.status === 502 && this._unconfirmedSaves >= MAX_UNCONFIRMED_SAVES
+          if (!this.saveHeld) this._saveRetryKind = 'upload'
+        }
         this.appendLog('save failed: ' + (e && e.message ? e.message : e))
         return false
       } finally {
@@ -4922,14 +4934,9 @@ export default {
         const { createEncryptionSession, encryptOoxml, handOffSession } = await import('@/utils/officeEncryption.js')
         const session = plain ? null : await createEncryptionSession(c.password)
         const sealed = plain ? u8 : await encryptOoxml(u8, session)
-        let created = null, lastError = null
-        for (let i = 0; i < 6 && !created; i++) {
-          const name = stem + (i ? ' (' + i + ')' : '') + '.' + ext
-          try { created = await createFile(projectId, f.parentId ?? null, name, ext, sealed.length, null) }
-          catch (e) { lastError = e }
-        }
-        if (!created || created.id == null) throw lastError || new Error('create file failed')
+        const created = await this.createCopyFile(stem, ext, sealed.length)
         await this.uploadBytes(getFileWriteUrl(created.id), sealed, created.name)
+        this._copyPending = null
         if (session) handOffSession(created.id, session)
         // 修改已经带进副本：原标签不再算有未保存修改（原文件本来就不写）
         this.dirty = false
@@ -4941,11 +4948,42 @@ export default {
       } catch (e) {
         this.appendLog('protected copy failed: ' + (e && e.message ? e.message : e))
         if (e?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(e.link, e.copy); return false }
-        uni.showToast({ title: this.$t('editor.legacyProtected.copyFailed', { reason: errorText(e) }), icon: 'none' })
+        uni.showToast(e?.copyUnsure ? { title: errorText(e, this.$t('editor.legacyProtected.copyUnsure')), icon: 'none', duration: 6000 }
+          : { title: this.$t('editor.legacyProtected.copyFailed', { reason: errorText(e) }), icon: 'none' })
         return false
       } finally {
         this.legacyCopyBusy = false
       }
+    },
+    // The file the copy goes into. After a 502 nobody can tell whether it was made, and a file with that name may be
+    // somebody else's: nothing is looked for, created again or written to, the user is asked to look (dev-board#3198).
+    // A file whose id this tab did receive is used again when only its upload failed.
+    async createCopyFile(stem, ext, size) {
+      const projectId = this.projectId, parentId = this.file.parentId ?? null, key = this.file.id + '.' + ext
+      const made = this._copyPending?.key === key ? this._copyPending.file : null
+      if (made) {
+        const r = await getProjectFiles(projectId, parentId)
+        const still = (Array.isArray(r) ? r : r?.data || []).find(x => x.id === made.id)
+        if (still) return still
+      }
+      this._copyPending = null
+      let lastError = null
+      for (let i = 0; i < 6; i++) {
+        const name = stem + (i ? ' (' + i + ')' : '') + '.' + ext
+        try {
+          const file = await createFile(projectId, parentId, name, ext, size, null)
+          if (file?.id == null) throw new Error('create file failed')
+          this._copyPending = { key, file }
+          return file
+        } catch (e) {
+          if (e?.maybeProcessed || e?.status === 502) {
+            throw Object.assign(new Error(this.$t('editor.legacyProtected.copyUnsure')), { copyUnsure: true })
+          }
+          if (!isNameTaken(e)) throw e
+          lastError = e
+        }
+      }
+      throw lastError
     },
     // 加载面板上的密码框（O14）：先在宿主验证密码，对了才重新走装载；密码本身不保存。
     async submitPassword(event) {

@@ -20,7 +20,7 @@ import {
 export const ERROR_KEYS = Object.freeze([
   'offline', 'timeout', 'localServiceDown', 'signInRequired', 'sessionExpired', 'forbidden',
   'balanceLow', 'balanceLowTurn', 'balanceTooLowForRequest', 'platformCreditsUnavailable', 'rateLimited', 'modelUnavailable', 'modelKeyInvalid', 'streamInterrupted',
-  'serverError', 'requestOutcomeUncertain', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
+  'serverError', 'maintenance', 'maybeProcessed', 'requestOutcomeUncertain', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
   'marketplaceUnavailable', 'pluginInstallFailed', 'accountReconnect', 'modelNotConfigured', 'localOnlyChat', 'unknown',
   ...OWN_AI_ERROR_KEYS,
 ])
@@ -29,9 +29,11 @@ export const ERROR_KEYS = Object.freeze([
 const ACTION = {
   // dev-board#3009: the chat used notes for local AI only; sending it again to the same cloud model is refused again.
   localOnlyChat: '',
+  // dev-board#3198: look first, then decide; no button that sends it again.
+  maybeProcessed: '',
   offline: 'retry', timeout: 'retry', localServiceDown: 'retry', signInRequired: 'signIn',
   sessionExpired: 'signIn', modelKeyInvalid: 'signIn', rateLimited: 'retry', modelUnavailable: 'retry',
-  streamInterrupted: 'retry', serverError: 'retry', requestOutcomeUncertain: 'retry', conflict: 'refresh', notFound: 'refresh',
+  streamInterrupted: 'retry', serverError: 'retry', maintenance: 'retry', requestOutcomeUncertain: 'retry', conflict: 'refresh', notFound: 'refresh',
   marketplaceUnavailable: 'refresh', pluginInstallFailed: 'retry', accountReconnect: 'reconnect', unknown: 'retry',
   // Q29: retrying with an empty wallet fails the same way; the button opens top-up instead.
   balanceLow: 'topUp',
@@ -129,9 +131,13 @@ export function toUserMessage(err, ctx = {}) {
   const done = (key) => ({ key, params: { ...(ctx.params || {}) }, action: key in ACTION ? ACTION[key] : 'retry', detail })
   const fallback = ERROR_KEYS.includes(ctx.fallbackKey) ? ctx.fallbackKey : 'unknown'
 
+  // dev-board#3198: a server under maintenance is neither an expired sign-in nor "something went wrong".
+  // The sentence has no time: it stays in the conversation, the status bar has the current estimate.
+  if (err && (err.maintenance || err.reason === 'maintenance')) return done('maintenance')
+  if (err && (err.maybeProcessed || err.reason === 'maybe_processed')) return done('maybeProcessed')
   // Account and billing first: they carry their own codes regardless of HTTP status.
   if (RECONNECT_KINDS.has(String(ctx.accountKind || (err && err.kind) || ''))) return done('accountReconnect')
-  if (chosen && (!ctx.partial || chosen === 'localOnlyChat' || chosen === 'requestOutcomeUncertain') && ERROR_KEYS.includes(chosen)) return done(chosen)
+  if (chosen && (!ctx.partial || chosen === 'localOnlyChat' || chosen === 'maybeProcessed' || chosen === 'requestOutcomeUncertain') && ERROR_KEYS.includes(chosen)) return done(chosen)
   if ((err && err.accountRequired === true) || code === 4011) return done('signInRequired')
   if (code === 4010) return done('sessionExpired')
   // D39: the chat-start refusal carries the account envelope (reason=no_credits); match it before any text
@@ -171,7 +177,7 @@ export function isRawTechnicalText(s) {
 // Failure kinds worth stating in catalogue words even where the caller has its own wording:
 // the user needs to act on these (sign in, reconnect, wait, top up), not just "X failed".
 const ACTIONABLE = new Set(['offline', 'timeout', 'localServiceDown', 'signInRequired', 'sessionExpired',
-  'forbidden', 'balanceLow', 'rateLimited', 'conflict', 'fileTooLarge', 'modelKeyInvalid'])
+  'forbidden', 'balanceLow', 'rateLimited', 'conflict', 'fileTooLarge', 'modelKeyInvalid', 'maybeProcessed'])
 
 // Text that must never reach a lawyer: transport/JS/Java internals, raw payloads.
 // request:fail is uni.request's raw transport text (C32 retest: it reached a toast verbatim)
@@ -191,9 +197,14 @@ function isTechnical(msg) {
  * @param {unknown} err
  * @param {string} fallbackText already-translated, context-specific text (may be '')
  * @param {(key: string, params?: object) => string} translate
- * @param {object} [ctx] toUserMessage context
+ * @param {object} [ctx] toUserMessage context; `fixed: true` = the caller's own sentence for every other
+ *   failure, only a server under maintenance and a lost answer replace it (dev-board#3198)
  */
 export function errorTextFor(err, fallbackText, translate, ctx = {}) {
+  // the sentence with the expected time, or "may already have been processed" (dev-board#3198)
+  if (err?.name === 'MaintenanceError') return err.message
+  if (err?.name === 'MaybeProcessedError') return isTechnical(err.message) ? translate('errors.maybeProcessed') : err.message
+  if (ctx.fixed) return fallbackText
   const m = toUserMessage(err, ctx)
   const msg = typeof err === 'string' ? err.trim() : (err && typeof err.message === 'string' ? err.message.trim() : '')
   const o = err && typeof err === 'object' ? err : {}

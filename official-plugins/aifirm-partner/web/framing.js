@@ -214,14 +214,19 @@
     let changed = false
     for (const m of F.list.filter((x) => x.consult.status === 'scheduled' && x.consult.scheduledAt)) {
       const k = callKey(m), c = m.consult, rec = F.cal.done[k] || {}
-      if (F.cal.project && !rec.task) {
+      if (F.cal.project && !rec.task && !rec.unsure) {
         try {
           const d = new Date(c.scheduledAt), pad = (n) => String(n).padStart(2, '0')
           const task = await awd.services.request('calendar', 'create', { data: { projectId: F.cal.project, type: 'MEETING', title: t('taskTitle', { name: c.name || '' }),
             dueDate: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, dueTime: `${pad(d.getHours())}:${pad(d.getMinutes())}`, remindBefore: 30,
             notes: [c.topic, [c.email, c.phone].filter(Boolean).join(' · '), c.link].filter(Boolean).join('\n') } })
           rec.task = String((task && (task.id || (task.data && task.data.id))) || 'yes'); rec.project = F.cal.project; delete F.calErr[k]; changed = true
-        } catch (e) { F.calErr[k] = (e && (e.message || e.code)) || 'error' }
+        } catch (e) {
+          F.calErr[k] = (e && (e.message || e.code)) || 'error'
+          if (e && e.code === 'maintenance') break // the next refresh tries again
+          // May be on the calendar already: kept with the call, so no refresh adds a second one until the lawyer asks.
+          if (e && e.code === 'maybe_processed') { rec.unsure = F.calErr[k]; changed = true }
+        }
       }
       if (!rec.notified && awd.notifications) {
         try {
@@ -234,7 +239,7 @@
     if (changed) await awd.storage.set('frCalendar', F.cal).catch(() => {})
   }
   function calendarBlock(m) {
-    const k = callKey(m), rec = (F.cal && F.cal.done[k]) || {}
+    const k = callKey(m), rec = (F.cal && F.cal.done[k]) || {}, failed = F.calErr[k] || rec.unsure
     if (rec.task) {
       const name = h('span', {}, '')
       projects().then((ps) => { const p = ps.find((x) => String(x.id) === String(rec.project)); name.textContent = t('calOn', { project: p ? p.name : '' }) })
@@ -242,7 +247,7 @@
         h('button', { type: 'button', class: 'awd-btn awd-btn-xs', on: { click: () => awd.services.request('calendar', 'openProject', { projectId: rec.project }).catch((e) => D.fail(e)) } }, t('calOpen')))
     }
     // A project is chosen (and nothing failed): one quiet line, the picker only behind Change (#2069 screening).
-    if (F.cal && F.cal.project && !F.calErr[k] && !F.calChange) {
+    if (F.cal && F.cal.project && !failed && !F.calChange) {
       const name = h('span', {}, '')
       projects().then((ps) => { const p = ps.find((x) => String(x.id) === String(F.cal.project)); name.textContent = t('calOn', { project: p ? p.name : '' }) })
       return h('div', { class: 'cal-on quiet muted' }, name, ' · ', h('button', { type: 'button', class: 'link-btn', on: { click: () => { F.calChange = true; renderDetail() } } }, t('calChange')))
@@ -250,10 +255,11 @@
     const sel = h('select', { class: 'awd-select' })
     const use = h('button', { type: 'button', class: 'awd-btn awd-btn-sm', disabled: true, on: { click: async () => {
       use.disabled = true
+      delete rec.unsure
       F.cal.project = sel.value; F.calChange = false; await awd.storage.set('frCalendar', F.cal).catch(() => {})
       await syncCalendar(); renderDetail()
     } } }, t('calUse'))
-    const box = h('div', { class: 'cal-pick' }, F.calErr[k] ? h('div', { class: 'awd-notice awd-notice-warning' }, t('calFailed', { reason: F.calErr[k] })) : h('p', { class: 'muted' }, t('calNone')),
+    const box = h('div', { class: 'cal-pick' }, failed ? h('div', { class: 'awd-notice awd-notice-warning' }, t('calFailed', { reason: failed })) : h('p', { class: 'muted' }, t('calNone')),
       h('label', {}, t('calPick'), sel), use)
     projects().then((ps) => {
       if (!ps.length) { box.replaceChildren(h('p', { class: 'muted' }, t('calNoProjects'))); return }

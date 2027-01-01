@@ -187,6 +187,7 @@ export default {
     versionSaveBusy: 'Version history is busy; changes are not saved yet. Please retry shortly.',
     localVersionSaveBusy: 'Version history is busy; the save result is unconfirmed. Please retry shortly.',
     saveRetryScheduled: 'Save failed; retrying automatically in {seconds}s',
+    notSavedYet: 'Not saved yet. Your changes are still in this window',
     latestUnsaved: 'Your latest changes are not saved yet',
     saveUnconfirmed: 'Could not confirm that your latest changes were saved',
     calcCellEditing: 'A cell is still being edited. Press Enter, then save again',
@@ -248,6 +249,7 @@ export default {
     copying: 'Saving copy…',
     copySaved: 'Saved as {name} (same password)',
     copyFailed: 'Couldn’t save the copy: {reason}',
+    copyUnsure: 'We can’t tell whether the copy was created. Please check the folder.',
     readOnlyOldFormat: 'Older Office format (before Office 97) — read-only',
     saveCopyPlain: 'Save as .{ext} and open',
     copySavedPlain: 'Saved as {name}',
@@ -432,6 +434,7 @@ export default {
     preview: 'Preview',
     unsaved: 'Unsaved',
     saveFailedRetry: 'Save failed - tap to retry',
+    notSavedRetry: 'Not saved yet. Your changes are still in this window. Click to retry',
     search: {
       find: "Find",
       replace: "Replace",

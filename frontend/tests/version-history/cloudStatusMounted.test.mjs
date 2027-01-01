@@ -71,7 +71,7 @@ function mountScenario() {
     return [name, new Function('request', 'observeCloudConnectivity', 'withTransferProgress', 'transferProgressUi', `return (${apiSource.slice(start + 7, apiSource.indexOf('\n}', start) + 2)})`)(request, observe, (id, run) => run(), {})]
   }))
   const Empty = { render: () => null }
-  const cloud = options(read('components/version/CloudSyncBar.vue'), { remoteAheadText, withoutOwner })
+  const cloud = options(read('components/version/CloudSyncBar.vue'), { remoteAheadText, withoutOwner, unreachableText: (otherwise) => otherwise })
   cloud.render = render(read('components/version/CloudSyncBar.vue').match(/<template>([\s\S]*?)<\/template>\s*<script>/)[1])
   const panel = options(panelSource, {
     ...api,

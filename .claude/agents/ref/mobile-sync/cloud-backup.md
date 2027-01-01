@@ -98,6 +98,11 @@
   当前账户/本设备云项目目录→完整状态→分块下载到临时文件→`importObject` 整体验 hash/长度并原子发布；
   失败不覆盖现有对象、不更改工作区。没有保存/status自动下载；同名列表入口 GET
   `/backup/version-objects?deviceId=&projectKey=` 返回本范围完整对象 SHA/size，不能列其他账号。
+- **项目目录的先后（dev-board#3198）**：`PUT /api/mobile/projects` 带可选的 `sourceUpdatedAt`（桌面读出清单的时间），存在 `mobile_device_state.directorySourceAt`；比已存的早就不替换，答 `code:1, reason:"OLDER_SOURCE", newestSourceAt`（`OlderSourceException`）。
+  旧桌面不带时间，按到达先后；比服务器时间快 5 分钟以上或慢 30 分钟以上的不参与比较（`MobileSourceTime`），免得电脑时钟不准时把后面的都挡住。桌面发出前先清掉 `lastPushedHash`，回信丢了就不算云端已有，改回旧名也会再发。
+- **文件备份与清单的先后（dev-board#3198）**：`PUT /backup/manifest`、`PUT` 与 `DELETE /backup/files` 也带可选的 `sourceUpdatedAt`，比较规则同上，存在各自行的 `sourceAt`。
+  旧清单晚到不替换（里面有「不给 AI 看」的标记）；旧文件晚到不保存，也不清理较新的字节、不藏现在同路径的文件、不让已删的重新出现；旧删除晚到不删。
+  被挡的一律答 `OLDER_SOURCE`，**不许答成功**：电脑时钟先快几分钟、校准后再改，新的一份时间反而更早，桌面要知道没存上。桌面收到后同一轮用 `newestSourceAt+1` 再发一次（`timeToSendAgain`、`sourceNow`）；真正晚到的旧请求没有人在等回信，不会再发。清单从不增删备份行。不带时间的旧桌面没有这层保护。护栏 `LostAnswerBackupTest`。
 - **删除项目离开账户目录（dev-board#2189）**：桌面与服务端的空清单守卫都不推/不收空目录，所以删掉最后一个项目时目录行永远留着，「账户中的项目」仍显示「可获取」。本机删除（`ProjectService` local-mode）写持久标记 `<data>/.mobile-directory-purge/<projectId>`（`MobileDirectoryPurgeMarkers`）；`pushDirectory` 每次推送前（含目录「刷新」）对每个标记发 `DELETE /api/mobile/projects?deviceId=&projectKey=`，200 + code 0 才清标记，本地仍存在的 id 不发也不清（删除尚未提交）。服务端 `MobileRelayStoreService.removeDirectoryEntry` 删该设备该 key 的目录行与文件快照，删该 key 的助理摘要和日历快照里的事项，并把该 key 的文件备份标待删（不看备份同意状态），日志带 `[audit]`；空清单守卫不变。**清除、读列表、推列表必须在 `directoryTurn` 同一把锁里**（`pushDirectory` 与手机日程、个人助理的 `pushWorkspaceDirectory` 共用，dev-board#3020）：删除前读的列表若在清除之后才推，案卷会回到云端，而标记已经没了。`replaceDirectory` 里少掉的案卷**不**清备份：可能只是超过 1000 条被截断、名字为空，或别的实例共用同一身份，服务端分不清。本机案卷删空后不再推目录，个人助理的摘要以云端目录还有没有这个案卷为准来撤。旧云端回 404 时标记保留重试。护栏 `MobileRelayStoreServiceTest.deletedDesktopProjectLeavesTheDirectoryWithItsSnapshotAndBackupsWhateverTheConsent`、`MobileRelayClientHttpTest.deletedLastProjectLeavesTheCloudDirectoryAndAFailedRemovalIsRetried`、`ProjectDeleteCascadeTest.deleteProject_marksTheProjectForRemovalFromTheCloudDirectory`、`MobileTransferLoopbackIntegrationTest`（真实控制器端到端）、`MobileWorkspaceSyncHttpTest.aProjectDeletedDuring*`（推送途中删案卷）。
 - **没有云空间**：没有有效订阅（额度 0）时服务端抛 `CloudNoSpaceException`（`code:1, reason:"NO_CLOUD_SPACE"`，文案仍是 `storageLimit`），与下面的「已满」分开。
 - **云空间已满（dev-board#2240）**：套餐配额满时服务端抛 `CloudQuotaFullException`（`code:1, reason:"QUOTA_FULL", usedBytes, quotaBytes`），

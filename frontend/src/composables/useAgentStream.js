@@ -12,6 +12,7 @@ import { isCreditsRequired, isAccountRequired } from '@/utils/requireAccountCore
 import { bqtErrorCode, bqtErrorMessage } from '@/utils/bqtBilling.js'
 import { ref, reactive, nextTick, onUnmounted, getCurrentInstance } from 'vue'
 import { deleteAgentInboxItem, getAgentInbox, getApiBaseUrl, getConversationMetadata, updateAgentInboxItem } from '@/services/api.js'
+import { noteAnswer, noteResponse, pageServerDown, SERVER_RECOVERED_EVENT } from '@/services/maintenance.js'
 import { getSessionId } from '@/utils/auth.js'
 import { createProtocolTagRegex, decodeProtocolTags, decodeProtocolTagsIncremental } from '@/composables/agentTagProtocol.mjs'
 import { t } from '@/i18n'
@@ -39,6 +40,9 @@ if (typeof window !== 'undefined' && !window.__awdSseNetworkHooks) {
     // C34 leftover (dev-board#1868): the desktop's local service came back after a crash/restart
     window.addEventListener('awd:local-service-recovered', () => {
         for (const hook of activeNetworkRecoveryHooks) hook('local-service-recovered')
+    })
+    window.addEventListener(SERVER_RECOVERED_EVENT, () => {
+        for (const hook of activeNetworkRecoveryHooks) hook('server-recovered')
     })
     if (typeof document !== 'undefined') {
         document.addEventListener('visibilitychange', () => {
@@ -263,6 +267,11 @@ export function useAgentStream() {
         if (!currentConversationId.value) return
         // 被另一个窗口接管后就此收手：再连回去只会把对面顶掉，两边轮流互顶
         if (supersededByOtherClient) return
+        // dev-board#3198: one probe watches a server under maintenance; every stream waits for its result
+        if (pageServerDown()) {
+            if (!roundSettled) linkStatus.value = { state: 'reconnecting', attempt: reconnectAttempts }
+            return
+        }
         const delay = Math.min(30000, 1000 * Math.pow(2, reconnectAttempts))
         reconnectAttempts++
         if (!roundSettled) linkStatus.value = { state: 'reconnecting', attempt: reconnectAttempts }
@@ -276,6 +285,23 @@ export function useAgentStream() {
                 scheduleReconnect('retry-failed')
             }
         }, delay)
+    }
+
+    // 重连复用同一回调，避免每次连接都留下一个过期闭包。
+    const watchRecovery = () => {
+        if (myNetworkRecoveryHook) return
+        myNetworkRecoveryHook = (reason) => {
+            if (isConnected.value || !currentConversationId.value) return
+            // The local backend or the server is back: don't sit out a backoff of up to 30 s that grew while it
+            // was down (run_state INTERRUPTED and the Resume banner come with the reconnect).
+            if (reason === 'local-service-recovered' || reason === 'server-recovered') {
+                clearTimeout(reconnectTimer)
+                reconnectTimer = null
+                reconnectAttempts = 0
+            }
+            scheduleReconnect(reason)
+        }
+        activeNetworkRecoveryHooks.add(myNetworkRecoveryHook)
     }
 
     // Parser State (Local to the current stream)
@@ -755,6 +781,11 @@ export function useAgentStream() {
                 })
 
                 clearTimeout(connectTimer) // 仅限制响应头等待，不限制长时间流式任务
+                const down = noteAnswer(url, response.status, response.errorText, response.headers)
+                if (down) {
+                    watchRecovery() // the first connection may be the one that failed
+                    throw down
+                }
                 if (!response.ok) throw new Error(`SSE Connection Failed: ${response.status}`)
                 if (sseAbortController !== myController || myController.signal.aborted) {
                     throw new DOMException('Aborted', 'AbortError')
@@ -769,21 +800,7 @@ export function useAgentStream() {
                 linkStatus.value = { state: 'live', attempt: 0 }
                 lastSseActivityAt = Date.now()
                 startHeartbeatMonitor()
-                // 重连复用同一回调，避免每次连接都留下一个过期闭包。
-                if (!myNetworkRecoveryHook) {
-                    myNetworkRecoveryHook = (reason) => {
-                        if (isConnected.value || !currentConversationId.value) return
-                        // The local backend is back: don't sit out a backoff of up to 30 s that grew while it
-                        // was down (run_state INTERRUPTED and the Resume banner come with the reconnect).
-                        if (reason === 'local-service-recovered' && reconnectTimer) {
-                            clearTimeout(reconnectTimer)
-                            reconnectTimer = null
-                            reconnectAttempts = 0
-                        }
-                        scheduleReconnect(reason)
-                    }
-                    activeNetworkRecoveryHooks.add(myNetworkRecoveryHook)
-                }
+                watchRecovery()
                 resolve()
 
                 // 建连即补拉一次在跑的后台任务：background_task_start 只在任务起跑那一刻发一次，
@@ -1147,8 +1164,11 @@ export function useAgentStream() {
                 signal: messageAbortController.signal
             })
             // 服务端明确回话了：下面任何一处判「不受理」，库里都还没有这一轮（落库在受理之后）。
-            // 5xx 不算：可能是落库之后才出的意外，重发前仍要走服务端回退
-            chatAnswered = chatResp.status < 500
+            // 5xx 不算：可能是落库之后才出的意外，重发前仍要走服务端回退。
+            // 维护中的回答除外：请求没有到后端，内容留着，恢复后由用户自己再点（dev-board#3198）
+            const down = await noteResponse(chatResp.url, chatResp, 'POST')
+            chatAnswered = chatResp.status < 500 || !!down?.maintenance
+            if (down) throw down
             // fetch 对 4xx/5xx 不 reject，需显式校验，否则会话过期/后端错误时加载态永久卡死
             if (!chatResp.ok) {
                 // 429 = 服务器按用户限频（server 部署），给可读的「稍候再试」而不是裸状态码

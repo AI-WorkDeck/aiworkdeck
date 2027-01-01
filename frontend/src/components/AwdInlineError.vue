@@ -55,6 +55,8 @@ export default {
     },
     text() {
       if (this.cannotTopUp) return this.$t('errors.' + noTopUpKey(this.message.key))
+      // dev-board#3198: this error already carries the sentence with the expected time
+      if (this.error?.name === 'MaintenanceError') return this.error.message
       return this.messageText || this.$t('errors.' + this.message.key, this.message.params || {})
     },
     showAction() {

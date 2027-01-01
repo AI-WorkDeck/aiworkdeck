@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from PIL import Image
 from markitdown import MarkItDown
 from services.ai_providers.lazyllm_env import ensure_lazyllm_namespace_key, get_lazyllm_api_key
+from services.ai_providers.image import image_policy
 from services.ai_providers.text import strip_think_tags
 from utils import safe_fetch
 
@@ -221,8 +222,9 @@ class FileParserService:
     def _get_openai_client(self):
         """Lazily initialize OpenAI client"""
         if self._openai_client is None and self._openai_api_key:
-            from openai import OpenAI
+            from openai import DefaultHttpxClient, OpenAI
             self._openai_client = OpenAI(
+                http_client=DefaultHttpxClient(event_hooks=image_policy.NO_RESEND_HOOKS),  # [checkba] a 502 is not sent again
                 api_key=self._openai_api_key,
                 base_url=self._openai_api_base
             )
@@ -982,6 +984,8 @@ class FileParserService:
                         logger.warning(f"Empty caption for image {idx + 1} (attempt {attempt + 1}/{max_retries})")
                 except Exception as e:
                     logger.warning(f"Failed to generate caption for image {idx + 1} (attempt {attempt + 1}/{max_retries}): {str(e)}")
+                    if image_policy.maybe_processed(e):  # [checkba] may be done and charged already
+                        return (idx, "", False)
                     if attempt < max_retries - 1:
                         import time
                         time.sleep(1 * (attempt + 1))  # Exponential backoff: 1s, 2s, 3s
@@ -1111,4 +1115,6 @@ class FileParserService:
             
         except Exception as e:
             logger.warning(f"Failed to generate caption for {image_url}: {str(e)}")
+            if image_policy.maybe_processed(e):  # [checkba] an empty answer would be asked again
+                raise
             return ""  # Return empty string on failure

@@ -128,11 +128,20 @@ public class AgentRunStateService {
      */
     public void mark(String conversationId, RunStatus status, Long projectId, Long userId) {
         if (conversationId == null || status == null) return;
+        // 停机到上限时被掐断的一轮不算出错：记录留在 RUNNING，下次启动记为中断并给「继续」（dev-board#3198）
+        if (status == RunStatus.ERROR && leavingUnfinished) return;
         states.put(conversationId, new RunState(status, clockMillis.getAsLong()));
         // 埋点：终态在此单点合成 ai.turn（新增终止分支只要走 mark 就自动覆盖）；
         // restore() 刻意不打点——启动回收是既有状态回放，进程内也没有未闭合轮次
         turnTracker.onStatus(conversationId, status.name());
         persist(conversationId, status, projectId, userId);
+    }
+
+    private volatile boolean leavingUnfinished;
+
+    /** 服务器停机到上限，没答完的留给下次启动回收（FinishRequestsOnShutdown）。 */
+    public void leaveUnfinishedForRecovery() {
+        leavingUnfinished = true;
     }
 
     /** 编排器每次调模型前登记；故障转移换了模型就覆盖。 */

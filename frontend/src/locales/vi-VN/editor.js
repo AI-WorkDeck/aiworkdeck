@@ -185,6 +185,7 @@ export default {
     "versionSaveBusy": "Đang xử lý lịch sử phiên bản, thay đổi chưa được lưu. Vui lòng thử lại sau giây lát.",
     "localVersionSaveBusy": "Đang xử lý lịch sử phiên bản, kết quả lưu chưa được xác nhận. Vui lòng thử lại sau giây lát.",
     "saveRetryScheduled": "Lưu không thành công; sẽ tự động thử lại sau {seconds} giây",
+    "notSavedYet": "Chưa lưu được. Các thay đổi của bạn vẫn còn trong cửa sổ này",
     "latestUnsaved": "Các thay đổi gần nhất của bạn chưa được lưu",
     "saveUnconfirmed": "Không thể xác nhận rằng các thay đổi mới nhất của bạn đã được lưu",
     "calcCellEditing": "Một ô vẫn đang được nhập. Nhấn Enter rồi lưu lại",
@@ -245,6 +246,7 @@ export default {
     "copying": "Đang lưu bản sao…",
     "copySaved": "Đã lưu thành {name} (cùng mật khẩu)",
     "copyFailed": "Không lưu được bản sao: {reason}",
+    "copyUnsure": "Không chắc bản sao đã được tạo hay chưa. Vui lòng kiểm tra trong thư mục.",
     "readOnlyOldFormat": "Định dạng Office cũ (trước Office 97) — chỉ đọc",
     "saveCopyPlain": "Lưu thành .{ext} và mở",
     "copySavedPlain": "Đã lưu thành {name}",
@@ -428,6 +430,7 @@ export default {
     "preview": "Xem trước",
     "unsaved": "Chưa lưu",
     "saveFailedRetry": "Lưu thất bại - nhấn để thử lại",
+    "notSavedRetry": "Chưa lưu được. Các thay đổi của bạn vẫn còn trong cửa sổ này. Nhấp để thử lại",
     "search": {
       "find": "Tìm",
       "replace": "Thay thế",

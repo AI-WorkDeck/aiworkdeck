@@ -55,7 +55,10 @@ export function fetchAgentConnection(url, init, fetchImpl = fetch) {
     try {
       const response = await fetchImpl(url, { ...init, headers: Object.fromEntries(headers), signal: controller.signal })
       if (connection.controller !== controller) return
-      for (const client of connection.clients) client.resolve({ ok: response.ok, status: response.status, body: client.body })
+      // Only a 503 may say "maintenance" (dev-board#3198); its body is read here because clients share this response
+      const errorText = response.status === 503 ? await response.text() : null
+      if (connection.controller !== controller) return
+      for (const client of connection.clients) client.resolve({ ok: response.ok, status: response.status, body: client.body, headers: response.headers, errorText })
       if (!response.ok) throw new Error(`SSE Connection Failed: ${response.status}`)
       const reader = response.body.getReader()
       const decoder = new TextDecoder()

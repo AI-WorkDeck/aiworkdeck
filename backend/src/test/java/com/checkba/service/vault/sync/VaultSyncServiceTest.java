@@ -307,4 +307,19 @@ class VaultSyncServiceTest {
             assertFalse(sent.contains(mark) || sent.contains(com.checkba.util.CapturedLogs.ENGLISH) || sent.contains(".md"), sent);
         }
     }
+
+    @Test
+    void afterAFailedRoundTheTimerWaitsButTheUserDoesNot() throws Exception {
+        FakeVaultServer.Client me = server.client("me", false);
+        sync.setApiForTest(me);
+        vault.create("Draft.md", "x", false);
+        me.offline = true;
+        sync.runOnce(false);
+        assertEquals("offline", sync.status().state());
+        me.offline = false;
+        sync.runOnce(false);
+        assertTrue(server.livePaths().isEmpty(), "not again right after the failed round");
+        assertEquals("idle", sync.syncNow().state());
+        assertEquals(List.of("Draft.md"), server.livePaths());
+    }
 }

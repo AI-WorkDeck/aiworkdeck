@@ -336,6 +336,7 @@ public class TabularAskService {
             rounds++;
             List<List<String>> groups = groupNotesForReduce(current, targetGroupLimit);
             List<String> next = new ArrayList<>(groups.size());
+            boolean maybeProcessed = false;
             for (int g = 0; g < groups.size(); g++) {
                 List<String> grp = groups.get(g);
                 if (grp.size() == 1 && grp.get(0).length() <= targetGroupLimit / 2) {
@@ -356,13 +357,15 @@ public class TabularAskService {
                     }
                 } catch (RuntimeException e) {
                     failedCalls++;
+                    maybeProcessed |= com.checkba.service.ai.LlmErrorClassifier.isMaybeProcessed(e);
                     log.warn("Tabular ask reduce L{} group {}/{} failed for table {}: {}",
                             rounds, g + 1, groups.size(), tableId, LogSafe.why(e));
                     next.addAll(grp);
                 }
             }
             current = next;
-            if (current.isEmpty()) break;
+            // The next level would send the same notes again after a 502, which may have been answered and charged (dev-board#3198)
+            if (current.isEmpty() || maybeProcessed) break;
         }
         boolean overflowed = totalLength(current) > reduceMaxChars;
         return new ReduceOutcome(current, rounds, failedCalls, overflowed);

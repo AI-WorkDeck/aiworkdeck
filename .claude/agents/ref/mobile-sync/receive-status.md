@@ -13,3 +13,4 @@
 - `inboxRunning` 保证手动检查与定时取件不并发下载/落同一件。状态不能把 `landAndAck` 的早退当成功：项目不存在、鉴权失败、下载响应不符合裸字节契约均单独记失败。
 - 重名项目核对必须同时看 **完整 deviceId + 项目 key**，项目路径仅做本机辅助。不得按项目名称匹配。手机改变已上传条目的本地归属不会改变中转行：现有 POST /media 按 clientMediaId 幂等返回原行，没有重分配接口；ACK 后原 blob 删除，不可伪装成可移动。
 - 验证：JDK 21 `mvn test -Dtest='MobileReceiveControllerTest,MobileRelayClientHttpTest,MobileRelayClientServiceTest,MobileRelayClientDoorbellTest'`；前端 `npm run test:media`。`frontend/tests/mobile-receive/ui.mjs` 对实际 dev:h5 工作台跑鼠标入口/检查/状态变更/同名编号/无项目态与双主题截图（API 用合成响应，不代表正式 Electron 或线上跨端实测）。
+- **云端维护（dev-board#3198）**：取件遇到维护回答不算登录失效，也不算没联网，状态行显示维护句，恢复后照常取件。规则见 `.claude/agents/ref/eng-infra/server-maintenance.md`。

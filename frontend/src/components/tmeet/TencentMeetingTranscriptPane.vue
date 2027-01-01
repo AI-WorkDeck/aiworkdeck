@@ -130,6 +130,7 @@ import {
   getTmeetMinutesPrompt,
   getTmeetTodosPrompt
 } from '@/services/api.js'
+import { errorText } from '@/utils/errorToast.js'
 
 export default {
   name: 'TencentMeetingTranscriptPane',
@@ -250,7 +251,7 @@ export default {
           icon: 'success'
         })
       } catch (e) {
-        uni.showToast({ title: this.$t('tmeet.exportDocFailed'), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t('tmeet.exportDocFailed'), { fixed: true }), icon: 'none' })
       } finally {
         this.exporting = false
       }

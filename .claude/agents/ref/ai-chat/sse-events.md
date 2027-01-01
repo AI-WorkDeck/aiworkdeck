@@ -84,3 +84,4 @@ connected / bubble_start / **model_routed**（智能模式 Auto 下后端 0ms �
 - **ASK 模式恒发空列表**：该模式不传工具、ContextAssembler 也跳过 skill 注入，手动选择在 ASK 下不参与激活——不让「面板亮着 skill、实际什么都没注入」这种显示与实际不一致的状态出现。
 - 前端分派放在**气泡守卫之前**（与 plan_update 同理）：切回会话/重连时 `currentAssistantBubble` 为 null，挂守卫后面就再也收不到。
 - 「新出现的自动命中 skill」才触发 chip 闪现 + toast（`skillNotice`），手动选的和连续几轮都命中的同一枚都不闪——那是噪音不是信息。
+- **服务器维护（dev-board#3198）**：流断开或发送收到维护回答时，已有对话与草稿保留，恢复后重连，不自动重发提问；AI 通道自己在维护时气泡提示键是 `maintenance`（不带时间）。规则见 `.claude/agents/ref/eng-infra/server-maintenance.md`。

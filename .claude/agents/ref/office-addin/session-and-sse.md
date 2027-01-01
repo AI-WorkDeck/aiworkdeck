@@ -84,3 +84,4 @@
 - **`sendTextDelta` 的信封必须用 Jackson 序列化**：手写 replace 漏制表符与控制字符，
   模型从表格里带出一个 Tab 就让整条 text_delta 变非法 JSON，客户端 parse 失败后按原文渲染，
   用户看到 `{"content":"…` 这一串信封本身。
+- **服务器维护（dev-board#3198）**：插件到服务器的请求一律走 `lib/maintenance.js` 的 `maintenanceFetch`，维护时抛 `MaintenanceError`，不清登录、不把历史对话显示成空；没送出的字留在输入框，不自动重发。会改动的请求回 502（可能已处理）一律抛 `MaybeProcessedError`，服务器自己的 `message` 留作提示，会改动的请求和 `transfer.js` 的 `createPull`、`saveToProject` 都不再自动重发；只读的 POST 列在 `READ_ONLY_POST`。规则见 `.claude/agents/ref/eng-infra/server-maintenance.md`。

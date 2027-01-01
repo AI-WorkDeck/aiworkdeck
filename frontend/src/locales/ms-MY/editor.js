@@ -185,6 +185,7 @@ export default {
     "versionSaveBusy": "Sejarah versi sedang sibuk; perubahan belum disimpan. Sila cuba sebentar lagi.",
     "localVersionSaveBusy": "Sejarah versi sedang sibuk; hasil simpanan belum disahkan. Sila cuba sebentar lagi.",
     "saveRetryScheduled": "Gagal menyimpan; akan dicuba semula secara automatik dalam {seconds} saat",
+    "notSavedYet": "Belum disimpan. Perubahan anda masih ada dalam tetingkap ini",
     "latestUnsaved": "Perubahan terkini anda belum disimpan",
     "saveUnconfirmed": "Tidak dapat mengesahkan perubahan terkini anda telah disimpan",
     "calcCellEditing": "Sel masih sedang disunting. Tekan Enter, kemudian simpan semula",
@@ -245,6 +246,7 @@ export default {
     "copying": "Menyimpan salinan…",
     "copySaved": "Disimpan sebagai {name} (kata laluan sama)",
     "copyFailed": "Gagal menyimpan salinan: {reason}",
+    "copyUnsure": "Tidak pasti sama ada salinan telah dibuat. Sila semak folder.",
     "readOnlyOldFormat": "Format Office lama (sebelum Office 97) — baca sahaja",
     "saveCopyPlain": "Simpan sebagai .{ext} dan buka",
     "copySavedPlain": "Disimpan sebagai {name}",
@@ -428,6 +430,7 @@ export default {
     "preview": "Pratonton",
     "unsaved": "Belum disimpan",
     "saveFailedRetry": "Simpan gagal - ketik untuk cuba semula",
+    "notSavedRetry": "Belum disimpan. Perubahan anda masih ada dalam tetingkap ini. Klik untuk cuba lagi",
     "search": {
       "find": "Cari",
       "replace": "Ganti",

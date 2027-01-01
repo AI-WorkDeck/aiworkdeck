@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ref } from 'vue'
+import { maintenanceFetch } from './maintenance.js'
 import { normalizeBaseUrl } from './settings.js'
 import { t, getLangTag } from './i18n.js'
 
@@ -83,7 +84,8 @@ async function resendUnanswered(send) {
 async function readEnvelope(resp) {
   if (!resp.ok) {
     const message = t('transferHttpFailed', { status: resp.status })
-    throw resp.status >= 500 ? unanswered(message) : new Error(message)
+    // 502 不重发，不管是谁答的（dev-board#3198）
+    throw resp.status >= 500 && resp.status !== 502 ? unanswered(message) : new Error(message)
   }
   let data
   try {
@@ -104,8 +106,9 @@ async function readEnvelope(resp) {
 async function getJson(base, path, token) {
   let resp
   try {
-    resp = await fetch(`${base}${path}`, { headers: headers(token) })
+    resp = await maintenanceFetch(`${base}${path}`, { headers: headers(token) })
   } catch (e) {
+    if (e?.maintenance || e?.maybeProcessed) throw e
     throw unanswered(t('transferBackendUnreachable'))
   }
   return readEnvelope(resp)
@@ -114,12 +117,13 @@ async function getJson(base, path, token) {
 async function postJson(base, path, token, body) {
   let resp
   try {
-    resp = await fetch(`${base}${path}`, {
+    resp = await maintenanceFetch(`${base}${path}`, {
       method: 'POST',
       headers: headers(token),
       body: JSON.stringify(body || {})
     })
   } catch (e) {
+    if (e?.maintenance || e?.maybeProcessed) throw e
     throw unanswered(t('transferBackendUnreachable'))
   }
   return readEnvelope(resp)
@@ -214,7 +218,7 @@ export async function fetchLocalProjectFiles({ serverUrl, token }, projectId) {
   const base = normalizeBaseUrl(serverUrl)
   if (!base || !projectId) return []
   try {
-    const resp = await fetch(`${base}/api/projects/${encodeURIComponent(projectId)}/files?tree=true`, {
+    const resp = await maintenanceFetch(`${base}/api/projects/${encodeURIComponent(projectId)}/files?tree=true`, {
       headers: headers(token)
     })
     if (!resp.ok) return []

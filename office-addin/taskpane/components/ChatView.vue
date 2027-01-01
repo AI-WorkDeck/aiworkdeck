@@ -19,6 +19,8 @@
           <button v-if="siteSignUp" class="welcome-secondary" @click="openExternal(siteSignUp)">{{ t('createFreeAccount') }}</button>
           <p class="welcome-foot">{{ t('welcomeFootnote') }}</p>
         </div>
+        <!-- 维护中没取到历史或项目：不是空会话，也不是没选项目 -->
+        <p v-else-if="historyWaiting || (serverMaintenance.active && !projectId)">{{ maintenanceText() }}</p>
         <template v-else>
           <p>{{ t('emptyHint') }}</p>
           <p v-if="!projectId" class="empty-warn">{{ t('noProjectSelected') }}</p>
@@ -163,7 +165,7 @@
           <button class="panel-close" @click="historyOpen = false">x</button>
         </div>
         <div v-if="historyLoading" class="panel-empty">{{ t('loading') }}</div>
-        <div v-else-if="!conversations.length" class="panel-empty">{{ t('noConversationsYet') }}</div>
+        <div v-else-if="!conversations.length" class="panel-empty">{{ serverMaintenance.active ? maintenanceText() : t('noConversationsYet') }}</div>
         <div v-for="c in conversations" :key="c.conversationId" class="conv-item">
           <template v-if="renamingId === c.conversationId">
             <input
@@ -225,7 +227,7 @@
           <button class="panel-close" @click="attachOpen = false">x</button>
         </div>
         <div v-if="attachLoading" class="panel-empty">{{ t('loading') }}</div>
-        <div v-else-if="!projectFiles.length" class="panel-empty">{{ t('noProjectFiles') }}</div>
+        <div v-else-if="!projectFiles.length" class="panel-empty">{{ serverMaintenance.active ? maintenanceText() : t('noProjectFiles') }}</div>
         <label v-for="f in projectFiles" :key="f.id" class="skill-item">
           <input
             type="checkbox"
@@ -381,7 +383,7 @@
         <button v-if="!streaming || input.trim()" class="btn send" :disabled="!canSend" @click="send">{{ t('send') }}</button>
         <button v-if="streaming" class="btn stop" :disabled="stopping" @click="stop">{{ stopping ? t('stopping') : t('stop') }}</button>
       </div>
-      <p v-if="reconnecting" class="banner conn">{{ t('reconnectingBanner') }}</p>
+      <p v-if="reconnecting && !serverMaintenance.active" class="banner conn">{{ t('reconnectingBanner') }}</p>
       <p v-else-if="notice" class="banner conn">{{ notice }}</p>
       <p v-if="banner" class="banner">
         {{ banner }}
@@ -398,7 +400,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, TransitionGroup } from 'vue'
 import {
-  messages, input, streaming, stopping, toolPrep, passProgress, reconnecting, banner, sendFailed, consentRequired, askConsent, notice, includeDocument, scrollSignal,
+  messages, historyWaiting, input, streaming, stopping, toolPrep, passProgress, reconnecting, banner, sendFailed, consentRequired, askConsent, notice, includeDocument, scrollSignal,
   activateSession, send as sendMessage, stop as stopRun, newConversation,
   answerQuestion, answerAskUser, answerTrackingAsk, modelCatalog, selectedModel, pickModel as pickModelWithConsent, modelGroups, skillList, selectedSkillIds,
   toggleSkill, loadConversationList, switchConversation, attachedFiles, toggleAttachedFile,
@@ -417,6 +419,7 @@ import { postDictate, CONSENT_REASON } from '../lib/api.js'
 import { t, brandName, currentLang } from '../lib/i18n.js'
 import { wordDocumentIsBlank, insertSampleContract, isFirstUse, runSample } from '../lib/sampleContract.js'
 import { errorText } from '../lib/errorText.js'
+import { serverMaintenance, maintenanceText, onServerRecovered } from '../lib/maintenance.js'
 import { renderMarkdown } from '../lib/markdown.js'
 import { rechargeTitleKey, rechargeUrl, signUpUrl, openExternal } from '../lib/site.js'
 import { riseIn, panelUp, popIn, staggerIn } from '../lib/motion.js'
@@ -809,6 +812,13 @@ const fileInputEl = ref(null)
 /** 覆盖后端能抽文本的面：图片/PDF 走 OCR（ai.context.ocr-extensions），其余走 Tika/纯文本 */
 const uploadAccept = '.jpg,.jpeg,.png,.gif,.bmp,.webp,.pdf,.txt,.md,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx'
 
+// 面板开着时服务器恢复：把维护中没取到的清单补上
+const stopRecoveryWatch = onServerRecovered(() => {
+  if (historyOpen.value && !conversations.value.length) openHistory()
+  if (attachOpen.value && !projectFiles.value.length) openAttach()
+})
+onBeforeUnmount(stopRecoveryWatch)
+
 function pickLocalFiles() {
   if (fileInputEl.value) fileInputEl.value.click()
 }
@@ -854,7 +864,7 @@ async function startSample() {
     await runSample(() => (props.defaultProject ? props.projectId : ''),
       () => insertSampleContract(currentLang === 'zh'), () => sendQuick(t('sampleContractText')))
   } catch (e) {
-    notice.value = t('sampleContractFailed')
+    notice.value = errorText(e, t('sampleContractFailed'))
     blankDocument.value = await wordDocumentIsBlank()
   } finally {
     sampleBusy.value = false

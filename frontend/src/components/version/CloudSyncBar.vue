@@ -36,6 +36,7 @@
  * （或成对更新 frontend/tests/app-e2e/run.mjs）。
  */
 import { remoteAheadText } from '@/utils/collabWording.js'
+import { unreachableText } from '@/services/maintenance.js'
 import { ownerlessText, withoutOwner } from '@/utils/projectHandover.js'
 
 export default {
@@ -61,7 +62,7 @@ export default {
     },
     stateText() {
       if (this.conflictPending) return this.$t('version.pendingChoice')
-      if (this.cloud.offline) return this.$t('version.libraryUnreachable')
+      if (this.cloud.offline) return unreachableText(this.$t('version.libraryUnreachable'))
       // 「同事交了新稿」四处同源（utils/collabWording.js）：说得出作者就说清楚
       // 是本人的另一台电脑还是哪位同事、几版，说不出才落回这句老文案。
       if (this.cloud.remoteAhead) {

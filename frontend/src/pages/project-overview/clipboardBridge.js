@@ -10,6 +10,7 @@
 import { saveClipboardText, saveClipboardFile, saveClipboardLocalFile } from '@/services/api.js'
 import { getCurrentUser } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
+import { errorText } from '@/utils/errorToast.js'
 
 export const clipboardBridgeMethods = {
     bindClipboardListener() {
@@ -64,7 +65,7 @@ export const clipboardBridgeMethods = {
                return saved
              } catch (e) {
                console.error('Image upload failed', e)
-               uni.showToast({ title: this.$t('workbenchOps.imageCaptureFailed'), icon: 'none' })
+               uni.showToast({ title: errorText(e, this.$t('workbenchOps.imageCaptureFailed'), { fixed: true }), icon: 'none' })
                return null
              }
            } else if (payload.type === 'FILE' && payload.filePath) {
@@ -78,7 +79,7 @@ export const clipboardBridgeMethods = {
                return saved
              } catch (e) {
                console.error('File upload failed', e)
-               uni.showToast({ title: this.$t('workbenchOps.fileCaptureFailed'), icon: 'none' })
+               uni.showToast({ title: errorText(e, this.$t('workbenchOps.fileCaptureFailed'), { fixed: true }), icon: 'none' })
              }
              return null
            }
@@ -127,10 +128,10 @@ export const clipboardBridgeMethods = {
           if (isDesktopHost()) {
             if (typeof window !== 'undefined' && !window.__checkbaClipSaveFailNotified) {
               window.__checkbaClipSaveFailNotified = true
-              uni.showToast({ title: this.$t('workbenchOps.clipboardRecordFailed'), icon: 'none' })
+              uni.showToast({ title: errorText(saveErr, this.$t('workbenchOps.clipboardRecordFailed'), { fixed: true }), icon: 'none' })
             }
           } else {
-            uni.showToast({ title: this.$t('workbenchOps.clipboardRecordFailed'), icon: 'none' })
+            uni.showToast({ title: errorText(saveErr, this.$t('workbenchOps.clipboardRecordFailed'), { fixed: true }), icon: 'none' })
           }
           return null
         }

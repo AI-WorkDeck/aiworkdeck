@@ -158,3 +158,72 @@ test('headings inside a list paragraph stay paragraphs, lists stay bullets (#215
     assert.equal(html, '<p><b>' + agenda + '</b></p><ul><li>Goals</li><li>Cap table</li></ul><p><b>' + docs + '</b></p><ul><li>Founder Stock Purchase Agreement</li><li>IP assignment</li></ul>', `${lang}: ${html}`)
   }
 })
+
+// A call that may already be on the calendar is not added again by the 30-second refresh (dev-board#3198).
+function calendarDesk(answers, store = { frCalendar: { project: 'p1', done: {} } }) {
+  const nodes = { 'fr-list': new El('div'), 'fr-detail': new El('div') }
+  const created = []
+  const matter = { id: 'm1', facts: {}, consult: { kind: 'framing', status: 'scheduled', scheduledAt: '2027-01-05T10:00:00Z', name: 'Ada', slots: [] } }
+  const ctx = {
+    console, document: { getElementById: (id) => nodes[id], documentElement: { lang: 'en' } },
+    awd: {
+      storage: { get: async (k) => structuredClone(store[k]), set: async (k, v) => { store[k] = structuredClone(v) } },
+      services: { request: async (service, op) => {
+        if (op === 'projects') return [{ id: 'p1', name: 'Desk' }]
+        created.push(op)
+        const code = answers.shift()
+        if (code) throw Object.assign(new Error('x'), { code })
+        return { id: 't1' }
+      } },
+    },
+  }
+  ctx.window = ctx
+  vm.runInNewContext(SRC, ctx)
+  ctx.AIF_FRAMING.init({
+    S: { office: 'sv', firm: true },
+    call: async (op) => op === 'matters' ? { matters: [matter] } : op === 'matter' ? structuredClone(matter) : op === 'calendars' ? [] : {},
+    t: (k) => k, h, toast() {}, fail() {}, setFramingCount() {}, openMatter() {},
+    E: { pick: (x) => x, locale: () => 'en' },
+  })
+  const tick = () => new Promise((r) => setTimeout(r, 0))
+  return { created, store, detail: nodes['fr-detail'], tick, refresh: async () => { await ctx.AIF_FRAMING.refresh(); await tick() } }
+}
+const pick = (d) => d.detail.querySelector('div.cal-pick')
+
+test('a calendar entry that may have been made is not made again until the lawyer asks, even after reopening', async () => {
+  const d = calendarDesk(['maybe_processed'])
+  await d.refresh(); await d.refresh()
+  assert.equal(d.created.length, 1)
+  const again = calendarDesk([], d.store)
+  await again.refresh()
+  assert.equal(again.created.length, 0, 'the desk was reopened')
+  assert.ok(pick(again).querySelector('div.awd-notice-warning'), 'the lawyer is told')
+  const use = pick(again).querySelector('button'); await again.tick()
+  pick(again).querySelector('select').value = 'p1'
+  await use.click(); await again.tick()
+  assert.equal(again.created.length, 1)
+  await again.refresh()
+  assert.equal(again.created.length, 1)
+})
+
+test('maintenance or a plain failure is tried again by the next refresh', async () => {
+  for (const code of ['maintenance', 'invoke_failed']) {
+    const d = calendarDesk([code])
+    await d.refresh(); await d.refresh(); await d.refresh()
+    assert.equal(d.created.length, 2, code)
+  }
+})
+
+// The same through the page's own code: HTTP answer → error → the code the panel gets.
+test('a 502 with an ordinary message, marked or not, makes one calendar entry', async () => {
+  const src = (p) => readFileSync(new URL('../../../frontend/src/' + p, import.meta.url), 'utf8')
+  const page = src('services/maintenance.js')
+  const classify = new Function('t', page.slice(page.indexOf('const READ_ONLY_POST'), page.indexOf('\nfunction baseOf')) + '\nreturn maybeProcessedError')((k) => k)
+  const stopCode = new Function('return (' + src('components/PluginPane.vue').match(/^const stopCode = (.*)$/m)[1] + ')')()
+  for (const body of [{ code: 502, message: 'Bad Gateway' }, { code: 1, message: 'The server did not answer' }, { code: 502, reason: 'maybe_processed', message: 'x' }, '<html>502</html>']) {
+    const err = classify('/api/calendar/tasks', 502, body, 'POST') || Object.assign(new Error('x'), { status: 502, data: body })
+    const d = calendarDesk([stopCode(err) || 'invoke_failed'])
+    await d.refresh(); await d.refresh(); await d.refresh()
+    assert.equal(d.created.length, 1, JSON.stringify(body))
+  }
+})

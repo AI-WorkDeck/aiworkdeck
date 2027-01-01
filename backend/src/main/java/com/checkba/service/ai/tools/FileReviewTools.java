@@ -537,6 +537,7 @@ public class FileReviewTools implements AgentToolComponent {
             String tag = Long.toHexString(java.util.concurrent.ThreadLocalRandom.current().nextLong() | Long.MIN_VALUE);
             String text = prompt(question, guidance, pack, tag);
             if (stoppedBySpend(pack, text)) return;
+            boolean maybeProcessed = false;
             try {
                 Response<AiMessage> r = model.generate(List.of(UserMessage.from(text)));
                 if (r != null && r.tokenUsage() != null && tokenUsageService != null) {
@@ -548,10 +549,12 @@ public class FileReviewTools implements AgentToolComponent {
                 long miss = pack.stream().filter(p -> !p.answered).count();
                 if (miss > 0) log.info("review_files: {} of {} parts without a verdict", miss, pack.size());
             } catch (Exception e) {
+                maybeProcessed = com.checkba.service.ai.LlmErrorClassifier.isMaybeProcessed(e);
                 log.warn("review_files judge call failed: {}", LogSafe.why(e));
             }
             // 网站网关打包请求失败/漏答时不拆成逐份重发（dev-board#3172）；未答文件照常由 Item.settle 标为未核查
-            if (!retryMissing || websiteGateway) return;
+            // 502 同理：这一包可能已经答完并计费（dev-board#3198）
+            if (!retryMissing || websiteGateway || maybeProcessed) return;
             // 打包里漏答的：单独再问一次
             for (Part p : pack) {
                 if (!p.answered && pack.size() > 1) run(List.of(p), false);

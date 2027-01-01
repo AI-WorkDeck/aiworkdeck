@@ -177,6 +177,8 @@ public class DocumentFullReviewTools implements AgentToolComponent {
             }
             error = r == null ? "no result" : (r.error() == null || r.error().isBlank() ? "empty result" : r.error());
             log.warn("doc_review_full_text chunk {}/{} attempt {} failed: {}", i + 1, total, attempt + 1, LogSafe.chars(error));
+            // A lost answer (502) may already have been charged; asking again could charge twice
+            if (com.checkba.service.ai.LlmErrorClassifier.isMaybeProcessed(error)) break;
             // 网站网关单次分块失败或空回不自动重派第二次付费请求（dev-board#3172），失败块照常落入 coverage.failed
             if (r != null && r.websiteGateway()) break;
         }

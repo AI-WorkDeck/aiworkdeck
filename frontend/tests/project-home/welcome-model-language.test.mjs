@@ -33,6 +33,7 @@ const Welcome = component('../../src/components/welcome/WelcomePane.vue', {
   getCurrentUser: () => null, isDesktopHost: () => false, host: {}, siteBaseUrl: () => '', setGlobalOverlay: noop,
   ICONS: {}, buildRecentProjects: () => [], loadTelemetryNoticeDismissed: () => true, uniStorage: {}, saveTelemetryNoticeDismissed: noop,
   createLocalServiceRetry: () => ({ failed: noop, dispose: noop }),
+  onServerRecovered: () => noop, serverMaintenance: { active: false }, maintenanceText: () => '',
 })
 const settle = async () => { await new Promise(resolve => setTimeout(resolve, 0)); await Vue.nextTick() }
 const strings = {

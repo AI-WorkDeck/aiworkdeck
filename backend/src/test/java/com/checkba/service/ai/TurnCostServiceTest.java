@@ -445,4 +445,26 @@ class TurnCostServiceTest {
             svc.stopReporting();
         }
     }
+
+    /** dev-board#3198: the website keeps one row per id, so the second report must carry exactly the same ids. */
+    @Test
+    void aReportWhoseAnswerWasLostIsSentAgainWithTheSameIds(@TempDir Path dir) throws Exception {
+        String tag = newTag();
+        List<String> posts = new CopyOnWriteArrayList<>();
+        var rows = new java.util.concurrent.ConcurrentHashMap<String, com.checkba.model.entity.PlatformTurnCharge>();
+        var n = new java.util.concurrent.atomic.AtomicInteger();
+        String base = site(() -> n.getAndIncrement() == 0 ? 502 : 202,
+                "{\"code\":0,\"data\":{\"micros\":900,\"currency\":\"USD\",\"calls\":1,\"pending\":0,\"rejected\":0}}", posts);
+        TurnCostService svc = reportingService(base, dir, new java.util.concurrent.atomic.AtomicBoolean(true), rows);
+        try {
+            TurnGenerations.platformCall(tag, "gen-lost", TurnGenerations.payerNow("sk-or-synthetic"));
+            waitFor(() -> posts.size() >= 2);
+            Thread.sleep(200);
+            assertEquals(2, posts.size());
+            assertTrue(posts.get(0).contains("gen-lost"));
+            assertEquals(posts.get(0), posts.get(1));
+        } finally {
+            svc.stopReporting();
+        }
+    }
 }

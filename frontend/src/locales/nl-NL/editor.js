@@ -185,6 +185,7 @@ export default {
     "versionSaveBusy": "Versiegeschiedenis is bezet; wijzigingen zijn nog niet opgeslagen. Probeer het zo opnieuw.",
     "localVersionSaveBusy": "Versiegeschiedenis is bezet; het opslagresultaat is nog niet bevestigd. Probeer het zo opnieuw.",
     "saveRetryScheduled": "Opslaan mislukt; automatisch opnieuw over {seconds} s",
+    "notSavedYet": "Nog niet opgeslagen. Uw wijzigingen staan nog in dit venster",
     "latestUnsaved": "Je laatste wijzigingen zijn nog niet opgeslagen",
     "saveUnconfirmed": "Kan niet bevestigen dat je laatste wijzigingen zijn opgeslagen",
     "calcCellEditing": "Er wordt nog in een cel getypt. Druk op Enter en sla daarna opnieuw op",
@@ -245,6 +246,7 @@ export default {
     "copying": "Kopie opslaan…",
     "copySaved": "Opgeslagen als {name} (zelfde wachtwoord)",
     "copyFailed": "Kopie kon niet worden opgeslagen: {reason}",
+    "copyUnsure": "Het is niet zeker of de kopie is gemaakt. Controleer de map.",
     "readOnlyOldFormat": "Ouder Office-formaat (vóór Office 97) — alleen-lezen",
     "saveCopyPlain": "Opslaan als .{ext} en openen",
     "copySavedPlain": "Opgeslagen als {name}",
@@ -428,6 +430,7 @@ export default {
     "preview": "Voorbeeld",
     "unsaved": "Niet opgeslagen",
     "saveFailedRetry": "Opslaan mislukt - tik om opnieuw te proberen",
+    "notSavedRetry": "Nog niet opgeslagen. Uw wijzigingen staan nog in dit venster. Klik om opnieuw te proberen",
     "search": {
       "find": "Zoeken",
       "replace": "Vervangen",

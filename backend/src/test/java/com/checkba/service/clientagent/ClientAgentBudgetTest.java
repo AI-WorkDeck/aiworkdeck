@@ -213,8 +213,9 @@ class ClientAgentBudgetTest {
             ask(client);
             assertEquals(SECOND_COST, row(client).getUsedMicros(), "" + refused);
         }
-        host.does.put(MAIN, 502); used(client, 0);
-        assertEquals("ANSWERED", ask(client).get("outcome"));
+        host.does.put(MAIN, 502); used(client, 0); host.asked.clear();
+        assertEquals("ESCALATED", ask(client).get("outcome"), "it may have been answered: the lawyer gets the question (dev-board#3198)");
+        assertEquals(List.of(MAIN), host.asked, "no second model after a 502");
         assertTrue(row(client).getUsedMicros() > 2 * 5596 * 20, "a broken gateway may have answered: the most it can have been");
 
         host.does.clear(); host.tokens = null; used(client, 0);

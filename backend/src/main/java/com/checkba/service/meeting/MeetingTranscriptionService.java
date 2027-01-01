@@ -880,10 +880,10 @@ public class MeetingTranscriptionService {
                         + "before submitting again; submitting again may be charged again.");
     }
 
-    /** 提交途中的失败：上游明确拒绝的（余额不足、未开放、4xx）没有建任务，不加这句。 */
+    /** 提交途中的失败：上游明确拒绝的（余额不足、未开放、停机维护、4xx）没有建任务，不加这句。 */
     private static String unconfirmedNotice(boolean submitting, Exception e) {
         if (!submitting) return "";
-        boolean refused = e instanceof GatewayException g ? switch (g.getKind()) {
+        boolean refused = e instanceof GatewayException g ? g.isMaintenance() || switch (g.getKind()) {
             case NOT_CONNECTED, NO_CREDITS, BUDGET_EXCEEDED, SERVICE_DISABLED, UNAUTHORIZED -> true;
             default -> false; // BAD_REQUEST 也可能是提交后账户变化
         } : e instanceof com.aliyun.tea.TeaException t && t.getStatusCode() != null

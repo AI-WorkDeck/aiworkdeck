@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createCloudEpochGate, needsCloudEpoch } from '../../../shared/cloud-epoch.mjs'
+import { maintenanceFetch } from './maintenance.js'
 import { normalizeBaseUrl } from './settings.js'
 import { t, getLangTag } from './i18n.js'
 
@@ -29,7 +30,7 @@ function headers(token) {
 }
 
 const cloudEpochGate = createCloudEpochGate(async (origin, auth) => {
-  const response = await fetch(origin + '/api/mobile/billing/cloud-state', { headers: auth })
+  const response = await maintenanceFetch(origin + '/api/mobile/billing/cloud-state', { headers: auth })
   if (response.status === 404) return null
   if (!response.ok) throw new Error(t('apiBackendUnreachable'))
   const state = await response.json()
@@ -72,16 +73,19 @@ async function cloudFetch(url, options = {}) {
 
 async function cloudFetchRaw(url, options = {}) {
   const auth = options.headers || {}
-  if (!needsCloudEpoch(url, options.method, auth)) return fetch(url, options)
+  if (!needsCloudEpoch(url, options.method, auth)) return maintenanceFetch(url, options)
   const storedToken = globalThis.localStorage?.getItem('awd_addin_token')
   const storedServer = globalThis.localStorage?.getItem('awd_addin_server_url')
   if (storedToken && storedToken !== auth['X-Session-Id']) throw Object.assign(new Error(t('apiCloudAccessRefresh')), { cloudAccessChanged: true })
   let epoch
   try { epoch = await cloudEpochGate.headers(url, options.method, auth) }
-  catch { throw Object.assign(new Error(t('apiCloudAccessRefresh')), { cloudAccessChanged: true }) }
+  catch (e) {
+    if (e?.maintenance || e?.maybeProcessed) throw e
+    throw Object.assign(new Error(t('apiCloudAccessRefresh')), { cloudAccessChanged: true })
+  }
   if (storedToken !== globalThis.localStorage?.getItem('awd_addin_token') || storedServer !== globalThis.localStorage?.getItem('awd_addin_server_url')) throw Object.assign(new Error(t('apiCloudAccessRefresh')), { cloudAccessChanged: true })
   // Never replay a rejected write with a newer epoch. Reloading the pane starts a new snapshot.
-  return fetch(url, { ...options, headers: { ...auth, ...epoch } })
+  return maintenanceFetch(url, { ...options, headers: { ...auth, ...epoch } })
 }
 
 /**
@@ -94,7 +98,7 @@ export async function fetchMyProjects({ serverUrl, token }) {
   try {
     resp = await cloudFetch(`${base}/api/projects/my`, { headers: headers(token) })
   } catch (e) {
-    if (e?.cloudAccessChanged) throw e
+    if (e?.cloudAccessChanged || e?.maintenance || e?.maybeProcessed) throw e
     throw new Error(t('apiBackendUnreachable'))
   }
   if (!resp.ok) {
@@ -146,7 +150,7 @@ export async function createProject({ serverUrl, token }, name) {
       body: JSON.stringify({ projectType: 'BLANK', name: (name || '').trim() })
     })
   } catch (e) {
-    if (e?.cloudAccessChanged) throw e
+    if (e?.cloudAccessChanged || e?.maintenance || e?.maybeProcessed) throw e
     throw new Error(t('apiBackendUnreachable'))
   }
   if (!resp.ok) throw new Error(t('apiConnectFailedHttp', { status: resp.status }))
@@ -205,7 +209,7 @@ export async function ensureAddinLink({ serverUrl, token }, { deviceId, projectK
       body: JSON.stringify({ deviceId, projectKey, name })
     })
   } catch (e) {
-    if (e?.cloudAccessChanged) throw e
+    if (e?.cloudAccessChanged || e?.maintenance || e?.maybeProcessed) throw e
     throw new Error(t('apiBackendUnreachable'))
   }
   if (!resp.ok) throw new Error(t('archiveLinkUnsupported'))
@@ -370,7 +374,7 @@ export async function createProjectFile({ serverUrl, token }, projectId, { name,
       body: JSON.stringify({ parentId: null, name, fileType, fileSize: size, ...(uniqueName ? { uniqueName: true } : {}) })
     })
   } catch (e) {
-    if (e?.cloudAccessChanged) throw e
+    if (e?.cloudAccessChanged || e?.maintenance || e?.maybeProcessed) throw e
     throw new Error(t('apiBackendUnreachable'))
   }
   if (!resp.ok) throw new Error(t('apiCreateFileFailedHttp', { status: resp.status }))
@@ -423,7 +427,7 @@ export async function uploadFileBytes({ serverUrl, token }, fileId, blob, totalS
       body: blob
     })
   } catch (e) {
-    if (e?.cloudAccessChanged) throw e
+    if (e?.cloudAccessChanged || e?.maintenance || e?.maybeProcessed) throw e
     throw new Error(t('apiBackendUnreachable'))
   }
   if (!resp.ok) {
@@ -540,6 +544,7 @@ export async function postLogout({ serverUrl, token }) {
  * 拉某个会话的历史消息（GET /api/ai/history?conversationId=...）。
  * 任务窗格重建后据此把上一场对话回灌到界面。
  * 403/404/网络失败一律返回空数组静默降级——历史拿不到不该打断用户开新的对话。
+ * 服务器维护中例外，抛 MaintenanceError：历史还在，不能当成空会话（dev-board#3198）。
  */
 export async function fetchConversationHistory({ serverUrl, token }, conversationId) {
   const base = normalizeBaseUrl(serverUrl)
@@ -552,6 +557,7 @@ export async function fetchConversationHistory({ serverUrl, token }, conversatio
     const data = await resp.json()
     return Array.isArray(data) ? data : []
   } catch (e) {
+    if (e?.maintenance || e?.maybeProcessed) throw e
     // 静默降级：当作空会话
   }
   return []
@@ -659,7 +665,7 @@ async function postAnonymous(serverUrl, path, body) {
       body: JSON.stringify(body)
     })
   } catch (e) {
-    if (e?.cloudAccessChanged) throw e
+    if (e?.cloudAccessChanged || e?.maintenance || e?.maybeProcessed) throw e
     throw new Error(t('apiBackendUnreachable'))
   }
   if (resp.status === 404) {
@@ -699,7 +705,7 @@ export async function postAwdkLogin({ serverUrl }, key) {
       body: JSON.stringify({ key: (key || '').trim() })
     })
   } catch (e) {
-    if (e?.cloudAccessChanged) throw e
+    if (e?.cloudAccessChanged || e?.maintenance || e?.maybeProcessed) throw e
     throw new Error(t('apiBackendUnreachable'))
   }
   if (resp.status === 404) {
@@ -758,7 +764,7 @@ export async function refreshPlatformAiKey({ serverUrl, token }, key) {
       body: JSON.stringify({ key: (key || '').trim() })
     })
   } catch (e) {
-    if (e?.cloudAccessChanged) throw e
+    if (e?.cloudAccessChanged || e?.maintenance || e?.maybeProcessed) throw e
     throw new Error(t('apiBackendUnreachable'))
   }
   if (resp.status === 404) {
@@ -790,7 +796,7 @@ export async function createConversation({ serverUrl, token }, projectId) {
       body: JSON.stringify({ projectId })
     })
   } catch (e) {
-    if (e?.cloudAccessChanged) throw e
+    if (e?.cloudAccessChanged || e?.maintenance || e?.maybeProcessed) throw e
     throw new Error(t('apiBackendUnreachable'))
   }
   // 只有 404（旧后端没有签发端点）允许回退客户端自造 ID——那种后端也不校验签发。
@@ -827,6 +833,7 @@ export async function postChat({ serverUrl, token }, payload) {
       body: JSON.stringify(payload)
     })
   } catch (e) {
+    if (e?.maintenance || e?.maybeProcessed) throw e
     throw new Error(t('apiChatUnreachable'))
   }
   if (!resp.ok) {
@@ -961,7 +968,7 @@ async function gitLinkFetch(base, path, options) {
   try {
     resp = await cloudFetch(`${base}${path}`, options)
   } catch (e) {
-    if (e?.cloudAccessChanged) throw e
+    if (e?.cloudAccessChanged || e?.maintenance || e?.maybeProcessed) throw e
     throw new Error(t('apiBackendUnreachable'))
   }
   return gitLinkEnvelope(resp)

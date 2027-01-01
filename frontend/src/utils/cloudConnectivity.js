@@ -4,7 +4,7 @@
 // /status compares cached refs; it cannot prove that the library is reachable or
 // still permits access. Keep failed network observations until a newer successful
 // network operation verifies access. Shared by every status surface via api.js.
-export function createCloudConnectivity(getScope = () => '') {
+export function createCloudConnectivity(getScope = () => '', onOffline = () => {}) {
   const observations = new Map()
   let sequence = 0
   let scope
@@ -47,6 +47,7 @@ export function createCloudConnectivity(getScope = () => '') {
         // of remote connectivity either; preserve the last known state.
       }
       const latest = observations.get(id)
+      if (operation !== 'status' && latest?.sequence === seq && latest.offline) onOffline()
       if ((operation === 'status' || operation === 'check') && data?.linked && latest
           && (latest.offline || latest.sequence > seq)) {
         return { ...response, data: { ...data, offline: latest.offline } }

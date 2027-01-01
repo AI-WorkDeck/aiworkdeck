@@ -42,7 +42,7 @@
       <!-- 项目列表拉取失败（网络不通/服务端 500）时下拉渲染不出来：不能让用户对着
            一个不存在的下拉发呆，这里给出可读提示 + 重试入口 -->
       <div
-        v-else-if="view === 'chat' && projectsError"
+        v-else-if="view === 'chat' && projectsError && !serverMaintenance.active"
         class="project-error"
       >
         <span>{{ t('projectsLoadError') }}</span>
@@ -98,6 +98,12 @@
       </template>
       <button v-else class="icon-btn" @click="view = 'chat'">{{ t('back') }}</button>
     </header>
+
+    <!-- 服务器维护中（dev-board#3198）：恢复后自己消失，不弹窗、不挡正在写的内容 -->
+    <div v-if="serverMaintenance.active" class="archive-hint maintenance-hint" role="status">
+      <span>{{ maintenanceText() }}</span>
+      <button class="project-retry-btn" @click="retryMaintenance">{{ t('uploadRetry') }}</button>
+    </div>
 
     <!-- 归档绑定提示（dev-board#297）：绑定成功/失败的一次性反馈，几秒自隐 -->
     <div v-if="archiveHint" class="archive-hint" :class="{ error: archiveHintError }">{{ archiveHint }}</div>
@@ -294,6 +300,7 @@ import {
   SYSTEM_LANGUAGE_MODE,
 } from './lib/i18n.js'
 import { errorText } from './lib/errorText.js'
+import { serverMaintenance, maintenanceText, onServerRecovered, retryMaintenance } from './lib/maintenance.js'
 import { displayProjectName } from './lib/projectName.js'
 import { rechargeTitleKey, rechargeUrl, openExternal } from './lib/site.js'
 import { isQuotaLow, quotaParts } from './lib/quota.js'
@@ -603,6 +610,12 @@ async function refreshProjects() {
   }
 }
 
+// 维护中打开的窗格没拿到项目与账户信息，恢复后补上
+onServerRecovered(() => {
+  if (projectsError.value || !projects.value.length) refreshProjects()
+  if (!me.value) loadMe()
+})
+
 async function loadMe() {
   me.value = configured.value ? await fetchMe(settings) : null
 }
@@ -889,6 +902,13 @@ function startPaneHeartbeat() {
   color: var(--awd-accent);
   background: var(--awd-surface);
   border: 1px solid var(--awd-border);
+}
+
+.maintenance-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .archive-hint.error {

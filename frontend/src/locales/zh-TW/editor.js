@@ -185,6 +185,7 @@ export default {
     "versionSaveBusy": "正在整理版本，改動尚未儲存，請稍後重試",
     "localVersionSaveBusy": "正在整理版本，儲存結果待確認，請稍後重試",
     "saveRetryScheduled": "儲存失敗，{seconds} 秒後自動重試",
+    "notSavedYet": "還沒存上，內容還在這個視窗裡",
     "latestUnsaved": "剛改的內容還沒有儲存",
     "saveUnconfirmed": "無法確認剛改的內容已經儲存",
     "calcCellEditing": "儲存格仍在輸入，按 Enter 後再儲存",
@@ -245,6 +246,7 @@ export default {
     "copying": "正在另存…",
     "copySaved": "已另存為 {name}（同一密碼）",
     "copyFailed": "另存失敗：{reason}",
+    "copyUnsure": "不確定副本有沒有建立成功，請到資料夾裡看一下",
     "readOnlyOldFormat": "舊版格式檔案（早於 Office 97），唯讀",
     "saveCopyPlain": "另存為 .{ext} 並開啟",
     "copySavedPlain": "已另存為 {name}",
@@ -428,6 +430,7 @@ export default {
     "preview": "預覽",
     "unsaved": "未儲存",
     "saveFailedRetry": "儲存失敗，點選重試",
+    "notSavedRetry": "還沒存上，內容還在這個視窗裡，點擊重試",
     "search": {
       "find": "尋找",
       "replace": "取代",

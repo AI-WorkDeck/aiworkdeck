@@ -2,7 +2,7 @@
  "aifirm-partner": {
   "author": "AI WorkDeck",
   "backendJars": [
-   "aifirm-partner-1.0.16.jar"
+   "aifirm-partner-1.0.17.jar"
   ],
   "contributes": {
    "connections": [

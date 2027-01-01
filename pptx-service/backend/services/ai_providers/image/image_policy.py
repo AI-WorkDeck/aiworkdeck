@@ -13,6 +13,8 @@
   without the slide it changes would replace the slide, so the old picture stays.
 - Busy replies: HTTP 429 means the request was turned away before any work, so it is retried a few times with
   back-off. Other errors are never retried (a repeated image request may be billed twice).
+- HTTP 502 means the request may have been processed already (dev-board#3198): no text, caption, inpainting or OCR
+  call is repeated after one. Refusals, timeouts and the other 5xx keep their retries.
 """
 import os
 import random
@@ -87,3 +89,29 @@ def failure_kind(error):
     if code in (403, 404):
         return "model_unavailable"
     return "other"
+
+
+def maybe_processed(error):
+    """The error, or one it was raised from, is an HTTP 502: openai status_code, google-genai code, requests response."""
+    seen = 0
+    while error is not None and seen < 8:
+        codes = (getattr(error, "status_code", None), getattr(error, "code", None),
+                 getattr(getattr(error, "response", None), "status_code", None))
+        if 502 in [code for code in codes if isinstance(code, int)]:
+            return True
+        error, seen = error.__cause__ or error.__context__, seen + 1
+    return False
+
+
+def may_resend(error):
+    """For tenacity: retry=retry_if_exception(image_policy.may_resend)."""
+    return isinstance(error, Exception) and not maybe_processed(error)
+
+
+def stop_resend_after_502(response):
+    """httpx response hook: the OpenAI SDK honours this header and does not send the request again."""
+    if response.status_code == 502:
+        response.headers["x-should-retry"] = "false"
+
+
+NO_RESEND_HOOKS = {"response": [stop_resend_after_502]}

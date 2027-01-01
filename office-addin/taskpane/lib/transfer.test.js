@@ -196,7 +196,7 @@ test('存不进云项目时说清原因：没有云空间、空间满了分开�
 
 test('没拿到答复就用同一个编号重发，服务端明确拒绝的不重发', async () => {
   const cfg = { serverUrl: 'https://addin.example.com', token: 't' }
-  const lost = [() => { throw new TypeError('Failed to fetch') }, () => jsonReply({}, false, 502)]
+  const lost = [() => { throw new TypeError('Failed to fetch') }, () => jsonReply({}, false, 500)]
   const pull = { deviceId: 'dev-a', projectKey: '42', remoteFileId: 'f-1', fileName: 'a.docx', fileSize: 1, requestId: newRequestId(), saveProjectId: 7 }
   for (const send of [() => createPull(cfg, pull), () => saveToProject(cfg, 5, 7)]) {
     let n = 0

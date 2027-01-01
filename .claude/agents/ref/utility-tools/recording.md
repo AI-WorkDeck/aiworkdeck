@@ -12,6 +12,19 @@
 **录音（ASR 方向）**：会议录音插件的录音单例 `frontend/src/utils/meetingRecorder.js`（getUserMedia+MediaRecorder 配方源自 FeedbackWidget；分片追加上传走 /api/files/{id}/upload 的 X-File-Offset 协议；轨道必须 stop 否则 macOS 录音灯常亮）；转写三档 platform / byok / local，详见 `.claude/agents/ref/licensing-billing/platform-gateway.md`「平台服务网关」与 `.claude/agents/ref/plugin-system/voice-and-recording.md` 会议录音条目。反馈浮窗的 `VoiceTranscriptionService`（OpenAI 兼容接口位）与它无关、各管各的。macOS 麦克风 entitlement 与 NSMicrophoneUsageDescription 已覆盖两个用途（desktop/package.json:103），**权限问题只在签名包暴露，dev 态测不出**。
   **`recorderState.projectId` 必须与 `status='starting'` 同步写入**（`startRecording()`）：不能等 `getUserMedia`+`createMeetingRecording` 两个 await 都过了才赋值——`MeetingRecordingPanel.vue` 的 `recordingHere` 计算属性同时判 `isRecordingActive()` 与 `recState.projectId === this.projectId`，projectId 还是 null 的窗口期会被误判成"别的项目在录音"（新机首次要等系统麦克风授权弹窗，窗口被拉长到必现；e2e 的假麦克风走 `--use-fake-device-for-media-stream` 秒过，覆盖不到这段）。`MeetingRecordingIndicator.vue` 的 `visible()` 也不许手写状态枚举，统一复用 `isRecordingActive()`——之前它漏了 `'starting'`，会出现"面板让你去顶部胶囊停止，胶囊却还没出现"的假象。
 
+**分段没传上（dev-board#3198）**：录音绝不因上传失败中断，没传上的段留在本机，按原位置补传。录音中间隔逐次拉长（5、10、20、40、60 秒），
+连续 10 次失败停止自动再传，停止录音或用户点重试时再试；停录后最多 5 次。到上限明说「录音还在本机，没有传上」，**不显示已保存，没传完不提交转写**。
+服务器维护（503）期间的等待不计次数，恢复后自动补传。
+**没传完就关了窗口**：每段一到就写进本机 IndexedDB（`utils/recordingStore.js`，库 `awd-recordings`），下次打开由 `resumeLeftTakes()`
+（顶部指示器挂载、服务器恢复、换人登录时触发）按原位置接着传，会议 finish 成功后整场删掉。规矩：
+- 刚传上的那一段多留一轮再删，下次补传它时能带 `X-File-Total-Size`，否则「全传上、只差收尾」时文件收不完整；
+- 一场录音由一个窗口占着（Web Locks），别的窗口等它关掉才接手；归属桌面为 `desktop`、网页为「用户 id@服务器」，换了人不传、不提示、不删；
+- 录到一半关窗口的不自动转写（没人确认过费用）；停止时确认过的，传完照常提交；
+- 后端自己回的 404（code -1，文件已删）丢掉本机那份，代理的 404 不算；在回收站（`FILE_IN_RECYCLE_BIN`）留着不提示；
+- 本机写不进去就不再往后加、旧段照删（免得下次用旧的一份把文件改短），提示改用 `meeting.uploadHeld`（别关闭窗口），写得进去用 `uploadHeldKept`。
+没出段的最后 5 秒以内仍会丢；被移出项目（403）的录音会一直提示没传上，没有退出办法。
+内置面板与 `plugin-app/voice/meetingRecorder.js` 是两份，要一起改并重建语音面板包。测试 `tests/meeting-recorder/held-upload.test.mjs`。
+
 **音频进 AI 上下文靠的是转写稿，不是音频（dev-board#814）**：`meeting_recording.audio_file_id`
 就是「音频 ↔ 转写稿」那条关联——面板录音建档与资源管理器右键「转写音频」
 （`registerExisting`，`ownsAudioFile=false`）两条路径都写这一列，**不要另建关联表或在

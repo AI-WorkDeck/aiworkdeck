@@ -231,6 +231,9 @@ public class VaultSyncService {
         }
     }
 
+    /** dev-board#3198: rounds nobody asked for wait longer while the server cannot be reached. */
+    private final com.checkba.service.BackgroundRetry offlineRetry = new com.checkba.service.BackgroundRetry(60_000, 120_000);
+
     void runOnce(boolean manual) {
         checkTeam();
         boolean refused = false;
@@ -245,6 +248,10 @@ public class VaultSyncService {
                 if (e.state().data().paused && !manual) return;
                 // 站点还没有同步接口：退避期内的定时/改动触发什么也不做，不刷状态、不写日志
                 if ("unavailable".equals(state) && !manual && System.currentTimeMillis() < unavailableUntil) {
+                    quiet = true;
+                    return;
+                }
+                if (!manual && !offlineRetry.due()) {
                     quiet = true;
                     return;
                 }
@@ -283,6 +290,7 @@ public class VaultSyncService {
                 if (!"error".equals(before)) log.warn("vault sync failed", LogSafe.trace(failed));
                 else log.debug("vault sync failed again: {}", LogSafe.why(failed));
             } finally {
+                offlineRetry.done(!"offline".equals(state));
                 publish();
             }
         } finally {
@@ -356,6 +364,7 @@ public class VaultSyncService {
         engineKey = key;
         state = st.data().paused ? "paused" : "idle";
         unavailableUntil = 0;
+        offlineRetry.done(true); // another team vault does not wait for the last one
         lastReport = null;
         recentConflicts.clear();
     }

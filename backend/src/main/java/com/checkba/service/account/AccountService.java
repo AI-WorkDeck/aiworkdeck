@@ -517,6 +517,7 @@ public class AccountService {
                             + LangText.of("），请到官网账户页查看", "), please check the website account page"));
         }
         if (reply.status() == 503) {
+            if (com.checkba.service.ServerMaintenance.in(reply.status(), reply.body())) throw AccountException.serverDown(reply);
             throw new AccountException(AccountException.Kind.NETWORK,
                     LangText.of("官网 AI 账户服务暂不可用，请稍后重试", "The website's AI account service is temporarily unavailable, please retry shortly"));
         }
@@ -1302,10 +1303,17 @@ public class AccountService {
         String key = connection.key();
         AccountTransport.Reply reply = transport.send(
                 "POST", connection.baseUrl() + "/api/account/team/usage", key, payloadJson);
-        if (reply.networkFailure()) {
-            throw reply.networkError();
+        try {
+            if (reply.networkFailure()) {
+                throw reply.networkError();
+            }
+            return handleCurrent(reply, "/api/account/team/usage", key, requestVersion);
+        } catch (AccountException e) {
+            // The site may still store this copy later, so the caller has to wait before it sends the day again
+            boolean unanswered = reply.maybeProcessed() || reply.status() == 504;
+            throw unanswered && e.getReason() == null
+                    ? new AccountException(e.getKind(), e.getMessage(), AccountException.REASON_MAYBE_PROCESSED) : e;
         }
-        return handleCurrent(reply, "/api/account/team/usage", key, requestVersion);
     }
 
     /**
@@ -1697,8 +1705,7 @@ public class AccountService {
             }
         }
         if (status >= 500) {
-            throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.branded("[[brand]] 服务器暂时不可用，请稍后重试", "The [[brand]] server is temporarily unavailable, please retry shortly"));
+            throw AccountException.serverDown(reply);
         }
         if (status < 200 || status >= 300) {
             throw new AccountException(AccountException.Kind.MALFORMED,

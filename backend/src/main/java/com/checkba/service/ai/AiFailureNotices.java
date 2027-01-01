@@ -74,9 +74,12 @@ public final class AiFailureNotices {
                 case NO_KEY, INVALID_KEY, NO_ACCESS, REGION, NO_BALANCE, NOT_READY, REFUSED, OTHER -> "unknown";
             };
         }
+        if (LlmErrorClassifier.isMaintenance(err)) return "maintenance"; // dev-board#3198
         // 没配模型（dev-board#2611）先认：重试不会好，不能落到「操作没有完成，请重试」
         for (Throwable t = err; t != null; t = t.getCause() == t ? null : t.getCause()) {
             if (t instanceof ChatModelFactory.ModelNotConfiguredException) return MODEL_NOT_CONFIGURED;
+            if (t instanceof com.checkba.service.account.AccountException a
+                    && com.checkba.service.account.AccountException.REASON_MAYBE_PROCESSED.equals(a.getReason())) return "maybeProcessed";
         }
         // 官网网关在请求可能已收下后断开或超时（dev-board#3172）：提醒用户可能已计费、自行决定是否重试。
         // 还没发出去就失败的（没网/DNS/连接被拒/握手失败/建连超时）仍落到 networkUnreachable。
@@ -96,6 +99,7 @@ public final class AiFailureNotices {
             // 与 taggedErrorMessage 同口径：没挂标记的分类，异常链是传输形态就补网络标记，
             // 前端的 includes 链先认它——这里也先认，当场与落库才是同一句
             default -> LlmErrorClassifier.isNetworkUnreachable(err) ? "networkUnreachable"
+                    : LlmErrorClassifier.isMaybeProcessed(err) ? "maybeProcessed"
                     : k == LlmErrorClassifier.Kind.RATE_LIMITED ? "rateLimited"
                     : k == LlmErrorClassifier.Kind.MODEL_UNAVAILABLE ? "modelUnavailable"
                     : KEY_INVALID.matcher(raw).find() ? "modelKeyInvalid"

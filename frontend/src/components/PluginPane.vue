@@ -114,6 +114,8 @@ const STORAGE_PREFIX = 'awd_plugin_kv_'
 
 /** ai.request 的 prompt+system 合计字符上限（与后端 PluginController.AI_REQUEST_MAX_CHARS 一致） */
 const AI_REQUEST_MAX_CHARS = 16000
+// A panel must be able to tell these two from a failure it may send again by itself (dev-board#3198)
+const stopCode = (e) => e?.maybeProcessed ? 'maybe_processed' : e?.maintenance ? 'maintenance' : ''
 
 /**
  * 事件通道（v2.7）：事件名 -> { permission: 订阅所需权限（null=不需要）, throttleMs: 转发合并窗口 }。
@@ -575,7 +577,7 @@ export default {
                 res = await requestPluginBidLeads(this.pluginId, operation, body, { signal })
               } catch (err) {
                 if (err && err.name === 'AbortError') throw err
-                const errorCode = err?.data?.errorCode || err?.errorCode || (typeof err?.code === 'string' ? err.code : 'invoke_failed')
+                const errorCode = stopCode(err) || err?.data?.errorCode || err?.errorCode || (typeof err?.code === 'string' ? err.code : 'invoke_failed')
                 const message = err?.data?.message || err?.message || 'Bid leads request failed'
                 throw Object.assign(new Error(message), { code: errorCode })
               } finally {
@@ -779,7 +781,7 @@ export default {
       try {
         out = await this.handleCall(String(msg.method || ''), msg.params || {})
       } catch (e) {
-        out = { ok: false, error: { code: 'internal_error', message: (e && e.message) || (typeof getAppLanguage === 'function' && !String(getAppLanguage() || 'zh-CN').startsWith('zh') ? 'Invocation failed' : '调用失败') } }
+        out = { ok: false, error: { code: stopCode(e) || 'internal_error', message: (e && e.message) || (typeof getAppLanguage === 'function' && !String(getAppLanguage() || 'zh-CN').startsWith('zh') ? 'Invocation failed' : '调用失败') } }
       }
       if (!await this.verifyAuthorization(generation)) return
       this.reply(msg.seq, out, generation)
@@ -902,7 +904,7 @@ export default {
             const data = { ...(params.params || {}), requestId: params.requestId || params.params?.requestId }
             return { ok: true, result: clonePluginData(await this.businessServices().request(params.service, params.operation, data)) }
           } catch (e) {
-            return { ok: false, error: { code: e.code || (e.name === 'AbortError' ? 'cancelled' : 'invoke_failed'), message: e.message } }
+            return { ok: false, error: { code: stopCode(e) || e.code || (e.name === 'AbortError' ? 'cancelled' : 'invoke_failed'), message: e.message } }
           }
         }
         case 'bidLeads.status':
@@ -912,7 +914,7 @@ export default {
             const op = method.slice('bidLeads.'.length)
             return { ok: true, result: clonePluginData(await this.businessServices().request('bidLeads', op, params || {})) }
           } catch (e) {
-            return { ok: false, error: { code: e.code || (e.name === 'AbortError' ? 'cancelled' : 'invoke_failed'), message: e.message } }
+            return { ok: false, error: { code: stopCode(e) || e.code || (e.name === 'AbortError' ? 'cancelled' : 'invoke_failed'), message: e.message } }
           }
         }
         case 'projects.create': {
@@ -945,7 +947,7 @@ export default {
             }
             return { ok: true, result: { projectId: String(res.data.projectId), name: String(res.data.name || name), created: !!res.data.created } }
           } catch (e) {
-            return { ok: false, error: { code: e?.data?.errorCode || 'invoke_failed', message: e?.message || L('创建项目失败', 'Failed to create project') } }
+            return { ok: false, error: { code: stopCode(e) || e?.data?.errorCode || 'invoke_failed', message: e?.message || L('创建项目失败', 'Failed to create project') } }
           }
         }
         case 'im.downloadAttachment': {
@@ -991,7 +993,7 @@ export default {
             }
             return { ok: true, result: { started: true, name } }
           } catch (e) {
-            return { ok: false, error: { code: 'invoke_failed', message: e?.message || L('文件下载失败，请重试', 'File download failed. Please try again.') } }
+            return { ok: false, error: { code: stopCode(e) || 'invoke_failed', message: e?.message || L('文件下载失败，请重试', 'File download failed. Please try again.') } }
           }
         }
 
@@ -1006,7 +1008,7 @@ export default {
             uni.$emit('awd:message-center-changed')
             return { ok: true, result: res.data }
           } catch (e) {
-            return { ok: false, error: { code: 'invoke_failed', message: e?.message || L('消息中心暂不可用', 'Message Center is temporarily unavailable') } }
+            return { ok: false, error: { code: stopCode(e) || 'invoke_failed', message: e?.message || L('消息中心暂不可用', 'Message Center is temporarily unavailable') } }
           }
         }
 
@@ -1027,7 +1029,7 @@ export default {
             if (['import', 'export', 'sendFile', 'binding'].includes(action)) this.$emit('files-changed')
             return { ok: true, result: res.data }
           } catch (e) {
-            return { ok: false, error: { code: 'invoke_failed', message: e?.message || L('沟通服务暂不可用，请重试', 'Communication service is temporarily unavailable. Please try again.') } }
+            return { ok: false, error: { code: stopCode(e) || 'invoke_failed', message: e?.message || L('沟通服务暂不可用，请重试', 'Communication service is temporarily unavailable. Please try again.') } }
           }
         }
 
@@ -1049,7 +1051,7 @@ export default {
             if (action === 'overview' || action === 'seedDemo' || action === 'seedDemoData') uni.$emit('awd:lawfirm-data-changed')
             return { ok: true, result: res.data }
           } catch (e) {
-            return { ok: false, error: { code: 'invoke_failed', message: e?.message || L('律所管理服务请求失败', 'Law firm management service request failed') } }
+            return { ok: false, error: { code: stopCode(e) || 'invoke_failed', message: e?.message || L('律所管理服务请求失败', 'Law firm management service request failed') } }
           }
         }
 
@@ -1072,7 +1074,7 @@ export default {
             await this.addFileToAi({ projectId, file: { id: hit.id, name: hit.name, fileType: hit.fileType, isDir: false }, isCurrent })
             return isCurrent() ? { ok: true, result: {} } : this.staleContext()
           } catch (e) {
-            return { ok: false, error: { code: 'invoke_failed', message: e?.message || L('文件操作失败，请重试', 'File operation failed. Please try again.') } }
+            return { ok: false, error: { code: stopCode(e) || 'invoke_failed', message: e?.message || L('文件操作失败，请重试', 'File operation failed. Please try again.') } }
           }
         }
 
@@ -1146,7 +1148,7 @@ export default {
           try {
             res = await invokePluginTool(this.pluginId, name, this.fileProjectId() || null, params.args || {})
           } catch (e) {
-            return { ok: false, error: { code: 'invoke_failed', message: (e && e.message) || L('工具调用失败', 'Tool invocation failed') } }
+            return { ok: false, error: { code: stopCode(e) || 'invoke_failed', message: (e && e.message) || L('工具调用失败', 'Tool invocation failed') } }
           }
           const body = res && res.output !== undefined ? res : (res && res.data) || {}
           if (body.code !== 0) {
@@ -1322,7 +1324,7 @@ export default {
           try {
             res = await getPluginSettings(this.pluginId)
           } catch (e) {
-            return { ok: false, error: { code: 'internal_error', message: (e && e.message) || L('设置读取失败', 'Failed to read plugin settings') } }
+            return { ok: false, error: { code: stopCode(e) || 'internal_error', message: (e && e.message) || L('设置读取失败', 'Failed to read plugin settings') } }
           }
           const body = res && res.settings !== undefined ? res : (res && res.data) || {}
           const rows = Array.isArray(body.settings) ? body.settings : []
@@ -1346,7 +1348,7 @@ export default {
               prompt, system, purpose: String(params.purpose == null ? '' : params.purpose).slice(0, 64)
             })
           } catch (e) {
-            return { ok: false, error: { code: 'ai_failed', message: (e && e.message) || L('AI 请求失败', 'AI request failed') } }
+            return { ok: false, error: { code: stopCode(e) || 'ai_failed', message: (e && e.message) || L('AI 请求失败', 'AI request failed') } }
           }
           const body = res && res.code !== undefined ? res : (res && res.data) || {}
           if (body.code !== 0) {

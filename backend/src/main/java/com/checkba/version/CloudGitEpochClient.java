@@ -101,6 +101,7 @@ public final class CloudGitEpochClient {
     private State readState(String repository,String username,String token) throws IOException {
         if(token==null||token.isBlank())throw reconnect();
         Reply reply=reader.read(URI.create(repository+"/awd-cloud-state"),username,token);
+        com.checkba.service.ServerMaintenance.note(repository,reply.status(),reply.body());
         if(reply.status()==404)return new State(Map.of(),false);
         if(reply.status()!=200)throw new IOException("Cloud state is unavailable");
         var document=new ObjectMapper().readTree(reply.body());
