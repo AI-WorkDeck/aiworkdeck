@@ -283,25 +283,29 @@ function shapeSections(xml, headerText, token, kept) {
 }
 /** With `references` added, and those to first-page headers and footers behind the others, as Word writes them. */
 function withReferences(sect, references) {
-  sect = sect.replace(/<w:(?:header|footer)Reference\s[^>]*w:type="first"[^>]*\/>/g, first => { references = first + references; return '' })
-  const at = sect.search(new RegExp('<w:(?:' + ORDER.join('|') + ')[\\s/>]|</w:sectPr>'))
-  return sect.slice(0, at) + references + sect.slice(at)
+  const own = ownPart(sect), moved = own.replace(/<w:(?:header|footer)Reference\s[^>]*w:type="first"[^>]*\/>/g, first => { references = first + references; return '' }) + sect.slice(own.length)
+  const at = moved.search(new RegExp('<w:(?:' + ORDER.join('|') + ')[\\s/>]|</w:sectPr>'))
+  return moved.slice(0, at) + references + moved.slice(at)
 }
 
-/** The section properties of an export with what the opened file had; anything set differently since then stays. */
+/**
+ * The section properties of an export with what the opened file had; anything set differently since then stays. `was.raw`:
+ * what the engine wrote right after opening. What a section no longer says the same way was set in the editor.
+ */
 function asOpened(sect, was) {
-  const now = readSection(sect)
-  if (was.type !== 'nextPage' && now.type === 'nextPage' || was.table && now.type === 'continuous') { sect = withType(sect, was.type); now.type = was.type }
+  const now = readSection(sect), { raw } = was, untouched = name => !raw || now[name] === raw[name]
+  const numbered = untouched('start') && untouched('format') && untouched('chapStyle')
+  if (untouched('type') && (was.type !== 'nextPage' && now.type === 'nextPage' || was.table && now.type === 'continuous')) { sect = withType(sect, was.type); now.type = was.type }
   // Nothing of these is written for a section that runs on in the page style of the one before.
   const runsOn = (was.type === 'continuous' || was.type === 'nextColumn' && now.type === 'continuous') && !/<w:pgNumType\s/.test(now.sect)
-  const start = now.start || (runsOn ? was.start : undefined)
-  const same = runsOn || now.format === written(was.format)
+  const start = now.start || (runsOn && numbered ? was.start : undefined)
+  const same = numbered && (runsOn || now.format === written(was.format))
   const format = same ? was.format : now.format, chapStyle = same ? was.chapStyle : now.chapStyle, chapSep = same ? was.chapSep : now.chapSep
   if (start !== now.start || format !== now.format || chapStyle !== now.chapStyle) {
     const own = Object.entries({ fmt: format === 'decimal' ? undefined : format, start, chapStyle, chapSep }).map(([name, value]) => value === undefined ? '' : ' w:' + name + '="' + value + '"').join('')
     sect = withPart(sect, 'pgNumType', '<w:pgNumType' + own + '/>')
   }
-  return runsOn && was.title !== now.title ? withPart(sect, 'titlePg', was.title ? '<w:titlePg/>' : '') : sect
+  return runsOn && untouched('title') && was.title !== now.title ? withPart(sect, 'titlePg', was.title ? '<w:titlePg/>' : '') : sect
 }
 
 // What else a section says of its pages, in the form it is compared in: '' for what a file need not write down.
@@ -389,12 +393,15 @@ function keptMarks(xml, prefix, taken) {
   return { marks: marks.filter(([, name]) => kept.has(name)).map(([at, name, renamed]) => [at, kept.get(name), renamed]), edits }
 }
 
+const plainStart = sect => withType(sect, typeOf(sect).replace(/^(?:odd|even)/, 'next'))
+
 /** `opening`: this is the export made right after opening, which shows what the engine changes by itself. */
 function restoreSections(xml, kept, opening) {
   const opened = new Map(kept), tokens = [...new Set(kept.map(([key]) => key.split('_')[0]))]
   const { marks, edits } = marksIn(xml, MARK + '(?:' + tokens.join('|') + ')_\\d+_(?:odd|even|cont|col|is)')
   const sections = sectionsOf(xml), bare = !edits.length
-  if (opening) for (const [, was] of kept) was.seen = null
+  const placed = new Set(marks.map(([, name]) => opened.get(name.slice(MARK.length, name.lastIndexOf('_')))))
+  if (opening) for (const [, was] of kept) was.seen = was.raw = null
   const file = kept.map(([, was]) => was).filter(was => was.seen !== undefined)   // the open file's, not a compared one's
   // Where a section starts, the engine puts the start of the mark at the end of the paragraph before: its end tells.
   let from = 0, unplaced = marks.map(([, name, , at]) => ({ at, was: opened.get(name.slice(MARK.length, name.lastIndexOf('_'))) })).sort((a, b) => a.at - b.at)
@@ -403,13 +410,22 @@ function restoreSections(xml, kept, opening) {
     // A paragraph carrying the section's properties, in any place among its own, holds its bookmark after them.
     const paragraph = lastStart(xml, start, 'w:p'), to = paragraph >= from && paragraph >= 0 ? Math.max(end, elementEnd(xml, paragraph, 'w:p')) : end
     const held = unplaced.filter(({ at, was }) => was && at >= from && at < to).map(({ was }) => was)
-    const before = xml.slice(start, end), sect = held.length ? asOpened(before, held[0]) : before
-    // Without a mark: the same one when there are as many as in the file, else a part of the one before.
-    const own = held.length ? held : file.length === sections.length ? [file[i]] : []
-    if (own.length) sources = own
-    else if (file.length === 1) sources = file
-    if (opening) for (const was of own) if (was.layout && !was.seen) was.seen = layoutOf(sect)
-    const laidOut = asLaidOut(sect, sources.filter(was => was.seen), own.length && i > 0), next = i ? openable(laidOut) : laidOut
+    // With as many sections as in the file, each is the one it was there. Unless a break was deleted and another added:
+    // as with the start of a section moved into another one, two marks are in one section then and none is in another.
+    const home = file.length === sections.length ? file[i] : undefined, before = xml.slice(start, end), same = home ? [home] : []
+    const which = !home?.raw ? [held.length ? held : same] : held.includes(home) ? [same, held] : held.length ? [held] : placed.has(home) ? [[], same] : [same]
+    // Without any: a part of the one before.
+    const whole = own => own.length ? own : file.length === 1 ? file : sources
+    const as = own => {
+      const sect = own[0]?.marked ? asOpened(before, own[0]) : before
+      if (opening) for (const was of own) { was.raw ||= readSection(before); if (was.layout && !was.seen) was.seen = layoutOf(sect) }
+      const laidOut = asLaidOut(sect, whole(own).filter(was => was.seen), own.length && i > 0)
+      return i ? openable(laidOut) : laidOut
+    }
+    const own = which[0], [next, other = next] = which.map(as)
+    // Which of the two it is cannot be told. It matters, unless all there is to it is an odd or even page.
+    if (plainStart(next) !== plainStart(other)) throw Error('Section not recognised: ' + i)
+    sources = whole(own)
     if (next !== before) { edits.push([start, end, next]); changed = true }
     if (own[0]?.breaks && typeOf(before) === 'nextPage' && typeOf(next) === 'continuous' && xml.endsWith('</w:p>', from) && pageBreaks(xml.slice(sections[i - 1].end, from)) < own[0].breaks) {
       edits.push([from - 6, from - 6, '<w:r><w:br w:type="page"/></w:r>'])

@@ -341,7 +341,9 @@ export async function story(bytes) {
       ...['top', 'left', 'bottom', 'right'].map(side => attr(borders.match(new RegExp(`<w:${side} [^>]*>`))?.[0] || '', 'w:val') || '-'), +attr(tag('cols'), 'w:num') || 1, attr(tag('vAlign'), 'w:val') || 'top',
       attr(tag('textDirection'), 'w:val') || 'lrTb', attr(tag('docGrid'), 'w:type') || 'default'].join(' ')
     // To a twentieth of a point or two, as the engine rounds; what the file does not say it need not say.
-    const edges = Object.fromEntries(['top', 'right', 'bottom', 'left', 'header', 'footer', 'gutter'].map(side => [side, Math.round(+attr(tag('pgMar'), 'w:' + side) / 20)]))
+    // How far a header or footer is from the edge the engine only writes where there is one.
+    const sides = ['top', 'right', 'bottom', 'left', 'gutter', ...['header', 'footer'].filter(part => Object.keys(shown).some(key => shown[key] && key.startsWith(part)))]
+    const edges = Object.fromEntries(sides.map(side => [side, Math.round(+attr(tag('pgMar'), 'w:' + side) / 20)]))
     sections.push({ ...own, setup, ...tag('pgMar') && { edges }, starts: sections.length || !/"continuous"/.test(properties) ? properties.match(/<w:type w:val="(\w+)"/)?.[1] || 'nextPage' : 'nextPage', ...Object.fromEntries(Object.entries(shown).filter(([key, words]) => words && inUse(key)).sort()) })
   }
   // Known: before a section that runs on, the engine writes the break in an empty paragraph of its own, once.
