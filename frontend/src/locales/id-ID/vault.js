@@ -206,6 +206,7 @@ export default {
   obSettingsNew: 'Belum: buat dengan AI',
   // 知识库方案 A（dev-board#2472）：首页提问、已核 / 待核、存入对话框
   home: 'Kembali ke beranda basis pengetahuan',
+  noteList: 'Daftar catatan',
   scopeTeam: 'Tim · {count} orang',
   scopeTeamNoCount: 'Tim',
   scopeSelf: 'Hanya Anda',

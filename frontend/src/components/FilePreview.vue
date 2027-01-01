@@ -1418,6 +1418,9 @@ export default {
   background-color: var(--awd-surface-2);
 }
 
+/* 文件没写纸张和页边距时，docx-preview 不留白；这里补上编辑引擎用的默认值，引擎接手时版面不跳。文件写了的走行内样式，压过这里 */
+.preview-docx :deep(section.docx) { width: 612pt; min-height: 792pt; padding: 72pt 90pt; }
+
 /* 演示文稿预览：引擎渲染页做成卡片（与编辑器冷启动预览同款），无引擎时容器给 pptx-preview */
 .pptx-host :deep(.awd-slide-preview) { max-width: 960px; margin: 0 auto; padding: 16px 24px 32px;
   display: flex; flex-direction: column; align-items: stretch; gap: 22px; }

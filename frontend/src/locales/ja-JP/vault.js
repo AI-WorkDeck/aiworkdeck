@@ -206,6 +206,7 @@ export default {
   obSettingsNew: 'まだない:AI で作成',
   // 知识库方案 A（dev-board#2472）：首页提问、已核 / 待核、存入对话框
   home: 'ナレッジベースのホームに戻る',
+  noteList: 'ノート一覧',
   scopeTeam: 'チーム公開 · {count} 人',
   scopeTeamNoCount: 'チーム公開',
   scopeSelf: '自分のみ',

@@ -4903,6 +4903,8 @@ export default {
 .libre-preview-host { direction: ltr; }
 /* docx-preview 生成的页面居中呈现（deep：内容是运行时注入的非 scoped DOM） */
 .libre-preview-host :deep(.docx-wrapper) { background: transparent; padding: 16px 0; }
+/* 文件没写纸张和页边距时，docx-preview 不留白；这里补上编辑引擎用的默认值，引擎接手时版面不跳。文件写了的走行内样式，压过这里 */
+.libre-preview-host :deep(section.docx) { width: 612pt; min-height: 792pt; padding: 72pt 90pt; }
 /* 演示文稿冷启动预览：缓存的引擎渲染页做成卡片 */
 .libre-preview-host :deep(.awd-slide-preview) { max-width: 960px; margin: 0 auto; padding: 24px 32px 40px;
   display: flex; flex-direction: column; align-items: stretch; gap: 22px; }

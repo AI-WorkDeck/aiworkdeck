@@ -206,6 +206,7 @@ export default {
   obSettingsNew: 'Chưa có: tạo bằng AI',
   // 知识库方案 A（dev-board#2472）：首页提问、已核 / 待核、存入对话框
   home: 'Về trang chủ kho kiến thức',
+  noteList: 'Danh sách ghi chú',
   scopeTeam: 'Nhóm · {count} người',
   scopeTeamNoCount: 'Nhóm',
   scopeSelf: 'Chỉ mình bạn',

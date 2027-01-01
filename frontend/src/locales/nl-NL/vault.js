@@ -206,6 +206,7 @@ export default {
   obSettingsNew: 'Nog niet: bouw er een met AI',
   // 知识库方案 A（dev-board#2472）：首页提问、已核 / 待核、存入对话框
   home: 'Terug naar de start van de kennisbank',
+  noteList: 'Notitielijst',
   scopeTeam: 'Team · {count} personen',
   scopeTeamNoCount: 'Team',
   scopeSelf: 'Alleen jij',
