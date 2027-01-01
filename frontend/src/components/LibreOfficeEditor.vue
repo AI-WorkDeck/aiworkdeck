@@ -3414,7 +3414,10 @@ export default {
       // a document kept in a copy stays dirty: with the copy up to date it is asked about like a clean one
       const unsaved = () => this.saving || (this.dirty && !this.savedCopyName)
       if (!typing?.unsure()) return
-      if (!executor || unsaved() || this.imeComposingNow() || this._calcCellEditLive) return this.noteTypedNotSaved()
+      // By time only: a question leaves the composing flag as it is. imeComposingNow() would end a phrase left open for
+      // 15 s, and the flag is what keeps the engine from being exchanged under it (engineRenewBlocked).
+      const composing = this._imeComposing && Date.now() - (this._imeComposingAt || 0) < IME_LOST_END_MS
+      if (!executor || unsaved() || composing || this._calcCellEditLive) return this.noteTypedNotSaved()
       const seq = typing.seq(), again = this._typingAsked > 0
       this._typingAsked = (this._typingAsked || 0) + 1
       let r = null

@@ -455,6 +455,26 @@ test('caret keys, selecting, copy, select all, save, Esc, switching the input me
   }
 })
 
+test('a phrase left open for 20 s is still open after the status asked about its keys: no new engine under it, and its end still counts', async (t) => {
+  for (const docKind of ['writer', 'calc', 'impress']) {
+    const vm = ready(engine(), { docKind, _endpointUp: true })
+    t.after(vm.stop)
+    await typedAndSaved(vm)
+    key(vm); vm.say({ type: 'ime-composing', composing: true }); await wait(1100)
+    vm._imeComposingAt -= 20000; await wait(2200)
+    assert.match(vm.saveStateText, /status\.saved。/, docKind + ': asked and answered')
+    assert.equal(vm._imeComposing, true, docKind)
+    vm._lastInteractionAt = 0; vm._lastCmdAt = 0; vm._engineRenewDue = true
+    vm.tryRenewEngine(); await wait(20); clearTimeout(vm._renewTimer)
+    assert.equal(vm.remounts, 0, docKind + ': the engine stays while the phrase is open')
+    vm._imeEndedAt = 0; vm.say({ type: 'ime-composing', composing: false })
+    assert.ok(vm._imeEndedAt, docKind + ': the end of the phrase is noted')
+    vm._lastInteractionAt = 0; vm._lastCmdAt = 0; vm._imeEndedAt = 0
+    vm.tryRenewEngine(); await wait(20); clearTimeout(vm._renewTimer)
+    assert.equal(vm.remounts, 1, docKind + ': exchanged once it has ended')
+  }
+})
+
 // The engine page reports an abort as 'engine-failed' and then keeps back its own 'boot-failed': while the engine is
 // still starting, that message is the only one the host gets.
 test('the engine stops while it is being started again: the panel says so at once, and its retry starts a new engine', async () => {
