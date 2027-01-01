@@ -144,3 +144,22 @@ test('through the host: checked in another engine, a formula that lost words is 
     assert.equal((await host.executeCommand('export_document', {})).formulasLost, lost, words)
   }
 })
+
+test('through the host: a formula with the invisible character that changes elsewhere are opened with keeps its own', async () => {
+  const given = math(t('=sum of\u2063 A')).replace('<m:oMath>', `<m:oMath ${M}>`), by = 'w:author="A" w:date="2026-12-01T00:00:00Z"'
+  const header = `<w:p><w:r><w:t>H</w:t></w:r><w:ins w:id="1" ${by}><w:del w:id="2" ${by}><w:r><w:delText>gone</w:delText></w:r></w:del></w:ins></w:p>`
+  const read = async (bytes, name = 'word/document.xml') => (await JSZip.loadAsync(bytes)).file(name).async('string')
+  let open
+  const host = withEngineShape({ dispose() {}, async executeCommand(action, params) {
+    if (action !== 'load_document') return { success: true, bytes: open }
+    const zip = await JSZip.loadAsync(params.bytes); zip.file('word/document.xml', engine(await read(params.bytes)))
+    open = await zip.generateAsync({ type: 'uint8array' })
+    return { success: true, baselineBytes: open }
+  } })
+  const { baselineBytes } = await host.executeCommand('load_document', { baseline: true, bytes: await docx(`<w:p>${given}</w:p>`, { headers: { header1: header } }) })
+  assert.match(await read(open, 'word/header1.xml'), /\u2063/)
+  for (const bytes of [baselineBytes, (await host.executeCommand('export_document', {})).bytes]) {
+    assert.ok((await read(bytes)).includes(`>${t('=sum of\u2063 A')}</m:oMath>`))
+    assert.doesNotMatch(await read(bytes, 'word/header1.xml'), /\u2063/)
+  }
+})
