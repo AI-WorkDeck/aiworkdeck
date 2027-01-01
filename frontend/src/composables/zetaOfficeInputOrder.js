@@ -22,7 +22,8 @@
 //   - The same when it landed on a control over there (the file list, a button, a box) that still had the keyboard: askKey.
 //     Whose key it was is decided by the last press before it, not by where it landed.
 //   - A dialog over the document can take a press that was made on the document. The host says when (pressMissed): what is
-//     typed after it is refused until the document is pressed, never written at the old place.
+//     typed after it is refused until the document is pressed, never written at the old place. The word of it can come
+//     behind the first letters typed after it: those are taken back and named.
 //   - The engine's own right-button menu takes the click that closes it. Next to the menu, that click is made again on the
 //     document; on an item, it is not about the caret and nothing waits for it. Cannot be told: refused, as above.
 //   - The search box looks while the user types in it, and every result moves the caret. Once the document has been
@@ -31,8 +32,8 @@
 //   - "Replace all", a click in the outline and the like also end with something selected (movesCaret). They are always
 //     done, and a press made meanwhile waits for their end, so that the document is left where the user clicked last.
 //   - Saving and closing wait for what is held here (emptyBy), or hear that it is not in the document yet.
-//   - A click that can no longer be replayed where it was made (the page changed size, the page goes away) is dropped
-//     and the user is told.
+//   - A click that can no longer be replayed where it was made (the page changed size, a command before it scrolled the
+//     document, the page goes away) is dropped and the user is told.
 
 import { canvasPicture, clickAndMenu } from './zetaOfficeEngineMenu.js'
 
@@ -95,6 +96,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
   let reached = -Infinity     // when the last press the engine has was made
   let elsewhere = -Infinity   // and the last one on something else of this page
   let missedAt = Infinity     // a press on the document that something over there took, and none on it since
+  const missed = []           // the earlier ones: { from, to }, for keys from that time that still wait here
   let hostTimer = 0
   const presses = []          // the last ones on this page: { at, got, doc }, made, arrived, on the document
   let asked = [], askedTimer = 0 // keys of the page around that may have been meant for the document
@@ -118,9 +120,12 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
       if (key && result && result.success === false && !result.outcomeUnknown) sent = sent.filter(k => k !== key)
       // Timed out means "not answered", not "not coming": the command is still in the port ahead of anything sent now.
       if (result && result.outcomeUnknown) await engineAnswers()
+      if (result && result.scrolled) { if (key) key.scrolled = true; scrolled() }
       return result
     } finally { running--; pump() }
   }
+  // What waits here was pressed on the document as it was before: another word or cell is there now.
+  function scrolled() { for (const q of queue) if (q.mouse) q.mouse.box = null }
   async function engineAnswers() {
     while (!disposed) {
       let r = null
@@ -159,11 +164,17 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     try {
       const result = await command()
       if (result && result.outcomeUnknown) await engineAnswers()
+      if (result && result.scrolled) scrolled()
       if (result && result.success !== false && (missedAt === Infinity || missedAt <= at)) caretPlaced()
       return result
     } finally { holds--; searches--; pump() }
   }
-  function caretPlaced() { lost = null; missedAt = Infinity }
+  function caretPlaced() { lost = null; found(clock()) }
+  function found(to) {
+    if (missedAt !== Infinity) { missed.push({ from: missedAt, to }); if (missed.length > 8) missed.shift() }
+    missedAt = Infinity
+  }
+  const typedForMissed = key => key && (key.at > missedAt || missed.some(m => key.at > m.from && key.at < m.to))
   // only what was typed for this click: commands behind a later click have that one to go by
   function refuseHead() {
     while (queue.length && queue[0].run) queue.shift().resolve({ ...REFUSED })
@@ -326,6 +337,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
           if (!onDocument || reached > head.key.at - HOST_CLOCK_MS) { queue.shift(); armWait(); head.resolve({ ...REFUSED }); continue }
         }
         queue.shift(); armWait()
+        if (typedForMissed(head.key)) { head.resolve({ ...REFUSED }); continue }
         send(head.run, head.key).then(head.resolve, head.reject)
         continue
       }
@@ -336,7 +348,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
         ? 0 : lastDown.at + DOUBLE_CLICK_MS - now()
       if (wait > 0) { clearTimeout(spaceTimer); spaceTimer = setTimeout(pump, wait); return }
       queue.shift()
-      if (head.mouse.box.join() !== box().join()) { // the text under the pointer is another one now
+      if (!head.mouse.box || head.mouse.box.join() !== box().join()) { // the text under the pointer is another one now
         if (holding === head.mouse) holding = null
         lost = { gone: true }
         refuseHead()
@@ -365,7 +377,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
   function onMouse(e) {
     if (disposed || !e.isTrusted || replayed.has(e)) return
     const press = e.type === 'mousedown' && e.button === 0
-    if (press && e.target === canvas) missedAt = Infinity
+    if (press && e.target === canvas) found(e.timeStamp)
     if (e.type === 'mousedown' && e.target === canvas) {
       if (e.button === 2) menu = { before: picture(), open: null }
       else if (press && menu && !outstanding) menu.open = picture()
@@ -410,10 +422,11 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     const away = typeof doc.hasFocus === 'function' && !doc.hasFocus()
     if (away) setTimeout(takeKeyboard, 0)
     const place = firstLate < 0 ? queue.length : firstLate
+    const at = late.some(k => k.scrolled) ? null : box() // those keys ran already, and the document is not as it was pressed
     const before = queue[place - 1]
     // A plain click leaves nothing of a plain click right before it.
-    if (plain && before && before.mouse && before.mouse.plain && before.mouse !== holding && !before.mouse.late) queue.splice(place - 1, 1, { mouse: holding = { events: [e], plain, box: box(), late: null } })
-    else queue.splice(place, 0, { mouse: holding = { events: [e], plain, box: box(), late: late.length ? late : null } })
+    if (plain && before && before.mouse && before.mouse.plain && before.mouse !== holding && !before.mouse.late) queue.splice(place - 1, 1, { mouse: holding = { events: [e], plain, box: at, late: null } })
+    else queue.splice(place, 0, { mouse: holding = { events: [e], plain, box: at, late: late.length ? late : null } })
     if (away) e.stopImmediatePropagation()
     else swallow(e)
     pump()
@@ -523,7 +536,16 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     /** The caret was put somewhere on purpose (a file was loaded, a cell selected): no click to wait for. */
     caretPlaced,
     /** at: this page's event time; Infinity: the user has pressed something else since */
-    pressMissed(at) { if (at === Infinity || !presses.some(p => p.doc && p.at > at)) missedAt = at },
+    pressMissed(at) {
+      if (at === Infinity) { found(clock()); return }
+      if (presses.some(p => p.doc && p.at > at)) return
+      missedAt = at
+      const late = sent.filter(k => k.at > at)
+      if (!late.length) return
+      sent = sent.filter(k => !late.includes(k))
+      const text = late.map(k => k.text).join('')
+      hold(takeBackKeys(late).then(again => { if (again) refusedText(text); else if (typeof onTypedEarly === 'function') onTypedEarly(text) }))
+    },
     destroy() {
       if (queue.some(q => q.mouse)) dropped('closed')
       disposed = true

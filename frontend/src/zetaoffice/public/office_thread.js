@@ -19645,6 +19645,7 @@ function execCommand(reqId, action, params) {
   // 原语可以是 async（分批的 find_replace / apply_house_style）：返回 Promise 就等它，
   // 期间 worker 事件循环继续处理别的命令；同步原语路径与从前完全一样。
   const commandDocSeq = docSeq;
+  let shownBefore = '';
   const finish = function (result) {
     delete CANCELLED[reqId];
     delete INFLIGHT[reqId];
@@ -19667,6 +19668,7 @@ function execCommand(reqId, action, params) {
     // the end of the edit reports a change and the next save reads the slide afresh.
     if (/^slide_/.test(action) && action !== 'slide_get_thumbnail' && action !== 'slide_show_control'
         && commandDocSeq === docSeq && isImpressDoc() && impressTextEditing()) { noteImpressTyping(); impressEditSaved = true; }
+    if (shownBefore && result && shownBefore !== viewShown()) result.scrolled = true;
     post('result', { reqId: reqId, result: result });
     if (!Object.keys(INFLIGHT).length) releaseRetiredParaRanges();
   };
@@ -19720,6 +19722,7 @@ function execCommand(reqId, action, params) {
       return finalPlan || !wantsFinalText(action, p) ? run() : runAgentCommandInMarginView(action, run);
     };
     const start = function () {
+      if (tellsScrolled(action, p)) shownBefore = viewShown();
       if (/revision|undo|redo|accept|reject|load_document|restore/.test(action)) noteRedlinesMayHaveBeenRemoved();
       if (paintWaiting && action !== 'undo' && action !== 'redo' && !mustRecordInline(action, p)) paintNow();
       if (!SLICED_EDITS.has(action)) return route();
@@ -19738,6 +19741,23 @@ function execCommand(reqId, action, params) {
   } else {
     finish(result);
   }
+}
+
+// What part of the document is on the screen. A click the page holds back behind a user's command is made again only if
+// this is the same afterwards: on another picture it would land on another word or cell.
+const SCROLL_TOLD_ACTIONS = new Set(['insert_at_cursor', 'insert_paragraph', 'replace_selection', 'delete_selection', 'delete_backward',
+  'delete_forward', 'move_cursor', 'tab_key', 'ui_command', 'goto', 'undo', 'redo', 'find_navigate', 'find_replace', 'goto_bookmark',
+  'goto_comment', 'goto_revision', 'goto_review_range', 'select_paragraph', 'set_selection', 'office_activate_item', 'slide_goto',
+  'sheet_select_range', 'resolve_revision', 'resolve_revisions', 'resolve_revision_at_cursor', 'reply_comment', 'insert_image',
+  'insert_link_with_bookmark', 'set_selection_hyperlink', 'var_insert']);
+function tellsScrolled(action, p) { return SCROLL_TOLD_ACTIONS.has(action) && !(p && p.__agent); }
+function viewShown() {
+  try {
+    if (isWriterDoc()) return String(ctrl.getViewData()).split(';').slice(2, 7).join(';');
+    if (isCalcDoc()) { const r = ctrl.getVisibleRange(); return [r.Sheet, r.StartColumn, r.StartRow].join(';') + ';' + ctrl.getPropertyValue('ZoomValue'); }
+    if (isImpressDoc()) { const o = ctrl.getPropertyValue('ViewOffset'); return [ctrl.getCurrentPage().getPropertyValue('Number'), o.X, o.Y, ctrl.getPropertyValue('ZoomValue')].join(';'); }
+  } catch (e) {}
+  return '';
 }
 
 // dev-board#2166（owner 反馈：修订多时最终稿视图下删除、剪切、退格很慢）：最终稿视图隐藏修订，每次编辑引擎都会
