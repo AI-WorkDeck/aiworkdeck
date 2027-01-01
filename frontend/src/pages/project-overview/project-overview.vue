@@ -4796,11 +4796,11 @@ export default {
     this._openWorkbenchMounted = false
     unregisterOpenWorkbench(this)
     this.leaveChat()
-    this.stopFirmLeftRuns?.()
     this.cancelFileTreePdfExport()
     this.unbindTabsWheel()
     this._comparisonDisposed = true
     clearInterval(this._mergeElapsedTimer)
+    this.stopFirmLeftRuns?.()
     clearInterval(this._relativeTimeTimer)
     this._relativeTimeTimer = null
     this.stopVersionStatusUpdates()
