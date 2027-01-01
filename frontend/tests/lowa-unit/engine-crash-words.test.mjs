@@ -475,6 +475,26 @@ test('a phrase left open for 20 s is still open after the status asked about its
   }
 })
 
+// A save nobody at the keyboard asked for (an AI comparison saves the open file first) asks about the phrase too.
+for (const docKind of ['writer', 'calc', 'impress']) for (const dirty of [true, false])
+  test(`a background save leaves a phrase open for 20 s open: no new engine under it (${docKind}, ${dirty ? 'changed' : 'unchanged'})`, async (t) => {
+    const vm = ready(engine(), { docKind, _endpointUp: true })
+    t.after(vm.stop)
+    await typedAndSaved(vm); await wait(1300)
+    key(vm); vm.say({ type: 'ime-composing', composing: true }); vm.dirty = dirty
+    vm._imeComposingAt -= 20000
+    const uploads = vm.uploads
+    assert.equal(await vm.flushSave({ timeoutMs: 10000 }), true)
+    assert.equal(vm.uploads, uploads + (dirty ? 1 : 0))
+    vm._lastInteractionAt = 0; vm._lastCmdAt = 0; vm._engineRenewDue = true
+    vm.tryRenewEngine(); await wait(20); clearTimeout(vm._renewTimer)
+    assert.equal(vm.remounts, 0, 'the engine stays while the phrase is open')
+    vm.say({ type: 'ime-composing', composing: false })
+    vm._lastInteractionAt = 0; vm._lastCmdAt = 0; vm._imeEndedAt = 0
+    vm.tryRenewEngine(); await wait(20); clearTimeout(vm._renewTimer)
+    assert.equal(vm.remounts, 1, 'exchanged once it has ended')
+  })
+
 // The engine page reports an abort as 'engine-failed' and then keeps back its own 'boot-failed': while the engine is
 // still starting, that message is the only one the host gets.
 test('the engine stops while it is being started again: the panel says so at once, and its retry starts a new engine', async () => {

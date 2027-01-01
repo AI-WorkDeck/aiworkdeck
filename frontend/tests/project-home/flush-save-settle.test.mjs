@@ -437,7 +437,7 @@ test('finding 7: a composition whose end was lost long ago does not block settle
     { _imeComposing: true, _imeComposingAt: Date.now() - 60000 })
   assert.equal(await vm.flushSave(), true)
   assert.deepEqual(calls, ['get_doc_kind'])
-  assert.equal(vm._imeComposing, false, 'the lost end is recovered')
+  assert.equal(vm._imeComposing, true, 'asking ends nothing: the phrase may still be open, and the flag keeps the engine under it')
   vm.dirty = true; vm._imeComposing = true; vm._imeComposingAt = Date.now() - 60000
   assert.equal(await vm.flushSave(), true)
   assert.equal(!!vm.latestUnsaved, false)

@@ -3217,7 +3217,7 @@ export default {
         this._heapWatchTimer = null
         if (this._backendHealthDisposed) return
         const quiet = Math.max(this._lastInteractionAt || 0, this._lastCmdAt || 0) <= (this._heapCheckedAt || 0)
-        if (quiet || this.saving || this._imeComposing || this.memoryRenewing) this.watchEngineHeap(delayMs)
+        if (quiet || this.saving || this.imeComposingNow() || this.memoryRenewing) this.watchEngineHeap(delayMs)
         else this.checkEngineHeap()
       }, delayMs)
     },
@@ -3414,10 +3414,7 @@ export default {
       // a document kept in a copy stays dirty: with the copy up to date it is asked about like a clean one
       const unsaved = () => this.saving || (this.dirty && !this.savedCopyName)
       if (!typing?.unsure()) return
-      // By time only: a question leaves the composing flag as it is. imeComposingNow() would end a phrase left open for
-      // 15 s, and the flag is what keeps the engine from being exchanged under it (engineRenewBlocked).
-      const composing = this._imeComposing && Date.now() - (this._imeComposingAt || 0) < IME_LOST_END_MS
-      if (!executor || unsaved() || composing || this._calcCellEditLive) return this.noteTypedNotSaved()
+      if (!executor || unsaved() || this.imeComposingNow() || this._calcCellEditLive) return this.noteTypedNotSaved()
       const seq = typing.seq(), again = this._typingAsked > 0
       this._typingAsked = (this._typingAsked || 0) + 1
       let r = null
@@ -4836,15 +4833,13 @@ export default {
       while (this.imeComposingNow() && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
       return !this.imeComposingNow()
     },
-    // Composing, unless its end was lost: no IME event for IME_LOST_END_MS (finding 7) ends it here. Every save and
-    // settle asks through waitImeCommitted, so the first one after the loss also unblocks the engine renew checks.
+    // Composing, unless its end may be lost: no IME event for IME_LOST_END_MS (finding 7), so a save no longer waits for
+    // it. By time only, the flag stays: the phrase may still be open, and the flag is what keeps the engine from being
+    // exchanged under it (engineRenewBlocked) until an end arrives.
     imeComposingNow() {
       if (!this._imeComposing) return false
       if (!this._imeComposingAt) this._imeComposingAt = Date.now()
-      if (Date.now() - this._imeComposingAt < IME_LOST_END_MS) return true
-      this._imeComposing = false
-      this.appendLog('IME: no composition event for ' + Math.round((Date.now() - this._imeComposingAt) / 1000) + ' s; its end was lost, taken as ended')
-      return false
+      return Date.now() - this._imeComposingAt < IME_LOST_END_MS
     },
     // #2657 R3: the latest input could not be confirmed saved (the engine did not answer the settle, or a composition
     // did not commit). Never left showing "saved": the bar says the latest
