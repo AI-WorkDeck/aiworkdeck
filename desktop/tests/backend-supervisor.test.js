@@ -9,7 +9,7 @@ const path = require('node:path')
 const { BackendSupervisor } = require('../main/services/backend-supervisor')
 const { probeBackendHealth, probeBackendStartupHealth } = require('../main/services/backend-service')
 const { ServiceManager, findFreePort } = require('../main/services/service-manager')
-const { withDatabaseNote, NOTE } = require('../main/services/database-note')
+const { withDatabaseNote, databaseCopying, databaseBusy, databaseStopped, NOTE, COPYING, READING } = require('../main/services/database-note')
 
 function harness(overrides = {}, options = {}) {
   let now = 0, healthy = true, restarts = 0
@@ -588,7 +588,7 @@ function startupHarness(services, sourceOverride, withDatabaseNote = (health) =>
     start() { this.started = true }
     recover() { this.publish('healthy', ''); return Promise.resolve({ ok: true }) }
   }
-  const context = vm.createContext({ services, withDatabaseNote, BackendSupervisor: FakeSupervisor, powerMonitor: {},
+  const context = vm.createContext({ services, withDatabaseNote, databaseStopped: () => false, BackendSupervisor: FakeSupervisor, powerMonitor: {},
     BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents: { send: (...args) => sent.push(JSON.parse(JSON.stringify(args))) } }] },
     ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, logDesktopEvent() {}, console: { error() {} }, Date,
     createMainWindow: () => { windows++ }, retireFirstLaunchSplash() {} })
@@ -712,4 +712,65 @@ test('a healthy backend, no note, an unreadable note and a note of an earlier ru
   for (const content of [undefined, '{', 'null', note({ at: '2026-12-31T01:58:00Z' }), note({ at: undefined }), note({ file: undefined })]) {
     assert.equal(withDatabaseNote(down, { dir: folder(t, content), since }), down)
   }
+})
+
+test('a backend that could not copy the database first: why, and how much space is missing', (t) => {
+  const dir = folder(t, note({ stopped: 'space', missingBytes: 5e8 }))
+  assert.deepEqual(withDatabaseNote(down, { dir, since }).database,
+    { file: '/data/local.mv.db', backupDir: '/data/database-backups', stopped: 'space', missingBytes: 5e8 })
+  assert.equal(withDatabaseNote(down, { dir: folder(t, note({ stopped: 'copy' })), since }).database.stopped, 'copy')
+  // The folder itself is the problem: say where it is, although there is no copy in it.
+  const unusable = withDatabaseNote(down, { dir: folder(t, note({ stopped: 'folder', latestBackup: null })), since }).database
+  assert.deepEqual([unusable.stopped, unusable.backupDir], ['folder', '/data/database-backups'])
+  assert.equal(databaseStopped({ dir, since }), true)
+  assert.equal(databaseStopped({ dir, since: Date.parse('2026-12-31T02:00:01Z') }), false, 'an earlier start')
+  assert.equal(databaseStopped({ dir: folder(t, note()), since }), false, 'that one could not be read, which may be the overlay')
+  const restarting = { ...down, state: 'restarting' }
+  assert.equal(withDatabaseNote(restarting, { dir, since }), restarting, 'the note is from before the restart')
+})
+
+test('a backend that reads through the database is waited for as long as it gets on, without a word about a copy', (t) => {
+  const dir = folder(t)
+  const at = (ago) => fs.writeFileSync(path.join(dir, READING), JSON.stringify({ at: new Date(Date.now() - ago).toISOString() }))
+  const starting = { ...down, state: 'starting' }
+  assert.equal(databaseBusy({ dir }), false)
+  assert.equal(withDatabaseNote(starting, { dir, since }), starting)
+  at(0)
+  assert.equal(databaseBusy({ dir }), true)
+  assert.equal(databaseCopying({ dir }), false)
+  for (const state of ['starting', 'restarting']) assert.deepEqual(withDatabaseNote({ ...down, state }, { dir, since }), { ...down, state, reading: true })
+  const failed = { ...down, state: 'failed' }
+  assert.equal(withDatabaseNote(failed, { dir, since }), failed, 'over: the page must not go on waiting')
+  at(61000)
+  assert.equal(databaseBusy({ dir }), false, 'nothing read for a minute')
+  assert.equal(withDatabaseNote(starting, { dir, since }), starting)
+})
+
+test('the start limit of the backend does not count the time the database is copied or read through', (t) => {
+  const home = folder(t), before = process.env.AWD_HOME
+  process.env.AWD_HOME = home
+  t.after(() => { if (before === undefined) delete process.env.AWD_HOME; else process.env.AWD_HOME = before })
+  const dir = require('../main/awd-home').dataDir()
+  fs.mkdirSync(dir)
+  const { working } = require('../main/services/backend-service').createBackendDescriptor()
+  assert.equal(working(), false)
+  for (const name of [COPYING, READING]) {
+    fs.writeFileSync(path.join(dir, name), JSON.stringify({ at: new Date().toISOString() }))
+    assert.equal(working(), true, name)
+    fs.rmSync(path.join(dir, name))
+  }
+})
+
+test('a backend that copies the database says so until it is done or stuck', (t) => {
+  const dir = folder(t, note({ stopped: 'copy' }))
+  const at = (ago) => fs.writeFileSync(path.join(dir, COPYING), JSON.stringify({ at: new Date(Date.now() - ago).toISOString(), done: 1, size: 2 }))
+  const restarting = { ...down, state: 'restarting' }
+  assert.equal(databaseCopying({ dir }), false)
+  at(0)
+  assert.equal(databaseCopying({ dir }), true)
+  assert.deepEqual(withDatabaseNote(restarting, { dir, since }), { ...restarting, copying: true })
+  at(61000)
+  assert.equal(databaseCopying({ dir }), false, 'nothing copied for a minute')
+  fs.writeFileSync(path.join(dir, COPYING), '{')
+  assert.equal(databaseCopying({ dir }), false)
 })

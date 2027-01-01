@@ -4,7 +4,7 @@ const path = require('path')
 const { app, BrowserWindow, BrowserView, webContents, ipcMain, shell, desktopCapturer, screen, clipboard, Menu, globalShortcut, nativeTheme, powerMonitor, powerSaveBlocker, dialog } = require('electron')
 const { createServiceManager } = require('./services/service-manager')
 const { BackendSupervisor } = require('./services/backend-supervisor')
-const { withDatabaseNote } = require('./services/database-note')
+const { withDatabaseNote, databaseStopped } = require('./services/database-note')
 const { createBackendDescriptor } = require('./services/backend-service')
 const { createPptxDescriptor } = require('./services/pptx-service')
 const { createMineruDescriptor } = require('./services/mineru-service')
@@ -175,6 +175,8 @@ function recordBackendBoot(ok, launch, reason = '') {
   if (!launch?.bootOverlay || launch.bootRecorded) return { reverted: false }
   // 启动中途被退出/强杀（SIGTERM → before-quit → stopAll）：后端是我们自己停的，不是补丁坏了（问题 21）
   if (!ok && services?.closing) return { reverted: false }
+  // The backend ended because the database could not be copied first: not the overlay's fault (dev-board#3130).
+  if (!ok && databaseStopped({ since: launch.startedAt })) return { reverted: false }
   launch.bootRecorded = true
   try {
     const overlay = require('./services/overlay')
