@@ -273,8 +273,8 @@ class MobileAssistantServiceTest {
                 .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build();
         for (boolean bothFound : new boolean[]{false, true}) {
             when(tools.execute(eq("get_law_article"), anyString(), any())).thenAnswer(inv ->
-                    inv.getArgument(1, String.class).contains("584") ? new ToolRegistry.ToolResult("第五百八十四条 损失赔偿额应当相当于因违约所造成的损失。", null, true)
-                            : bothFound ? new ToolRegistry.ToolResult("第五百八十五条 约定的违约金过分高于造成的损失的，可以适当减少。", null, true)
+                    inv.getArgument(1, String.class).contains("584") ? new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十四条 损失赔偿额应当相当于因违约所造成的损失。", null, true)
+                            : bothFound ? new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十五条 约定的违约金过分高于造成的损失的，可以适当减少。", null, true)
                             : new ToolRegistry.ToolResult("Error: [pkulaw_unavailable] 积分不足", null, false));
             for (String answer : List.of("经核实，违约金过高的，可以请求法院酌减。",
                     "Verified: under Chinese law, excessive liquidated damages may be reduced by a court.")) {

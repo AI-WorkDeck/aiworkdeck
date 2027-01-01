@@ -613,7 +613,7 @@ public class MobileAssistantService {
         var notes=new ArrayList<String>();
         if(!cited.isEmpty()) {
             notes.add(com.checkba.service.assignment.AssignmentTexts.legalSourceNotice(answer,LegalSourceCheck.named(cited),List.of()));
-        } else if(!policy.hasLawLookupSucceeded() && com.checkba.service.ai.LawSourceDownPolicy.hasUnverifiedLegalClaim(answer,policy.isStrictAmbiguous())) {
+        } else if(policy.hasUnverifiedClaim(answer)) {
             notes.add(policy.mobileClaimFallbackNotice(answer));
         }
         if(content!=null) {
