@@ -105,6 +105,19 @@ class ServerMaintenanceTest {
         ServerMaintenance.check(null);
     }
 
+    /** A proxy that limits how often one address may call also answers 503, with an ordinary web page. */
+    @Test
+    void aRateLimitPageIsNotMaintenance() {
+        body = "<html>\r\n<head><title>503 Service Temporarily Unavailable</title></head>\r\n<body>\r\n"
+                + "<center><h1>503 Service Temporarily Unavailable</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n";
+        assertFalse(ServerMaintenance.in(503, body));
+        new HttpAccountTransport().send("POST", url + "/api/auth/awdk-login", "k", "{}");
+        assertNull(ServerMaintenance.current());
+        ServerMaintenance.check(url);
+        assertEquals(1, readyAsked.get());
+        assertNull(ServerMaintenance.current());
+    }
+
     @Test
     void theMessageIsNotTakenForAnExpiredSignIn() {
         // The page signs people out on these words, see AccountService#requireKey

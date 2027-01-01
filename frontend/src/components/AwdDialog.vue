@@ -91,6 +91,11 @@
           />
           <span class="awd-dlg__check-label">{{ optionLabel }}</span>
         </component>
+        <div
+          v-if="optionLabel && !editable && optionUncheckedHint && !optionOn"
+          class="awd-dlg__option-hint"
+          role="status"
+        >{{ optionUncheckedHint }}</div>
         <div class="awd-dlg__actions">
           <component
             :is="'button'"
@@ -142,9 +147,10 @@ export default {
     placeholderText: { type: String, default: '' },
     // 非空时多一个勾选项，勾上才能确认（不预勾选）
     checkLabel: { type: String, default: '' },
-    // 非空时多一个可选勾选项，结果里带 option（不影响能否确认）
+    // 非空时多一个可选勾选项，结果里带 option（不影响能否确认）；未勾选时按需显示 optionUncheckedHint
     optionLabel: { type: String, default: '' },
     optionChecked: { type: Boolean, default: false },
+    optionUncheckedHint: { type: String, default: '' },
     // 非空时多一个次要按钮（与取消同级的描边按钮），结果里带 secondary
     secondaryText: { type: String, default: '' },
     // 遮罩只压暗、不模糊背景
@@ -388,6 +394,16 @@ html[data-theme='dark'] .awd-dlg {
 .awd-dlg__check-box:focus-visible {
   outline: var(--awd-focus-width) solid var(--awd-accent);
   outline-offset: var(--awd-focus-offset);
+}
+.awd-dlg__option-hint {
+  margin: var(--awd-space-2) 0 0;
+  padding: var(--awd-space-2) var(--awd-space-3);
+  border-inline-start: 2px solid var(--awd-warning);
+  border-radius: var(--awd-radius-sm);
+  background: var(--awd-warning-soft);
+  color: var(--awd-warning-text);
+  font: 400 var(--awd-font-size-body)/1.5 var(--awd-font-sans);
+  word-break: break-word;
 }
 .awd-dlg__confirm:disabled {
   opacity: 0.5;

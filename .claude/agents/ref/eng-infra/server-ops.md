@@ -55,8 +55,12 @@
   - 读三次都在变的文件算备份失败，只有 `allow_unstable` 写明的放行并每天告警；正在用的 SQLite 库必须排除，另走快照。
   - 数据库只导 `PG_DATABASES` 点名的，不写就失败，不许改回整机全导：同机有其他项目的库。角色也只导这些库用到的，写进 `pg-roles.sql`，不带口令，不许用 `pg_dumpall`。应用登录账号必须写进 `PG_ROLES`；服务器上新增我们自己的库，要同时加进 `PG_DATABASES`，否则不会备份。
     恢复顺序：建角色 → 设口令 → `pg_restore -C` → 用应用账号连、对行数，步骤在 README。
+  - 每晚北京 04:05，错开旧备份、本机打包和 credits/expire，理由在 README「开始时间」。改时间要连测试里的假时钟一起改。
+  - 其他正在用的 SQLite 库用 `sqlite-snapshot/`（02:50，root，在线快照，只留 1 份）做快照，新备份靠 `SQLITE_MORE_SNAPSHOTS` 带走。快照名不许 `awd` 开头，免得和官网账本快照互相清理。**只备好，未安装。**
+  - 官网账本快照本机留 14 **份**，不是 14 天，发布前手动做的也算；份数是隐私政策保留期的一部分，不许调大。
   - 备份失败由 `awd-inc-backup-alert.service` 发邮件和短信，正文不放任何日志内容（日志里有同机其他项目的库名）；发送结果写进告警自己的日志，没发出去服务就显示失败。
   - 站外核对 `offsite-verify/` 每天北京 08:30 在服务器之外的 Mac 上跑，跑完且消息都发出去了才往桶里写报到文件；服务器的 `awd-health-check.py`（`AWD_HC_HEARTBEATS`，默认关）看它超过 26 小时没更新就告警；新设置写错只让「报到检查设置」报没通过。备份身份的写权限必须限在备份目录，否则能伪造报到。**只备好，未安装。** 目录必须在内置盘：launchd 不能往 `/Volumes` 写日志，写不了就不启动，退出码 78。
   - OSS 返回的 XML 带默认命名空间，一律走 `parse_xml`，不直接用 `ET.fromstring`。
   - 仓库公开：真实桶名、目录、IP 不写进配置样例和说明。
-  - 改动后跑 `python3 -I deploy/backup/awd-inc-backup_test.py`、`offsite-verify/awd-offsite-verify_test.py`、`deploy/ops/awd-health-check_test.py`；CI 是 `server-backup.yml`，另跑 PostgreSQL、超过 5 GB 的文件和 Python 3.6。
+  - 线上的 `awd-health-check.py` 还是 2026-11-14 的旧版，换版照 `deploy/ops/health-check-upgrade.md`，每台单独做。
+  - 改动后跑 `python3 -I deploy/backup/awd-inc-backup_test.py`、`sqlite-snapshot/awd-sqlite-snapshot_test.py`、`offsite-verify/awd-offsite-verify_test.py`、`deploy/ops/awd-health-check_test.py`；CI 是 `server-backup.yml`，另跑 PostgreSQL、超过 5 GB 的文件和 Python 3.6。

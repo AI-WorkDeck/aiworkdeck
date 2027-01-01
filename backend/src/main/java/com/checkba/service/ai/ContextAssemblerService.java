@@ -156,6 +156,9 @@ public class ContextAssemblerService {
     /** 最近几条 AI 回复回放只读工具结果原文（更早的只留工具名与状态）。 */
     static final int QUOTED_REPLIES = 3;
 
+    /** 提示里最多列多少条只属于这次对话的记忆（新的在前）。 */
+    private static final int MAX_CONVERSATION_NOTES = 30;
+
     /** 团队知识库的自动检索（A3，dev-board#1998）；字段注入 + required=false，与上面同一口径。 */
     @Autowired(required = false)
     private com.checkba.service.vault.VaultKnowledgeService vaultKnowledgeService;
@@ -637,7 +640,9 @@ public class ContextAssemblerService {
         java.util.function.Supplier<Optional<ProjectMemory>> projectMemoryTask =
                 memoryProjectId != null ? () -> memoryManager.getProjectMemory(memoryProjectId) : null;
         java.util.function.Supplier<List<MemoryEntry>> relevantMemoryTask =
-                memoryProjectId != null ? () -> memoryManager.retrieveMemories(memoryProjectId, userPrompt, null, 5) : null;
+                memoryProjectId != null ? () -> memoryManager.retrieveMemories(memoryProjectId, userPrompt, null, 5, conversationId) : null;
+        java.util.function.Supplier<List<MemoryEntry>> conversationMemoryTask =
+                memoryProjectId != null ? () -> memoryManager.retrieveConversationMemories(memoryProjectId, conversationId) : null;
         java.util.function.Supplier<List<MemoryEntry>> userMemoryTask =
                 userId != null && !assignmentRun ? () -> memoryManager.retrieveUserMemories(userId, 5) : null;
 
@@ -652,6 +657,8 @@ public class ContextAssemblerService {
                 fanOut(projectMemoryTask, projectId, conversationId, userId);
         java.util.function.Supplier<List<MemoryEntry>> relevantMemoryFuture =
                 fanOut(relevantMemoryTask, projectId, conversationId, userId);
+        java.util.function.Supplier<List<MemoryEntry>> conversationMemoryFuture =
+                fanOut(conversationMemoryTask, projectId, conversationId, userId);
         java.util.function.Supplier<List<MemoryEntry>> userMemoryFuture =
                 fanOut(userMemoryTask, projectId, conversationId, userId);
         // 交办运行不读任何案件与个人记忆，律师点头记下的也不给
@@ -1271,6 +1278,21 @@ public class ContextAssemblerService {
             }
         }
         
+        // 只属于这次对话的记忆不进项目索引（那是全体成员共用的），在这里单独列出
+        if (conversationMemoryFuture != null) {
+            List<MemoryEntry> own = conversationMemoryFuture.get();
+            if (own != null && !own.isEmpty()) {
+                volatileText.append(english
+                        ? "\n\n# Notes of This Conversation Only\nFull text: query_memory with scope=conversation.\n"
+                        : "\n\n# 只属于这次对话的记忆\n全文用 query_memory（scope=conversation）读取。\n");
+                for (MemoryEntry note : own.subList(0, Math.min(own.size(), MAX_CONVERSATION_NOTES))) {
+                    String hook = MemoryDocumentService.extractSummaryHook(note.getMemoryKey(), MemoryManager.cleanMemoryValue(note.getMemoryValue()));
+                    volatileText.append("- ").append(note.getMemoryKey() == null ? "" : note.getMemoryKey().replaceAll("\\s+", " ").trim())
+                            .append(hook.isBlank() ? "" : " — " + hook).append('\n');
+                }
+            }
+        }
+
         // 团队知识库（A3）：本机有知识库时提醒可查，并附上与本轮问题相关的摘录（随问题变，放 volatileText）。
         if (vaultFuture != null) {
             // 上面取共享记忆时官网可能刚说这个账户已不在团队：并行取的那段出自旧团队的文件夹，重取；

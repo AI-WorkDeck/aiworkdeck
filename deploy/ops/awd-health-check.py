@@ -55,7 +55,8 @@ DISK_FREE_RATIO = env_float("AWD_HC_DISK_FREE_RATIO", "0.10")
 DISK_FREE_MIN = env_float("AWD_HC_DISK_FREE_MIN_GB", "5") * 1024 ** 3
 REPEAT_SECONDS = env_float("AWD_HC_REPEAT_HOURS", "6") * 3600
 # Website AI gateway (dev-board#1783): label=nginx-access-log, one per site on this box. Empty = check off.
-AI_SITES = [s.split("=", 1) for s in ENV.get("AWD_HC_AI_SITES", "").split()]
+# Taken apart in check_ai_sites: a mistake in it must not stop the other checks.
+AI_SITES = ENV.get("AWD_HC_AI_SITES", "").split()
 AI_PATHS = re.compile(ENV.get("AWD_HC_AI_PATHS", r"^/api/account/ai/v1/chat/completions$"))
 AI_FAIL_STATUS = re.compile(ENV.get("AWD_HC_AI_FAIL_STATUS", r"^(5\d\d|429)$"))  # platform-side refusals; 4xx are per user
 AI_WINDOW = env_float("AWD_HC_AI_WINDOW_MINUTES", "15") * 60
@@ -232,6 +233,17 @@ def check_zdr(models):
             for m in models]
 
 
+def check_ai_sites(entries, checks, now):
+    """A wrong setting is a failed check of its own; every entry that is right is still checked."""
+    if not entries:
+        return []
+    good = [(label, log) for label, _, log in (e.partition("=") for e in entries) if label and log]
+    wrong = len(entries) - len(good)
+    return [("AI 网关检查设置", "ailog", not wrong,
+             f"AWD_HC_AI_SITES: {wrong} of {len(entries)} entries are not NAME=LOG" if wrong else "")] + [
+        check_ai_site(label, log, bool(checks.get(label + "-ai", {}).get("alerted_at")), now) for label, log in good]
+
+
 def check_heartbeat(label, url, now, hours):
     """Age of one OSS object by its Last-Modified, i.e. OSS's clock. The key may only read this object."""
     try:
@@ -346,7 +358,7 @@ def safe_notify(key, detail, recovered=False):
 
 def main(argv):
     if "--test" in argv:
-        print(safe_notify("health-check-test", "test alert from awd-health-check --test"))
+        print(safe_notify("巡检测试", "这是测试，服务器没有出错。"))
         return 0
     dry = "--dry-run" in argv
     try:
@@ -370,8 +382,7 @@ def main(argv):
             results.append(check_disk(label, path))
         except OSError as e:
             results.append((label + "-disk", "disk", False, f"{path}: {e.strerror}"))
-    for label, log in AI_SITES:
-        results.append(check_ai_site(label, log, bool(checks.get(label + "-ai", {}).get("alerted_at")), time.time()))
+    results += check_ai_sites(AI_SITES, checks, time.time())
     results += check_heartbeats(HEARTBEATS, time.time())
 
     now = time.time()

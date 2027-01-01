@@ -15,8 +15,8 @@
     "16252c537e917d14df3892f8fd01e553a4f5c5544271a77fe42480df8c5d0610  frontend/scripts/panel-messages.mjs",
     "36dea0cfff90082784b9fdf123e6a0e5fab6fd73e442a7c489035d0ca12f6d79  frontend/scripts/patch-uni-compiler-shared.mjs",
     "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
-    "f38851ccee4d696b1b5ef165606bdc15667a91629c5d93ca175201e84598e04d  frontend/src/components/AwdDialog.vue",
-    "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
+    "e2b5ed2d3dc506c01eeafe52ef14aec21435076a3004235dd5aec44ded6c6678  frontend/src/components/AwdDialog.vue",
+    "14eaf3e44ab3a444284182e411e41cd9549f2d8cedf06fb9d453384b01edb844  frontend/src/components/AwdDialogHost.vue",
     "ac08eef9ecb80baa3491165addf3a8bde52da04a3f3f980fcc27ff636e367d48  frontend/src/components/calendar/taskUtils.js",
     "0b51231b8208fa6682713f0bc277eafdb5bf17049b57d56c434b92c2cc248958  frontend/src/config/icons.js",
     "48bdb6e8e9bfcb2a035acf60e437e2530f49150e17b97573aa9cbd252b944f56  frontend/src/locales/ar-SA/common.js",
@@ -61,7 +61,7 @@
     "fa26207df9a8e84dc23e6ebd481522ae55253917245682763c36afe6cdfcb3ad  frontend/src/locales/zh-TW/common.js",
     "880625be84e90fcded2176be8500afdfbe955940e24f1fd57dd0fcfad2c014d4  frontend/src/locales/zh-TW/panels.js",
     "de6737505bf3a816a4392e937022a1cf6d66171f0074850a7b0cba6086f28c43  frontend/src/utils/dialog.js",
-    "478ce3f14793d89f3332adef7ebb538befb14cbac280cd465ad203efeb40f19f  frontend/src/utils/dialogCore.js",
+    "1d9d58bbd58046e156e7e3ba4f2d2bf3d3cb542ecf651887cb8d30e01320d218  frontend/src/utils/dialogCore.js",
     "6d955cb5d227902fa9d07922eb6fb2504f7de0cbd3fb42a3150c06b5130ac685  frontend/src/utils/modalEscape.js",
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
     "aab76978ffd3a00a0fe3a65e6d768c4515c3b5360532faf476b832ff9f2ccdee  frontend/src/utils/personalCollections.js",
@@ -83,11 +83,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "ffd6720d58ca055f4954df12a28992cddd4b5f99bcf4604cc414f8ef3e94e593  official-plugins/favorites/web/assets/index-8lmgqg-j.js",
-    "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/favorites/web/assets/index-B0ekNl3o.css",
-    "88740c0ada840571e145f6e3f1bb4eb4fa12f01644ec54dc5db32dd26e35c996  official-plugins/favorites/web/assets/pages-panel.XqmQSwzu.js",
+    "3dbd422e29285e65d9a16917e8aa6049a4bd5c6669305b168bdab56e1eb44b36  official-plugins/favorites/web/assets/index-CPrUIZTI.js",
+    "7fd6d13d482dd26020d4335ad0d143fa227c07be9df47c89be2b38b5aa3ad6fe  official-plugins/favorites/web/assets/index-fyfyr3w2.css",
+    "daaedacd2c1019d5b49922ebbe29b3135ce4440af57c37b62e60eccffa9c20d9  official-plugins/favorites/web/assets/pages-panel.DDLJ2mkQ.js",
     "5d7897fb1b4472fa57c796656c03bd710ce3a3f2fd2088cb182aae041b3e9dc4  official-plugins/favorites/web/assets/panel-CsdrxVBn.css",
     "895a6f44e043e76786f2a8e32535351059915fa839a0148fa534956b72b1cf6f  official-plugins/favorites/web/assets/uni.01746ec0.css",
-    "67127cfb87c487112070b236b4a2a81a6cf4d0409f4a83f1d52f17739937f9de  official-plugins/favorites/web/index.html"
+    "64daba3a6ed9d6c91541e4dc054033f3db3fb73f2483c9643ec90fd0b37e1c36  official-plugins/favorites/web/index.html"
   ]
 }

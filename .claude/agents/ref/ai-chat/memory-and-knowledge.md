@@ -9,6 +9,10 @@
 - **没有来源的老行**：0.38.2 及以前由对话抽取写的当事人、金额、「日期N」、只有《…》第…条的法规，以及 `update_project_info` 写的几栏，没有来源可对，保留。往卡上新增写入者时，要么同时有来源记忆，要么在 `CoreCard.current` 里说明，否则读的时候会被滤掉。
 - 回归 `MemoryStaysInItsMatterTest`（真 H2）、`HarnessEvolutionServiceTest`。
 
+## scope=conversation 只留在那次对话（dev-board#2668）
+- 项目检索、受保护记忆、项目记忆页与 `remember.md`、项目记忆同步都不含它。同一次对话照旧找得到：`retrieveMemories` / `hybridSearch` / `agenticRetrieve` 传 `conversationId`，提示里另列「只属于这次对话的记忆」。加新的项目级查询时用 `scope IN ('project','file')`。早先版本复制进项目记忆的副本留在库里，`MemoryDocumentService` 读时隐藏（`conversationOnly` / `visibleDocuments`，含 `listFiles`、`keptPages`），总表一律用 `visibleTopics` 重建。索引在 `MemoryEntry` 里有一份派生行，检索一律跳过（`isIndexDocumentEntry`）。
+- **旧的共享仓库**：`MemorySyncService` 不写也不导入 `conversation/`；旧版本放进去的文件原样留着，由当事人自己删。总表行导出、导入都去掉别人没有的生成链接（`withoutPrivateLinks`）；只差这几行就当作相同，不落库、不提交——给旧文字一个新时间会盖掉同事更新的文字。合并规则不动。回归 `ConversationNotesStayThereTest`、`ConversationNotesAndTheSharedRepositoryTest`。
+
 ## 先问，点了才记：「以后都这样」（dev-board#2816 第二步，2026-12-26）
 - **什么时候问**：只在桌面端的案件对话（`KeepAskService.asksIn`：随手对话、独立文件、助理工作区、Word / WPS、网页都不问），律师自己的话（`opinionInstructions`：提问卡之前那句、这一轮、插话，重启后也在；续写时加上被打断的那条）过了 `keep/KeepRequest`。「要求记住」「以后都照这样」由 `assistant/RememberForm` 的 `asks` / `wishesForLater` 判断，和助理对话是**同一处**，别在这边另写词表；`KeepRequest` 只去掉案件对话里不该问的（问句、引文、「来函如下」、团队规矩、交办、要别人记的）。改规则先跑 `keep-ask-sentences.json`：`quiet` 里一句都不许带出问题。
 - **流程**：轮次正常结束时编排器 `turnEnded` 登记并在 `bubble_end` 带 `"keepAsk":true`；前端据此 `POST /api/ai/keep/{conv}`（一轮只问一次，另发一次小请求把话拆成一条一句），点「记住」走 `/save`，「撤销」走 `/undo`。没点的只在内存里，发下一条、切走就没了。律师说了「所有案件」且没有本案内容的回 `direct`，前端接着就存，只出「已记住」一行（人已发下一条就不存）。

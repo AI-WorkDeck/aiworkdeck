@@ -125,10 +125,15 @@ test('401 and 4010 still mean the sign-in expired', async () => {
 })
 
 test('an ordinary 503 is not maintenance', async () => {
-  const p = page()
-  Object.assign(p.server, { status: 503, body: { code: 503, message: 'busy' } })
-  await assert.rejects(p.request({ url: '/api/projects' }), (e) => e.status === 503 && !e.maintenance)
-  assert.equal(p.maintenance.serverMaintenance.active, false)
+  // the second one is the web page a proxy sends when one address calls too often
+  const limited = '<html><head><title>503 Service Temporarily Unavailable</title></head><body><center><h1>503 Service Temporarily Unavailable</h1></center><hr><center>nginx</center></body></html>'
+  for (const body of [{ code: 503, message: 'busy' }, limited]) {
+    const p = page()
+    Object.assign(p.server, { status: 503, body })
+    await assert.rejects(p.request({ url: '/api/projects' }), (e) => e.status === 503 && !e.maintenance)
+    assert.equal(p.maintenance.serverMaintenance.active, false)
+    assert.equal(p.session(), 'synthetic-session')
+  }
 })
 
 test('the conversation list is kept, and an unread one says maintenance instead of no conversations', async () => {

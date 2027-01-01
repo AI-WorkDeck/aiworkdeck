@@ -17,7 +17,7 @@
 
 ## 换了以后有什么不同
 
-- **恢复后要另设口令。** 备份里没有口令，新机器建完角色后，用 `\password 角色名` 设成服务器自己配置里的那个，再启动服务。`readiness/ops/BACKUP.md`「数据库账号口令」一条写的是口令会随备份回来，换上之后要跟着改；换之前的旧备份仍照原文。
+- **恢复后要另设口令。** 备份里没有口令，新机器建完角色后，用 `\password 角色名` 设成服务器自己配置里的那个，再启动服务。整台机器丢失、原配置也不在时，新设一个口令，同时写进 PostgreSQL 和新机的服务配置，两处一致即可。`readiness/ops/BACKUP.md`「数据库账号口令」一条写的是口令会随备份回来，换上之后要跟着改；换之前的旧备份仍照原文。
 - **更容易停下。** 我们的角色被放进别的项目的角色组，或 `aiworkdeck_cloud`、`aiworkdeck_case` 角色被改名、删除，当晚整次备份失败并告警，什么都不上传。以前只有 `pg_dumpall` 自己出错才会停。
 - 角色自己的参数设置只写参数名，不写值；表空间不再导出。2026-12-31 上机查过，两台都没有这两样。
 - 已经在桶里的旧文件不受影响，里面的口令哈希要等它们到期才消失。
@@ -58,7 +58,7 @@
 
    ```bash
    cp /root/awd-offsite-backup.sh.new "$F.tmp" && chown --reference="$F" "$F.tmp" && chmod --reference="$F" "$F.tmp" &&
-   mv "$F.tmp" "$F" && echo "$NEW  $F" | sha256sum -c - && stat -c '%a %U:%G' "$F"
+   mv "$F.tmp" "$F" && echo "$NEW  $F" | sha256sum -c - && stat -c '%a %U:%G' "$F" && bash -n "$F"
    ```
 
 不用重启服务，也不用 `daemon-reload`，下一次定时运行就用新文件。
@@ -75,7 +75,8 @@
 
 ```bash
 F=/usr/local/sbin/awd-offsite-backup.sh; B=/root/awd-offsite-backup.sh.before-2940
-echo "线上原文件的校验值  $B" | sha256sum -c - && cp -p "$B" "$F.tmp" && mv "$F.tmp" "$F" && sha256sum "$F" && stat -c '%a %U:%G' "$F"
+echo "线上原文件的校验值  $B" | sha256sum -c - && cp -p "$B" "$F.tmp" && mv "$F.tmp" "$F" &&
+echo "线上原文件的校验值  $F" | sha256sum -c - && stat -c '%a %U:%G' "$F"
 ```
 
 当晚失败的，还原后当天补跑一次：`systemctl start awd-offsite-backup.service`。
