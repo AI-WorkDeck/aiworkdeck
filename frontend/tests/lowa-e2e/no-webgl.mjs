@@ -76,7 +76,7 @@ document.documentElement.dir = locale === 'ar-SA' ? 'rtl' : 'ltr'
 setTimeout(() => { document.documentElement.lang = locale; document.documentElement.dir = locale === 'ar-SA' ? 'rtl' : 'ltr' }, 0)
 export const i18n = createI18n({ legacy: true, locale, fallbackLocale: ['en-US', 'zh-CN'], messages, missingWarn: false, fallbackWarn: false })
 `)
-fs.writeFileSync(path.join(source, 'main.js'), "import { createSSRApp } from 'vue'; import App from './App.vue'; import { i18n } from './harness-setup.js'; import PendingRevisionBar from './components/PendingRevisionBar.vue'; export function createApp(){const app=createSSRApp(App);app.use(i18n);app.component('PendingRevisionBar',PendingRevisionBar);return {app};}")
+fs.writeFileSync(path.join(source, 'main.js'), "import { createSSRApp } from 'vue'; import App from './App.vue'; import { i18n } from './harness-setup.js'; import PendingRevisionBar from './components/PendingRevisionBar.vue'; import EditorNoticeRow from './components/EditorNoticeRow.vue'; export function createApp(){const app=createSSRApp(App);app.use(i18n);app.component('PendingRevisionBar',PendingRevisionBar);app.component('EditorNoticeRow',EditorNoticeRow);return {app};}")
 fs.writeFileSync(path.join(source, 'pages/host/index.vue'), `<template>
 <view class="qa-host"><LibreOfficeEditor :file="file" :project-id="1" :can-write="true" :active="true" /></view>
 </template>
