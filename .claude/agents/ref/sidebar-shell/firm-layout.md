@@ -59,7 +59,7 @@
 - 一个都没接：左栏底部是「接入自己的 AI」，输入框旁不显示。网页版、服务器版（404）、非管理员（403）整处不显示。
 - 换成后发 `awd:ai-config-changed`；设置页存了或移除了某家发 `awd:own-ai-accounts-changed`，左下角跟着变。
 
-- 套餐用量（`utils/planUsage.js`）：只在左栏底部、正在用 ChatGPT 套餐时显示，数字来自桌面端 `host.ownAi.planUsage()`。没读到、已过恢复时间、老桌面端没有这个方法：**什么都不放，不放空条**。用到 80% 起把恢复时间一直写出来，其余放在悬停里。
+- 套餐用量（`utils/planUsage.js`）：只在左栏底部、正在用 ChatGPT 套餐时显示，数字来自桌面端 `host.ownAi.planUsage()`。没读到、已过恢复时间、老桌面端没有这个方法：**什么都不放，不放空条**。用到 80% 起把恢复时间一直写出来，这时不画条（画了账户名会被挤成几个字母），其余放在悬停里。
 
 ### 对话标签
 - `components/firm/FirmChatTabs.vue`，只在事务所。主对话的放进 `ChatInterface` 的 `title` 插槽。存 sessionStorage `awd_firm_chat_tabs`，每个案件各记各的，最多 12 个。

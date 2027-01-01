@@ -10,7 +10,7 @@
   >
     <slot /><span class="ai-account-name">{{ label }}</span>
     <span v-if="usage" class="ai-account-usage" :title="usageLines.join('\n')">
-      <span class="ai-account-meter"><span :style="{ width: usage.used + '%' }"></span></span>
+      <span v-if="!(usage.near && usage.left)" class="ai-account-meter"><span :style="{ width: usage.used + '%' }"></span></span>
       <span>{{ usage.percent }}</span><span v-if="usage.near && usage.left">{{ usage.left }}</span>
     </span>
   </component>
