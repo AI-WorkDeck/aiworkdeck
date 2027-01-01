@@ -237,7 +237,7 @@ public final class LawSourceDownPolicy {
     private static final Pattern LEADING_MARKS = Pattern.compile("^[\\s*_#>•·（(\\[【-]+");
     /** 「《民法典》第1082条对此有明确规定」「（《民法典》第1082条）」：除了条号没说别的。 */
     private static final Pattern CITATION_ONLY = Pattern.compile(
-            "《[^》]{1,40}》|(?:中华人民共和国)?民法典|第" + CN_NUM + "条(?:之[一二三四五])?|第" + CN_NUM + "[款项]|以上|上述|对此|就此|这样|如此|明确|规定|依据|根据|法律|法条|条文|出处|来源|内容|相关|具体|这一点|这|该|此|正|即|是|为|见|有|的|于|在|也|已|作了|作出|中"
+            "《[^》]{1,40}》|(?:中华人民共和国)?民法典|第" + CN_NUM + "条(?:之[一二三四五])?|第" + CN_NUM + "[款项]|以上|上述|对此|就此|这样|如此|明确|规定|依据|根据|法律|法条|条文|出处|来源|内容|相关|具体|这一点|这|该|此|正|即|是|为|见|有|的|于|在|也|已|作了|作出|中|写|得?(?:很|非常|十分|相当)?(?:清楚|明白)"
                     + "|(?i)\\b(?:articles?|\\d+|of|the|prc|civil|code|law|under|in|this|is|so|provides|provided|legal|based|on|see|per)\\b|[\\p{P}\\p{S}\\s]");
 
     /** 下一句点了条号，是不是替这一句说的：交代出处的、只写了条号的、说同一件事的，都算；另说一条法律的不算。 */
@@ -1547,6 +1547,8 @@ public final class LawSourceDownPolicy {
 
     /** 点了条文的句子里这些就是结论；没点条文的只认「不得、有权、无权」，且说的不是合同、材料。 */
     private static final Pattern PLAIN_NORM = Pattern.compile("不得(?!不)|有权|无权|(?i)\\b(?:may|must|shall)\\s+not\\b(?!\\s+(?:need|want|have|be\\s+able))");
+    /** 英文的改稿汇报（中文的见 {@link #DOCUMENT_EDIT_CONTEXT}）。 */
+    private static final Pattern REPORTS_EDIT = Pattern.compile("(?i)\\b(?:I|we)(?:\\s+have|['’]ve)?\\s+(?:now\\s+|also\\s+)?(?:changed|revised|amended|edited|updated|reworded|rewritten|replaced|inserted|added|deleted|removed)\\b");
     private static final Pattern ASKS = Pattern.compile("(?:[？?]|吗[。.]?)\\s*$");
 
     /** 回答有没有给法律结论：改稿汇报、转述文书、核对材料、提问、如实说没查到、已标未核实的都不算；拿不准的算。 */
@@ -1559,7 +1561,7 @@ public final class LawSourceDownPolicy {
             if (s.isBlank() || ASKS.matcher(s).find() || UNVERIFIED_MARK.matcher(s).find()
                     || HONEST_NOT_FOUND.matcher(s).find() && !NOT_FOUND_BUT_ASSERTS.matcher(s).find()) continue;
             if (OWN_JUDGMENT.matcher(s).find()) return true;
-            if (DOCUMENT_EDIT_CONTEXT.matcher(s).find() || onlyReportsDocument(s)) continue;
+            if (DOCUMENT_EDIT_CONTEXT.matcher(s).find() || REPORTS_EDIT.matcher(s).find() || onlyReportsDocument(s)) continue;
             if (LEGAL_CONCLUSION.matcher(withoutDocumentEffects(s)).find()) return true;
             if (NORM.matcher(s).find() && cites(s)) return true;
             if (PLAIN_NORM.matcher(s).find() && !NON_LEGAL_MATTER.matcher(s).find()) return true;
