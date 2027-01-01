@@ -4,6 +4,7 @@
 // and then the text check (text nobody edited, at upload, in the backend). One save shows one prompt; a blocked save
 // leaves the edits marked unsaved so switching, closing or quitting asks first.
 import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
+import { saveWithin } from '../../src/utils/engineWatch.js'
 import { observeLocalContentBackend } from '../../src/utils/localContentProtocol.js'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 import { test, afterEach } from 'node:test'
@@ -30,7 +31,7 @@ const tabsBody = tabsSource
   .replace(/^import .*$/gm, '').replace('export const fileOpenTabsMethods = {', 'return {')
 const dialogs = []
 const tabsUni = { showModal: (o) => { dialogs.push('modal'); o.success({ confirm: false }) }, showToast: () => dialogs.push('toast') }
-const tabMethods = new Function('__stubs', 'uni', tabsBody)(new Proxy({}, { get: () => () => {} }), tabsUni)
+const tabMethods = new Function('__stubs', 'uni', tabsBody)(new Proxy({ saveWithin }, { get: (own, name) => own[name] || (() => {}) }), tabsUni)
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 const GOOD = `<w:document xmlns:w="${W}"><w:body><w:p><w:r><w:t>1. The buyer pays 100.</w:t></w:r></w:p></w:body></w:document>`

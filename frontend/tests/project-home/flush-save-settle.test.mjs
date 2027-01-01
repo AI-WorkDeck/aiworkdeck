@@ -6,7 +6,9 @@
 // only takes "clean" from a successful answer. Real component methods, the real relay executor (zetaOfficeRelay) and
 // the component's real host-event subscription; only the guest page is faked: it answers like editor-main.js does,
 // 'modified' first and the command result after it, on the same channel.
-import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
+import * as checkpointBarriers from '../../src/utils/checkpointSaveBarrier.js'
+import { saveWithin } from '../../src/utils/engineWatch.js'
+const barriers = { ...checkpointBarriers, saveWithin }
 import { observeLocalContentBackend } from '../../src/utils/localContentProtocol.js'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 import { after, test } from 'node:test'
