@@ -46,6 +46,18 @@ export function noteMoves(xml, moves) {
   for (const change of changes) if (!ranges.some(range => covers(range, change))) moves.push({ [change.side]: { author: change.author, words: change.words } })
 }
 
+/** Where `part` ends in `whole` from `at` on, also with words taken out of its middle; -1 when it is not in there. */
+function endOf(part, whole, at = 0) {
+  const start = whole.indexOf(part, at)
+  if (start >= 0) return start + part.length
+  for (const letter of part) {
+    const next = whole.indexOf(letter, at)
+    if (next < 0) return -1
+    at = next + letter.length
+  }
+  return at
+}
+
 /** The one stretch of `changes` that holds the words of this end of a move, or what is left of them: [first, last]. */
 function placeOf({ author, words: wanted }, changes) {
   const parts = []
@@ -55,9 +67,8 @@ function placeOf({ author, words: wanted }, changes) {
     for (let i = first; i < changes.length && !changes[i].taken && changes[i].author === author; i++) {
       words += changes[i].words
       if (words === wanted) return [first, i]
-      const at = from < 0 ? -1 : wanted.indexOf(changes[i].words, from)
-      if (at < 0) from = -1
-      else { from = at + changes[i].words.length; size += changes[i].words.length; last = i }
+      if (from >= 0) from = endOf(changes[i].words, wanted, from)
+      if (from >= 0) { size += changes[i].words.length; last = i }
       if (words.length > wanted.length) break
     }
     if (size && size >= longest) { if (size > longest) parts.length = 0; longest = size; parts.push([first, last]) }
@@ -124,7 +135,7 @@ export function pairMoves(xml, moves, lost = () => {}) {
       for (const change of held) change.taken = true
     })
   }
-  const left = (side, { author, words }, near) => at[side].some(c => !c.taken && c.author === author && (!near || words.includes(c.words) || c.words.includes(words)))
+  const left = (side, { author, words }, near) => at[side].some(c => !c.taken && c.author === author && (!near || endOf(c.words, words) >= 0 || c.words.includes(words)))
   if (open.some(({ move, From, To, done }) => !done && move.held !== false && (From || To ? left(From ? 'To' : 'From', From ? move.To : move.From) : left('From', move.From, true) && left('To', move.To, true)))) lost()
   let out = '', done = 0
   for (const [from, to, text] of edits.sort((a, b) => a[0] - b[0] || a[1] - b[1])) { out += xml.slice(done, from) + text; done = to }

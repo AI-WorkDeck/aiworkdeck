@@ -56,6 +56,18 @@ test('what is left after part of the deletion was accepted keeps its place', () 
   assert.deepEqual(saved(file, engine(rest)), [engine(back(rest)), false])
 })
 
+test('text with words taken out of its middle keeps its place, whole or in pieces', () => {
+  for (const went of [to(del(d('挪话'))), to(del(d('挪的'))) + r('新') + to(del(d('话'))), to(del(d('挪走'))) + r('新') + to(del(d('话')))]) {
+    assert.deepEqual(saved(file, engine(went + r('尾'))), [engine(back(went) + r('尾')), false])
+    const came = from(r('挪走的话'))
+    assert.deepEqual(saved(file, p(came) + p(went)), [p(range('From', 994000001, 'move7', came)) + p(range('To', 994000002, 'move7', went)), false])
+  }
+  // In two places, or with its letters in another order: not guessed.
+  for (const went of [to(del(d('挪话'))) + r('间') + to(del(d('挪话'))), to(del(d('话挪')))]) assert.deepEqual(saved(file, engine(went)), [engine(went), true])
+  const twice = p(from(r('挪走的话'))) + p(to(del(d('挪话'))) + r('间') + to(del(d('挪话'))))
+  assert.deepEqual(saved(file, twice), [twice, true])
+})
+
 test('a place that cannot be told is not guessed', () => {
   for (const went of [to(del(d('别的字'))), to(del(d('挪走'))) + to(r('新挪来的')) + to(del(d('挪走')))]) {
     assert.deepEqual(saved(file, engine(went)), [engine(went), true])
