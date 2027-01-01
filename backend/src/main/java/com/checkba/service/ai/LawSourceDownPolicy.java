@@ -183,7 +183,8 @@ public final class LawSourceDownPolicy {
     private static final Pattern CHECKED_MATERIAL = Pattern.compile("(?:已|已经|经|经过)(?:全部|逐条|逐字)?核对|核对无误|核对过|已检索全文"
             + "|(?i)\\b(?:checked|reviewed|compared|proofread)\\s+(?:the\\s+|this\\s+|your\\s+|both\\s+|all\\s+)?(?:\\w+\\s+)?(?:clauses?|sections?|annex(?:es)?|contracts?|agreements?|drafts?|documents?|versions?|counterparts?|e-?mails?|minutes|chats?|messages?|recordings?)\\b");
     /** 只有手头这一份才会这么写。 */
-    private static final Pattern THIS_DOCUMENT = Pattern.compile("本合同|本协议|主合同|主协议|一式|中英文");
+    private static final Pattern THIS_DOCUMENT = Pattern.compile("本合同|本协议|主合同|主协议|一式|中英文|补充(?:协议|合同)[与和同]原(?:合同|协议)"
+            + "|[两二三四五六七八九十0-9]份(?:文件|协议|合同)(?!文本)|各执[一两二三四五六七八九十0-9]+份");
     private static final Pattern SAME_EFFECT = Pattern.compile("具有(?:同等|同样|相同)的?法律效力|(?i)\\b(?:the\\s+)?(?:same|equal)\\s+legal\\s+effect\\b");
     /** 「同等法律效力」说的是哪份文件：附件、补充协议、正副本、几份、哪种文本。 */
     private static final Pattern DOCUMENT_COPY = Pattern.compile(
