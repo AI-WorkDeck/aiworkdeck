@@ -83,6 +83,13 @@ test('web input stays in browser storage and loopback input rejects a changed ac
   const remote = make('https://synthetic.example/api/files/7/download')(9, { id: 7, uid: 'stable' })
   await remote.write({ action: 'write', input: { text: '原文' } })
   assert.equal(sent, 0); assert.deepEqual(JSON.parse(scope), ['https://synthetic.example', '3', '9', 'stable'])
+  globalThis.location = { href: 'https://office.example/#/pages/project-overview/project-overview?id=9' }
+  try {
+    const sameOrigin = make('/api/files/7/download')(9, { id: 7, uid: 'stable' })
+    await sameOrigin.write({ action: 'write', input: { text: '原文' } })
+    assert.deepEqual(await sameOrigin.list(), [])
+    assert.equal(sent, 0); assert.deepEqual(JSON.parse(scope), ['https://office.example', '3', '9', 'stable'])
+  } finally { delete globalThis.location }
   const local = make('http://127.0.0.1:5269/api/files/7/download')(9, { id: 7, uid: 'stable' })
   await local.list(); assert.equal(sent, 1)
   actor = 4
