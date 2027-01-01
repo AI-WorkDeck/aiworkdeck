@@ -235,11 +235,11 @@ export const fileOpenTabsMethods = {
       if (this.isFirmMode) this.loadChatWorkspaceFiles().catch(() => {})
     },
     /** 并排开着的对话里点文件。别的案件的文件开在右侧它自己那一侧，不能在这个案件里按名字找 */
-    async openFirmPaneFile(pane, { name, fileId, review } = {}) {
-      if (!pane.matter) return this.handleOpenFileFromChat({ name, fileId })
-      return this.openMatterFile(pane.matter, { name, fileId, review })
+    async openFirmPaneFile(pane, { name, fileId, review, locator } = {}) {
+      if (!pane.matter) return this.handleOpenFileFromChat({ name, fileId, locator })
+      return this.openMatterFile(pane.matter, { name, fileId, review, locator })
     },
-    async handleOpenFileFromChat({ name, fileId } = {}) {
+    async handleOpenFileFromChat({ name, fileId, locator } = {}) {
       this.firmFilesOpen = false
       const hasFileId = fileId !== null && fileId !== undefined && fileId !== ''
       if (!name && !hasFileId) return
@@ -254,6 +254,7 @@ export const fileOpenTabsMethods = {
           this.chatCanvasOpen = true
           this.$nextTick(() => this.triggerWorkbenchResize())
         }
+        if (locator) active.pendingLocator = locator
         this.activateTab(active, pane)
         return
       }
@@ -278,7 +279,8 @@ export const fileOpenTabsMethods = {
         const targetFile = findChatFile(files, { name, fileId })
         if (targetFile) {
           console.log('[project-overview] Found file:', targetFile.id, targetFile.name)
-          this.openFile(targetFile)
+          if (locator) this.openFile(targetFile, { locator })
+          else this.openFile(targetFile)
         } else if (isCurrentDocSentinel(name)) {
           uni.showToast({
             title: this.$t('workbenchOps.openDocumentFirst', { name: this.$t('chat.activeDocChipLabel') }),

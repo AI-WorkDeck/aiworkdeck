@@ -206,8 +206,9 @@
 
             <div v-if="fileChanges.length" class="turn-files">
               <div v-if="fileChanges.length > 1" class="turn-files-head">{{ $t('chat.filesChanged', { n: fileChanges.length }, fileChanges.length) }}</div>
-              <div v-for="file in fileChanges" :key="String(file.fileId || file.fileName)" class="turn-file-row">
-              <button type="button" class="turn-file" @click="$emit('open-file', file)">
+              <template v-for="file in shownFiles" :key="String(file.fileId || file.fileName)">
+              <div class="turn-file-row">
+              <button type="button" class="turn-file" @click="openFileAt(file)">
                 <svg class="turn-file-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path>
                   <polyline points="14 2 14 8 20 8"></polyline>
@@ -224,7 +225,22 @@
                 <component :is="'button'" type="button" class="turn-file-action" aria-haspopup="menu" @click="fileAction('save-matter', file, $event)">{{ $t('assistants.file.saveToMatter') }}</component>
                 <component :is="'button'" v-if="vaultEnabled" type="button" class="turn-file-action" @click="fileAction('save-vault', file, $event)">{{ $t('assistants.file.saveToVault') }}</component>
               </template>
+              <component :is="'button'" v-if="editsIn(file)" type="button" class="turn-file-toggle" :aria-expanded="isFileOpen(file)" :aria-label="$t('chat.fileEditsShow', { name: file.fileName })" @click="toggleFile(file)">
+                <span class="activity-chevron" :class="{ open: isFileOpen(file) }" aria-hidden="true">›</span>
+              </component>
               </div>
+              <AwdFold v-if="editsIn(file)" :open="isFileOpen(file)">
+                <div class="turn-edits">
+                  <component :is="'button'" v-for="(edit, ei) in editsIn(file).rows" :key="ei" type="button" class="turn-edit" @click="openFileAt(file, edit)">
+                    <del v-if="edit.from" dir="auto">{{ brief(edit.from, 60) }}</del>
+                    <span v-else class="turn-edit-step">{{ toolDisplayName(edit.item.code) || $t('chat.toolCallFallback') }}</span>
+                    <span v-if="edit.to" class="turn-edit-new" dir="auto">{{ brief(edit.to, 120) }}</span>
+                    <span v-if="edit.n > 1" class="turn-edit-step">×{{ edit.n }}</span>
+                  </component>
+                </div>
+              </AwdFold>
+              </template>
+              <component :is="'button'" v-if="shownFiles.length < fileChanges.length" type="button" class="turn-files-more" @click="showAllFiles">{{ $t('chat.filesMore', { n: fileChanges.length - shownFiles.length }, fileChanges.length - shownFiles.length) }}</component>
             </div>
 
             <!-- 6. Walkthrough (Summary) - Temporarily hidden as per user request -->
@@ -287,7 +303,7 @@ import { answerPlainText, copyToClipboard } from '@/utils/chatClipboard.js'
 import { recordAnswerCopied } from '@/services/api.js'
 import { visibleLabelFor, withVisibleLabel } from '@/utils/visibleLabel.js'
 import { toolDisplayName, humanizeToolNames } from '@/utils/toolDisplayNames.js'
-import { hasUnrecoveredError, unwrittenEdits, interruptedWrites, startFileOf } from '@/utils/executionErrors.js'
+import { hasUnrecoveredError, unwrittenEdits, interruptedWrites, startFileOf, fileEdits } from '@/utils/executionErrors.js'
 import { resolveSavedPath } from '@/utils/planReview.js'
 import { vaultCitations } from '@/utils/markdownRenderer.js'
 import { visibleTop, menuPosition } from '@/utils/visibleTop.js'
@@ -548,7 +564,9 @@ const fileEditNote = file => {
   if (edits.length) return ' · ' + missedText(edits, n => t('chat.fileEditsNotWritten', { n }, n), n => t('chat.fileEditsToCheck', { n }, n))
   const stopped = stoppedWrites.value
   const written = !stopped ? 0 : file.fileId ? stopped.inFile(file.fileId) : only ? stopped.total : 0
-  return written ? ' · ' + wroteText(written) : ''
+  if (written) return ' · ' + wroteText(written)
+  const made = editsIn(file)
+  return made ? ' · ' + t('chat.fileEdits', { n: made.n }, made.n) : ''
 }
 const hasError = entry => entry.type === 'execution' && (missedIn(entry).length > 0 || hasUnrecoveredError(entry.procs))
 const RUN_KEYS = { read: 'chat.runRead', edited: 'chat.runEdited', created: 'chat.runCreated', reviewed: 'chat.runReviewed', lookedUp: 'chat.runLookedUp', other: 'chat.runOther' }
@@ -588,6 +606,35 @@ const activityLabel = (entry, index) => {
 const bubbleRoot = ref(null)
 const chatReading = inject('chatReading', null)
 const quietThinking = inject('quietThinking', null)
+
+// ---- 事务所里的改动文件：先列几份，Word 点开看改了哪几处 ----
+const SHOWN_FILES = 5
+const allFiles = ref(false)
+const shownFiles = computed(() => (quietThinking && quietThinking.value && !allFiles.value ? props.fileChanges.slice(0, SHOWN_FILES) : props.fileChanges))
+const showAllFiles = () => {
+  emit('reading-interaction')
+  allFiles.value = true
+}
+const fileEditMap = computed(() => new Map(!quietThinking || !quietThinking.value || props.bubble.isStreaming ? []
+  : props.fileChanges.map(file => [file, fileEdits(turnProcs.value, startFile.value, file)])))
+const editsIn = file => fileEditMap.value.get(file) || null
+const openFiles = ref({})
+const isFileOpen = file => !!openFiles.value[file.fileId]
+const toggleFile = file => {
+  emit('reading-interaction')
+  openFiles.value = { ...openFiles.value, [file.fileId]: !isFileOpen(file) }
+}
+const brief = (text, max) => {
+  const chars = [...text.replace(/\s+/g, ' ').trim()]
+  return chars.length > max ? chars.slice(0, max).join('') + '…' : chars.join('')
+}
+/** 打开文件并停在这一处；点文件名停在第一处。 */
+const openFileAt = (file, edit) => {
+  const edits = editsIn(file)
+  const at = edit || (edits && edits.rows.find(row => row.quote))
+  emit('open-file', at && at.quote ? { ...file, locator: { quote: at.quote } } : file)
+}
+
 const works = computed(() => (props.bubble.isStreaming ? [] : groupTurn(timeline.value, props.bubble.content)))
 const workOpen = ref({})
 const workAt = index => works.value.find(work => work.first === index)
@@ -652,7 +699,7 @@ function isApprovalPending(art) {
 .turn-file-action { flex: none; margin: 0; padding: 2px 0; border: 0; background: transparent; color: var(--awd-accent-text); font: inherit; font-size: var(--awd-panel-fs-meta); line-height: 1.6; cursor: pointer; }
 .turn-file-action:hover { text-decoration: underline; text-underline-offset: 2px; }
 .turn-file-action:focus-visible { outline: var(--awd-focus-width) solid var(--awd-accent); outline-offset: var(--awd-focus-offset); }
-.turn-file { display: flex; align-items: center; gap: var(--awd-space-2); width: 100%; min-width: 0; min-height: var(--awd-control-height); margin: 0; padding: var(--awd-space-2) var(--awd-space-3); color: var(--awd-text); background: var(--awd-surface); border: 1px solid var(--awd-border-subtle); border-radius: var(--awd-radius-sm); cursor: pointer; font: inherit; text-align: left; transition: background 0.15s, border-color 0.15s; }
+.turn-file { display: flex; align-items: center; gap: var(--awd-space-2); width: 100%; min-width: 0; min-height: var(--awd-control-height); margin: 0; padding: var(--awd-space-2) var(--awd-space-3); color: var(--awd-text); background: var(--awd-surface); border: 1px solid var(--awd-border-subtle); border-radius: var(--awd-radius-sm); cursor: pointer; font: inherit; text-align: start; transition: background 0.15s, border-color 0.15s; }
 .turn-file:hover { background: var(--awd-surface-2); border-color: var(--awd-border); }
 .turn-file:focus-visible { outline: var(--awd-focus-width) solid var(--awd-accent); outline-offset: var(--awd-focus-offset); }
 .turn-file-icon { width: 14px; height: 14px; flex-shrink: 0; color: var(--awd-text-3); }
@@ -661,6 +708,18 @@ function isApprovalPending(art) {
 .turn-file-kind.added { background: var(--awd-accent-soft); color: var(--awd-accent-text); }
 .turn-file-open { width: 12px; height: 12px; flex-shrink: 0; color: var(--awd-text-3); transition: color 0.15s; }
 .turn-file:hover .turn-file-open { color: var(--awd-accent-text); }
+.turn-file-toggle, .turn-files-more, .turn-edit { margin: 0; border: 0; background: transparent; color: var(--awd-text-3); font: inherit; cursor: pointer; }
+.turn-file-toggle::after, .turn-files-more::after, .turn-edit::after { border: 0; }
+.turn-file-toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--awd-control-height); height: var(--awd-control-height); margin-inline-start: calc(var(--awd-space-2) * -1); padding: 0; border-radius: var(--awd-radius-sm); }
+.turn-file-toggle:hover, .turn-edit:hover { background: var(--awd-surface-2); color: var(--awd-text); }
+.turn-files-more { justify-self: start; padding: var(--awd-space-1) 0; font-size: var(--awd-panel-fs); line-height: 1.5; }
+.turn-files-more:hover { color: var(--awd-text); }
+.turn-file-toggle:focus-visible, .turn-files-more:focus-visible, .turn-edit:focus-visible { outline: var(--awd-focus-width) solid var(--awd-accent); outline-offset: var(--awd-focus-offset); }
+.turn-edits { display: grid; max-height: 320px; overflow-y: auto; padding: var(--awd-space-1); }
+.turn-edit { display: block; width: 100%; padding: var(--awd-space-1) var(--awd-space-2); border-radius: var(--awd-radius-sm); font-size: var(--awd-panel-fs); line-height: 1.6; text-align: start; overflow-wrap: anywhere; }
+.turn-edit del { text-decoration-thickness: 1px; }
+.turn-edit-new { color: var(--awd-text); }
+.turn-edit > * + * { margin-inline-start: var(--awd-space-2); }
 
 .root-bubble-wrapper {
     width: 100%;
@@ -998,7 +1057,8 @@ function isApprovalPending(art) {
   .chat-attention-flash { animation: none; }
 }
 @media (pointer: coarse) {
-  .turn-file { min-height: var(--awd-control-height-touch); }
+  .turn-file, .turn-edit { min-height: var(--awd-control-height-touch); }
+  .turn-file-toggle { width: var(--awd-control-height-touch); height: var(--awd-control-height-touch); }
 }
 .bubble-consent-card {
   margin-top: var(--awd-space-2);

@@ -183,3 +183,36 @@ export function interruptedWrites(procs, startFileId = null) {
       ? written.filter(w => mayBe(w.file, fileId, others)).reduce((sum, w) => sum + w.n, 0) : 0),
   }
 }
+
+// —— 一份 Word 里这一轮改了哪几处 ——
+// 参数太长时后端会截断，所以逐个键取，不整段解析。
+const argText = (code, keys) => {
+  const m = String(code || '').match(new RegExp(`"(?:${keys})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`))
+  if (!m) return null
+  const raw = m[1].replace(/\.\.\.\((?:截断|truncated)\)\)?$/, '…')
+  try { return JSON.parse(`"${raw}"`) } catch { return raw }
+}
+// 撤销、重做、退回、处置修订之后，前面那几处还在不在说不准；逐字写长文没有「几处」可言
+const UNCOUNTABLE = /^doc_(undo|redo|restore_checkpoint|revisions|start_stream)$/
+
+/**
+ * 这一轮在这份 Word 里改了几处、各是什么：{ n, rows: [{ item, from, to, n, quote }] }。
+ * from / to 是原文和改后，取不到为 null；quote 是能在文件里找到这一处的字，太短会找错地方的不给。
+ * 说不准（别的格式、新建的文件、交给子任务、有一步认不出写在哪份上、后来又撤销过）返回 null。
+ */
+export function fileEdits(procs, startFileId, file) {
+  if (!file || !file.fileId || file.changeType === 'ADDED' || !/\.(docx?|wps|odt|rtf)$/i.test(file.fileName || '')) return null
+  const { steps } = turnSteps(procs, startFileId)
+  if (steps.some(step => step.name === 'dispatch_subtask')) return null
+  const written = steps.filter(step => placesWritten(step.item))
+  if (written.some(step => !isFileId(step.file))) return null
+  const mine = written.filter(step => step.file === String(file.fileId))
+  if (!mine.length || mine.some(step => !step.name.startsWith('doc_') || UNCOUNTABLE.test(step.name))) return null
+  const rows = mine.map(({ item, name }) => {
+    const from = argText(item.code, 'findText|expectedText')
+    const to = argText(item.code, 'replaceText|newText|text|content|comment')
+    const quote = !name.includes('comment') && to && [...to.trim()].length >= 4 ? to.replace(/…$/, '').trim() : ''
+    return { item, from, to, n: placesWritten(item), quote }
+  })
+  return { n: rows.reduce((sum, row) => sum + row.n, 0), rows }
+}

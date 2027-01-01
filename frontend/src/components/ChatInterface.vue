@@ -3390,7 +3390,7 @@ export default {
         // Or send { name: f.fileName, path: f.fileName }
         console.log('Opening file:', f.fileName, f.fileId)
         // fileId（dev-board#852）一并抛出：父级按 id 优先找，找不到再按名字
-        emit('open-file', { name: f.fileName, fileId: f.fileId ?? null })
+        emit('open-file', { name: f.fileName, fileId: f.fileId ?? null, ...(f.locator ? { locator: f.locator } : {}) })
         showModifiedPopup.value = false
         showNewPopup.value = false
     }
