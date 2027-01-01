@@ -22,7 +22,9 @@ import { CHROME, loadPuppeteer } from './_boot.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url)), frontend = path.resolve(here, '../..')
 const code = path.resolve(process.env.NOTICES_FRONTEND || frontend)
-const out = path.resolve(process.env.NOTICES_OUT || path.join(os.tmpdir(), 'notices-do-not-move-document'))
+const wanted = path.resolve(process.env.NOTICES_OUT || path.join(os.tmpdir(), 'notices-do-not-move-document'))
+fs.mkdirSync(wanted, { recursive: true })
+const out = fs.realpathSync(wanted) // uni mounts the app only when main.js is at its real path
 const root = path.join(out, 'build'), ws = path.join(root, 'ws'), src = path.join(ws, 'src'), dist = path.join(ws, 'dist')
 const PORT = Number(process.env.NOTICES_PORT || 8968), ORIGIN = 'http://127.0.0.1:' + PORT
 const write = (to, text) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.writeFileSync(to, text) }
@@ -52,7 +54,7 @@ async function build() {
   fs.mkdirSync(path.join(src, 'pages/host'), { recursive: true })
   fs.symlinkSync(path.resolve(code, '../shared'), path.join(root, 'shared'), 'dir')
   fs.symlinkSync(path.join(frontend, 'node_modules'), path.join(ws, 'node_modules'), 'dir')
-  for (const d of ['composables', 'config', 'i18n', 'locales', 'services', 'static', 'utils', 'zetaoffice', 'components']) fs.symlinkSync(path.join(code, 'src', d), path.join(src, d), 'dir')
+  for (const d of fs.readdirSync(path.join(code, 'src'), { withFileTypes: true })) if (d.isDirectory() && d.name !== 'pages') fs.symlinkSync(path.join(code, 'src', d.name), path.join(src, d.name), 'dir')
   for (const d of fs.readdirSync(path.join(code, 'src/pages'))) fs.symlinkSync(path.join(code, 'src/pages', d), path.join(src, 'pages', d), 'dir')
   for (const f of ['src/uni.scss', 'package.json']) fs.copyFileSync(path.join(code, f), path.join(ws, f))
   write(path.join(ws, 'index.html'), '<!doctype html><html><head><meta charset="UTF-8"></head><body><div id="app"></div><script type="module" src="/src/main.js"></script></body></html>')
@@ -219,7 +221,6 @@ function installNotices() {
 }
 
 // ---------- run ----------
-fs.mkdirSync(out, { recursive: true })
 if (!process.env.NOTICES_SKIP_BUILD) await build()
 await new Promise(r => server.listen(PORT, '127.0.0.1', r))
 const puppeteer = await loadPuppeteer()
