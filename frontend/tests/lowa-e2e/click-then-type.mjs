@@ -60,6 +60,7 @@ function lateMouse() {
 }
 try {
   const page = await openEditor(browser, { viewport: { width: 1200, height: 850 }, beforeLoad: lateMouse })
+  await page.addStyleTag({ content: '#vlog { pointer-events: none }' }) // the log of ?verify grows over the document
   const exec = (a, p = {}) => page.evaluate((a, p) => window.__loExecutor.executeCommand(a, p), a, p)
   const state = () => exec('debug_state')
   const settle = async () => { await page.evaluate(() => window.__loExecutor.whenIdle()); await pause(900); await page.evaluate(() => window.__loExecutor.whenIdle()) }
