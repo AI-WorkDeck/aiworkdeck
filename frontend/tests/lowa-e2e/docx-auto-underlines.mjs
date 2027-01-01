@@ -122,7 +122,8 @@ try {
     const { found } = await underlines(ok('export_document', await inPage('export_document', { name: 'a.docx' })).bytes)
     assert.equal(found.甲方填空, 'FFFFFF')
   })
-  const expected = { ...EVERYWHERE, '改前有线，旧格式': 'auto', '改前红线，旧格式': 'FF0000', 样式: 'auto', 编号: 'auto' }
+  // The file has tracked changes, so the user's are tracked too, with what was there before.
+  const expected = { ...EVERYWHERE, '改前有线，旧格式': 'auto', '改前红线，旧格式': 'FF0000', '用户改绿，旧格式': 'auto', '用户改白，旧格式': 'auto', 样式: 'auto', 编号: 'auto' }
   await run('load_document', { name: 'a.docx', bytes: source })
   for (const [words, to] of [['用户改绿', 0x00B050], ['用户改白', 0xFFFFFF]]) ok(words, await inPage('debug_underline_color', { words, to }))
   await run('insert_at_cursor', { text: 'ZQX改动处' })
