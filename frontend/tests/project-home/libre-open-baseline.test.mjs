@@ -382,6 +382,37 @@ test('the open notice closed, then a save goes to a copy: one message naming the
   assert.match(source, /<text class="libre-not-applied-reason" user-select>\{\{ textLossMessage\(\) \}\}<\/text>/, 'the banner shows this message')
 })
 
+test('a loss the editor has no name for, as in the sections: told on opening, and again when the save goes to a copy', async () => {
+  const upload = () => JSON.stringify({ code: 0, textLoss: { first: true, copy: { fileId: 8, name: 'c.docx' }, differences: [{ story: 'open', kind: 'open' }] } })
+  const open = async () => {
+    const { vm } = makeVm({ upload })
+    vm.toSaveBytes = async bytes => bytes
+    vm.postBaseline = async () => ({ verdict: 'lossy', kinds: ['section'] })
+    vm.startBaselineVerdict({ via: 'file', baselineBytes: new Uint8Array([80, 75, 3, 4]) }, { fileId: 7, diskShaP: Promise.resolve(SHA) })
+    await vm._baselineVerdict.promise
+    return vm
+  }
+  const vm = await open()
+  assert.deepEqual(lines(vm), ['editor.openLoss.unverified', 'editor.openLoss.originalKept'])
+  assert.equal(await vm.saveDocument(), false)
+  assert.equal(options.computed.openNoticeHoldsCopy.call(vm), true)
+  assert.deepEqual(lines(vm), ['editor.openLoss.unverified', 'editor.openLoss.originalKept', 'editor.openLoss.copy{"name":"c.docx"}'])
+  // the open notice closed first: the copy has a banner of its own
+  const closed = await open()
+  closed.closeOpenNotice()
+  assert.equal(await closed.saveDocument(), false)
+  assert.equal(options.computed.openNoticeHoldsCopy.call(closed), false)
+  assert.equal(closed.textLossMessage(), 'editor.textLoss.copySavedOpenUnnamed{"name":"c.docx"}')
+  // whatever the notice holds, one of the two shows the copy
+  for (const kinds of [[], ['section'], ['section', 'text']]) {
+    closed.openNotice = { kinds, copyName: '' }; closed.openNoticeClosed = false
+    assert.ok(lines(closed).includes('editor.openLoss.copy{"name":"c.docx"}'))
+  }
+  // a check that could not judge never claims the copy
+  closed.openNotice = { kinds: [], unverified: true }
+  assert.equal(options.computed.openNoticeHoldsCopy.call(closed), false)
+})
+
 test('a table of contents that loses its chapter numbers: the open notice and the copy message both say so', async () => {
   const { vm } = makeVm({ upload: () => JSON.stringify({ code: 0, textLoss: { first: true, copy: { fileId: 8, name: 'c.docx' },
     differences: [{ story: 'body', before: 'TOC \\s', after: '', kind: 'toc' }] } }) })
