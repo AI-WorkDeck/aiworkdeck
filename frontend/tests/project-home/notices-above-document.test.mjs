@@ -28,10 +28,20 @@ test('between the toolbar and the document there is one row, always there', () =
 
 test('the row keeps its height whatever is in it', () => {
   const style = parse(read('components/EditorNoticeRow.vue')).descriptor.styles[0].content
-  const rule = selector => style.match(new RegExp('(?:^|\\n)' + selector.replace(/[.]/g, '\\.') + ' \\{([^}]*)\\}'))[1]
+  const rule = selector => style.match(new RegExp('(?:^|\\n)' + selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}'))[1]
   assert.match(rule('.enr'), /flex: none;[^}]*height: 28px;/)
   assert.match(rule('.enr .enr-body.is-line'), /height: 27px; overflow: clip;/)
   assert.match(rule('.enr .enr-body.is-panel'), /position: absolute;/)
+})
+
+test('what was not saved, and what changed next to a linked passage, is in that row and not laid over the document', () => {
+  const root = nodes(template('components/LibreOfficeEditor.vue'))
+  const all = list => list.filter(n => n.type === 1 && (classes(n).split(' ').includes('libre-not-applied') || n.tag === 'EvidenceStaleBar')).length
+  assert.equal(all(nodes(root.find(n => n.tag === 'EditorNoticeRow'))), 4)
+  assert.equal(all(root), 4)
+  const css = (file, selector) => read(file).match(new RegExp('\\n\\' + selector + ' \\{([^}]*)\\}'))[1]
+  assert.doesNotMatch(css('components/LibreOfficeEditor.vue', '.libre-not-applied'), /position:/)
+  assert.doesNotMatch(css('components/EvidenceStaleBar.vue', '.esb'), /position:/)
 })
 
 test('above the workbench body only what is there from the start of a page', () => {

@@ -156,11 +156,12 @@ function installNotices() {
   const ed = window.__ed, host = window.__host, writer = ed.file.fileType === 'docx', long = '这一句很长，窄的地方放不下，要换行或省略。'.repeat(8)
   const settle = ms => new Promise(r => setTimeout(r, ms))
   const quiet = { ready: true, chromeInitialized: true, docLoadFailed: false, dirty: false, saving: false, savedThisSession: false, statusKey: 'ready', localSaveReason: '',
-    officeLossWaiting: false, officeLossFindings: [], authorPromptNeeded: false, engineNotice: '', engineSilent: false, engineWordsMissing: false, openNotice: null, openNoticeClosed: false, revisionsNotShown: false, inputError: '' }
+    officeLossWaiting: false, officeLossFindings: [], authorPromptNeeded: false, engineNotice: '', engineSilent: false, engineWordsMissing: false, openNotice: null, openNoticeClosed: false, revisionsNotShown: false, inputError: '', diskConflictCopyName: '', textLossCopyName: '', staleItems: [] }
   const set = patch => Object.assign(ed, patch)
   const kept = async (original, drafts) => { document.cookie = `kept=original=${original}&drafts=${drafts}`; await ed.$refs.officeRecoveryBar.refresh() }
   const revision = id => ({ id, fileId: 1, source: 'mcp', createdAt: '2027-01-01T02:00:00Z', edits: [{ find: '三十日', replace: '十五日' }] })
   const draft = entry => { const bar = ed.$refs.assignmentDraftBar; if (bar) Object.assign(bar, { settled: null }, entry) }
+  const stale = linkKey => ({ linkKey, text: long, link: { targets: [{ id: 't', fileId: 2 }, { id: 'u', fileId: 3 }] } })
   const loss = kinds => ({ officeLossWaiting: kinds.length > 0, officeLossFindings: kinds.map(kind => ({ kind })) })
   const shown = selector => [...document.querySelectorAll(selector)].some(el => el.offsetHeight)
   // [name, selector that must be on screen after each step but the last, steps]; the last step takes the notice away
@@ -168,6 +169,9 @@ function installNotices() {
     ['save-state', '.libre-save-bar', [() => set({ dirty: true }), () => set({ saving: true }), () => set({ saving: false, statusKey: 'saveFailed' }),
       () => set({ localSaveReason: 'DOCX_INVALID_XML' }), () => set({ localSaveReason: 'TEXT_LOSS_NOT_KEPT' }), () => set({ dirty: false, localSaveReason: '', statusKey: 'ready', savedThisSession: true }), () => set({ savedThisSession: false })]],
     ['not-applied', '.libre-not-applied', [() => set({ inputError: '刚才那处改动没有写进去' }), () => set({ inputError: long }), () => set({ inputError: '' })]],
+    ['disk-conflict', '.libre-disk-conflict', [() => set({ diskConflictCopyName: '服务合同（副本）.docx' }), () => set({ diskConflictCopyName: long }), () => set({ diskConflictCopyName: '' })]],
+    ['text-loss', '.libre-text-loss', [() => set({ textLossCopyName: '服务合同（副本）.docx' }), () => set({ textLossCopyName: long }), () => set({ textLossCopyName: '' })]],
+    ['linked-passage', '.esb', [() => set({ staleItems: [stale('k1')] }), () => set({ staleItems: [stale('k1'), stale('k2')] }), () => set({ staleItems: [] })]],
     ['loss', '.libre-office-loss', [() => set(loss(['originalStoreFull'])), () => set(loss(['originalStoreFull', 'passwordRemoved', 'inspectionFailed'])), () => set(loss([]))]],
     ['recovery', '.office-recovery', [() => kept(1, 0), () => kept(1, 3), () => kept('', 1), () => kept('', 0)]],
     ['pending-revision', '.prb', [() => { window.__revisions.byProject['1'] = [revision('r1')] }, () => { window.__revisions.byProject['1'] = [revision('r1'), revision('r2')] }, () => { window.__revisions.byProject['1'] = [] }]],
@@ -263,7 +267,7 @@ try {
     }
 
     // the click itself: pressed while a notice comes, changes, goes
-    for (const name of ['loss', 'recovery', 'engine', 'restart-tasks', 'all-together']) {
+    for (const name of ['not-applied', 'loss', 'recovery', 'engine', 'restart-tasks', 'all-together']) {
       const last = name === 'all-together' ? [0, -1] : [0, 1, -1]
       for (const i of last) {
         const r = await clickWhile(page, frame, () => page.evaluate((n, at) => window.__qa.step(n, at), name, i))
@@ -287,7 +291,9 @@ try {
     await page.evaluate(() => window.__qa.quiet()); await page.setViewport({ width: 1280, height: 800 }); await wait(150)
 
     // everything at once: the first line of the document is still free
-    await page.evaluate(() => window.__qa.open()); await page.evaluate(() => { window.__ed.inputError = '' }); await wait(200)
+    await page.evaluate(() => window.__qa.open()); await wait(200)
+    const first = await page.evaluate(() => { const row = document.querySelector('.enr')?.getBoundingClientRect(); return row && document.elementFromPoint(row.left + row.width * 0.2, row.top + row.height / 2)?.closest('.libre-not-applied')?.textContent })
+    check(!!first?.includes('刚才那处改动没有写进去'), `${kind}: with every notice up, the line shows the edit that was not made, got ${JSON.stringify(first)}`)
     const covered = await page.evaluate(line => window.__qa.firstLine(line), LINE)
     check(!covered.length, `${kind}: with every notice up, none of them covers the first line` + (covered.length ? ', covered by ' + [...new Set(covered)] : ''))
     await page.screenshot({ path: path.join(out, kind + '-all.png') })
@@ -326,7 +332,7 @@ try {
   }
   for (const [name, query] of [['dark', '&theme=dark'], ['ar', '&locale=ar-SA'], ['en', '&locale=en-US']]) {
     const { page } = await openEditor('docx', { width: 900, height: 600, query })
-    await page.evaluate(() => window.__qa.open()); await wait(200); await page.evaluate(() => { window.__ed.inputError = '' })
+    await page.evaluate(() => window.__qa.open()); await wait(200)
     await page.screenshot({ path: path.join(out, `look-${name}.png`) })
     if (await page.$('.enr-toggle')) { await page.click('.enr-toggle'); await wait(100); await page.screenshot({ path: path.join(out, `look-${name}-open.png`) }) }
     await page.close()
