@@ -292,6 +292,36 @@ try {
       check(!missing.length, `${kind} ${name}: the notice is on screen while it applies, gone after` + (missing.length ? `, wrong at step ${missing}` : ''))
     }
 
+    // how the one line looks: a button has its whole frame, and only a notice sets the row apart from the toolbar
+    for (const width of [1280, 520]) {
+      await page.setViewport({ width, height: 800 }); await wait(150)
+      const row = await (await page.$('.libre-notice-row')).boundingBox()
+      const pixels = async y => Buffer.from(await page.screenshot({ clip: { x: 2, y, width: 4, height: 1 } })).toString('base64')
+      const line = async () => await pixels(row.y - 1) !== await pixels(row.y + 4)
+      check(!await line(), `${kind} at ${width}: without a notice there is no line between the toolbar and the row`)
+      const look = async name => {
+        await wait(150)
+        const cut = await page.evaluate(() => {
+          const row = document.querySelector('.libre-notice-row').getBoundingClientRect()
+          return [...document.querySelectorAll('.enr-body button, .enr-body uni-button, .enr-body .libre-author-prompt-btn, .enr-body .esb-btn')].map(el => [el.textContent.trim(), el.getBoundingClientRect()])
+            .filter(([, r]) => r.height && r.top < row.bottom - 1 && r.bottom > row.top && (r.top < row.top + 1 || r.bottom > row.bottom - 2)).map(([text, r]) => `${text} ${r.top - row.top} to ${r.bottom - row.top}`)
+        })
+        check(!cut.length, `${kind} at ${width} ${name}: every button on the line has its whole frame` + (cut.length ? ', not: ' + cut.join('; ') : ''))
+        await page.screenshot({ path: path.join(out, `${kind}-line-${name}-${width}.png`), clip: { x: 0, y: row.y - 40, width, height: 100 } })
+      }
+      for (const name of await page.evaluate(() => window.__qa.names.filter(n => !['all-together', 'restart-tasks', 'assistant'].includes(n)))) {
+        await page.evaluate(n => window.__qa.step(n, 0), name); await look(name)
+        if (name === 'not-applied') check(await line(), `${kind} at ${width}: with a notice the line is there`)
+        if (name === 'recovery') {
+          await page.evaluate(() => { window.__ed.$refs.officeRecoveryBar.originalCollapsed = true }); await look('recovery-folded')
+          await page.evaluate(() => { window.__ed.$refs.officeRecoveryBar.originalCollapsed = false })
+        }
+        await page.evaluate(n => window.__qa.step(n, -1), name)
+      }
+      await wait(100); await page.screenshot({ path: path.join(out, `${kind}-line-none-${width}.png`), clip: { x: 0, y: row.y - 40, width, height: 100 } })
+    }
+    await page.setViewport({ width: 1280, height: 800 })
+
     // closed by hand, with the notice's own button
     for (const [name, selector] of [['not-applied', '.libre-not-applied'], ['engine', '.libre-engine-notice'], ['open-notice', '.libre-open-notice']]) {
       await page.evaluate(n => window.__qa.step(n, 0), name); await wait(100)

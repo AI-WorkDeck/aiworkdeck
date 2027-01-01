@@ -5,7 +5,7 @@
      heights is a drag selection, and the next typed letter replaces what it selected. What does not fit opens over
      the document only when asked for, and closes once the user is back in the document, so it never hides the caret. -->
 <template>
-  <view class="enr">
+  <view class="enr" :class="{ 'is-empty': !count }">
     <component :is="'button'" v-if="count || detail" type="button" class="enr-toggle" :aria-expanded="open ? 'true' : 'false'" @click="toggle">
       {{ $t(open ? 'workbench.shellStart.hideDetails' : 'workbench.shellStart.details') }}{{ count > 1 ? ' (' + count + ')' : '' }}
     </component>
@@ -108,6 +108,9 @@ export default {
 <style scoped>
 .enr { position: relative; display: flex; align-items: center; flex: none; box-sizing: border-box; height: 28px; width: 100%;
   background: var(--awd-bg); border-bottom: 1px solid var(--awd-border-subtle); color: var(--awd-text); font-size: 12px; }
+/* Nothing to say: no line between the toolbar and this row, so that it reads as the toolbar's own lower edge. Painted
+   over the toolbar's border, which keeps its place. */
+.etb-wrap + .enr.is-empty::before { content: ''; position: absolute; top: -1px; inset-inline: 0; height: 1px; background: var(--awd-bg); pointer-events: none; }
 .enr-toggle { flex: none; margin: 0; margin-inline-start: 8px; padding: 0 6px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   border: 1px solid var(--awd-border); border-radius: var(--awd-radius-sm, 4px); background: var(--awd-surface); color: var(--awd-accent-text); font: inherit; line-height: 18px; cursor: pointer; }
 .enr-toggle:hover { background: var(--awd-surface-2); }
@@ -131,6 +134,10 @@ export default {
 .enr .enr-body.is-line :deep(.office-input-recovery) { order: -1; height: 27px; padding-block: 0; }
 .enr .enr-body.is-line :deep(text) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .enr .enr-body.is-line :deep(button) { flex: none; line-height: 20px; font-size: 12px; white-space: nowrap; }
+/* real buttons with a frame of their own: the whole frame fits in the line */
+.enr .enr-body.is-line :deep(.office-recovery-btn),
+.enr .enr-body.is-line :deep(.libre-office-loss button) { box-sizing: border-box; height: 21px; padding-block: 0; line-height: 19px; font-size: 12px; }
+.enr .enr-body.is-line :deep(.office-recovery > .office-recovery-btn) { align-self: flex-start; margin-block: 3px; }
 .enr .enr-body.is-line :deep(.libre-open-notice-text) { display: block; height: 27px; line-height: 27px; overflow: hidden; }
 .enr .enr-body.is-line :deep(.libre-loss-detail) { display: none; }
 /* the one the single line shows when there are several: first what was just typed and is not in the file */
