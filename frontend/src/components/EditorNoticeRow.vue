@@ -22,6 +22,7 @@ const DOUBLE_CLICK_MS = 500
 
 export default {
   name: 'EditorNoticeRow',
+  emits: ['return-focus'],
   provide() { return { editorNotices: this } },
   // count: notices there are now; detail: the save state when the row is too narrow for it
   data: () => ({ open: false, count: 0, detail: '' }),
@@ -40,9 +41,15 @@ export default {
       const row = this.$el.getBoundingClientRect(), at = event.target.getBoundingClientRect()
       if (!this.open && (at.top >= row.bottom || at.right > row.right)) this.show()
     })
+    // native listeners: uni's template events carry no DOM target
+    document.addEventListener('mousedown', this.onMouseDown, true)
+    document.addEventListener('mouseup', this.onMouseUp, true)
     this.measure()
   },
   beforeUnmount() {
+    document.removeEventListener('mousedown', this.onMouseDown, true)
+    document.removeEventListener('mouseup', this.onMouseUp, true)
+    clearTimeout(this._returnFocus)
     this._mutations?.disconnect()
     this._sizes?.disconnect()
     clearTimeout(this._release)
@@ -55,6 +62,23 @@ export default {
       this.detail = label && label.scrollWidth > label.clientWidth + 1 ? label.textContent : ''
     },
     closeWhenEmpty() { if (!this._pressed && !this.count && !this.detail) this.open = false },
+    onMouseDown(event) {
+      clearTimeout(this._returnFocus) // pressed somewhere else before the keyboard went back: it stays there
+      this._returnFocus = null
+      this._clicking = event.button === 0 && this.$el.contains(event.target) && !event.target.closest('input, textarea')
+    },
+    /** A button pressed with the mouse took the keyboard, and what was typed next went nowhere: typing goes on in the
+     *  document. Reached with Tab it keeps the keyboard, and so does text selected here to be copied. */
+    onMouseUp() {
+      if (!this._clicking) return
+      this._clicking = false
+      const selection = getSelection(), active = document.activeElement
+      if (!selection.isCollapsed && this.$el.contains(selection.anchorNode)) return
+      if (this.$el.contains(active)) active.blur() // before its click: a dialog that opens then does not come back to it
+      this._returnFocus = setTimeout(() => { this._returnFocus = null; this.$emit('return-focus') }, 0) // after the click did its work
+    },
+    /** On a busy page the next keys arrive before the document has the keyboard: the editor takes them for the document. */
+    isReturningFocus() { return !!this._returnFocus },
     /** A notice was asked for in full. Not while the mouse is down in the document, or between two clicks. */
     show() {
       if (this._pressed) this._showAfter = true
@@ -105,6 +129,7 @@ export default {
 .enr .enr-body.is-line :deep(.libre-loss-detail) { display: none; }
 /* the one the single line shows when there are several: first what was just typed and is not in the file */
 .enr .enr-body :deep(.libre-not-applied) { order: -4; }
+.enr .enr-body :deep(.libre-disk-conflict), .enr .enr-body :deep(.libre-text-loss) { order: -3; }
 .enr .enr-body :deep(.libre-office-loss) { order: -2; }
 .enr .enr-body :deep(.libre-input-error) { order: -1; }
 .enr .enr-body :deep(.libre-author-prompt) { order: 1; }

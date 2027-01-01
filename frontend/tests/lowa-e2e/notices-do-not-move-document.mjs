@@ -263,6 +263,14 @@ async function clickWhile(page, frame, change) {
   const before = await text(frame); await page.keyboard.type('X'); const after = await text(frame)
   return { selected: before.selected, lost: before.length + 1 - after.length }
 }
+/** What a letter typed now does: 'typed' when it went in at the caret, which was put behind the third letter of a line. */
+async function typeAfter(page, frame, act) {
+  const box = await (await page.$('.libre-body iframe')).boundingBox()
+  await page.mouse.click(box.x + 120, box.y + box.height - LINE * 4); await wait(600)
+  const at = await frame.evaluate(() => { const t = document.getElementById('t'); t.setSelectionRange(3, 3); return t.value.length })
+  await act(); await page.keyboard.type('Z'); await wait(60)
+  return frame.evaluate((before, t = document.getElementById('t')) => t.value.length === before + 1 && t.value[3] === 'Z' && t.selectionStart === 4 ? 'typed' : t.value.length === before ? 'the letter is lost' : 'the letter went elsewhere', at)
+}
 
 try {
   for (const kind of ['docx', 'xlsx', 'pptx']) {
@@ -283,6 +291,29 @@ try {
       await page.evaluate(n => window.__qa.step(n, -1), name)
     }
 
+    // where the edits went is readable on the single line, whatever else the open-time check has to say
+    for (const width of [520, 1280]) {
+      await page.setViewport({ width, height: 800 })
+      await page.evaluate(() => window.__qa.step('open-notice', 1)); await page.evaluate(() => window.__qa.step('text-loss', 0)); await wait(150)
+      const line = await page.evaluate(() => { const row = document.querySelector('.libre-body').getBoundingClientRect(); return document.elementFromPoint(row.left + row.width * 0.3, row.top - 14)?.closest('uni-text')?.textContent })
+      check(!!line?.includes('（副本）.docx'), `${kind} at ${width}: the copy the edits went to is named on the single line, got ${JSON.stringify(line?.slice(0, 60))}`)
+      await page.screenshot({ path: path.join(out, `${kind}-copy-${width}.png`) })
+      await page.evaluate(() => window.__qa.close()); await wait(100)
+    }
+
+    // three things that can be true at once: each is there, counted, and the edit that was not made comes first
+    for (const width of [520, 1280]) {
+      await page.setViewport({ width, height: 800 })
+      for (const name of ['text-loss', 'disk-conflict', 'not-applied']) await page.evaluate(n => window.__qa.step(n, 0), name)
+      await wait(150)
+      const three = await page.evaluate(() => {
+        const row = document.querySelector('.libre-body').getBoundingClientRect(), all = [...document.querySelectorAll('.libre-not-applied')].filter(el => el.offsetHeight)
+        return { all: all.length, toggle: document.querySelector('.enr-toggle')?.textContent.trim(), first: document.elementFromPoint(row.left + row.width * 0.3, row.top - 14)?.closest('.libre-not-applied')?.textContent }
+      })
+      check(three.all === 3 && /3/.test(three.toggle) && three.first?.includes('刚才那处改动没有写进去'), `${kind} at ${width}: not made, saved to a copy and text at risk are all there, ${JSON.stringify(three)}`)
+      await page.evaluate(() => window.__qa.close()); await wait(100)
+    }
+
     // the click itself: pressed while a notice comes, changes, goes
     for (const name of ['not-applied', 'loss', 'recovery', 'engine', 'restart-tasks', 'all-together']) {
       const last = name === 'all-together' ? [0, -1] : [0, 1, -1]
@@ -296,6 +327,7 @@ try {
     await page.evaluate(() => window.__qa.open()); await wait(200)
     const first = await page.evaluate(() => { const row = document.querySelector('.enr')?.getBoundingClientRect(); return row && document.elementFromPoint(row.left + row.width * 0.2, row.top + row.height / 2)?.closest('.libre-not-applied')?.textContent })
     check(!!first?.includes('刚才那处改动没有写进去'), `${kind}: with every notice up, the line shows the edit that was not made, got ${JSON.stringify(first)}`)
+    check(await page.evaluate(() => window.__qa.shown('.libre-disk-conflict')), `${kind}: the edit that was not made does not hide that the save went to a copy`)
     const covered = await page.evaluate(line => window.__qa.firstLine(line), LINE)
     check(!covered.length, `${kind}: with every notice up, none of them covers the first line` + (covered.length ? ', covered by ' + [...new Set(covered)] : ''))
     await page.screenshot({ path: path.join(out, kind + '-all.png') })
@@ -317,6 +349,38 @@ try {
       check(!await isOpen(), `${kind}: the list closes as soon as something is typed`)
       check(before === await page.evaluate(() => window.__qa.place()), `${kind}: opening and closing the list does not move the document`)
     }
+
+    // a button of the notices pressed with the mouse: what is typed next goes on in the document, and the list makes way
+    for (const width of [1280, 520]) {
+      await page.setViewport({ width, height: 800 })
+      await page.evaluate(() => window.__qa.close()); await page.evaluate(() => { window.__qa.quiet(); return window.__qa.open() })
+      await page.evaluate(() => { window.__ed.retrySave = () => window.__retried++; Object.assign(window.__ed, { dirty: true, statusKey: 'saveFailed' }) }); await wait(150)
+      const toggle = await page.$('.enr-toggle'), isOpen = () => page.evaluate(() => !!document.querySelector('.enr-body.is-panel'))
+      const typed = async (what, act) => { const r = await typeAfter(page, frame, act); check(r === 'typed' && !(toggle && await isOpen()), `${kind} at ${width}: typing right after ${what} goes on at the caret, with the list out of the way, got: ${r}`) }
+      if (toggle) {
+        await typed('opening the details', () => page.click('.enr-toggle'))
+        await typed('closing the details again', async () => { await page.click('.enr-toggle'); await page.click('.enr-toggle') })
+        await typed('opening the details and clicking in the document', async () => {
+          await page.click('.enr-toggle'); await wait(100)
+          const box = await (await page.$('.libre-body iframe')).boundingBox(); await page.mouse.click(box.x + 120, box.y + box.height - LINE * 4); await wait(50)
+          await frame.evaluate(() => document.getElementById('t').setSelectionRange(3, 3))
+        })
+        await typed('opening the details and closing a notice there', async () => { await page.click('.enr-toggle'); await page.click('.libre-disk-conflict uni-button') })
+      }
+      await typed('closing the notice on the line', () => page.click('.libre-not-applied:not(.libre-disk-conflict):not(.libre-text-loss) uni-button'))
+      await typed('Retry', () => page.click('.libre-save-retry'))
+      if (toggle) {
+        await page.focus('.enr-toggle'); await page.keyboard.press('Enter'); await wait(50)
+        check(await isOpen() && await page.evaluate(() => document.activeElement.className === 'enr-toggle'), `${kind} at ${width}: opened with the keyboard, the button keeps the keyboard`)
+        if (kind === 'docx') {
+          await page.click('.libre-author-prompt-input'); await page.keyboard.type('ab'); await wait(50)
+          check(await page.evaluate(() => window.__ed.authorPromptInput === 'ab'), `${kind} at ${width}: the name asked for can still be typed`)
+          await page.evaluate(() => { window.__ed.authorPromptInput = '' })
+        }
+        await page.evaluate(() => window.__ed.$refs.noticeRow.documentInput({ type: 'user-input', edit: true }))
+      }
+    }
+    await page.evaluate(() => window.__qa.close()); await page.evaluate(() => window.__qa.open())
 
     // a save that failed stays readable and its Retry works, with every notice up, in a narrow pane too
     for (const width of [1280, 520]) {
