@@ -5586,6 +5586,22 @@ $color-accent: var(--awd-mint); // Mint Green
 .firm-pane-col :deep(.input-area-wrapper) { border-top-color: transparent; padding-inline: 12px 24px; }
 .page-project-overview.firm-mode:not(.firm-split):not(.chat-canvas-open) .side-panel-ai :deep(.message-area) { padding-inline-start: 12px; }
 .page-project-overview.firm-mode:not(.firm-split):not(.chat-canvas-open) .side-panel-ai :deep(.input-area-wrapper) { width: calc(100% - 48px); padding-inline: 0; }
+// 展开的步骤：一步一行字，箭头跟在名字后面。做完的不写「已完成」，在做的和出错的照写；复制指到那一行才出来。
+.page-project-overview.firm-mode .side-panel-ai {
+  :deep(.activity-details .process-body) { padding-inline: 0; }
+  :deep(.activity-details .process-item) { margin-bottom: 2px; }
+  :deep(.activity-details .process-divider) { display: none; }
+  :deep(.tool-row) { justify-content: flex-start; gap: 6px; padding: 2px 0; background: transparent; }
+  :deep(.tool-name) { color: var(--awd-text-2); font-weight: 400; transition: color var(--awd-motion-fast) ease; }
+  :deep(.tool-row.is-clickable:hover .tool-name) { color: var(--awd-text); }
+  :deep(.tool-status .status-success) { display: none; }
+  :deep(.tool-right .output-chevron) { order: -1; transform: rotate(-90deg); }
+  :deep(.tool-right .output-chevron.is-rotated) { transform: none; }
+  :deep(.tool-copy) { opacity: 0; transition: opacity var(--awd-motion-fast) ease; }
+  :deep(.tool-row:hover .tool-copy),
+  :deep(.tool-row:has(.output-chevron.is-rotated) .tool-copy) { opacity: 1; }
+}
+[dir='rtl'] .page-project-overview.firm-mode .side-panel-ai :deep(.tool-right .output-chevron:not(.is-rotated)) { transform: rotate(90deg); }
 .page-project-overview.firm-mode .right-dock-tabs { background: transparent; }
 .page-project-overview.firm-mode .right-dock-tab-text { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 
@@ -5602,7 +5618,7 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 .firm-pane-col.is-drop { background: var(--awd-surface-2); }
 .page-project-overview.firm-split .workbench-main { overflow-x: auto; overflow-y: hidden; }
-.page-project-overview.firm-split .workbench-main > .side-panel-ai {
+.page-project-overview.firm-mode.firm-split .workbench-main > .side-panel-ai {
   flex: 1 1 0;
   width: 0 !important;
   min-width: 264px;
@@ -5669,13 +5685,15 @@ $color-accent: var(--awd-mint); // Mint Green
   :deep(.empty-top-section) { display: contents; }
   :deep(.empty-top-section > *) { order: 1; width: 100%; max-width: 760px; }
   :deep(.empty-middle-section) { order: 2; max-width: 760px; margin-top: 0; }
-  :deep(.empty-top-section > .home-tasks) { order: 3; flex-flow: row wrap; justify-content: center; gap: 4px; margin-top: 12px; }
+  /* 输入框下面一行：常用任务靠左，新文件和网页靠右，两组叠在同一行 */
+  :deep(.empty-top-section > .firm-start-open) { order: 3; width: calc(100% - 24px); max-width: 736px; height: 30px; margin-top: 8px; margin-bottom: -30px; align-items: center; }
+  :deep(.empty-top-section > .home-tasks) { order: 4; width: calc(100% - 24px); max-width: 736px; flex-flow: row wrap; gap: 4px; margin-top: 0; padding-inline-end: 72px; box-sizing: border-box; }
   :deep(.home-task) { width: auto; min-height: 30px; padding: 0 10px; align-items: center; border-bottom: 0; border-radius: var(--awd-radius-md); }
   :deep(.home-task:hover) { background: var(--awd-surface-2); }
   :deep(.home-task-name) { color: var(--awd-text-2); font-size: var(--awd-panel-fs); }
   :deep(.home-task-desc) { display: none; }
   :deep(.empty-bottom-section) { display: none; }
-  :deep(.history-disclaimer) { order: 4; margin-top: auto; }
+  :deep(.history-disclaimer) { order: 5; margin-top: auto; }
   :deep(.empty-middle-section .input-footer) { margin-top: 4px; padding-top: 0; border-top: 0; }
 }
 @keyframes firm-start-in { from { opacity: 0; transform: translateY(8px); } }

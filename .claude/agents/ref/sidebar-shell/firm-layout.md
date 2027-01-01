@@ -15,6 +15,7 @@
 | `components/firm/FirmChatPane.vue` | 并排的一格：自己的 `ChatInterface`，自己取历史 |
 | `components/firm/FirmStart.vue`、`FirmFiles.vue` | 空对话里选案件；右侧文件清单 |
 | `components/firm/FirmChatTabs.vue` | 主对话顶上的对话标签 |
+| `components/firm/FirmRail.vue`、`pages/project-overview/firmTrail.js` | 最左边的窄图标栏；后退前进的记录 |
 | `components/AwdFold.vue` | 展开收起的动效，减少动效时直接切换 |
 
 ### 默认布局
@@ -64,6 +65,22 @@
 - `components/firm/FirmChatTabs.vue`，只在事务所的主对话，放进 `ChatInterface` 的 `title` 插槽。存 sessionStorage `awd_firm_chat_tabs`，每个案件各记各的，最多 12 个。
 - 「×」只拿走标签，不删对话，在跑的接着跑。关当前的要先把旁边那条打开（`loadHistoryChat` 返回 false 就都留着），不能先拿走标签。
 - 并排开着的、别的案件的对话不进这一排。
+
+### 开始页（空对话）
+- `FirmStart.vue` 放进 `ChatInterface` 空状态：标题、一排「在哪里办」、输入框、常用任务。「直接聊」落在临时工作区；当前案件的签再点一次就是直接聊。写了一半的字跟着走（`moveFirmDraft`）。
+- ⌘／Ctrl＋数字按签的位置选，只在这一屏露着、焦点不在右侧文件里时接管。露出哪几个案件由 `startMatters` 定，其余进「还有 n 个」。
+- 发出第一句时输入框从中间滑到底部；打开旧对话、减少动效时不做。
+
+### 宽度
+- 并排的每条对话最窄 264px，文件列最窄 380px，放不下时中间横滚。事务所页面同时带 `chat-mode`，**写宽度规则时选择器要比 `.chat-mode.chat-canvas-open .workbench-main > …` 那条更具体**，否则会被它的 340px 盖住，1280 宽时右侧被切掉。
+- 输入框底栏再窄只缩模型名，右边一组不盖住左边的按钮。
+
+### 窄图标栏与后退前进
+- `FirmRail.vue` 的条目来自 `firmRailItems`；插件列在左栏的位置，详情开在右侧。账户入口在它底部，所以事务所里顶栏不再放账户入口。
+- 后退前进只记在内存里，最多 50 步；快捷键方向随 RTL 翻转。
+
+### 展开的步骤
+- 事务所里步骤行更轻（`project-overview.scss` 末段）：没有底色，做完的不写「已完成」，出错和进行中照写，复制按钮指到那一行才出来。结构和类名仍是 `ProcessCard.vue` 那一份，另两种布局不变。
 
 ### 验证
 `node --test tests/firm/*.test.mjs tests/project-home/chat-mode.test.mjs tests/project-home/chat-opening.test.mjs`、`npm run check:nav`、`npm run check:emits`。改左栏或并排时，浅色、深色、窄窗口各看一遍真界面。

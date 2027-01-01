@@ -41,7 +41,7 @@ export default {
 
 <style scoped>
 .composer-model { min-width: 0; }
-.composer-model-btn { display: flex; align-items: center; gap: 4px; max-width: 200px; height: 28px; margin: 0; padding: 0 8px; border: 0; border-radius: var(--awd-radius-md); background: transparent; color: var(--awd-text-2); font: inherit; font-size: var(--awd-panel-fs); line-height: 1.4; cursor: pointer; }
+.composer-model-btn { display: flex; align-items: center; gap: 4px; max-width: min(200px, 100%); height: 28px; margin: 0; padding: 0 8px; border: 0; border-radius: var(--awd-radius-md); background: transparent; color: var(--awd-text-2); font: inherit; font-size: var(--awd-panel-fs); line-height: 1.4; cursor: pointer; }
 .composer-model-btn::after { border: 0; }
 .composer-model-btn:hover, .composer-model-btn[aria-expanded='true'] { background: var(--awd-surface-2); color: var(--awd-text); }
 .composer-model-btn:focus-visible { outline: var(--awd-focus-width) solid var(--awd-accent-text); outline-offset: 1px; }

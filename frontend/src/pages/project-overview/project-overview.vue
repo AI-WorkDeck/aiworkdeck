@@ -2224,7 +2224,7 @@
                   <FirmChatTabs :tabs="firmChatTabs" @select="id => loadHistoryChat({ conversationId: id })" @close="closeFirmTab" @new="startFirmChat(null)" />
                 </template>
                 <template v-if="isFirmMode" #home-lead>
-                  <FirmStart :projects="switcherProjects" :project-id="projectId" @pick="moveFirmDraft" />
+                  <FirmStart :projects="switcherProjects" :project-id="projectId" :scratch="isScratchWorkspace" @pick="moveFirmDraft" @new-file="handleChatSidebarCreateDoc('docx')" @new-page="openBrowserTab()" />
                 </template>
               </ChatInterface>
             </view>
@@ -10709,11 +10709,22 @@ export default {
       if (String(conversationId) !== String(this.currentConversationId || '')) this.loadHistoryChat({ conversationId })
     },
 
-    /** 空对话里换案件：写了一半的话跟着过去 */
+    /** 空对话里换案件，写了一半的话跟着过去；null 是不带案件，直接聊 */
     async moveFirmDraft(projectId) {
+      let target = projectId
+      if (target == null) {
+        try {
+          const known = this.switcherProjects.find(isScratchProject)
+          const scratch = known || await ensureScratchProject()
+          target = (scratch?.data || scratch).id
+        } catch (error) {
+          uni.showToast({ title: errorText(error, this.$t('workbench.chatMode.scratchFailed')), icon: 'none' })
+          return
+        }
+      }
       this.carryDraftToMatter = true
       await this.$nextTick()
-      if (!(await this.startFirmChat(projectId))) this.carryDraftToMatter = false
+      if (!(await this.startFirmChat(target))) this.carryDraftToMatter = false
     },
 
     startFirmChat(projectId) {

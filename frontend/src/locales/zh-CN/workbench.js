@@ -537,6 +537,11 @@ export default {
     noMatch: '没有找到',
     startTitle: '今天办哪件事？',
     moreMatters: '还有 {count} 个',
+    startWhere: '在哪里办',
+    justChat: '直接聊',
+    leaveMatter: '不用「{name}」，直接聊',
+    findMatter: '找案件',
+    openPage: '打开网页',
     hideEntry: '不在这里显示',
     state: {
       running: '进行中',

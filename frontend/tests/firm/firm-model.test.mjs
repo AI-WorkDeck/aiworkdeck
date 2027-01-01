@@ -75,7 +75,7 @@ test('开新对话的一排案件：正在看的打头，其余收进菜单，�
   const ids = out => [out.shown.map(m => m.id), out.rest.map(m => m.id)]
   assert.deepEqual(ids(startMatters(list, '3')), [[3, 1, 2], [4, 5]])
   assert.deepEqual(ids(startMatters(list.slice(0, 4), 3)), [[3, 1, 2, 4], []])
-  assert.deepEqual(ids(startMatters(list, null)), [[1, 2], [3, 4, 5]])
+  assert.deepEqual(ids(startMatters(list, null)), [[1, 2, 3], [4, 5]])
   assert.equal(matterAvatar(6, '周某劳动仲裁'), 'slate:周')
 })
 

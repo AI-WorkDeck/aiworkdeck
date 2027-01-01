@@ -5150,6 +5150,18 @@ export default {
       conversationId: currentConversationId, projectId: () => props.projectId, streaming: isStreaming, hold: addWithoutMoving, input: richInput,
     })
     const viewKept = (saved) => { memoryToOpen.value = saved; emit('open-settings', { nav: 'memory' }) }
+    // 事务所：发出第一句，输入框从中间移到底部；打开旧对话不移
+    const firmRoot = props.pane ? getCurrentInstance() : null
+    const firmComposerTop = () => [...(firmRoot.proxy?.$el?.querySelectorAll?.('.input-card') || [])].map(el => [el, el.getBoundingClientRect()]).find(([, box]) => box.height)
+    watch(() => bubbles.value.length === 0 && !isStreaming.value, async (empty) => {
+      if (!firmRoot || empty || props.conversationOpening || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      const from = firmComposerTop()?.[1].top
+      await nextTick()
+      const [card, box] = firmComposerTop() || []
+      if (from && card && Math.abs(from - box.top) > 1) {
+        card.animate([{ transform: `translateY(${from - box.top}px)` }, { transform: 'none' }], { duration: 200, easing: 'ease-out' })
+      }
+    })
     // 语音输入：桌面版的事务所里才有，只走本机识别
     const dictationShown = !!props.pane && isDesktopHost()
     const dictation = useDictation({
@@ -7702,6 +7714,9 @@ export default {
   .in-pane:not(.is-opening) .input-footer.is-streaming { grid-template-columns: minmax(0, 1fr) auto; }
   .in-pane:not(.is-opening) .input-footer.is-streaming .composer-actions { flex-wrap: nowrap; }
 }
+/* 一格再窄也只缩模型名，不让右边这组盖住左边的按钮 */
+.in-pane:not(.is-opening) .input-footer:not(.is-streaming) { grid-template-columns: fit-content(55%) minmax(0, 1fr); }
+.in-pane:not(.is-opening) .input-footer:not(.is-streaming) .composer-actions { min-width: 0; margin-inline: 0; justify-content: flex-end; }
 /* 提示句占发送键左边的空处，长的语言折行也不撑高这一行 */
 .is-opening .input-footer { grid-template-columns: auto minmax(0, 1fr); }
 .is-opening .input-footer .composer-actions { flex-wrap: nowrap; justify-self: stretch; margin-inline: 0; }
@@ -7716,6 +7731,8 @@ export default {
   .action-bar-left { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; }
   .skill-selector { grid-column: 3; grid-row: 1; }
   .input-footer { align-items: end; }
+  .in-pane .input-footer { align-items: center; }
+  .in-pane .action-bar-left { display: flex; }
 }
 
 

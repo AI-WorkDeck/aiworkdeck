@@ -103,9 +103,10 @@ export function matterAvatar(id, name) {
 }
 
 /** 开新对话时的一排案件：正在看的打头，再列两个最近的，其余收进菜单；只多一个就直接列出来 */
-export function startMatters(matters, currentId, others = 2) {
+export function startMatters(matters, currentId) {
   const isCurrent = item => String(item.id) === String(currentId ?? '')
   const rest = matters.filter(item => !isCurrent(item))
+  const others = rest.length === matters.length ? 3 : 2
   const cut = rest.length === others + 1 ? rest.length : others
   return { shown: [...matters.filter(isCurrent), ...rest.slice(0, cut)], rest: rest.slice(cut) }
 }
