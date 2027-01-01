@@ -16,7 +16,9 @@ const FORMAT = /<w:rPr\/>|<w:rPr>[\s\S]*?<\/w:rPr>/g
 const BETWEEN = /\s+|<w:(?:bookmarkStart|bookmarkEnd|commentRangeStart|commentRangeEnd|proofErr)\s[^>]*\/>/g
 const NO_WORDS = /<w:fldChar\b[^>]*?(?:\/>|>(?:<w:ffData>[\s\S]*?<\/w:ffData>)?<\/w:fldChar>)|<w:(instrText|delInstrText|t|delText)\b(?:[^>]*\/>|[^>]*><\/w:\1>)|<w:(instrText|delInstrText)\b[^>]*>[^<]*<\/w:\2>|<w:(?:lastRenderedPageBreak|proofErr)\b[^>]*\/>/g
 const EMPTY_RUN = /<w:r(?:\s[^>]*)?(?:\/>|>(?:<w:rPr\/>|<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)?<\/w:r>)/g
-const EMPTY_REVISION = /<w:(ins|del)\s[^>]*[^>/]><\/w:\1>/g
+// A revision with nothing in it, past the format of a paragraph and the properties of a table row: there it says that the
+// paragraph mark or the row itself was inserted or deleted, and the engine writes the one of a paragraph with two tags.
+const EMPTY_REVISION = /<w:(rPr|trPr)>[\s\S]*?<\/w:\1>|<w:(ins|del)\s[^>]*[^>/]><\/w:\2>/g
 
 const who = tag => tag.match(/^<w:(?:ins|del)/)[0] + (tag.match(/\sw:author="[^"]*"/)?.[0] || '')
 const when = tag => tag.match(/\sw:date="[^"]*"/)?.[0]
@@ -90,6 +92,6 @@ export function joinRevisions(xml, wanted, brought = () => false) {
     at = to
   }
   out += xml.slice(at)
-  for (let before = ''; before !== out;) { before = out; out = out.replace(EMPTY_REVISION, '') }
+  for (let before = ''; before !== out;) { before = out; out = out.replace(EMPTY_REVISION, (all, properties) => properties ? all : '') }
   return out
 }

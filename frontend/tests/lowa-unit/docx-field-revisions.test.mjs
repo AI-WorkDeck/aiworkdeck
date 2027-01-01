@@ -93,6 +93,15 @@ for (const shown of ['第2页', '']) test(`inserted in the file and deleted by a
   assert.match(saved, /前<\/w:t><\/w:r><w:ins\s[^>]*"甲"[^>]*><w:del\s[^>]*"乙"[^>]*>(?:(?!<\/?w:(?:ins|del)[\s>]).)*"end"\/><\/w:r><\/w:del><\/w:ins><w:r>/)
   assert.deepEqual(countFields(saved), { 'IF(PAGE,PAGE)': 1 })
 })
+for (const kind of ['ins', 'del']) test(`next to a deleted condition, the paragraph mark and the table row in <w:${kind}> stay so`, () => {
+  // The engine writes the first with two tags and nothing between, like what is left when a field is put together.
+  const ends = `<w:p><w:pPr><w:rPr>${tag(kind, 8)}</w:${kind}><w:b/></w:rPr></w:pPr>${text('上半')}</w:p><w:tbl><w:tr><w:trPr>${tag(kind, 9)}</w:${kind}></w:trPr><w:tc><w:p/></w:tc></w:tr></w:tbl>`
+  const add = xml => xml.replace('<w:sectPr/>', ends + '<w:sectPr/>'), runs = condition('第2页', true)
+  const whole = add(wrap(tag('del', 1) + runs.join('') + '</w:del>'))
+  assert.equal(joinRevisions(add(wrap(runs.map((one, i) => tag('del', i + 1) + one + '</w:del>').join(''))), () => true), whole)
+  const engine = held(whole).replace(tag('del', 1), '').replace(/<\/w:del>(?=<\/w:p><w:p>)/, '').replace(/<w:r>(?:(?!<\/w:r>).)*<w:delText[ >](?:(?!<\/w:r>).)*<\/w:r>/g, one => tag('del', 1) + one + '</w:del>').replaceAll('delInstrText', 'instrText')
+  assert.equal(releaseFieldText(engine), whole)
+})
 test('a file without revisions passes as the same text', () => {
   const xml = wrap(condition('第2页').join(''))
   assert.equal(joinRevisions(xml, () => assert.fail('not asked')), xml)

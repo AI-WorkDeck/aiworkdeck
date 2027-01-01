@@ -283,6 +283,40 @@ try {
       bytes = await save('round' + round)
     }
   })
+  /** The paragraph marks that are inserted or deleted, in order. */
+  const markedEnds = async bytes => [...(await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')).matchAll(/<w:pPr>(?:(?!<\/w:pPr>)[\s\S])*?<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*?<w:(ins|del)\s/g)].map(m => m[1])
+  const paragraphs = async bytes => ((await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')).match(/<w:p[ >]/g) || []).length
+  const endsStay = async (bytes, want, [accepted, rejected]) => {
+    assert.deepEqual(await markedEnds(bytes), want, 'saved')
+    for (let round = 1; round <= 2; round++) {
+      await open(bytes)
+      bytes = await save('ends' + round)
+      assert.deepEqual(await markedEnds(bytes), want, 'round ' + round)
+    }
+    for (const [action, count] of [['accept', accepted], ['reject', rejected]]) {
+      await open(bytes)
+      await call('resolve_all_revisions', { action })
+      const file = await save('ends-' + action)
+      assert.deepEqual([await markedEnds(file), await paragraphs(file)], [[], count], action)
+    }
+  }
+  for (const [what, key] of Object.entries(deletable)) {
+    await check(`tracked: a condition ${what} is deleted in the editor and Enter pressed in another paragraph, both stay changes`, async () => {
+      await open(await docx(p(text('甲') + conditions[key] + text('乙')) + OTHER + p(text('尾段'))))
+      await call('set_track_changes', { on: true })
+      await select('别的段落', 'end')
+      await call('insert_paragraph')
+      await call('insert_at_cursor', { text: '新的一段' })
+      await select('甲', 'start')
+      await call('ui_command', { name: 'line_end_sel' })
+      await call('delete_selection')
+      await endsStay(await save('deleted'), ['ins'], [4, 3])
+    })
+    for (const [kind, counts] of Object.entries({ ins: [4, 3], del: [3, 4] })) await check(`tracked: a file with a deleted condition ${what} and a paragraph mark in <w:${kind}> keeps both`, async () => {
+      await open(await docx(p(text('甲') + inOne('del', conditions[key]) + text('乙')) + p(text('上半'), `<w:rPr><w:${kind} w:id="900" ${STAMP}/></w:rPr>`) + p(text('下半')) + p(text('尾段'))))
+      await endsStay(await save('untouched'), [kind], counts)
+    })
+  }
   await check('tracked: only the words a condition shows are deleted, the condition stays', async () => {
     await open(await docx(p(text('甲') + field(code(' IF ') + page + code(' = 1 "天地玄黄" "" '), text('天地玄黄')) + text('乙')) + OTHER))
     await call('set_track_changes', { on: true })
