@@ -13,10 +13,12 @@ import org.springframework.context.ApplicationListener;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.Ordered;
+import org.springframework.core.env.Environment;
 import org.springframework.test.context.TestContext;
 import org.springframework.test.context.support.AbstractTestExecutionListener;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.util.ClassUtils;
 import org.springframework.util.ReflectionUtils;
 
 import java.lang.reflect.Modifier;
@@ -31,10 +33,11 @@ import java.util.concurrent.ExecutorService;
 /**
  * 让已经关闭的测试上下文能被回收。
  *
- * 上下文缓存（src/test/resources/spring.properties）淘汰时只是关闭上下文；关闭之后它仍会被三样东西抓着，
+ * 上下文缓存（src/test/resources/spring.properties）淘汰时只是关闭上下文；关闭之后它仍会被四样东西抓着，
  * 整个上下文留在堆里：服务自建、没有随上下文停掉的线程池（线程 → 拒绝策略 → 服务 → 仓储），
  * Mockito inline 模式登记在 JVM 级表里的 mock，以及 {@link VersionObjectFilters} 按仓库路径登记的
- * 静态表（对象库 → 存储解析 → 整个上下文；打开仓库时会重新登记）。这里在关闭时记下这三样，等销毁流程走完、
+ * 静态表（对象库 → 存储解析 → 整个上下文；打开仓库时会重新登记），以及 Spring Boot 端点条件按 Environment
+ * 记的两张静态表（软引用，堆快满时才放）。这里在关闭时记下这四样，等销毁流程走完、
  * 下一个 Spring 测试方法开跑前再停掉和清掉，不影响各服务自己的 {@code @PreDestroy}。
  */
 public class ClosedContextReleaseListener extends AbstractTestExecutionListener {
@@ -66,6 +69,7 @@ public class ClosedContextReleaseListener extends AbstractTestExecutionListener 
             if (closed.getApplicationContext() != ctx) return; // 子上下文的关闭事件也会传到这里
             ConfigurableListableBeanFactory beans = ctx.getBeanFactory();
             synchronized (PENDING) {
+                PENDING.add(() -> forgetEndpointConditions(ctx.getEnvironment()));
                 for (String name : beans.getSingletonNames()) {
                     Object bean = beans.getSingleton(name);
                     if (bean != null) collect(AopTestUtils.getUltimateTargetObject(bean));
@@ -94,5 +98,13 @@ public class ClosedContextReleaseListener extends AbstractTestExecutionListener 
     private static void forgetRepositories(LocalVersionObjectStore store) {
         Map<?, ?> contexts = (Map<?, ?>) ReflectionTestUtils.getField(VersionObjectFilters.class, "CONTEXTS");
         contexts.values().removeIf(entry -> ReflectionTestUtils.getField(entry, "store") == store);
+    }
+
+    private static void forgetEndpointConditions(Environment environment) {
+        Class<?> condition = ClassUtils.resolveClassName("org.springframework.boot.actuate.autoconfigure.endpoint"
+                + ".condition.OnAvailableEndpointCondition", null);
+        for (String cache : List.of("accessResolversCache", "exposureOutcomeContributorsCache")) {
+            ((Map<?, ?>) ReflectionTestUtils.getField(condition, cache)).remove(environment);
+        }
     }
 }
