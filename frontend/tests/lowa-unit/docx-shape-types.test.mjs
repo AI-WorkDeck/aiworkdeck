@@ -178,10 +178,35 @@ test('a copy of a refused save and the baseline get it too; an unreadable file s
   assert.deepEqual(await defined((await broken.save()).bytes, 'header2'), ['_x0000_t136'], 'from the export itself')
 })
 
-test('opening does not wait for it', async () => {
-  const { sent, open } = editor(written)
-  open(opened)
-  assert.equal(sent.length, 1)
+test('a file saved without them by an earlier version gets them before the engine reads it', async () => {
+  const { sent, open, run } = editor(written)
+  await open(written)
+  for (const name of ['header1', 'header2', 'header3']) assert.deepEqual(await defined(sent[0][1].bytes, name), ['_x0000_t136'], name)
+  assert.deepEqual(await defined(written, 'header2'), [], 'the bytes of the caller stay')
+  await run('compare_document', { baseBytes: written, name: '旧稿' })
+  assert.deepEqual(await defined(sent[1][1].baseBytes, 'header3'), ['_x0000_t136'])
+  assert.equal(sent[1][1].name, '旧稿')
+  const old = editor(written)
+  await old.open(await file({ document: fallback(pict(ART, shape('甲'))) + pict(shape('甲')) }))
+  assert.deepEqual(await defined(old.sent[0][1].bytes, 'document'), ['_x0000_t136'], 'from the part only old programs read')
+})
+
+test('any other file reaches the engine as it is', async () => {
+  const nowhere = await file({ document: pict(shape('乙')) }), two = await file({ document: pict(shape('乙')), header1: pict(ART), header2: pict(OTHER) })
+  for (const bytes of [opened, nowhere, two, new Uint8Array([0x50, 0x4b, 1, 2]), new TextEncoder().encode('%PDF-1.7')]) {
+    const { sent, open } = editor(written)
+    assert.equal((await open(bytes)).success, true)
+    assert.equal(sent[0][1].bytes, bytes)
+  }
+})
+
+test('commands keep their order while a file is being read', async () => {
+  const { sent, open, save, run } = editor(written)
+  const all = [open(written), run('insert_at_cursor', { text: '甲' }), save(), open(opened), run('undo')]
+  await Promise.all(all)
+  assert.deepEqual(sent.map(([action]) => action), ['load_document', 'insert_at_cursor', 'export_document', 'load_document', 'undo'])
+  run('redo')
+  assert.equal(sent.at(-1)[0], 'redo', 'nothing waits afterwards')
 })
 
 test('long and broken input is read in one go', () => {
