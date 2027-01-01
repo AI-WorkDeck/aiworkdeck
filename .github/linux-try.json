@@ -1,8 +1,8 @@
 {
   "items": [
     {
-      "commit": "b80edac7998046318ef5be9b8113406887621189",
-      "tests": "com.checkba.service.ai.**"
+      "commit": "49b83fd026b277ad6cec49900cfffd094b57bf7c",
+      "tests": "ExtractionRunServicePostgresTest,ExtractionColumnTypeRepairPostgresTest"
     }
   ]
 }
