@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolveSavedPath } from '../../src/utils/planReview.js'
+import { chatOpeningMethods } from '../../src/pages/project-overview/chatOpening.js'
 const CARD = readFileSync(new URL('../../src/components/ArtifactCard.vue', import.meta.url), 'utf8')
 const STREAM = readFileSync(new URL('../../src/composables/useAgentStream.js', import.meta.url), 'utf8')
 
@@ -36,6 +37,7 @@ function harness({ currentId, switchOk }) {
     handleReviewSubmit: async (p) => { log.push(['submit', chat.currentConversationId, p.message]) }
   }
   const vm = {
+    ...chatOpeningMethods, $nextTick: async () => {}, $refs: {},
     $t: (k) => k,
     resolveChatInterface: async () => chat,
     loadHistoryChat: async ({ conversationId }) => {
@@ -133,6 +135,7 @@ function harnessAck({ currentId, switchOk, chatReady = true, chatHasSubmit = tru
     handleReviewSubmit: chatHasSubmit ? async (p) => { log.push(['submit', chat.currentConversationId]); if (p.ack) p.ack(true) } : undefined
   }
   const vm = {
+    ...chatOpeningMethods, $nextTick: async () => {}, $refs: {},
     $t: (k) => k,
     resolveChatInterface: async () => (chatReady ? chat : null),
     loadHistoryChat: async ({ conversationId }) => {
