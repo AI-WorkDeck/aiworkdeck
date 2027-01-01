@@ -490,6 +490,7 @@ try {
 
   await check('the number of keys the engine took, and counting the text does not change the document', async () => {
     const n = async () => (await exec('get_doc_kind', { keys: true })).keys.n
+    await told()
     await click(await locate('foxtrot')); await settle(); const was = await body(), from = await n()
     await page.keyboard.type('abcde', { delay: 30 }); await page.keyboard.press('Backspace'); await settle()
     assert.equal(await n() - from, 6); await undoTo(body, was)

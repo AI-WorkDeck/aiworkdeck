@@ -288,7 +288,7 @@ test('recovery callback failure cannot fail confirmed input', async t => {
 // dev-board#3203: a character key whose character never comes is named
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const lostKeys = (t, options) => {
-  const lost = [], f = fixture(t, { onError: (e, text) => lost.push([e.code, text]), ...options })
+  const lost = [], f = fixture(t, { onError: (_message, code, _refused, text) => lost.push([code, text]), ...options })
   return Object.assign(f, { lost, press: (char, o = {}) => f.key({ key: char, ...o }), type: char => { f.key({ key: char }); f.change(char, 'insertText', false) } })
 }
 test('keys whose characters never arrive are named once, the ones that arrived are not', async t => {

@@ -386,7 +386,7 @@ test('装载在途时点「重新加载」：只重建本实例的引擎、记�
   const vm = makeVm(() => hang.promise)
   vm.logLoadEvent = METHODS.logLoadEvent.bind(vm)
   vm.finishDocLoad()
-  await tick(); await tick()
+  for (let i = 0; i < 200 && !vm._loadInFlight; i++) await tick() // after a broken check the load first waits for the file's hash
   vm.stuck = true
   vm.retryLoad()
   await tick()
