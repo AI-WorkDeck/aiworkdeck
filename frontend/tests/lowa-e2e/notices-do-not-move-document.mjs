@@ -15,7 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import { spawn } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { baseParse } from '@vue/compiler-dom'
 import { parse as parseSfc } from '@vue/compiler-sfc'
 import { CHROME, loadPuppeteer } from './_boot.mjs'
@@ -117,7 +117,7 @@ export default {
 .qa-pane { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .qa-pane > .libre-editor-wrapper { flex: 1; min-height: 0; }
 </style>`)
-  write(path.join(ws, 'vite.config.mjs'), `import uni from '@dcloudio/vite-plugin-uni';export default {root:${JSON.stringify(ws)},base:'./',plugins:[uni.default?uni.default():uni()],build:{outDir:${JSON.stringify(dist)},emptyOutDir:true,minify:false}}`)
+  write(path.join(ws, 'vite.config.mjs'), `import uni from '@dcloudio/vite-plugin-uni';const at=${JSON.stringify(pathToFileURL(path.resolve(code, '../brand/tools/vite-plugin-brand.mjs')).href)};const brand=(await import(at)).default;export default {root:${JSON.stringify(ws)},base:'./',plugins:[brand(),uni.default?uni.default():uni()],build:{outDir:${JSON.stringify(dist)},emptyOutDir:true,minify:false}}`)
   const log = []
   const run = spawn(process.execPath, [path.join(frontend, 'node_modules/@dcloudio/vite-plugin-uni/bin/uni.js'), 'build', '-p', 'h5', '--config', path.join(ws, 'vite.config.mjs')],
     { cwd: ws, env: { ...process.env, VITE_API_BASE_URL: ORIGIN, UNI_INPUT_DIR: src, UNI_OUTPUT_DIR: dist, UNI_PLATFORM: 'h5' }, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -270,6 +270,21 @@ try {
         check(!r.selected && !r.lost, `${kind} ${name} ${['appears', 'changes'][i] || 'goes'} under a plain click: nothing selected, nothing replaced` + (r.selected ? `, selected ${JSON.stringify(r.selected.slice(0, 30))}, ${r.lost} letters lost` : ''))
       }
     }
+
+    // the editor is not responding, and one more: both are on the line, each readable
+    for (const width of [1280, 760]) {
+      await page.setViewport({ width, height: 800 })
+      for (const [name, selector, patch] of [['not applied', '.libre-not-applied', { inputError: '刚才那处改动没有写进去' }], ['reopened', '.libre-engine-notice', { engineNotice: '编辑器已重新打开' }]]) {
+        const seen = await page.evaluate(async (other, notice) => {
+          window.__qa.quiet(); Object.assign(window.__ed, { engineSilent: true }, notice); await new Promise(r => setTimeout(r, 150))
+          const row = document.querySelector('.enr-body').getBoundingClientRect()
+          return ['.libre-engine-silent', other].map(s => { const el = document.querySelector(s), r = el.getBoundingClientRect(); return r.top >= row.top - 1 && r.bottom <= row.bottom + 1 && el.contains(document.elementFromPoint(r.left + 30, r.top + r.height / 2)) ? Math.round(r.width) : 0 })
+        }, selector, patch)
+        check(seen.every(w => w > 150), `${kind} at ${width}: "not responding" and "${name}" are both on screen, widths ${seen}`)
+        await page.screenshot({ path: path.join(out, `${kind}-silent-and-${name.replace(' ', '-')}-${width}.png`) })
+      }
+    }
+    await page.evaluate(() => window.__qa.quiet()); await page.setViewport({ width: 1280, height: 800 }); await wait(150)
 
     // everything at once: the first line of the document is still free
     await page.evaluate(() => window.__qa.open()); await page.evaluate(() => { window.__ed.inputError = '' }); await wait(200)

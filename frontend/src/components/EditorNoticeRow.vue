@@ -98,10 +98,9 @@ export default {
 .enr .enr-body.is-line :deep(button) { flex: none; line-height: 20px; font-size: 12px; white-space: nowrap; }
 .enr .enr-body.is-line :deep(.libre-open-notice-text) { display: block; height: 27px; line-height: 27px; overflow: hidden; }
 .enr .enr-body.is-line :deep(.libre-loss-detail) { display: none; }
-/* "the editor is not responding" shares the line with the next notice instead of covering it */
-.enr .enr-body.is-line:has(> .libre-engine-silent) { flex-direction: row; }
-.enr .enr-body.is-line:has(> .libre-engine-silent) > :deep(*) { flex: 1 1 0; width: auto; min-width: 0; }
-.enr .enr-body.is-line > :deep(.libre-engine-silent.libre-engine-silent) { flex: 0 1 auto; min-width: 50%; }
+/* "the editor is not responding" shares the line with the next notice instead of covering it; the third wraps out of sight */
+.enr .enr-body.is-line:has(> .libre-engine-silent) { flex-flow: row wrap; align-content: flex-start; }
+.enr .enr-body.is-line:has(> .libre-engine-silent) > :deep(*) { flex: 1 1 50%; width: auto; min-width: 0; }
 /* the one the single line shows when there are several */
 .enr .enr-body :deep(.libre-engine-silent) { order: -3; }
 .enr .enr-body :deep(.libre-office-loss) { order: -2; }

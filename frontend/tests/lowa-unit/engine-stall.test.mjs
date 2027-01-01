@@ -475,7 +475,9 @@ test('opened again by itself: the notice starts with how many characters are mis
     const vm = typist(() => undefined, { realRecovery: true, remountEditor: async () => { vm.remounts++; vm.ready = false } })
     keys(vm); await pass(vm, 61)
     assert.equal(vm.remounts, 1)
-    vm.ready = true; vm.statusKey = 'ready'; await vm.afterEngineRenewed()
+    vm.ready = true; vm.statusKey = 'ready'
+    assert.equal(bar(vm), 'wordsNotSaved', 'open again, the notice is not up yet')
+    await vm.afterEngineRenewed()
     assert.ok(vm.engineNotice.startsWith('editor.' + want), vm.engineNotice)
     assert.doesNotMatch(vm.engineNotice, /engineWordsUnsure/)
     assert.equal(bar(vm), 'wordsNotSaved')

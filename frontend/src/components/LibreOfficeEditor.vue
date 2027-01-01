@@ -809,8 +809,8 @@ export default {
       if (this.dirty && this.savedCopyName && !this.engineWaiting && !this.engineSilent) return this.$t('editor.status.savedToCopy', { name: this.savedCopyName })
       if (this.dirty) return this.$t('editor.status.pendingSave')
       // Not "saved" while the engine has something in hand, or while words typed meanwhile may not be in the file (dev-board#3178)
-      if (this.engineWordsMissing || (this.engineNotice && this.noticeWordsGone)) return this.$t('editor.status.wordsNotSaved')
-      if (this.engineWaiting || this.engineSilent) return this.$t('editor.status.processing')
+      if (this.engineWordsMissing || (this.engineNotice && this.noticeWordsGone) || this.engineLoss?.unsaved || this.engineLoss?.wordsGone) return this.$t('editor.status.wordsNotSaved')
+      if (this.engineWaiting || this.engineSilent || this.engineLoss) return this.$t('editor.status.processing')
       // beside the notice that words may be missing, "saved" would read as those words (dev-board#3196)
       if (this.engineNotice && this.noticeWordsLost && !this.inputError) return this.$t('editor.status.noPendingChanges')
       // 提示「修改未生效」时，这里说的是之前的内容，不能让人读成刚才那处改动已保存（V01）
@@ -818,11 +818,12 @@ export default {
       return this.$t('editor.status.' + (this.savedThisSession ? 'saved' : 'noPendingChanges'))
     },
     // 未编辑过的新开文档保持安静，隐藏冗余的「无待保存更改」条；一旦发生编辑/保存/异常或受保护只读则立刻显示
+    // 引擎没有回应、或重开后少了字，也算有话要说（dev-board#3178）
     saveBarQuiet() {
       return this.ready && !!this.file && !this.loadingOverlayVisible && !this.docLoadFailed
         && !this.formatReadOnly && !this.legacyProtected && !this.saving && !this.localContentSaveText
         && this.statusKey === 'ready' && !this.dirty && !this.savedThisSession
-        && !this.calcCellEditing && !this.engineSilent
+        && !this.calcCellEditing && !this.engineWaiting && !this.engineSilent && !this.engineLoss && !this.noticeWordsLost
     },
     // dev-board#2775 B10: the lines of the one open notice, each only when it applies. #3136 alone (the text check found
     // nothing to lose, or could not check) keeps its own sentence.
@@ -3496,6 +3497,8 @@ export default {
       // A key has no answer of its own: ask one small question, never a second while the first is on its way.
       if (silent < STALL_ASK_MS || this._engineAsked) return
       this._engineAsked = true
+      // three seconds are three seconds, not the next tick after them
+      if (silent < STALL_DOUBT_MS) setTimeout(() => { if (this._engineWatch === watch) { watch.tick(); this.tellEngineSilence(watch) } }, STALL_DOUBT_MS - silent)
       const executor = this.executor
       const done = () => { if (this.executor === executor) this._engineAsked = false }
       executor.executeCommand('get_ui_state', {}, { background: true }).then(done, done)
