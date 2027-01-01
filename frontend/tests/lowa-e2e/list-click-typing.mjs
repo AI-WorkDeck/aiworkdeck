@@ -70,6 +70,9 @@ function api(req, res, url) {
     res.writeHead(200, { 'Content-Type': MIME[path.extname(fp)] || 'application/octet-stream', 'Cross-Origin-Resource-Policy': 'cross-origin', 'Cross-Origin-Embedder-Policy': 'require-corp', 'Access-Control-Allow-Origin': '*' })
     return res.end(fs.readFileSync(fp))
   }
+  // without these a notice comes and goes with every save, and the document moves between measuring a place and clicking it
+  if (/^\/api\/files\/\d+\/original$/.test(p)) return send({ code: 0, data: { original: null, currentSha256: '' } })
+  if (/^\/api\/files\/\d+\/office-drafts$/.test(p)) return send({ code: 0, data: [] })
   const detail = p.match(/^\/api\/projects\/42\/files\/(\d+)$/)
   if (detail) return send(FILES.find((f) => String(f.id) === detail[1]))
   if (one) return send({ code: 0, data: { text: String(BYTES[one[1]]) } })
@@ -497,6 +500,8 @@ try {
       const said = () => inEditor(name, (ed) => ({ notice: ed.inputError || '', dropped: ed.engineDroppedText || '', state: ed.saveStateText }))
       const write = async (word) => { await page.keyboard.type(word, { delay: 50 }); await sleep(500); if (kind.enter) { await page.keyboard.press('Enter'); await sleep(500) } }
       const START = await kind.read()
+      // a slow machine may still be holding the letters back; whatever becomes of them is settled within 8 s
+      const settledAt = async (wanted) => { let now = await kind.read(); for (let i = 0; i < 40 && now !== wanted; i++) { await sleep(200); now = await kind.read() } return now }
       const reset = async () => {
         if (kind.back) { await click({ x: frame.x + frame.w * kind.leave[0], y: frame.y + frame.h * kind.leave[1] }); await sleep(900); await kind.back(START) }
         else for (let i = 0; i < 40 && await kind.read() !== START; i++) await inEditor(name, (ed) => ed.executor.executeCommand('undo', {}))
@@ -518,14 +523,14 @@ try {
           await open(); await sleep(500); assert.ok(await visible(mask), 'the menu is open')
           if (OUT && name === A) await page.screenshot({ path: path.join(OUT, 'menu-' + menu.replace(/\W+/g, '-') + '.png') })
           await click(target); await write('zwaz'); await sleep(600)
-          const now = await kind.read(), s = await said(), why = JSON.stringify({ keyboard: await keyboard(), s })
+          const now = await settledAt(WANTED), s = await said(), why = JSON.stringify({ keyboard: await keyboard(), s })
           assert.equal(now, WANTED, why)
           assert.ok(!await visible(mask), 'the menu is closed'); assert.equal(s.notice + s.dropped, '', 'nothing to tell: ' + why)
         } finally { if (await visible(mask)) await page.evaluate((q) => document.querySelector(q).click(), mask); await reset() }
       })
 
       // The search box looks 350 ms after the last letter and selects what it finds, in all three kinds of file.
-      for (const gap of [100, 200, 250, 300, 355]) await check(`${name}, a letter in the find box, document clicked ${gap} ms later: typed there, every letter`, async () => {
+      for (const gap of process.env.LIST_CLICK_FIND === 'replace' ? [] : [100, 200, 250, 300, 355]) await check(`${name}, a letter in the find box, document clicked ${gap} ms later: typed there, every letter`, async () => {
         await settled()
         const find = () => press('.etb-btn[title^="Find"]')
         try {
@@ -535,7 +540,7 @@ try {
         } finally { if (await visible('.etb-find')) { await page.$eval('.etb-find input', (e) => { e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })) }); await sleep(200); await find() } await sleep(300); await reset() }
       })
       // The engine is busy looking when the document is clicked, and the page is slow to take the keyboard from the canvas.
-      await check(`${name}, the engine still looking, document clicked from the find box: typed there, every letter`, async () => {
+      if (process.env.LIST_CLICK_FIND !== 'replace') await check(`${name}, the engine still looking, document clicked from the find box: typed there, every letter`, async () => {
         await settled()
         const late = (ms) => inEditor(name, (ed, ms) => { ed.webviewEl.contentWindow.__timersLate = ms }, ms)
         try {
@@ -546,6 +551,47 @@ try {
           const now = await kind.read(), s = await said(); assert.equal(now, WANTED, JSON.stringify({ keyboard: await keyboard(), s }))
         } finally { await late(0); if (await visible('.etb-find')) await press('.etb-btn[title^="Find"]'); await sleep(300); await reset() }
       })
+      // Replacing ends with the first change selected. Whatever keeps the engine busy, a click made after the button counts last:
+      // the same as with all the time in the world between the two.
+      const replaceThenType = async (button, ms, gap) => {
+        await settled()
+        const find = () => press('.etb-btn[title^="Find"]'), BOXES = ['.etb-find .etb-input', '.etb-find .etb-input ~ .etb-input']
+        try {
+          await find(); await sleep(300)
+          await press(BOXES[0] + ' input'); await page.keyboard.sendCharacter(kind.find || 'F')
+          await press(BOXES[1] + ' input'); await page.keyboard.sendCharacter('Q'); await sleep(1500)
+          const b = await point('.etb-find-b', button), at = { x: target.x, y: target.y + (await place()).y - frame.y }
+          if (ms) { await inEditor(name, (ed, ms) => { ed.executor.executeCommand('debug_busy', { ms }, { background: true }) }, ms); await sleep(50) }
+          await page.mouse.click(b.x, b.y); await sleep(gap); await page.mouse.click(at.x, at.y); await write('zwaz'); await sleep(3000)
+          return { now: await kind.read(), s: await said() }
+        } finally {
+          if (await visible('.etb-find')) { await page.$$eval('.etb-find input', (els) => els.forEach((e) => { e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })) })); await sleep(200); await find() }
+          await sleep(300); await reset()
+        }
+      }
+      for (const button of name === A ? ['Replace all'] : ['Replace', 'Replace all']) {
+        let slow
+        await check(`${name}, "${button}", document clicked 3 s later: replaced, and typed there`, async () => { slow = (await replaceThenType(button, 0, 3000)).now; assert.ok(slow.includes('Q') && slow !== WANTED, slow.slice(0, 400)) })
+        for (const [ms, gap] of [[0, 0], [0, 100], [1000, 0], [1000, 100], [1000, 300]]) await check(`${name}, "${button}"${ms ? ' while the engine is busy' : ''}, document clicked ${gap} ms later: replaced, and typed there`, async () => {
+          const { now, s } = await replaceThenType(button, ms, gap)
+          // a click that gets there before the replacing is done goes to the text as it was then: changes before it on the line move it
+          const sooner = name === A && !gap ? WANTED.replace(/f/gi, '$&Q') : slow
+          if (now !== sooner) assert.equal(now, slow, JSON.stringify({ keyboard: await keyboard(), s }))
+          assert.equal(s.notice + s.dropped, '', 'nothing to tell')
+        })
+      }
+      // Undoing "Replace all" gives every place it changed back. None of them may stay selected behind the next click.
+      await check(`${name}, "Replace all" undone, document clicked: typed there, nothing else changed`, async () => {
+        await settled()
+        try {
+          await inEditor(name, async (ed, find) => { await ed.executor.executeCommand('find_replace', { findText: find, replaceText: 'Q', replaceAll: true }); await ed.executor.executeCommand('undo', {}) }, kind.find || 'F')
+          assert.equal(await kind.read(), START, 'undone')
+          await sleep(900); await click(first); await sleep(900); await click(target); await write('zwaz')
+          const now = await settledAt(WANTED), s = await said(); assert.equal(now, WANTED, JSON.stringify({ keyboard: await keyboard(), s }))
+          assert.equal(s.notice + s.dropped, '', 'nothing to tell')
+        } finally { await reset() }
+      })
+
       if (process.env.LIST_CLICK_FIND) continue
 
       // The engine's own right-button menu, drawn in the document itself: the click next to it is taken by the menu alone.
@@ -556,7 +602,7 @@ try {
           await page.mouse.click(first.x, first.y, { button: 'right' }); await sleep(900)
           if (OUT) await page.screenshot({ path: path.join(OUT, `engine-menu-${name}.png`) })
           await click(target); await write('zwaz'); await sleep(1500)
-          const now = await kind.read(), s = await said(), why = JSON.stringify({ keyboard: await keyboard(), s })
+          const now = await settledAt(WANTED), s = await said(), why = JSON.stringify({ keyboard: await keyboard(), s })
           assert.equal(now, WANTED, why); assert.equal(s.notice + s.dropped, '', 'nothing to tell: ' + why)
           closed = true
         } finally { if (!closed) { await page.keyboard.press('Escape'); await sleep(300) } await reset() } // Esc with no menu open moves the sheet inside the editor

@@ -533,9 +533,11 @@ test('Calc / Impress 查找与单步替换：replaceCurrent 走 find_replace(rep
   vm.replaceText = '新词'
   vm.findIndex = 1
   await vm.replaceCurrent()
+  const { askedAt } = vm.calls[0].params
+  assert.ok(Math.abs(Date.now() - askedAt) < 5000, '带上按下的时刻：之后点过文档的，做完不再选中第一处')
   assert.deepEqual(vm.calls[0], {
     action: 'find_replace',
-    params: { findText: '旧词', replaceText: '新词', replaceAll: false, matchCase: false },
+    params: { findText: '旧词', replaceText: '新词', replaceAll: false, matchCase: false, askedAt },
   })
 })
 
