@@ -75,7 +75,7 @@ function makeVm(exec, fileSize = 4096) {
       return exec(action, params, opts)
     } },
   }
-  for (const name of ['finishDocLoad', 'prepareInitialChrome', 'loadDocument', 'retryLoad', 'bootMilestone', 'initWritingAssistance', 'loadWaitBudgetMs', 'countOfficeBaseline']) if (METHODS[name]) vm[name] = METHODS[name].bind(vm)
+  for (const name of ['finishDocLoad', 'prepareInitialChrome', 'loadDocument', 'retryLoad', 'bootMilestone', 'initWritingAssistance', 'loadWaitBudgetMs', 'countOfficeBaseline', 'startBaselineVerdict', 'dropBaselineVerdict', 'recheckBaseline', 'checkBaseline']) if (METHODS[name]) vm[name] = METHODS[name].bind(vm)
   // remountEditor 用真实现（它负责让在途链路作废），只把建元素那一步桩掉。
   // 新引擎的 executor 由 mountEditor 接线；这里复用同一个桩（各用例可改它的 executeCommand）。
   const execStub = vm.executor
@@ -292,7 +292,7 @@ test('带密码的旧格式（O14b）：输对密码后引擎拿到解开的 .xl
   vm.file = { id: 21, parentId: 5, name: '旧台账.xls', fileType: 'xls', fileSize: encrypted.length }
   Object.assign(vm, { passwordInput: '', passwordState: '', passwordAttempts: 0, legacyProtected: '', legacyCopyBusy: false, projectId: 3, dirty: false,
     $t: (k, p) => k + (p ? JSON.stringify(p) : ''), stampGeneratorMetadata: async (u8) => u8 })
-  for (const name of ['submitPassword', 'sealForStorage', 'scheduleAutoSave', 'saveDocument', 'saveProtectedCopy', 'createCopyFile']) if (METHODS[name]) vm[name] = METHODS[name].bind(vm)
+  for (const name of ['submitPassword', 'sealForStorage', 'scheduleAutoSave', 'saveDocument', 'saveProtectedCopy', 'toSaveBytes', 'awaitBaselineVerdict', 'createCopyFile']) if (METHODS[name]) vm[name] = METHODS[name].bind(vm)
   vm._bytesPromise = Promise.resolve(encrypted.slice().buffer)
   const loads = () => vm.calls.filter(c => c.action === 'load_document' && c.params.bytes)
 
@@ -487,4 +487,71 @@ test('装载在途时点「重新加载」：只重建本实例的引擎、记�
   assert.equal(logs.filter((a) => a[0] === '[libre-editor] doc-load-reload').length, 1)
   assert.equal(vm.calls.filter((c) => c.action === 'export_document').length, 0, '卡住的文档一个字节都不导出')
   assert.equal(vm.stuck, false)
+})
+
+// dev-board#2775: the open-time text check exports the file right after loading it. On some files that export hangs the
+// engine or breaks it; the file must still open, once, without the check, and every other file keeps its check.
+const loads = (vm) => vm.calls.filter(c => c.action === 'load_document').map(c => !!c.params.baseline)
+const fileWith = (vm, id, text) => { vm.file = { id, name: 'a.docx', fileType: 'docx', fileSize: text.length }; vm.fetchDocumentBytes = async () => new TextEncoder().encode(text).buffer }
+function checkVm(id, text, answer) {
+  const vm = makeVm((action, params) => action === 'load_document' ? answer(params, vm) : { success: true })
+  for (const name of ['startBaselineVerdict', 'dropBaselineVerdict', 'recheckBaseline', 'awaitBaselineVerdict', 'onGuestProcessGone', 'currentRevisionView', 'forgetTextLossCopy', 'dropSaveStateOfLostEngine']) vm[name] = METHODS[name].bind(vm)
+  vm.checkBaseline = async () => ({ verdict: 'clean', kinds: [], sha: 'x' })
+  vm.afterEngineRenewed = () => {}
+  vm.$refs = {}
+  fileWith(vm, id, text)
+  return vm
+}
+const settle = async () => { for (let i = 0; i < 20; i++) await tick() }
+
+test('the open-time check hangs: one restart, then the file opens without it, is unchecked, and never hangs again', async () => {
+  const hang = params => params.baseline ? TIMEOUT : { success: true, kind: 'writer' }
+  const vm = checkVm(101, 'hang', hang)
+  await vm.finishDocLoad(); await settle()
+  assert.equal(vm.remounts, 1)
+  await vm.finishDocLoad()
+  assert.deepEqual(loads(vm), [true, false])
+  assert.equal(vm.docLoadFailed, false); assert.equal(vm.statusKey, 'ready')
+  const { verdict } = await vm.awaitBaselineVerdict(101)
+  assert.equal(verdict.verdict, 'unchecked', 'saved as before the check existed, no false "loses content"')
+  // closed and opened again (a new editor), and a second load in the same one
+  const again = checkVm(101, 'hang', hang)
+  await again.finishDocLoad(); await again.finishDocLoad()
+  assert.deepEqual(loads(again), [false, false]); assert.equal(again.remounts, 0)
+  // another file with the same bytes, and the same file with other bytes, are checked
+  for (const [id, text] of [[102, 'hang'], [101, 'changed']]) {
+    const other = checkVm(id, text, async () => ({ success: true, kind: 'writer' }))
+    await other.finishDocLoad()
+    assert.deepEqual(loads(other), [true]); assert.equal((await other.awaitBaselineVerdict(id)).verdict.verdict, 'clean')
+  }
+})
+
+test('the load answers but the export broke the engine: restart and open without the check', async () => {
+  const vm = checkVm(111, 'trap', params => ({ success: true, kind: 'writer', ...(params.baseline ? { baselineError: 'Maximum call stack size exceeded' } : {}) }))
+  vm._loadSelfHealed = true // also right after a "try again"
+  await vm.finishDocLoad(); await settle()
+  assert.equal(vm.remounts, 1); assert.equal(vm.docLoadFailed, false)
+  await vm.finishDocLoad()
+  assert.deepEqual(loads(vm), [true, false]); assert.equal(vm.statusKey, 'ready')
+})
+
+test('the engine process dies in the check: one restart, then without it', async () => {
+  const vm = checkVm(121, 'crash', params => params.baseline ? new Promise(resolve => { vm.executor.dispose = () => resolve({ success: false, code: 'EDITOR_DISPOSED' }) }) : { success: true, kind: 'writer' })
+  const first = vm.finishDocLoad(); await settle()
+  await vm.onGuestProcessGone('crashed'); await first; await settle()
+  assert.equal(vm.remounts, 1)
+  await vm.finishDocLoad()
+  assert.deepEqual(loads(vm), [true, false]); assert.equal(vm.statusKey, 'ready')
+})
+
+test('any real answer keeps the check: an export the engine refuses, a rejected file, a tab closed after a moment', async () => {
+  const answers = [{ success: true, kind: 'writer', baselineError: 'com.sun.star.task.ErrorCodeIOException' },
+    { success: true, kind: 'writer', baselineError: 'DOCX_INVALID_XML' }, { success: false, code: 'DOC_REJECTED', message: 'no' }, { success: false, code: 'EDITOR_DISPOSED', message: 'closed' }]
+  for (const [i, answer] of answers.entries()) {
+    const vm = checkVm(131 + i, 'ok', async () => answer)
+    await vm.finishDocLoad(); await settle()
+    assert.equal(vm.remounts, 0, JSON.stringify(answer))
+    await vm.finishDocLoad()
+    assert.deepEqual(loads(vm), [true, true], JSON.stringify(answer))
+  }
 })

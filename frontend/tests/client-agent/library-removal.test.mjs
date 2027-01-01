@@ -348,25 +348,26 @@ test('the dialog carries an optional, pre-checkable option that does not block c
   assert.match(dlg, /optionOn: this\.optionChecked/)
   assert.match(dlg, /option: this\.optionOn/)
   assert.match(dlg, /optionUncheckedHint:/)
-  assert.match(dlg, /v-if="optionLabel && !editable && optionUncheckedHint && !optionOn"/)
+  assert.match(dlg, /v-if="showOptionUncheckedHint"/)
   assert.match(dlg, /class="awd-dlg__option-hint"/)
   assert.doesNotMatch(dlg, /needsCheck\(\)[^}]*optionLabel/, 'the option must not gate the confirm button')
   assert.match(read('components/AwdDialogHost.vue'), /:option-label="current\.opts\.optionLabel/)
   assert.match(read('components/AwdDialogHost.vue'), /:option-unchecked-hint="current\.opts\.optionUncheckedHint/)
+  assert.match(read('utils/dialog.js'), /optionUncheckedHint/)
   assert.match(read('utils/dialog.js'), /res\.option = /)
 })
 
-test('unchecked hint names invited clients when present or unreadable, and omits clients when confirmed zero', async () => {
+test('unchecked hint distinguishes known clients, unknown list or role, and confirmed zero clients', async () => {
   assert.equal(clientCount(null), null)
   assert.equal(clientCount([OWNER_ROW, { userId: 2, role: 'EDITOR' }]), 0)
   assert.equal(clientCount([OWNER_ROW, { userId: 5, role: 'CLIENT' }, { userId: 6, role: 'CLIENT_NAMED' }]), 2)
   assert.equal(libraryUncheckedHint(0, t), 'projects.deleteUncheckedKeepLibraryNoClients')
   assert.equal(libraryUncheckedHint(1, t), 'projects.deleteUncheckedKeepLibraryClients')
-  assert.equal(libraryUncheckedHint(null, t), 'projects.deleteUncheckedKeepLibraryClients')
+  assert.equal(libraryUncheckedHint(null, t), 'projects.deleteUncheckedKeepLibraryUnknown')
 
-  const ask = async (getMembers, status = { linked: true, myRole: 'OWNER' }) => {
+  const ask = async (getMembers, status = { linked: true, myRole: 'OWNER' }, extra = {}) => {
     let shown
-    await confirmProjectDelete(7, { getStatus: async () => ({ data: status }), getMembers, dialog: async (o) => { shown = o; return { confirm: false } }, t })
+    await confirmProjectDelete(7, { getStatus: async () => ({ data: status }), getMembers, dialog: async (o) => { shown = o; return { confirm: false } }, t, ...extra })
     return shown
   }
   const hasClients = await ask(clientsOnly)
@@ -385,12 +386,64 @@ test('unchecked hint names invited clients when present or unreadable, and omits
   assert.equal(ownerOnly.optionChecked, true)
   assert.equal(ownerOnly.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryNoClients')
 
-  const unreadable = await ask(async () => { throw new Error('offline') })
-  assert.equal(unreadable.optionChecked, false)
-  assert.equal(unreadable.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryClients')
+  const unreadableMembers = await ask(async () => { throw new Error('offline') })
+  assert.equal(unreadableMembers.optionChecked, false)
+  assert.equal(unreadableMembers.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryUnknown')
+
+  const unknownRoleOffline = await ask(
+    async () => { throw new Error('offline') },
+    { linked: true },
+    { check: async () => { throw new Error('offline') } },
+  )
+  assert.equal(unknownRoleOffline.optionChecked, false)
+  assert.equal(unknownRoleOffline.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryUnknown')
+
+  const unknownRoleWithoutCheck = await ask(clientsOnly, { linked: true })
+  assert.equal(unknownRoleWithoutCheck.optionUncheckedHint, 'projects.deleteUncheckedKeepLibraryUnknown')
 
   const unlinked = await ask(clientsOnly, { linked: false })
   assert.equal(unlinked.optionUncheckedHint, undefined)
+})
+
+test('unchecked hint locales state access-code validity, shared-content scope, and consistent phrasing', async () => {
+  const loadLocale = async (loc) => (await import(`../../src/locales/${loc}/projects.js`)).default
+  const zh = await loadLocale('zh-CN')
+  assert.match(zh.deleteUncheckedKeepLibraryClients, /访问码有效期/)
+  assert.match(zh.deleteUncheckedKeepLibraryClients, /给他们的内容/)
+  assert.doesNotMatch(zh.deleteUncheckedKeepLibraryClients, /团队案件库里的内容/)
+  assert.match(zh.deleteUncheckedKeepLibraryUnknown, /如有受邀客户/)
+  assert.match(zh.deleteUncheckedKeepLibraryUnknown, /访问码有效期/)
+  assert.match(zh.deleteUncheckedKeepLibraryUnknown, /给他们的内容/)
+
+  const en = await loadLocale('en-US')
+  assert.match(en.deleteUncheckedKeepLibraryClients, /valid/i)
+  assert.match(en.deleteUncheckedKeepLibraryClients, /shared with them/i)
+  assert.match(en.deleteUncheckedKeepLibraryUnknown, /if any clients/i)
+  assert.match(en.deleteUncheckedKeepLibraryUnknown, /valid/i)
+  assert.match(en.deleteUncheckedKeepLibraryUnknown, /shared with them/i)
+
+  const th = await loadLocale('th-TH')
+  for (const k of ['deleteUncheckedKeepLibraryClients', 'deleteUncheckedKeepLibraryUnknown', 'deleteUncheckedKeepLibraryNoClients', 'deleteLocalOnlyKeepsLibrary']) {
+    assert.match(th[k], /โปรเจกต์/, `th-TH ${k} should use โปรเจกต์`)
+    assert.doesNotMatch(th[k], /โครงการ/, `th-TH ${k} should not use โครงการ`)
+  }
+  const ko = await loadLocale('ko-KR')
+  for (const k of ['deleteUncheckedKeepLibraryClients', 'deleteUncheckedKeepLibraryUnknown']) {
+    assert.match(ko[k], /접근 코드/, `ko-KR ${k} should use 접근 코드`)
+    assert.doesNotMatch(ko[k], /액세스 코드/, `ko-KR ${k} should not use 액세스 코드`)
+  }
+  const ja = await loadLocale('ja-JP')
+  for (const k of ['deleteUncheckedKeepLibraryClients', 'deleteUncheckedKeepLibraryUnknown', 'deleteUncheckedKeepLibraryNoClients']) {
+    assert.doesNotMatch(ja[k], /チェックを外すと/, `ja-JP ${k} should also fit default-unchecked`)
+  }
+  const it = await loadLocale('it-IT')
+  for (const k of ['deleteUncheckedKeepLibraryClients', 'deleteUncheckedKeepLibraryUnknown', 'deleteUncheckedKeepLibraryNoClients']) {
+    assert.doesNotMatch(it[k], /Se deselezionata/, `it-IT ${k} should also fit default-unchecked`)
+  }
+  const ar = await loadLocale('ar-SA')
+  for (const k of ['deleteUncheckedKeepLibraryClients', 'deleteUncheckedKeepLibraryUnknown', 'deleteUncheckedKeepLibraryNoClients']) {
+    assert.doesNotMatch(ar[k], /عند إلغاء التحديد/, `ar-SA ${k} should also fit default-unchecked`)
+  }
 })
 
 test('non-owner deleting a linked project is told the Team Case Library copy stays', async () => {

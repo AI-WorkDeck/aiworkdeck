@@ -42,6 +42,8 @@ class MemorySyncTestMachine {
     final MemoryRemoteRepository remotes;
     final MemoryDocumentService documents;
     MemoryRemote cfg;
+    /** Runs once, right before this machine pushes: what a colleague does at that moment. */
+    Runnable beforeNextPush;
     private long nextId = 1;
 
     MemorySyncTestMachine(Path root, String remoteUrl, MemoryRealm realm) {
@@ -49,7 +51,15 @@ class MemorySyncTestMachine {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         ProjectStorageResolver resolver = new ProjectStorageResolver(props, null);
-        this.repo = new MemoryRepoService(resolver);
+        this.repo = new MemoryRepoService(resolver) {
+            @Override
+            public PushOutcome pushToRemote(String repoKey, String url, String username, String secret) {
+                Runnable first = beforeNextPush;
+                beforeNextPush = null;
+                if (first != null) first.run();
+                return super.pushToRemote(repoKey, url, username, secret);
+            }
+        };
 
         entries = mock(MemoryEntryRepository.class);
         when(entries.findByProjectIdAndScopeIn(any(), any())).thenAnswer(inv -> {

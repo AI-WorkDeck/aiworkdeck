@@ -42,4 +42,19 @@ class MemoryRemoteTextTest {
         String line = MemoryRepoService.oneLine("project/" + bidi + "note" + bidi + ".md");
         assertEquals("project/note.md", line);
     }
+
+    /** A remote whose reason holds nothing readable adds no empty brackets. */
+    @Test
+    void aReasonWithNothingReadableAddsNoBrackets(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {
+        MemoryRealm realm = MemoryRealm.project(1);
+        com.checkba.version.BareHub.init(tmp.resolve("hub.git"));
+        String url = GuardedHub.url(tmp.resolve("hub.git"), realm, (pack, commands) -> commands.forEach(cmd ->
+                cmd.setResult(org.eclipse.jgit.transport.ReceiveCommand.Result.REJECTED_OTHER_REASON, "\u202E\u001B")));
+        MemorySyncTestMachine m = new MemorySyncTestMachine(tmp.resolve("m"), url, realm);
+        m.addEntry("project", "合同", "普通的一条").setUid(java.util.UUID.randomUUID().toString());
+        m.syncNow();
+        MemoryRepoService.PushOutcome out = m.repo.pushToRemote(realm.repoKey(), url, null, null);
+        assertTrue(out.rejected(), out.message());
+        assertTrue(!out.message().contains("()") && !out.message().contains("("), out.message());
+    }
 }
