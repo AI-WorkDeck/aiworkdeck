@@ -8,12 +8,14 @@ import { actionBudgetMs, DEFAULT_ACTION_BUDGET_MS } from '../composables/zetaOff
 
 export const WATCH_TICK_MS = 1000
 /** What one tick counts at most: the night a computer slept is not silence. */
-const COUNT_MAX_MS = 7500
+const COUNT_MAX_MS = 1500
 /** Silent this long: one small question, so a key that changed nothing does not look like a stop. */
 export const STALL_ASK_MS = 2000
 /** From here on "saved" is not said any more; from STALL_TELL_MS on, or later on a slow file, the user is told. */
 export const STALL_DOUBT_MS = 3000
 export const STALL_TELL_MS = 10000
+/** Telling asks for less than giving up does: it goes away by itself when the engine was only slow. */
+export const STALL_TELL_FACTOR = 2
 /** Nothing is taken for stopped earlier than this. Measured: see ref/doc-editor/engine-heap.md. */
 export const STALL_MIN_MS = 60000
 /** The engine answers nothing while it opens or exports the file; other work on the same file is of that order. */
@@ -51,7 +53,7 @@ export function createEngineWatch({ now = Date.now } = {}) {
     asked(ms = 0) {
       const n = gave()
       before ??= silent
-      asked.push({ n, ms, waited: true, at: silent })
+      asked.push({ n, ms, waited: true })
       return n
     },
     /** The engine answered number n, so it has handled everything given before it (it works in order). */
@@ -70,8 +72,10 @@ export function createEngineWatch({ now = Date.now } = {}) {
     longestMs: () => longest,
     /** How long a question has waited by now. A key alone asks nothing. */
     waitedMs: () => (owes() && before !== null ? silent - before : 0),
-    /** The longest wait the work in hand may take. What was asked after sinceMs of silence does not explain that silence. */
-    allowMs: (sinceMs = Infinity) => Math.max(0, ...asked.filter(c => c.at < sinceMs).map(c => c.ms)),
+    /** The longest wait the work in hand may take. */
+    allowMs: () => Math.max(0, ...asked.map(c => c.ms)),
+    /** The same for the one command the engine is at: it works in order, so what waits behind it explains no silence. */
+    inHandMs: () => asked[0]?.ms || 0,
     tick: count,
   }
 }

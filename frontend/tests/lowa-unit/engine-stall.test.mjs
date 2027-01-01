@@ -8,7 +8,8 @@ import { observeLocalContentBackend } from '../../src/utils/localContentProtocol
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
 import * as loadFailure from '../../src/utils/editorLoadFailure.js'
-import { createTypingLedger } from '../../src/utils/unsavedTyping.js'
+import * as typing from '../../src/utils/unsavedTyping.js'
+const { createTypingLedger } = typing
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -45,12 +46,12 @@ function editor(answer = () => ({ success: true }), extra = {}) {
   vm.subscribeHostEvents(transport)
   const gone = vm.onGuestProcessGone
   if (!extra.realRecovery) vm.onGuestProcessGone = async reason => { vm.gone.push(reason); vm.ready = false }
-  else vm.onGuestProcessGone = async reason => { vm.gone.push(reason); await gone(reason) }
+  else vm.onGuestProcessGone = async (reason, how) => { vm.gone.push(reason); await gone(reason, how) }
   return vm
 }
-// lets s seconds pass the way they do in the app: a look every five seconds
+// lets s seconds pass the way they do in the app: a look every second
 async function pass(vm, s, each = () => {}) {
-  for (let i = 0; i < s / 5; i++) { clock += 5000; vm.watchEngine(); await settle(); await each(i) }
+  for (let i = 0; i < s; i++) { clock += 1000; vm.watchEngine(); await settle(); await each(i) }
 }
 const key = vm => vm.say({ type: 'user-input', edit: true })
 const guestTimedOut = { success: false, code: 'EDITOR_RESULT_TIMEOUT', outcomeUnknown: true }
@@ -190,28 +191,28 @@ test('once silent for a while and then answering: from then on this file is give
   let up = false
   const vm = editor(() => (up ? { success: true } : undefined))
   key(vm)
-  await pass(vm, 50) // asked after ten
+  await pass(vm, 50) // asked after two, so 48 seconds without an answer
   up = true
   vm.say({ type: 'modified' }); vm._engineAsked = false
   await vm.executor.executeCommand('get_ui_state', {}, { background: true })
   up = false
   key(vm)
-  await pass(vm, 150)
+  await pass(vm, 185)
   assert.deepEqual(vm.gone, [])
-  await pass(vm, 20)
+  await pass(vm, 10)
   assert.equal(vm.gone.length, 1)
 })
 
 // An arrow key or a click has no answer of its own. The time until something is asked is the user reading, not this
 // file keeping the engine busy; it used to count, and closing a one-page file then waited 40 to 70 seconds.
-const closesAt = async vm => { key(vm); for (let s = 5; s <= 120; s += 5) { clock += 5000; vm._engineWatch.tick(); if (vm.engineSilentForClose()) return s } }
+const closesAt = async vm => { key(vm); for (let s = 1; s <= 120; s++) { clock += 1000; vm._engineWatch.tick(); if (vm.engineSilentForClose()) return s } }
 const arrow = vm => vm.say({ type: 'user-input' })
 test('an arrow key, then reading: the time before the question is not the time this file takes', async () => {
-  for (const wait of [5000, 7480, 30000]) { // on time; a slowed-down page; a computer that slept
+  for (const wait of [1000, 1480, 30000]) { // on time; a slowed-down page; a computer that slept
     let up = true
     const vm = editor(() => (up ? { success: true } : undefined), { _fileWorkMs: 1000 })
     for (let i = 0; i < 3; i++) {
-      arrow(vm); clock += 4980; vm.watchEngine(); clock += wait; vm.watchEngine(); await settle()
+      arrow(vm); clock += 980; vm.watchEngine(); clock += wait; vm.watchEngine(); await settle()
       await pass(vm, 10)
     }
     assert.ok(vm.asked.length >= 3, 'asked ' + vm.asked)
@@ -221,10 +222,10 @@ test('an arrow key, then reading: the time before the question is not the time t
     assert.equal(await closesAt(vm), 20)
   }
 })
-test('an arrow key, nine seconds of reading, then a letter or a command answered at once: not counted either', async () => {
+test('an arrow key, two seconds of reading, then a letter or a command answered at once: not counted either', async () => {
   for (const next of [vm => { key(vm); vm.say({ type: 'modified' }) }, vm => vm.executor.executeCommand('get_selection', {})]) {
     const vm = editor(undefined, { _fileWorkMs: 1000 })
-    arrow(vm); clock += 5000; vm.watchEngine(); clock += 4500; vm._engineWatch.tick()
+    arrow(vm); clock += 1000; vm.watchEngine(); clock += 900; vm._engineWatch.tick()
     await next(vm); await settle()
     arrow(vm); vm.watchEngine()
     assert.equal(vm._fileWorkMs, 1000)
@@ -233,15 +234,15 @@ test('an arrow key, nine seconds of reading, then a letter or a command answered
 test('a question nobody answered, then a sign of life: reading after that is not counted', async () => {
   let reply = guestTimedOut
   const vm = editor(() => reply, { _fileWorkMs: 1000 })
-  arrow(vm); await pass(vm, 10)
+  arrow(vm); await pass(vm, 2)
   vm.say({ type: 'modified' }); reply = { success: true }
   arrow(vm); await pass(vm, 15)
   arrow(vm); vm.watchEngine()
   assert.equal(vm._fileWorkMs, 1000)
 })
-test('a key pressed just before the look is not five seconds of silence', async () => {
+test('a key pressed just before the look is not a second of silence', async () => {
   const vm = editor(() => undefined)
-  clock += 4900; arrow(vm); clock += 100; vm.watchEngine()
+  clock += 900; arrow(vm); clock += 100; vm.watchEngine()
   assert.equal(vm._engineWatch.silentMs(), 100)
 })
 
@@ -423,4 +424,84 @@ test('a second stop is told again, with what the first one lost', async () => {
   assert.equal(vm.untoldLoss(), '')
   await vm.onGuestProcessGone('gone again')
   assert.match(vm.untoldLoss(), /editor\.engineUnsavedLost/)
+})
+
+// dev-board#3178: a stuck engine, and for a minute the bar went on saying "saved" while nothing typed arrived. Three
+// seconds without an answer: not "saved". Ten: told to stop. That goes when the words are in the file, not before.
+const SHOWN = ['saveStateText', 'localContentSaveText', 'loadingOverlayVisible']
+function typist(answer, extra = {}) {
+  const vm = editor(answer, { savedThisSession: true, inputError: '', noticeWordsGone: false, scheduleAnchorCheck() {}, scheduleProvenanceReload() {}, noteViewPosition() {}, scheduleEngineHeapCheck() {},
+    currentRevisionView: () => null, recentLostInputNotice: () => null, $t: (k, p) => k + (p ? JSON.stringify(p) : ''), probeTyping: undefined, ...extra })
+  vm.probeTyping = options.methods.probeTyping.bind(vm)
+  for (const k of SHOWN) Object.defineProperty(vm, k, { get: () => options.computed[k].call(vm) })
+  vm.type = (text, characters = 1) => { for (const c of text) { vm.say({ type: 'user-input', edit: true, characters }); clearTimeout(vm._typingProbeTimer) } }
+  return vm
+}
+const bar = vm => vm.saveStateText.replace('editor.status.', '')
+test('the engine stops: "saved" goes after three seconds, after ten the user is told; slow only: it goes by itself once the words are saved', async () => {
+  let up = false
+  const vm = typist(() => (up ? { success: true } : undefined))
+  assert.equal(bar(vm), 'saved')
+  vm.type('a')
+  await pass(vm, 2); assert.equal(bar(vm), 'saved')
+  await pass(vm, 1); assert.equal(bar(vm), 'processing'); assert.equal(!!vm.engineSilent, false)
+  await pass(vm, 6); assert.equal(bar(vm), 'processing'); assert.equal(!!vm.engineSilent, false)
+  await pass(vm, 1); assert.equal(bar(vm), 'notResponding'); assert.equal(vm.engineSilent, true)
+  up = true
+  const seq = vm._typing.seq()
+  vm.say({ type: 'modified' }); vm._engineAsked = false; vm.dirty = true
+  await pass(vm, 3)
+  assert.equal(vm.engineSilent, true, 'applied, not saved yet'); assert.equal(bar(vm), 'pendingSave')
+  vm.dirty = false; vm.saving = true; await pass(vm, 1)
+  assert.equal(vm.engineSilent, true); assert.equal(bar(vm), 'saving')
+  vm.saving = false; vm._typing.confirm(seq); await pass(vm, 1)
+  assert.equal(vm.engineSilent, false); assert.equal(bar(vm), 'saved')
+})
+test('it answers again and what was typed is not in the text: the notice stays and says to check, nothing says saved', async () => {
+  let up = false
+  const vm = typist(msg => (!up ? undefined : msg.action === 'get_doc_kind' ? { success: true, settled: true, changed: false } : { success: true }))
+  vm.type('abc'); await pass(vm, 12)
+  assert.equal(vm.engineSilent, true)
+  up = true; vm._engineAsked = false; vm._typingProbed = null
+  await pass(vm, 6)
+  assert.equal(vm.engineSilent, true); assert.equal(vm.engineWordsMissing, true); assert.equal(bar(vm), 'wordsNotSaved')
+  await pass(vm, 60); assert.equal(bar(vm), 'wordsNotSaved')
+})
+test('opened again by itself: the notice starts with how many characters are missing, and the bar says so', async () => {
+  for (const [keys, want] of [
+    [vm => vm.type('mnopq'), 'engineWordsLostCount{"count":5}'],
+    [vm => { vm.type('z', 0); vm.type('mnopq') }, 'engineWordsLostCount{"count":5}'], // the undo it stopped on
+    [vm => { vm.type('mn'); vm.type('\b', null); vm.type('q') }, 'engineWordsLost']]) {
+    const vm = typist(() => undefined, { realRecovery: true, remountEditor: async () => { vm.remounts++; vm.ready = false } })
+    keys(vm); await pass(vm, 61)
+    assert.equal(vm.remounts, 1)
+    vm.ready = true; vm.statusKey = 'ready'; await vm.afterEngineRenewed()
+    assert.ok(vm.engineNotice.startsWith('editor.' + want), vm.engineNotice)
+    assert.doesNotMatch(vm.engineNotice, /engineWordsUnsure/)
+    assert.equal(bar(vm), 'wordsNotSaved')
+  }
+})
+test('a slow file, a long command in hand, a file that cannot be edited: not told that the editor does not respond', async () => {
+  const slow = typist(() => undefined, { _fileWorkMs: 20000 })
+  slow.type('a'); await pass(slow, 38)
+  assert.equal(!!slow.engineSilent, false); assert.equal(bar(slow), 'processing')
+  await pass(slow, 4); assert.equal(slow.engineSilent, true)
+  const long = typist(() => undefined)
+  long.executor.executeCommand('sheet_sort_range', {}); await pass(long, 60)
+  assert.equal(!!long.engineSilent, false); assert.equal(bar(long), 'processing')
+  const read = typist(() => undefined, { canWrite: false })
+  read.say({ type: 'user-input' }); await pass(read, 30)
+  assert.equal(!!read.engineSilent, false); assert.equal(!!read.engineWaiting, false)
+})
+test('the last save went to a copy: "saved to the copy" is not said either while the engine does not answer', async () => {
+  const vm = typist(() => undefined, { dirty: true, savedCopyName: 'b.docx' })
+  assert.match(bar(vm), /^savedToCopy/)
+  vm.type('a'); await pass(vm, 4)
+  assert.equal(bar(vm), 'pendingSave')
+})
+test('how many characters a key puts in', () => {
+  const n = (key, o = {}) => typing.charactersOf({ key, keyCode: 0, ...o })
+  for (const k of ['a', '中', ' ', '😀']) assert.equal(n(k), 1, k)
+  for (const k of ['z', 'Z', 'y', 'b']) assert.equal(n(k, { metaKey: true }), 0, k)
+  for (const [k, o] of [['Enter'], ['Backspace'], ['Process', { keyCode: 229 }], ['v', { ctrlKey: true }], ['a', { isComposing: true }]]) assert.equal(n(k, o), null, k)
 })

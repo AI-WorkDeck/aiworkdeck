@@ -84,7 +84,7 @@ test('typing on and saving below that notice: still no "saved" beside it until t
     const uploads = vm.uploads
     await typedAndSaved(vm)
     assert.equal(vm.uploads, uploads + 1)
-    assert.match(vm.saveStateText, /status\.noPendingChanges/)
+    assert.match(vm.saveStateText, LOST.test(vm.engineNotice) ? /status\.wordsNotSaved/ : /status\.noPendingChanges/)
     vm.engineNotice = ''
     assert.match(vm.saveStateText, /status\.saved/)
   }
@@ -357,7 +357,7 @@ test('which keys may change the text', () => {
 
 test('the editor page marks those keys, and only keys', () => {
   const page = readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
-  assert.match(page, /type: 'user-input', \.\.\.\(event === 'keydown' && keyMayChangeText\(e\) \? \{ edit: true \} : \{\}\)/)
+  assert.match(page, /type: 'user-input', \.\.\.\(event === 'keydown' && keyMayChangeText\(e\) \? \{ edit: true, characters: charactersOf\(e\) \} : \{\}\)/)
 })
 
 // dev-board#2775 + #3196: the last save went to a copy, the file itself was not written
