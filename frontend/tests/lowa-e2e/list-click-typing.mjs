@@ -290,12 +290,15 @@ try {
       await page.keyboard.press('Enter'); await sleep(200); await settled()
       assert.ok((await strings(id)).includes(k.join('')), 'in the saved file: ' + (await strings(id)).filter((t) => t.includes(k[0]) || t.includes(k[2])))
     })
-    for (const button of [false, true, true, true]) await check(`three cells marked, typing${button ? ', "Try again"' : ''}, typing on`, async () => {
+    // a column of their own, from the top: further down the drag would end on the sheet tabs, which mark no cells
+    for (const [round, button] of [false, true, true, true].entries()) await check(`three cells marked, typing${button ? ', "Try again"' : ''}, typing on`, async () => {
       const k = [mark(), mark()], steps = []
-      const note = async (what) => { const s = await state(); steps.push([what, uploads[id], s.status, s.dirty, s.saving, s.cell, (await strings(id)).filter((t) => t.includes(k[0]) || t.includes(k[1])).join()].join(' ')) }
-      await nextCell(); const x = box.x + 330, y = box.y + box.h * 0.3 + (row - 1) * 20; row += 2
+      const note = async (what) => { const s = await state(); steps.push([what, await ed(async (e) => (await e.executor.executeCommand('sheet_get_active_cell', {})).address), uploads[id], s.status, s.dirty, s.saving, s.cell, s.told, (await strings(id)).filter((t) => t.includes(k[0]) || t.includes(k[1])).join()].join(' ')) }
+      const x = box.x + 580, y = box.y + box.h * 0.2 + round * 100
+      await page.mouse.click(x, y); await sleep(600)
       await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 20, { steps: 4 }); await page.mouse.move(x, y + 40, { steps: 4 }); await page.mouse.up(); await sleep(400)
       await page.keyboard.type(k[0], { delay: 30 }); await sleep(1200); await note('typed')
+      assert.ok((await state()).cell, 'the letters are in a cell being typed into: ' + steps)
       if (button) await tryAgain()
       await sleep(1500); await note('before typing on')
       await page.keyboard.type(k[1], { delay: 30 }); await sleep(300); await note('typed on')
