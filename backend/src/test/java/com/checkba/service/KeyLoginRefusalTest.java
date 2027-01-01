@@ -24,6 +24,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.slf4j.LoggerFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import javax.crypto.Mac;
 import java.security.NoSuchAlgorithmException;
@@ -78,6 +79,12 @@ class KeyLoginRefusalTest {
 
     @BeforeEach
     void setUp() {
+        c = controller(true);
+        logged.start();
+        root().addAppender(logged);
+    }
+
+    private AuthController controller(boolean bridgeOpen) {
         Map<Long, User> users = new ConcurrentHashMap<>();
         AtomicLong ids = new AtomicLong();
         UserRepository repo = mock(UserRepository.class);
@@ -101,12 +108,10 @@ class KeyLoginRefusalTest {
         when(tokens.issue(any(), any(), any())).thenReturn(new DeviceTokenService.IssuedToken(1L, "awdt_test"));
         UserSessionService sessions = mock(UserSessionService.class);
         UserService userService = new UserService(repo, sessions);
-        AwdkLoginService site = new AwdkLoginService(true, "https://site.invalid", this::site, bindings,
+        AwdkLoginService site = new AwdkLoginService(bridgeOpen, "https://site.invalid", this::site, bindings,
                 userService, tokens, mock(PlatformAiKeyService.class), new RelayClientSigner("", false));
-        c = new AuthController(userService, null, mock(AdminAccessService.class), tokens, guard, site, null, null,
+        return new AuthController(userService, null, mock(AdminAccessService.class), tokens, guard, site, null, null,
                 null, sessions, false, null, mock(AccountDeletionService.class), null);
-        logged.start();
-        root().addAppender(logged);
     }
 
     @AfterEach
@@ -232,6 +237,75 @@ class KeyLoginRefusalTest {
         assertLocked(login("awdk_wrong_next", OFFICE));
     }
 
+    /** 分钟数 → 那时候来的 Key。旧的几份到期后重新核对、仍然无效，不再加一次，但十分钟内答过无效的照样算数。 */
+    private void arrive(double minute, String key) {
+        now.set(1_000_000 + Math.round(minute * MINUTE));
+        assertInvalid(login("awdk_" + key, OFFICE));
+    }
+
+    private void fourKeysRefusedAgainAfterTheyExpired() {
+        arrive(0, "a"); arrive(1, "b"); arrive(2, "c"); arrive(9.9, "d");
+        arrive(10, "a"); arrive(11, "b"); arrive(12, "c"); arrive(19.9, "d");
+    }
+
+    @Test
+    void keysRefusedAgainAfterTheyExpiredStillCountTowardsTheLock() {
+        fourKeysRefusedAgainAfterTheyExpired();
+        arrive(20, "e");
+        // a 在第 20 分钟又到期了，十分钟内答过无效的是 b、c、d、e
+        arrive(20.1, "f");
+        int before = asked.size();
+        valid.add("awdk_right");
+        assertLocked(login("awdk_right", OFFICE));
+        assertEquals(before, asked.size());
+        now.addAndGet(AuthAbuseGuard.LOCKOUT.toMillis());
+        assertEquals(0, login("awdk_right", OFFICE).get("code"), "到时间就放行");
+        for (int i = 1; i < LIMIT; i++) assertInvalid(login("awdk_later" + i, OFFICE));
+        assertEquals(0, login("awdk_right", OFFICE).get("code"), "放行后重新给满");
+    }
+
+    /** 同样的情形，几份新的同时来：名额也按十分钟内答过无效的算，只放过还差的那一份。 */
+    @Test
+    void newKeysAtTheSameTimeGetOnlyTheSlotsThatAreLeft() throws Exception {
+        fourKeysRefusedAgainAfterTheyExpired();
+        now.addAndGet(5_000);
+        int before = asked.size(), people = 12;
+        beforeAnswer = () -> {
+            for (int i = 0; i < 1_000 && guard.waitingForSlot(OFFICE, ENTRY) < people - 1; i++) pause();
+        };
+        List<Map<String, Object>> replies = burst(people, i -> login("awdk_new" + i, OFFICE));
+        assertEquals(before + 1, asked.size());
+        assertEquals(people - 1, replies.stream().filter(r -> "locked".equals(r.get("kind"))).count());
+    }
+
+    /** 随机来 {@value #LIMIT} 份以内和以外的 Key：没锁的时候，十分钟内答过无效的不同 Key 从不到上限。 */
+    @Test
+    void neverAsManyDifferentRefusedKeysInTenMinutesWithoutALock() {
+        var random = new java.util.Random(7);
+        int locks = 0;
+        for (int round = 0; round < 300; round++) {
+            String from = "10.0." + round / 250 + "." + round % 250;
+            int keys = 1 + random.nextInt(9);
+            Map<String, Long> refusedAt = new java.util.HashMap<>();
+            for (int step = 0; step < 80; step++) {
+                now.addAndGet(random.nextInt(4) == 0 ? random.nextInt(600_001) : random.nextInt(60_000));
+                String key = "awdk_" + random.nextInt(keys);
+                int before = asked.size();
+                Map<String, Object> reply = login(key, from);
+                refusedAt.values().removeIf(at -> now.get() - at >= AuthAbuseGuard.REFUSED_KEY_MEMORY.toMillis());
+                if ("locked".equals(reply.get("kind"))) {
+                    locks++;
+                    assertTrue(keys >= LIMIT, "只有 " + keys + " 份，不该锁");
+                    continue;
+                }
+                if (asked.size() == before) continue; // 重复来的，锁着也先答「无效」
+                assertTrue(refusedAt.size() < LIMIT, "十分钟内已经有 " + refusedAt.size() + " 份，还去问官网");
+                refusedAt.put(key, now.get());
+            }
+        }
+        assertTrue(locks > 100, "锁过 " + locks + " 次");
+    }
+
     @Test
     void differentInvalidKeysAtTheSameTimeLock() throws Exception {
         int people = 40;
@@ -290,6 +364,29 @@ class KeyLoginRefusalTest {
         for (int i = 0; i < LIMIT; i++) assertNull(login("awdk_right", OFFICE).get("kind"), "说不准是不是 Key 无效，不能叫人别再试");
         assertEquals(LIMIT, asked.size());
         assertLocked(login("awdk_right", OFFICE));
+    }
+
+    /** 没有人再来，到期的记录和失败计数也会清掉，不一直留在内存里。 */
+    @Test
+    void expiredRecordsAreDroppedWithoutAnotherSignIn() {
+        Object attempts = ReflectionTestUtils.getField(guard, "attempts");
+        Map<?, ?> counted = (Map<?, ?>) ReflectionTestUtils.getField(attempts, "states");
+        login("awdk_old", OFFICE);
+        for (int i = 0; i < LIMIT; i++) login("awdk_wrong" + i, ELSEWHERE);
+        now.addAndGet(AuthAbuseGuard.REFUSED_KEY_MEMORY.toMillis() - 1);
+        guard.forgetExpiredKeys();
+        assertEquals(1 + LIMIT, guard.refusedKeys.size());
+        assertEquals(2, counted.size());
+        now.addAndGet(2);
+        guard.forgetExpiredKeys();
+        assertEquals(0, guard.refusedKeys.size());
+        assertEquals(0, counted.size());
+    }
+
+    @Test
+    void theClearingRunsOnASchedule() throws Exception {
+        assertEquals(MINUTE, AuthAbuseGuard.class.getDeclaredMethod("forgetExpiredKeys")
+                .getAnnotation(org.springframework.scheduling.annotation.Scheduled.class).fixedDelay());
     }
 
     // ==================== 满了就照原来的办法计数 ====================
@@ -358,6 +455,17 @@ class KeyLoginRefusalTest {
             assertFalse(line.contains("awdk_secret"), line);
             assertFalse(line.matches(".*[0-9a-f]{32}.*"), line);
         }
+    }
+
+    /** 这台服务器没开桥接：回话照旧，也留一行。 */
+    @Test
+    void aClosedBridgeLeavesOneLineToo() {
+        c = controller(false);
+        Map<String, Object> reply = login("awdk_secret_old", OFFICE);
+        assertEquals(Set.of("code", "message"), reply.keySet());
+        assertEquals(List.of("awdk-login refused reason=closed source=" + OFFICE), logged.list.stream()
+                .map(ILoggingEvent::getFormattedMessage).filter(l -> l.startsWith("awdk-login refused")).toList());
+        assertEquals(0, asked.size());
     }
 
     /** 账号密码登录照旧每次都计数，回话里也没有新加的键。 */

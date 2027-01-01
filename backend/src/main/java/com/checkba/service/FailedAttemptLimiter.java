@@ -6,6 +6,7 @@ package com.checkba.service;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -62,9 +63,19 @@ public final class FailedAttemptLimiter {
      * @param locked  锁定期内抛什么
      * @param busy    等不到名额时抛什么
      */
-    public synchronized ReservedAttempt reserve(String key, String account,
-                                                Supplier<? extends RuntimeException> locked,
-                                                Supplier<? extends RuntimeException> busy) {
+    public ReservedAttempt reserve(String key, String account,
+                                   Supplier<? extends RuntimeException> locked,
+                                   Supplier<? extends RuntimeException> busy) {
+        return reserve(key, account, Set::of, locked, busy);
+    }
+
+    /**
+     * @param alsoFailed 这里的失败数之外、别处还记着刚失败过的账号：占名额和判断锁定时一并算上，
+     *                   已经在失败数里的不重复算。在本类的锁里调用，不能反过来再调本类
+     */
+    synchronized ReservedAttempt reserve(String key, String account, Supplier<Set<String>> alsoFailed,
+                                         Supplier<? extends RuntimeException> locked,
+                                         Supplier<? extends RuntimeException> busy) {
         purge();
         State state = states.computeIfAbsent(key, k -> new State());
         long deadline = System.nanoTime() + MAX_WAIT.toNanos();
@@ -72,7 +83,7 @@ public final class FailedAttemptLimiter {
             long now = nowMillis.getAsLong();
             if (state.lockedUntil > now) throw locked.get();
             if (now - state.lastFailureAt > failureWindowMillis) state.failures.clear();
-            if (state.failed() + state.inFlight < maxFailures) break;
+            if (state.failed(alsoFailed.get()) + state.inFlight < maxFailures) break;
             long left = (deadline - System.nanoTime()) / 1_000_000;
             if (left <= 0 || state.waiting >= MAX_WAITING) throw busy.get();
             state.waiting++;
@@ -87,8 +98,8 @@ public final class FailedAttemptLimiter {
         }
         state.inFlight++;
         return new ReservedAttempt(
-                () -> settle(key, state, () -> fail(state, account, false)),
-                () -> settle(key, state, () -> fail(state, account, true)),
+                () -> settle(key, state, () -> fail(state, account, false, alsoFailed)),
+                () -> settle(key, state, () -> fail(state, account, true, alsoFailed)),
                 () -> settle(key, state, () -> { if (account != null) state.failures.remove(account); }),
                 () -> settle(key, state, () -> { }));
     }
@@ -101,13 +112,15 @@ public final class FailedAttemptLimiter {
     }
 
     /** @param once 同一份凭据窗口里已经计过就不再计，也不延长窗口 */
-    private void fail(State state, String account, boolean once) {
+    private void fail(State state, String account, boolean once, Supplier<Set<String>> alsoFailed) {
         long now = nowMillis.getAsLong();
         if (now - state.lastFailureAt > failureWindowMillis) state.failures.clear();
-        if (once && account != null && state.failures.containsKey(account)) return;
-        state.failures.merge(account == null ? "" : account, 1, Integer::sum);
-        state.lastFailureAt = now;
-        if (state.failed() >= maxFailures) {
+        if (!once || account == null || !state.failures.containsKey(account)) {
+            state.failures.merge(account == null ? "" : account, 1, Integer::sum);
+            state.lastFailureAt = now;
+        }
+        // 已经锁着就不再往后延：锁定那一刻还在核对的几份可能稍后才出结果
+        if (state.lockedUntil <= now && state.failed(alsoFailed.get()) >= maxFailures) {
             state.lockedUntil = now + lockoutMillis;
             state.failures.clear(); // 锁定期满后重新给满额尝试次数
         }
@@ -117,6 +130,12 @@ public final class FailedAttemptLimiter {
         long now = nowMillis.getAsLong();
         if (states.size() <= PURGE_THRESHOLD || now - lastPurgeAt < 1_000 && lastPurgeAt != Long.MIN_VALUE) return;
         lastPurgeAt = now;
+        forgetExpired();
+    }
+
+    /** 窗口已过、也没锁着的全部清掉，不等同一个键再来。 */
+    synchronized void forgetExpired() {
+        long now = nowMillis.getAsLong();
         states.values().removeIf(s -> s.idle() && s.lockedUntil <= now && now - s.lastFailureAt > failureWindowMillis);
     }
 
@@ -128,8 +147,9 @@ public final class FailedAttemptLimiter {
         long lastFailureAt;
         long lockedUntil;
 
-        int failed() {
-            return failures.values().stream().mapToInt(Integer::intValue).sum();
+        int failed(Set<String> alsoFailed) {
+            return failures.values().stream().mapToInt(Integer::intValue).sum()
+                    + (int) alsoFailed.stream().filter(account -> !failures.containsKey(account)).count();
         }
 
         boolean idle() {

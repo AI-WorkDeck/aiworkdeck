@@ -83,12 +83,13 @@
     护栏 `AttemptCountTest`、`FailedAttemptLimiterTest`。
     **awdk-login 走 `reserveKeyLogin`**：同一来源的同一份 Key，官网明确答过无效（只认 401）以后，再来直接回「无效」，不问官网、不再计数
     （`RefusedKeys`），所以一台拿着失效 Key 反复试的电脑锁不住同一办公室的人；不同的 Key 照旧每份计一次，到数就锁。
-    只在内存里存「来源 + Key」的 HMAC 摘要，密钥随进程启动随机生成，到期重新核对、重复来试不延长，按来源和总数各有上限；满了或算不出就照原来的办法每次计数。
+    期限内答过无效的每一份都一直占着一个失败数（`FailedAttemptLimiter.reserve` 的 `alsoFailed`），占名额和判断锁定都算：到期后重新核对、仍然无效的那一份不再加一次（否则几台旧电脑轮流到期就会锁住大家），但失败窗口清零不能把它漏掉。
+    只在内存里存「来源 + Key」的 HMAC 摘要，密钥随进程启动随机生成，到期重新核对、重复来试不延长，按来源和总数各有上限；满了或算不出就照原来的办法每次计数。到期的每分钟清一次（`AuthAbuseGuard.forgetExpiredKeys`）。
     超时、限速、官网报错、403 都不记。这条只用在 awdk-login，不许搬到密码和验证码登录上（那里的「同一份」就是在猜）。
     计数与记录都是每个进程各记各的，重启清空；前面放多个后端进程时，同一份 Key 在每个进程各核一次、各计一次。
     剩下的情况：一个办公室有多台电脑各拿不同的失效 Key，仍会锁住大家，要靠桌面端收到 `invalid` 就停。
     锁的是来源地址，不是哪个账号：这一处的锁定文案用 `keyLoginLockedOut`，不说「该账号」，也不带「登录」二字（账户类报错带了会被当成登录失效）；密码和验证码登录的锁定文案不变。
-    每次没成都有一行 `awdk-login refused reason=<invalid|repeat|locked|busy|unavailable> source=<来源>`，重复来试的也有，告警按它数；不写 Key 和摘要。
+    每次没成都有一行 `awdk-login refused reason=<invalid|repeat|locked|busy|unavailable|closed> source=<来源>`，重复来试的也有，告警按它数；不写 Key 和摘要。
     护栏 `KeyLoginRefusalTest`、`RefusedKeysTest`。
     `account-login` 同款，并且**多排除一类**：`CONFLICT`（`phone_binding_required`，过了补绑硬期限）
     的用户凭据本来就是对的，锁他没有意义。

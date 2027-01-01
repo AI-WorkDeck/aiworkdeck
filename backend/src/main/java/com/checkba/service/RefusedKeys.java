@@ -106,6 +106,19 @@ final class RefusedKeys {
         return true;
     }
 
+    /** 这个来源期限内被答过无效的各份摘要，最多 {@value #MAX_PER_SOURCE} 份。 */
+    synchronized Set<String> recent(String source) {
+        forgetExpired(source, nowMillis.getAsLong());
+        Map<String, Long> mine = refused.get(source);
+        return mine == null ? Set.of() : Set.copyOf(mine.keySet());
+    }
+
+    /** 到期的全部清掉，不等同一来源再来。 */
+    synchronized void forgetExpired() {
+        long now = nowMillis.getAsLong();
+        refused.values().removeIf(mine -> withoutExpired(mine, now) == null);
+    }
+
     private boolean isRefused(String source, String digest) {
         forgetExpired(source, nowMillis.getAsLong());
         Map<String, Long> mine = refused.get(source);
@@ -119,7 +132,7 @@ final class RefusedKeys {
     private void purge(long now) {
         if (lastPurgeAt != Long.MIN_VALUE && now - lastPurgeAt < 1_000) return;
         lastPurgeAt = now;
-        refused.values().removeIf(mine -> withoutExpired(mine, now) == null);
+        forgetExpired();
     }
 
     private Map<String, Long> withoutExpired(Map<String, Long> mine, long now) {

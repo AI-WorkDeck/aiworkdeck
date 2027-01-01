@@ -77,8 +77,8 @@ public class HttpAccountTransport implements AccountTransport {
             return new Reply(Reply.NETWORK_FAILURE, null);
         } catch (Exception e) {
             // 上层只会给用户一句「无法连接服务器」，具体死因必须留在日志里，否则无从排查。
-            // URL 可以打，Key 只在 header 里，不会随异常信息泄露
-            log.debug("账户请求失败 {} {}: {}", method, url, e.toString());
+            // URL 可以打；异常只写类名：请求头的值不合规时，JDK 的异常文字会把整个值（Key 就在里面）带出来
+            log.debug("账户请求失败 {} {}: {}", method, url, e.getClass().getName());
             return new Reply(Reply.networkStatus(CompanyNetworkBlock.of(e)), null);
         }
     }
@@ -120,7 +120,7 @@ public class HttpAccountTransport implements AccountTransport {
             Thread.currentThread().interrupt();
             return new Reply(Reply.NETWORK_FAILURE, null);
         } catch (Exception e) {
-            log.debug("账户 multipart 请求失败 {} {}: {}", method, url, e.toString());
+            log.debug("账户 multipart 请求失败 {} {}: {}", method, url, e.getClass().getName());
             return new Reply(Reply.networkStatus(CompanyNetworkBlock.of(e)), null);
         }
     }

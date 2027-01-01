@@ -5,6 +5,7 @@ package com.checkba.service;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -180,13 +181,8 @@ public class AuthAbuseGuard {
      * @param account 实际核对的账号；认不出账号的入口传 null
      */
     public ReservedAttempt reserveAttempt(String ip, String entry, String account) {
-        return reserve(ip, entry, account, AuthAbuseGuard::lockedOut);
-    }
-
-    private ReservedAttempt reserve(String ip, String entry, String account,
-                                    java.util.function.Supplier<IllegalArgumentException> locked) {
         if (localMode) return ReservedAttempt.UNLIMITED;
-        return attempts.reserve(loginKey(ip, entry), account, locked, AuthAbuseGuard::busy);
+        return attempts.reserve(loginKey(ip, entry), account, AuthAbuseGuard::lockedOut, AuthAbuseGuard::busy);
     }
 
     private static IllegalArgumentException busy() {
@@ -204,6 +200,9 @@ public class AuthAbuseGuard {
      * {@link #reserveAttempt} 用在账户 Key 上的写法：同一来源的同一份 Key 只计一次失败，不同的 Key 照旧每份计一次。
      * 客户端不知道自己的 Key 已经失效时会一直拿它来试，逐次计数会把同一办公室的其他人一起锁在外面。
      *
+     * <p>记着的每一份都占一个失败数，与失败窗口清没清零无关：到期后重新核对、仍然无效的那一份不再加一次，
+     * 但期限内答过无效的不同 Key 一到上限就锁。
+     *
      * <p>官网明确答了无效就 {@link ReservedAttempt#keepOnce()}，其余结果照 {@link #reserveAttempt} 了结；
      * 记不下来（条数满、摘要算不出）时 {@code keepOnce} 等同 {@code keep}。
      *
@@ -213,7 +212,8 @@ public class AuthAbuseGuard {
         if (localMode) return ReservedAttempt.UNLIMITED;
         String source = ip == null ? "-" : ip;
         String digest = refusedKeys.digest(source, key == null ? "" : key.trim());
-        if (digest == null) return reserve(ip, entry, null, AuthAbuseGuard::keyLoginLockedOut);
+        if (digest == null) return attempts.reserve(loginKey(ip, entry), null,
+                AuthAbuseGuard::keyLoginLockedOut, AuthAbuseGuard::busy);
         switch (refusedKeys.begin(source, digest)) {
             case REFUSED -> throw new KeyAlreadyRefused();
             case BUSY -> throw busy();
@@ -221,7 +221,8 @@ public class AuthAbuseGuard {
         }
         ReservedAttempt slot;
         try {
-            slot = reserve(ip, entry, digest, AuthAbuseGuard::keyLoginLockedOut);
+            slot = attempts.reserve(loginKey(ip, entry), digest, () -> refusedKeys.recent(source),
+                    AuthAbuseGuard::keyLoginLockedOut, AuthAbuseGuard::busy);
         } catch (RuntimeException e) {
             refusedKeys.done(digest);
             throw e;
@@ -239,6 +240,13 @@ public class AuthAbuseGuard {
         } finally {
             refusedKeys.done(digest);
         }
+    }
+
+    /** 到期的摘要不等下一次登录才清：每分钟清一次，失败计数里的也在内。 */
+    @Scheduled(fixedDelay = 60_000)
+    void forgetExpiredKeys() {
+        refusedKeys.forgetExpired();
+        attempts.forgetExpired();
     }
 
     /** 测试用：这个来源在这个入口有几个请求在等名额。 */

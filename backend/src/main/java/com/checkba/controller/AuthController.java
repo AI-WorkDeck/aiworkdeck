@@ -398,8 +398,7 @@ public class AuthController {
             keyLoginRefused(result, e.getMessage(), keyRefused ? "invalid" : null, counted ? "invalid" : "unavailable", ip);
         } catch (IllegalArgumentException e) {
             // 开关关闭等业务态
-            result.put("code", 1);
-            result.put("message", e.getMessage());
+            keyLoginRefused(result, e.getMessage(), null, "closed", ip);
         } finally {
             attempt.close();
         }
