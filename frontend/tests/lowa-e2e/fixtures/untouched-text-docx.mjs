@@ -188,6 +188,15 @@ const moved = (gone, before = r('前文')) => one(p(before + gone) + sentence(tr
 const marked = (kind, inner, name = 'move7') => { const id = ++ids; return `<w:${kind}RangeStart w:id="${id}" w:author="张三" w:date="2026-12-01T00:00:00Z" w:name="${name}"/>${inner}<w:${kind}RangeEnd w:id="${id}"/>` }
 const came = (words, name, author) => marked('moveFrom', tracked('moveFrom', r(words), author), name)
 const wentAndGone = (words, name, by, author) => marked('moveTo', tracked('moveTo', tracked('del', d(words), by), author), name)
+/** A row of a table moved down, as Word writes it: each paragraph's end moved with its words, one range over the cells. */
+const rowsMoved = () => {
+  const end = kind => `<w:rPr><w:${kind} ${by()}/></w:rPr>`
+  const row = kind => `<w:tr><w:trPr><w:${kind === 'moveTo' ? 'ins' : 'del'} ${by()}/></w:trPr>${['移甲', '移乙'].map(words => cell(p(tracked(kind, r(words)), end(kind)))).join('')}</w:tr>`
+  const over = (kind, id) => row(kind).replace(`<w:${kind} `, '\0').replace('</w:pPr>', `</w:pPr><w:${kind}RangeStart w:id="${id}" w:author="张三" w:date="2026-12-01T00:00:00Z" w:name="move3"/>`).replace('\0', `<w:${kind} `) + `<w:${kind}RangeEnd w:id="${id}"/>`
+  return table([[p(r('留甲')), p(r('留乙'))]]).replace('<w:tr>', () => over('moveFrom', 71) + '<w:tr>').replace('</w:tbl>', () => over('moveTo', 72) + '</w:tbl>')
+}
+/** Three paragraphs in one range, the first and the last in part. */
+const acrossParagraphs = (kind, made = r) => { const end = `<w:rPr><w:${kind} ${by('李四')}/></w:rPr>`, part = words => tracked(kind, made(words), '李四'); return marked(kind, part('头段尾') + '\0' + part('中段') + '\0' + part('尾段头')).split('\0').map((inner, i) => [inner, i < 2 ? end : '']) }
 const settledMove = async (action, left) => {
   const file = first => { ids = 900; return one(p(r('前文') + first()) + p(r('又一段') + tracked('moveFrom', tracked('ins', r('另一处')), '李四')) + p(r('最后一段'))) }
   return [[`added and moved away: ${action}`, await file(() => tracked('moveFrom', tracked('ins', r('加了又挪')), '李四')), true, [['resolve', { text: '加了又挪', action }]], await file(left)]]
@@ -359,6 +368,9 @@ export const cases = async () => [
   ['moved away and deleted there, typed in between and words taken out since', await one(p(r('前文') + came('挪走的一整句话') + r('后文')) + p(r('到') + wentAndGone('挪走的一整句话', 'move7', '李四') + r('尾')) + p(r('最后一段'))), true,
     [UNTRACKED, ['find_navigate', { keyword: '一整', occurrence: 2 }], ['collapse_selection', { to: 'end' }], ['insert_at_cursor', { text: '新' }],
       ['find_navigate', { keyword: '走的', occurrence: 2 }], ['delete_selection', {}]], await one(p(r('前文') + came('挪走的一整句话') + r('后文')) + p(r('到') + marked('moveTo', tracked('moveTo', tracked('del', d('挪一整'), '李四')) + r('新') + tracked('moveTo', tracked('del', d('句话'), '李四'))) + r('尾')) + p(r('最后一段')))],
+  ['row of a table moved down', await one(rowsMoved() + p(r('最后一段'))), true],
+  ['added and moved away, three paragraphs in one range', await one(acrossParagraphs('moveFrom', words => tracked('ins', r(words))).map(([inner, end], i) => p((i ? '' : r('前')) + inner + (i < 2 ? '' : r('留')), end)).join('')
+    + p(r('隔')) + acrossParagraphs('moveTo').map(([inner, end], i) => p(inner + (i < 2 ? '' : r('处')), end)).join('') + p(r('最后一段'))), true],
   ['added and moved away, other words deleted where it went', await one(p(tracked('del', d('删一')) + wentAndGone('。')) + p(marked('moveFrom', tracked('moveFrom', tracked('ins', r('加了又挪'))))) + p(r('最后一段'))), true],
   ...await settledMove('accept', () => ''), ...await settledMove('reject', () => tracked('ins', r('加了又挪'))),
   ...await settledAgain('accept', () => ''), ...await settledAgain('reject', () => tracked('ins', r('先加后删'))),
@@ -460,6 +472,7 @@ export async function movesIn(bytes) {
     else if (edge) ranges.delete(side + named('id'))
     else for (const [range, at] of ranges.values()) if (inside.includes(at)) range[at] += words
   }
+  for (const [range, at] of ranges.values()) range[at] += ' (no end)'
   return Object.values(ends).map(({ From = '(nowhere)', To = '(nowhere)' }) => From + ' > ' + To).sort()
 }
 

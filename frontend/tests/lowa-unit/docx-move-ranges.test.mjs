@@ -68,6 +68,17 @@ test('text with words taken out of its middle keeps its place, whole or in piece
   assert.deepEqual(saved(file, twice), [twice, true])
 })
 
+test('a start without an end before the whole range by its name is made one with it, and nothing else is', () => {
+  const lone = (side, id, name = 'move7') => `<w:move${side}RangeStart w:id="${id}"${BY} w:name="${name}"/>`, end = (side, id) => `<w:move${side}RangeEnd w:id="${id}"/>`
+  for (const [side, came] of [['From', from], ['To', to]]) {
+    const other = side === 'From' ? 'To' : 'From', whole = p(range(other, 9, 'move7', (side === 'From' ? to : from)(r('头中尾'))))
+    const written = (first, second) => p(first + came(r('头'))) + p(came(r('中'))) + p(second + came(r('尾')) + end(side, 3)) + whole
+    assert.deepEqual(saved('', written(lone(side, 1), lone(side, 3))), [written(lone(side, 3), ''), false])
+    // Another name, or already one range: as it was.
+    for (const xml of [written(lone(side, 1, 'move8'), lone(side, 3)), written(lone(side, 3), '')]) assert.deepEqual(saved('', xml), [xml, false])
+  }
+})
+
 test('a place that cannot be told is not guessed', () => {
   for (const went of [to(del(d('别的字'))), to(del(d('挪走'))) + to(r('新挪来的')) + to(del(d('挪走')))]) {
     assert.deepEqual(saved(file, engine(went)), [engine(went), true])

@@ -76,6 +76,26 @@ function placeOf({ author, words: wanted }, changes) {
   return parts.length === 1 ? parts[0] : undefined
 }
 
+/** Of a move over several paragraphs or cells the engine writes a start without an end and then a whole range by the same name: one range again, from the first start on. */
+function joinStarts(xml) {
+  const edits = []
+  for (const side of ['From', 'To']) {
+    const ends = new Set([...xml.matchAll(new RegExp(`<w:move${side}RangeEnd\\s[^>]*>`, 'g'))].map(([tag]) => attr(tag, 'w:id')))
+    const first = new Map()
+    for (const m of xml.matchAll(new RegExp(`<w:move${side}RangeStart\\s[^>]*>`, 'g'))) {
+      const name = attr(m[0], 'w:name'), id = attr(m[0], 'w:id'), start = first.get(name)
+      if (!ends.has(id)) { if (!start) first.set(name, m) }
+      else if (start) {
+        edits.push([start.index, start[0], start[0].replace(/(\sw:id=")[^"]*/, (all, head) => head + id)], [m.index, m[0], ''])
+        first.delete(name)
+      }
+    }
+  }
+  let out = '', done = 0
+  for (const [at, tag, text] of edits.sort((a, b) => a[0] - b[0])) { out += xml.slice(done, at) + text; done = at + tag.length }
+  return out + xml.slice(done)
+}
+
 /**
  * Word shows a move by the two ranges that say where it starts and where it goes, under one name. Of text that was deleted
  * again where it went, the engine writes the first one only, or after a switch of the view of changes neither; of text
@@ -84,6 +104,7 @@ function placeOf({ author, words: wanted }, changes) {
  */
 export function pairMoves(xml, moves, lost = () => {}) {
   if (!xml.includes('<w:moveFrom')) return xml
+  xml = joinStarts(xml)
   const { changes, ranges, covers } = movesOf(xml), edits = []
   const inside = range => changes.filter(change => covers(range, change))
   const at = { From: changes.filter(c => c.side === 'From'), To: changes.filter(c => c.side === 'To') }
