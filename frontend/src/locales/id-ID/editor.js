@@ -73,7 +73,7 @@ export default {
     inputNotTaken: "Teks yang baru Anda ketik tidak ditulis ke dokumen: {text}. Klik tempat yang ingin Anda ketik, lalu coba lagi.",
     switchDroppedComposition: "Komposisi IME yang belum dikonfirmasi sebelum meninggalkan \"{name}\" tidak ditulis ke file mana pun: {text}",
   },
-  inputErrors: { "EDIT_SPANS_CELLS": "Pilihan mencakup beberapa sel tabel sementara penghapusan orang lain disembunyikan. Edit satu sel setiap kali, atau beralih ke tampilan “Markup sebaris”." },
+  inputErrors: { "EDIT_SPANS_CELLS": "Pilihan mencakup beberapa sel tabel sementara penghapusan orang lain disembunyikan. Edit satu sel setiap kali, atau beralih ke tampilan “Markup sebaris”.", "TABLE_MERGED_CELLS": "Tabel ini memiliki sel yang digabungkan. Tidak ada yang dihapus. Silakan lakukan perubahan ini secara manual.", "TABLE_CHANGE_PARTIAL": "Tabel telah berubah dan tidak dapat dikembalikan secara otomatis: semula {before}, sekarang {after} (baris × kolom). Isi yang hilang: {lost}. Gunakan “Batalkan” untuk memulihkannya." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Rentang pengurutan berisi sel yang digabungkan. Pisahkan sel tersebut sebelum mengurutkan.",
     "SHEET_SORT_FAILED": "Pengurutan gagal. Baca ulang dan periksa lembar sebelum mencoba lagi.",

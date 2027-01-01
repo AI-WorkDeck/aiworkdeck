@@ -73,7 +73,7 @@ export default {
     inputNotTaken: "Il testo appena digitato non è stato scritto nel documento: {text}. Fai clic nel punto in cui vuoi scrivere e riprova.",
     switchDroppedComposition: "La composizione IME non confermata prima di lasciare \"{name}\" non è stata scritta in alcun file: {text}",
   },
-  inputErrors: { "EDIT_SPANS_CELLS": "La selezione comprende più celle della tabella mentre le eliminazioni di altre persone sono nascoste. Modifica una cella alla volta oppure passa alla vista «Markup incorporato»." },
+  inputErrors: { "EDIT_SPANS_CELLS": "La selezione comprende più celle della tabella mentre le eliminazioni di altre persone sono nascoste. Modifica una cella alla volta oppure passa alla vista «Markup incorporato».", "TABLE_MERGED_CELLS": "Questa tabella contiene celle unite. Non è stato eliminato nulla. Esegua la modifica manualmente.", "TABLE_CHANGE_PARTIAL": "La tabella è stata modificata e non è stato possibile ripristinarla automaticamente: era {before}, ora è {after} (righe × colonne). Contenuto mancante: {lost}. Usi «Annulla» per ripristinarla." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "L’intervallo da ordinare contiene celle unite. Separale prima di ordinare.",
     "SHEET_SORT_FAILED": "Ordinamento non riuscito. Rileggi e controlla il foglio prima di riprovare.",
