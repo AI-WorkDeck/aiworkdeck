@@ -313,6 +313,16 @@ try {
       assert.equal(now.replace('q', ''), marked.replace('yjay', 'z'), now); assert.match(now, /foxt[a-z]*q/); assert.deepEqual(await told(), []); await undoTo(body, text)
     }
   })
+  await check('a real double click, then typing: the word is replaced as always, and nothing is said', async () => {
+    for (const [selected, gap, ms] of [[false, 120, 0], [false, 380, 0], [true, 120, 0], [false, 120, 1500]]) {
+      const at = await mark(), on = { x: at.x - 8, y: at.y }
+      if (!selected) { await click(foxtrot); await settle() }
+      await pause(700); await told(); if (ms) await busy(ms)
+      await click(on); await pause(gap); await click(on, { clickCount: 2 }); await page.keyboard.type('zjaz', { delay: 8 }); await settle()
+      const now = await body(), why = JSON.stringify({ selected, gap, ms, now })
+      assert.equal(now, marked.replace('yjay', 'zjaz'), why); assert.deepEqual(await told(), [], why); await undoTo(body, text)
+    }
+  })
   await check('six cells marked, clicked, and the letters handed over first: every cell keeps its text', async () => {
     const was = await cellTexts()
     for (const on of [false, true]) for (const before of [400, 0]) {
