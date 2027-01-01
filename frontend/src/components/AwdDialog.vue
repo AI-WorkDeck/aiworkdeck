@@ -25,7 +25,7 @@
       aria-modal="true"
       tabindex="-1"
       :aria-labelledby="labelId"
-      :aria-describedby="kind === 'modal' && content && !editable && title ? bodyId : null"
+      :aria-describedby="describedBy"
     >
       <template v-if="kind === 'sheet'">
         <div v-if="title" :id="titleId" class="awd-dlg__head awd-dlg__title">{{ title }}</div>
@@ -87,12 +87,14 @@
             type="checkbox"
             class="awd-dlg__check-box"
             :checked="optionOn"
+            :aria-describedby="showOptionUncheckedHint ? optionHintId : null"
             @change="optionOn = $event.target.checked"
           />
           <span class="awd-dlg__check-label">{{ optionLabel }}</span>
         </component>
         <div
-          v-if="optionLabel && !editable && optionUncheckedHint && !optionOn"
+          v-if="showOptionUncheckedHint"
+          :id="optionHintId"
           class="awd-dlg__option-hint"
           role="status"
         >{{ optionUncheckedHint }}</div>
@@ -166,6 +168,7 @@ export default {
       draft: this.editable ? this.content : '',
       titleId: 'awd-dlg-title-' + uid,
       bodyId: 'awd-dlg-body-' + uid,
+      optionHintId: 'awd-dlg-option-hint-' + uid,
       closed: false,
       restoreFocusTo: null,
       checked: false,
@@ -176,10 +179,19 @@ export default {
     needsCheck() {
       return this.kind === 'modal' && !this.editable && !!this.checkLabel
     },
+    showOptionUncheckedHint() {
+      return this.kind === 'modal' && !!this.optionLabel && !this.editable && !!this.optionUncheckedHint && !this.optionOn
+    },
     labelId() {
       if (this.title) return this.titleId
       if (this.kind === 'modal' && this.content && !this.editable) return this.bodyId
       return null
+    },
+    describedBy() {
+      const ids = []
+      if (this.kind === 'modal' && this.content && !this.editable && this.title) ids.push(this.bodyId)
+      if (this.showOptionUncheckedHint) ids.push(this.optionHintId)
+      return ids.length ? ids.join(' ') : null
     },
   },
   mounted() {

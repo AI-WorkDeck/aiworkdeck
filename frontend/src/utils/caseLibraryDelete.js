@@ -49,10 +49,11 @@ export function libraryOption(colleagues, t) {
   return { label: t('projects.deleteAlsoFromLibrary'), checked: false }
 }
 
-/** 没勾选「同时从团队案件库移除」时显示在选项下方的提示；查不到有没有客户时按有客户写。 */
+/** 没勾选「同时从团队案件库移除」时显示在选项下方的提示；确知有客户、名单/角色不明、确知无客户分别措辞。 */
 export function libraryUncheckedHint(clients, t) {
   if (clients === 0) return t('projects.deleteUncheckedKeepLibraryNoClients')
-  return t('projects.deleteUncheckedKeepLibraryClients')
+  if (typeof clients === 'number' && clients > 0) return t('projects.deleteUncheckedKeepLibraryClients')
+  return t('projects.deleteUncheckedKeepLibraryUnknown')
 }
 
 /** 案件库那份的 AI 助手：'none' | 'open' | 'off' | 'unknown'（读不到），mine = 看的人就是发布人（付费人）。 */
@@ -125,7 +126,7 @@ export async function confirmProjectDelete(projectId, { getStatus, check, getMem
     const option = libraryOption(colleagueCount(members), t)
     opts.optionLabel = option.label
     opts.optionChecked = option.checked
-    opts.optionUncheckedHint = libraryUncheckedHint(clientCount(members), t)
+    opts.optionUncheckedHint = libraryUncheckedHint(status.myRole ? clientCount(members) : null, t)
   } else if (inLibrary) {
     opts.content += '\n' + t('projects.deleteLocalOnlyKeepsLibrary')
   }
