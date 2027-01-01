@@ -121,7 +121,7 @@ class AssistantContextAssemblyTest {
         assertTrue(s.contains("Current Project ID: none"), "the hidden workspace's id is not a matter ID to use");
         assertEquals(s.indexOf(SEP), s.lastIndexOf(SEP));
         verify(memory, never()).getProjectMemory(any());
-        verify(memory, never()).retrieveMemories(any(), any(), any(), anyInt());
+        verify(memory, never()).retrieveMemories(any(), any(), any(), anyInt(), any());
         verify(memory).retrieveUserMemories(1L, 5);
     }
 
@@ -242,7 +242,7 @@ class AssistantContextAssemblyTest {
         verifyNoInteractions(memory, documents);
         assertTrue(assemble("conv", AgentMode.AGENT).contains("INDEX"));
         verify(memory).getProjectMemory(88L);
-        verify(memory).retrieveMemories(eq(88L), any(), any(), anyInt());
+        verify(memory).retrieveMemories(eq(88L), any(), any(), anyInt(), any());
         verify(memory).retrieveUserMemories(1L, 5);
     }
 

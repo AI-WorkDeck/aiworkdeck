@@ -85,6 +85,9 @@ test('resolveBrand is plain JSON and holds keys, copy and tokens for each site a
   assert.equal(brand.keys.registry.length, brand.trust.registryKeys.length)
   assert.deepEqual(brand.keys.pack, brand.keys.registry)
   assert.match(brand.keys.update, /^-----BEGIN PUBLIC KEY-----/)
+  assert.match(brand.keys.updateNext, /^-----BEGIN PUBLIC KEY-----/)
+  assert.notEqual(brand.keys.updateNext, brand.keys.update)
+  assert.equal(esm.resolveBrand(esm.loadBrand({ env: { AWD_BRAND_DIR: path.join(esm.KIT_DIR, 'fixtures', 'acme') } })).keys.updateNext, null, 'optional')
 })
 
 test('TODO values stop a build and show as TODO in a draft', () => {

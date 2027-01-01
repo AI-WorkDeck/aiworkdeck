@@ -322,6 +322,44 @@ class OpenRouterStreamingChatModelTest {
     }
 
     @Test
+    @DisplayName("dev-board#3172：官网网关流中 data 错误事件（字符串 error.code 为 usage_pending）映射到 requestOutcomeUncertain 且不算没扣费")
+    void websiteGatewayInStreamUsagePendingMapsToRequestOutcomeUncertain() throws Exception {
+        String ssePayload = "{\"error\":{\"code\":\"usage_pending\",\"type\":\"usage_pending\",\"message\":\"本次用量待核对，可到账户页查看\"}}";
+        serveStream("data: " + ssePayload + "\n\ndata: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(
+                "awdai_test", baseUrl(), "deepseek/deepseek-v4-flash", Duration.ofSeconds(5));
+        Collector c = new Collector();
+        model.generate(List.of(UserMessage.from("hi")), c);
+        c.await();
+
+        assertNull(c.done.get(), ssePayload);
+        assertTrue(c.error.get() instanceof OpenAiHttpException, String.valueOf(c.error.get()));
+        assertFalse(LlmErrorClassifier.isSurelyUncharged(c.error.get()), ssePayload);
+        assertEquals("requestOutcomeUncertain",
+                AiFailureNotices.keyFor(LlmErrorClassifier.classify(c.error.get()), c.error.get(), true),
+                ssePayload);
+    }
+
+    @Test
+    @DisplayName("dev-board#3172：官网网关流中 data 错误事件（字符串 error.code 为 upstream_failed）映射到 requestOutcomeUncertain 且不算没扣费")
+    void websiteGatewayInStreamUpstreamFailedMapsToRequestOutcomeUncertain() throws Exception {
+        String ssePayload = "{\"error\":{\"code\":\"upstream_failed\",\"type\":\"upstream_failed\",\"message\":\"模型服务暂时不可用\"}}";
+        serveStream("data: " + ssePayload + "\n\ndata: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(
+                "awdai_test", baseUrl(), "deepseek/deepseek-v4-flash", Duration.ofSeconds(5));
+        Collector c = new Collector();
+        model.generate(List.of(UserMessage.from("hi")), c);
+        c.await();
+
+        assertNull(c.done.get(), ssePayload);
+        assertTrue(c.error.get() instanceof OpenAiHttpException, String.valueOf(c.error.get()));
+        assertFalse(LlmErrorClassifier.isSurelyUncharged(c.error.get()), ssePayload);
+        assertEquals("requestOutcomeUncertain",
+                AiFailureNotices.keyFor(LlmErrorClassifier.classify(c.error.get()), c.error.get(), true),
+                ssePayload);
+    }
+
+    @Test
     @DisplayName("多个模型实例共享同一 OkHttp ConnectionPool 与 Dispatcher，避免高并发下每个实例自建连接池")
     void multipleModelInstancesShareConnectionPoolAndDispatcher() {
         OpenRouterStreamingChatModel m1 = new OpenRouterStreamingChatModel(

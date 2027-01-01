@@ -310,62 +310,10 @@
     },
     {
      "key": "Content-Type",
-     "value": "font/otf"
-    }
-   ],
-   "source": "/web/editor/compressed/cjk.ttc"
-  },
-  {
-   "headers": [
-    {
-     "key": "Content-Encoding",
-     "value": "br"
-    },
-    {
-     "key": "Content-Type",
-     "value": "font/otf"
-    }
-   ],
-   "source": "/web/editor/compressed/cjk-serif.otf"
-  },
-  {
-   "headers": [
-    {
-     "key": "Content-Encoding",
-     "value": "br"
-    },
-    {
-     "key": "Content-Type",
      "value": "font/ttf"
     }
    ],
-   "source": "/web/editor/compressed/cjk-kai.ttf"
-  },
-  {
-   "headers": [
-    {
-     "key": "Content-Encoding",
-     "value": "br"
-    },
-    {
-     "key": "Content-Type",
-     "value": "font/ttf"
-    }
-   ],
-   "source": "/web/editor/compressed/cjk-fangsong.ttf"
-  },
-  {
-   "headers": [
-    {
-     "key": "Content-Encoding",
-     "value": "br"
-    },
-    {
-     "key": "Content-Type",
-     "value": "font/ttf"
-    }
-   ],
-   "source": "/web/editor/compressed/:version/:font([\\w-]+\\.ttf)"
+   "source": "/web/editor/compressed/:font([\\w-]+\\.ttf)"
   },
   {
    "headers": [
@@ -378,7 +326,7 @@
      "value": "font/otf"
     }
    ],
-   "source": "/web/editor/compressed/:version/:font([\\w-]+\\.otf)"
+   "source": "/web/editor/compressed/:font([\\w-]+\\.otf)"
   },
   {
    "headers": [
@@ -388,10 +336,10 @@
     },
     {
      "key": "Content-Type",
-     "value": "font/otf"
+     "value": "font/collection"
     }
    ],
-   "source": "/web/editor/compressed/:version/:font([\\w-]+\\.ttc)"
+   "source": "/web/editor/compressed/:font([\\w-]+\\.ttc)"
   },
   {
    "headers": [

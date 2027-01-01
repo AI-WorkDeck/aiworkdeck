@@ -17,6 +17,7 @@ import random
 import resource
 import shutil
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -61,8 +62,8 @@ class Case(unittest.TestCase):
         os.makedirs(os.path.join(self.data, "projects"))
         self.fake = F.FakeOSS(B)
         self.addCleanup(self.fake.close)
-        # 04:30 in Beijing, days ahead of the real clock so that files made by the test look settled.
-        self.fake.time = float((int(time.time()) // DAY + 10) * DAY + 20 * 3600 + 1800)
+        # 04:05 in Beijing, days ahead of the real clock so that files made by the test look settled.
+        self.fake.time = float((int(time.time()) // DAY + 10) * DAY + 20 * 3600 + 300)
         for name, value in (("now", lambda: self.fake.time), ("sleep", lambda s: None),
                             ("PART_THRESHOLD", B.PART_THRESHOLD), ("PART_SIZE", B.PART_SIZE), ("log", self.capture)):
             self.addCleanup(setattr, B, name, getattr(B, name))
@@ -427,6 +428,20 @@ class BackupRestore(Case):
         self.assertEqual((result["missing"], result["fallbacks"]), ([], 0))
         self.same_tree(self.data, out + "/cloud/data")
 
+    def test_big_bodies_are_sent_in_small_blocks(self):
+        """The socket timeout covers one sendall(): 100 MiB in one call fails on a line below about 0.9 MB/s."""
+        sizes, real = [], socket.socket.sendall
+
+        def sendall(sock, data, *flags):
+            sizes.append(len(data))
+            return real(sock, data, *flags)
+        self.addCleanup(setattr, socket.socket, "sendall", real)
+        socket.socket.sendall = sendall
+        self.oss("backup").put_bytes("inc/blobs/x", b"x" * (8 << 20))
+        self.assertGreaterEqual(sum(sizes), 8 << 20)
+        self.assertLessEqual(max(sizes), 1 << 20)
+        self.assertEqual(self.fake.lengths, [("PUT", str(8 << 20))])
+
     def test_no_done_whatever_upload_fails(self):
         self.seed()
         for part in ("/blobs/", "/manifest.json", "/blobs.idx", "/DONE"):
@@ -454,6 +469,7 @@ class BackupRestore(Case):
         self.backup(prefix="inc")  # same target: state kept
         self.assertEqual(self.last.sent, 0)
         self.set_rules(prefix="new")
+        self.fake.prefix = "new"
         self.backup(prefix="new")  # other target: state of the old one says nothing about it
         self.assertEqual(self.last.sent, total)
 
@@ -549,7 +565,7 @@ class BackupRestore(Case):
         """The export script with stand-ins for the PostgreSQL tools."""
         tools, snaps = os.path.join(self.tmp, "bin"), os.path.join(self.tmp, "sqlite")
         os.mkdir(snaps)
-        for name, body in (("pg_dumpall", "echo roles"), ("psql", "echo one"), ("pg_dump", "echo dump"), ("pg_restore", ":")):
+        for name, body in (("psql", "echo one"), ("pg_dump", "echo dump"), ("pg_restore", ":")):
             os.chmod(self.write(name, b"#!/bin/sh\n" + body.encode() + b"\n", tools), 0o755)
         snap = os.path.join(snaps, "awd-2026.db")
         db = sqlite3.connect(snap)
@@ -561,15 +577,16 @@ class BackupRestore(Case):
         with open(snap, "rb") as f:
             good = f.read()
 
-        def export():
+        def export(more=""):
             out = tempfile.mkdtemp(dir=self.tmp)
-            env = {"PATH": tools + ":" + os.environ["PATH"], "PG_RUN": "", "SQLITE_SNAPSHOT_DIR": snaps}
+            env = {"PATH": tools + ":" + os.environ["PATH"], "PG_RUN": "", "PG_DATABASES": "one", "PG_ROLES": "one",
+                   "SQLITE_SNAPSHOT_DIR": snaps, "SQLITE_MORE_SNAPSHOTS": more}
             p = subprocess.run(["bash", os.path.join(HERE, "awd-inc-backup-db.sh"), out], env=env,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             return p.returncode, p.stdout.decode(), out
         code, text, out = export()
         self.assertEqual((code, sorted(os.listdir(out))),
-                         (0, ["pg-globals.sql.gz", "pg-one.dump", "pg-one.rows", "website-awd.db.gz"]), text)
+                         (0, ["pg-one.dump", "pg-one.rows", "pg-roles.sql", "website-awd.db.gz"]), text)
         with gzip.open(os.path.join(out, "website-awd.db.gz")) as f:
             self.assertEqual(f.read(), good)
         half = len(good) // 2
@@ -581,6 +598,30 @@ class BackupRestore(Case):
         self.write(snap, good)
         self.write(snap + "-wal", b"pending")
         self.assertIn("not finished", export()[1])
+        os.remove(snap + "-wal")
+
+        # Other databases: the newest one counts, whoever made it, and a missing one is a failed backup.
+        boards = os.path.join(self.tmp, "boards")
+        os.mkdir(boards)
+        old, new = (self.write("board-%s.db" % n, d, boards) for n, d in (("1", b"older"), ("by-hand", good)))
+        os.utime(old, (time.time() - 60,) * 2)
+        code, text, out = export(" board=%s " % boards)
+        self.assertEqual((code, sorted(os.listdir(out))),
+                         (0, ["board.db.gz", "pg-one.dump", "pg-one.rows", "pg-roles.sql", "website-awd.db.gz"]), text)
+        with gzip.open(os.path.join(out, "board.db.gz")) as f:
+            self.assertEqual(f.read(), good)
+        code, text, _ = export("board=%s\nother=%s" % (boards, boards))  # "other" would be left out without a word
+        self.assertEqual(code, 1, text)
+        self.assertIn("one line only", text)
+        os.utime(new, (time.time() - 27 * 3600,) * 2)
+        self.assertIn("board is damaged or empty", export("board=" + boards)[1])
+        os.utime(old, (time.time() - 27 * 3600,) * 2)
+        for more, why in (("board=" + boards, "no SQLite snapshot board-*.db newer than 26 hours"), ("board", "NAME=/FOLDER"),
+                          ("board=boards", "NAME=/FOLDER"), ("../x=" + boards, "only letters"), ("=" + boards, "is not set"),
+                          ("website-awd=" + boards, "two databases")):
+            code, text, _ = export(more)
+            self.assertEqual(code, 1, more)
+            self.assertIn(why, text)
 
     # -- Git
 
@@ -752,6 +793,8 @@ class BackupRestore(Case):
                 ("backup", "GET", self.blob(b"a"), ()), ("backup", "GET", "", [("versions", None)]),
                 ("backup", "DELETE", self.blob(b"a"), ()), ("backup", "DELETE", self.blob(b"a"), [("versionId", "V1")]),
                 ("backup", "PUT", "", [("lifecycle", None)]),
+                ("backup", "PUT", "inc-verify/heartbeat", ()), ("backup", "PUT", "inc-other/x", ()), ("backup", "PUT", "x", ()),
+                ("verify", "GET", "other/snapshots/x/DONE", ()), ("verify", "GET", "inc-verify/heartbeat", ()),
                 ("verify", "GET", self.blob(b"a"), ()), ("verify", "GET", snap + "manifest.json", ()),
                 ("verify", "HEAD", self.blob(b"a"), ()), ("verify", "PUT", snap + "DONE", ()),
                 ("restore", "PUT", self.blob(b"a"), ()), ("restore", "DELETE", self.blob(b"a"), ())):
@@ -1016,11 +1059,11 @@ class Timeline(Case):
         self.assertAlmostEqual(self.simulate(1.05, 32), 27.20, delta=0.03)
 
     def test_deleted_file_uploaded_after_eight(self):
-        self.assertAlmostEqual(self.simulate(1.05, 32, late=3.5 * 3600 + 300), 28.05, delta=0.03)
+        self.assertAlmostEqual(self.simulate(1.05, 32, late=4 * 3600), 28.05, delta=0.03)
 
     def test_deleted_file_with_the_other_set(self):
         # 1.97, not 2: at two full days each stage crosses one more midnight and the total jumps to 29.
-        self.assertAlmostEqual(self.simulate(1.97, 32, late=3.5 * 3600 + 300, sets=(19, 4)), 27.98, delta=0.03)
+        self.assertAlmostEqual(self.simulate(1.97, 32, late=4 * 3600, sets=(19, 4)), 27.98, delta=0.03)
 
 
 class Lag(Case):
@@ -1165,19 +1208,36 @@ class Large(Case):
 @unittest.skipUnless(os.environ.get("AWD_BACKUP_TEST_PG"), "AWD_BACKUP_TEST_PG not set")
 class Databases(Case):
     def test_export_and_restore(self):
-        def psql(sql, db="postgres"):
-            return subprocess.run(["psql", "-U", "postgres", "-AtX", "-v", "ON_ERROR_STOP=1", "-d", db], input=sql.encode(),
+        def psql(sql, db="postgres", user="postgres"):
+            return subprocess.run(["psql", "-U", user, "-AtX", "-v", "ON_ERROR_STOP=1", "-d", db], input=sql.encode(),
                                   check=True, stdout=subprocess.PIPE).stdout.decode().strip()
+        no_roles = 'drop role if exists inc_owner, inc_reader, "inc App", inc_set, inc_public, inc_group, "inc\nBad";'
+        self.addCleanup(psql, no_roles)
         psql("create database inc_src;")
-        self.addCleanup(psql, "drop database inc_src;")
-        psql("create table t(a text); insert into t select 'line' || E'\\n' || g from generate_series(1, 57) g; create table e(a int);", "inc_src")
+        self.addCleanup(psql, "drop database if exists inc_src;")
+        # Another project on the same server. Its role is in a built-in role that is also granted something in our database.
+        psql("create role inc_other_role login password 'theirs'; create database inc_other owner inc_other_role; "
+             "grant pg_read_all_stats to inc_other_role;".replace("; ", ";\n"))  # one statement at a time
+        self.addCleanup(psql, "drop database inc_other;\ndrop role inc_other_role;")
+        # Ours: an owner that cannot log in, the login role that is only its member, a role with one grant, one that only
+        # has a setting in the database, and a login role PostgreSQL has no record of there, known from PG_ROLES alone.
+        roles = ("create role inc_owner;\ncreate role \"inc App\" login password 'ours' connection limit 9;\n"
+                 "create role inc_reader login;\ncreate role inc_set;\ncreate role inc_public login;\n")
+        psql(roles + 'grant inc_owner to "inc App";\nalter role "inc App" set statement_timeout = 90000;\n'
+             "alter database inc_src owner to inc_owner;\n"
+             "alter role inc_set in database inc_src set work_mem = '6MB';\n"
+             "alter role postgres in database inc_src set work_mem = '5MB';")  # must not become a CREATE ROLE postgres
+        hashes = psql("select rolpassword from pg_authid where rolpassword is not null and rolname like 'inc%';").split()
+        self.assertEqual(len(hashes), 2)
+        psql("create table t(a text); insert into t select 'line' || E'\\n' || g from generate_series(1, 57) g; create table e(a int); "
+             "alter table t owner to inc_owner; grant select on e to inc_reader; grant select on e to pg_read_all_stats;", "inc_src")
         snaps = os.path.join(self.tmp, "sqlite")
         os.mkdir(snaps)
         db = sqlite3.connect(os.path.join(snaps, "awd-2026.db"))
         db.execute("create table u(a)")
         db.commit()
         db.close()
-        env = {"PG_RUN": "", "SQLITE_SNAPSHOT_DIR": snaps, "PGUSER": "postgres"}
+        env = {"PG_RUN": "", "PG_DATABASES": "inc_src", "PG_ROLES": " inc_public  inc_reader", "SQLITE_SNAPSHOT_DIR": snaps, "PGUSER": "postgres"}
         old = dict(os.environ)
         self.addCleanup(lambda: (os.environ.clear(), os.environ.update(old)))
         os.environ.update(env)
@@ -1185,13 +1245,73 @@ class Databases(Case):
         _, out = self.restore()
         check = B.check_restored(out, self.r.manifest, self.tmp)
         self.assertEqual(check["bad"], [])
-        with gzip.open(out + "/db/pg-globals.sql.gz") as f:
-            self.assertIn(b"CREATE ROLE", f.read())
+        with open(out + "/db/pg-roles.sql") as f:
+            made = f.read()
+        self.assertEqual([x.split(" WITH ")[0] for x in made.splitlines() if x.startswith("CREATE")],
+                         ['CREATE ROLE "inc App"', "CREATE ROLE inc_owner", "CREATE ROLE inc_public", "CREATE ROLE inc_reader",
+                          "CREATE ROLE inc_set"])
+        self.assertIn("NOSUPERUSER INHERIT NOCREATEROLE NOCREATEDB LOGIN NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 9;", made)
+        self.assertIn("statement_timeout", made)
+        # Nothing of the other project and no password hash in any exported file, packed or unpacked.
+        for name in os.listdir(out + "/db"):
+            path = os.path.join(out, "db", name)
+            with open(path, "rb") as f:
+                data = f.read()
+            if name.endswith(".dump"):
+                data += subprocess.run(["pg_restore", "-C", "-f", "-", path], check=True, stdout=subprocess.PIPE).stdout
+            elif name.endswith(".gz"):
+                data += gzip.decompress(data)
+            for secret in ["inc_other"] + hashes:
+                self.assertNotIn(secret.encode(), data, name)
         self.assertEqual(read(out + "/db/pg-inc_src.rows"), "public.e\t0\npublic.t\t57\n")
-        psql("create database inc_dst;")
-        self.addCleanup(psql, "drop database inc_dst;")
-        subprocess.run(["pg_restore", "-U", "postgres", "--exit-on-error", "-d", "inc_dst", out + "/db/pg-inc_src.dump"], check=True)
-        self.assertEqual(psql("select count(*) from t;", "inc_dst"), "57")
+        self.assertEqual(sorted(f for f in os.listdir(out + "/db") if f.startswith("pg-")),
+                         ["pg-inc_src.dump", "pg-inc_src.rows", "pg-roles.sql"])
+        # As on a new server: neither the database nor its roles exist. Roles first, then the database, then log in.
+        psql("drop database inc_src;\n" + no_roles)
+        psql(made)
+        subprocess.run(["pg_restore", "-U", "postgres", "--exit-on-error", "-C", "-d", "postgres", out + "/db/pg-inc_src.dump"], check=True)
+        self.assertEqual(psql("select count(*) from t;", "inc_src", "inc App"), "57")
+        self.assertEqual(psql("select count(*) from e;", "inc_src", "inc_reader"), "0")
+        self.assertEqual(psql("select pg_get_userbyid(datdba) from pg_database where datname = 'inc_src';"), "inc_owner")
+        self.assertEqual(psql("select setconfig from pg_db_role_setting where setrole = 'inc_set'::regrole;"), "{work_mem=6MB}")
+        self.assertEqual(psql("select current_user;", "inc_src", "inc_public"), "inc_public")
+
+        def export(**env):
+            out = tempfile.mkdtemp(dir=self.tmp)
+            run = subprocess.run([os.path.join(HERE, "awd-inc-backup-db.sh"), out], env=dict(os.environ, **env),
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            return run.returncode, run.stderr.decode(), sorted(os.listdir(out)), out
+
+        def refused(why, **env):
+            code, err, files, _ = export(**env)
+            self.assertNotEqual(code, 0, env)
+            self.assertIn(why, err)
+            self.assertEqual([f for f in files if f != "pg-roles.sql"], [], env)  # stopped before the first database
+        # A list that is missing, hides a name, or could be read as something other than names.
+        for name in ("PG_DATABASES", "PG_ROLES"):
+            for value in ("", "  "):
+                refused(name + " is not set", **{name: value})
+            for value in ("inc_src\ninc_other", "inc_src\tinc_other", "inc_src\n", "a/b", "../x", "dbname=inc_src", "inc'src", "incé"):
+                refused(name + ": only letters", **{name: value})
+        for value, found in (("no_such_database", "1 names, but this server has 0"), ("inc_src inc_src", "2 names, but this server has 1"),
+                             ("inc_src no_such_database", "2 names, but this server has 1")):
+            refused(found, PG_DATABASES=value)
+        refused("no such role on this server: no_such_role", PG_ROLES="inc_public no_such_role")
+        # A role of ours in a group that is not on the list: stop and name it; once the group is listed, it goes along.
+        psql("create role inc_group;\ngrant pg_read_all_data to inc_group;\ngrant inc_group to inc_set;")
+        refused("inc_set is in inc_group")
+        code, err, _, out = export(PG_ROLES="inc_public inc_group")
+        self.assertEqual(code, 0, err)
+        made = read(out + "/pg-roles.sql")
+        for line in ("CREATE ROLE inc_group WITH ", "GRANT inc_group TO inc_set;", "GRANT pg_read_all_data TO inc_group;"):
+            self.assertIn(line, made)
+        psql("drop role inc_group;\ngrant postgres to inc_set;")
+        refused("inc_set is in postgres")
+        refused("inc_set is in postgres", PG_ROLES="inc_public postgres")
+        psql("revoke postgres from inc_set;\ncreate role \"inc\nBad\";\ngrant inc_owner to \"inc\nBad\";")
+        refused(r'control character in a role name or in the name of its setting: "inc\nBad"')
+        psql('drop role "inc\nBad";')
+        self.assertEqual(export()[0], 0)
         # An old SQLite snapshot must fail the whole backup.
         os.utime(os.path.join(snaps, "awd-2026.db"), (1, 1))
         with self.assertRaisesRegex(B.BackupError, "数据库导出失败"):

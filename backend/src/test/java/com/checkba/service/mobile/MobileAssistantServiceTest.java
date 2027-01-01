@@ -17,6 +17,8 @@ import dev.langchain4j.model.chat.ChatLanguageModel;
 import dev.langchain4j.model.openai.OpenAiChatModel;
 import dev.langchain4j.model.output.Response;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -593,6 +595,171 @@ class MobileAssistantServiceTest {
         when(quota.subscriptionQuota(user)).thenReturn(0L);when(quota.canRead(user)).thenReturn(false);when(quota.canWrite(user)).thenReturn(false);when(quota.canUse(user)).thenReturn(false);
         assertThrows(IllegalArgumentException.class,()->service.settings(user,true,MobileAssistantService.CONSENT_VERSION));
         verifyNoInteractions(models);
+    }
+    /** dev-board#3088：新旧两版说明都有效；正开着时记录不退回旧版，停用后再开启按这次的版本记；停用不看版本号。 */
+    static final String OLD_NOTICE="2026-10-27",NEW_NOTICE="2026-12-29";
+    MobileAssistantConsent consent(Long owner) {return consents.findById(owner).orElseThrow();}
+    @ParameterizedTest @ValueSource(strings={OLD_NOTICE,NEW_NOTICE})
+    void eitherNoticeVersionTurnsTheAssistantOnAndWorks(String version) {
+        var status=service.settings(user,true,version);
+        assertEquals(true,status.get("enabled"));assertEquals(true,status.get("consentEnabled"));assertEquals("ready",status.get("reason"));
+        assertEquals(version,consent(user).getConsentVersion());
+        assertEquals("ready",service.snapshot(user,snapshot("合成资料")).get("status"));
+        assertEquals("completed",service.chat(user,chat("你好")).get("status"));
+        assertEquals(1,service.search(user,"").size());
+    }
+    @Test void onlySomeoneWhoAgreedToTheOldNoticeAndIsOnIsAskedAgain() {
+        assertEquals(false,service.status(user).get("reconfirmRequired"),"never agreed");
+        assertEquals(true,service.settings(user,true,OLD_NOTICE).get("reconfirmRequired"));
+        assertEquals(OLD_NOTICE,service.status(user).get("consentVersion"),"older apps keep reading the same value");
+        when(quota.canUse(user)).thenReturn(false);
+        assertEquals(true,service.status(user).get("reconfirmRequired"),"a billing pause does not change what was agreed to");
+        when(quota.canUse(user)).thenReturn(true);
+        assertEquals(false,service.settings(user,false,OLD_NOTICE).get("reconfirmRequired"),"off");
+        assertEquals(false,service.settings(user,true,NEW_NOTICE).get("reconfirmRequired"));
+        assertEquals(OLD_NOTICE,service.status(user).get("consentVersion"));
+    }
+    @ParameterizedTest @NullSource @ValueSource(strings={"",OLD_NOTICE,NEW_NOTICE,"2099-01-01","not a version and longer than the thirty-two characters the column holds"})
+    void turningOffNeverLooksAtTheVersion(String version) {
+        service.settings(user,true,NEW_NOTICE);service.settings(other,true,OLD_NOTICE);
+        service.snapshot(user,snapshot("合成资料"));service.chat(user,chat("你好"));
+        String conversation=UUID.randomUUID().toString();persistCopyTurn(conversation,"completed",0);
+        var request=desktopRequest();var exporter=desktopExporter();desktopTx(()->exporter.create(user,conversation,request));
+        assertFalse(turns.findAll().stream().noneMatch(t->user.equals(t.getUserId())));
+        var status=service.settings(user,false,version);
+        assertTrue(turns.findAll().stream().noneMatch(t->user.equals(t.getUserId())),"conversations are cleared");
+        var copy=desktopCopies.findByUserIdAndRequestId(user,request.requestId()).orElseThrow();
+        assertEquals("FAILED",copy.getStatus());assertEquals("SOURCE_UNAVAILABLE",copy.getError());assertNull(copy.getSnapshotJson());
+        assertEquals(false,status.get("enabled"));assertEquals(false,status.get("consentEnabled"));
+        assertTrue(summaries.findByUserIdOrderByUpdatedAtDesc(user).isEmpty());
+        assertEquals(NEW_NOTICE,consent(user).getConsentVersion(),"what was agreed to is not rewritten by turning off");
+        assertTrue(consent(other).isEnabled(),"another account is untouched");
+    }
+    @ParameterizedTest @NullSource @ValueSource(strings={"2099-01-01",OLD_NOTICE})
+    void turningOffBeforeEverAgreeingLeavesNoRecord(String version) {
+        assertEquals(false,service.settings(user,false,version).get("consentEnabled"));
+        assertTrue(consents.findById(user).isEmpty());
+    }
+    @ParameterizedTest @NullSource @ValueSource(strings={"","2099-01-01","2026-10-28"})
+    void turningOnStillNeedsAKnownVersion(String version) {
+        assertThrows(IllegalArgumentException.class,()->service.settings(user,true,version));
+        assertTrue(consents.findById(user).isEmpty());
+        service.settings(user,true,OLD_NOTICE);
+        assertThrows(IllegalArgumentException.class,()->service.settings(user,true,version));
+        assertEquals(OLD_NOTICE,consent(user).getConsentVersion());
+    }
+    @Test void anOlderAppCannotTakeTheRecordBackWhileTheAssistantIsOn() {
+        service.settings(user,true,OLD_NOTICE);service.settings(user,true,NEW_NOTICE);
+        assertEquals(false,service.settings(user,true,OLD_NOTICE).get("reconfirmRequired"));
+        assertEquals(NEW_NOTICE,consent(user).getConsentVersion());
+    }
+    @Test void turningOnAgainAfterTurningOffRecordsTheNoticeShownThisTime() {
+        service.settings(user,true,NEW_NOTICE);service.settings(user,false,OLD_NOTICE);
+        var status=service.settings(user,true,OLD_NOTICE);
+        assertEquals(true,status.get("enabled"));assertEquals(true,status.get("reconfirmRequired"));
+        assertEquals(OLD_NOTICE,consent(user).getConsentVersion());
+        assertEquals(false,service.settings(user,true,NEW_NOTICE).get("reconfirmRequired"));
+        assertEquals(NEW_NOTICE,consent(user).getConsentVersion());
+    }
+    @Test void anUnknownRecordedVersionIsNotReplacedByTheOldNoticeWhileOn() {
+        service.settings(user,true,NEW_NOTICE);
+        var row=consent(user);row.setConsentVersion("2099-01-01");consents.saveAndFlush(row);
+        service.settings(user,true,OLD_NOTICE);
+        assertEquals("2099-01-01",consent(user).getConsentVersion());
+        assertEquals(true,service.settings(user,true,NEW_NOTICE).get("enabled"),"the person can still confirm the newest notice");
+        assertEquals(NEW_NOTICE,consent(user).getConsentVersion());
+    }
+    @Test void latestOnlyTellsAnOlderAppToUpdateFirst() {
+        String known="请阅读并确认最新个人助理说明",update="请先更新应用，再阅读并确认最新个人助理说明";
+        for(String version:new String[]{null,"","2099-01-01"}) assertEquals(known,refusal(version));
+        service.setLatestConsentOnly(true);
+        assertEquals(update,refusal(OLD_NOTICE));
+        for(String version:new String[]{null,"","2099-01-01"}) assertEquals(known,refusal(version));
+    }
+    String refusal(String version) {return assertThrows(IllegalArgumentException.class,()->service.settings(user,true,version)).getMessage();}
+    /** 只差确认新版时，待转存只暂停：不投递、不作废，恢复后照常送达。 */
+    @ParameterizedTest @ValueSource(booleans={true,false})
+    void latestOnlyPausesAWaitingCopyUntilConfirmedOrSwitchedBack(boolean confirm) {
+        service.settings(user,true,OLD_NOTICE);
+        String conversation=UUID.randomUUID().toString();persistCopyTurn(conversation,"completed",0);
+        var request=desktopRequest();var exporter=desktopExporter();desktopTx(()->exporter.create(user,conversation,request));
+        service.setLatestConsentOnly(true);
+        assertTrue(desktopTx(()->exporter.pending(user,device)).isEmpty(),"nothing is sent while paused");
+        assertEquals("QUEUED",desktopTx(()->exporter.get(user,request.requestId())).status());
+        assertEquals("QUEUED",desktopTx(()->exporter.history(user,conversation)).get(0).status());
+        assertNotNull(desktopCopies.findByUserIdAndRequestId(user,request.requestId()).orElseThrow().getSnapshotJson());
+        if(confirm) assertEquals(true,service.settings(user,true,NEW_NOTICE).get("enabled")); else service.setLatestConsentOnly(false);
+        assertEquals(1,desktopTx(()->exporter.pending(user,device)).size());
+    }
+    @ParameterizedTest @ValueSource(strings={"off","regranted","source","backup","expired"})
+    void aPausedCopyStillEndsWhenItsGroundsAreGone(String reason) {
+        service.settings(user,true,OLD_NOTICE);
+        String conversation=UUID.randomUUID().toString();var turn=persistCopyTurn(conversation,"completed",0);
+        var request=desktopRequest();var exporter=desktopExporter();desktopTx(()->exporter.create(user,conversation,request));
+        service.setLatestConsentOnly(true);
+        switch(reason) {
+            case "off" -> service.settings(user,false,null);
+            case "regranted" -> {var row=consent(user);row.setRevision(row.getRevision()+1);consents.saveAndFlush(row);}
+            case "source" -> turns.deleteById(turn.getId());
+            case "backup" -> {var owner=users.findById(user).orElseThrow();owner.setFileCloudBackupEnabled(false);users.saveAndFlush(owner);}
+            default -> {var row=desktopCopies.findByUserIdAndRequestId(user,request.requestId()).orElseThrow();row.setExpiresAt(Instant.now().minusSeconds(1));desktopCopies.saveAndFlush(row);}
+        }
+        assertTrue(desktopTx(()->exporter.pending(user,device)).isEmpty());
+        assertEquals("expired".equals(reason) ? "EXPIRED" : "FAILED",desktopTx(()->exporter.get(user,request.requestId())).status());
+        assertNull(desktopCopies.findByUserIdAndRequestId(user,request.requestId()).orElseThrow().getSnapshotJson());
+    }
+    @Test void confirmingTheNewNoticeRestoresTheAssistantInLatestOnlyMode() {
+        service.settings(user,true,OLD_NOTICE);service.snapshot(user,snapshot("合成资料"));
+        service.setLatestConsentOnly(true);
+        assertThrows(IllegalArgumentException.class,()->service.chat(user,chat("你好")));
+        var status=service.settings(user,true,NEW_NOTICE);
+        assertEquals(true,status.get("enabled"));assertEquals(false,status.get("reconfirmRequired"));
+        assertEquals(1,service.search(user,"").size(),"summaries made before are still there");
+        assertEquals("completed",service.chat(user,chat("你好")).get("status"));
+    }
+    @Test void confirmingTheNewNoticeDoesNotInterruptARunningAnswerOrAWaitingCopy() {
+        service.settings(user,true,OLD_NOTICE);
+        String conversation=UUID.randomUUID().toString();persistCopyTurn(conversation,"completed",0);
+        var request=desktopRequest();var exporter=desktopExporter();desktopTx(()->exporter.create(user,conversation,request));
+        when(model.generate(anyList(),anyList())).thenAnswer(call -> {
+            service.settings(user,true,NEW_NOTICE);return Response.from(AiMessage.from("确认期间生成的回答"));
+        });
+        assertEquals("completed",service.chat(user,chat("你好")).get("status"));
+        assertEquals(1,desktopTx(()->exporter.pending(user,device)).size());
+        long before=consent(user).getRevision();
+        service.settings(user,false,null);service.settings(user,true,NEW_NOTICE);
+        assertEquals(before+2,consent(user).getRevision(),"off and on again still starts a new grant");
+    }
+    @Test void confirmingIsPerAccount() {
+        service.settings(user,true,OLD_NOTICE);service.settings(other,true,OLD_NOTICE);
+        service.settings(user,true,NEW_NOTICE);
+        assertEquals(false,service.status(user).get("reconfirmRequired"));
+        assertEquals(true,service.status(other).get("reconfirmRequired"));
+        assertEquals(OLD_NOTICE,consent(other).getConsentVersion());
+    }
+    @Test void latestOnlySwitchCanBeTurnedOnAndBackOff() {
+        service.settings(user,true,OLD_NOTICE);service.snapshot(user,snapshot("合成资料"));service.settings(other,true,NEW_NOTICE);
+        service.setLatestConsentOnly(true);
+        var status=service.status(user);
+        assertEquals(false,status.get("consentEnabled"));assertEquals("assistant_consent_required",status.get("reason"));
+        assertEquals(true,status.get("reconfirmRequired"));assertEquals(NEW_NOTICE,status.get("consentVersion"));
+        assertThrows(IllegalArgumentException.class,()->service.chat(user,chat("你好")));
+        assertThrows(IllegalArgumentException.class,()->service.settings(user,true,OLD_NOTICE));
+        assertEquals(true,service.status(other).get("enabled"));
+        assertFalse(summaries.findByUserIdOrderByUpdatedAtDesc(user).isEmpty(),"nothing is deleted");
+        service.setLatestConsentOnly(false);
+        assertEquals(true,service.status(user).get("enabled"));assertEquals(1,service.search(user,"").size());
+        service.setLatestConsentOnly(true);
+        assertEquals(false,service.settings(user,false,OLD_NOTICE).get("consentEnabled"));
+        assertTrue(summaries.findByUserIdOrderByUpdatedAtDesc(user).isEmpty());
+    }
+    @Test void calendarSyncStillTakesOnlyItsOwnNotice() {
+        assertThrows(IllegalArgumentException.class,()->desktopTx(()->calendar.settings(user,true,NEW_NOTICE)));
+        assertThrows(IllegalArgumentException.class,()->desktopTx(()->calendar.settings(user,false,NEW_NOTICE)));
+        desktopTx(()->calendar.settings(user,true,OLD_NOTICE));
+        service.settings(user,true,NEW_NOTICE);service.settings(user,false,null);
+        assertEquals(OLD_NOTICE,desktopTx(()->calendar.settings(user)).get("consentVersion"));
+        assertEquals(true,desktopTx(()->calendar.settings(user)).get("enabled"));
     }
     @Test void cloudSummaryUsesActualBackupAndServerProjectNameAndDeduplicatesContent() throws Exception {
         enable();source("甲方张三为原告，乙方李四为被告。诉讼金额人民币123456元。");
@@ -1446,5 +1613,214 @@ class MobileAssistantServiceTest {
         assertThrows(IllegalArgumentException.class,() -> service.snapshot(user,snapshot("项目资料")));
         verify(safety).checkSummary(any(),any(),any(),any());
         assertTrue(summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key).isEmpty());
+    }
+
+    /** dev-board#3172 Item 10: reproducing the 10-minute repeating model call loop on website gateway. */
+    private interface FakeGatewayModel extends dev.langchain4j.model.chat.ChatLanguageModel, WebsiteGatewayModel {}
+
+    @Test void websiteGatewaySummaryFailureIsRecordedAndStopsTenMinuteSyncLoopUntilChangedOrForced() {
+        enable();
+        var gatewayModel = mock(FakeGatewayModel.class);
+        doReturn(new ChatModelFactory.PlatformChatModel(gatewayModel, "gateway-model"))
+                .when(models).getPlatformChatModel(any(), eq(2200));
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new RuntimeException(new java.io.InterruptedIOException("timeout")));
+
+        Instant t0 = Instant.now().minus(Duration.ofMinutes(25));
+        // Cycle 1 (00:00): times out on website gateway -> records failed row
+        assertThrows(IllegalArgumentException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.toString(), "未变更的案卷资料")));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        // Cycle 2 (00:10) & Cycle 3 (00:20): desktop sync pushes unchanged material -> must NOT call model again
+        var cycle2 = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(10)).toString(), "未变更的案卷资料"));
+        var cycle3 = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(20)).toString(), "未变更的案卷资料"));
+        assertEquals("failed", cycle2.get("status"));
+        assertEquals("failed", cycle3.get("status"));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        // Explicit user retry (force=true) on unchanged content -> regenerates
+        doReturn(Response.from(AiMessage.from("用户手动触发后生成的摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var forced = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(21)).toString(), "未变更的案卷资料", true));
+        assertEquals("ready", forced.get("status"));
+        assertEquals("用户手动触发后生成的摘要", forced.get("summary"));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+
+        // Fail again on new content -> stops at 1 call AND preserves prior ready summary until content changes again
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenReturn(Response.from(AiMessage.from("   ")));
+        assertThrows(IllegalArgumentException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(22)).toString(), "第二版资料")));
+        verify(gatewayModel, times(3)).generate(any(ChatMessage[].class));
+        var skippedBlank = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(23)).toString(), "第二版资料"));
+        assertEquals("ready", skippedBlank.get("status"));
+        assertEquals("用户手动触发后生成的摘要", skippedBlank.get("summary"));
+        verify(gatewayModel, times(3)).generate(any(ChatMessage[].class));
+
+        // Content changes to third version -> automatically regenerates
+        doReturn(Response.from(AiMessage.from("第三版资料的新摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var changed = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(24)).toString(), "第三版资料"));
+        assertEquals("ready", changed.get("status"));
+        assertEquals("第三版资料的新摘要", changed.get("summary"));
+        verify(gatewayModel, times(4)).generate(any(ChatMessage[].class));
+    }
+
+    @Test void websiteGatewaySummaryFailurePreservesPriorReadySummaryAndSources() throws Exception {
+        enable();
+        var file = source("证据材料正文：合同约定违约金为总价10%。");
+        var gatewayModel = mock(FakeGatewayModel.class);
+        doReturn(new ChatModelFactory.PlatformChatModel(gatewayModel, "gateway-model"))
+                .when(models).getPlatformChatModel(any(), eq(2200));
+        doReturn(Response.from(AiMessage.from("旧的可用摘要：已读证据.txt")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+
+        Instant t0 = Instant.now().minus(Duration.ofMinutes(30));
+        var first = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.toString(), "第一版资料"));
+        assertEquals("ready", first.get("status"));
+        assertEquals("旧的可用摘要：已读证据.txt", first.get("summary"));
+
+        // Content changes and regeneration fails on website gateway (timeout) -> old ready summary MUST remain intact
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new RuntimeException(new java.io.InterruptedIOException("timeout")));
+        var timeoutEx = assertThrows(IllegalArgumentException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(5)).toString(), "第二版资料")));
+        assertFalse(timeoutEx.getMessage().contains("手动重试"), "must not promise nonexistent manual retry button: " + timeoutEx.getMessage());
+
+        var listed = service.search(user, "");
+        assertEquals(1, listed.size());
+        assertEquals("ready", listed.get(0).get("status"));
+        assertEquals("旧的可用摘要：已读证据.txt", listed.get(0).get("summary"));
+        @SuppressWarnings("unchecked")
+        var sources = (List<Map<String, Object>>) listed.get(0).get("sources");
+        assertTrue(sources.stream().anyMatch(s -> file.getUid().equals(s.get("id")) && Boolean.TRUE.equals(s.get("readForSummary"))),
+                "prior summary sources must stay intact: " + sources);
+
+        // Subsequent unchanged sync does NOT call model again and still returns intact prior summary
+        var skipped = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(15)).toString(), "第二版资料"));
+        assertEquals("ready", skipped.get("status"));
+        assertEquals("旧的可用摘要：已读证据.txt", skipped.get("summary"));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+    }
+
+    @Test void websiteGatewaySummaryNoCreditsRetriesWhenBalanceChangesAndHasNoManualRetryCopy() {
+        enable();
+        service.setTurnBilling(platform, null);
+        var gatewayModel = mock(FakeGatewayModel.class);
+        doReturn(new ChatModelFactory.PlatformChatModel(gatewayModel, "gateway-model"))
+                .when(models).getPlatformChatModel(any(), eq(2200));
+        when(platform.balance(user)).thenReturn(new MobileBillingClient.BalanceResult(0, "CNY", "free"));
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(
+                        402, "{\"error\":{\"code\":\"no_credits\",\"type\":\"no_credits\",\"message\":\"平台 AI 可用额度不足\"}}"));
+
+        Instant t0 = Instant.now().minus(Duration.ofMinutes(30));
+        // Cycle 1: fails with 402 no_credits at balance 0
+        assertThrows(dev.ai4j.openai4j.OpenAiHttpException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.toString(), "固定案卷资料")));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        // Cycle 2: balance unchanged (still 0) -> skips calling model; copy must NOT mention nonexistent manual retry
+        var skipped = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(10)).toString(), "固定案卷资料"));
+        assertEquals("failed", skipped.get("status"));
+        assertFalse(String.valueOf(skipped.get("summary")).contains("手动重试"), String.valueOf(skipped.get("summary")));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        // Cycle 3: user tops up (balance changes from 0 -> 1000) -> auto-retries even with unchanged content
+        when(platform.balance(user)).thenReturn(new MobileBillingClient.BalanceResult(1000, "CNY", "paid"));
+        doReturn(Response.from(AiMessage.from("充值后自动重新生成的摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var retried = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(20)).toString(), "固定案卷资料"));
+        assertEquals("ready", retried.get("status"));
+        assertEquals("充值后自动重新生成的摘要", retried.get("summary"));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+    }
+
+    @Test void websiteGatewayNetworkAndRateLimitFailuresBackOffExponentiallyAndAutoRetryUnchangedContent() {
+        enable();
+        var gatewayModel = mock(FakeGatewayModel.class);
+        doReturn(new ChatModelFactory.PlatformChatModel(gatewayModel, "gateway-model"))
+                .when(models).getPlatformChatModel(any(), eq(2200));
+
+        var clockNow = new java.util.concurrent.atomic.AtomicReference<>(Instant.now().minus(Duration.ofHours(3)));
+        service.setClock(new Clock() {
+            @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(ZoneId zone) { return this; }
+            @Override public Instant instant() { return clockNow.get(); }
+        });
+
+        // 1. Network unreachable (ConnectException): backs off 15m -> 30m, then recovers on unchanged content
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new RuntimeException(new java.net.ConnectException("Connection refused")));
+        assertThrows(RuntimeException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "断网案卷资料")));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        // +10m (< 15m backoff): skipped, no model call
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(10)));
+        var duringFirstBackoff = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "断网案卷资料"));
+        assertEquals("failed", duringFirstBackoff.get("status"));
+        assertFalse(String.valueOf(duringFirstBackoff.get("summary")).contains("手动重试"));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        // +16m (> 15m backoff): auto-retries on unchanged content -> fails again -> backoff widens to 30m
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(6)));
+        assertThrows(RuntimeException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "断网案卷资料")));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+
+        // +20m after second failure (> 15m, < 30m widened backoff): still skipped!
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(20)));
+        service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "断网案卷资料"));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+
+        // +31m after second failure (>= 30m): auto-retries and succeeds on unchanged content
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(11)));
+        doReturn(Response.from(AiMessage.from("网络恢复后自动生成的摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var recoveredNet = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "断网案卷资料"));
+        assertEquals("ready", recoveredNet.get("status"));
+        assertEquals("网络恢复后自动生成的摘要", recoveredNet.get("summary"));
+        verify(gatewayModel, times(3)).generate(any(ChatMessage[].class));
+
+        // 2. Rate limit (429 busy) after a ready summary exists: preserves ready summary AND auto-retries after backoff
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(
+                        429, "{\"error\":{\"code\":\"busy\",\"type\":\"busy\",\"message\":\"并发请求较多，请稍后重试\"}}"));
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(5)));
+        assertThrows(dev.ai4j.openai4j.OpenAiHttpException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "限流后新版资料")));
+        verify(gatewayModel, times(4)).generate(any(ChatMessage[].class));
+
+        // +10m (< 15m): skipped, old ready summary preserved intact
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(10)));
+        var during429Backoff = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "限流后新版资料"));
+        assertEquals("ready", during429Backoff.get("status"));
+        assertEquals("网络恢复后自动生成的摘要", during429Backoff.get("summary"));
+        verify(gatewayModel, times(4)).generate(any(ChatMessage[].class));
+
+        // +16m (>= 15m): auto-retries unchanged content and updates summary
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(6)));
+        doReturn(Response.from(AiMessage.from("限流解除后自动更新的摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var recovered429 = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "限流后新版资料"));
+        assertEquals("ready", recovered429.get("status"));
+        assertEquals("限流解除后自动更新的摘要", recovered429.get("summary"));
+        verify(gatewayModel, times(5)).generate(any(ChatMessage[].class));
     }
 }

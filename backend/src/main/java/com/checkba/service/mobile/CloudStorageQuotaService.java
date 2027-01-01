@@ -315,7 +315,7 @@ public class CloudStorageQuotaService {
         cloudMemorySpaces.findByScopeAndOwnerKey("user",user.toString()).ifPresent(spaces::add);
         for(var project:projects.findByUserIdOrderByCreatedAtDesc(user))if(isBillableProject(project,user)) {
             cloudMemorySpaces.findByScopeAndOwnerKey("project",project.getId().toString()).ifPresent(spaces::add);
-            legacy.addAll(cloudMemoryEntries.findByProjectIdOrderByCreatedAtDesc(project.getId()));
+            legacy.addAll(cloudMemoryEntries.findAccountedByProjectId(project.getId()));
         }
         for(var space:spaces)for(var document:cloudMemoryDocuments.findBySpaceIdOrderByPathAsc(space.getId())) {
             total=Math.addExact(total,utf8Bytes(document.getContent()));

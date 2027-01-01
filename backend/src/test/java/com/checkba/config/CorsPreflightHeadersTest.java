@@ -61,6 +61,28 @@ class CorsPreflightHeadersTest {
     }
 
     @Test
+    @DisplayName("本地保存带的正文基线头（X-AWD-Text-Baseline / X-AWD-Baseline-Sha）能过预检")
+    void textBaselineHeadersPassPreflight() throws Exception {
+        CorsConfig.CorsPreflightFilter filter =
+                new CorsConfig.CorsPreflightFilter(Set.of(), false);
+        MockHttpServletRequest request = new MockHttpServletRequest("OPTIONS", "/api/files/1/content");
+        request.addHeader("Origin", "http://127.0.0.1:5173");
+        request.addHeader("Access-Control-Request-Method", "PUT");
+        request.addHeader("Access-Control-Request-Headers", "X-AWD-Text-Baseline, X-AWD-Baseline-Sha");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, mock(FilterChain.class));
+
+        assertEquals(200, response.getStatus());
+        assertEquals("http://127.0.0.1:5173", response.getHeader("Access-Control-Allow-Origin"));
+        List<String> allowed = Arrays.stream(response.getHeader("Access-Control-Allow-Headers").split(","))
+                .map(s -> s.trim().toLowerCase(Locale.ROOT)).toList();
+        for (String header : List.of("x-awd-text-baseline", "x-awd-baseline-sha")) {
+            assertTrue(allowed.contains(header),
+                    "预检放行清单缺少 " + header + "，带正文基线的保存会被浏览器拦在预检上；实际清单=" + allowed);
+        }
+    }
+
+    @Test
     @DisplayName("不受信来源仍不回显 Origin，放行清单不是放开跨域的口子")
     void untrustedOriginStillGetsNoAllowOrigin() throws Exception {
         CorsConfig.CorsPreflightFilter filter =
