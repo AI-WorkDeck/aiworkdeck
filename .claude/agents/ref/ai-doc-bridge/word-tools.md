@@ -24,8 +24,8 @@
   - Excel `sheet_edit_rows_cols` 删合并格的第一行（第一列）、后面还有剩的同样丢内容，`removeLinesKeepingMerged` 先搬到留下的第一行（列）再删；那里藏着别的内容就不删。
   - 回归 `frontend/tests/lowa-e2e/table-merged-cells.mjs`（含没有合并的 19 种表，误拦必须是 0）。
 - **`tableDims().cols` 是首行的格子数，首行有合并时偏少**：要整张表的列数用 `widestRow`，要逐格内容用 `tableShape`；格名用 `boxName`（第 27 列是 `a`，`AA` 是第 53 列），不要用 `cellName` 去取格。`doc_table_read` 的回包有合并时带 `note`；确认卡读表传 `checkMerged: true`，连只有文件里才看得出的合并也查，`DestructiveConfirmation` 见到 `note` 就只写位置、提醒先看一眼。`table_set_cell` 不写被竖着合并盖住的格（写进去看不见）。
-- **删掉装着另一张表的行或列，再撤销，文档就存不了**（引擎 r17，导出 docx 抛 IOException，实测，没有修；人自己删了再撤销也一样）。所以格子里有另一张表时不走「试删、核对、撤销」，行和列都一样（`innerTableRefusal`）：有合并或认不准就回 `TABLE_MERGED_CELLS`；没有合并的直接删，只有要删的行在第 1 列、要删的列在第 1 行的那一格一开头就是表时不删（引擎会删成里面那张的），回「未生效，表格没有改动」。
-- **删行核对时不比脚注号和域的数**：删一行，后面的号会自动变。文字对不上的格子，由 `numbersLeftOpen` 在平面 ODF 里找出哪一段是自动的数，只比其余的字。不要改成经接口读域（`TextPortion`、`getTextFields`）。**装着域的行或列删了再撤销，引擎常常再也写不出 ODF**（`null function`，docx 照样存得了，重新打开就好；没有修），这时看不出合并，删列会当有合并拦下。
+- **删掉装着另一张表的行或列，再撤销，文档就存不了**（引擎 r17，导出 docx 抛 IOException，实测，没有修；人自己删了再撤销也一样）。所以格子里有另一张表时（隔着文本框的也算，`holdsTable` 从每张表的锚点往外找）不走「试删、核对、撤销」，行和列都一样（`innerTableRefusal`）：有合并或认不准就回 `TABLE_MERGED_CELLS`；没有合并的直接删，只有要删的行在第 1 列、要删的列在第 1 行的那一格一开头就是表时不删（引擎会删成里面那张的），回「未生效，表格没有改动」。
+- **删行核对时不比脚注号和域的数**：删一行，后面的号会自动变。文字对不上的格子，由 `numbersLeftOpen` 在平面 ODF 里找出哪一段是自动的数，只比其余的字。不要改成经接口读域（`TextPortion`、`getTextFields`）。**装着域的行或列删了再撤销，引擎常常再也写不出 ODF**（`null function`，整份文档的表都受影响，docx 照样存得了，重新打开就好；引擎没有修）。这时 `cellEdges` 改由 `docxCellEdges` 读它存出来的 docx：docx 里没有表名，按每行格数和文字认表，几张对得上而合并位置不同就当有合并；不要改回「写不出就当有合并」，没有合并的表会删不掉。
 - **区间批注必须走 `.uno:InsertAnnotation` 派发**；LO API 路线（addAnnotation）会抛虚假异常且只批注锚点（PR#191）。派发要在 RecordChanges 关闭下做（worker `withRecordChangesOff`，dev-board#367）：否则引擎把批注字段记成一条空插入修订，Word 里多出一条作者 AI WorkDeck、正文为空的幽灵气泡。
 - **批注派发成功不等于实体写入成功**（dev-board#1105）：正式 0.51.3 连续四条 `doc_add_comment` 全报成功，实际后三条为空内容点批注。修复在 `add_comment` 通过真实 `ViewSettings.ShowAnnotations` 属性关闭原生批注编辑窗口并恢复原显示态，随后核验新增实体内容、作者与目标范围，回执取实体而非照抄输入；失败不盲目重派。详见 doc-editor 的原生批注窗口条目。回放检查每条完整批注与对应 DOCX 区间、保存重开和原修订保留；人工选区批注及回复入口不在本次修复验证范围。
 - **多行批注要写成段落**（dev-board#3173）：只派发 `InsertAnnotation` 会让 docx 里的几行并成一行，worker 已在四个批注写入口统一处理，见 doc-editor 的「批注分行必须落成段落」。
