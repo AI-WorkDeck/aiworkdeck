@@ -22,6 +22,7 @@ import { confirmProjectExit } from '@/utils/projectExitDialog.js'
 import { setAiBlockedFeature } from '@/utils/aiAccess.js'
 import { confirmQuitWithDrafts } from '@/components/project-home/profileWrites.js'
 import { createDesktopQuitGuard, flushQuitWorkbenches } from '@/utils/desktopQuitGuard.js'
+import { quitQuestion } from '@/utils/untoldLoss.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 
 export default {
@@ -120,11 +121,11 @@ export default {
         confirm: async (options) => (await confirmQuitWithDrafts(options)) && (options.offline || confirmProjectExit(options)),
         leaveUnsaved: editors => new Promise(resolve => uni.showModal({
           title: this.$t('projects.unsaved.docsTitle'),
-          content: this.$t('projects.unsaved.leaveBody', { fields: [...new Set(editors.map(editor => editor.file.name))].join(this.$t('projects.unsaved.listSep')) }),
+          content: quitQuestion(editors, (k, p) => this.$t(k, p)),
           confirmText: this.$t('projects.unsaved.discardLeave'),
           cancelText: this.$t('projects.unsaved.stay'),
           danger: true, // 默认焦点落在「留在这里」：回车不会一按就丢改动
-          success: res => resolve(!!res?.confirm),
+          success: res => { for (const editor of editors) editor.lossTold?.(); resolve(!!res?.confirm) },
           fail: () => resolve(false),
         })),
         progress: stage => {

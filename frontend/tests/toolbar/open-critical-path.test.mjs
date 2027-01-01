@@ -4,6 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import * as engineWatch from '../../src/utils/engineWatch.js'
 
 function component(name, overrides = {}) {
   const script = ((s) => s.slice(s.indexOf('<script>') + 8, s.indexOf('</script>')))(readFileSync(new URL(`../../src/components/${name}.vue`, import.meta.url), 'utf8'))
@@ -17,7 +18,7 @@ function component(name, overrides = {}) {
     .replace("import('docx-preview')", 'previewModule()')
     .replace(/import\('@\/composables\/xlsxQuickPreview\.js'\)/g, 'xlsxPreviewModule()')
     .replace('export default', 'return')
-  return new Function(...names, 'previewModule', 'xlsxPreviewModule', body)(...names.map(n => overrides[n] || (() => {})), overrides.previewModule, overrides.xlsxPreviewModule)
+  return new Function(...names, 'previewModule', 'xlsxPreviewModule', body)(...names.map(n => overrides[n] || engineWatch[n] || (() => {})), overrides.previewModule, overrides.xlsxPreviewModule)
 }
 
 function deferred() {

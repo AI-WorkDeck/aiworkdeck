@@ -3,6 +3,8 @@ OpenAI SDK implementation for text generation
 """
 import logging
 import time
+import uuid
+import httpx
 from openai import DefaultHttpxClient, OpenAI
 from .base import TextProvider, strip_think_tags
 from config import get_config
@@ -25,13 +27,26 @@ class OpenAITextProvider(TextProvider):
             model: Model name to use
             no_redirects: [checkba] refuse redirects (the user's own account); default = SDK behaviour
         """
+        self.is_website_gateway = bool(api_key and api_key.startswith("awdai_"))
+        client_cls = globals().get("DefaultHttpxClient")
+        httpx_mod = globals().get("httpx")
+        http_client = None
+        if self.is_website_gateway and client_cls is not None and httpx_mod is not None:
+            # Website gateway: never reuse idle keep-alive connections and never follow redirects (dev-board#3172).
+            http_client = client_cls(
+                follow_redirects=False,
+                limits=httpx_mod.Limits(max_keepalive_connections=0, keepalive_expiry=0),
+                headers={"Connection": "close"},
+            )
+        elif no_redirects and client_cls is not None:
+            http_client = client_cls(follow_redirects=False)
         self.client = OpenAI(
             api_key=api_key,
             base_url=api_base,
             timeout=get_config().OPENAI_TIMEOUT,  # set timeout from config
-            # Domestic gateway may still be settling a failed delivery; never repeat that paid request.
-            max_retries=0 if api_key.startswith("awdai_") else get_config().OPENAI_MAX_RETRIES,
-            **({'http_client': DefaultHttpxClient(follow_redirects=False)} if no_redirects else {})
+            # Website gateway may still be settling a failed delivery; never repeat that paid request.
+            max_retries=0 if self.is_website_gateway else get_config().OPENAI_MAX_RETRIES,
+            **({'http_client': http_client} if http_client is not None else {})
         )
         self.model = model
         # [checkba] OpenRouter provider routing from the main backend (zero-data-retention / preferred hosts).
@@ -50,6 +65,9 @@ class OpenAITextProvider(TextProvider):
             Generated text
         """
         kwargs = {"extra_body": {"provider": self.provider_routing}} if self.provider_routing else {}
+        if self.is_website_gateway:
+            uuid_mod = globals().get("uuid") or __import__("uuid")
+            kwargs["extra_headers"] = {"X-Request-Id": str(uuid_mod.uuid4())}
         attempt = 0
         while True:
             try:
@@ -72,4 +90,5 @@ class OpenAITextProvider(TextProvider):
                     raise
                 logger.info("Text service busy (429), retry %d in %.0fs: model=%s", attempt, delay, self.model)
                 time.sleep(delay)
-        return strip_think_tags(response.choices[0].message.content)
+        content = response.choices[0].message.content if response.choices else ""
+        return strip_think_tags(content or "")

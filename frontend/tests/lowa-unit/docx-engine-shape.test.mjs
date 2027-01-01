@@ -509,3 +509,44 @@ test('a baseline that putting back would break is dropped, and the file opens', 
   const bad = await opening(file, made(LEFT_OUT('<w:r><w:t>尾\u2063</w:t></w:r>')), change('甲\u0001'))
   assert.deepEqual([bad.success, bad.baselineBytes, bad.baselineError], [true, undefined, 'DOCX_INVALID_XML'])
 })
+
+test('the baseline of a vertical box in the line has its direction and its margins, in the text and in a header', async () => {
+  const box = (rot, look) => `<w:p><w:r><w:drawing><wp:inline><wp:docPr id="1" name="框"/><wps:wsp><a:xfrm${rot}></a:xfrm><wps:txbx><w:txbxContent>${p(t('竖'))}</w:txbxContent></wps:txbx><wps:bodyPr${look}></wps:bodyPr></wps:wsp></wp:inline></w:drawing></w:r></w:p>`
+  const given = ' vert="eaVert" lIns="1" tIns="2" rIns="3" bIns="4"', wanted = ' lIns="1" tIns="2" rIns="3" bIns="4" vert="eaVert"'
+  for (const [rot, written] of [[' rot="5400000"', ' lIns="1" tIns="2" rIns="3" bIns="4"'], ['', ' lIns="4" rIns="2" tIns="1" bIns="3" vert="eaVert"']]) {
+    const file = await docx(box(rot, given) + '<w:sectPr><w:headerReference w:type="default" r:id="header1"/></w:sectPr>', { headers: { header1: box(rot, given) } })
+    let opened
+    const relay = withEngineShape({ dispose() {}, async executeCommand(action, { bytes }) {
+      opened = bytes
+      for (const name of ['document', 'header1']) opened = await write(opened, xml => xml.replace(given, written), name)
+      return { success: true, baselineBytes: opened }
+    } })
+    const { baselineBytes, baselineError } = await relay.executeCommand('load_document', { bytes: file })
+    assert.equal(baselineError, undefined)
+    if (rot) assert.match(await read(opened), /_awdvert_eaVert/)
+    for (const name of ['document', 'header1']) {
+      const xml = await read(baselineBytes, name), tag = xml.match(/<wps:bodyPr[^>]*>/)[0]
+      assert.match(xml, /name="框"/, name)
+      assert.deepEqual(tag.match(/\w+="\w+"/g).sort(), wanted.match(/\w+="\w+"/g).sort(), name)
+    }
+  }
+})
+
+// What the engine writes of text given another font or color with changes recorded (24.2.8): both in the run, the old one last.
+test('of a tracked change of font or color, the old one goes where it belongs; a run with one stays', async () => {
+  const font = name => `<w:rFonts w:ascii="${name}" w:hAnsi="${name}"/>`, run = (own, had) => `<w:r><w:rPr>${own}<w:rPrChange ${by()}>${had}</w:rPrChange></w:rPr><w:t>字</w:t></w:r>`
+  const file = await docx(p(t('一')))
+  for (const [own, had, wanted] of [
+    [font('宋体') + '<w:b/>' + font('黑体'), '<w:rPr></w:rPr>', [font('宋体') + '<w:b/>', `<w:rPr>${font('黑体')}</w:rPr>`]],
+    [font('宋体') + font('黑体'), '<w:rPr><w:rStyle w:val="a"/><w:i/></w:rPr>', [font('宋体'), `<w:rPr><w:rStyle w:val="a"/>${font('黑体')}<w:i/></w:rPr>`]],
+    [font('宋体') + font('黑体') + '<w:b/><w:sz w:val="40"/>', '<w:rPr><w:b/></w:rPr>', [font('宋体') + '<w:b/><w:sz w:val="40"/>', `<w:rPr>${font('黑体')}<w:b/></w:rPr>`]],
+    [font('宋体') + '<w:color w:val="0000FF"/><w:color w:val="FF0000"/><w:sz w:val="40"/>', '<w:rPr><w:b/></w:rPr>', [font('宋体') + '<w:color w:val="0000FF"/><w:sz w:val="40"/>', '<w:rPr><w:color w:val="FF0000"/><w:b/></w:rPr>']],
+    [font('宋体') + font('黑体'), '', [font('宋体'), `<w:rPr>${font('黑体')}</w:rPr>`]],
+    [font('宋体') + font('黑体'), '<w:rPr/>', [font('宋体'), `<w:rPr>${font('黑体')}</w:rPr>`]],
+  ]) {
+    const saved = await saving(file, () => write(file, xml => xml.replace(t('一'), run(own, had))))
+    assert.ok((await read(saved.bytes)).includes(run(...wanted)), await read(saved.bytes))
+  }
+  const single = await write(file, xml => xml.replace(t('一'), run(font('宋体'), '<w:rPr></w:rPr>')))
+  assert.equal((await saving(file, () => single)).bytes, single)
+})

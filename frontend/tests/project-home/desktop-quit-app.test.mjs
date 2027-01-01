@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createDesktopQuitGuard } from '../../src/utils/desktopQuitGuard.js'
 import { normalizeModalOptions } from '../../src/utils/dialogCore.js'
+import { quitQuestion } from '../../src/utils/untoldLoss.js'
 
 const source = readFileSync(new URL('../../src/App.vue', import.meta.url), 'utf8')
 const block = source.slice(source.indexOf('    let systemOpenPending'), source.indexOf('    // IDE 化：拖一个文件夹'))
@@ -20,11 +21,11 @@ function harness({ prepare = async () => ({ ready: true }), flush = async () => 
     showModal: options => { events.push('modal'); modals.push(options) },
   }
   new Function('host', 'uni', 'window', 'createDesktopQuitGuard', 'prepareAgentRestart', 'abortAgentRestart',
-    'flushQuitWorkbenches', 'confirmProjectExit', 'confirmQuitWithDrafts', 'setGlobalOverlay', 'openLocalRootPath', 'openLocalFilePath', block).call({ $t: (key, params) => key + (params ? JSON.stringify(params) : '') }, host, uni,
+    'flushQuitWorkbenches', 'confirmProjectExit', 'confirmQuitWithDrafts', 'setGlobalOverlay', 'openLocalRootPath', 'openLocalFilePath', 'quitQuestion', block).call({ $t: (key, params) => key + (params ? JSON.stringify(params) : '') }, host, uni,
     { addEventListener: (_, fn) => { handlers.key = fn } }, createDesktopQuitGuard,
     prepare, async () => { events.push('abort'); return await abort() }, flush, confirm,
     drafts,
-    enabled => events.push(enabled ? 'blocked' : 'unblocked'), open, open)
+    enabled => events.push(enabled ? 'blocked' : 'unblocked'), open, open, quitQuestion)
   return { events, handlers, modals, escape() { handlers.key({ key: 'Escape', preventDefault() {}, stopImmediatePropagation() {} }) } }
 }
 
