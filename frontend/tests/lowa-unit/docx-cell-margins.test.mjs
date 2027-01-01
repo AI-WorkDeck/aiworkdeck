@@ -50,7 +50,7 @@ test('a table moved since stays where it was put', async () => {
 test('an indent that is not in twips comes back as it was, unless the table was moved', async () => {
   for (const own of ['<w:tblInd w:w="0" w:type="nil"/>', '<w:tblInd w:w="500" w:type="nil"/>', '<w:tblInd w:w="0" w:type="auto"/>', '<w:tblInd w:w="0"/>', '<w:tblInd w:type="nil"/>',
     '<w:tblInd w:w="300"/>', '<w:tblInd w:w="250" w:type="pct"/>', '<w:tblInd w:w="5%"/>']) { // Writer reads each as none
-    for (const [mode, same, moved] of [[12, 113, 1548], [15, -5, 1440]]) {
+    for (const [mode, same, moved] of [[undefined, 113, 1548], [12, 0, 1440], [15, -5, 1440]]) {
       const opened = await docx(table(own), { mode })
       await becomes(opened, await docx(written(PRICES, same)), back(PRICES, own))
       await becomes(opened, await docx(written(PRICES, moved)), back(PRICES, indent(1440)))

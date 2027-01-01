@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Tables that say nothing about their cell margins do not get the engine's own on saving (dev-board#3197). Through the
 // host's own relay, in the real engine: typed in and saved three times, then opened and saved again. Margins the file
-// has, or the user chose, stay as they are, and so do those of a new table.
+// has, or the user chose, stay as they are, and so do those of a new table. Tables with margins keep their indent, however
+// often the file is opened and saved, in every mode, unless the user moved or aligned them.
 //   node tests/lowa-e2e/docx-cell-margins.mjs
 // Env: LOWA_DIST_DIR, LOWA_ENGINE_DIR, LOWA_E2E_PORT, PUPPETEER_EXECUTABLE_PATH (see _boot.mjs); LOWA_E2E_OUT keeps the files.
 import assert from 'node:assert/strict'
@@ -51,6 +52,10 @@ const DEBUG = `
     one.setPropertyValue('LeftMargin', one.getPropertyValue('LeftMargin') + p.by);
     return { success: true };
   },
+  debug_center_table() {
+    xModel.getTextTables().getByIndex(0).setPropertyValue('HoriOrient', 2); // HoriOrientation.CENTER
+    return { success: true };
+  },
 `
 function patchServed(urlPath, content) {
   if (urlPath === '/office_thread.js') {
@@ -58,7 +63,7 @@ function patchServed(urlPath, content) {
     assert.ok(s.includes('const EXEC = {'), 'office_thread.js: anchor missing')
     return Buffer.from(s.replace('const EXEC = {', 'const EXEC = {\n' + DEBUG), 'utf8')
   }
-  if (/^\/assets\/editor-.*\.js$/.test(urlPath)) return Buffer.from(content.toString('utf8').replace(/(["'])get_hyperlink_at_cursor\1/, '$&,"debug_cell_margins","debug_move_table"'), 'utf8')
+  if (/^\/assets\/editor-.*\.js$/.test(urlPath)) return Buffer.from(content.toString('utf8').replace(/(["'])get_hyperlink_at_cursor\1/, '$&,"debug_cell_margins","debug_move_table","debug_center_table"'), 'utf8')
   return content
 }
 
@@ -127,6 +132,28 @@ try {
       assert.deepEqual(of(found), [null])
       assert.ok(Math.abs(found[0].indent - 1440) <= 12, JSON.stringify(found))
     }, () => inPage('debug_move_table', { by: 2540 }).then(answer => assert.equal(answer.success, true, JSON.stringify(answer))))
+  }
+  // The indent of tables with margins, with and without words that end in blanks (an older mode would lose these).
+  const border = `<w:tblBorders>${['top', 'left', 'bottom', 'right'].map(side => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join('')}</w:tblBorders>`
+  const edge = (w, jc = '') => `${jc && `<w:jc w:val="${jc}"/>`}<w:tblInd w:w="${w}" w:type="dxa"/>${border}${margins([['left', 108], ['right', 108]])}`
+  for (const mode of [0, 11, 12, 14, 15]) for (const [kind, rows] of [['words', PARTIES], ['blanks', [['签字：    ', '日期'], ['', '']]]]) {
+    const body = table(rows, edge(0)) + table(PRICES, edge(-159)) + table([['居中', '表']], edge(200, 'center'))
+    let source = await contract(body, { mode })
+    if (!mode) { // no mode at all, as in files of other programs
+      const zip = await JSZip.loadAsync(source)
+      zip.file('word/settings.xml', (await zip.file('word/settings.xml').async('string')).replace(/<w:compatSetting [^>]*>/, ''))
+      source = await zip.generateAsync({ type: 'uint8array' })
+    }
+    const name = `indent with margins, ${kind}, mode ${mode}`, act = (action, params = {}) => () => inPage(action, params).then(answer => assert.equal(answer.success, true, JSON.stringify(answer)))
+    await check(name, source, found => {
+      assert.deepEqual(found.map(one => one.indent), [0, -159, 200])
+      assert.equal(found[0].words, rows.flat().join(''))
+    })
+    await check(name + ', moved', source, found => {
+      assert.ok(Math.abs(found[0].indent - 1440) <= 2, JSON.stringify(found))
+      assert.deepEqual(found.slice(1).map(one => one.indent), [-159, 200])
+    }, act('debug_move_table', { by: 2540 }))
+    await check(name + ', centred', source, (found, raw) => assert.deepEqual(found[0], raw[0]), act('debug_center_table'))
   }
   const style = own => `<w:style w:type="table" w:styleId="Prices"><w:name w:val="Prices"/>${own && `<w:tblPr>${own}</w:tblPr>`}</w:style>`
   await check('a style without them', await contract(table(PRICES, '<w:tblStyle w:val="Prices"/>'), { styles: style('') }), found => assert.deepEqual(of(found), [null]))

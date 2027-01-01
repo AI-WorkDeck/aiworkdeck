@@ -314,7 +314,9 @@ test('an older Word mode is kept from the engine and written back', async () => 
   assert.doesNotMatch(await read(bytes, 'settings'), /compatibilityMode/)
   const exported = await write(bytes, x => x.replace('</w:compat>', '<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>'), 'settings')
   assert.match(await read(await restoreFromEngine(exported, state), 'settings'), /compatibilityMode"[^>]*w:val="12"/)
-  assert.equal((await shapeForEngine(await docx(table + p('')))).state, null, 'the current mode is no concern')
+  const current = await docx(table + p('')), opened = await shapeForEngine(current)
+  assert.equal(opened.bytes, current, 'the current mode is no concern')
+  assert.equal(opened.state.mode, '')
 })
 
 // ---- the relay

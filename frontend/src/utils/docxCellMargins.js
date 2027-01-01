@@ -67,7 +67,7 @@ export function cellWatch() {
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 const plain = text => text.replace(/&(?:#x([\da-f]+)|#(\d+)|(amp|lt|gt|quot|apos));/gi, (_, hex, number, name) => name ? ENTITIES[name] : String.fromCodePoint(hex ? parseInt(hex, 16) : number))
 /** The same for a part of a saved file: Writer's own tags, with the place of each. */
-function readSaved(xml) {
+export function readSaved(xml) {
   const watch = cellWatch()
   let last = 0
   for (const m of xml.matchAll(/<(\/?)[A-Za-z]\w*:(\w+)((?:\s[^<>]*?)?)(\/?)>/g)) {
@@ -84,7 +84,7 @@ function readSaved(xml) {
 }
 
 // Whether a table gets margins from its style, one that style is based on, or the one of all tables.
-function styled(name, styles) {
+export function styled(name, styles) {
   if (Object.values(styles).some(one => one.standard && one.own)) return true
   for (const seen = new Set(); styles[name] && !seen.has(name); name = styles[name].from) {
     if (styles[name].own) return true
@@ -174,14 +174,15 @@ function pairs(was, now) {
 }
 
 // The indent of a table without Writer's margin. Before Word 2013 the edge of a table lies its left margin outside the
-// indent, so Writer adds the margin and half a border to it. Writer reads an indent that does not say it is in twips
-// (nil, auto, pct or no type at all) as none. null: the indent stays.
+// indent, so Writer adds the margin and half a border to it on saving; on opening it takes the margin off only if the
+// file given to it says the mode (docxTableIndent.js). Writer reads an indent that does not say it is in twips (nil, auto,
+// pct or no type at all) as none. null: the indent stays.
 function indentOf({ indent }, now, mode) {
   const [w, type] = indent || [], old = type === 'dxa' ? Number(w ?? 0) : 0, by = Number(now.w) - old
-  if (Math.abs(by) <= 6 || mode < 15 && by >= OURS - 6 && by <= OURS + 12) {
+  if (Math.abs(by) <= 6 || mode < 11 && by >= OURS - 6 && by <= OURS + 12) {
     return indent ? `<w:tblInd${w == null ? '' : ` w:w="${w}"`}${type ? ` w:type="${type}"` : ''}/>` : ''
   }
-  return mode < 15 ? `<w:tblInd w:w="${now.w - OURS}" w:type="dxa"/>` : null // moved since
+  return mode < 11 ? `<w:tblInd w:w="${now.w - OURS}" w:type="dxa"/>` : null // moved since
 }
 
 /** What takes Writer's margins out of the text of a part again, or null if the opened file has no such table; `zip` is only read. */

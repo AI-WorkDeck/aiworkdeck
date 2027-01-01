@@ -27,8 +27,9 @@
 //              A floating object or a note's own number that stands right beside a change is saved as part of it, so
 //              accepting a deletion would delete the picture. Taken out of the change again.
 //   mode       A file in an older Word's compatibility mode (11-14) loses the spaces and tabs that end a paragraph in
-//              a table cell, such as an underlined blank to sign on. Opened without the mode, which the engine treats
-//              the same but for that; the export gets its own mode back.
+//              a table cell, such as an underlined blank to sign on. Opened without the mode if it has such, and its
+//              tables moved left by what the engine then adds (docxTableIndent.js); the export gets its own mode back.
+//   indents    What the engine still makes of the left indent of a table nobody touched is put back: docxTableIndent.js.
 //   bookmarks  Files saved before office_thread.js settled the bookmarks the engine copies (settleCopiedBookmarks) can hold
 //              thousands of copies of Word's own _GoBack, which make every view switch slow. Opened with one.
 //   frames     Once it has read a paragraph's frame position (framePr) the engine registers no tracked change until it
@@ -56,6 +57,7 @@ import { looksOf as lettersOf, looksOtherwise, nameDirections, restoreDirections
 import { boxesOf, worthWatching, turnedBoxes, stillTurned, positiveGradients, liftBoxes, bendsOf, bendAgain, withoutComments } from './docxShapeLook.js'
 import { markGaps, gapLost } from './docxGridGaps.js'
 import { dropDoubled, dropMarks, hasOwnMarks, marksOf, restoreMarks, restoreSigns } from './docxNoteSign.js'
+import { endsInBlank, indentsOf, keepIndents, learnIndents, outdent } from './docxTableIndent.js'
 import { formulaStore, markFormulas, restoreFormulas } from './docxFormulas.js'
 
 const DOCUMENT = 'word/document.xml'
@@ -855,16 +857,30 @@ export async function shapeForEngine(source, { formulas = true } = {}) {
     next = restoreSigns(named(next))
     bytes = await rewritten(bytes, DOCUMENT, xml, () => next)
     const [name, settings] = tables ? await settingsOf(bytes) : []
-    if (name && (mode = olderMode(settings))) bytes = await rewritten(bytes, name, settings, s => s.replace(MODE, ''))
-    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || gaps.length || pictures || formatted || mode || nested || numbers || filled || signs || beside.outside.size || letters.size || shapes || store.kept.size ? { formulas: store.kept.size ? [store] : [], sections, frames, ends, gaps, changes, pictures, known, formatted, mode, nested, numbers, filled, signs, beside, letters, shapes } : null }
+    const parts = tables ? await partsOf(bytes) : new Map(), look = tables && await readZipEntryText(bytes, STYLES), styles = typeof look === 'string' ? look : '', indents = indentsOf(parts, styles)
+    if (name && (mode = olderMode(settings)) && ![...parts.values()].some(endsInBlank)) mode = ''
+    if (mode) {
+      bytes = await rewritten(bytes, name, settings, s => s.replace(MODE, ''))
+      for (const [part, text] of parts) bytes = await rewritten(bytes, part, text, x => outdent(x, styles))
+    }
+    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || ends.length || gaps.length || pictures || formatted || mode || nested || numbers || filled || signs || beside.outside.size || letters.size || shapes || indents || store.kept.size ? { formulas: store.kept.size ? [store] : [], sections, frames, ends, gaps, changes, pictures, known, formatted, mode, nested, numbers, filled, signs, beside, letters, shapes, indents } : null }
   } catch (error) {
     console.warn('[docx-shape] opened as is:', error)
     return { bytes: source, state: null }
   }
 }
 
-const STORIES = /\/(?:header|footer|footnotes|endnotes)$/
+const STYLES = 'word/styles.xml', STORIES = /\/(?:header|footer|footnotes|endnotes)$/
 const storiesOf = async (bytes, type) => [DOCUMENT, ...new Set((await targetsOf(bytes, DOCUMENT, type)).values())]
+/** The text of each part with words that can be reworded, by name. */
+async function partsOf(bytes) {
+  const parts = new Map()
+  for (const name of await storiesOf(bytes, STORIES)) {
+    const xml = await readZipEntryText(bytes, name)
+    if (editable(xml)) parts.set(name, xml)
+  }
+  return parts
+}
 /**
  * Whether an export holds tracked paragraph formatting, next to which the engine can leave out other changes, and whether it
  * holds something Word would show otherwise (docxBoxLook.js, placeOldFormats).
@@ -975,6 +991,15 @@ async function putShapesRight(bytes, { turned, opened, bent } = {}, changed) {
   return bytes
 }
 
+/** An export with the indents back that opening alone changed; `learn`: it is the one made on opening. */
+async function putIndentsRight(bytes, indents, changed, learn) {
+  if (!indents || !learn && !indents.learned) return bytes
+  const parts = await partsOf(bytes)
+  if (learn) learnIndents(indents, parts)
+  for (const [name, xml] of keepIndents(indents, parts)) bytes = await rewritten(bytes, name, parts.get(name), () => xml, changed)
+  return bytes
+}
+
 /** Whether a save still shows its shapes the way opening left them. One that cannot be compared is not held back. */
 async function showsTurned({ turned, opened } = {}, bytes) {
   try { return !!turned && stillTurned(turned, opened, await looksOf(asBytes(bytes))) } catch (error) { console.warn('[docx-shape] shapes not compared:', error) }
@@ -986,7 +1011,7 @@ async function showsTurned({ turned, opened } = {}, bytes) {
 const FILES = { load_document: ['bytes'], compare_document: ['baseBytes'],
   build_comparison_document: ['baseBytes', 'revisedBytes'], build_merge_draft: ['baseBytes', 'otherBytes', 'mainBytes'] }
 
-const NOTHING = () => ({ formulas: [], sections: [], frames: [], ends: [], gaps: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, signs: false, beside: noneBeside(), letters: new Map(), looks: false, shapes: null })
+const NOTHING = () => ({ formulas: [], sections: [], frames: [], ends: [], gaps: [], changes: new Set(), pictures: 0, known: false, formatted: false, mode: '', nested: false, numbers: false, filled: false, signs: false, beside: noneBeside(), letters: new Map(), looks: false, shapes: null, indents: null })
 
 /** The host's executor with both directions applied. Commands sent while a file is being reworded go after it, in order. */
 export function withEngineShape({ executeCommand, dispose }) {
@@ -1010,6 +1035,7 @@ export function withEngineShape({ executeCommand, dispose }) {
           await noteTurned(state.shapes, bytes)
           bytes = await putShapesRight(asBytes(bytes), state.shapes, changed)
         }
+        if (state.indents) bytes = await putIndentsRight(asBytes(bytes), state.indents, changed, true)
         const refusal = changed.size && await (await import('./docxSaveGuard.js')).recheckRewritten({ success: true, bytes: baselineBytes }, bytes, changed)
         if (!refusal) return { ...rest, baselineBytes: bytes }
         return { ...rest, baselineError: refusal.code || 'baseline restore failed' }
@@ -1038,6 +1064,7 @@ export function withEngineShape({ executeCommand, dispose }) {
       bytes = await restoreFromEngine(result.bytes, exporting, revisionMarks, changed)
       const lost = exporting.gapLost
       if (exporting.shapes?.turned) bytes = await putShapesRight(asBytes(bytes), exporting.shapes, changed)
+      if (exporting.indents?.learned) bytes = await putIndentsRight(asBytes(bytes), exporting.indents, changed)
       if (changed.size) refusal = await (await guard()).recheckRewritten(result, bytes, changed)
       if (!refusal && (lost || await showsTurned(exporting.shapes || undefined, bytes))) refusal = await (await guard()).refusedWithCopy({ ...result, bytes }, { checked: true })
     } catch (error) {
@@ -1066,6 +1093,7 @@ export function withEngineShape({ executeCommand, dispose }) {
           formulas: states.flatMap(s => s.formulas), sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), ends: states.flatMap(s => s.ends), gaps: states.flatMap(s => s.gaps), changes: new Set(states.flatMap(s => [...s.changes])), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
           nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), signs: states.some(s => s.signs), beside: noneBeside(states.map(s => s.beside)), letters: new Map(states.flatMap(s => [...s.letters])),
           mode: action === 'compare_document' ? state.mode : states[0]?.mode || '',
+          indents: action === 'compare_document' ? state.indents : action === 'load_document' ? states[0]?.indents || null : null,
           shapes: action === 'compare_document' ? state.shapes : action === 'load_document' ? states[0]?.shapes || null : null,
         } : blank)
       })
