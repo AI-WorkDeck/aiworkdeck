@@ -93,3 +93,35 @@ test('open invitations of a removed or demoted admin are counted before the clic
     }
   }
 })
+
+test('the count of open invitations survives the usage summary, which does not carry it', async () => {
+  const options = loadSfcOptions(file, {
+    getAccountStatus: async () => ({ connected: true }),
+    getTeam: async () => ({ team: { id: 't', name: 'T' }, members: [{ ...admin, openInvites: 2 }, member] }),
+    getTeamUsageSharing: async () => ({}),
+    getTeamSummary: async () => ({ members: [{ ...admin, activeDays: 3 }, { ...member, activeDays: 1 }] }),
+    boardWeek: () => ({ lastWeek: null }),
+  })
+  const vm = makeVm(options, { $t: (k) => k })
+  await vm.reload()
+  assert.deepEqual(vm.members, [{ ...admin, activeDays: 3, openInvites: 2 }, { ...member, activeDays: 1 }])
+  await vm.loadSummary()
+  assert.equal(vm.members[0].openInvites, 2, 'also after another range or scope')
+})
+
+test('one new code and null for the other: the dialog gets text for both', async () => {
+  const team = await act('onRemoveMember', member, { answer: { joinCode: 'NEW1', firmJoinCode: null } })
+  assert.equal(team.vm.newCodes.firmJoinCode, '')
+  const firm = await act('onRemoveFirmTeam', { id: 't1', name: 'Team B' }, { answer: { joinCode: null, firmJoinCode: 'NEW2' } })
+  assert.equal(firm.vm.newCodes.joinCode, '')
+})
+
+test('the dialog lists each code it has under its own label; both removals are marked as dangerous', async () => {
+  const dialog = loadSfcOptions(new URL('../../src/components/admin/TeamNewCodesDialog.vue', import.meta.url), {})
+  const rows = (joinCode, firmJoinCode) => dialog.computed.rows.call({ joinCode, firmJoinCode, $t: (k) => k })
+  assert.deepEqual(rows('NEW1', 'NEW2'), [{ label: 'team.joinCodeTitle', code: 'NEW1' }, { label: 'team.firmJoinCodeTitle', code: 'NEW2' }])
+  assert.deepEqual(rows('', 'NEW2'), [{ label: 'team.firmJoinCodeTitle', code: 'NEW2' }])
+  for (const [name, target] of [['onRemoveMember', member], ['onRemoveFirmTeam', { id: 't1', name: 'Team B' }]]) {
+    assert.equal((await act(name, target)).dialog.confirmColor, 'var(--awd-danger)')
+  }
+})

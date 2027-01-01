@@ -1083,7 +1083,9 @@ export default {
         this.summary = data || null
         // summary 的成员行带统计数字，比 /team 那份更完整；有就用它
         if (data && Array.isArray(data.members) && data.members.length) {
-          this.members = data.members
+          // openInvites 只有 /team 下发，换成统计那份时要带过来，否则移除前的提示会漏掉
+          const openInvites = new Map(this.members.map((m) => [m.accountId, m.openInvites]))
+          this.members = data.members.map((m) => (openInvites.get(m.accountId) ? { ...m, openInvites: openInvites.get(m.accountId) } : m))
         }
       } catch (e) {
         this.summary = null
@@ -1310,7 +1312,8 @@ export default {
     },
     // 旧服务端不换码、响应里也没有新码：那就和以前一样，做完只刷新列表
     showNewCodes(result, title, name) {
-      const { joinCode = '', firmJoinCode = '' } = result || {}
+      const joinCode = (result && result.joinCode) || ''
+      const firmJoinCode = (result && result.firmJoinCode) || ''
       if (joinCode || firmJoinCode) this.newCodes = { title, name, joinCode, firmJoinCode }
     },
     // 改角色是权限变更，点一下就生效太轻了：先把「谁、从什么改成什么」摆出来确认
