@@ -21,9 +21,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 import org.slf4j.LoggerFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 
+import javax.crypto.Mac;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 /**
@@ -302,19 +306,15 @@ class KeyLoginRefusalTest {
         assertEquals(LIMIT + 1, asked.size(), "旧记录到期后又腾出位置");
     }
 
-    /** 摘要算不出来（这里拿掉算它的组件）：不记，照原来的办法每次都问、每次都计数。 */
+    /** 摘要算不出来：不记，照原来的办法每次都问、每次都计数。 */
     @Test
     void whenTheDigestCannotBeMadeEveryFailureCounts() {
-        java.security.Provider mac = java.security.Security.getProvider("SunJCE");
-        int position = List.of(java.security.Security.getProviders()).indexOf(mac) + 1;
-        java.security.Security.removeProvider(mac.getName());
-        try {
+        try (MockedStatic<Mac> mac = mockStatic(Mac.class)) {
+            mac.when(() -> Mac.getInstance(any())).thenThrow(new NoSuchAlgorithmException());
             assertNull(guard.refusedKeys.digest(OFFICE, "awdk_old"));
             for (int i = 0; i < LIMIT; i++) assertInvalid(login("awdk_old", OFFICE));
             assertEquals(LIMIT, asked.size());
             assertLocked(login("awdk_old", OFFICE));
-        } finally {
-            java.security.Security.insertProviderAt(mac, position);
         }
     }
 
