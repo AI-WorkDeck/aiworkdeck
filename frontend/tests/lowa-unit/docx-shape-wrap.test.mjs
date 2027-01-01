@@ -5,6 +5,7 @@
 // after page numbers of WPS; what the engine makes of them is copied from real exports.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import JSZip from 'jszip'
 import { shapeForEngine, withEngineShape } from '../../src/utils/docxEngineShape.js'
 import { readZipEntryText } from '../../src/utils/docxAppProps.js'
 import { docx } from '../lowa-e2e/fixtures/untouched-text-docx.mjs'
@@ -269,4 +270,16 @@ test('a box without a name, and an older form that says less', async () => {
   const [name] = await opens(p(NUMBER('1')))
   const less = p(SAVED('1', name)).replace(';mso-wrap-style:none', '').replace('<v:textbox>', '<v:textbox style="a:b">')
   assert.match(await saved(await save(p(NUMBER('1')), less)), /ID="文本框 9" stroked="f" style="mso-wrap-style:none;position:absolute;width:144pt"><v:textbox style="mso-fit-shape-to-text:t;a:b" inset=/)
+})
+
+test('a header that is named but missing takes nothing from the rest of the file', async () => {
+  const lacking = async body => {
+    const zip = await JSZip.loadAsync(await docx(body, { headers: { header9: '<w:p/>' } }))
+    zip.remove('word/header9.xml')
+    return zip.generateAsync({ type: 'uint8array' })
+  }
+  const file = await lacking(p(NUMBER('1'))), [name] = await opens(file)
+  assert.match(name, /\[awdw:0:n\]$/)
+  assert.deepEqual(shown(await saved(await save(file, await lacking(p(SAVED('1', name)))))), ['1 none spAutoFit'])
+  await kept(await save(await lacking('<!-- x -->' + p(NUMBER('1'))), await lacking(p(SAVED('1', '文本框 9')))))
 })
