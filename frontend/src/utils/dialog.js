@@ -88,8 +88,8 @@ function enqueue(kind, opts, fallback) {
 
 /**
  * 确认框。opts：{ title, content, showCancel, confirmText, cancelText, danger,
- * editable, placeholderText, checkLabel, optionLabel, optionChecked }（checkLabel 非空时多一个勾选项，勾上才能确认；
- * optionLabel 非空时多一个可选勾选项，初值 optionChecked，确认时结果带 option）（也接受 uni 的 confirmColor，红色映射成 danger）。
+ * editable, placeholderText, checkLabel, optionLabel, optionChecked, optionUncheckedHint }（checkLabel 非空时多一个勾选项，勾上才能确认；
+ * optionLabel 非空时多一个可选勾选项，初值 optionChecked，未勾选时按需在选项下方显示 optionUncheckedHint，确认时结果带 option）（也接受 uni 的 confirmColor，红色映射成 danger）。
  * secondaryText 非空时多一个次要按钮，按下返回 { confirm:false, cancel:false, secondary:true }；clearBackdrop 时遮罩不模糊。
  * 返回 Promise<{ confirm, cancel, content?, secondary? }>，content 只在 editable 且确认时有。
  */
