@@ -145,7 +145,7 @@ function lateEngineMouse() {
 }
 
 const browser = await launchBrowser(await loadPuppeteer())
-const failures = []
+const failures = [], notFixed = []
 try {
   const page = await browser.newPage()
   const tail = []
@@ -213,6 +213,11 @@ try {
       failures.push(what); console.log('FAIL  ' + what + '\n      ' + e.message.split('\n').slice(0, 6).join('\n      '))
       if (OUT) await page.screenshot({ path: path.join(OUT, `fail-${failures.length}.png`) }).catch(() => {})
     }
+  }
+  // Not fixed yet: it is run and named, and counts neither as passed nor as failed.
+  const known = async (what, fn) => {
+    try { await fn(); notFixed.push(what + ' (passes now: make it a normal check)') } catch (e) { notFixed.push(what + '\n      ' + e.message.split('\n').slice(0, 6).join('\n      ')) }
+    console.log('KNOWN ' + notFixed.at(-1))
   }
   // type, then the text must be in `into` and every other file still open unchanged (the page keeps only a few editors alive)
   async function typed(into, others, { delay = 30 } = {}) {
@@ -580,6 +585,15 @@ try {
           assert.equal(s.notice + s.dropped, '', 'nothing to tell')
         })
       }
+      if (name === 'slides.pptx') await known(`${name}, "Replace all" undone, typed in another box: the title stays as it was`, async () => {
+        await settled()
+        try {
+          await inEditor(name, async (ed, find) => { await ed.executor.executeCommand('find_replace', { findText: find, replaceText: 'Q', replaceAll: true }); await ed.executor.executeCommand('undo', {}) }, kind.find)
+          assert.equal(await kind.read(), START, 'undone')
+          await sleep(900); await click(first); await sleep(900); await click(target); await write('zwaz')
+          assert.equal(await settledAt(WANTED), WANTED, 'after typing')
+        } finally { await reset() }
+      })
       if (process.env.LIST_CLICK_FIND) continue
 
       // The engine's own right-button menu, drawn in the document itself: the click next to it is taken by the menu alone.
@@ -642,7 +656,7 @@ try {
   }
   if (/^(owner|menus)$/.test(process.env.LIST_CLICK_ONLY || '')) {
     await (process.env.LIST_CLICK_ONLY === 'menus' ? menus() : whoseKey())
-    console.log(failures.length ? `${failures.length} FAILED: ${failures.join(' | ')}` : 'PASS')
+    console.log(failures.length ? `${failures.length} FAILED: ${failures.join(' | ')}` : 'PASS' + (notFixed.length ? `, ${notFixed.length} known and not fixed` : ''))
     await browser.close(); process.exit(failures.length ? 1 : 0)
   }
 
@@ -821,7 +835,7 @@ try {
   await menus()
   await clickRow(A); await opened(A); await sleep(700)
   await whoseKey()
-  console.log(failures.length ? `${failures.length} FAILED: ${failures.join(' | ')}` : 'PASS')
+  console.log(failures.length ? `${failures.length} FAILED: ${failures.join(' | ')}` : 'PASS' + (notFixed.length ? `, ${notFixed.length} known and not fixed` : ''))
 } finally {
   await browser.close()
   await new Promise((done) => server.close(done))
