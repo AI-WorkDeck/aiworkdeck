@@ -88,7 +88,8 @@ export const assistantTabMethods = {
       const list = this[listKey]
       for (let i = list.length - 1; i >= 0; i--) {
         const tab = list[i]
-        if (tab.tabType !== ASSISTANT_TAB_TYPE && !tab.workspaceProjectId) continue
+        // 别的案件的文件（带 matterName）不跟助理走
+        if (tab.tabType !== ASSISTANT_TAB_TYPE && (!tab.workspaceProjectId || tab.matterName != null)) continue
         const assistant = this.assistantById(tab.assistantId)
         if (assistant) { if (tab.tabType === ASSISTANT_TAB_TYPE && tab.name !== assistant.name) tab.name = assistant.name; continue }
         // 它写的文件随它一起删掉了：没存的改动也没有地方可存，别在卸载时再去写
@@ -239,11 +240,14 @@ export const assistantTabMethods = {
     await this.refreshAssistants()
   },
 
-  /** 编辑器读写这份文件用哪个项目：助理写的文件用它的隐藏工作区，其余是当前项目。 */
+  /** 编辑器读写这份文件用哪个项目：助理写的文件用它的隐藏工作区，别的案件的文件用那个案件，其余是当前项目。 */
   tabProjectId(file) { return (file && file.workspaceProjectId) || this.projectId },
   /** 文档上方有没有 AssistantFileBar 那一条：助理还在，或说得出存到了哪。 */
   hasAssistantBar(file) { return !!(file && file.workspaceProjectId && (this.assistantById(file.assistantId) || file.savedToMatter)) },
-  canWriteTab(file) { return file && file.workspaceProjectId ? !this.isClientView : this.canWriteProject },
+  canWriteTab(file) {
+    if (!file || !file.workspaceProjectId) return this.canWriteProject
+    return !this.isClientView && (file.matterName == null || this.firmMatterAccess?.[String(file.workspaceProjectId)] === true)
+  },
 
   /**
    * 助理提到的文件：先看它自己写的（在隐藏工作区里，就地开成标签，不切项目），再看当前案件，

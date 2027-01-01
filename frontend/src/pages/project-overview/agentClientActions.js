@@ -262,25 +262,27 @@ export const agentClientActionMethods = {
         }
     },
 
-    /** 明确没有执行的回执：后端据此告诉模型「没有写入，可以重做」，而不是「结果未知」。 */
     /**
-     * 并排开着的另一个案件的对话：它的文件不在这个窗口里，编辑器里开着的是别的案件的文件。
-     * 要编辑器做的事一律当场回绝，一条也不往下传，免得改到不相干的文件上，也免得后端干等到超时。
+     * 并排开着的另一个案件的对话：同一套处理，换成那个案件的视角（matterScope.js），只碰得到它自己的文件。
+     * 先知道这个案件能不能改，再动手。版本操作要动整个案件的文件，只在打开着的案件里做。
      */
     handleFirmPaneAction(pane, action) {
         if (!pane.matter) return this.handleClientAction(action)
         if (!action) return
-        const reason = this.$t('workbench.firm.otherMatterRefused', { name: pane.matter.name })
-        if (action.tool === 'editor_command') {
-            if (action.requestId) sendEditorResult(action.conversationId, action.requestId, false, { ...this._notExecuted(reason), retryable: false }, reason).catch(() => {})
-        } else if (action.action === 'doc_stream_end') {
-            const { receiptId, conversationId } = action.payload || {}
-            if (receiptId && conversationId) sendEditorResult(conversationId, receiptId, false, null, reason).catch(() => {})
-            action.report?.(reason)
-        } else if (action.action === 'refresh_files') {
+        if (action.action === 'refresh_files') {
             uni.$emit('awd:files-changed', { projectId: Number(pane.matter.id) })
+            return
         }
+        if (action.action === 'project_version_action') {
+            const reason = this.$t('workbench.firm.otherMatterRefused', { name: pane.matter.name })
+            if (action.requestId) sendEditorResult(action.conversationId, action.requestId, false, { ...this._notExecuted(reason), retryable: false }, reason).catch(() => {})
+            return
+        }
+        const scope = this.matterScope(pane.matter)
+        const reading = this.ensureMatterAccess(pane.matter.id)
+        return reading ? reading.then(() => scope.handleClientAction(action)) : scope.handleClientAction(action)
     },
+    /** 明确没有执行的回执：后端据此告诉模型「没有写入，可以重做」，而不是「结果未知」。 */
     _notExecuted(msg) {
         return { error: msg, code: 'EDITOR_NOT_EXECUTED', retryable: true }
     },
@@ -695,7 +697,13 @@ export const agentClientActionMethods = {
      * 处理 AI Agent 的打开文件请求
      */
     agentOpenSelection() {
-        return JSON.stringify([this.projectId, this.focusedPane, this.activeFileIdLeft, this.activeFileIdRight])
+        // 别的案件的文件不算这个案件的选择：律师去看它、它自己的 AI 开了新文件，都不打断这边
+        const other = tab => tab?.matterName != null
+        const left = other(this.activeFileLeft) ? null : this.activeFileIdLeft
+        const right = other(this.activeFileRight) ? null : this.activeFileIdRight
+        const pane = other(this.focusedPane === 'right' ? this.activeFileRight : this.activeFileLeft)
+            ? (this.focusedPane === 'right' ? 'left' : 'right') : this.focusedPane
+        return JSON.stringify([this.projectId, pane, left, right])
     },
     acceptAgentEditorRun(action) {
         if (!action.editorRunId || !action.conversationId) return true
@@ -827,7 +835,7 @@ export const agentClientActionMethods = {
             if (entry.status !== 'opening' || Date.now() >= entry.openDeadline || this._latestAgentOpen !== entry ||
                 this.agentOpenSelection() !== entry.selection) return
             // Opening is asynchronous at the component layer; commands also verify executor ownership.
-            this.openFile(file, { locator: action.locator || null })
+            this.openFile(file, { locator: action.locator || null, quiet: true })
             entry.selection = this.agentOpenSelection()
             entry.status = 'opened'
             entry.isPdf = /\.pdf$/i.test(file.name || '') || file.fileType === 'pdf'

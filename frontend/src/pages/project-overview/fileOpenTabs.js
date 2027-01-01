@@ -234,17 +234,10 @@ export const fileOpenTabsMethods = {
       if (tree && typeof tree.loadFiles === 'function') tree.loadFiles()
       if (this.isFirmMode) this.loadChatWorkspaceFiles().catch(() => {})
     },
-    /** 并排开着的对话里点文件。别的案件的文件要换到那个案件才打得开，不能在这个案件里按名字找 */
-    async openFirmPaneFile(pane, { name, fileId } = {}) {
+    /** 并排开着的对话里点文件。别的案件的文件开在右侧它自己那一侧，不能在这个案件里按名字找 */
+    async openFirmPaneFile(pane, { name, fileId, review } = {}) {
       if (!pane.matter) return this.handleOpenFileFromChat({ name, fileId })
-      try {
-        const resp = await getProjectFiles(pane.matter.id, null, true)
-        const file = findChatFile(Array.isArray(resp) ? resp : (resp?.data || []), { name, fileId })
-        if (file) return this.goFirmPaneMatter(pane, file.id)
-        uni.showToast({ title: this.$t('workbenchOps.fileNotFound'), icon: 'none' })
-      } catch (e) {
-        uni.showToast({ title: this.$t('workbenchOps.fetchFileListFailed'), icon: 'none' })
-      }
+      return this.openMatterFile(pane.matter, { name, fileId, review })
     },
     async handleOpenFileFromChat({ name, fileId } = {}) {
       this.firmFilesOpen = false
@@ -355,7 +348,7 @@ export const fileOpenTabsMethods = {
       const sameFile = tab => tab.id != null && file.id != null
         && String(tab.id) === String(file.id) && (tab.tabType || '') === (file.tabType || '')
         && (file.tabType !== 'cross-project-preview' || String(tab.projectId) === String(file.projectId))
-      const preferredPane = this.splitMode ? this.focusedPane : 'left'
+      const preferredPane = this.filePane?.(file) || (this.splitMode ? this.focusedPane : 'left')
       const otherPane = preferredPane === 'left' ? 'right' : 'left'
       const preferredList = preferredPane === 'left' ? this.leftFiles : this.rightFiles
       const otherList = otherPane === 'left' ? this.leftFiles : this.rightFiles
@@ -365,7 +358,8 @@ export const fileOpenTabsMethods = {
       const targetIdProp = targetPane === 'left' ? 'activeFileIdLeft' : 'activeFileIdRight'
       const tabId = existing ? existing.id : file.id
       if (targetPane === 'right' && !this.splitMode) this.splitMode = true
-      this.focusedPane = targetPane
+      // AI 开的文件（quiet）不把焦点从律师正看着的另一个案件的文件上挪走
+      if (!(opts.quiet && this.otherMatterInFront?.(file))) this.focusedPane = targetPane
       if (existing) {
         Object.assign(existing, file, { id: tabId })
         if (opts.locator) existing.pendingLocator = opts.locator
@@ -411,7 +405,7 @@ export const fileOpenTabsMethods = {
       const applySync = () => {
         const tree = this.$refs && this.$refs.fileTree
         if (!tree) return
-        if (active && !this.isBrowserTab(active) && active.id != null && !active.tabType) {
+        if (active && !this.isBrowserTab(active) && active.id != null && !active.tabType && active.matterName == null) {
           // Activating a document outside the tag filter must not silently select a hidden file.
           if (tree.isTagView && !tree.displayFiles.some(file => String(file.id) === String(active.id))) {
             tree.selectedFileId = null

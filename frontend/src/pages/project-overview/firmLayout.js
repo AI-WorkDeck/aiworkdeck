@@ -184,8 +184,9 @@ export const firmLayoutMethods = {
   },
   onFirmPaneMessage(pane, action) {
     if (!pane.matter) return this.handleChatInterfaceAction(action)
-    // 插入、替换的是打开着的那份文件，不是这个案件的
-    if (action.type === 'insert' || action.type === 'replace') return
+    // 插入、替换进它自己案件开着的那份文件
+    const write = { insert: 'insertAiMessageToDoc', replace: 'applyAiMessageToSelection' }[action.type]
+    if (write) return this.$options.methods[write].call(this.matterScope(pane.matter), action.msg)
     if (action.type === 'export') return this.openExportDialog(action.msg, action.conversationId, pane.matter)
     return this.handleChatInterfaceAction(action)
   },

@@ -9,6 +9,7 @@
 | 文件 | 管什么 |
 |---|---|
 | `pages/project-overview/firmLayout.js` | 页面这一侧：并排的对话、右侧文件、默认布局、老用户提示。照 `headerFold.js` 展开进页面 |
+| `pages/project-overview/matterScope.js`、`firmMatterFiles.js` | 别的案件并排开着时，文件、指令、权限各归各的；前者是不 import 的纯判断 |
 | `pages/project-overview/chatMode.js` | 布局取值、`resolveLayoutDefault`、`resolveInitialViewMode` |
 | `components/firm/FirmSidebar.vue`、`firmModel.js` | 左栏。状态、排序、搜索、展开都是 `firmModel.js` 里的纯函数 |
 | `components/firm/FirmChatPane.vue` | 并排的一格：自己的 `ChatInterface`，自己取历史 |
@@ -30,10 +31,14 @@
 - 助理自己的工作区（`projectType: 'ASSISTANT'`）绝不出现在案件里。助理只在桌面端有。
 - 透传给 `ChatInterface` 的事件不写进 `FirmChatPane` 的 `emits`，写了就到不了页面。
 
-### 另一个案件的对话并排开着
-- `firmPanes[].matter` 有值就是别的案件（`{ id, name, title, sourceChannel }`），能看能聊，**但绝不执行编辑器指令、不接当前案件的文件**：编辑器里开着的是别的案件的文件，放行就会改错案件。
-- 指令一律先过 `handleFirmPaneAction`，当场回绝并告诉模型原因，不进 `handleClientAction`；`openChats()` 不含这些对话。给并排的对话新增事件时，先想清楚别的案件该怎么办。
-- 只收电脑里拖进来的文件。导出存进它自己的案件。点文件、点「打开这个案件」都整页换过去（`goFirmPaneMatter`）。
+### 另一个案件并排开着
+- `firmPanes[].matter` 有值就是别的案件（`{ id, name, title, sourceChannel }`）。它的文件开在右侧同一组左右分屏里，是普通文件标签，另带 `workspaceProjectId`（它的案件号）和 `matterName`（案件名，标签上显示）。助理写的文件也带 `workspaceProjectId`，但没有 `matterName`：**认别的案件只看 `matterName != null`**。
+- **两边绝不串**：它的 AI 指令一律经 `handleFirmPaneAction` 进 `matterScope(matter)`（`matterScope.js`），由页面那一套原函数处理，但只看得见这个案件的文件、编辑器和对话；写进去的 `_` 记账留在那一边。它的文件不在眼前就没有编辑器可写，不落到打开着的案件那份上。
+- `handleClientAction` 一路上新用到「哪份文件、哪个编辑器、哪条对话」时，要在 `createMatterScope` 里给出这个案件自己的答案；新增两边共用的 `_` 字段要登记进 `SHARED`，默认各记各的。
+- 能不能改按那个案件自己的成员和案件库状态算（`canWriteMatter`，与页面 `canWriteProject` 同一套规则，单测逐项比对）；没读到按不能改。窗口回到前台重读。
+- 每个案件待在自己那一侧（`paneForFile`）；AI 开的文件（`openFile` 的 `quiet`）不把焦点从律师正看着的另一个案件上挪走。
+- 打开着的案件的插件、依据、知识库、标签快照、文件树选中都不认别的案件的文件；版本操作只在打开着的案件里做，当场回绝。律师自己动手往编辑器里放东西用 `frontLibreExecutor()`。
+- 电脑里拖进来的文件照收；这个案件的文件拖不过去。导出存进它自己的案件。「打开这个案件」整页换过去（`goFirmPaneMatter`）。
 - 标题和只读不在 `chatHistoryList` 里，由 `refreshFirmPane` 单独取。
 
 ### 数据

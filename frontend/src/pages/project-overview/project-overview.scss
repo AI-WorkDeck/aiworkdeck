@@ -2244,6 +2244,19 @@ $color-accent: var(--awd-mint); // Mint Green
     text-overflow: ellipsis;
   }
 
+  // 并排开着的别的案件的文件：文件名后面写着是哪个案件
+  .tab-matter {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 45%;
+    font-size: 11px;
+    line-height: 1;
+    color: var(--awd-text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .tab-close {
     flex-shrink: 0;
     font-size: 14px;

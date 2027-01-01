@@ -160,13 +160,14 @@ export const librePoolMethods = {
     // 立刻回「编辑器未就绪」，模型只能瞎重试。这里列出挂着文件、尚未 ready、也没落
     // 失败态的实例，连同各自还该等多久（组件按引擎是否已就绪 + 文档字节数给出，见
     // LibreOfficeEditor.loadWaitBudgetMs），供 AI 命令等待。空白备胎不注册 _libreRefs，
-    // 天然不在列。
-    libreBootingInstances() {
+    // 天然不在列。并排开着的别的案件（matter 是它的案件号）各等各的。
+    libreBootingInstances(matter = '') {
         const refs = this._libreRefs || {}
         const out = []
         for (const k of Object.keys(refs)) {
             const ed = refs[k]
             if (!ed || !ed.file || ed.ready) continue
+            if ((ed.file.matterName == null ? '' : String(ed.file.workspaceProjectId)) !== matter) continue
             const st = String(ed.statusKey || '')
             if (st.endsWith('Failed') || st === 'desktopOnly' || st === 'unsupported') continue
             let budgetMs = 0
@@ -197,7 +198,8 @@ export const librePoolMethods = {
         const key = pane + ':' + fileId
         if (el) {
             refs[key] = el
-            const barrier = checkpointSaveBarrier(this.projectId, fileId)
+            const tab = [...(this.leftFiles || []), ...(this.rightFiles || [])].find(file => String(file.id) === String(fileId))
+            const barrier = checkpointSaveBarrier(this.tabProjectId?.(tab) ?? this.projectId, fileId)
             if (barrier && !barrier.instances?.includes(el)) {
                 barrier.invalidated = true
                 el.failCheckpointRestore?.(barrier.restoreId)
@@ -210,11 +212,12 @@ export const librePoolMethods = {
     // 旧的"唯一打开的文档也能收指令"行为）。
     // 活动编辑器尚未 ready（boot 中）时指针为 null，handleEditorCommand
     // 照旧回"编辑器未就绪"。
+    // 别的案件的文件不算：这个案件的 AI 改不到它，也不因为律师正看着它就停下。
     syncLibreExecutor() {
         const map = this.getLibreExecutorMap()
         const pick = (pane) => {
             const f = pane === 'right' ? this.activeFileRight : this.activeFileLeft
-            return (f && this.useLibreEditor(f)) ? (map[pane + ':' + f.id] || null) : null
+            return (f && f.matterName == null && this.useLibreEditor(f)) ? (map[pane + ':' + f.id] || null) : null
         }
         const exec = this.focusedPane === 'right' ? (pick('right') || pick('left')) : (pick('left') || pick('right'))
         this.libreOfficeExecutor = exec || null

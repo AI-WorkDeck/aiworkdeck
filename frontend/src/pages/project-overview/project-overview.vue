@@ -1172,6 +1172,7 @@
                         <path v-for="(d, gi) in getFileIconPaths(file.fileType, file.tabType, file.pluginId || (file.marketSpec && file.marketSpec.id))" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                       </svg>
                       <text class="tab-name">{{ getTabDisplayName(file) }}</text>
+                      <text v-if="file.matterName" class="tab-matter">{{ file.matterName }}</text>
                       <text :title="$t('common.close')" class="tab-close" @tap.stop="closeFile(file.id, 'left')">×</text>
                     </view>
                   </view>
@@ -1217,6 +1218,7 @@
                         <path v-for="(d, gi) in getFileIconPaths(file.fileType, file.tabType, file.pluginId || (file.marketSpec && file.marketSpec.id))" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                       </svg>
                       <text class="tab-name">{{ getTabDisplayName(file) }}</text>
+                      <text v-if="file.matterName" class="tab-matter">{{ file.matterName }}</text>
                       <text :title="$t('common.close')" class="tab-close" @tap.stop="closeFile(file.id, 'right')">×</text>
                     </view>
                   </view>
@@ -2357,13 +2359,13 @@
               :visible="firmPanesShown"
               :project-name="pane.matter ? pane.matter.name : isLooseWorkspace ? $t('workbench.looseFiles') : project.name"
               :can-split="firmCanSplit"
-              :active-tab="pane.matter ? null : currentActiveTab"
-              :active-tab-pane="pane.matter ? null : focusedPane"
+              :active-tab="pane.matter ? firmMatterTabs[pane.matter.id] || null : currentActiveTab"
+              :active-tab-pane="firmPaneSide(pane)"
               :assistant-file-open="!pane.matter && assistantFileOpen"
-              :active-selection="pane.matter ? null : activeSelection"
+              :active-selection="pane.matter ? firmMatterSelections[pane.matter.id] || null : activeSelection"
               :drag-active="firmDropPane === pane.key"
-              :flush-active-document="flushActiveDocumentForChat"
-              :read-active-pointer="readActivePointerForChat"
+              :flush-active-document="(fileId, options) => flushFirmPaneDocument(pane, fileId, options)"
+              :read-active-pointer="fileId => readFirmPanePointer(pane, fileId)"
               :external-read-only="firmPaneReadOnly(pane)"
               @conversation="onFirmPaneConversation(pane, $event)"
               @split="splitFirmPane(pane)"
@@ -3147,6 +3149,7 @@ import FirmStart from '@/components/firm/FirmStart.vue'
 import FirmChatPane from '@/components/firm/FirmChatPane.vue'
 import FirmFiles from '@/components/firm/FirmFiles.vue'
 import { firmLayoutComputed, firmLayoutData, firmLayoutMethods } from './firmLayout.js'
+import { firmMatterFilesComputed, firmMatterFilesData, firmMatterFilesMethods } from './firmMatterFiles.js'
 import { chatOpeningData, chatOpeningMethods } from './chatOpening.js'
 import {
   STARTUP_ENTRY_MODE_KEY,
@@ -3693,6 +3696,7 @@ export default {
       ...themeSwitchData(),
       ...headerFoldData(),
       ...firmLayoutData(),
+      ...firmMatterFilesData(),
       ...chatOpeningData(),
       // Desensitize Callback
       desensitizeFileSelectCallback: null,
@@ -3924,6 +3928,7 @@ export default {
     ...themeSwitchComputed,
     ...headerFoldComputed,
     ...firmLayoutComputed,
+    ...firmMatterFilesComputed,
     firmOpenFileIds() { return [...(this.leftFiles || []), ...(this.rightFiles || [])].map(tab => String(tab.id)) },
     GLYPHS() {
       return GLYPHS
@@ -5421,6 +5426,7 @@ export default {
           this.$refs.fileTree.loadFiles()
         }
         this.checkAdoptConflict() // 顺带刷新顶栏工作状态点（同一次 /status）
+        this.refreshMatterAccess()
         if (this.collabLinked) this.fetchCollabState({ online: true }) // 切出去期间同事可能交了新稿
       }
       window.addEventListener('focus', this._localFocusRefresh)
@@ -5985,6 +5991,7 @@ export default {
     ...themeSwitchMethods,
     ...headerFoldMethods,
     ...firmLayoutMethods,
+    ...firmMatterFilesMethods,
     ...chatOpeningMethods,
     // Phase 3a 外置的方法组
     ...clipboardBridgeMethods,
@@ -7214,6 +7221,8 @@ export default {
     // worker 每次选区事件都会触发（拖选时一秒几十次），每次都是一轮 get_selection 往返：
     // 尾部防抖 200ms，只在停手后读一次。
     refreshActiveSelection(payload = null) {
+      const other = payload && this.matterTabOf?.(payload.fileId)
+      if (other) return this.refreshMatterSelection(other)
       // 别的窗格（例如 AI 正在改另一份文档）的选区事件先在这里丢掉，不能重置定时器，
       // 否则 200ms 内一条无关事件会把用户自己这一次刷新顶掉，选区标签停在旧内容。
       const tab = this.currentActiveTab
@@ -7251,6 +7260,8 @@ export default {
     async onEditorAiPrompt(payload) {
       const prompt = payload && payload.prompt
       if (!prompt) return
+      const other = this.matterTabOf?.(payload.fileId)
+      if (other) return this.sendMatterPrompt(other, payload)
       // 助理写的文件不在案件里，案件对话改不了它（dev-board#2588）
       if ([...this.leftFiles, ...this.rightFiles].some(tab => tab.workspaceProjectId && String(tab.id) === String(payload.fileId))) {
         uni.showToast({ title: this.$t('assistants.file.saveFirst'), icon: 'none' })
@@ -7929,17 +7940,18 @@ export default {
       if (type === 'TEXT') {
          const t = (text || '').trim()
          if (!t) return
-         if (!this.libreOfficeActive || !this.libreOfficeExecutor) {
+         const editor = this.frontLibreExecutor ? this.frontLibreExecutor() : this.libreOfficeExecutor
+         if (!editor) {
            uni.showToast({ title: this.$t('workbench.openDocFirst'), icon: 'none' })
            return
          }
          try {
-           const fileId = this.resolveLibreExecutorFileId(this.libreOfficeExecutor)
-           const result = await this.libreOfficeExecutor.executeCommand('insert_at_cursor', { text: t })
+           const fileId = this.resolveLibreExecutorFileId(editor)
+           const result = await editor.executeCommand('insert_at_cursor', { text: t })
            if (!result || result.success === false) return this.notifyDocEditFailed('insert_at_cursor', result, 'user', fileId)
            uni.showToast({ title: this.$t('workbench.insertedToDoc'), icon: 'success' })
            // 焦点还给编辑器，Cmd+Z 才能撤掉这次插入（BUG-61）；存盘仍走正常自动保存节奏
-           this.focusLibreEditorFor(this.libreOfficeExecutor)
+           this.focusLibreEditorFor(editor)
          } catch (e) {
            console.error(e)
            uni.showToast({ title: this.$t('workbench.insertFailed'), icon: 'none' })
@@ -7947,7 +7959,8 @@ export default {
       } else if (type === 'IMAGE') {
          // #79 债已还：经执行器 insert_image 在光标处插入（data URL → UNO 图形对象）
          if (!content) return
-         if (!this.libreOfficeActive || !this.libreOfficeExecutor) {
+         const editor = this.frontLibreExecutor ? this.frontLibreExecutor() : this.libreOfficeExecutor
+         if (!editor) {
            uni.showToast({ title: this.$t('workbench.openDocFirst'), icon: 'none' })
            return
          }
@@ -7966,12 +7979,12 @@ export default {
                reader.readAsDataURL(blob)
              })
            }
-           const fileId = this.resolveLibreExecutorFileId(this.libreOfficeExecutor)
-           const r = await this.libreOfficeExecutor.executeCommand('insert_image', { dataUrl })
+           const fileId = this.resolveLibreExecutorFileId(editor)
+           const r = await editor.executeCommand('insert_image', { dataUrl })
            // The worker's reply goes to the editor's own notice (V01): its raw message may be Chinese in any UI language.
            if (!r || !r.success) return this.notifyDocEditFailed('insert_image', r, 'user', fileId)
            uni.showToast({ title: this.$t('workbench.imageInserted'), icon: 'success' })
-           this.focusLibreEditorFor(this.libreOfficeExecutor)
+           this.focusLibreEditorFor(editor)
          } catch (e) {
            console.error(e)
            uni.showToast({ title: errorText(e, this.$t('workbench.insertImageFailed')), icon: 'none' })
@@ -8041,7 +8054,8 @@ export default {
           uni.showToast({ title: this.$t('workbench.dragToDocArea'), icon: 'none' })
           return
         }
-        if (!this.libreOfficeActive || !this.libreOfficeExecutor) {
+        // 网页摘录存在打开着的案件里，别的案件的文件里打不开它
+        if (!this.libreOfficeActive || !this.libreOfficeExecutor || (this.frontLibreExecutor && this.frontLibreExecutor() !== this.libreOfficeExecutor)) {
           uni.showToast({ title: this.$t('workbench.openDocFirst'), icon: 'none' })
           return
         }
@@ -9256,7 +9270,7 @@ export default {
     // commands. Returns null while no editor is active so the panel keeps its
     // own “请先点击激活一个编辑窗口” fallback.
     getLibreVariableBridge() {
-      if (!this.libreOfficeActive || !this.libreOfficeExecutor) return null
+      if (!this.libreOfficeActive || !this.libreOfficeExecutor || (this.frontLibreExecutor && this.frontLibreExecutor() !== this.libreOfficeExecutor)) return null
       const exec = (action, params) => this.libreOfficeExecutor.executeCommand(action, params)
       const t = (key) => this.$t(key)
       const locale = this.$i18n.locale // the methods below run with `this` = the bridge, not the page

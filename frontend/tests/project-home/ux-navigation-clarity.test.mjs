@@ -14,7 +14,7 @@ test('未登录态在「登录」左侧有「设置」入口，复用 settings �
   const settingsAt = tpl.indexOf('signed-out-settings')
   const loginAt = tpl.indexOf("'header-login-btn'")
   assert.ok(settingsAt > 0 && loginAt > settingsAt, '设置入口必须在登录按钮之前（左侧）')
-  assert.match(tpl, /v-if="!signedIn"[\s\S]{0,200}signed-out-settings[\s\S]{0,300}emitAndClose\('settings'\)/)
+  assert.match(tpl, /v-if="!signedIn \|\| rail"[\s\S]{0,200}signed-out-settings[\s\S]{0,300}emitAndClose\('settings'\)/)
   assert.match(tpl, /signed-out-settings[\s\S]{0,500}workbench\.settingsTabName/)
 })
 

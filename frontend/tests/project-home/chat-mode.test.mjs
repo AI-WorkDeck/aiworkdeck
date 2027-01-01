@@ -148,7 +148,7 @@ test('workbench header mode switcher, welcome quick chat, and chat sidebar contr
   const sidebarSrc = readFileSync(new URL('../../src/components/chat/ChatModeSidebar.vue', import.meta.url), 'utf8')
 
   assert.match(overviewSrc, /class="mode-switch-capsule"/)
-  assert.match(overviewSrc, /<FirmSidebar[\s\S]*?v-if="isFirmMode && !chatSidebarCollapsed"[\s\S]*?<ChatModeSidebar\s+v-else-if="isChatMode && !isFirmMode"/)
+  assert.match(overviewSrc, /<FirmSidebar\s+v-else-if="isFirmMode && !chatSidebarCollapsed"[\s\S]*?<ChatModeSidebar\s+v-else-if="isChatMode && !isFirmMode"/)
   assert.match(overviewSrc, /ensureScratchWorkspaceLoaded\(\)/)
   assert.match(overviewSrc, /handlePromoteScratchWorkspace\(\)/)
   assert.match(welcomeSrc, /class="welcome-quick-chat"/)
