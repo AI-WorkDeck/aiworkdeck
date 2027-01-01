@@ -371,6 +371,7 @@ export const firmLayoutMethods = {
   openFirmFile(file) {
     this.firmFilesOpen = false
     this.openFile(file)
+    this.giveKeyboardToShownEditor?.(file)
   },
   async addFirmFiles() {
     await this.onOverviewChooseFiles()
