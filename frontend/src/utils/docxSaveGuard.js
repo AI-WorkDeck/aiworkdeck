@@ -267,7 +267,7 @@ export async function refusedWithCopy({ bytes, revisionsHiddenInSettings }, { li
       const valid = await checkPart(zip.file(entry.name), Infinity, fields.onTag, fields.onText)
       if (!checked && (valid ? fields.found().some(place => !baseline?.has(place)) : !baseline?.has(entry.name))) return refused(link)
     }
-    await connectData(zip, baseline).catch(() => {})
+    await connectData(zip, baseline, { copy: true }).catch(() => {})
     copy = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
     if (revisionsHiddenInSettings) copy = await showRevisionsInWord(copy)
   } catch (error) { console.warn('[docx-save-check] No copy:', error) }
@@ -313,7 +313,8 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     return before.found().length + (xml.match(/ADDIN\s+awdl?w\s/g) || []).length
   }
   const output = () => bytes === result.bytes ? result : { ...result, bytes, size: bytes.length }
-  const mustReject = name => corePart.test(name) && baseline !== null && !baseline.has(name)
+  // What we wrote ourselves into a part that is only carried (bound data, document properties) has to be sound, too.
+  const mustReject = name => corePart.test(name) ? baseline !== null && !baseline.has(name) : rewritten.has(name)
   const losesWords = fields => fields.found().some(place => !baseline?.has(place))
   const preserved = name => log('[docx-save-check] Keeping carried or previously unverified XML part: ' + name)
   let restore = null

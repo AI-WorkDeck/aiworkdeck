@@ -178,14 +178,15 @@ try {
   })
   const signed = '<w:dateFormat w:val="yyyy年M月d日"/><w:lid w:val="zh-CN"/><w:storeMappedDataAs w:val="dateTime"/><w:calendar w:val="gregorian"/></w:date>'
   const DAYS = { signed: '2027-01-01T00:00:00', blank: '2027年  月  日', spelled: '二〇二七年一月一日', open: '待定' }
-  for (const typed of [false, true]) await check(`dates of a contract: ${typed ? 'a day typed in is stored as a date' : 'nobody touched them'}`, async () => {
+  for (const typed of ['', '2027年3月15日', '待定']) await check(`dates of a contract: ${!typed ? 'nobody touched them' : typed === '待定' ? 'words that are no day leave none behind' : 'a day typed in is stored as a date'}`, async () => {
     const body = Object.entries(DAYS).map(([name, value]) => p(text(name + '：') + control(inOwn(name), name === 'signed' ? '2027年1月1日' : value, (name === 'signed' ? '<w:date w:fullDate="2027-01-01T00:00:00Z">' : '<w:date>') + signed))).join('') + p(text('别的段落'))
     await open(await docx({ body, header: p(text('页眉')), items: { 1: [OWN, own(DAYS)] } }))
     await change('别的段落', '改过的段落')
-    if (typed) await type('2027年1月1日', '2027年3月15日')
-    await twice(typed ? { ...DAYS, signed: '2027-03-15T00:00:00' } : DAYS, read => {
-      same(read.words, { ...DAYS, signed: typed ? '2027年3月15日' : '2027年1月1日' }, 'words')
-      same(read.days, { signed: typed ? '2027-03-15T00:00:00Z' : '2027-01-01T00:00:00Z', blank: '', spelled: '', open: '' }, 'w:fullDate')
+    const day = typed === '待定' ? '' : typed ? '2027-03-15T00:00:00' : DAYS.signed
+    if (typed) await type('2027年1月1日', typed)
+    await twice({ ...DAYS, signed: day || typed }, read => {
+      same(read.words, { ...DAYS, signed: typed || '2027年1月1日' }, 'words')
+      same(read.days, { signed: day && day + 'Z', blank: '', spelled: '', open: '' }, 'w:fullDate')
       must(typed || read.stores[OWN] === own(DAYS), 'own data: ' + read.stores[OWN])
     })
   })
@@ -194,6 +195,14 @@ try {
     await change('别的段落', '改过的段落')
     await type('甲路一号', 'No. 5 Main St')
     await twice({ ...OPENED, CompanyAddress: 'No. 5 Main St' })
+  })
+  await check('a binding without a store id gets no empty one', async () => {
+    const loose = control(inOwn('party').replace(/ w:storeItemID="[^"]*"/, ''), '甲公司')
+    await open(await docx({ body: BODY + p(text('又：') + loose) }))
+    await change('别的段落', '改过的段落')
+    const bytes = await save(), xml = await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')
+    must(!/storeItemID=""/.test(xml), 'an empty store id')
+    same((await dataOf(bytes)).data, OPENED, 'data')
   })
   await check('the last item has the lowest number', async () => {
     await open(await docx({ items: { 9: [COVER, COVER_DATA], 2: [OWN, OWN_DATA] } }))

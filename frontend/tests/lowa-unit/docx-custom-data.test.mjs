@@ -40,6 +40,7 @@ async function docx(body, items, { linked = true, header, props = {}, typed = tr
 }
 const engine = (body, items, more) => docx(body, items, { linked: false, ...more })
 async function save(opened, exported) {
+  assert.ok(await readDocxBaseline(opened), 'the opened file could not be read')
   const result = await guardDocxExport({ success: true, bytes: exported }, { baseline: await readDocxBaseline(opened), log(text) { throw new Error(text) } })
   assert.equal(result.success, true, result.message)
   const zip = await JSZip.loadAsync(result.bytes, { checkCRC32: true })
@@ -120,9 +121,8 @@ test('a binding without a store is to the data that says its words, and says so 
     ['Two', 'One', 'Two', COVER, one, two],
     ['One', 'One', 'One', OTHER, one, two],
     ['Two', 'Typed', 'Typed', COVER, one, cover({ Abstract: 'Typed' })],
-    // Nothing tells which one Word takes: it stays open, until the user types there.
+    // Nothing tells which one Word takes: it stays open.
     ['Stale', 'One', 'Stale', '', one, two],
-    ['Stale', 'Typed', 'Typed', OTHER, cover({ Abstract: 'Typed' }), two],
   ]
   for (const [held, exported, words, store, first, second] of cases) {
     const saved = await save(await docx(body(held), { 1: [OTHER, one], 2: [COVER, two] }), await engine(body(exported), items))
@@ -220,16 +220,16 @@ test('a part is added behind the others, which stay where they are', async () =>
 })
 
 test('a date control nobody touched keeps its day, and none is written that is no date', async () => {
-  const days = async (opened, exported, was, now) => {
+  const days = async (opened, exported, was, now, words = 'x') => {
     const item = value => ({ 1: [COVER, cover({ PublishDate: value })] })
-    const saved = await save(await docx(control(at('PublishDate'), 'x', opened), item(was)), await engine(control(at('PublishDate'), 'x', exported), item(now)))
+    const saved = await save(await docx(control(at('PublishDate'), words, opened), item(was)), await engine(control(at('PublishDate'), words, exported), item(now)))
     return /<w:date[^>]*>/.exec(await saved.text('word/document.xml'))[0]
   }
   const none = '<w:date><w:storeMappedDataAs w:val="dateTime"/></w:date>'
   // Word does not open a file with such a day.
   assert.equal(await days(none, day('   2012./2013.T00:00:00Z'), '   2012./2013.', '   2012./2013.'), '<w:date>')
   assert.equal(await days(day('   2012./2013.T00:00:00Z'), day('   2012./2013.T00:00:00Z'), '   2012./2013.', '   2012./2013.'), '<w:date>')
-  assert.equal(await days(day('2022-04-26T00:00:00Z'), day('2012-04-26T00:00:00'), '2022-04-26T00:00:00', '4/26/2022'), '<w:date w:fullDate="2022-04-26T00:00:00Z">')
+  assert.equal(await days(day('2022-04-26T00:00:00Z'), day('2012-04-26T00:00:00'), '2022-04-26T00:00:00', '4/26/2022', '4/26/2022'), '<w:date w:fullDate="2022-04-26T00:00:00Z">')
 })
 
 test('a year in the data that the engine takes for a count of days is no change', async () => {
@@ -279,6 +279,211 @@ test('a day typed in the format of its control is stored as a date, other words 
   ]) {
     const saved = await save(await docx(date('first', format), { 1: [COVER, cover({ PublishDate: '2027-01-01T00:00:00' })] }), await engine(date(typed, format), { 1: [COVER, cover({ PublishDate: typed })] }))
     assert.equal(await saved.text('customXml/item1.xml'), cover({ PublishDate: expected }), format)
-    assert.ok((await saved.text('word/document.xml')).includes(`w:fullDate="${expected === typed ? '2027-01-01T00:00:00' : expected}Z"`), format)
+    assert.ok((await saved.text('word/document.xml')).includes(expected === typed ? '<w:date>' : `w:fullDate="${expected}Z"`), format)
+  }
+})
+
+// A save that has to be refused, with a copy in which the words typed here stand.
+async function refusal(opened, exported, words) {
+  const result = await guardDocxExport({ success: true, bytes: exported }, { baseline: await readDocxBaseline(opened), log() {} })
+  assert.equal(result.success, false)
+  assert.equal(result.code, 'DOCX_INVALID_XML')
+  const zip = await JSZip.loadAsync(result.copy, { checkCRC32: true })
+  const found = boundControls(await zip.file('word/document.xml').async('string'))
+  assert.ok((await zip.file('word/document.xml').async('string')).includes(words))
+  return { bound: found, text: name => zip.file(name).async('string') }
+}
+const noStore = binding => binding.replace(/ w:storeItemID="[^"]*"/, '')
+const OTHER = '{00000000-0000-0000-0000-0000000000AA}'
+
+test('one path, other namespaces: each control writes to its own element', async () => {
+  const data = (a, b) => `<root xmlns="urn:root"><a:item xmlns:a="urn:a">${a}</a:item><b:item xmlns:b="urn:b">${b}</b:item></root>`
+  const to = (uri, prefix = 'ns1') => bound(`/ns0:root[1]/${prefix}:item[1]`, COVER, `xmlns:ns0='urn:root' xmlns:${prefix}='${uri}'`)
+  const body = (a, b, c = a) => control(to('urn:a'), a) + control(to('urn:b'), b) + control(to('urn:a', 'x'), c)
+  const opened = await docx(body('Alpha', 'Beta'), { 1: [COVER, data('Alpha', 'Beta')] })
+  const saved = await save(opened, await engine(body('Alpha', 'New'), { 1: [COVER, data('New', 'Beta')] }))
+  assert.equal(await saved.text('customXml/item1.xml'), data('Alpha', 'New'))
+  // The same element under another prefix: no data says both words.
+  const two = await save(opened, await engine(body('One', 'Beta', 'Two'), { 1: [COVER, data('Two', 'Beta')] }))
+  assert.equal(await two.text('customXml/item1.xml'), data('Alpha', 'Beta'))
+  assert.deepEqual(boundControls(await two.text('word/document.xml')).map(({ text }) => text), ['Beta'])
+})
+
+test('bindings without a store: each finds the data of its own namespace', async () => {
+  const data = (uri, name) => `<doc xmlns="${uri}"><name>${name}</name></doc>`
+  const to = uri => noStore(bound('/ns0:doc[1]/ns0:name[1]', COVER, `xmlns:ns0='${uri}'`)), body = seller => control(to('urn:buyer'), 'BuyerCo') + control(to('urn:seller'), seller)
+  const items = { 1: [COVER, data('urn:buyer', 'BuyerCo')], 2: [OTHER, data('urn:seller', 'SellerCo')] }
+  const saved = await save(await docx(body('SellerCo'), items), await engine(body('SellerNew'), items))
+  assert.equal(await saved.text('customXml/item1.xml'), items[1][1])
+  assert.equal(await saved.text('customXml/item2.xml'), data('urn:seller', 'SellerNew'))
+  assert.deepEqual(boundControls(await saved.text('word/document.xml')).map(({ store }) => store), [COVER, OTHER])
+})
+
+test('typed where nothing tells which data is meant: refused, and the copy keeps the words', async () => {
+  const loose = noStore(at('Abstract')), one = cover({ Abstract: 'One' }), two = cover({ Abstract: 'Two' }), same = { 1: [COVER, one], 2: [OTHER, one] }
+  for (const [held, items] of [['Stale', { 1: [COVER, one], 2: [OTHER, two] }], ['One', same]]) {
+    const opened = await docx(control(loose, held), items)
+    const { bound, text } = await refusal(opened, await engine(control(loose, 'Typed'), items), 'Typed')
+    assert.deepEqual(bound, [], 'Word would show the data in place of the words')
+    for (const n of [1, 2]) assert.equal(await text(`customXml/item${n}.xml`), items[n][1])
+    await save(opened, await engine(control(loose, held), items)) // untouched, it is saved
+  }
+})
+
+const ymd = (text, full = '2027-01-01T00:00:00Z') => control(at('PublishDate'), text, `<w:date${full && ` w:fullDate="${full}"`}><w:dateFormat w:val="yyyy年M月d日"/><w:storeMappedDataAs w:val="dateTime"/></w:date>`)
+const dated = value => ({ 1: [COVER, cover({ PublishDate: value })] })
+const dateTag = async saved => /<w:date\b[^>]*>/.exec(await saved.text('word/document.xml'))[0]
+
+test('a day the calendar does not have is never written as one', async () => {
+  const opened = await docx(ymd('2027年1月1日'), dated('2027-01-01T00:00:00'))
+  for (const typed of ['2027-02-30', '2027-99-99', '2027-02-29T00:00:00', '2027-01-01T:::', '0000-01-01']) {
+    const saved = await save(opened, await engine(ymd(typed), dated(typed)))
+    assert.equal(await saved.text('customXml/item1.xml'), cover({ PublishDate: typed }))
+    assert.equal(await dateTag(saved), '<w:date>', typed)
+  }
+  // Nor is one the opened file or the export has.
+  for (const bad of ['2027-02-30T00:00:00Z', '2027-01-01T25:00:00Z']) assert.equal(await dateTag(await save(await docx(ymd('x', bad), dated('x')), await engine(ymd('x', bad), dated('x')))), '<w:date>', bad)
+  assert.equal(await dateTag(await save(opened, await engine(ymd('2028-02-29'), dated('2028-02-29')))), '<w:date w:fullDate="2028-02-29T00:00:00Z">')
+})
+
+test('words that are no day leave no day behind, and stay when the file is saved again', async () => {
+  for (const typed of ['待定', '2027年1月', '2027年3月', '2027-3-5', '']) {
+    const saved = await save(await docx(ymd('2027年1月1日'), dated('2027-01-01T00:00:00')), await engine(ymd(typed), dated(typed)))
+    assert.equal(await saved.text('customXml/item1.xml'), cover({ PublishDate: typed }))
+    assert.equal(await dateTag(saved), '<w:date>', typed)
+    // The engine shows day zero for data that is no date.
+    const again = await save(saved.bytes, await engine(ymd('1899年12月30日', '1899-12-30T00:00:00Z'), dated('1899年12月30日')))
+    assert.equal(await again.text('customXml/item1.xml'), cover({ PublishDate: typed }))
+    assert.equal(boundControls(await again.text('word/document.xml'))[0].text, typed)
+    assert.equal(await dateTag(again), '<w:date>')
+  }
+  // Without the data too: the control then shows its own words.
+  const gone = date => ymd(date).replace('PublishDate', 'Missing')
+  assert.equal(await dateTag(await save(await docx(gone('2027年1月1日'), dated('x')), await engine(gone('待定'), dated('x')))), '<w:date>')
+})
+
+test('controls of the same data go along, and the old words can be typed again', async () => {
+  const two = (a, b) => control(at('Abstract'), a) + control(at('Abstract'), b), items = text => ({ 1: [COVER, cover({ Abstract: text })] })
+  const first = await save(await docx(two('A', 'A'), items('A')), await engine(two('B', 'A'), items('B')))
+  assert.equal(await first.text('customXml/item1.xml'), cover({ Abstract: 'B' }))
+  assert.deepEqual(boundControls(await first.text('word/document.xml')).map(({ text }) => text), ['B', 'B'])
+  for (const typed of [['A', 'B'], ['A', 'A'], ['B', 'A']]) {
+    const second = await save(first.bytes, await engine(two(...typed), items('A')))
+    assert.equal(await second.text('customXml/item1.xml'), cover({ Abstract: 'A' }), typed.join())
+  }
+  // Two dates: the day goes along with the words.
+  const dates = await save(await docx(ymd('2027年1月1日') + ymd('2027年1月1日'), dated('2027-01-01T00:00:00')), await engine(ymd('2027年3月5日') + ymd('2027年1月1日'), dated('x')))
+  assert.deepEqual(boundControls(await dates.text('word/document.xml')).map(({ text, date }) => [text, date]), Array(2).fill(['2027年3月5日', '2027-03-05T00:00:00Z']))
+})
+
+test('words a file held beside its data can be typed: they are a change like any other', async () => {
+  const items = { 1: [COVER, cover({ Abstract: 'B' })] }, two = (a, b) => control(at('Abstract'), a) + control(at('Abstract'), b)
+  const saved = await save(await docx(two('B', 'A'), items), await engine(two('A', 'A'), items))
+  assert.equal(await saved.text('customXml/item1.xml'), cover({ Abstract: 'A' }))
+  const single = await save(await docx(control(at('Abstract'), 'A'), items), await engine(control(at('Abstract'), 'A'), items))
+  assert.equal(await single.text('customXml/item1.xml'), cover({ Abstract: 'A' }))
+})
+
+test('comments and CDATA: no words of a control, no control, no id, no end of a part', async () => {
+  assert.deepEqual(boundControls(control(at('Abstract'), '<w:r><w:t>Hello<!-- secret -->World<![CDATA[ & 1]]></w:t></w:r>')).map(({ text }) => text), ['HelloWorld & 1'])
+  assert.deepEqual(boundControls(`<w:body><!-- ${control(at('Abstract'), 'x')} --><![CDATA[${control(at('Abstract'), 'x')}]]></w:body>`), [])
+  const data = cover({ Abstract: 'A' }), change = async (bytes, parts) => {
+    const zip = await JSZip.loadAsync(bytes)
+    for (const [name, edit] of Object.entries(parts)) zip.file(name, edit(await zip.file(name)?.async('string')))
+    return zip.generateAsync({ type: 'uint8array' })
+  }
+  const opened = await docx(control(at('Abstract'), 'A') + control(subject, '[Subject]'), { 1: [COVER, data] })
+  const exported = await engine(control(at('Abstract'), 'B') + control(subject, 'Office'), { 1: [COVER, data] }, { typed: false })
+  const remark = { 'customXml/itemProps1.xml': xml => `<!-- ds:itemID="${OTHER}" -->` + xml }
+  const other = (target, type = 'customXmlProps') => `<Relationship Id="rId2" Type="${RELS}/${type}" Target="${target}"/>`
+  for (const target of ['itemProps1.xml', './itemProps1.xml', '../customXml/itemProps1.xml', '/customXml/itemProps1.xml']) {
+    const rels = () => `<Relationships xmlns="${PACKAGE}/relationships"><!-- ${other('x.xml')} -->${other('other.xml', 'other')}${other(target)}</Relationships>`
+    const saved = await save(await change(opened, { ...remark, 'customXml/_rels/item1.xml.rels': rels }), await change(exported, {
+      ...remark, '[Content_Types].xml': xml => xml + '<!-- </Types> -->', 'docProps/core.xml': xml => xml + '<!-- </x> -->',
+    }))
+    assert.equal(await saved.text('customXml/item1.xml'), cover({ Abstract: 'B' }), target)
+    assert.match(await saved.text('docProps/core.xml'), />Office<\/ns0:subject><\/cp:coreProperties><!-- <\/x> -->$/)
+    assert.match(await saved.text('[Content_Types].xml'), /itemProps1\.xml"[^>]*\/><\/Types><!-- <\/Types> -->$/)
+  }
+})
+
+test('data that is broken or cannot be read is not written: refused, with a copy', async () => {
+  for (const data of ['<CoverPageProperties xmlns="urn:cover"><Abstract>A</Abstract>', '<!DOCTYPE x><CoverPageProperties xmlns="urn:cover"><Abstract>A</Abstract></CoverPageProperties>', '<CoverPageProperties xmlns="urn:cover"><Abstract>A</Abstract><x></CoverPageProperties>', '<CoverPageProperties xmlns="urn:cover"><!-- <Abstract>A</Abstract>']) {
+    const items = { 1: [COVER, data] }, opened = await docx(control(at('Abstract'), 'A'), items)
+    const { bound, text } = await refusal(opened, await engine(control(at('Abstract'), 'B'), items), 'B')
+    assert.deepEqual(bound, [])
+    assert.equal(await text('customXml/item1.xml'), data)
+    const untouched = await guardDocxExport({ success: true, bytes: await engine(control(at('Abstract'), 'A'), items) }, { baseline: await readDocxBaseline(opened), log() {} })
+    assert.equal(untouched.success, true) // as the opened file had it
+    assert.equal(await readZipEntryText(untouched.bytes, 'customXml/item1.xml'), data)
+  }
+  const latin = Uint8Array.from('<CoverPageProperties xmlns="urn:cover"><Abstract>\xe9</Abstract></CoverPageProperties>', c => c.charCodeAt(0))
+  await refusal(await docx(control(at('Abstract'), 'A'), { 1: [COVER, latin] }), await engine(control(at('Abstract'), 'B'), { 1: [COVER, latin] }), 'B')
+})
+
+test('two parts with one id: the same data is written to both, other data is not guessed', async () => {
+  const items = (a, b = a) => ({ 1: [COVER, cover({ Abstract: a })], 2: [COVER, cover({ Abstract: b })] })
+  const saved = await save(await docx(control(at('Abstract'), 'A'), items('A')), await engine(control(at('Abstract'), 'B'), items('A')))
+  for (const n of [1, 2]) assert.equal(await saved.text(`customXml/item${n}.xml`), cover({ Abstract: 'B' }))
+  await refusal(await docx(control(at('Abstract'), 'A'), items('A', 'Z')), await engine(control(at('Abstract'), 'B'), items('A', 'Z')), 'B')
+  await save(await docx(control(at('Abstract'), 'A'), items('A', 'Z')), await engine(control(at('Abstract'), 'A'), items('Z', 'A')))
+})
+
+test('the time to read a part grows with its length, not with its square', () => {
+  const least = run => Math.min(...[0, 1, 2, 3, 4].map(() => { const start = performance.now(); run(); return performance.now() - start }))
+  for (const [what, run] of [
+    ['the word alone', n => boundControls('<w:p><w:r><w:t>' + 'dataBinding '.repeat(n) + '</w:t></w:r></w:p>')],
+    ['after a control', n => boundControls(control(at('Abstract'), 'A') + '<w:p><w:r><w:t>' + 'some words dataBinding '.repeat(n) + '</w:t></w:r></w:p>')],
+    ['open properties', n => boundControls('<w:sdt><w:sdtPr>' + '<w:x/>dataBinding '.repeat(n))],
+    ['open controls', n => boundControls(`<w:sdt><w:sdtPr>${at('Abstract')}</w:sdtPr>`.repeat(n))],
+    ['open comments', n => [boundControls('dataBinding ' + '<!-- '.repeat(n)), dataAt('<a>' + '<!-- '.repeat(n), '/a/b', '')]],
+  ]) {
+    const [short, long] = [4000, 32000].map(n => least(() => run(n)))
+    assert.ok(long < 24 * Math.max(short, 1), `${what}: ${short.toFixed(1)} ms, eight times the length ${long.toFixed(1)} ms`)
+  }
+})
+
+test('an empty store id goes: Word does not open a file with one', async () => {
+  const loose = noStore(at('Abstract')), empty = at('Abstract').replace(COVER, '')
+  const two = { 1: [COVER, cover({ Abstract: 'One' })], 2: [OTHER, cover({ Abstract: 'Two' })] }
+  for (const [held, items] of [['Stale', two], ['One', two], ['One', { 1: [COVER, cover({ Title: 'One' })] }]]) {
+    const saved = await save(await docx(control(loose, held), items), await engine(control(empty, held), items))
+    assert.doesNotMatch(await saved.text('word/document.xml'), /storeItemID=""/)
+    const again = await save(saved.bytes, await engine((await saved.text('word/document.xml')).replace(/^.*?<w:body>|<w:sectPr\/>.*$/g, '').replace(/(<w:dataBinding(?![^>]*storeItemID)[^>]*?)\/>/, '$1 w:storeItemID=""/>'), items))
+    assert.equal(await again.text('word/document.xml'), await saved.text('word/document.xml'))
+  }
+  // Nothing else changes: another binding, and an empty id the opened file has itself.
+  const other = control(at('Title'), 'T')
+  for (const [had, now] of [[loose, loose], [empty, empty]]) {
+    const saved = await save(await docx(control(had, 'Stale') + other, two), await engine(control(empty, 'Stale') + other, two))
+    assert.ok((await saved.text('word/document.xml')).includes(control(now, 'Stale') + other))
+  }
+})
+
+// As the engine (r17) writes them when nobody touches them.
+test('what the engine shows for the data is no change, whatever the control held', async () => {
+  const date = (format, full) => `<w:date${full ? ` w:fullDate="${full}"` : ''}><w:dateFormat w:val="${format}"/><w:storeMappedDataAs w:val="dateTime"/></w:date>`
+  const choice = tag => `<w:${tag}><w:listItem w:displayText="First" w:value="1"/><w:listItem w:displayText="Second" w:value="2"/></w:${tag}>`
+  const iso = '2027-01-09T00:00:00', old = '2017-11-22T00:00:00Z'
+  const cases = [ // data, words of the control, words the engine shows, kind
+    ['DATA', 'Stale', 'DATA', ''], ['DATA', 'Stale', 'DATA', '<w:richText/>'], ['', 'Stale', 'Stale', '<w:text/>'],
+    ['2', 'First', '2', choice('dropDownList')], ['zzz', 'First', 'zzz', choice('dropDownList')], ['2', 'First', '2', choice('comboBox')], ['zzz', 'First', 'zzz', choice('comboBox')],
+    [iso, '2017/11/22', '2027/1/9', 'yyyy/M/d', old], [iso, 'Stale', '20272027年O月A日', 'EEEE年O月A日', old], [iso, 'Stale', '9 一月 2027', 'd MMMM yyyy', old],
+    ['待定', '待定', '1899年12月30日', 'yyyy年M月d日'], ['待定', '待定', '18991899年O月A日', 'EEEE年O月A日'], ['tbd', 'tbd', '十二月 30, 1899', 'MMMM d, yyyy'], ['', 'Stale', 'Stale', 'yyyy/M/d'], ['', 'Stale', 'Stale', 'yyyy/M/d', old],
+    ['2011', '2011', '1905', 'yyyy'], ['2027-02-30', '2027-02-30', '1899/12/30', 'yyyy/M/d'], ['2027-03', '2027-03', '1899-12', 'yyyy-MM'], ['2027-3-5', '2027-3-5', '2027/3/5', 'yyyy/M/d'],
+  ]
+  for (const [data, held, shown, kind, full] of cases) {
+    const isDate = kind && kind[0] !== '<', item = value => ({ 1: [COVER, cover({ Abstract: value })] })
+    const opened = control(at('Abstract'), held, isDate ? date(kind, full) : kind), exported = control(at('Abstract'), shown, isDate ? date(kind, data || full) : kind)
+    const saved = await save(await docx(opened, item(data)), await engine(exported, item(shown)))
+    assert.equal(await saved.text('customXml/item1.xml'), cover({ Abstract: data }), data + ' ' + kind)
+    const [now] = boundControls(await saved.text('word/document.xml'))
+    assert.deepEqual([now.text, now.date ?? ''], [held, full ?? ''], data + ' ' + kind)
+  }
+  // The words it held, typed again where the engine showed the data, are a change.
+  for (const [kind, typed] of [[choice('dropDownList'), '1'], ['', 'First']]) {
+    const item = { 1: [COVER, cover({ Abstract: '2' })] }
+    const saved = await save(await docx(control(at('Abstract'), 'First', kind), item), await engine(control(at('Abstract'), 'First', kind), item))
+    assert.equal(await saved.text('customXml/item1.xml'), cover({ Abstract: typed }))
   }
 })
