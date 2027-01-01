@@ -219,7 +219,7 @@ public final class SaveConflictGuard {
      * difference sends it to a copy. UNCHECKED: written as before. saved is read lazily, only for a compare.
      */
     TextLoss checkText(ProjectFile file, Expected expected, String stagedSha, String session,
-                       java.util.function.Supplier<DocxTextGuard.Snapshot> saved, Function<String, Path> resolve) {
+                       java.util.function.Supplier<DocxTextGuard.Snapshot> saved, Path staged, Function<String, Path> resolve) {
         if (expected == null || expected.baseline() == TextBaseline.UNCHECKED) return null;
         if (file == null || !"docx".equalsIgnoreCase(file.getFileType())) return null;
         if (expected.baseline() == TextBaseline.LOSSY) return currentSha256(file, resolve) == null ? null : new TextLoss(file, List.of(OPEN_LOSS));
@@ -233,6 +233,7 @@ public final class SaveConflictGuard {
         DocxTextGuard.Snapshot savedText = saved.get();
         if (savedText == null) return null;
         List<DocxTextGuard.Loss> losses = DocxTextGuard.compare(onDisk, savedText, DocxTextGuard.SessionEdits.NONE, MAX_DIFFERENCES);
+        if (losses.isEmpty()) losses = DocxFormulaGuard.compare(resolve.apply(file.getFilePath()), staged, MAX_DIFFERENCES);
         return losses.isEmpty() ? null : new TextLoss(file, losses);
     }
 
@@ -249,10 +250,13 @@ public final class SaveConflictGuard {
         if (before == null || after == null || before.broken() != null || after.broken() != null) {
             return new Baseline("unchecked", List.of(), List.of(), copyName);
         }
-        List<DocxTextGuard.Loss> all = DocxTextGuard.compare(before, after, DocxTextGuard.SessionEdits.NONE, 200);
-        if (all.isEmpty()) return new Baseline("clean", List.of(), List.of(), copyName);
+        List<DocxTextGuard.Loss> all = new java.util.ArrayList<>(DocxTextGuard.compare(before, after, DocxTextGuard.SessionEdits.NONE, 200));
+        all.addAll(DocxFormulaGuard.compare(original, reopened, MAX_DIFFERENCES));
+        boolean titles = DocxTextGuard.wrongCoreLink(reopened);
+        if (all.isEmpty() && !titles) return new Baseline("clean", List.of(), List.of(), copyName);
         java.util.Set<String> kinds = new java.util.LinkedHashSet<>();
         for (DocxTextGuard.Loss loss : all) kinds.add(loss.kind());
+        if (titles) kinds.add("text");
         return new Baseline("lossy", List.copyOf(kinds), all.subList(0, Math.min(MAX_DIFFERENCES, all.size())), copyName);
     }
 

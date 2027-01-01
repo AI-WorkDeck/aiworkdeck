@@ -358,6 +358,7 @@ public class ProjectFileContentService {
             SaveConflictGuard.Expected textExpected = expected == null || StringUtils.hasText(totalSize) ? null : expected;
             DocxTextGuard.Snapshot savedText = textExpected != null && textExpected.baseline() == SaveConflictGuard.TextBaseline.NONE
                     ? DocxTextGuard.read(staged) : null;
+            boolean wrongCoreLink = textExpected != null && DocxTextGuard.wrongCoreLink(staged);
             Object outcome = withContentLock(projectId, () -> {
                 if (base != null) {
                     // Before the Office loss check and any version work: a refused save changes nothing here.
@@ -369,7 +370,11 @@ public class ProjectFileContentService {
                     if (changed != null) return changed;
                     // The text baseline says the save would lose text: the file stays as it is (before the revision-count check).
                     var lost = conflicts.checkText(onDisk, textExpected, stagedSha, saveOrder == null ? null : saveOrder.session(),
-                            () -> savedText != null ? savedText : DocxTextGuard.read(staged), storageResolver::resolve);
+                            () -> savedText != null ? savedText : DocxTextGuard.read(staged), staged, storageResolver::resolve);
+                    // Whatever the baseline says: Word would show the title, author and subject of this file empty.
+                    if (lost == null && wrongCoreLink && "docx".equalsIgnoreCase(onDisk.getFileType())) {
+                        lost = new SaveConflictGuard.TextLoss(onDisk, java.util.List.of(SaveConflictGuard.OPEN_LOSS));
+                    }
                     if (lost != null) { recordAppliedSave(fileId, saveOrder); return lost; }
                 }
                 requireFreshSave(fileId, saveOrder);

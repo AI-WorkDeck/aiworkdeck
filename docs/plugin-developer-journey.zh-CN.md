@@ -13,7 +13,7 @@
 
 > 请先阅读 AI WorkDeck 的 sdk/plugin-sdk/README.md、SERVICES.md 和 manifest.schema.json。开发一个清单助手：把用户粘贴的文本逐行去重、去掉空行，支持复选框或编号格式，用 user 范围设置记住格式，跟随宿主主题并适配窄栏。默认不调用 AI、不联网、不读取项目文件，所以权限为空。按 examples/checklist-helper 的目录结构交付；不修改 SDK 副本。先校验和打包，再在专用测试项目中安装，从真实入口操作设置、关闭重开、禁用和卸载。记录错误和修复。获得开发者资格后，用我在安全环境中提供的专用投稿令牌提交并查询待审核状态，不自动发布。不要向我索取平台 Cookie，也不要自动批准自己申请的权限。
 
-Agent 可以使用 Codex 或其他具备本地文件操作能力的开发工具。外部 Agent 和产品内 Agent 是两个入口：外部工具写磁盘文件；产品内 Agent 使用已有项目文件工具与 `plugin_dev_scaffold/install/status`，直接在项目中开发。没有开放的 API 不应以“模拟成功”代替。
+Agent 可以使用 Codex 或其他具备本地文件操作能力的开发工具。外部 Agent 和产品内 Agent 是两个入口：外部工具写磁盘文件；产品内 Agent 使用已有项目文件工具与 `plugin_dev_scaffold`、`plugin_dev_install` 两个工具，直接在项目中开发。没有开放的 API 不应以“模拟成功”代替。
 
 ## 2. 创建和校验
 

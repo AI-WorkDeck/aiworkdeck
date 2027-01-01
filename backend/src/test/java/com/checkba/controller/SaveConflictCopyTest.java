@@ -384,6 +384,34 @@ class SaveConflictCopyTest {
         assertTrue(copies.isEmpty());
     }
 
+    @ParameterizedTest @ValueSource(strings = {"clean", "unchecked", "none"})
+    void aSaveWhoseTitleWordCannotFindGoesToACopy(String baseline) throws Exception {
+        Files.write(document, doc(CONTRACT));
+        String standard = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties";
+        docs.put("docx:" + EDITED, withCoreLink(doc(CONTRACT), standard));
+        assertNull(save(EDITED, sha(CONTRACT), "editor-a", "1", baseline, sha(CONTRACT)).getBody().get("textLoss"), "the standard link is written");
+        Files.write(document, doc(CONTRACT));
+        docs.put("docx:" + EDITED, withCoreLink(doc(CONTRACT), standard.replace("package/2006", "officedocument/2006")));
+        var response = save(EDITED, sha(CONTRACT), "editor-b", "1", baseline, sha(CONTRACT));
+        assertNotNull(response.getBody().get("textLoss"), String.valueOf(response.getBody()));
+        assertArrayEquals(doc(CONTRACT), Files.readAllBytes(document), "the file keeps its title");
+        assertEquals(1, copies.size());
+    }
+
+    private static byte[] withCoreLink(byte[] docx, String type) throws Exception {
+        var out = new java.io.ByteArrayOutputStream();
+        try (var in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(docx)); var zip = new java.util.zip.ZipOutputStream(out)) {
+            for (java.util.zip.ZipEntry entry; (entry = in.getNextEntry()) != null; ) {
+                byte[] part = in.readAllBytes();
+                if (entry.getName().equals("_rels/.rels")) part = new String(part, StandardCharsets.UTF_8)
+                        .replaceAll("http://[^\"]*/metadata/core-properties", type).getBytes(StandardCharsets.UTF_8);
+                zip.putNextEntry(new java.util.zip.ZipEntry(entry.getName()));
+                zip.write(part);
+            }
+        }
+        return out.toByteArray();
+    }
+
     @Test void cleanStaysCleanOverTheEditorsOwnSaves() throws Exception {
         // baselineSha stays the bytes the editor opened; the base moves on with each of its saves.
         Files.write(document, doc(CONTRACT));
@@ -792,6 +820,23 @@ class SaveConflictCopyTest {
         Files.write(document, doc(opened));
         var response = save(saved, sha(opened), "editor-a", "1", "none", null);
         assertKeptInCopy(opened, saved, response);
+    }
+
+    /**
+     * dev-board#3197. With a clean baseline the change is the user's own: written. A formula taken out is not called lost
+     * text either; the older count of a file's contents still asks about it, as it does for a picture.
+     */
+    @Test void aWordLostInAFormulaGoesToACopyAndAFormulaTheUserChangedDoesNot() throws Exception {
+        String formula = "<w:p><m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"><m:r><m:t>%s</m:t></m:r></m:oMath></w:p>";
+        String opened = raw("formula-opened", formula.formatted("sum=x"), ""), saved = raw("formula-saved", formula.formatted("x"), "");
+        String without = raw("formula-removed", "<w:p>" + wrun("No formula.") + "</w:p>", "");
+        Files.write(document, doc(opened));
+        assertKeptInCopy(opened, saved, save(saved, sha(opened), "editor-a", "1", "none", null));
+        assertNull(save(saved, sha(opened), "editor-a", "2").getBody().get("textLoss"), "the user's own change");
+        assertEquals(saved, read());
+        var removed = save(without, sha(saved), "editor-a", "3");
+        assertNull(removed.getBody().get("textLoss"), "the user took it out");
+        assertEquals("OFFICE_CONTENT_LOSS", removed.getBody().get("reason"));
     }
 
     @Test void sampleAEditedThenUndoneGoesToACopy() throws Exception {

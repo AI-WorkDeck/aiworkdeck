@@ -75,6 +75,17 @@ class TextBaselineControllerTest {
         assertTrue(Files.exists(document) && java.util.Arrays.equals(opened, Files.readAllBytes(document)), "nothing is written");
     }
 
+    @Test void aTitleWordCannotFindIsLossyText() throws Exception {
+        String rels = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\""
+                + " Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/></Relationships>";
+        byte[] opened = docx(p("Contract"), "", "_rels/.rels", rels);
+        Files.write(document, opened);
+        assertEquals("clean", check(opened, sha(opened)).getBody().get("verdict"));
+        var response = check(docx(p("Contract"), "", "_rels/.rels", rels.replace("package/2006/relationships/metadata", "officedocument/2006/relationships/metadata")), sha(opened));
+        assertEquals("lossy", response.getBody().get("verdict"));
+        assertEquals(List.of("text"), response.getBody().get("kinds"));
+    }
+
     @Test void lostWordsAreLossyText() throws Exception {
         byte[] opened = docx(p("1. The buyer pays 100.") + p("2. Delivery within ten days.") + p("3. Governing law is Singapore."), "");
         Files.write(document, opened);
@@ -86,6 +97,21 @@ class TextBaselineControllerTest {
         assertEquals("body", examples.get(0).get("story"));
         assertEquals("text", examples.get(0).get("kind"));
         assertTrue(((String) examples.get(0).get("before")).contains("Governing law"), examples.toString());
+    }
+
+    /** dev-board#3197: the formula is still there, the word in it is not. */
+    @Test void aWordLostInAFormulaIsLossyText() throws Exception {
+        byte[] opened = docx(p("Fee:") + "<w:p>" + formula("sum=x") + "</w:p>", "");
+        Files.write(document, opened);
+        var response = check(docx(p("Fee:") + "<w:p>" + formula("x") + "</w:p>", ""), sha(opened));
+        assertEquals("lossy", response.getBody().get("verdict"));
+        assertEquals(List.of("text"), response.getBody().get("kinds"));
+        assertTrue(String.valueOf(response.getBody().get("examples")).contains("sum=x"), String.valueOf(response.getBody()));
+        assertEquals("clean", check(opened, sha(opened)).getBody().get("verdict"));
+    }
+
+    private static String formula(String text) {
+        return "<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"><m:r><m:t>" + text + "</m:t></m:r></m:oMath>";
     }
 
     @Test void atMostThreeExamplesAndNeverTheWholeDocument() throws Exception {
