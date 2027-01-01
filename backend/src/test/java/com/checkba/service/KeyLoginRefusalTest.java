@@ -298,12 +298,29 @@ class KeyLoginRefusalTest {
                     assertTrue(keys >= LIMIT, "只有 " + keys + " 份，不该锁");
                     continue;
                 }
+                assertInvalid(reply); // 没锁就该有结果：名额都是记着的那几份占的时，等也等不来，只会答「正忙」
                 if (asked.size() == before) continue; // 重复来的，锁着也先答「无效」
                 assertTrue(refusedAt.size() < LIMIT, "十分钟内已经有 " + refusedAt.size() + " 份，还去问官网");
                 refusedAt.put(key, now.get());
             }
         }
         assertTrue(locks > 100, "锁过 " + locks + " 次");
+    }
+
+    /** 系统时钟在任何一次读取时往回拨：到时间照样放行，不多锁，也不让正确的 Key 等到超时。 */
+    @Test
+    void turningTheSystemClockBackDoesNotKeepTheAddressOutLonger() {
+        for (int at = 1; at <= 60; at++) {
+            int turnBackAt = at;
+            AtomicLong wall = new AtomicLong(1_000_000_000_000L), nanos = new AtomicLong(-5_000_000_000_000L), reads = new AtomicLong();
+            AuthAbuseGuard guard = new AuthAbuseGuard(false, "open",
+                    () -> wall.addAndGet(reads.incrementAndGet() == turnBackAt ? -30_000 : 0), nanos::get);
+            for (int i = 0; i < LIMIT; i++) guard.reserveKeyLogin(OFFICE, ENTRY, "awdk_wrong" + i).keepOnce();
+            assertEquals(AuthAbuseGuard.LOCKOUT.toSeconds(), guard.lockedSeconds(OFFICE, ENTRY), "第 " + at + " 次读时钟时回拨");
+            wall.addAndGet(AuthAbuseGuard.LOCKOUT.toMillis());
+            nanos.addAndGet(AuthAbuseGuard.LOCKOUT.toNanos());
+            guard.reserveKeyLogin(OFFICE, ENTRY, "awdk_right").succeed();
+        }
     }
 
     @Test

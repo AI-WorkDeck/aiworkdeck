@@ -96,10 +96,23 @@ public class AuthAbuseGuard {
     public AuthAbuseGuard(
             @Value("${security.local-mode:false}") boolean localMode,
             @Value("${security.registration-mode:open}") String registrationMode) {
-        this(localMode, registrationMode, System::currentTimeMillis);
+        this(localMode, registrationMode, System::currentTimeMillis, System::nanoTime);
     }
 
-    /** 测试用：可控时钟。 */
+    AuthAbuseGuard(boolean localMode, String registrationMode, LongSupplier wallMillis, LongSupplier nanos) {
+        this(localMode, registrationMode, neverBack(wallMillis, nanos));
+    }
+
+    /**
+     * 从启动时的钟点起算，只加走过的时间：系统时钟往回拨，锁不会变长，也不会比 {@link #refusedKeys}
+     * 里的记录先到期（那样名额一直是满的，正确的 Key 也只能等到超时）。
+     */
+    private static LongSupplier neverBack(LongSupplier wallMillis, LongSupplier nanos) {
+        long startedAt = wallMillis.getAsLong(), from = nanos.getAsLong();
+        return () -> startedAt + (nanos.getAsLong() - from) / 1_000_000;
+    }
+
+    /** 测试用：可控时钟，只能往前走。 */
     AuthAbuseGuard(boolean localMode, String registrationMode, LongSupplier nowMillis) {
         this.localMode = localMode;
         this.registrationMode = registrationMode;
