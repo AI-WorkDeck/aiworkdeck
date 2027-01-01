@@ -129,25 +129,25 @@ class MemoryToolsScopeTest {
     @Test
     @DisplayName("depth=hybrid 走 RRF 融合，与旧 search_knowledge_base 同一条算法")
     void hybridDepthRunsTheRrfSearch() {
-        when(memoryManager.hybridSearch(eq(1L), any(), anyInt(), any())).thenReturn(List.of(fileScopedEntry()));
+        when(memoryManager.hybridSearch(eq(1L), any(), anyInt(), eq("conv-1"))).thenReturn(List.of(fileScopedEntry()));
 
         String result = tools.query_memory("争议", null, null, null, "hybrid", 5);
 
         assertTrue(result.contains("RRF 融合"), result);
         assertTrue(result.contains("该合同第 5 条存在争议"), result);
-        verify(memoryManager).hybridSearch(eq(1L), any(), anyInt(), any());
+        verify(memoryManager).hybridSearch(eq(1L), any(), anyInt(), eq("conv-1"));
         verify(memoryManager, never()).retrieveMemories(anyLong(), any(), any(), anyInt(), any());
     }
 
     @Test
     @DisplayName("depth=deep 才起 Agentic 多轮召回——这一档要额外花一次辅助模型调用，不该被误触发")
     void deepDepthIsTheOnlyOneThatSpendsAnExtraModelCall() {
-        when(agenticRetriever.agenticRetrieve(eq(1L), any(), anyInt(), any())).thenReturn(List.of(fileScopedEntry()));
+        when(agenticRetriever.agenticRetrieve(eq(1L), any(), anyInt(), eq("conv-1"))).thenReturn(List.of(fileScopedEntry()));
 
         String result = tools.query_memory("争议", null, null, null, "deep", null);
 
         assertTrue(result.contains("Agentic 多轮召回"), result);
-        verify(agenticRetriever).agenticRetrieve(eq(1L), any(), anyInt(), any());
+        verify(agenticRetriever).agenticRetrieve(eq(1L), any(), anyInt(), eq("conv-1"));
 
         // 另外两档一次都不许碰它
         tools.query_memory("争议", null, null, null, null, null);
@@ -163,6 +163,6 @@ class MemoryToolsScopeTest {
         String result = tools.query_memory("随便什么不相关的词", null, null, null, "超级深度", null);
 
         assertTrue(result.contains("未找到相关记忆"), result);
-        verify(memoryManager).retrieveMemories(eq(1L), any(), any(), anyInt(), any());
+        verify(memoryManager).retrieveMemories(eq(1L), any(), any(), anyInt(), eq("conv-1"));
     }
 }

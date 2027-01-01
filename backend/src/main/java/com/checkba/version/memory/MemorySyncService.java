@@ -359,7 +359,7 @@ public class MemorySyncService {
             String path = rc.path();
             Matcher m = FILE_PATH.matcher(path);
             if (!m.matches()) {
-                log.warn("记忆合并跳过不合规路径: {} {}", repoKey, path);
+                log.warn("记忆合并跳过不合规路径: {} {}", repoKey, MemoryRepoService.oneLine(path));
                 continue;
             }
             String uid = m.group(2);
@@ -447,6 +447,11 @@ public class MemorySyncService {
                 MemoryFileData data = MemoryFileCodec.decode(uid, bytes);
                 if (data == null) {
                     log.warn("记忆文件格式不合法，跳过: {} {}", repoKey, c.path());
+                    continue;
+                }
+                // 目录名说了不算：文件自己写的作用域也要属于这个仓库
+                if (data.scope() == null || !realm.scopes().contains(data.scope())) {
+                    log.warn("记忆文件的作用域不属于这个仓库，跳过: {} {}", repoKey, c.path());
                     continue;
                 }
                 applyFileToDatabase(realm, withoutPrivateLinks(realm, data, shared), byUid, ctx, shared);
@@ -579,6 +584,7 @@ public class MemorySyncService {
                 if (!target.startsWith(work) || !Files.exists(target)) continue;
                 MemoryFileData existing = MemoryFileCodec.decode(uid, Files.readAllBytes(target));
                 if (existing == null || existing.tombstone()) continue;
+                if (existing.scope() == null || !realm.scopes().contains(existing.scope())) continue; // 没导入过，不是本机删的
                 MemoryFileData tomb = new MemoryFileData(uid, existing.scope(), existing.memoryType(),
                         existing.memoryKey(), existing.memoryValue(), existing.importanceScore(),
                         existing.isProtected(), existing.conversationId(), existing.author(),

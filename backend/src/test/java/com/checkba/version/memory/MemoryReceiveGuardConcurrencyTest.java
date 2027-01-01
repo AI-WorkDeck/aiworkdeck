@@ -3,11 +3,13 @@
 package com.checkba.version.memory;
 
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.lib.AnyObjectId;
 import org.eclipse.jgit.lib.CommitBuilder;
 import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.FileMode;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectInserter;
+import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
@@ -28,12 +30,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.spy;
 
 /**
  * Two checks of the same repository that run at the same time both keep what they found. The first check is held
- * after it has looked at what was remembered and before it reads any history; the second runs to the end meanwhile.
+ * after it has looked at what was remembered and before it reads the files of any version; the second runs to the end meanwhile.
  */
 class MemoryReceiveGuardConcurrencyTest {
 
@@ -53,12 +57,17 @@ class MemoryReceiveGuardConcurrencyTest {
             CountDownLatch held = new CountDownLatch(1), release = new CountDownLatch(1);
             AtomicBoolean once = new AtomicBoolean();
             Repository slow = spy(repo);
+            ObjectId firstTree = repo.resolve(pushOne.name() + "^{tree}");
             doAnswer(inv -> {
-                if (once.compareAndSet(false, true)) {
-                    held.countDown();
-                    assertTrue(release.await(30, TimeUnit.SECONDS));
-                }
-                return inv.callRealMethod();
+                ObjectReader reader = spy((ObjectReader) inv.callRealMethod());
+                doAnswer(open -> {
+                    if (firstTree.equals(open.getArgument(0)) && once.compareAndSet(false, true)) {
+                        held.countDown();
+                        assertTrue(release.await(30, TimeUnit.SECONDS));
+                    }
+                    return open.callRealMethod();
+                }).when(reader).open(any(AnyObjectId.class), anyInt());
+                return reader;
             }).when(slow).newObjectReader();
 
             CompletableFuture<String> one = CompletableFuture.supplyAsync(() -> {
