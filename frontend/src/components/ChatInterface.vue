@@ -1209,7 +1209,7 @@ import { beginUndoHold, formatUndoFiles, isEmptyFailedTurn, needsServerRollback,
 import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
-import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
+import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject, provide } from 'vue'
 import { dropChatDraft, stashChatDraft, takeChatDraft } from '@/utils/chatDraftCarry.js'
 import { askedId, lastAsked, turnState } from '@/utils/askedTurn.js'
 import { dictateLocally, probeLocalAsr, getCloudWriteHeaders, createFolder, createFile, importLocalFile, getProjectFiles, getApiBaseUrl, getAiHistory, rollbackConversation, performPptGeneration, getSkills, selectBuiltinWorkflowVersion, getCurrentUser as getCurrentUserApi, fetchAiModels, getAiConfig, cancelBackgroundTask, listPluginJobs, cancelPluginJob, getMeetingRecordings, resolveProjectFileByPath, retryMissingPptPages } from '@/services/api.js'
@@ -1922,6 +1922,8 @@ export default {
     }
     const { followLatest, addWithoutMoving, handleMessageScroll, scrollToBottom, navigateToMessage, isMessageOffscreen } =
       useChatReadingPosition(messageList, messageContent, () => syncAttentionLocator())
+    // 气泡答完要不要马上把步骤收起来：人正往上翻着读时先不收
+    provide('chatReading', () => !followLatest.value)
     watch(attentionTarget, syncAttentionLocator, { flush: 'post' })
     const attentionNotice = computed(() => {
       const target = attentionOffscreen.value ? attentionTarget.value : null

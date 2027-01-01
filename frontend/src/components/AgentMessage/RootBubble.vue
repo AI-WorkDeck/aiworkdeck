@@ -4,69 +4,83 @@
   <div class="root-bubble-wrapper">
 
     <div class="active-bubble-wrapper">
-        <div class="root-bubble-container">
-          <template v-for="(entry, index) in timeline" :key="entry.key">
-            <ThinkingCard
-              v-if="entry.type === 'thinking'"
-              :status="isActive(entry, index) ? 'thinking' : 'done'"
-              :duration="entry.data.duration || 0"
-              :content="entry.data.content"
-              :start-time="entry.data.startTime || 0"
-              :received-delta="!!entry.data.receivedDelta"
-              :provider-retried="!!entry.data.providerRetried"
-              :stoppable="!!(isLatest && bubble.isStreaming)"
-              variant="ghost"
-              @stop="$emit('stop-generation')"
-              @reading-interaction="emit('reading-interaction')"
-            />
-            <div v-else-if="entry.type === 'title'" class="stream-title">{{ bubble.title }}</div>
-            <section v-else-if="entry.type === 'execution' || entry.type === 'plan'" class="activity-entry" :class="{ 'activity-entry--plan': entry.type === 'plan' }">
-              <button type="button" class="activity-summary" :class="{ 'is-working': isActive(entry, index), 'has-error': hasError(entry) }"
-                :aria-expanded="isExpanded(entry, index)" @click="toggleEntry(entry, index)">
-                <span>{{ activityLabel(entry, index) }}</span>
-                <span class="activity-chevron" :class="{ open: isExpanded(entry, index) }" aria-hidden="true">›</span>
-              </button>
-              <AwdFold :open="isExpanded(entry, index)">
-                <div class="activity-details">
-                  <TodoProgressCard v-if="entry.type === 'plan'" :todos="entry.data" :live="bubble.isStreaming" />
-                  <ProcessCard v-else v-for="(proc, pi) in entry.procs" :key="pi" :process="proc" @reading-interaction="emit('reading-interaction')" />
+        <div ref="bubbleRoot" class="root-bubble-container">
+          <!-- 每一条都留在原位，收成一行时各自收起：不换容器，里面点开过的明细还在 -->
+          <div v-for="(entry, index) in timeline" :key="entry.key" class="turn-row">
+            <AwdFold :open="!!workAt(index)">
+              <div class="turn-entry">
+                <component :is="'button'" v-if="workAt(index)" type="button" class="turn-work" :class="{ 'has-error': workHasError(workAt(index)) }"
+                  :aria-expanded="isWorkOpen(workAt(index))" @click="toggleWork(workAt(index))">
+                  <span>{{ workLabel(workAt(index)) }}</span>
+                  <span class="activity-chevron" :class="{ open: isWorkOpen(workAt(index)) }" aria-hidden="true">›</span>
+                </component>
+              </div>
+            </AwdFold>
+            <AwdFold :open="isShown(index)">
+              <div class="turn-entry">
+                <ThinkingCard
+                  v-if="entry.type === 'thinking'"
+                  :status="isActive(entry, index) ? 'thinking' : 'done'"
+                  :duration="entry.data.duration || 0"
+                  :content="entry.data.content"
+                  :start-time="entry.data.startTime || 0"
+                  :received-delta="!!entry.data.receivedDelta"
+                  :provider-retried="!!entry.data.providerRetried"
+                  :stoppable="!!(isLatest && bubble.isStreaming)"
+                  variant="ghost"
+                  @stop="$emit('stop-generation')"
+                  @reading-interaction="emit('reading-interaction')"
+                />
+                <div v-else-if="entry.type === 'title'" class="stream-title">{{ bubble.title }}</div>
+                <section v-else-if="entry.type === 'execution' || entry.type === 'plan'" class="activity-entry" :class="{ 'activity-entry--plan': entry.type === 'plan' }">
+                  <button type="button" class="activity-summary" :class="{ 'is-working': isActive(entry, index), 'has-error': hasError(entry) }"
+                    :aria-expanded="isExpanded(entry, index)" @click="toggleEntry(entry, index)">
+                    <span>{{ activityLabel(entry, index) }}</span>
+                    <span class="activity-chevron" :class="{ open: isExpanded(entry, index) }" aria-hidden="true">›</span>
+                  </button>
+                  <AwdFold :open="isExpanded(entry, index)">
+                    <div class="activity-details">
+                      <TodoProgressCard v-if="entry.type === 'plan'" :todos="entry.data" :live="bubble.isStreaming" />
+                      <ProcessCard v-else v-for="(proc, pi) in entry.procs" :key="pi" :process="proc" @reading-interaction="emit('reading-interaction')" />
+                    </div>
+                  </AwdFold>
+                </section>
+                <template v-else-if="entry.type === 'artifact'">
+                   <div
+                     class="artifact-wrapper"
+                     :data-chat-attention="isApprovalPending(entry.data) ? '' : null"
+                     :class="{ 'artifact-wrapper--approval': isApprovalPending(entry.data) }"
+                   >
+                      <div v-if="isApprovalPending(entry.data)" class="approval-flag">
+                         <span class="approval-flag-dot"></span>
+                         <span class="approval-flag-text">{{ $t('chat.approvalNeededFlag') }}</span>
+                      </div>
+                      <ArtifactCard
+                        :artifact="entry.data"
+                        :id="entry.data.id"
+                        :type="entry.data.type"
+                        :status="entry.data.status"
+                        :file-name="entry.data.fileName"
+                        :data="entry.data.data"
+                        :actionable="isLatest && !bubble.isStreaming"
+                        :file-id="entry.data.fileId || null"
+                        :saved-path="savedPath"
+                        :review-state="entry.data.fileId ? reviewStates[entry.data.fileId] || null : null"
+                        @open-tab="$emit('open-artifact-tab', $event)"
+                        @approve="$emit('approve', $event)"
+                        @open-review="$emit('open-review', $event)"
+                      />
+                   </div>
+                </template>
+                <div v-else-if="entry.type === 'text'" class="main-content" data-chat-answer>
+                  <template v-for="(part, pi) in legalMessageParts(bubble.content.slice(entry.start, entry.end), bubble.isStreaming, allowPlainJson)" :key="pi">
+                    <LegalReferenceCard v-if="part.type === 'reference'" :reference="corroborateReference(part.reference, liveLawOutputs)" @open="openReference" />
+                    <MarkdownPreview v-else :content="humanizeToolNames(stripEmoji(part.text))" :vault-links="vaultEnabled" @vault-link="openVaultNote" @tabular-cell-link="openTabularCell" />
+                  </template>
                 </div>
-              </AwdFold>
-            </section>
-            <template v-else-if="entry.type === 'artifact'">
-               <div
-                 class="artifact-wrapper"
-                 :data-chat-attention="isApprovalPending(entry.data) ? '' : null"
-                 :class="{ 'artifact-wrapper--approval': isApprovalPending(entry.data) }"
-               >
-                  <div v-if="isApprovalPending(entry.data)" class="approval-flag">
-                     <span class="approval-flag-dot"></span>
-                     <span class="approval-flag-text">{{ $t('chat.approvalNeededFlag') }}</span>
-                  </div>
-                  <ArtifactCard
-                    :artifact="entry.data"
-                    :id="entry.data.id"
-                    :type="entry.data.type"
-                    :status="entry.data.status"
-                    :file-name="entry.data.fileName"
-                    :data="entry.data.data"
-                    :actionable="isLatest && !bubble.isStreaming"
-                    :file-id="entry.data.fileId || null"
-                    :saved-path="savedPath"
-                    :review-state="entry.data.fileId ? reviewStates[entry.data.fileId] || null : null"
-                    @open-tab="$emit('open-artifact-tab', $event)"
-                    @approve="$emit('approve', $event)"
-                    @open-review="$emit('open-review', $event)"
-                  />
-               </div>
-            </template>
-            <div v-else-if="entry.type === 'text'" class="main-content" data-chat-answer>
-              <template v-for="(part, pi) in legalMessageParts(bubble.content.slice(entry.start, entry.end), bubble.isStreaming, allowPlainJson)" :key="pi">
-                <LegalReferenceCard v-if="part.type === 'reference'" :reference="corroborateReference(part.reference, liveLawOutputs)" @open="openReference" />
-                <MarkdownPreview v-else :content="humanizeToolNames(stripEmoji(part.text))" :vault-links="vaultEnabled" @vault-link="openVaultNote" @tabular-cell-link="openTabularCell" />
-              </template>
-            </div>
-          </template>
+              </div>
+            </AwdFold>
+          </div>
 
             <LegalReferenceCard v-for="reference in toolReferences" :key="reference.id" :reference="reference" @open="openReference" />
             <!-- 平台 AI 被跨境同意闸拦下：原地征求，同意后由 ChatInterface 把这一问原样重发 -->
@@ -190,6 +204,7 @@
             </div>
 
             <div v-if="fileChanges.length" class="turn-files">
+              <div v-if="fileChanges.length > 1" class="turn-files-head">{{ $t('chat.filesChanged', { n: fileChanges.length }, fileChanges.length) }}</div>
               <div v-for="file in fileChanges" :key="String(file.fileId || file.fileName)" class="turn-file-row">
               <button type="button" class="turn-file" @click="$emit('open-file', file)">
                 <svg class="turn-file-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -247,6 +262,7 @@ import TodoProgressCard from './TodoProgressCard.vue'
 import ProcessCard from './ProcessCard.vue'
 import AwdFold from '../AwdFold.vue'
 import { turnBasisFiles } from './fileBasis.mjs'
+import { groupTurn, runCounts } from './turnWork.mjs'
 import ArtifactCard from '../ArtifactCard.vue'
 import QuestionCard from './QuestionCard.vue'
 import VerificationReportCard from './VerificationReportCard.vue'
@@ -534,6 +550,8 @@ const fileEditNote = file => {
   return written ? ' · ' + wroteText(written) : ''
 }
 const hasError = entry => entry.type === 'execution' && (missedIn(entry).length > 0 || hasUnrecoveredError(entry.procs))
+const RUN_KEYS = { read: 'chat.runRead', edited: 'chat.runEdited', created: 'chat.runCreated', reviewed: 'chat.runReviewed', lookedUp: 'chat.runLookedUp', other: 'chat.runOther' }
+const runText = procs => runCounts(procs, startFile.value).map(({ kind, n }) => t(RUN_KEYS[kind], { n }, n)).join(t('chat.runJoin'))
 const activityLabel = (entry, index) => {
   if (entry.type === 'plan') return t('chat.timelinePlan', { done: entry.data.filter(todo => todo.status === 'completed').length, total: entry.data.length })
   const count = entry.procs.reduce((n, proc) => n + (proc.items || []).filter(item => item.type === 'tool').length, 0) || entry.procs.length
@@ -561,8 +579,53 @@ const activityLabel = (entry, index) => {
   if (!isActive(entry, index) && timeline.value.some(e => e.type === 'artifact' && isApprovalPending(e.data))) {
     return t('chat.timelineAwaitingApproval', { n: count }, count)
   }
-  return isActive(entry, index) ? t('chat.timelineExecuting', { n: count }, count) : t('chat.timelineExecuted', { n: count }, count)
+  return isActive(entry, index) ? t('chat.timelineExecuting', { n: count }, count) : runText(entry.procs) || t('chat.timelineExecuted', { n: count }, count)
 }
+
+// ---- 做完以后，连着的几步收成一行 ----
+// 正在回答时一步一步摊着；答完收成一句，点一下再展开。没写进去、出错、等确认照样写在这一行上。
+const bubbleRoot = ref(null)
+const chatReading = inject('chatReading', null)
+const works = computed(() => (props.bubble.isStreaming ? [] : groupTurn(timeline.value, props.bubble.content)))
+const workOpen = ref({})
+const workAt = index => works.value.find(work => work.first === index)
+const workOf = index => works.value.find(work => work.members.includes(index))
+const isWorkOpen = work => !!workOpen.value[work.key]
+const isShown = index => { const work = workOf(index); return !work || isWorkOpen(work) }
+const toggleWork = work => {
+  emit('reading-interaction')
+  workOpen.value = { ...workOpen.value, [work.key]: !isWorkOpen(work) }
+}
+const workEntries = work => work.members.map(index => timeline.value[index])
+const workRun = work => ({ type: 'execution', procs: workEntries(work).flatMap(entry => (entry.type === 'execution' ? entry.procs : [])) })
+const workHasError = work => hasError(workRun(work))
+const workLabel = work => {
+  const run = workRun(work)
+  if (run.procs.length) return activityLabel(run, -1)
+  const entries = workEntries(work)
+  const plan = entries.find(entry => entry.type === 'plan')
+  if (plan) return activityLabel(plan, -1)
+  const seconds = entries.reduce((sum, entry) => sum + ((entry.data && entry.data.duration) || 0), 0)
+  return seconds > 0 ? t('chat.thoughtFor', { duration: t('chat.secondsUnit', { n: seconds < 10 ? seconds.toFixed(1) : Math.round(seconds) }) }) : t('chat.thinkingProcess')
+}
+// 刚答完那一刻：人正往上翻着读、选着里面的字、或点开过里面的明细，就先摊着不收，免得眼前的内容没了
+const isReadingWork = work => {
+  if (chatReading && chatReading()) return true
+  if (workEntries(work).some(entry => entryToggles.value[entry.key]?.expanded)) return true
+  const root = bubbleRoot.value
+  if (!root || typeof window === 'undefined') return false
+  const selection = window.getSelection ? window.getSelection() : null
+  return work.members.some(index => {
+    const row = root.children[index]
+    return !!row && (!!row.querySelector('.tool-output, .thinking-card.is-opened')
+      || (!!selection && !selection.isCollapsed && selection.containsNode(row, true)))
+  })
+}
+watch(() => props.bubble.isStreaming, (streaming, before) => {
+  if (streaming || !before) return
+  const kept = works.value.filter(isReadingWork).map(work => [work.key, true])
+  if (kept.length) workOpen.value = { ...workOpen.value, ...Object.fromEntries(kept) }
+})
 
 // ---- 审批卡视觉强调 ----
 // 判据刻意跟 ArtifactCard.showApprovalBar 完全对齐（审批类计划 && actionable &&
@@ -580,6 +643,7 @@ function isApprovalPending(art) {
 .write-notice { margin-top: var(--awd-space-3); padding: var(--awd-space-2) var(--awd-space-3); color: var(--awd-text); background: var(--awd-surface); border: 1px solid var(--awd-border-subtle); border-inline-start: 3px solid var(--awd-danger); border-radius: var(--awd-radius-sm); font-size: var(--awd-panel-fs); line-height: 1.6; text-align: start; overflow-wrap: anywhere; }
 .write-notice ul { margin: 0; padding-inline-start: 1.4em; list-style: disc; }
 .turn-files { display: grid; gap: var(--awd-space-1); margin-top: var(--awd-space-3); }
+.turn-files-head { padding-bottom: var(--awd-space-1); color: var(--awd-text-2); font-size: var(--awd-panel-fs); line-height: 1.5; }
 .turn-file-row { display: flex; align-items: center; gap: var(--awd-space-3); min-width: 0; }
 .turn-file-action { flex: none; margin: 0; padding: 2px 0; border: 0; background: transparent; color: var(--awd-accent-text); font: inherit; font-size: var(--awd-panel-fs-meta); line-height: 1.6; cursor: pointer; }
 .turn-file-action:hover { text-decoration: underline; text-underline-offset: 2px; }
@@ -613,12 +677,16 @@ function isApprovalPending(art) {
   -webkit-user-select: text;
 }
 
+/* 条目之间的 12px 跟着条目一起收：收起后不留空档，动画末尾也不跳 */
+.turn-row { min-width: 0; margin-bottom: -12px; }
+.turn-entry { min-width: 0; padding-bottom: 12px; }
+
 /* Connect artifacts visually */
 .artifact-wrapper {
   border-bottom: 1px solid var(--awd-border-subtle);
 }
 
-.artifact-wrapper:last-child {
+.turn-row:last-child .artifact-wrapper {
     border-bottom: none;
 }
 
@@ -818,16 +886,18 @@ function isApprovalPending(art) {
 }
 
 .stream-title { color: var(--awd-text-2); font-size: var(--awd-font-size-body); }
-.activity-summary {
+.activity-summary, .turn-work {
   display: flex; align-items: center; gap: 8px; max-width: 100%;
   border: 0; background: transparent; padding: 0; margin: 0;
   color: var(--awd-text-2); font: inherit; font-size: var(--awd-panel-fs); line-height: 1.6;
   text-align: left; cursor: pointer; overflow-wrap: anywhere;
 }
-.activity-summary::after { border: 0; }
-.activity-summary:hover { color: var(--awd-text); }
-.activity-summary:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 4px; border-radius: var(--awd-radius-sm); }
-.activity-summary.has-error { color: var(--awd-danger); }
+.activity-summary::after, .turn-work::after { border: 0; }
+.activity-summary:hover, .turn-work:hover { color: var(--awd-text); }
+.activity-summary:focus-visible, .turn-work:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 4px; border-radius: var(--awd-radius-sm); }
+.activity-summary.has-error, .turn-work.has-error { color: var(--awd-danger); }
+/* 合成的那句由几个小写开头的短语拼成，句首在这里转大写 */
+.activity-summary > span:first-child::first-letter, .turn-work > span:first-child::first-letter { text-transform: uppercase; }
 .activity-chevron { display: inline-block; transition: transform .18s; font-size: var(--awd-font-size-title); }
 .activity-chevron.open { transform: rotate(90deg); }
 .activity-summary.is-working > span:first-child { animation: activity-breathe 1.8s ease-in-out infinite; }

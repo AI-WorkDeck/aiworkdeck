@@ -167,7 +167,7 @@ try {
   await send('text_delta', { content: '。</final>' })
   await send('bubble_end', { status: 'finished' })
   await wait(() => !window.chatState.isStreaming)
-  const order = await page.evaluate(() => { const els = [...[...document.querySelectorAll('.message-row.assistant')].at(-1).querySelector('.root-bubble-container').children]; return els.filter(e => e.matches('.thinking-card,.activity-entry,.main-content') && !e.textContent.startsWith('计划')).map(e => e.matches('.thinking-card') ? 'thinking' : e.matches('.main-content') ? 'text' : 'execution') })
+  const order = await page.evaluate(() => { const els = [...[...document.querySelectorAll('.message-row.assistant')].at(-1).querySelectorAll('.root-bubble-container > .turn-row > .awd-fold > .awd-fold-body > .turn-entry > *')]; return els.filter(e => e.matches('.thinking-card,.activity-entry,.main-content') && !e.textContent.startsWith('计划')).map(e => e.matches('.thinking-card') ? 'thinking' : e.matches('.main-content') ? 'text' : 'execution') })
   assert.deepEqual(order, ['thinking', 'text', 'execution', 'thinking', 'text'])
   // 「用到文档」按需展示（dev-board#728）。这里是唯一能证明 computed 真的接上了 v-if 的地方：
   // 判定本身有纯函数单测，而「判定 -> 模板」这一段接线只有真渲染看得见。

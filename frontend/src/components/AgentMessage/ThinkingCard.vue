@@ -3,7 +3,7 @@
 <template>
   <!-- Inline Variant (Nested) -->
   <div v-if="variant === 'inline'" class="thinking-inline">
-     <div class="h-wrap" @click="toggle">
+     <component :is="'button'" type="button" class="h-wrap" :aria-expanded="isExpanded" @click="toggle">
         <!-- Removed Emoji Icon -->
          <span class="label">
             <span v-if="status === 'thinking'">{{ $t('chat.thinkingLive', { seconds: liveSeconds }) }}</span>
@@ -11,14 +11,16 @@
             <span v-else>{{ $t('chat.thinkingProcess') }}</span>
          </span>
          <span class="chevron" :class="{ 'open': isExpanded }"></span>
-     </div>
-     <div v-if="isExpanded" class="content-body">
-        <MarkdownPreview :content="content" />
-     </div>
+     </component>
+     <AwdFold :open="isExpanded && !!content">
+       <div class="content-body">
+          <MarkdownPreview :content="content" />
+       </div>
+     </AwdFold>
   </div>
 
   <!-- Standard Card Variant (Root) -->
-  <div v-else class="thinking-card" :class="{ 'is-working': status === 'thinking', 'is-done': status === 'done', 'ghost': variant === 'ghost' }">
+  <div v-else class="thinking-card" :class="{ 'is-working': status === 'thinking', 'is-done': status === 'done', 'is-opened': status === 'done' && isExpanded, 'ghost': variant === 'ghost' }">
     <button type="button" class="header" :aria-expanded="isExpanded" @click="toggle">
       <div class="left">
         <div class="status-indicator">
@@ -41,19 +43,20 @@
       <button v-if="stoppable" type="button" class="long-wait-stop" @click.stop="emit('stop')">{{ $t('chat.stop') }}</button>
     </div>
 
-    <transition name="expand">
-      <div class="body" v-if="isExpanded && content">
+    <AwdFold :open="isExpanded && !!content">
+      <div class="body">
         <div class="content">
           <MarkdownPreview :content="content" />
         </div>
       </div>
-    </transition>
+    </AwdFold>
   </div>
 </template>
 
 <script setup>
 import { ref, watch, computed, onMounted, onUnmounted } from 'vue'
 import MarkdownPreview from '../MarkdownPreview.vue'
+import AwdFold from '../AwdFold.vue'
 import { t } from '@/i18n'
 
 const props = defineProps({
@@ -445,6 +448,14 @@ defineExpose({ liveSeconds, longWaitKey })
     background: transparent; /* Fix white background issue */
 }
 .h-wrap {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -551,21 +562,8 @@ defineExpose({ liveSeconds, longWaitKey })
     font-size: var(--awd-panel-fs-meta);
 }
 
-/* Enter/Leave Transitions */
-.expand-enter-active,
-.expand-leave-active {
-  transition: all 0.3s ease-out;
-  max-height: 500px;
-  opacity: 1;
-}
-
-.expand-enter-from,
-.expand-leave-to {
-  max-height: 0;
-  opacity: 0;
-}
-.header::after { border: 0; }
-.header:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 4px; }
+.header::after, .h-wrap::after { border: 0; }
+.header:focus-visible, .h-wrap:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 4px; }
 .thinking-card.is-working .title { animation: thinking-breathe 1.8s ease-in-out infinite; }
 @keyframes thinking-breathe { 50% { opacity: .5; } }
 @media (prefers-reduced-motion: reduce) { .thinking-card.is-working .title { animation: none; } }

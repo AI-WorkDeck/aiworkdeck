@@ -33,7 +33,7 @@ const EDIT_TOOL = /^(doc|sheet|slide|text)_/
 // 只读工具漏在这里，会被当成写进了 1 处；tests/chat/turn-writes.test.mjs 拿后端全部工具来比。
 const NOT_EDIT = /(^|_)(get|read|list|search|count|goto|select|audit|view|review|inspect|find_text|open|export|compare)(_|$)/
 /** 产出一份新文件，不是在原文件里改了几处；doc_start_stream 会往已有文件里写，算修改。 */
-const NEW_FILE = /_create_file$|^pdf_(to_word|merge|delete_pages|pages|add_page_numbers)$/
+export const NEW_FILE = /_create_file$|^pdf_(to_word|merge|delete_pages|pages|add_page_numbers)$/
 const TARGET_ARG = /"(?:searchText|findText|find|anchorText|oldText|expectedText|text|content|newText|replaceText|value|title|cellAddress|cell|rangeAddress|range|rowsJson|editsJson)"\s*:\s*"((?:[^"\\]|\\.)*)/
 
 /** 这一步没把修改写进去：'missing'（没有写入）| 'unknown'（分不清）| null。 */
@@ -68,7 +68,7 @@ const namesItsFile = name => /^(text|pdf)_/.test(name)
 const isFileId = id => /^\d+$/.test(id || '')
 
 /** 这一轮的工具步骤，各带文件：编号 | null（一直是开头那份，不知道编号）| '?n'（换过，认不出是哪份）。 */
-function turnSteps(procs, startFileId) {
+export function turnSteps(procs, startFileId) {
   let open = startFileId == null || startFileId === '' ? null : String(startFileId)
   const items = (procs || []).flatMap(proc => (proc && proc.items) || []).filter(item => item && item.type === 'tool')
   const steps = items.map((item, i) => {
@@ -133,7 +133,7 @@ const NOT_RUN = /EDITOR_(NOT_EXECUTED|BOOTING)/
 export const isEditTool = name => /^(doc|sheet|slide|text|pdf)_/.test(name) && !NOT_EDIT.test(name) && !NEW_FILE.test(name)
 
 /** 这一步写进了几处；没写、没改到、不是修改都是 0。与后端 TurnWrites.note 同一套规则。 */
-function placesWritten(item) {
+export function placesWritten(item) {
   const code = String(item.code || '')
   const name = toolNameOf(code)
   if (item.type !== 'tool' || item.status !== 'success' || !isEditTool(name)) return 0

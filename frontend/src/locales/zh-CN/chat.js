@@ -546,6 +546,15 @@ export default {
   // 还是卡在某个超时的外部调用上（dev-board#792）
   timelineExecutingTool: '正在{name} · {sec} 秒',
   timelineExecuted: '已执行 {n} 项操作',
+  // 做完的几步合成一句：「读了 3 份文件，改了 1 份文件」。各语言短语用小写开头，句首由样式转大写
+  runRead: '读了 {n} 份文件',
+  runEdited: '改了 {n} 份文件',
+  runCreated: '新建了 {n} 份文件',
+  runReviewed: '核查了 {n} 份文件',
+  runLookedUp: '查了 {n} 次资料',
+  runOther: '另有 {n} 项操作',
+  runJoin: '，',
+  filesChanged: '改动了 {n} 份文件',
   editsNotWritten: '有 {n} 处没有写入',
   editsMaybeWritten: '有 {n} 处不确定是否写入',
   wroteOnly: '写进了 {n} 处，其余没有写进',
