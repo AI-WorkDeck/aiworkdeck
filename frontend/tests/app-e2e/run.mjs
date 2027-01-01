@@ -2622,7 +2622,13 @@ try {
         && document.querySelector('.submit-guide .sg-step-pull-latest.sg-active')
         && document.querySelector('.submit-guide .sg-step-submit.sg-todo'),
       { timeout: 15000 })
-      await mouseClickSel('.submit-guide .sg-step-pull-latest.sg-active .sg-step-btn')
+      // 开窗那一刻清单先按页面快照画出来，同时自己联网重读一次；重读落地之前三个按钮都带
+      // awd-btn-disabled、点了不算（SubmitDraftGuide 的 busy，0.44.1 清单 B3）。CI 上那次重读
+      // 要去团队服务器核对，慢的时候超过一秒，原来紧跟着点就落空了、30 秒后才报没弹冲突窗。
+      // 等按钮真的能点再点。
+      const pullBtn = '.submit-guide .sg-step-pull-latest.sg-active .sg-step-btn:not(.awd-btn-disabled)'
+      await page.waitForSelector(pullBtn, { timeout: 30000 })
+      await mouseClickSel(pullBtn)
       // 取回撞冲突时引导自己关掉、页面把人送到裁决现场（版本面板），不用再手工关
       await page.waitForFunction(() => {
         const dlg = document.querySelector('.adopt-dialog')
