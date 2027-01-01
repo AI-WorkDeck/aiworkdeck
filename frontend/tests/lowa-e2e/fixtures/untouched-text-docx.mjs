@@ -342,7 +342,10 @@ export const cases = async () => [
   ['added and moved away, one author', await moved(tracked('moveFrom', tracked('ins', r('加了又挪')))), true],
   ['added and moved away, the whole paragraph', await moved(tracked('moveFrom', tracked('ins', r('加了又挪'))), ''), true],
   ['added and moved away by someone else', await moved(tracked('moveFrom', tracked('ins', r('加了又挪')), '李四')), true],
-  ['partly added, moved away whole', await moved(tracked('moveFrom', r('原有的') + tracked('ins', r('加的')) + r('也是原有的'), '李四')), true],
+  ['moved here and deleted, the deletion outside', await moved(tracked('del', tracked('moveTo', d('移来又删')), '李四')), true],
+  ['moved here and moved away again', await moved(tracked('moveFrom', tracked('moveTo', r('移来又挪')), '李四')), true],
+  // The engine writes the same name with &gt;.
+  ['added and moved away, a > in the name', await moved(tracked('moveFrom', tracked('ins', r('加了又挪'), '张>三'), '李四')), true, [], await moved(tracked('moveFrom', tracked('ins', r('加了又挪'), '张&gt;三'), '李四'))],
   ['added at the end of one paragraph, and moved away at the start of the next', await one(p(r('前文') + tracked('ins', r('段尾加的'))) + p(tracked('moveFrom', tracked('ins', r('加了又挪'))) + r('后文')) + p(tracked('moveTo', r('加了又挪'))) + p(r('最后一段'))), true],
   ['added and moved away in a cell and a footnote', await one(p(r('前文') + cite(1)) + table([[p(tracked('moveFrom', tracked('ins', r('格里加了又挪')), '李四') + r('留下')), p(r('乙'))]]) + sentence(tracked('moveTo', r('格里加了又挪'), '李四')) + p(r('最后一段')), { footnotes: { 1: p(FOOT + r('注') + tracked('moveFrom', tracked('ins', r('注里加了又挪')), '李四')) } }), true],
   // With the move marked between the two insertions: the end of the first paragraph must not count as added.
@@ -391,6 +394,16 @@ export const cases = async () => [
   ['blanks to sign on, Word 2007 layout', await signature(12), true],
   ['blanks to sign on, Word 2010 layout', await signature(14), true],
   ['blanks to sign on, current layout', await signature(15), false],
+]
+
+/**
+ * A move of words of which only some were added. The file holds one mark for the words moved away; the engine, and every
+ * save, holds one for each stretch. So where such a move is settled before the first save, more marks are told of than are
+ * gone from the file it was opened from: "gone" and "told" are how many, held to by docx-settled-changes.mjs.
+ */
+export const partlyMoved = async () => [
+  ['partly added, moved away whole', await moved(tracked('moveFrom', r('原有的') + tracked('ins', r('加的')) + r('也是原有的'), '李四')), true, [], undefined, { gone: 3, told: 5 }],
+  ['added and moved away inside a content control', await moved(tracked('moveFrom', r('原有的') + controlled(tracked('ins', r('控件里加的'))), '李四')), true, [], undefined, { gone: 3, told: 4 }],
 ]
 
 /** Files with one paragraph changed as a whole, to be accepted or rejected alone: its words, and how many marks go with it. */

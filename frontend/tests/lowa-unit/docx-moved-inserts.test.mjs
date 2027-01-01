@@ -28,11 +28,29 @@ test('the insertion goes outside, and what stands next to it stays moved away', 
   assert.equal(insertsOutside(insertsOutside(twice)), insertsOutside(twice))
 })
 
+test('the insertion is found behind another change, a content control or an author with a > in it', () => {
+  const moved = (inner, id = 4) => tag('moveTo', '甲', id) + inner + '</w:moveTo>', del = inner => gone(inner, '丙', 3, 'del')
+  const control = inner => `<w:sdt><w:sdtPr><w:id w:val="7"/></w:sdtPr><w:sdtContent>${inner}</w:sdtContent></w:sdt>`
+  for (const [xml, wanted] of [
+    [gone(r('原') + del(ins(r('加')))), gone(r('原')) + ins(gone(del(r('加'))))],
+    [gone(ins(del(r('加')))), ins(gone(del(r('加'))))],
+    [del(moved(r('移来'))), moved(del(r('移来')))],
+    [gone(moved(r('移来'))), moved(gone(r('移来')))],
+    [gone(r('前') + control(ins(r('加'))) + r('后')), gone(r('前')) + control(ins(gone(r('加')))) + gone(r('后'))],
+    [gone(ins(r('加'), '甲>丁')), ins(gone(r('加')), '甲>丁')],
+  ]) assert.equal(insertsOutside(p(xml)), p(wanted))
+  // Nothing in the control was inserted: it goes with the move, whole.
+  assert.equal(insertsOutside(p(gone(control(r('原')) + ins(r('加'))))), p(gone(control(r('原'))) + ins(gone(r('加')))))
+})
+
 test('everything else stays as it is', () => {
   const box = inner => `<w:r><w:pict><v:textbox><w:txbxContent>${inner}</w:txbxContent></v:textbox></w:pict></w:r>`
   for (const xml of [
     p(ins(gone(r('加')))), p(ins(r('加')) + gone(r('挪'))), p(gone(ins(r('加')), '乙', 2, 'moveTo')),
     p(gone(box(p(ins(r('框里加的')))))),                                                  // the insertion is the text box's own
+    p(gone(gone(box(p(ins(r('框里加的')))), '丙', 3, 'del'))),                             // and so it is two changes down
+    p(gone(gone(box(p(ins(r('框里加的')))), '丙', 3), '乙', 2, 'del')),
+    p(gone(gone(`<w:fldSimple w:instr=" DATE ">${ins(r('加'))}</w:fldSimple>`, '丙', 3, 'del'))),
     `<w:p><w:pPr><w:rPr>${mark('ins', '甲', 1)}${mark('moveFrom', '乙', 2)}</w:rPr></w:pPr>${gone(r('挪'))}</w:p>`,
     p(tag('moveFrom', '乙', 2) + ins(r('加')) + '</w:del>'),                           // not closed the way it was opened
   ]) assert.equal(insertsOutside(xml), xml)

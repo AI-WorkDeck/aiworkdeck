@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import JSZip from 'jszip'
 import { shapeForEngine, restoreFromEngine, withEngineShape } from '../../src/utils/docxEngineShape.js'
-import { cases, docx, story } from '../lowa-e2e/fixtures/untouched-text-docx.mjs'
+import { cases, partlyMoved, docx, story } from '../lowa-e2e/fixtures/untouched-text-docx.mjs'
 
 const read = async (bytes, name = 'document') => (await JSZip.loadAsync(bytes)).file(`word/${name}.xml`).async('string')
 const write = async (bytes, change, name = 'document') => {
@@ -29,7 +29,7 @@ async function through(body, engine = xml => xml, { marks, ...parts } = {}) {
 }
 
 test('every sample says the same once reworded and put back', async () => {
-  for (const [name, file, , , result, { settled } = {}] of await cases()) {
+  for (const [name, file, , , result, { settled } = {}] of [...await cases(), ...await partlyMoved()]) {
     const { bytes, state } = await shapeForEngine(file), sign = name.match(/with the sign (\S+) of its own/)?.[1]
     // The engine writes such a sign into the note by itself.
     const back = await restoreFromEngine(sign ? await write(bytes, xml => xml.replace('<w:r></w:r>', t(sign)), 'footnotes') : bytes, state)

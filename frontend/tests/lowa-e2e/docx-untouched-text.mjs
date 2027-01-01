@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
-import { cases, doubled, movesIn, ours, story } from './fixtures/untouched-text-docx.mjs'
+import { cases, partlyMoved, doubled, movesIn, ours, story } from './fixtures/untouched-text-docx.mjs'
 
 const TYPED = 'ZQX改动处', off = process.env.DOCX_SHAPE === 'off', keep = process.env.LOWA_E2E_OUT
 preflight()
@@ -51,7 +51,7 @@ try {
       for (const action of ['get_completion_context', 'capture_writing_context']) await send(action, {})   // they may have nothing to say here
     }
   }
-  for (const [i, [name, source, loses, edits = [], result, { unplaced = 0, settled = 0, floats } = {}]] of (await cases()).entries()) {
+  for (const [i, [name, source, loses, edits = [], result, { unplaced = 0, settled = 0, floats } = {}]] of [...await cases(), ...await partlyMoved()].entries()) {
     if (!name.includes(process.argv[2] || '') || i % parts !== part - 1) continue
     // The engine never gives back all the memory of a file, with or without the rewording: a long run needs a new one now and then.
     if (count++ % 40 === 0) { await browser?.close(); page = await openEditor(browser = await launchBrowser(puppeteer), { clipboard: false }) }
