@@ -81,7 +81,7 @@ final class SiteAddresses {
         return url == null ? "" : trimSlash(url.trim());
     }
 
-    private static String below(String registry, String path) {
+    static String below(String registry, String path) {
         return registry.isEmpty() ? "" : registry + path;
     }
 

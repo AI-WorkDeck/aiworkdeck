@@ -69,6 +69,7 @@ async function finish(code) {
   app.exit(code)
 }
 app.whenReady().then(async () => {
+  Object.assign(process.env, (await import('../../scripts/testing/local-backend.mjs')).localOnlyEnv())
   app.dock?.hide()
   // Occupy a preferred candidate with a legacy initialized response. It must never receive a token or stop request.
   let foreignRequests = 0

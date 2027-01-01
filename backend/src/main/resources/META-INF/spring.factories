@@ -1,3 +1,4 @@
 org.springframework.boot.env.EnvironmentPostProcessor=\
 com.checkba.brand.BrandEnvironmentPostProcessor,\
-com.checkba.service.site.SiteEnvironmentPostProcessor
+com.checkba.service.site.SiteEnvironmentPostProcessor,\
+com.checkba.service.site.LocalOnlyEnvironmentPostProcessor

@@ -34,12 +34,36 @@ function tokenFor(url) {
   credentials.set(port, token)
   return token
 }
-export function backendEnv(port, appOrigins = []) {
+// Nothing listens on port 9 of this computer, so these services are never reached.
+const NOWHERE = 'http://127.0.0.1:9'
+// Our own servers, apart from the account server. A test that signs in with a real account takes these alone:
+// backendEnv(port, [], servicesOffEnv).
+export const servicesOffEnv = {
+  MOBILE_RELAY_BASE_URL: NOWHERE, CLOUD_COLLAB_BASE_URL: NOWHERE, FEEDBACK_UPLOAD_URL: NOWHERE,
+  TELEMETRY_INGEST_URL: NOWHERE, AI_PLUGINS_REGISTRY_URL: NOWHERE, AI_SKILLS_REGISTRY_URL: NOWHERE,
+  AI_PACKS_BASE_URLS: NOWHERE, AI_PACKS_REVOKED_URL: NOWHERE,
+}
+// Every test backend, started directly or by Electron: no address outside this computer. With AWD_TEST_LOCAL_ONLY the
+// backend refuses to start when one is missing or points outside; the Java options stop an address written into the code.
+// A test with a server of its own sets that address after this one.
+export function localOnlyEnv(javaOptions = process.env.JAVA_TOOL_OPTIONS) {
+  const hosts = `-Djdk.net.hosts.file=${fileURLToPath(new URL('loopback-hosts', import.meta.url))}`
+  return {
+    AWD_TEST_LOCAL_ONLY: 'true', ...servicesOffEnv,
+    // Two different addresses keep the two sites apart in the site chooser.
+    AI_ACCOUNT_SITES_CN_BASE_URL: NOWHERE, AI_ACCOUNT_SITES_INTL_BASE_URL: 'http://localhost:9',
+    NETWORK_PROXY_AUTO_REFRESH: 'false',
+    JAVA_TOOL_OPTIONS: [javaOptions, '-Djava.net.useSystemProxies=false', /\s/.test(hosts) ? `"${hosts}"` : hosts,
+      // The database takes this computer's name otherwise, which is not in that file.
+      '-Dh2.bindAddress=127.0.0.1'].filter(Boolean).join(' '),
+  }
+}
+export function backendEnv(port, appOrigins = [], network = localOnlyEnv()) {
   const token = randomBytes(32).toString('hex')
   credentials.set(String(port), token)
   const directory = registry()
   if (directory) fs.writeFileSync(path.join(directory, `${port}.json`), JSON.stringify({ token }), { mode: 0o600, flag: 'wx' })
-  return { AWD_BACKEND_ACCESS_TOKEN: token, SECURITY_CORS_ALLOWED_ORIGINS: appOrigins.join(',') }
+  return { ...network, AWD_BACKEND_ACCESS_TOKEN: token, SECURITY_CORS_ALLOWED_ORIGINS: appOrigins.join(',') }
 }
 export function fetch(input, init = {}) {
   const url = typeof input === 'string' || input instanceof URL ? input : input.url
@@ -88,7 +112,12 @@ export async function authenticatePage(page, appOrigin, allowRequest = () => tru
     request.continue({ headers })
   })
 }
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === '--env') {
+  // For shell scripts: settings=$(node local-backend.mjs --env <port> [app origin...]) && eval "$settings"
+  const [port, ...origins] = process.argv.slice(3)
+  if (!/^\d+$/.test(port)) throw new Error('--env needs the port of the backend')
+  for (const [name, value] of Object.entries(backendEnv(port, origins))) console.log(`export ${name}='${value.replaceAll("'", "'\\''")}'`)
+} else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   // Health probes inherit credentials from the child-launch environment or the protected registry.
   const url = process.argv[2]
   if (process.env.AWD_BACKEND_ACCESS_TOKEN) credentials.set(key(url), process.env.AWD_BACKEND_ACCESS_TOKEN)

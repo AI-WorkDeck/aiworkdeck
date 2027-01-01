@@ -42,6 +42,23 @@ class SiteOverridesTest {
             if (official.containsValue(addresses.get("statistics")) && !own.equals(addresses.put("statistics", own))) corrected++;
         }
         assertEquals(10, corrected);
+        // A second one: with the account on a server the brand does not know, a computer used the official addresses for
+        // everything else. What has no address of its own is off now; the catalogues of a site follow the account
+        // address in its entry of the site table, as its own server has them.
+        int off = 0;
+        for (Map.Entry<String, Map<String, String>> entry : expected.entrySet()) {
+            Map<String, String> addresses = entry.getValue();
+            String account = addresses.get("account");
+            if (!entry.getKey().startsWith("desktop") || account.contains("workdeck")) continue;
+            off++;
+            for (String service : new String[]{"relay", "case library", "feedback", "statistics"}) addresses.put(service, "");
+            addresses.put("packs", "[]");
+            String catalogues = account.startsWith("https://only-") ? account + "/api/registry/" : "";
+            addresses.put("plugins", catalogues.isEmpty() ? "" : catalogues + "plugins");
+            addresses.put("skills", catalogues.isEmpty() ? "" : catalogues + "skills");
+            addresses.put("revoked", catalogues.isEmpty() ? "" : catalogues + "packs/revoked");
+        }
+        assertEquals(9, off);
         List<String> different = new ArrayList<>();
         expected.forEach((when, addresses) -> addresses.forEach((service, address) -> {
             String found = now.get(when).get(service);

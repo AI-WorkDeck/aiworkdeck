@@ -39,7 +39,7 @@ README、官网与教程用的产品截图从「人工截、人工记得更新�
 
 - **全新 user.home**：每次起一个空 H2 + 隔离 `user.home` 的 local-mode 后端（`SPRING_PROFILES_ACTIVE=desktop`），不读任何人的真实数据。
 - **种子**：脚本经 REST 建项目「示范-设备购销纠纷-虚构」，写入 `fixtures/evidence-demo-1076/*.docx`；等版本记录把这批改动自动记完一笔（`/version/status` 的 `changedCount==0`）再截，否则底栏状态随时序变化。本机实测约 2 分钟。
-- **在线广场夹具**：后端的 `AI_SKILLS_REGISTRYURL` / `AI_PLUGINS_REGISTRYURL` 指向脚本自己的静态服务，返回 `fixtures/marketing-demo/registry-*.json`（官网注册表快照，作者统一为团队名、下载数与日期固定）。
+- **在线广场夹具**：后端的 `AI_SKILLS_REGISTRY_URL` / `AI_PLUGINS_REGISTRY_URL` 指向脚本自己的静态服务，返回 `fixtures/marketing-demo/registry-*.json`（官网注册表快照，作者统一为团队名、下载数与日期固定）。
 - **浏览器不出站**：请求拦截只放行本机 H5 与后端。
 - **时间归一化**：「N 分钟前」改写为「刚刚」，日期/时刻改写为 `2026-03-18 09:30`。只改时间文本，不动其他内容。
 - **冻结动效**：注入 CSS 关掉 animation/transition/光标闪烁/滚动条；截图前把鼠标移出内容区，等 `document.fonts.ready`。

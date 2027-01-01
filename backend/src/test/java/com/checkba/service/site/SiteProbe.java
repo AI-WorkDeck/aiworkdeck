@@ -7,13 +7,15 @@ import com.checkba.service.market.MarketPurchaseGate;
 import com.checkba.service.mobile.MobileRelayClientService;
 import com.checkba.service.pack.NativePackService;
 import com.checkba.service.pack.PackProperties;
-import com.checkba.version.OfficialCloudEndpoint;
+import com.checkba.testsupport.LocalAddressesEnvironmentPostProcessor;
+import com.checkba.version.OfficialCloudService;
 import org.mockito.Mockito;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -71,6 +73,10 @@ final class SiteProbe {
         StandardEnvironment environment = new StandardEnvironment();
         environment.getPropertySources().replace(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
                 new SystemEnvironmentPropertySource(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, env));
+        // Like an installed app: without the local addresses of the tests, and with the check only when asked for
+        environment.getPropertySources().addFirst(new MapPropertySource("probe", Map.of(
+                LocalAddressesEnvironmentPostProcessor.DEFAULTS, "false",
+                LocalAddressesEnvironmentPostProcessor.SWITCH, variables.getOrDefault("AWD_TEST_LOCAL_ONLY", "false"))));
         SpringApplication app = new SpringApplication(Nothing.class);
         app.setWebApplicationType(WebApplicationType.NONE);
         app.setLogStartupInfo(false);
@@ -106,10 +112,12 @@ final class SiteProbe {
         out.put("revoked", String.valueOf((Object) ReflectionTestUtils.invokeMethod(packs, "packsRevokedUrl")));
         out.put("packs", String.valueOf((Object) ReflectionTestUtils.invokeMethod(packs, "packBaseUrls")));
         out.put("statistics", sites.statisticsAddress(null));
-        out.put("feedback", sites.profile().feedbackIngestUrl());
-        out.put("case library", String.valueOf(OfficialCloudEndpoint.resolve(environment.getProperty("cloud.collab.base-url", ""), account)));
+        out.put("feedback", sites.feedbackAddress());
+        out.put("case library", String.valueOf(new OfficialCloudService(environment.getProperty("cloud.collab.base-url", ""), account,
+                null, null, null, sites).officialBaseUrl()));
         MobileRelayClientService relay = Mockito.mock(MobileRelayClientService.class, Mockito.CALLS_REAL_METHODS);
         ReflectionTestUtils.setField(relay, "configuredBaseUrl", environment.getProperty("mobile.relay.base-url", ""));
+        ReflectionTestUtils.setField(relay, "localMode", Boolean.parseBoolean(environment.getProperty("security.local-mode", "false")));
         out.put("relay", String.valueOf((Object) ReflectionTestUtils.invokeMethod(relay, "relayBaseUrl", account)));
         return out;
     }

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Explicitly authorized live benchmark. Credentials are read only from their registered location.
-import { fetch, backendEnv } from '../testing/local-backend.mjs'
+import { fetch, backendEnv, servicesOffEnv } from '../testing/local-backend.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -49,7 +49,7 @@ function wallet(data) { return { balanceCents: data.balanceCents, currency: data
 try {
   const log = fs.openSync(path.join(out, 'internal/live-backend.log'), 'w', 0o600)
   child = spawn(path.join(process.env.JAVA_HOME, 'bin/java'), ['-Xmx3g', '-Duser.home=' + runtime, '-jar', jar, '--server.port=' + port], {
-    cwd: runtime, env: { ...process.env, ...backendEnv(port), SPRING_PROFILES_ACTIVE: 'desktop', AI_ACCOUNT_BASE_URL: accountBaseUrl, AI_ACCOUNT_DEFAULT_SITE: 'intl',
+    cwd: runtime, env: { ...process.env, ...backendEnv(port, [], servicesOffEnv), SPRING_PROFILES_ACTIVE: 'desktop', AI_ACCOUNT_BASE_URL: accountBaseUrl, AI_ACCOUNT_DEFAULT_SITE: 'intl',
       AI_SKILLS_BUILTIN_DIR: path.join(repo, 'backend/skills'), AI_PLUGINS_BUNDLED_DIR: path.join(repo, 'official-plugins'),
       AWD_APP_VERSION: JSON.parse(fs.readFileSync(path.join(repo, 'desktop/package.json'))).version,
       SPRING_DATASOURCE_URL: `jdbc:h2:file:${runtime}/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;NON_KEYWORDS=VALUE;OPTIMIZE_REUSE_RESULTS=FALSE;DB_CLOSE_ON_EXIT=FALSE`,

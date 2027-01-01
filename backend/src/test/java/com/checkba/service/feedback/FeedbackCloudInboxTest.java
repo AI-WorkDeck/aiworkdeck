@@ -7,7 +7,6 @@ import com.checkba.model.entity.FeedbackAttachment;
 import com.checkba.model.entity.UserFeedback;
 import com.checkba.repository.FeedbackAttachmentRepository;
 import com.checkba.repository.UserFeedbackRepository;
-import com.checkba.service.site.SiteProfile;
 import com.checkba.service.site.SiteProfileService;
 import com.checkba.service.site.SiteProperties;
 import com.checkba.service.site.SiteStateFile;
@@ -358,9 +357,7 @@ class FeedbackCloudInboxTest {
     @Test
     void addressIsResolvedPerRoundSoASiteSwitchNeedsNoRestart() {
         SiteProfileService sites = mock(SiteProfileService.class);
-        SiteProfile cn = new SiteProfile("cn", "", "", "", "", "", CN_INGEST);
-        SiteProfile intl = new SiteProfile("intl", "", "", "", "", "", INTL_INGEST);
-        when(sites.profile()).thenReturn(cn, intl);
+        when(sites.feedbackAddress()).thenReturn(CN_INGEST, INTL_INGEST);
         when(sites.mayContact(anyString())).thenReturn(true);
         var url = FeedbackUploadService.ingestUrlSource("", sites);
         assertEquals(CN_INGEST, url.get());

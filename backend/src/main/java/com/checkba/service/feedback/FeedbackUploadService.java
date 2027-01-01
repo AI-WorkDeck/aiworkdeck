@@ -120,7 +120,7 @@ public class FeedbackUploadService {
         return () -> {
             if (!pinned.isEmpty()) return pinned;
             if (sites == null) return "";
-            String url = sites.profile().feedbackIngestUrl();
+            String url = sites.feedbackAddress();
             if (url == null || url.isBlank() || !sites.mayContact(url)) return "";
             return url.trim();
         };

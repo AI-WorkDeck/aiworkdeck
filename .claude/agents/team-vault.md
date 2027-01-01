@@ -58,7 +58,7 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 地雷：
 - 测试用的 `FakeVaultServer` 实现的是 Java 接口，HTTP 回包形状只有 `HttpVaultSyncApiTest` 守着——改协议解析时两边一起看。
 - 状态读取（`status()`、`localVault()`、`lockedFolderForMe`）不能拿同步锁：同步轮次里有网络 IO。
-- 本地联调：官网副本要带上仓库里跟踪的 `data/articles.json`（只拷代码不拷 `data/` 时开发服务器重启后 500）；桌面用 `AI_ACCOUNT_BASE_URL` 指向本地官网，`POST /api/account/connect {key}` 连接，`GET /api/vault/info?refresh=true` 切到团队 vault。
+- 本地联调：官网副本要带上仓库里跟踪的 `data/articles.json`（只拷代码不拷 `data/` 时开发服务器重启后 500）；桌面用 `AI_ACCOUNT_BASE_URL` 指向本地官网（手机同步、案件库、目录等没单独设地址的会随之关闭，要用哪项就设哪项的地址），`POST /api/account/connect {key}` 连接，`GET /api/vault/info?refresh=true` 切到团队 vault。
 
 **离开团队（dev-board#2669）**：官网明确说这个账户不在本机知识库的那个团队时，范围立刻换成个人（或新团队），团队记忆、`vault_search` / `vault_read`、自动摘录与知识库问答随之不再用旧文件夹。
 - **只有一处决定属于哪个团队**：`VaultService.teamAnswered`。会带回答案的请求先 `askTeam()` 取号，晚到的旧回答丢掉（现在是个人知识库也一样）。来源：每轮取共享记忆（`VaultMemoryGateway.listSpaces`）、打开知识库、知识库首页、同步回 403、每 6 小时；知识库问答不等官网，超过 3 分钟没有回答才在后台问，下一个问题起生效。

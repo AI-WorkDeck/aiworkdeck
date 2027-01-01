@@ -1,0 +1,4 @@
+# The only names a test backend can look up (-Djdk.net.hosts.file=...): Java then asks no DNS server, so an address
+# that is written into the code cannot be reached either. Used by backend/pom.xml and scripts/testing/local-backend.mjs.
+127.0.0.1 localhost
+::1 localhost

@@ -122,6 +122,16 @@ public class SiteProfileService {
     @jakarta.annotation.PostConstruct
     void registerForTexts() {
         com.checkba.service.account.TopUp.register(this::currentSite);
+        logServicesThatAreOff();
+    }
+
+    void logServicesThatAreOff() {
+        if (environment == null || !unknownServer(baseUrl())) return;
+        for (OwnServices.Service service : OwnServices.ALL) {
+            if (!OwnServices.addresses(environment, service.key()).isEmpty()) continue;
+            if (service == OwnServices.FEEDBACK && !feedbackAddress().isEmpty()) continue;
+            log.info("{}：没有设置，已关闭", service.name());
+        }
     }
 
     // ==================== 读 ====================
@@ -183,6 +193,21 @@ public class SiteProfileService {
     }
 
     /**
+     * 这台电脑的账户地址指到了品牌不认识的服务器（测试或私有的）。官方的手机同步、案件库、反馈、统计与各目录
+     * 都不属于它：没单独设地址的就关掉，不退回默认站点。服务器（非 local-mode）的地址由部署决定，不在此列。
+     */
+    public boolean unknownServer(String accountUrl) {
+        return localMode && BrandConfig.get().declaredSiteOf(accountUrl) == null;
+    }
+
+    /** 反馈发往哪里（没有单独写 {@code feedback.upload.url} 时）；空 = 不发。 */
+    public String feedbackAddress() {
+        if (!unknownServer(baseUrl())) return profile().feedbackIngestUrl();
+        List<String> set = environment == null ? null : OwnServices.set(environment, "ai.account.sites." + currentSiteId + ".feedback-ingest-url");
+        return set == null || set.isEmpty() ? "" : set.get(0);
+    }
+
+    /**
      * 账户链路的基址。被钉住时恒用配置值（本地联调的 http://localhost:3000 靠这条生效）；
      * 否则用当前站点的值，切站后当场改指向。
      */
@@ -216,12 +241,13 @@ public class SiteProfileService {
      *   <li>自建地址：原样使用。</li>
      *   <li>某个站点的官方地址（写法不同也算，见 {@link BrandConfig#sameAddress}）：属于 statisticsSite 就原样使用；是另一个站点的就换成
      *       statisticsSite 的，一个站点的数据不发给另一个。</li>
-     *   <li>例外：服务器的运维直接写了地址，以写的为准。桌面端写的官方地址仍跟着用户选的站点走。</li>
+     *   <li>例外：服务器的运维直接写了地址，或账户在品牌不认识的服务器上（{@link #unknownServer}），以写的为准。桌面端写的官方地址仍跟着用户选的站点走。</li>
      * </ul>
      */
     public String statisticsAddress(String startup) {
         String configured = address("telemetry.ingest-url", startup);
-        if (configured == null || configured.isBlank() || !localMode && isSetByOperator("telemetry.ingest-url")) return configured;
+        if (configured == null || configured.isBlank() || unknownServer(baseUrl())
+                || !localMode && isSetByOperator("telemetry.ingest-url")) return configured;
         String site = statisticsSite();
         for (String other : properties.getSites().keySet()) {
             if (!other.equals(site) && BrandConfig.sameAddress(configured, profileOf(other).telemetryIngestUrl())) {

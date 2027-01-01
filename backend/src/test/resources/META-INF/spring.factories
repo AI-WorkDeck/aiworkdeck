@@ -3,3 +3,5 @@
 org.springframework.test.context.TestExecutionListener=com.checkba.testsupport.StaticAuthPointerResetListener,\
 com.checkba.testsupport.ClosedContextReleaseListener
 org.springframework.test.context.ContextCustomizerFactory=com.checkba.testsupport.FeedbackIsolationContextCustomizerFactory
+# 测试进程里的后端默认只连本机（pom.xml 打开 awd.test.local-only）
+org.springframework.boot.env.EnvironmentPostProcessor=com.checkba.testsupport.LocalAddressesEnvironmentPostProcessor

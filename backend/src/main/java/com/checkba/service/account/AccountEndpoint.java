@@ -51,7 +51,7 @@ public final class AccountEndpoint {
                 + "）。账户 Key 是明文凭据，不允许走未加密通道；本地联调可用 http://localhost。");
     }
 
-    private static boolean isLoopback(String url) {
+    public static boolean isLoopback(String url) {
         try {
             String host = URI.create(url).getHost();
             if (host == null) return false;

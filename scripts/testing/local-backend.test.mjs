@@ -3,7 +3,46 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { backendEnv, fetch, authenticatePage } from './local-backend.mjs'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { backendEnv, fetch, authenticatePage, localOnlyEnv, servicesOffEnv } from './local-backend.mjs'
+
+const script = fileURLToPath(new URL('local-backend.mjs', import.meta.url))
+const hostsFile = fileURLToPath(new URL('loopback-hosts', import.meta.url))
+
+test('a test backend gets no address outside this computer', () => {
+  const env = backendEnv(16450, ['http://127.0.0.1:5174'])
+  assert.equal(env.AWD_TEST_LOCAL_ONLY, 'true')
+  const addresses = Object.entries(env).filter(([name]) => /_URLS?$/.test(name))
+  assert.equal(addresses.length, 10)
+  for (const [name, value] of addresses) assert.ok(['127.0.0.1', 'localhost'].includes(new URL(value).hostname), name)
+  assert.equal(env.SECURITY_CORS_ALLOWED_ORIGINS, 'http://127.0.0.1:5174')
+  const names = fs.readFileSync(hostsFile, 'utf8').split('\n').filter(line => line && !line.startsWith('#'))
+  assert.deepEqual(names, ['127.0.0.1 localhost', '::1 localhost'])
+})
+
+test('the Java options of the caller are kept', () => {
+  const options = localOnlyEnv('-Duser.home=/x').JAVA_TOOL_OPTIONS
+  assert.ok(options.startsWith('-Duser.home=/x -Djava.net.useSystemProxies=false '), options)
+  assert.ok(options.includes('-Djdk.net.hosts.file=' + hostsFile), options)
+})
+
+test('a test with a real account keeps only the other services off', () => {
+  const env = backendEnv(16451, [], servicesOffEnv)
+  assert.ok(env.AWD_BACKEND_ACCESS_TOKEN && env.MOBILE_RELAY_BASE_URL)
+  for (const name of ['AWD_TEST_LOCAL_ONLY', 'AI_ACCOUNT_SITES_CN_BASE_URL', 'JAVA_TOOL_OPTIONS']) assert.equal(env[name], undefined)
+})
+
+test('a shell script gets the same settings, and no settings without a port', () => {
+  const env = { ...process.env, JAVA_TOOL_OPTIONS: `-Da=it's` }
+  const printed = execFileSync('bash', ['-c', 'settings="$(node "$1" --env 16452 http://a http://b)" && eval "$settings" && env', '-', script], { env, encoding: 'utf8' })
+  const got = Object.fromEntries(printed.split('\n').filter(l => l.includes('=')).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
+  const want = { ...localOnlyEnv(env.JAVA_TOOL_OPTIONS), SECURITY_CORS_ALLOWED_ORIGINS: 'http://a,http://b' }
+  for (const [name, value] of Object.entries(want)) assert.equal(got[name], value, name)
+  assert.match(got.AWD_BACKEND_ACCESS_TOKEN, /^[a-f0-9]{64}$/)
+  assert.throws(() => execFileSync(process.execPath, [script, '--env'], { stdio: 'pipe' }))
+})
 
 test('test drivers authenticate only their own listeners, never redirect credentials', async t => {
   let token, seen = 0

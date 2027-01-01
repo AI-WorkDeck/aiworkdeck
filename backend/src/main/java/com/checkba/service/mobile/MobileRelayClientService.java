@@ -3313,7 +3313,8 @@ public class MobileRelayClientService {
     // ==================== 凭据与传输 ====================
 
     private boolean active() {
-        return enabled && localMode && accountService.currentKeyOrNull() != null;
+        return enabled && localMode && accountService.currentKeyOrNull() != null
+                && (!configuredBaseUrl.isBlank() || !"".equals(relayBaseUrl(accountService.connectionSnapshot().baseUrl())));
     }
 
     /** 带令牌出站；鉴权失败时作废令牌重新桥接并重试一次。 */
@@ -3422,7 +3423,7 @@ public class MobileRelayClientService {
     /** 本产品自己的服务器：账户官网与手机中转。「检查连接」逐个去连，也是要请网管放行的全部地址；没登录也有。 */
     public List<String> serverAddresses() {
         String site = accountService.connectionSnapshot().baseUrl();
-        return java.util.stream.Stream.of(relayBaseUrl(site), site).distinct().toList();
+        return java.util.stream.Stream.of(relayBaseUrl(site), site).filter(url -> !"".equals(url)).distinct().toList();
     }
 
     /** 要请网管放行的那个地址。 */
@@ -3431,8 +3432,10 @@ public class MobileRelayClientService {
         return host == null ? "" : host;
     }
 
+    /** 空 = 手机同步关闭：账户在品牌不认识的服务器上、中转又没单独设地址时，不去连默认站点的。 */
     private String relayBaseUrl(String accountBaseUrl) {
         if (!configuredBaseUrl.isBlank()) return configuredBaseUrl;
+        if (localMode && com.checkba.brand.BrandConfig.get().declaredSiteOf(accountBaseUrl) == null) return "";
         return com.checkba.brand.BrandConfig.get().host(
                 com.checkba.version.OfficialCloudEndpoint.siteOf(accountBaseUrl), "cloudBackend");
     }

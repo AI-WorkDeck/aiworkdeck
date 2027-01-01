@@ -31,7 +31,7 @@ final class ResolvedProperties {
         app.setBannerMode(org.springframework.boot.Banner.Mode.OFF);
         app.setRegisterShutdownHook(false);
         app.setAdditionalProfiles(profiles);
-        try (var context = app.run()) {
+        try (var context = app.run("--awd.test.local-only=false")) { // the addresses of an installed app
             var env = context.getEnvironment();
             Map<String, String> flat = new TreeMap<>();
             for (PropertySource<?> source : env.getPropertySources()) {

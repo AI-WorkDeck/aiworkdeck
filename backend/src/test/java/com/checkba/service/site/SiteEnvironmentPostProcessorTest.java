@@ -51,7 +51,7 @@ class SiteEnvironmentPostProcessorTest {
         yml.put("ai.skills.registry-url", CN + "/api/registry/skills");
         yml.put("telemetry.ingest-url", CN + "/api/telemetry");
         // application.yml 在属性源里排最后，与真实运行一致
-        environment.getPropertySources().addLast(new MapPropertySource("applicationConfig", yml));
+        environment.getPropertySources().addLast(new MapPropertySource("Config resource 'class path resource [application.yml]'", yml));
         return environment;
     }
 
@@ -130,8 +130,9 @@ class SiteEnvironmentPostProcessorTest {
         run(environment);
         assertEquals("http://localhost:3000", environment.getProperty("ai.account.base-url"),
                 "环境变量必须压过站点注入，否则改契约时没有安全的联调场地");
-        // 但 registry / telemetry 仍随站点走（联调只覆盖账户基址这一条）
-        assertEquals(INTL + "/api/registry/skills", environment.getProperty("ai.skills.registry-url"));
+        // 账户连的是不认识的服务器，registry / telemetry 没单独设就不连（UnknownAccountServerTest），不会去连官网
+        assertEquals("", environment.getProperty("ai.skills.registry-url"));
+        assertEquals("", environment.getProperty("telemetry.ingest-url"));
     }
 
     @Test
@@ -165,7 +166,6 @@ class SiteEnvironmentPostProcessorTest {
     void packsFollowTheChosenSite() throws Exception {
         chooseSite("intl");
         StandardEnvironment environment = env(true, true);
-        environment.getPropertySources().get("applicationConfig");
         java.util.Map<String, Object> extra = new java.util.LinkedHashMap<>();
         extra.put("ai.account.sites.cn.packs-base-url", CN + "/plugin-packs");
         extra.put("ai.account.sites.intl.packs-base-url", "https://workdeck.ai/plugin-packs");

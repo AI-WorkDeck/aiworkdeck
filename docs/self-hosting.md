@@ -106,6 +106,9 @@ node brand/tools/check-output.mjs --brand "$AWD_BRAND_DIR" backend/target/backen
 
 - 品牌在构建时写进 jar，运行时改不了。服务器上原有的环境变量（`SMS_SIGN_NAME`、`MAIL_FROM_NAME`、`AI_ACCOUNT_BASE_URL` 等）仍然优先。
   The brand is fixed in the jar. Environment variables such as `SMS_SIGN_NAME`, `MAIL_FROM_NAME` or `AI_ACCOUNT_BASE_URL` still win.
+- 桌面端用 `AI_ACCOUNT_BASE_URL` 指到品牌文件里没写的服务器时，手机同步、案件库、反馈、统计和各目录没单独设地址的都会关闭，不会去连官方服务器。
+  A desktop app whose `AI_ACCOUNT_BASE_URL` is a server that your brand does not name turns off mobile sync, the case library, feedback,
+  statistics and the catalogues unless you set their addresses too. It never falls back to the official servers.
 - 套餐、充值、解锁和付费插件的价格写在品牌目录的 `pricing.json`。没有这个文件就什么都不卖：后端不建单，剪贴板和文件缓存区的免费额度也不执行。
   Plans, top-ups, unlocks and paid plugins are sold only when `pricing.json` of your brand names a price. Without that file the
   backend makes no order, and the free limits of the clipboard and the file stage do not apply.
