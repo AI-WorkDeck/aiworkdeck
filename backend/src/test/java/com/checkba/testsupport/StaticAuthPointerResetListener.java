@@ -48,7 +48,7 @@ import java.util.WeakHashMap;
  */
 public class StaticAuthPointerResetListener extends AbstractTestExecutionListener {
 
-    private static final String[] POINTERS = {
+    static final String[] POINTERS = {
             "staticUserService", "staticDeviceTokenService", "staticLocalIdentityService", "staticUserSessionService"};
     /** 已经挂上关闭监听的上下文，每个只挂一次。 */
     private static final Set<ApplicationContext> WATCHED = Collections.newSetFromMap(new WeakHashMap<>());

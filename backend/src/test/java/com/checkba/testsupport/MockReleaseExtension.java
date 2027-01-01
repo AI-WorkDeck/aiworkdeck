@@ -3,6 +3,7 @@
 
 package com.checkba.testsupport;
 
+import com.checkba.controller.AuthController;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
@@ -13,6 +14,7 @@ import org.junit.platform.commons.support.AnnotationSupport;
 import org.mockito.Mockito;
 import org.mockito.listeners.MockCreationListener;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -27,6 +29,9 @@ import java.util.List;
  * Spring 测试类只算测试方法开始以后建的：之前建的可能是缓存上下文里的 bean，后面的类还要用，
  * 由 {@link ClosedContextReleaseListener} 在上下文关闭后放。
  *
+ * 非 Spring 测试类常把装着 mock 的服务注册进 {@link AuthController} 的静态指针。mock 放掉以后再碰它会报错，
+ * 所以这类测试跑完，把指针放回它开始前的值；Spring 测试由 {@link StaticAuthPointerResetListener} 管。
+ *
  * 由 junit-platform.properties 和 META-INF/services 自动挂到所有测试类。
  */
 public class MockReleaseExtension implements BeforeAllCallback, BeforeEachCallback, AfterEachCallback, AfterAllCallback {
@@ -38,9 +43,15 @@ public class MockReleaseExtension implements BeforeAllCallback, BeforeEachCallba
         }
     };
 
+    /** 当前非 Spring 测试类开始前的 AuthController 静态指针；顺序同 {@link StaticAuthPointerResetListener#POINTERS}。 */
+    private static Object[] pointersBefore;
+
     @Override
     public void beforeAll(ExtensionContext context) {
-        if (isOuter(context) && !usesSpring(outer(context))) Mockito.framework().addListener(LISTENER);
+        if (!isOuter(context) || usesSpring(outer(context))) return;
+        pointersBefore = Arrays.stream(StaticAuthPointerResetListener.POINTERS)
+                .map(pointer -> ReflectionTestUtils.getField(AuthController.class, pointer)).toArray();
+        Mockito.framework().addListener(LISTENER);
     }
 
     @Override
@@ -57,6 +68,12 @@ public class MockReleaseExtension implements BeforeAllCallback, BeforeEachCallba
     public void afterAll(ExtensionContext context) {
         if (!isOuter(context)) return;
         Mockito.framework().removeListener(LISTENER);
+        if (pointersBefore != null) {
+            for (int i = 0; i < pointersBefore.length; i++) {
+                ReflectionTestUtils.setField(AuthController.class, StaticAuthPointerResetListener.POINTERS[i], pointersBefore[i]);
+            }
+            pointersBefore = null;
+        }
         release();
     }
 
