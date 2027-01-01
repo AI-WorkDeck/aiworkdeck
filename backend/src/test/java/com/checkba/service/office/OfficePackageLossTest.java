@@ -140,6 +140,94 @@ class OfficePackageLossTest {
                 "marks that appear only after the save are not a loss");
     }
 
+    // ---- dev-board#3201 review round 2: one range counts once, at the paragraph it wraps ----
+
+    private static final String WML = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+    private static final String[] RANGE_FAMILIES = {"customXmlMoveFromRange", "customXmlMoveToRange", "customXmlInsRange", "customXmlDelRange"};
+
+    private static String para(String text) { return "<w:p><w:r><w:t>" + text + "</w:t></w:r></w:p>"; }
+
+    private static String ranged(String family, int id, String text) {
+        return "<w:" + family + "Start w:id=\"" + id + "\" w:author=\"Synthetic Reviewer\" w:date=\"2026-01-01T00:00:00Z\"/>"
+                + para(text) + "<w:" + family + "End w:id=\"" + id + "\"/>";
+    }
+
+    private static String without(String xml, String tag) { return xml.replaceAll("<w:" + tag + " [^>]*/>", ""); }
+
+    /** A package whose {@code story} (body, header, footer, footnotes, comments) holds {@code inner}. */
+    private Path inStory(String story, String inner) throws Exception {
+        if (story.equals("body")) return withBodyXml(inner);
+        String type = "application/vnd.openxmlformats-officedocument.wordprocessingml." + story + "+xml";
+        String xml = switch (story) {
+            case "header" -> "<w:hdr " + WML + ">" + inner + "</w:hdr>";
+            case "footer" -> "<w:ftr " + WML + ">" + inner + "</w:ftr>";
+            case "footnotes" -> "<w:footnotes " + WML + "><w:footnote w:id=\"2\">" + inner + "</w:footnote></w:footnotes>";
+            default -> "<w:comments " + WML + "><w:comment w:id=\"1\" w:author=\"C\">" + inner + "</w:comment></w:comments>";
+        };
+        String relation = story.equals("header") || story.equals("footer") || story.equals("footnotes") ? REL + story : REL + "comments";
+        return document("word/document.xml", "Contract", new Part("word/" + story + "1.xml", type, relation, bytes(xml)));
+    }
+
+    private static List<String> counted(List<OfficePackageLoss.Finding> findings) {
+        return findings.stream().map(value -> value.kind() + "=" + value.count()).toList();
+    }
+
+    @Test void deletingAWholeParagraphWithRangeMarksIsNotARevisionLoss() throws Exception {
+        // ITEM2_DELETE_WHOLE_PARA_PKG: the words going is the text check's business.
+        assertTrue(OfficePackageLoss.compare(withBodyXml(ranged("customXmlMoveFromRange", 1, "Moved clause")), withBodyXml("")).isEmpty());
+    }
+
+    @Test void oneRangeCountsOnceLikeTheEngineCountsOneRevision() throws Exception {
+        assertEquals(List.of("revisions=2"), counted(OfficePackageLoss.compare(withBodyXml(MOVE_MARKS), withBodyXml(para("Moved clause") + "<w:p/>"))));
+        String marked = ranged("customXmlInsRange", 3, "Added clause");
+        for (String end : List.of("Start", "End")) assertEquals(List.of("revisions=1"),
+                counted(OfficePackageLoss.compare(withBodyXml(marked), withBodyXml(without(marked, "customXmlInsRange" + end)))), end);
+    }
+
+    @Test void marksAddedAroundAnotherParagraphDoNotHideLostOnes() throws Exception {
+        // ITEM3D, and the same across tags (ITEM3B) and stories (ITEM3C).
+        String before = ranged("customXmlMoveFromRange", 1, "A clause") + para("B clause");
+        assertEquals(List.of("revisions=1"), counted(OfficePackageLoss.compare(withBodyXml(before),
+                withBodyXml(para("A clause") + ranged("customXmlMoveFromRange", 1, "B clause")))));
+        assertEquals(List.of("revisions=1"), counted(OfficePackageLoss.compare(withBodyXml(before),
+                withBodyXml(para("A clause") + ranged("customXmlInsRange", 9, "B clause")))));
+        Path source = document("word/document.xml", "Contract", new Part("word/header1.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml",
+                REL + "header", bytes("<w:hdr " + WML + ">" + ranged("customXmlMoveFromRange", 1, "Title") + "</w:hdr>")));
+        Path exported = document("word/document.xml", "Contract", new Part("word/header1.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml",
+                REL + "header", bytes("<w:hdr " + WML + ">" + para("Title") + "</w:hdr>")),
+                new Part("word/footer1.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml",
+                REL + "footer", bytes("<w:ftr " + WML + ">" + ranged("customXmlMoveFromRange", 1, "Title") + "</w:ftr>")));
+        assertEquals(List.of("revisions=1"), counted(OfficePackageLoss.compare(source, exported)));
+    }
+
+    @Test void marksInsideAFallbackAreNotCounted() throws Exception {
+        String mc = "<w:p><w:r><mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice Requires=\"w14\">" + para("Shape text") + "</mc:Choice>";
+        String before = mc + "<mc:Fallback>" + ranged("customXmlMoveFromRange", 5, "Shape text") + "</mc:Fallback></mc:AlternateContent></w:r></w:p>";
+        assertTrue(OfficePackageLoss.compare(withBodyXml(before), withBodyXml(mc + "</mc:AlternateContent></w:r></w:p>")).isEmpty());
+    }
+
+    @Test void everyRangeMarkLostInEveryStoryIsFound() throws Exception {
+        int found = 0;
+        for (String story : List.of("body", "header", "footer", "footnotes", "comments")) {
+            for (String family : RANGE_FAMILIES) for (String end : List.of("Start", "End")) {
+                String marked = para("Clause one") + ranged(family, 3, "Clause two");
+                Path before = inStory(story, marked);
+                assertEquals(List.of("revisions=1"), counted(OfficePackageLoss.compare(before, inStory(story, without(marked, family + end)))), story + " " + family + end);
+                found++;
+                assertTrue(OfficePackageLoss.compare(before, inStory(story, marked)).isEmpty(), story + " " + family);
+                assertTrue(OfficePackageLoss.compare(before, inStory(story, marked.replace("w:id=\"3\"", "w:id=\"41\""))).isEmpty(), story + " " + family + " id");
+                String inside = para("Clause one") + "<w:p><w:" + family + "Start w:id=\"3\" w:author=\"Synthetic Reviewer\"/><w:r><w:t>Clause two</w:t></w:r>"
+                        + "<w:" + family + "End w:id=\"3\"/></w:p>";
+                assertTrue(OfficePackageLoss.compare(before, inStory(story, inside)).isEmpty(), story + " " + family + " inside");
+                // An ordinary tracked insertion added by the save does not make up for them.
+                String plusIns = without(marked, family + end).replace(para("Clause one"),
+                        "<w:p><w:ins w:id=\"7\" w:author=\"A\"><w:r><w:t>Clause one</w:t></w:r></w:ins></w:p>");
+                assertEquals(List.of("revisions=1"), counted(OfficePackageLoss.compare(before, inStory(story, plusIns))), story + " " + family + end + " ins");
+            }
+        }
+        assertEquals(40, found);
+    }
+
     @Test void unreadablePackageCannotBeCertifiedLossless() throws Exception {
         var invalid = Files.write(root.resolve("invalid.docx"), new byte[]{1, 2, 3});
         assertThrows(Exception.class, () -> OfficePackageLoss.compare(invalid, document("word/document.xml", "Contract")));

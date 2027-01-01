@@ -23,24 +23,46 @@ public final class OfficePackageLoss {
     private static final Set<String> MOVE_MARKS = Set.of("customXmlMoveFromRangeStart", "customXmlMoveFromRangeEnd",
             "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd",
             "customXmlInsRangeStart", "customXmlInsRangeEnd", "customXmlDelRangeStart", "customXmlDelRangeEnd");
+    private static final String MARKUP_COMPATIBILITY = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+    /** The paragraph text a range mark with no paragraph to belong to is counted under. */
+    private static final String END_OF_PART = "\u0000";
     private static final String STRICT_RELATION = "http://purl.oclc.org/ooxml/officeDocument/relationships/";
     private static final String TRANSITIONAL_RELATION = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
     private static final Set<String> SHOWN_BY_REFERENCE = Set.of("images", "charts", "media");
     public record Finding(String kind, int count, String fingerprint) {}
     private record Owner(PackagePart part, String role) {}
+    /**
+     * features: what inspect() returns. rangeMarks (dev-board#3201): Word whole-paragraph revision ranges, one per
+     * range like the engine counts one revision, keyed [role, family, range|start|end, text of the paragraph they
+     * belong to]; paragraphs: [role, paragraph text] -> count, to tell a lost range from a deleted paragraph.
+     */
+    private record Inspection(Map<String, Integer> features, Map<String, Integer> rangeMarks, Map<String, Integer> paragraphs) {}
 
     private OfficePackageLoss() {}
 
     public static List<Finding> compare(Path source, Path exported) throws IOException {
-        Map<String, Integer> before = inspect(source), after = inspect(exported);
+        Inspection before = inspection(source), after = inspection(exported);
         var counts = new TreeMap<String, Integer>();
         var fingerprints = new TreeMap<String, List<String>>();
-        for (var entry : new TreeMap<>(before).entrySet()) {
-            int lost = entry.getValue() - after.getOrDefault(entry.getKey(), 0);
+        for (var entry : new TreeMap<>(before.features()).entrySet()) {
+            int lost = entry.getValue() - after.features().getOrDefault(entry.getKey(), 0);
             if (lost <= 0) continue;
             String kind = JSON.readTree(entry.getKey()).get(0).asText();
             counts.merge(kind, lost, Integer::sum);
             fingerprints.computeIfAbsent(kind, ignored -> new ArrayList<>()).add(entry.getKey() + ":" + lost);
+        }
+        // A range is compared where it was: marks the save added in another story, of another kind or around another
+        // paragraph do not make up for it. When its paragraph is gone (deleted, or the other side of an accepted or
+        // rejected move) the words are the text check's business, not a lost revision.
+        for (var entry : new TreeMap<>(before.rangeMarks()).entrySet()) {
+            int lost = entry.getValue() - after.rangeMarks().getOrDefault(entry.getKey(), 0);
+            if (lost <= 0) continue;
+            var key = JSON.readTree(entry.getKey());
+            String paragraph = JSON.writeValueAsString(List.of(key.get(0).asText(), key.get(3).asText()));
+            if (!key.get(3).asText().equals(END_OF_PART)
+                    && after.paragraphs().getOrDefault(paragraph, 0) < before.paragraphs().getOrDefault(paragraph, 0)) continue;
+            counts.merge("revisions", lost, Integer::sum);
+            fingerprints.computeIfAbsent("revisions", ignored -> new ArrayList<>()).add(entry.getKey() + ":" + lost);
         }
         List<Finding> findings = new ArrayList<>();
         for (var count : counts.entrySet()) findings.add(new Finding(count.getKey(), count.getValue(),
@@ -48,10 +70,12 @@ public final class OfficePackageLoss {
         return List.copyOf(findings);
     }
 
-    public static Map<String, Integer> inspect(Path file) throws IOException {
+    public static Map<String, Integer> inspect(Path file) throws IOException { return inspection(file).features(); }
+
+    private static Inspection inspection(Path file) throws IOException {
         try (var source = new OfficeInspectionZip(file); var pkg = OPCPackage.open(source)) {
             if (pkg.getParts().size() > 10000) throw new IOException("OFFICE_INSPECTION_LIMIT");
-            Map<String, Integer> inventory = new HashMap<>();
+            Map<String, Integer> inventory = new HashMap<>(), rangeMarks = new HashMap<>(), paragraphs = new HashMap<>();
             Map<String, String> hashes = new HashMap<>();
             var seen = new HashSet<String>();
             var queue = new ArrayDeque<Owner>();
@@ -76,7 +100,7 @@ public final class OfficePackageLoss {
                     named = new HashSet<>();
                     var ids = new HashSet<String>();
                     for (var relationship : relationships) ids.add(relationship.getId());
-                    inspectXml(xml, owner.role(), inventory, ids, named);
+                    inspectXml(xml, owner.role(), inventory, ids, named, rangeMarks, paragraphs);
                 }
                 for (var relationship : relationships) {
                     if (relationship.getTargetMode() == TargetMode.EXTERNAL) continue;
@@ -113,12 +137,14 @@ public final class OfficePackageLoss {
             if (!documentFound) throw new IOException("OFFICE_DOCUMENT_MISSING");
             if (ignored > 0) System.getLogger(OfficePackageLoss.class.getName()).log(System.Logger.Level.DEBUG,
                     "Office inspection skipped {0} internal relationships", ignored);
-            return Map.copyOf(inventory);
+            return new Inspection(Map.copyOf(inventory), rangeMarks, paragraphs);
         } catch (IOException error) { throw error; }
         catch (Exception error) { throw new IOException("OFFICE_INSPECTION_FAILED", error); }
     }
 
-    private static void inspectXml(byte[] xml, String role, Map<String, Integer> inventory, Set<String> ids, Set<String> named) throws Exception {
+    private static void inspectXml(byte[] xml, String role, Map<String, Integer> inventory, Set<String> ids, Set<String> named,
+                                   Map<String, Integer> rangeMarks, Map<String, Integer> paragraphs) throws Exception {
+        var ranges = new RangeMarks(role, rangeMarks, paragraphs);
         var factory = javax.xml.parsers.SAXParserFactory.newInstance();
         factory.setNamespaceAware(true);
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
@@ -142,9 +168,8 @@ public final class OfficePackageLoss {
                         signature = local + ":" + attrs.getValue(uri, "author");
                         if (!signature.equals(previous.get(previous.size() - 1))) kind = "revisions";
                     }
-                    // dev-board#3201: range marks around whole paragraphs (moves, tdf150166; inserts/deletes) are pending revisions too.
-                    else if (MOVE_MARKS.contains(local)) kind = "revisions";
                 }
+                ranges.start(uri, local, attrs);
                 if (local.equals("comment") && uri.equals("http://schemas.openxmlformats.org/spreadsheetml/2006/main")) kind = "comments";
                 if (local.equals("cm") && uri.equals("http://schemas.openxmlformats.org/presentationml/2006/main")) kind = "comments";
                 if (uri.equals("urn:schemas-microsoft-com:office:office") && local.equals("signatureline")) kind = "signatures";
@@ -163,9 +188,95 @@ public final class OfficePackageLoss {
                     } catch (IOException error) { throw new org.xml.sax.SAXException(error); }
                 }
             }
-            @Override public void endElement(String uri, String local, String qualified) { previous.remove(previous.size() - 1); }
+            @Override public void endElement(String uri, String local, String qualified) {
+                previous.remove(previous.size() - 1);
+                ranges.end(uri, local);
+            }
+            @Override public void characters(char[] text, int start, int length) { ranges.text(text, start, length); }
         });
         reader.parse(new org.xml.sax.InputSource(new java.io.ByteArrayInputStream(xml)));
+        try { ranges.finish(); } catch (IOException error) { throw new org.xml.sax.SAXException(error); }
+    }
+
+    private static boolean wordNamespace(String uri) {
+        return uri.equals("http://schemas.openxmlformats.org/wordprocessingml/2006/main") || uri.equals("http://purl.oclc.org/ooxml/wordprocessingml/main");
+    }
+
+    /**
+     * dev-board#3201: Word range marks around whole paragraphs (moves, tdf150166; inserts, deletes) are pending
+     * revisions. A mark inside a paragraph belongs to it; a start between paragraphs to the next one, an end to the
+     * previous one. Starts and ends of one family pair by w:id into one range. Nothing in mc:Fallback is counted: it
+     * repeats the Choice, and writers drop or regenerate it.
+     */
+    private static final class RangeMarks {
+        private static final class Mark { String family, id, paragraph; boolean start; }
+        private final String role;
+        private final Map<String, Integer> rangeMarks, paragraphs;
+        private final List<Mark> marks = new ArrayList<>(), forNext = new ArrayList<>();
+        private final Deque<StringBuilder> open = new ArrayDeque<>();
+        private final Deque<List<Mark>> openMarks = new ArrayDeque<>();
+        private String lastParagraph;
+        private int fallback, text;
+
+        RangeMarks(String role, Map<String, Integer> rangeMarks, Map<String, Integer> paragraphs) {
+            this.role = role; this.rangeMarks = rangeMarks; this.paragraphs = paragraphs;
+        }
+
+        void start(String uri, String local, org.xml.sax.Attributes attrs) {
+            if (fallback > 0 || uri.equals(MARKUP_COMPATIBILITY) && local.equals("Fallback")) { fallback++; return; }
+            if (!wordNamespace(uri)) return;
+            if (local.equals("p")) {
+                open.push(new StringBuilder());
+                openMarks.push(new ArrayList<>(forNext));
+                forNext.clear();
+            } else if (local.equals("t") || local.equals("delText")) text++;
+            else if (MOVE_MARKS.contains(local)) {
+                var mark = new Mark();
+                mark.start = local.endsWith("Start");
+                mark.family = local.substring(0, local.length() - (mark.start ? "Start" : "End").length());
+                mark.id = attrs.getValue(uri, "id");
+                marks.add(mark);
+                if (!openMarks.isEmpty()) openMarks.peek().add(mark);
+                else if (!mark.start && lastParagraph != null) mark.paragraph = lastParagraph;
+                else forNext.add(mark);
+            }
+        }
+
+        void end(String uri, String local) {
+            if (fallback > 0) { fallback--; return; }
+            if (!wordNamespace(uri)) return;
+            if (local.equals("t") || local.equals("delText")) text = Math.max(0, text - 1);
+            else if (local.equals("p") && !open.isEmpty()) {
+                String paragraph = open.pop().toString();
+                for (Mark mark : openMarks.pop()) mark.paragraph = paragraph;
+                lastParagraph = paragraph;
+                try { paragraphs.merge(JSON.writeValueAsString(List.of(role, paragraph)), 1, Integer::sum); }
+                catch (IOException error) { throw new IllegalStateException(error); }
+            }
+        }
+
+        void text(char[] chars, int start, int length) {
+            if (fallback == 0 && text > 0 && !open.isEmpty()) open.peek().append(chars, start, length);
+        }
+
+        void finish() throws IOException {
+            for (Mark mark : marks) if (mark.paragraph == null) mark.paragraph = END_OF_PART;
+            // A start and the next end of the same family and id are one range, anchored where the range starts.
+            var starts = new HashMap<String, Deque<Mark>>();
+            for (Mark mark : marks) {
+                String pair = mark.family + "\u0001" + mark.id;
+                if (mark.start) { starts.computeIfAbsent(pair, k -> new ArrayDeque<>()).add(mark); continue; }
+                Deque<Mark> waiting = starts.get(pair);
+                Mark begin = mark.id == null || waiting == null ? null : waiting.poll();
+                if (begin != null) add(mark.family, "range", begin.paragraph);
+                else add(mark.family, "end", mark.paragraph);
+            }
+            for (Deque<Mark> waiting : starts.values()) for (Mark mark : waiting) add(mark.family, "start", mark.paragraph);
+        }
+
+        private void add(String family, String which, String paragraph) throws IOException {
+            rangeMarks.merge(JSON.writeValueAsString(List.of(role, family, which, paragraph)), 1, Integer::sum);
+        }
     }
 
     /** Strict Open XML spells the same relationship with another address; the editor writes the transitional one. */
