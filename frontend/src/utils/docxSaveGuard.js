@@ -11,6 +11,7 @@ import { withoutDirections } from './docxBoxLook.js'
 import { CELL_PARTS, cellNames, cellRestorer, cellWatch, isCellName } from './docxCellMargins.js'
 import { isPageName, pageNames, pageRestorer, pageWatch } from './docxPageFormats.js'
 import { withoutNumbers } from './docxFormulas.js'
+import { isUnwrittenName, unwrittenNames, withoutUnwritten } from './docxUnwrittenHeaders.js'
 
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types'
@@ -215,7 +216,7 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
       if (pages.paged()) paged.push(entry.name)
       if (entry.name === 'word/document.xml') sections = pages.sections
     }
-    for (const place of [...await pageNames(zip, sections, paged), ...cellNames(cells)]) inherited.add(place)
+    for (const place of [...await pageNames(zip, sections, paged), ...await unwrittenNames(zip, sections), ...cellNames(cells)]) inherited.add(place)
     return inherited
   } catch (error) {
     log('[docx-save-check] Opened-file baseline unavailable: ' + String(error?.message || error))
@@ -236,13 +237,13 @@ async function ownOnly(zip) {
     if (pages.paged()) paged.push(entry.name)
     if (entry.name === 'word/document.xml') sections = pages.sections
   }
-  return [...await pageNames(zip, sections, paged), ...cellNames(cells)]
+  return [...await pageNames(zip, sections, paged), ...await unwrittenNames(zip, sections), ...cellNames(cells)]
 }
 
-/** One baseline for a comparison or merge of several files. Page number formats and tables belong to one file: they count only if all had the same. */
+/** One baseline for a comparison or merge of several files. Page number formats, headers and tables belong to one file: they count only if all had the same. */
 export function mergeBaselines(baselines) {
   if (baselines.includes(null)) return null
-  const all = new Set(baselines.flatMap(names => [...names].filter(name => !isPageName(name) && !isCellName(name) || baselines.every(other => other.has(name)))))
+  const all = new Set(baselines.flatMap(names => [...names].filter(name => !isPageName(name) && !isUnwrittenName(name) && !isCellName(name) || baselines.every(other => other.has(name)))))
   return baselines.some(names => names.unread) ? Object.assign(all, { unread: true }) : all
 }
 
@@ -296,7 +297,7 @@ export async function recheckRewritten(result, after, names) {
   return null
 }
 
-/** The result stays byte-identical unless an explicitly verified repair succeeds. */
+/** The result stays byte-identical unless an explicitly verified repair succeeds or it has headers the opened file has not. */
 export async function guardDocxExport(result, { budgetMs = 1500, log = console.warn, baseline = new Set() } = {}) {
   if (!result?.success || !result.bytes) return result
   const deadline = Date.now() + budgetMs, opened = baseline
@@ -315,7 +316,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     if (Date.now() >= deadline) await checkPart(new JSZip().file(name, xml).file(name), Infinity, before.onTag, before.onText)
     return before.found().length + (xml.match(/ADDIN\s+awdl?w\s/g) || []).length
   }
-  const output = () => bytes === result.bytes ? result : { ...result, bytes, size: bytes.length }
+  const output = async () => (bytes = await withoutUnwritten(bytes, opened)) === result.bytes ? result : { ...result, bytes, size: bytes.length }
   const mustReject = name => corePart.test(name) && baseline !== null && !baseline.has(name)
   const losesWords = fields => fields.found().some(place => !baseline?.has(place))
   const preserved = name => log('[docx-save-check] Keeping carried or previously unverified XML part: ' + name)
