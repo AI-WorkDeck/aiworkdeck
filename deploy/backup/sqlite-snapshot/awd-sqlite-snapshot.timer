@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[Unit]
+Description=Nightly copy of the promotion board database
+
+[Timer]
+# Before the website's own snapshot (03:00), the local archives (03:10) and the off-site backup that takes it along (03:30).
+OnCalendar=*-*-* 02:50:00 Asia/Shanghai
+Persistent=true
+
+[Install]
+WantedBy=timers.target

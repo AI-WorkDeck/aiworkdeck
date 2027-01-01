@@ -126,10 +126,21 @@ class NewAlertTest(Case):
         self.assertEqual(self.run_alert("--test")[0], 1)
 
     def test_other_arguments_send_nothing(self):
-        for args in (["--help"], ["--tes"], ["--test", "x"], [""]):
+        for args in (["--help"], ["--tes"], ["--test", "x"], [""], ["ssh.service"], ["awd-sqlite-snapshot.service", "x"]):
             with self.subTest(args):
-                self.assertEqual(self.run_alert(*args), (2, "", "usage: awd-inc-backup-alert.py [--test]\n"))
+                self.assertEqual(self.run_alert(*args), (2, "", "usage: awd-inc-backup-alert.py [--test | awd-inc-backup.service"
+                                                                   " | awd-sqlite-snapshot.service]\n"))
                 self.assertEqual(self.sent(), [])
+
+    def test_other_unit(self):
+        self.assertEqual(self.run_alert("awd-sqlite-snapshot.service")[0], 0)
+        mail, sms = self.sent()
+        self.assertIn(" 看板库快照未完成 ", mail[2])
+        self.assertIn("服务：awd-sqlite-snapshot.service\n", mail[3])
+        self.assertTrue(mail[3].endswith("journalctl -u awd-sqlite-snapshot.service\n"))
+        self.assertEqual(sms[2], "看板库快照")
+        with open(os.path.join(self.tmp, "asked")) as f:
+            self.assertEqual(f.read(), "show awd-sqlite-snapshot.service -p Result -p ExecMainStatus\n")
 
     def test_backup_unit_starts_this_alert(self):
         def unit(name):
@@ -157,12 +168,16 @@ class OldAlertTest(Case):
         self.assertEqual(mail[3], "awd-offsite-backup.service 在 %s 上失败，当天的 OSS 异地备份不完整。\n"
                                   "排查：journalctl -u awd-offsite-backup；手动重跑：systemctl start awd-offsite-backup\n" % host)
         self.assertEqual(sms[2:], ["异地备份", ""])
-        with open(os.path.join(HERE, "offsite-alert", "README.md"), encoding="utf-8") as f:  # the steps check for exactly this file
-            self.assertIn(hashlib.sha256(code.encode()).hexdigest() + "  /root/awd-offsite-backup-alert.py.new", f.read())
+        with open(os.path.join(HERE, "offsite-alert", "README.md"), encoding="utf-8") as f:
+            steps = f.read()
+        self.assertIn(hashlib.sha256(code.encode()).hexdigest() + "  /root/awd-offsite-backup-alert.py.new", steps)  # exactly this file
+        self.assertEqual(re.findall(r"install -m (\d+) -o root -g root ", steps), ["750", "750"])  # as it is on the servers
+        self.assertIn("应为 750 root:root", steps)
 
     def test_trial_run_in_the_steps_sends_nothing(self):
         with open(os.path.join(HERE, "offsite-alert", "README.md"), encoding="utf-8") as f:
-            (trial,) = re.findall(r"<<'PY'\n(.*?)\n *PY\n", f.read(), re.S)
+            ((flags, trial),) = re.findall(r"python3 (.*) - <<'PY'\n(.*?)\n *PY\n", f.read(), re.S)
+        self.assertEqual(flags, "-I -B")  # without -B it leaves a cache folder in /usr/local/sbin
         with open(OLD, encoding="utf-8") as f:
             code = f.read()
         script = os.path.join(self.tmp, "old.py")
@@ -170,7 +185,7 @@ class OldAlertTest(Case):
         trial = textwrap.dedent(trial).replace("/usr/local/sbin/awd-offsite-backup-alert.py", script)
 
         def run():
-            p = subprocess.run([sys.executable, "-I", "-"], input=trial.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            p = subprocess.run([sys.executable, *flags.split(), "-"], input=trial.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                env=dict(os.environ, LC_ALL="C"))
             return p.returncode, p.stdout.decode(), p.stderr.decode()
         rc, out, err = run()
@@ -178,6 +193,7 @@ class OldAlertTest(Case):
         self.assertIn("awd-offsite-backup.service 在 %s 上失败" % socket.gethostname(), out)
         self.assertIn("异地备份", out)
         self.assertNotIn("nobody", out)  # the settings
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "__pycache__")))
         self.assertEqual(self.sent(), [])
         self.write(self.probe, "CONF = %r\n" % os.path.join(self.tmp, "conf.json"))
         self.assertNotEqual(run()[0], 0)  # the sender lost its functions

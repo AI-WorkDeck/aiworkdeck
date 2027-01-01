@@ -234,9 +234,9 @@ class AiGatewayTest(unittest.TestCase):
         open(self.log, "w").close()
         self.write(*lines)
 
-    def run_ai(self, *args):
+    def run_ai(self, *args, sites=None):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("SMS_", "RESEND", "AWD_HC_"))}
-        env.update(AWD_HC_TARGETS="", AWD_HC_DISK_PATHS="", AWD_HC_AI_SITES=f"cn={self.log}",
+        env.update(AWD_HC_TARGETS="", AWD_HC_DISK_PATHS="other=/", AWD_HC_AI_SITES=sites or f"cn={self.log}",
                    AWD_HC_STATE=os.path.join(self.dir, "state.json"))
         return subprocess.run([sys.executable, "-I", SCRIPT, *args], env=env, capture_output=True, text=True, check=True).stdout
 
@@ -278,6 +278,18 @@ class AiGatewayTest(unittest.TestCase):
         self.write(access(30, 503))
         self.write(access(30, 503), path=self.log + "-20261223.gz")  # compressed history is ignored
         self.assertIn("FAIL cn-ai AI gateway 0 ok / 3 refused", self.run_ai("--dry-run"))
+
+    def test_wrong_setting_fails_only_this_check(self):
+        self.reset(*[access(60, 502)] * 5)
+        for wrong in (self.log, "cn=", f"={self.log}"):
+            with self.subTest(wrong):
+                out = self.run_ai("--dry-run", sites=f"{wrong} intl={self.log}")
+                self.assertIn("FAIL AI 网关检查设置 AWD_HC_AI_SITES: 1 of 2 entries are not NAME=LOG", out)
+                self.assertIn("FAIL intl-ai ", out)  # the right one is still looked at
+                self.assertIn(" other-disk ", out)
+        self.assertNotIn("alert ->", self.run_ai(sites="cn"))
+        self.assertIn("-> sms: not configured", self.run_ai(sites="cn"))  # an alert, in the second round
+        self.assertIn("OK   AI 网关检查设置", self.run_ai())
 
     def test_unreadable_log_alerts_after_two_runs(self):
         os.remove(self.log)
