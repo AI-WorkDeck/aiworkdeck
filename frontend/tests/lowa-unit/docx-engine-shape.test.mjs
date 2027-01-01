@@ -958,6 +958,21 @@ test('a section whose mark the engine puts into the next one on opening is still
   assert.deepEqual(await afterOpening(body, engine, xml => xml.replace('二', '二改')), same)
 })
 
+test('a section whose mark is in the one before it as well is told from that one', async () => {
+  const body = p(t('一'), section(A4)) + p('', section(A4, 'continuous')) + p('', section(LAND)) + p(t('四')) + section(A4)
+  const engine = xml => { const [mark] = xml.match(/<w:bookmarkStart [^>]*_2_is"\/><w:bookmarkEnd [^>]*>/); return xml.replace(/<w:bookmarkStart [^>]*_1_\w+"/, mark + '$&') }
+  const same = [section(A4), section(A4, 'continuous'), section(LAND), section(A4)]
+  assert.deepEqual(await afterOpening(body, engine, xml => xml), same)
+  assert.deepEqual(await afterOpening(body, engine, xml => xml.replace('四', '四改')), same)
+  // That one's own paragraph taken away into the next: which is which is still not known.
+  const first = /<w:p><w:bookmarkStart [^>]*_1_\w+"\/><w:bookmarkEnd [^>]*\/><w:r>.*?<\/w:p>/
+  const twice = xml => { const [mark] = xml.match(/<w:bookmarkStart [^>]*_2_is"\/><w:bookmarkEnd [^>]*>/); return xml.replace(/<w:r>(?:(?!<w:r>).)*二尾/, mark + '$&') }
+  const moved = xml => { const [m] = xml.match(first); return xml.replace(m, '').replace(/(<w:p><w:bookmarkStart [^>]*_2_is"(?:(?!<w:p>).)*三首)/, m + '$1') }
+  const two = p(t('一'), section(A4)) + p(t('二首')) + p(t('二尾'), section(LAND, 'continuous')) + p(t('三首')) + section(A4)
+  assert.deepEqual(await afterOpening(two, twice, xml => xml), [section(A4), section(LAND, 'continuous'), section(A4)])
+  await assert.rejects(afterOpening(two, twice, moved), /not recognised/)
+})
+
 test('first-page headers a tracked change remembers stay in the change', async () => {
   const headers = { header1: p(t('常')), header2: p(t('旧首')), footer1: p(t('脚')) }
   const change = `<w:sectPrChange ${by()}><w:sectPr><w:headerReference w:type="first" r:id="header2"/>${A4}</w:sectPr></w:sectPrChange>`
