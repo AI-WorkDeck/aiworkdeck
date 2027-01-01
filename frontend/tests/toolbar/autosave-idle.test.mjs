@@ -67,7 +67,7 @@ test('autoSave checks the pointer before any export, ahead of the forced-save ce
   const body = src.slice(src.indexOf('    async autoSave() {'))
   const hold = body.indexOf('pointerHoldsSave(this._pointerDownAt, this._pointerUpAt, Date.now())')
   assert.ok(hold > 0 && hold < body.indexOf('autoSaveGate(') && hold < body.indexOf('this.saveDocument('))
-  assert.match(src, /msg\.type === 'pointer'\) \{\n\s+if \(msg\.down\) this\._pointerDownAt = Date\.now\(\)\n\s+else this\._pointerUpAt = Date\.now\(\)/)
+  assert.match(src, /msg\.type === 'pointer'\) \{\n\s+if \(msg\.down\) \{ this\._pointerDownAt = Date\.now\(\);.*\}\n\s+else this\._pointerUpAt = Date\.now\(\)/)
   const guest = fs.readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
   assert.match(guest, /\['pointerdown', 'pointerup', 'pointercancel'\][\s\S]{0,200}type: 'pointer', down: event === 'pointerdown'/)
 })

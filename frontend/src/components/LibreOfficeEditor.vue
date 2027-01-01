@@ -180,10 +180,6 @@
       :file-id="file.id"
       @draft-state="onAssignmentDraftState"
     />
-    <view v-if="engineNoticeText" class="libre-input-error libre-engine-notice" role="alert">
-      <text user-select>{{ engineNoticeText }}</text>
-      <button v-if="engineNotice || engineDroppedText" :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="closeEngineNotice">×</button>
-    </view>
     <!-- One notice per opened file (dev-board#2775 B10): what the open-time check found, merged with #3136's -->
     <view v-if="openNoticeLines.length" class="libre-input-error libre-engine-notice libre-open-notice" role="alert">
       <view class="libre-open-notice-text">
@@ -205,31 +201,38 @@
       />
       <view class="libre-canvas-wrap">
         <view :id="hostId" class="libre-host" :class="{ 'libre-host-loading': loadingOverlayVisible }"></view>
-        <!-- 修改未生效（V01）：浮在画布顶部，不占版面，标尺、正文和选区都不动 -->
-        <view v-if="inputError" class="libre-not-applied" role="alert">
-          <view class="libre-not-applied-text">
-            <text class="libre-not-applied-title">{{ inputErrorTitle || $t('editor.notApplied.title') }}</text>
-            <text class="libre-not-applied-reason" user-select>{{ inputError }}</text>
+        <view class="libre-canvas-notices">
+          <!-- 修改未生效（V01）：浮在画布顶部，不占版面，标尺、正文和选区都不动 -->
+          <view v-if="inputError" class="libre-not-applied" role="alert">
+            <view class="libre-not-applied-text">
+              <text class="libre-not-applied-title">{{ inputErrorTitle || $t('editor.notApplied.title') }}</text>
+              <text class="libre-not-applied-reason" user-select>{{ inputError }}</text>
+            </view>
+            <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="closeInputError">×</button>
           </view>
-          <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="closeInputError">×</button>
-        </view>
-        <!-- dev-board#2775: the file was changed outside the editor; the save went to a copy and the editor reloaded -->
-        <view v-else-if="diskConflictCopyName" class="libre-not-applied libre-disk-conflict" role="alert">
-          <view class="libre-not-applied-text">
-            <text class="libre-not-applied-title">{{ $t('editor.diskConflict.title') }}</text>
-            <text class="libre-not-applied-reason" user-select>{{ $t('editor.diskConflict.copySaved', { name: diskConflictCopyName }) }}</text>
+          <!-- dev-board#2775: the file was changed outside the editor; the save went to a copy and the editor reloaded -->
+          <view v-else-if="diskConflictCopyName" class="libre-not-applied libre-disk-conflict" role="alert">
+            <view class="libre-not-applied-text">
+              <text class="libre-not-applied-title">{{ $t('editor.diskConflict.title') }}</text>
+              <text class="libre-not-applied-reason" user-select>{{ $t('editor.diskConflict.copySaved', { name: diskConflictCopyName }) }}</text>
+            </view>
+            <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="diskConflictCopyName = ''">×</button>
           </view>
-          <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="diskConflictCopyName = ''">×</button>
-        </view>
-        <!-- dev-board#2775: the save would have changed text nobody edited; it went to a copy, the file is unchanged -->
-        <view v-else-if="textLossCopyName && !openNoticeHoldsCopy" class="libre-not-applied libre-text-loss" role="alert">
-          <view class="libre-not-applied-text">
-            <text class="libre-not-applied-title">{{ $t('editor.textLoss.title') }}</text>
-            <text class="libre-not-applied-reason" user-select>{{ textLossMessage() }}</text>
-            <text v-for="(line, i) in textLossLines()" :key="i" class="libre-not-applied-reason libre-text-loss-line" user-select>{{ line }}</text>
-            <text v-if="textLossPreviousName" class="libre-not-applied-reason" user-select>{{ $t('editor.textLoss.previousLeft', { previous: textLossPreviousName }) }}</text>
+          <!-- dev-board#2775: the save would have changed text nobody edited; it went to a copy, the file is unchanged -->
+          <view v-else-if="textLossCopyName && !openNoticeHoldsCopy" class="libre-not-applied libre-text-loss" role="alert">
+            <view class="libre-not-applied-text">
+              <text class="libre-not-applied-title">{{ $t('editor.textLoss.title') }}</text>
+              <text class="libre-not-applied-reason" user-select>{{ textLossMessage() }}</text>
+              <text v-for="(line, i) in textLossLines()" :key="i" class="libre-not-applied-reason libre-text-loss-line" user-select>{{ line }}</text>
+              <text v-if="textLossPreviousName" class="libre-not-applied-reason" user-select>{{ $t('editor.textLoss.previousLeft', { previous: textLossPreviousName }) }}</text>
+            </view>
+            <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="textLossCopyName = ''">×</button>
           </view>
-          <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="textLossCopyName = ''">×</button>
+          <!-- After the engine was replaced. In the flow above the page, it moved the text when a click took it away -->
+          <view v-if="engineNoticeText" class="libre-not-applied libre-engine-notice" role="alert">
+            <view class="libre-not-applied-text"><text class="libre-not-applied-reason" user-select>{{ engineNoticeText }}</text></view>
+            <button v-if="engineNotice || engineDroppedText" :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="closeEngineNotice">×</button>
+          </view>
         </view>
         <!-- 改字 stale 提示条：绝对定位叠在画布顶部，非阻塞；不依赖审阅面板开着 -->
         <EvidenceStaleBar
@@ -6415,8 +6418,9 @@ export default {
 .libre-memory-renew-card { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(420px, calc(100% - 32px)); padding: 16px; border-radius: 8px; background: var(--awd-surface); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); }
 .libre-memory-renew-title { font-size: 14px; color: var(--awd-text); text-align: center; }
 .libre-memory-renew-input { box-sizing: border-box; width: 100%; height: 72px; padding: 6px 8px; font-size: 14px; border: 1px solid var(--awd-border); border-radius: 6px; background: var(--awd-surface); color: var(--awd-text); }
-.libre-not-applied { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 28; box-sizing: border-box;
-  display: flex; align-items: flex-start; gap: 8px; width: max-content; max-width: min(560px, calc(100% - 24px)); padding: 8px 12px;
+.libre-canvas-notices { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 28; display: flex; flex-direction: column;
+  align-items: center; gap: 8px; width: max-content; max-width: min(560px, calc(100% - 24px)); pointer-events: none; }
+.libre-not-applied { box-sizing: border-box; display: flex; align-items: flex-start; gap: 8px; max-width: 100%; padding: 8px 12px; pointer-events: auto;
   border: 1px solid var(--awd-border); border-inline-start: 3px solid var(--awd-danger); border-radius: 6px;
   background: var(--awd-surface); box-shadow: var(--awd-shadow-md); font-size: 13px; line-height: 1.5; }
 .libre-not-applied-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
@@ -6424,8 +6428,8 @@ export default {
 .libre-not-applied-reason { color: var(--awd-text); }
 .libre-text-loss-line { margin-top: 2px; padding-inline-start: 12px; }
 .libre-not-applied button { flex-shrink: 0; margin: 0; padding: 0 6px; font-size: 18px; line-height: 20px; background: transparent; color: var(--awd-text-2); }
-.libre-body.review-overview-open .libre-not-applied { left: calc(50% - 160px); max-width: min(560px, calc(100% - 344px)); }
-.libre-body.review-overview-open.review-en .libre-not-applied { left: calc(50% - 216px); max-width: min(560px, calc(100% - 456px)); }
+.libre-body.review-overview-open .libre-canvas-notices { left: calc(50% - 160px); max-width: min(560px, calc(100% - 344px)); }
+.libre-body.review-overview-open.review-en .libre-canvas-notices { left: calc(50% - 216px); max-width: min(560px, calc(100% - 456px)); }
 .libre-input-error button { margin: 0 0 0 auto; padding: 0 8px; font-size: 18px; line-height: 24px; background: transparent; color: inherit; }
 .libre-open-notice-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .libre-editor-wrapper { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--awd-surface); }

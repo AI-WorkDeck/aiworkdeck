@@ -19168,9 +19168,19 @@ const JOINING_CHARS = /[\p{M}\p{Cf}\p{Cc}\p{Extended_Pictographic}\p{Regional_In
 let typedRun = null;              // { model, base, want, text, timer, cell, marks }
 let countedModel = null, countTimer = 0, lastTypedAt = 0;
 function characterCount() { return Number(xModel.getPropertyValue('CharacterCount')); }
-// A table row added with tracked changes on holds a zero-width mark of the engine's own, which goes when text is typed
-// there: one counted character fewer that the user never had.
-function cellMarks(cell) { return (String(cell.getString()).match(/[\u200b-\u200d]/g) || []).length; }
+// The engine counts again only while the document is marked as changed. After a save, or an undo back to the saved state,
+// it gives the count from before: marked for one count here, then put back, and the host hears nothing of it.
+function countBeforeTyping() {
+  if (xModel.isModified()) return characterCount();
+  viewChangeInFlight++;
+  try {
+    xModel.setModified(true);
+    try { return characterCount(); } finally { xModel.setModified(false); }
+  } finally { viewChangeInFlight--; }
+}
+// A table row added with tracked changes on holds a zero-width mark of the engine's own (U+200D). Alone it counts as one
+// character; typed text goes in front of it, and then the two count as one: these are the marks that stand alone.
+function cellMarks(cell) { return (String(cell.getString()).match(/(^|[\r\n])[\u200b-\u200d]/g) || []).length; }
 // The first count of a long document takes up to some hundred milliseconds: done while nobody types.
 function prepareCharacterCount() {
   if (countTimer || !xModel || countedModel === xModel) return;
@@ -19210,7 +19220,7 @@ function followTyping(action, p, selected) {
   try {
     if (!typedRun) {
       const at = ctrl.getViewCursor(), cell = at.getPropertyValue('TextTable') ? at.getText() : null;
-      typedRun = { model: xModel, base: characterCount(), want: 0, text: '', timer: 0, cell, marks: cell ? cellMarks(cell) : 0 };
+      typedRun = { model: xModel, base: countBeforeTyping(), want: 0, text: '', timer: 0, cell, marks: cell ? cellMarks(cell) : 0 };
     }
   } catch (e) { return; }
   p.__typedRun = typedRun; // insert_at_cursor adds its text when it has reported success; a refusal is told elsewhere

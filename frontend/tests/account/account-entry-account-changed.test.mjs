@@ -76,6 +76,7 @@ async function renderHtml(props, connectedOverride) {
   // 带覆盖值渲染：data() 返回的 connectedOverride 预置成事件之后的样子
   const Patched = { ...Entry, data() { return { ...Entry.data.call(this), connectedOverride } } }
   const app = VueRuntime.createSSRApp({ render: () => VueRuntime.h(Patched, props) })
+  app.directive('awd-outside', {})
   app.config.globalProperties.$t = (k) => k
   app.config.warnHandler = () => {}
   // SSR 实例也会跑 created 订阅、且永不卸载：渲染期间换一条空总线，别污染被测的那条
@@ -179,6 +180,7 @@ test('客户视角：下拉里不出「我的日程」（客户看不到事项�
   async function renderMenu(props) {
     const Patched = { ...Entry, data() { return { ...Entry.data.call(this), menuOpen: true } } }
     const app = VueRuntime.createSSRApp({ render: () => VueRuntime.h(Patched, props) })
+    app.directive('awd-outside', {})
     app.config.globalProperties.$t = (k) => k
     app.config.warnHandler = () => {}
     const saved = globalThis.uni

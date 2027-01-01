@@ -375,7 +375,8 @@ try {
     await vm((v) => { Object.defineProperty(v.$.ctx, 'assignmentsAvailable', { configurable: true, get: () => true }); v.$forceUpdate() }); await sleep(300)
 
     const KINDS = {
-      [A]: { at: [[0.5, 0.5], [0.5, 0.3]], read: () => text(A) },
+      [A]: { at: [[0.5, 0.5], [0.3, 0.3]], // the second is outside the engine's menu as well
+        read: () => text(A) },
       'slides.pptx': { at: [[0.486, 0.245], [0.298, 0.53]], read: () => inEditor('slides.pptx', async (ed) => JSON.stringify((await ed.executor.executeCommand('slide_get_page', { slideNumber: 1 })).shapes.map((s) => s.text))),
         leave: [0.5, 0.06], // beside the slide: a box being edited takes no text from a command
         back: (start) => inEditor('slides.pptx', async (ed, start) => { // undo stops at the box being edited
@@ -408,9 +409,11 @@ try {
     bar.forEach((label, i) => { MENUS[`menu bar, ${label}`] = ['.amb-mask', async () => { const r = await page.$$eval('.amb-top', (els, n) => { const b = els[n].getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }, i); await page.mouse.click(r.x, r.y) }] })
     for (const [name, kind] of Object.entries(KINDS)) {
       await clickRow(name); await until(name, async () => await shown() === name); await opened(name); await sleep(1500)
-      const frame = await inEditor(name, (ed) => { const r = ed.webviewEl.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } })
+      const place = () => inEditor(name, (ed) => { const r = ed.webviewEl.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } })
+      const frame = await place()
       const [first, target] = kind.at.map(([x, y]) => ({ x: frame.x + frame.w * x, y: frame.y + frame.h * y }))
-      const click = async (at) => { await page.mouse.click(at.x, at.y) }
+      // the same spot of the document: a notice on an unchanged file also brings up the save line, 26 px above the document
+      const click = async (at) => { await page.mouse.click(at.x, at.y + (await place()).y - frame.y) }
       const said = () => inEditor(name, (ed) => ({ notice: ed.inputError || '', dropped: ed.engineDroppedText || '', state: ed.saveStateText }))
       const write = async (word) => { await page.keyboard.type(word, { delay: 50 }); await sleep(500); if (kind.enter) { await page.keyboard.press('Enter'); await sleep(500) } }
       const START = await kind.read()
@@ -444,13 +447,15 @@ try {
       // The engine's own right-button menu, drawn in the document itself: the click next to it is taken by the menu alone.
       await check(`${name}, the document's own right-button menu open, document clicked: typed there, every letter`, async () => {
         await settled()
+        let closed = false
         try {
           await page.mouse.click(first.x, first.y, { button: 'right' }); await sleep(900)
           if (OUT) await page.screenshot({ path: path.join(OUT, `engine-menu-${name}.png`) })
           await click(target); await write('zwaz'); await sleep(1500)
           const now = await kind.read(), s = await said(), why = JSON.stringify({ keyboard: await keyboard(), s })
           assert.equal(now, WANTED, why); assert.equal(s.notice + s.dropped, '', 'nothing to tell: ' + why)
-        } finally { await page.keyboard.press('Escape'); await sleep(300); await reset() }
+          closed = true
+        } finally { if (!closed) { await page.keyboard.press('Escape'); await sleep(300) } await reset() } // Esc with no menu open moves the sheet inside the editor
       })
 
       // What is typed with the menu open, or after Esc, is not the document's.

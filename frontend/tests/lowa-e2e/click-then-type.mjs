@@ -22,7 +22,7 @@ const DEBUG = `
     try { const v = ctrl.getViewCursor(); s.text = v.getString(); s.cell = viewCursorCellName(v); } catch (e) {}
     try { s.releases = leftReleasesSeen; s.held = !!inputHeldModel; } catch (e) {}
     try { const a = EXEC.sheet_get_active_cell(); if (a.success) s.active = a.address; } catch (e) {}
-    try { s.body = xModel.getText().getString(); } catch (e) {}
+    try { s.body = xModel.getText().getString(); s.modified = xModel.isModified(); } catch (e) {}
     return s;
   },
   debug_keep(p) { self.__keep = p.n; return { success: true }; },
@@ -375,7 +375,7 @@ try {
     assert.notEqual(now, text, 'something was written'); if (want && !on) assert.ok(now.includes(want), now)
     assert.deepEqual(says, []); await undoTo(body, text)
   })
-  // A row added while changes are tracked holds a mark of the engine's own that goes when text is typed there.
+  // A row added while changes are tracked holds a mark of the engine's own that counts no more when text is typed there.
   for (const keep of [null, 3]) await check('a row added with Tab while changes are tracked, then typed in: ' + (keep ? 'three of seven letters arrive, the user is told' : 'nothing is said'), async () => {
     await click(outside); await page.keyboard.press('End'); await page.keyboard.press('Tab'); await settle()
     const before = await cellTexts()
@@ -501,6 +501,20 @@ try {
     assert.ok(now.startsWith(TITLE), now.slice(0, 60)); assert.match(now, /foxtro?hwo?t/)
     await undoTo(body, text)
   })
+  // The engine keeps its old character count while the file is as it was saved: after an undo back to there, and after a save.
+  for (const [how, back] of [['undone', () => undoTo(body, text)], ['deleted and saved', async () => { await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await settle(); await exec('export_document', { name: 'u.docx', saveSnapshotId: 7 }) }]]) {
+    for (const keep of [null, 2]) await check(`typed, ${how}, typed somewhere else: ` + (keep ? 'two of four letters arrive, the user is told' : 'nothing is said, and undo brings the saved state back'), async () => {
+      await reopen('u.docx'); await settle(); await click(foxtrot); await settle(); await told()
+      await page.keyboard.type('hw', { delay: 60 }); await pause(1300); await settle(); await back(); await settle()
+      const was = await state(); assert.equal(was.modified, false, 'the file is as it was saved'); assert.equal(was.body, text)
+      await click(word); await settle(); if (keep) await exec('debug_keep', { n: keep })
+      try { await page.keyboard.type('nnmm', { delay: 60 }); await pause(1500); await settle() } finally { await exec('debug_keep', { n: null }) }
+      const now = await body(), says = await told(); await exec('undo'); await undoTo(body, text); await settle()
+      assert.equal(now.replace(keep ? 'nn' : 'nnmm', ''), text, now)
+      if (keep) { assert.equal(says.length, 1, JSON.stringify(says)); assert.match(says[0], /^typed-short:/) }
+      else { assert.deepEqual(says, []); assert.equal((await state()).modified, false) }
+    })
+  }
   // ---- the engine's own right-button menu takes the click that closes it
   // next to the menu: typed where that click was made; on an item: typed where the caret is, and nobody is told anything
   const RIGHT = [['in the text, the text above clicked', foxtrot, word, /ch[a-z]*nnmm[a-z]*|nnmmcharlie/, 0], ['in a cell, the cell right above clicked', inside, first, /a[a1]*nnmm[a1]*/, 1],
@@ -511,7 +525,7 @@ try {
     await click(right, { button: 'right' }); await pause(700); await click(at); await page.keyboard.type('nnmm', { delay: 60 }); await pause(3000); await settle()
     const now = await both(), notices = await told()
     await page.keyboard.press('Escape'); await settle(); await undoTo(both, was)
-    assert.equal(now.replace('nnmm', ''), was, 'the four letters are together and nothing else changed: ' + now)
+    assert.equal(now.replaceAll('nnmm', ''), was, 'the four letters are together and nothing else changed: ' + now)
     assert.match(JSON.parse(now)[cell], typed); assert.deepEqual(notices, [])
   })
   await check('crash, caret in a table cell: back in that cell', async () => {
@@ -614,10 +628,13 @@ try {
     if (r.settled) assert.match(JSON.stringify(await exec('sheet_read_range', { range: to })), /78/, JSON.stringify(r))
     await page.keyboard.press('Enter'); await settle(); await undoTo(() => range('A1:J40'), was)
   })
-  await check('Excel: the right-button menu of the engine open, a cell above clicked: typed in that cell', async () => {
-    await click(p1); await settle(); const to = (await state()).active, was = await range('A1:J40')
-    await click(p2, { button: 'right' }); await pause(900); await click(p1); await page.keyboard.type('77', { delay: 60 }); await pause(2500); await page.keyboard.press('Enter'); await settle()
-    assert.match(JSON.stringify(await exec('sheet_read_range', { range: to })), /77/, 'typed in the clicked cell ' + to); await undoTo(() => range('A1:J40'), was)
+  await check('Excel: the right-button menu of the engine open, a cell next to it clicked: both digits in that cell', async () => {
+    const beside = { x: p1.x - 250, y: p1.y } // the menu lies over the cells above the click
+    for (let i = 0; i < 5; i++) {
+      await click(beside); await settle(); const to = (await state()).active, was = await range('A1:J40'); await told()
+      await click(p1); await settle(); await click(p2, { button: 'right' }); await pause(900); await click(beside); await page.keyboard.type('77', { delay: 60 }); await pause(2500); await page.keyboard.press('Enter'); await settle()
+      assert.match(JSON.stringify(await exec('sheet_read_range', { range: to })), /77/, 'typed in the clicked cell ' + to); assert.deepEqual(await told(), []); await undoTo(() => range('A1:J40'), was)
+    }
   })
   await check('Excel: the engine knows which clicks it reports', async () => { await hits(GRID, ['0.5,0.5']); await click(p1); await settle() })
   await check('Excel: after a crash the cell is selected again; not known: a click first', async () => {

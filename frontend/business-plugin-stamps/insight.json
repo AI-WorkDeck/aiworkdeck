@@ -14,7 +14,7 @@
     "16252c537e917d14df3892f8fd01e553a4f5c5544271a77fe42480df8c5d0610  frontend/scripts/panel-messages.mjs",
     "36dea0cfff90082784b9fdf123e6a0e5fab6fd73e442a7c489035d0ca12f6d79  frontend/scripts/patch-uni-compiler-shared.mjs",
     "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
-    "f38851ccee4d696b1b5ef165606bdc15667a91629c5d93ca175201e84598e04d  frontend/src/components/AwdDialog.vue",
+    "2d1b7652dcc0128e263bd35980449b43b505680163b8f3cb3d9541c2425e6f57  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
     "7468eab67f64246b6cf46abf139feeb0394c016342ef374fb87e2b309d211b4c  frontend/src/components/ContractReviewPane.vue",
     "128f8a920f15c1d83c9928c6e49c63ec3f17a2d9d193eb389e5960dfc3ce7910  frontend/src/components/InsightPane.vue",
@@ -104,7 +104,7 @@
     "478ce3f14793d89f3332adef7ebb538befb14cbac280cd465ad203efeb40f19f  frontend/src/utils/dialogCore.js",
     "df33807bf6bba205fa5e3cccd9f7059844366a0b4c1c5d3304b469138faa73ee  frontend/src/utils/insightDetail.js",
     "90797956ff32a74d49457ea12e6a26e9e3de872da67b4eaeba5244dc17d4169b  frontend/src/utils/insightMatch.js",
-    "6d955cb5d227902fa9d07922eb6fb2504f7de0cbd3fb42a3150c06b5130ac685  frontend/src/utils/modalEscape.js",
+    "dc99d67f422260d0086f2f13778735d23917ea0c775a995c50e3ebfef5ad1186  frontend/src/utils/modalEscape.js",
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
     "368824b7464f092dec46e71e5e704effd0135aa999191eab8817fc9499753eae  frontend/vite.business-plugins.config.js",
     "e0fb272850466140ee5974ee2532978496ff0047274d9d0ba6127e097e58a79a  sdk/plugin-sdk/awd-plugin-sdk.js"
@@ -123,11 +123,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/insight/web/assets/index-B0ekNl3o.css",
-    "5e057996a76fc3cd9f308001ef0f22b17de0a36d6a7085d60b65e4a4034ee12b  official-plugins/insight/web/assets/index-D6FPwwsP.js",
-    "2f457eb30bbc8fdecb189def737cd3999ba00b87d63916145c9f067f1a60fe85  official-plugins/insight/web/assets/pages-panel.Dl80Tg0M.js",
+    "eef1479e30ec0c92850df1bef90540582cf38d309e91e212e48d1720f4f8244b  official-plugins/insight/web/assets/index-DKbZAWjf.css",
+    "eb88d5862eb94ba767cce03198cb2abef441ea72c7a92627fcf7998a635dec4b  official-plugins/insight/web/assets/index-DR8v3AXb.js",
+    "2b3fe4081da23214016445cfd872eecc806056821e5b09779e92364795a29277  official-plugins/insight/web/assets/pages-panel.X6J6iP83.js",
     "71d63f2d71ae83581e53a955821025c4851f13b71d4567bf11ca3f5aa0b2d0ef  official-plugins/insight/web/assets/panel-BxltIJdV.css",
     "1a129d565345c43510ac1d2286eb238219f178b3bcddbb1137b75f67d4fef731  official-plugins/insight/web/assets/uni.0889007c.css",
-    "a8ce923becf94fa383fe7c4e075a7b2541452491633f1d8bdf119b5f5525ad19  official-plugins/insight/web/index.html"
+    "d35739d9b73c786355cc9f92327d63bbb3d6ee7807a0cccccac3de9a4d3d6f49  official-plugins/insight/web/index.html"
   ]
 }

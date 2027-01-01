@@ -846,11 +846,12 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     recoverFromCanvasClick(e)
     if (!active) return
     const cx = e.clientX, cy = e.clientY
-    const wasMenuOpen = nativeMenuOpen
-    if (!wasMenuOpen) armClickHandoff(250)
+    // Released on an item of the engine's menu or beside it, the menu is over. The right button left the focus on the
+    // canvas: a letter right behind this click would be typed by the engine itself, where the caret was before.
+    nativeMenuOpen = false
+    armClickHandoff(250)
     setTimeout(() => {
       if (disposed) return
-      if (wasMenuOpen) nativeMenuOpen = false
       clearClickHandoff()
       if (!active) return
       try { input.focus() } catch (err) {}
