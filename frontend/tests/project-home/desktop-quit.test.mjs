@@ -336,5 +336,5 @@ test('#3178 the time for saving is shared: one slow editor does not use up the t
 
 test('the workbench passes the time left and the choices made on to its editors', () => {
   const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
-  assert.match(page, /registerQuitSave\(this, async \(\{ withinMs, given \} = \{\}\) => \{[\s\S]{0,300}unsaved, withinMs, given \}\)/)
+  assert.match(page, /registerQuitSave\(this, async \(\{ withinMs, given \} = \{\}\) => \{[\s\S]{0,300}unsaved, withinMs, given, untold \}\)/)
 })
