@@ -240,7 +240,7 @@ public class CloudBackupCopyService {
             Set<String> now = paths(copies.of(user));
             for (var r : records.findByUserIdAndCancelledAtIsNull(user)) {
                 if (r.getCopyDeletedAt() != null || r.getCopyDeleteAfter() == null || r.getCopyDeleteAfter().isAfter(due)) continue;
-                if (r.getStoragePath() != null && !now.contains(r.getStoragePath()) && !live(user, r.getStoragePath())) {
+                if (r.getStoragePath() != null && !now.contains(r.getStoragePath()) && !stillKept(user, r.getStoragePath())) {
                     r.setCopyDeletedAt(due);
                     records.save(r);
                 }
