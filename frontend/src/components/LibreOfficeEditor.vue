@@ -379,7 +379,7 @@ import { localContentUrl, localContentCapability, observeLocalContentBackend, do
 import { resolveDocumentSaveOperation } from '@/utils/checkpointSaveBarrier.js'
 import { runCommandById } from '@/utils/appMenuBridge.js'
 import { createTypingLedger, keyMayChangeText } from '@/utils/unsavedTyping.js'
-import { createHostPressWatch, eventWall, keyAtControl } from '@/utils/hostKeyOwner.js'
+import { createHostPressWatch, eventWall, keyAtControl, onNotice } from '@/utils/hostKeyOwner.js'
 import { addDocument, documentPressed, pressMissedDocument } from '@/utils/outsidePress.js'
 import { createEditorKeyCounts, keyCountsOn } from '@/utils/editorKeyCounts.js'
 import { createEngineWatch, commandAllowanceMs, isWholeRead, WATCH_TICK_MS, STALL_ASK_MS, STALL_MIN_MS, STALL_WORK_FACTOR, CLOSE_MIN_MS } from '@/utils/engineWatch.js'
@@ -1096,7 +1096,7 @@ export default {
       window.addEventListener('pagehide', this._onPageHide)
       window.addEventListener('keydown', this._onHostPageKeyDown, true)
       window.addEventListener('pointerdown', this._onHostPagePointerDown, true)
-      this._hostPressWatch = createHostPressWatch(window, el => !!el && el === this.webviewEl)
+      this._hostPressWatch = createHostPressWatch(window, el => !!el && el === this.webviewEl, el => this.ownNotice(el))
       this._onDocumentPage = {
         frame: () => this.webviewEl,
         root: () => this.$el,
@@ -2249,9 +2249,14 @@ export default {
       if (this.isEditorInputActive() && this.paneFocused !== false && this._inputHandoff && !this.isEditorOpenFailed()) {
         let target = event.target || (typeof document !== 'undefined' ? document.activeElement : null)
         // A toolbar button was just clicked and the page has been too busy to give the keyboard back yet (dev-board#3109).
-        const fromToolbar = !!this.$refs?.toolbar?.isReturningFocus?.()
+        const fromToolbar = !!(this.$refs?.toolbar?.isReturningFocus?.() || this.$refs?.noticeRow?.isReturningFocus?.())
         if (fromToolbar) {
           this.blurToolbarButton()
+          target = document.activeElement
+        }
+        // Typed after a button of a notice was clicked: for the document. Space would press that button again.
+        if (this._noticePressed && this.ownNotice(target) && event.key !== ' ' && Array.from(event.key || '').length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          try { target.blur() } catch (_) {}
           target = document.activeElement
         }
         const external = this.isInteractiveFocusOutsideEditor(target, { respectSiblingFrame: true })
@@ -2297,13 +2302,14 @@ export default {
       Promise.resolve(this.executor.executeCommand('ui_command', { name })).catch(() => {})
     },
     // The document may have been clicked just before this key: the editor page knows, and puts the key behind that click
-    // or answers input-error. Times are wall clock, the two pages have clocks of their own.
+    // or answers input-error. Times are wall clock, the two pages have clocks of their own. After a notice was clicked
+    // (no press given) it is the document's without a click on it.
     passStrayKey(event) {
       const text = Array.from(event.key).length === 1 ? event.key : ''
       if (text) this._strayAt = Date.now()
       this.handedOver(text)
       this.noteTyping(text)
-      try { this._transportSend({ __lo: 'lo-relay', type: 'host-key', key: event.key, text, at: eventWall(event), press: this._hostPressAt || 0 }) }
+      try { this._transportSend({ __lo: 'lo-relay', type: 'host-key', key: event.key, text, at: eventWall(event), press: this._noticePressed && !this._missedPress ? undefined : this._hostPressAt || 0 }) }
       catch (e) { this.notifyDroppedHandoffInput({ reason: 'notTaken', text }) }
     },
     // The key landed on something here that takes keys (the file list, a button, a box), perhaps because a click on the
@@ -2318,7 +2324,7 @@ export default {
       const text = plain && Array.from(event.key).length === 1 ? event.key : ''
       const asked = this._askedKeys ||= new Map()
       asked.set(message.ask, { text, box: false })
-      if (event.key === 'Tab') this._missedPress = null // the keyboard goes where the user takes it
+      if (event.key === 'Tab') { this._missedPress = null; this._noticePressed = false } // the keyboard goes where the user takes it
       const missed = this._missedPress
       setTimeout(() => { // by then it is known whether the control did something with it
         const mine = asked.get(message.ask)
@@ -2373,12 +2379,13 @@ export default {
       else return
       try { this._transportSend?.({ __lo: 'lo-relay', type: 'press-missed', at: this._missedPress ? this._hostPressAt : 0 }) } catch (e) { /* the frame is gone */ }
     },
+    ownNotice(el) { return onNotice(el) && !!this.$el?.contains?.(el) },
     isControl(el) {
       return this.isInteractiveFocusOutsideEditor(el, { checkModal: false }) || getComputedStyle(el).cursor === 'pointer'
     },
     // The document's frame covers its box, so a press that lands on the box itself went past the document.
     handleHostPagePointerDown(event) {
-      if (event && event.button === 0) { this._hostPressAt = eventWall(event); this.noteMissedPress(event) }
+      if (event && event.button === 0 && !(this._noticePressed = this.ownNotice(event.target))) { this._hostPressAt = eventWall(event); this.noteMissedPress(event) }
       if (!event || event.button !== 0 || this._nativeSurface || !this.isEditorInputActive()) return
       if (!this.ready || this.loadingOverlayVisible || this.docLoadFailed || !this.webviewEl) return
       const box = this.webviewEl.parentElement

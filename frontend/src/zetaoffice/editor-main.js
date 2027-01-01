@@ -767,7 +767,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
   takeHostKey = ({ ask, key, text, at, press, focus, box }) => {
     const [action, params] = text ? ['insert_at_cursor', { text, replaceSelection: true }] : HOST_KEYS[key] || []
     const write = action && { action, text, run: id => runCommand(action, { ...params, ...(id ? { __typed: id } : {}) }) }
-    const when = { at: here(at), press: here(press) }
+    const when = { at: here(at), press: press === undefined ? undefined : here(press) } // not given: the document's as it is
     if (ask) inputOrder.askKey({ ...when, focus: here(focus), write, box }, found => tellKeyOwner(ask, found))
     else inputOrder.hostKey({ ...write, ...when })
   }

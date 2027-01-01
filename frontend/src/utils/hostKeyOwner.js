@@ -7,17 +7,23 @@
 
 export const eventWall = e => Date.now() - (performance.now() - e.timeStamp)
 
-/** isDocument(target): the editor's own frame; focus going there is not focus over here. */
-export function createHostPressWatch(win, isDocument) {
+const NOTICES = '.enr, .libre-canvas-notices', BOX = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]'
+/** A notice of an editor: pressing its button ("Details", ×) is not leaving the document, what is typed next goes on there.
+ *  A box to fill in beside a notice is one like any other. */
+export const onNotice = el => !!el?.closest?.(NOTICES) && !el.closest(BOX)
+
+/** isDocument(target): the editor's own frame; focus going there is not focus over here. Nor is a notice pressed with the mouse. */
+export function createHostPressWatch(win, isDocument, isNotice = onNotice) {
   let acting = 0, press = 0, focus = 0
   const onInput = e => {
-    if (!e.isTrusted) return
+    if (!e.isTrusted || (e.type !== 'keydown' && isNotice(e.target))) return
     const mine = acting = eventWall(e)
     if (e.type === 'pointerdown') press = Math.max(press, mine)
     setTimeout(() => { if (acting === mine) acting = 0 }, 0)
   }
   const onFocus = e => {
-    if (isDocument(e.target === win ? win.document.activeElement : e.target)) return
+    const el = e.target === win ? win.document.activeElement : e.target
+    if (isDocument(el) || (!acting && isNotice(el))) return
     if (acting) press = Math.max(press, acting) // the user moved the keyboard: as good as a press
     else focus = Date.now()
   }

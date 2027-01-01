@@ -82,6 +82,7 @@ IME 光标定位优先用 `XController.getViewData()` 的实时分号数据与 V
 - **先点后打、字却先到**：只凭事件自带的 `timeStamp` 认定。按下的时间早于已执行的键，就用 `take_back_typing{items}` 把这些键做的事整组撤回，再排到点击后面重做；中间有别的编辑、撤不干净、PPT，一律不动文字，报 `typed-early`（`editor.notApplied.typedEarly`）。先打字替换选中、再点别处的，时间对得上，替换保留。盖过选区的键在撤销标题里带零宽标记，靠它找回自己那一步。
 - **字落在宿主页上**：宿主用 `host-key{key,text,at,press}` 转给编辑页（时间换成系统时钟），编辑页按时间插队；等 1 s 仍没有在宿主最后一次按下之后点过画布，或时间相差不到 5 ms 分不清，就拒收并点名。
 - **字落在外部控件上**（目录树、按钮、标签、对话框、聊天框、查找框；刚点过文档，编辑页还没收到那次点击）：`handleHostPageKeyDown` 不看焦点下结论，`askWhoseKey` 带上键的时间、宿主最后一次按下的时间（`hostKeyOwner.js`）去问编辑页，`zetaOfficeInputOrder.js` 的 `ownerOf` 按「键之前最后一次按下落在哪」判：在文档上就按原次序写入；在控件上就归控件，不提示；分不清就提示、不写。已经进了输入框的字只提示，不搬走、不重复写。控件自己用掉的键（`defaultPrevented`，按钮上的回车空格）也只提示。等点击最多 1 s。键落在控件上时输入法没启用，首字母按普通字母写入；1.5 s 内接着组字，就报 `editor.notApplied.letterBeforePhrase`。落在插件 iframe 里的键宿主看不到，管不到。
+- **点提示里的按钮不算离开文档**（`hostKeyOwner.js` 的 `onNotice`：`.enr`、`.libre-canvas-notices` 里除输入框外的部分）：不记成宿主的按下，之后打的字按次序进文档，不等再点一次正文；空格归按钮，用 Tab 走到按钮上的键归按钮。新增放提示的容器要登记进 `onNotice`。
 - **点回文档的那一下被菜单或弹窗吃掉**，分三类：
   - 透明遮罩的菜单挂 `v-awd-outside`（`utils/outsidePress.js`）：遮罩自身不收鼠标，里面的挡板在文档处开洞，那一下直接落到文档；编辑页报 `pointer`，`documentPressed` 再把所有开着的遮罩各点一次来关菜单，300 ms 内把被还给按钮的焦点收回。菜单开着时键盘仍归菜单（`modalFocusGuard.js` 的 `menuOver`，焦点进框体先等 150 ms 再拉回）。文档上还盖着别的整框层就不开洞。代价：菜单开着时，滚轮和悬停会作用到文档。
   - 弹窗的暗底照旧挡住点击。`noteMissedPress` 发 `press-missed`，编辑页从那一刻起拒收并点名，直到文档真的被点到、光标被放好（`caretPlaced`）或用户点了别的控件。点暗底关掉的弹窗不还焦点，按 Esc 关的才还（`modalEscape.js`、`AwdDialog.vue`、`AssignmentsPanel.vue`）。
