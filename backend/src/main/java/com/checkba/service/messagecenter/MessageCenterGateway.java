@@ -54,6 +54,8 @@ public class MessageCenterGateway {
                         || "unavailable".equals(snapshot.get("cloudStatus")));
                 counts.put("unavailableSources",unavailable);
                 for (String key:List.of("cloudStatus","cloudError")) if (snapshot.containsKey(key)) counts.put(key,snapshot.get(key));
+                // 桌面每 30 秒问一次这里：账户在后台被发现失效时，界面靠它弹一次现成的重新登录提示
+                if (local && Boolean.TRUE.equals(account.status().get("authExpired"))) counts.put("authExpired",true);
                 yield counts;
             }
             case "read","target" -> {

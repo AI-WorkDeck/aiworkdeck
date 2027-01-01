@@ -1543,6 +1543,18 @@ public class AccountService {
         return connectionVersion;
     }
 
+    /**
+     * 我们自己的另一台服务器（手机中转、案件库）不认这把 Key：向官网核一次。只有官网答 401 才标成已失效；
+     * 官网连不上、或说它还有效，都不动。
+     */
+    public void recheck(ConnectionSnapshot connection) {
+        if (connection.key() == null || !isCurrentConnection(connection)) return;
+        AccountTransport.Reply reply = transport.send("GET", connection.baseUrl() + "/api/account/me", connection.key(), null);
+        if (reply.status() != 401) return;
+        markUnauthorized(connection.key(), connection.generation());
+        log.info("本机保存的账户凭据已失效，后台同步停下，等用户重新连接");
+    }
+
     /** Only a definitive rejection of the current connection may expire it. */
     public synchronized void markUnauthorized(String rejectedKey, long requestVersion) {
         State state = loadState();

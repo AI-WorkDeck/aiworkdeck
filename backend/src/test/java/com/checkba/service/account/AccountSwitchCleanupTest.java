@@ -87,6 +87,15 @@ class AccountSwitchCleanupTest {
     }
 
     @Test
+    @DisplayName("登录或换账户后，手机同步马上用新的登录再连，不等下一轮")
+    void mobileSyncReconnectsWithTheNewAccount() {
+        com.checkba.service.mobile.MobileRelayClientService relay = mock(com.checkba.service.mobile.MobileRelayClientService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(cleanup, "mobileRelay", relay);
+        cleanup.afterConnect();
+        verify(relay).accountConnected();
+    }
+
+    @Test
     @DisplayName("afterConnect：清空 balance/membership 缓存，换到的新账户不会先看到上一个账户的余额")
     void afterConnectClearsBalanceCache() {
         cleanup.afterConnect();

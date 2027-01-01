@@ -995,6 +995,8 @@ public class MobileRelayClientService {
 
     private final Object stateLock = new Object();
     private RelayState state;
+    /** 换令牌没换成时，所有动作共用的等待时间。 */
+    com.checkba.service.account.SignInHold signInHold = new com.checkba.service.account.SignInHold();
 
     /** /transfer/commands 404（旧服务器没有这条路由）：进程内记住不再徒劳打它——服务器
      *  升级后要重启桌面端才恢复，这里权衡为可接受（spec 2.3）。 */
@@ -1149,6 +1151,7 @@ public class MobileRelayClientService {
     /** 用户点「立即检查」：没收全、正在等下一次的件也马上再取一次。 */
     public void receiveNow() {
         synchronized (this) { incomplete.replaceAll((id, before) -> new Incomplete(before.failures(), 0)); }
+        signInHold.hurry();
         if (active() && !inboxRunning.get()) dispatchNudge("media", this::pollInbox);
     }
 
@@ -2576,7 +2579,7 @@ public class MobileRelayClientService {
         HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
         if (authRejected(resp)) {
             // 文件流已经读过一次没法重放：作废令牌，交给下一轮用新令牌重新发起整条 PULL
-            invalidateToken();
+            invalidateToken(token);
             log.warn("手机同步：传输命令 {} 上传鉴权被拒，令牌已作废，下轮重新拉取", id);
             return;
         }
@@ -2745,8 +2748,21 @@ public class MobileRelayClientService {
     public void reconnectAfterWake() {
         wakes.incrementAndGet();
         renewHttp();
+        signInHold.hurry();
         if (doorbellStopped || !doorbellRunning.get()) return; // 没起门铃的，ensureDoorbell 会管
         log.info("手机同步：系统已唤醒，重建桌面端常连");
+        restartDoorbell();
+    }
+
+    /** 刚登录或换了账户：马上用新的连一次，不等下一轮。 */
+    public void accountConnected() {
+        if (!active() || closed) return;
+        if (doorbellRunning.get()) restartDoorbell();
+        else ensureDoorbell();
+        dispatchNudge("media", this::pollInbox);
+    }
+
+    private void restartDoorbell() {
         pollDelay = 0;
         pollNotBefore = System.nanoTime();
         doorbellWake.release();
@@ -2966,7 +2982,10 @@ public class MobileRelayClientService {
         doorbellAbort = abort;
         try {
             if (doorbellWake.availablePermits() > 0) abort.run(); // 唤醒恰好落在发起与登记之间
-            Doorbell outcome = readDoorbellStream(pending.get(), boundFingerprint, silence);
+            HttpResponse<java.util.stream.Stream<String>> resp = pending.get();
+            // SSE 没法回 JSON 信封，鉴权失败是裸 401：作废令牌，下一轮用新令牌重连
+            if (resp.statusCode() == 401) invalidateToken(token);
+            Doorbell outcome = readDoorbellStream(resp, boundFingerprint, silence);
             return silent.get() ? Doorbell.SILENT : outcome;
         } catch (InterruptedException e) {
             abort.run(); // 关停：别把连接留在后面
@@ -3059,10 +3078,6 @@ public class MobileRelayClientService {
             log.info("手机同步：服务器未开通桌面端常连（/desktop/stream 404），"
                     + "本次运行不再尝试（服务器升级后重启桌面端恢复）");
             return Doorbell.UNSUPPORTED;
-        }
-        if (status == 401) {
-            // SSE 没法回 JSON 信封，鉴权失败是裸 401：作废令牌，下一轮用新令牌重连
-            invalidateToken();
         }
         return Doorbell.FAILED;
     }
@@ -3323,7 +3338,7 @@ public class MobileRelayClientService {
         try {
             HttpResponse<String> resp = send(method, path, jsonBody, token);
             if (authRejected(resp)) {
-                invalidateToken();
+                invalidateToken(token);
                 token = currentToken();
                 if (token == null) return resp;
                 resp = send(method, path, jsonBody, token);
@@ -3449,36 +3464,52 @@ public class MobileRelayClientService {
         }
     }
 
-    /** 取当前令牌；没有或账户已换人则（重新）桥接。 */
+    /**
+     * 取当前令牌；没有或账户已换人则（重新）桥接。换令牌只有这一个出口：上次没换成、还没到时间就不换，
+     * 哪个动作来问都一样（{@link com.checkba.service.account.SignInHold}）。
+     */
     private String currentToken() {
+        AccountService.ConnectionSnapshot connection;
         synchronized (stateLock) {
             RelayState s = loadState();
-            AccountService.ConnectionSnapshot connection = accountService.connectionSnapshot();
+            connection = accountService.connectionSnapshot();
             String fingerprint = connection.fingerprint();
             String baseUrl = relayBaseUrl(connection.baseUrl());
             if (baseUrl.equals(s.serverUrl) && s.token != null && fingerprint != null && fingerprint.equals(s.accountFingerprint)) {
                 return s.token;
             }
-            return bridgeLocked(s, connection, baseUrl);
+            if (connection.key() == null || signInHold.waiting(connection, baseUrl)) return null;
+            Bridged bridged = bridgeLocked(s, connection, baseUrl);
+            if (bridged.token() != null) return bridged.token();
+            if (!bridged.refused()) return null;
         }
+        // 账户是不是真失效只有官网说了算：它答失效，本机就标成已失效，所有后台动作都停下，等用户重新登录。
+        // 放在锁外：这时别的动作已经被等待时间挡住，不会跟着再换一次
+        accountService.recheck(connection);
+        return null;
     }
 
-    private void invalidateToken() {
+    /** 只作废被拒的那一枚：晚到的拒绝不能清掉别的动作刚换来的新令牌。 */
+    private void invalidateToken(String rejected) {
         synchronized (stateLock) {
             RelayState s = loadState();
+            if (!Objects.equals(rejected, s.token)) return;
             s.token = null;
             s.accountFingerprint = null;
             saveState(s);
         }
     }
 
-    private String bridgeLocked(RelayState s, AccountService.ConnectionSnapshot connection, String baseUrl) {
-        String key = connection.key();
+    /** @param refused 服务器答了「不行」，又没说要等多久：要去官网核一次 */
+    private record Bridged(String token, boolean refused) {
+        static final Bridged FAILED = new Bridged(null, false);
+    }
+
+    private Bridged bridgeLocked(RelayState s, AccountService.ConnectionSnapshot connection, String baseUrl) {
         String fingerprint = connection.fingerprint();
-        if (key == null) return null;
         try {
             ObjectNode body = mapper.createObjectNode();
-            body.put("key", key);
+            body.put("key", connection.key());
             HttpRequest req = HttpRequest.newBuilder(URI.create(baseUrl + "/api/auth/awdk-login"))
                     .timeout(Duration.ofSeconds(20))
                     .header("Content-Type", "application/json")
@@ -3487,27 +3518,41 @@ public class MobileRelayClientService {
             HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
             networkBlock = CompanyNetworkBlock.of(resp.statusCode());
             if (networkBlock != null) {
+                signInHold.failed(connection, baseUrl);
                 log.warn("手机同步：桥接失败，代理要密码");
-                return null;
+                return Bridged.FAILED;
+            }
+            long wait = resp.headers().firstValue("Retry-After").filter(v -> v.matches("[0-9]{1,9}"))
+                    .map(Long::parseLong).orElse(0L);
+            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                if (wait > 0) signInHold.askedToWait(connection, baseUrl, wait);
+                else signInHold.failed(connection, baseUrl);
+                log.warn("手机同步：桥接失败 {}", LogSafe.upstream(resp.statusCode(), resp.body(), null));
+                return Bridged.FAILED;
             }
             JsonNode json = mapper.readTree(resp.body());
-            if (resp.statusCode() >= 200 && resp.statusCode() < 300 && json.path("code").asInt(-1) == 0) {
+            if (json.path("code").asInt(-1) == 0) {
+                signInHold.succeeded();
                 synchronized (accountService) {
-                if (!accountService.isCurrentConnection(connection)) return null;
+                if (!accountService.isCurrentConnection(connection)) return Bridged.FAILED;
                 s.serverUrl = baseUrl;
                 s.token = json.path("data").path("token").asText(null);
                 s.accountFingerprint = fingerprint;
                 saveState(s);
                 log.info("手机同步：已桥接到 {}", baseUrl);
-                return s.token;
+                return new Bridged(s.token, false);
                 }
             }
             log.warn("手机同步：桥接失败 {}", LogSafe.upstream(resp.statusCode(), resp.body(), null));
-            return null;
+            wait = Math.max(wait, json.path("retryAfterSeconds").asLong(0));
+            if (wait > 0) signInHold.askedToWait(connection, baseUrl, wait);
+            else signInHold.failed(connection, baseUrl);
+            return new Bridged(null, wait <= 0);
         } catch (Exception e) {
             networkBlock = CompanyNetworkBlock.of(e);
+            signInHold.failed(connection, baseUrl);
             log.warn("手机同步：桥接异常", e);
-            return null;
+            return Bridged.FAILED;
         }
     }
 
