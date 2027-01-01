@@ -12,6 +12,11 @@ export const FILES_SHARE = 1.4
 const clamp = (value, { min, max }) => Math.round(Math.min(max, Math.max(min, value)))
 const number = (value) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0)
 
+/** 一样就不写：写了又会惊动盯着它的 MutationObserver。数太长时浏览器会存成短的，按数比 */
+const setStyle = (element, name, value) => {
+  if (!(Math.abs(parseFloat(element.style[name]) - parseFloat(value)) < 0.01)) element.style[name] = value
+}
+
 export const sideWidth = (width) => clamp(number(width) || SIDE_WIDTH.base, SIDE_WIDTH)
 export const listWidth = (width) => clamp(number(width) || LIST_WIDTH.base, LIST_WIDTH)
 
@@ -76,7 +81,7 @@ export const firmWidthMethods = {
     if (what === 'side') {
       const side = root.querySelector('.firm-side, .firm-market')
       this._firmDrag = { what, element: side, from: side.offsetWidth }
-      return
+      return this.holdFirmDrag([side])
     }
     const found = Array.from(root.querySelectorAll('.workbench-main > :is(.side-panel-ai, .firm-pane-col, .content-area)')).filter(element => element.offsetWidth)
     const order = element => Number(getComputedStyle(element).order) || 0
@@ -89,28 +94,37 @@ export const firmWidthMethods = {
     const at = columns.findIndex(column => column.key === String(what))
     const list = what === 'files' && this.firmListOnly
     this._firmDrag = { what, elements, columns, at, list, from: columns[at]?.width }
+    this.holdFirmDrag(elements)
+  },
+  /** 拖着的这会儿页面自己重画（左栏每几秒刷新一次）会把旧宽写回来：写回来就再改成拖到的宽，不等下一次移动 */
+  holdFirmDrag(elements) {
+    const drag = this._firmDrag
+    drag.observer = new MutationObserver(() => drag.apply?.())
+    elements.forEach(element => drag.observer.observe(element, { attributes: true, attributeFilter: ['style'] }))
   },
   moveFirmDrag(delta) {
     const drag = this._firmDrag
     if (!drag) return
     if (drag.what === 'side') {
-      drag.width = sideWidth(drag.from + delta)
-      drag.element.style.width = drag.width + 'px'
-      return
+      drag.width = clamp(drag.from + delta, SIDE_WIDTH)
+      drag.apply = () => setStyle(drag.element, 'width', drag.width + 'px')
+      return drag.apply()
     }
     if (drag.list) {
-      drag.width = listWidth(drag.from - delta)
-      drag.elements[drag.at].style.flexBasis = drag.width + 'px'
-      return
+      drag.width = clamp(drag.from - delta, LIST_WIDTH)
+      drag.apply = () => setStyle(drag.elements[drag.at], 'flexBasis', drag.width + 'px')
+      return drag.apply()
     }
     drag.widths = dragColumns(drag.columns, drag.at, delta)
-    drag.elements.forEach((element, index) => { element.style.flexGrow = drag.widths[index] })
+    drag.apply = () => drag.elements.forEach((element, index) => setStyle(element, 'flexGrow', drag.widths[index]))
+    drag.apply()
   },
   endFirmDrag() {
     const drag = this._firmDrag
     this._firmDrag = null
     this.resizing.active = false
     if (!drag) return
+    drag.observer?.disconnect()
     if (drag.width) {
       // 窗口窄时样式里另有上限，记实际停下的宽，下次从那儿接着拖
       const element = drag.element || drag.elements[drag.at]

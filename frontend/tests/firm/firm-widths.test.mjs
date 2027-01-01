@@ -78,3 +78,27 @@ test('按下没动就松手：什么都不存', () => {
   assert.equal(writes, 0)
   assert.deepEqual(self.firmWidths, firmWidthData().firmWidths)
 })
+
+test('拖过头停在最窄、最宽；途中页面重画写回旧宽，马上改回拖到的宽', () => {
+  globalThis.uni = { getStorageSync: () => '', setStorageSync() {} }
+  let changed = null, watching = false
+  globalThis.MutationObserver = class {
+    constructor(fn) { changed = fn }
+    observe() { watching = true }
+    disconnect() { watching = false }
+  }
+  const self = page()
+  const side = { style: {}, offsetWidth: 500, getBoundingClientRect: () => ({ width: parseFloat(side.style.width) }) }
+  self.$el = { querySelector: () => side }
+  self.startFirmDrag('side')
+  self.moveFirmDrag(-700)
+  assert.equal(side.style.width, '220px')
+  side.style.width = '500px'
+  changed()
+  assert.equal(side.style.width, '220px')
+  self.moveFirmDrag(900)
+  assert.equal(side.style.width, '500px')
+  self.moveFirmDrag(-700)
+  self.endFirmDrag()
+  assert.deepEqual([watching, self.firmWidths.side], [false, 220])
+})
