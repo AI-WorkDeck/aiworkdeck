@@ -82,6 +82,7 @@ const stub = { template: '<i />' }
 const AwdFold = { props: ['open'], template: '<div v-if="open"><slot /></div>' }
 const source = readFileSync(new URL('../../src/components/AgentMessage/RootBubble.vue', import.meta.url), 'utf8')
 const deps = {
+  setInterval: (run, ms) => globalThis.setInterval(run, ms).unref(), // 挂载半途出错时秒表没人停，别让进程退不出来
   ThinkingCard: stub, TodoProgressCard: stub, ProcessCard: stub, AwdFold, ArtifactCard: stub, QuestionCard: stub, VerificationReportCard: stub, SkillCreatedCard: stub,
   LegalReferenceCard: stub, CrossBorderConsentCard: stub, LegalReferencePane: stub, turnBasisFiles: () => [], groupTurn, runCounts,
   legalMessageParts: () => [], referencesFromTools: () => [], legalReadableText: x => x, allowPlainJsonLegalReferences: () => false, liveLawToolOutputs: () => [], corroborateReference: x => x,
