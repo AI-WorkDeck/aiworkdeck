@@ -55,6 +55,15 @@
       "created_at": "2026-12-16T08:22:11Z",
       "repoId": 1138989235,
       "pullRequestNo": 2359
+    },
+    {
+      "name": "311miaowa",
+      "id": 256566562,
+      "comment_id": 6231255806,
+      "created_at": "2026-10-17T07:33:27Z",
+      "repoId": 1138989235,
+      "issueNo": 642,
+      "note": "补录：签署评论在 issue #642 下，不在 PR 下，登记程序当时没有收录；签署时协议接收方为京微资易。Recorded later from issue #642; the CLA's receiving party at signing was 京微资易."
     }
   ]
 }
