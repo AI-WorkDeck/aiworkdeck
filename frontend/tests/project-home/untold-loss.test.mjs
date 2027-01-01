@@ -43,7 +43,7 @@ for (const [way, go] of Object.entries(ways)) for (const state of ['reopening', 
   test(`${way}, ${state}, ${answer ? 'leave' : 'stay'}`, async () => {
     const shown = dialogs(answer)
     let signedOut = false
-    const vm = { _libreRefs: { 'left:7': editor(state) }, $t: k => k, confirmVersionBeforeLeaving: async () => true }
+    const vm = { _libreRefs: { 'left:7': editor(state) }, $t: k => k, confirmVersionBeforeLeaving: async () => true, leaveChat() {}, stayInChat() {} }
     Object.assign(vm, new Function('flushDirtyEditors', 'uni', 'confirmLeaveWithDrafts', 'leaveAttempt', 'clearSession', 'tellLoss', 'return {' +
       method('leaveWorkbench', '    goAllProjects()') + method('flushBeforeLeaving', '    async deleteWorkspaceProject(') + method('handleLogout', '    onFileTreeQuickAction(') + '}')(
       flushDirtyEditors, uni, async () => true, () => ({}), () => { signedOut = true }, tellLoss))
