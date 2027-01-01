@@ -34,7 +34,7 @@
 - 边界：最后一次检查与真正起跑之间有极短的间隙，对话恰好在这时标上的话，这一轮仍会起跑；挡住云端模型的是编排器那一层（`staysLocal` + `LocalModelCheck`），不是这里。
 - 停止 / 出错的标记（`AgentOrchestrator.CANCEL_MARKERS` / `INTERRUPTED_MARKERS`，独占末段才算）不进给手机的正文：停止的消息 `stopped=true`，`text` 可能为空串；出错断掉的，最近一轮看 `failure`，更早的也是 `stopped=true`。还没有任何输出就停下的一轮编排器不落助理行，手机没有这条消息，只能看 `running=false`；较早一轮出错的要到后续轮次开始后才标 `stopped`，`after=` 增量拉取看不到。
 - 指着电脑界面位置的系统说明（「点击下方「继续执行」」「右上角的账户按钮」「右下角反馈」等）不原样给手机：`MobileChatText.DESKTOP_NOTICES` 按写入处的同一份常量换成手机上的话，未登录的同时置 `failure.kind=NOT_SIGNED_IN`。新增这类落库说明时抽成常量并补进这张表。
-- `CHAT_HISTORY` 不给正在写的那条回答：流式途中每秒覆盖同一行，手机按消息编号往后取，先给半截就再也取不到完整的。正文清洗与提问解析只在 `MobileChatText`；新增写进正文的内部标签要同步那里。
+- `CHAT_HISTORY` 不给正在写的那条回答：流式途中每秒覆盖同一行，手机按消息编号往后取，先给半截就再也取不到完整的。正文清洗与提问解析只在 `MobileChatText`；新增写进正文的内部标签要同步那里。助理消息的 `text` 末尾可能接着一段法条提醒（空一行隔开，取的时候接，库里的正文没有；金额提醒不给），连它一起不超过 2 万字。
 - `kind` 全表：`ASSISTANTS_DISABLED`、`ASSISTANT_BUSY`、`RATE_LIMITED`、`ASSISTANT_GONE`（助理已删或不是本人的；带 `assistantId` 的收件箱列表也回它；核对之后才被删的，编排器拒绝后同样归到它）、`NO_BALANCE` / `NOT_SIGNED_IN`（发送前的账户核对没过，这条没发出去）、`RELAY_BUSY`（云端等待数到顶，见下）、`LOCAL_ONLY_CHAT` / `LOCAL_ONLY_UNCHECKED`（只用本机 AI / 没能确认，这条没发出去，见上）。加新 `kind` 要同时改 `MobileAssistantRelayException.fromDesktop`，不认得的码到云端会丢掉。
 - 收下之后才失败的，看 `CHAT_HISTORY` 的 `failure: {kind, message}`（可空）：最近一轮状态是 ERROR 才有，下一轮开始就没了。`kind` 与交办运行器同一套键（`AgentOrchestrator.assistantFailureKey`，内存里、读了不删；桌面重启后只剩 `message`，`kind` 多半为 null）。同一句话也在最后一条助理消息里。
 - **取走之后耽搁了的指令不执行**（`RelayDeadline`，dev-board#1918）。云端随每条请求发 `remainingMs`（0–30000，手机还等多久；发时长不发时刻），电脑从**发出取件请求之前**起算，路上和排在前面几条的时间都算。墙上时钟与单调时钟都看，取走得多的；两者差出 2 秒（睡过、或改过时间）、或中间收到过系统唤醒，一律算过期。电脑的钟本来就快慢几小时不影响。
