@@ -37,7 +37,8 @@ async function save(opened, exported, told = {}) {
   const xml = await (await JSZip.loadAsync(result.bytes)).file('word/document.xml').async('string')
   return { same: result.bytes === bytes, shape: shape(xml.match(/<w:body>(.*)<\/w:body>/s)[1]) }
 }
-const restored = async (opened, exported, expected = opened) => assert.equal((await save(opened, exported)).shape, shape(expected))
+const restored = async (opened, exported, expected = opened, told) => assert.equal((await save(opened, exported, told)).shape, shape(expected))
+const KEPT = { listsUpdated: false }
 const untouched = async (opened, exported) => assert.equal((await save(opened, exported)).same, true)
 
 const entry = (target, title, number) => link(target, text(title), tab, page(target, text(number)))
@@ -76,7 +77,7 @@ test('special characters in the words count as one', () => {
 })
 test('entries with other words or another target are not touched, the rest is', () => {
   const rest = ['_Toc3', '价款', '2'], changed = written('_Toc1', '总则（修订）', '1')
-  return restored(opened, list(WRITER, changed, written('_Toc2', '定义', '2'), written(...rest)), list(TOC, entry('_Toc1', '总则（修订）', '1'), entry('_Toc2', '定义', '2'), entry(...rest)))
+  return restored(opened, list(WRITER, changed, written('_Toc2', '定义', '2'), written(...rest)), list(TOC, entry('_Toc1', '总则（修订）', '1'), entry('_Toc2', '定义', '2'), entry(...rest)), KEPT)
 })
 test('a table of contents after an update stays as Writer has it', async () => {
   await untouched(opened, list(WRITER, ...['总则', '定义', '价款'].map((title, i) => written('__RefHeading___Toc' + i, title, '2'))))
@@ -89,7 +90,7 @@ test('without targets, the code comes back only while every entry is there', () 
 test('entries with the same words need their target or their count', async () => {
   const twice = list(TOC, entry('_Toc1', '附件', '1'), entry('_Toc2', '附件', '1'))
   await restored(twice, list(WRITER, written('_Toc1', '附件', '1'), written('_Toc2', '附件', '1')))
-  await restored(twice, list(WRITER, written('_Toc2', '附件', '1')), list(TOC, entry('_Toc2', '附件', '1')))
+  await restored(twice, list(WRITER, written('_Toc2', '附件', '1')), list(TOC, entry('_Toc2', '附件', '1')), KEPT)
   const bare = list(TOC, text('附件') + tab + page('_Toc1', text('1')), text('附件') + tab + page('_Toc2', text('1')))
   await untouched(bare, list(WRITER, text('附件') + tab + text('1')))
 })
@@ -171,7 +172,7 @@ test('after the user updated a list, nothing of the old one comes back', async (
 test('the code comes back with half of the entries, not with fewer', async () => {
   const names = ['总则', '定义', '价款', '附则'], was = names.map((name, i) => entry('_Toc' + i, name, '1'))
   const now = changed => names.map((name, i) => written('_Toc' + i, i < changed ? name + '（改）' : name, '1')), own = changed => names.map((name, i) => i < changed ? entry('_Toc' + i, name + '（改）', '1') : was[i])
-  await restored(list(TOC, ...was), list(WRITER, ...now(2)), list(TOC, ...own(2)))
+  await restored(list(TOC, ...was), list(WRITER, ...now(2)), list(TOC, ...own(2)), KEPT)
   await restored(list(TOC, ...was), list(WRITER, ...now(3)), list(WRITER, ...own(3)))
 })
 test('a code with a revision or a paragraph inside is left alone', async () => {
@@ -324,6 +325,13 @@ test('a new table of contents before or after the opened one keeps its code, the
   await restored(ownList, newList + savedList, newList + ownList)
   await restored(ownList, savedList + newList, ownList + newList)
 })
+test('a list that is left or pasted after the opened one was deleted keeps its own code', async () => {
+  // All but one of its entries are those of the deleted list, which went without the chapter.
+  await restored(ownList, newList, list(WRITER, ...four.map(one => entry(...one))))
+  // The list of the chapters is deleted, the other one cut down to its first and last entry.
+  const chapters = list(' TOC \\o &quot;1-1&quot; \\h ', entry(...four[0])), left = make => [make(...four[0]), make(...four[3])]
+  await restored(chapters + list(TOC, ...four.map(one => entry(...one))), list(WRITER, ...left(written)), list(WRITER, ...left(entry)))
+})
 test('a table of contents that is no better match than another gets no code', async () => {
   const both = (...pair) => list(WRITER, ...pair.map(one => written(...one)))
   await untouched(list(TOC, ...four.map(one => entry(...one))), both(four[0], four[1]) + both(four[2], four[3]))
@@ -370,12 +378,12 @@ test('in a comparison a table of contents and the comments on one count only if 
 })
 
 const editor = (opened, now = opened) => {
-  const lists = { current: opened }, sent = [], model = { getDocumentIndexes: () => ({ getCount: () => lists.current.length, getByIndex: i => ({ getName: () => lists.current[i], getPropertyValue: () => 3 }) }), createInstance: () => ({ setPropertyValue() {}, update() {}, getAnchor: () => ({ getString: () => '' }) }) }
+  const lists = { current: opened }, sent = [], model = { getDocumentIndexes: () => ({ getCount: () => lists.current.length, getByIndex: i => ({ id: lists.current[i], getName: () => lists.current[i].split('#')[0], getPropertyValue: () => 3 }) }), createInstance: () => ({ setPropertyValue() {}, update() {}, getAnchor: () => ({ getString: () => '' }) }) }
   const cursor = { gotoStart() {}, collapseToEnd() {}, getText: () => ({ insertTextContent: () => { lists.current = now } }) }
   const names = ['xModel', 'isWriterDoc', 'log', 'errStr', 'zetajs', 'css', 'mkProp', 'restoreFieldTexts', 'ctrl', 'applyProfileToStylesSafe', 'shortAny', 'HOUSE', 'tableFail', 'invalidateParaIndex', 'fieldTexts', 'heldFields', 'inUndoStep', 'updateHeldFields']
   const own = new Function(...names, `${cut('function fieldUpdateDispatch(', '// A save puts the code')}${cut('const openedLists', 'let fieldUpdateWatch')}
     openedLists.set(xModel, { settings: listSettings(xModel), updated: false })
-    return { updated: listsUpdated, commands: FIELD_UPDATES, dispatch: fieldUpdateDispatch, exec: { ${cut('  insert_toc(p) {', '  // 分页符/分节符')} } }`)(model, () => true, () => {}, String, { unoObject: (_, it) => it }, { frame: {} }, (name, value) => ({ name, value }), () => {}, { getViewCursor: () => cursor }, () => {}, Number, { tocLevels: 3, tocTitle: '目录' }, error => ({ error }), () => {}, () => [], () => [], (_, work) => work(), () => {})
+    return { updated: listsUpdated, commands: FIELD_UPDATES, dispatch: fieldUpdateDispatch, exec: { ${cut('  insert_toc(p) {', '  // 分页符/分节符')} } }`)(model, () => true, () => {}, String, { unoObject: (_, it) => it, sameUnoObject: (a, b) => a.id === b.id }, { frame: {} }, (name, value) => ({ name, value }), () => {}, { getViewCursor: () => cursor }, () => {}, Number, { tocLevels: 3, tocTitle: '目录' }, error => ({ error }), () => {}, () => [], () => [], (_, work) => work(), () => {})
   return { ...own, lists, sent, run: (command, args) => own.dispatch({ dispatch: (...one) => sent.push(one) }, { Complete: command }).dispatch(command, args) }
 }
 test('the editor says that a list was updated after a new one and after the dialogs of a list', () => {
@@ -391,6 +399,10 @@ test('the editor says that a list was updated after a new one and after the dial
   assert.equal(pasted.updated(), true)
   pasted.lists.current = []
   assert.equal(pasted.updated(), undefined)
+  pasted.lists.current = ['目录1#2'] // pasted after the opened one was deleted: the same name and settings, another list
+  assert.equal(pasted.updated(), undefined)
+  pasted.lists.current = ['目录1']
+  assert.equal(pasted.updated(), false)
   for (const command of ['.uno:EditCurIndex', '.uno:InsertMultiIndex']) {
     const one = editor(['目录1']), args = [{ name: 'a' }]
     assert.ok(one.commands.includes(command), command)
@@ -404,11 +416,15 @@ test('tags in a comment of the XML are no tags', async () => {
   const note = `<!-- ${mark('begin')}${code(' TOC \\o "1-3" ')}${mark('separate')} -->`, tail = p(text('正文') + on(5))
   const two = remark(5, '第一句', '第二句'), file = await docx(p(text('前')) + note + opened + tail, two)
   assert.ok((await commentsOf(await holdFields(file))).includes(two))
-  await restored(p(text('前')) + note + opened + tail, p(text('前')) + note + list(WRITER, ...writtenEntries) + tail, p(text('前')) + opened + tail)
+  const clean = p(text('前')) + list(WRITER, ...writtenEntries) + tail
+  await restored(p(text('前')) + note + opened + tail, clean, p(text('前')) + opened + tail)
+  // Saved with a comment, an instruction or CDATA, which Writer never does, the part stays as it is, outside the list as well.
+  for (const odd of [note, '<?word keep?>', p(run('<w:t><![CDATA[甲&乙]]></w:t>'))]) await untouched(p(text('前')) + opened + tail, odd + clean)
   // In an entry, and in front of a number that is no field of a list.
   const inside = '<!-- <w:t>12</w:t> -->'
   const was = ownEntries.map(xml => xml.replace('</w:t>', '</w:t>' + inside)), now = same.map(([target, title, number]) => link(target, page(target, run(`<w:t>${title}</w:t>${inside}<w:tab/><w:t>${number}</w:t>`))))
-  await restored(list(TOC, ...was), list(WRITER, ...now), opened)
+  await restored(list(TOC, ...was), list(WRITER, ...writtenEntries), opened)
+  await untouched(opened, list(WRITER, ...now))
   const sequence = p(field(' SEQ 图 \\* ARABIC ', text('1')))
   assert.match(holdFieldText(note + sequence, 'word/document.xml'), /SEQ 图/)
   assert.match(holdFieldText(note.replace('<!-- ', '<w:p><w:r><w:t><![CDATA[').replace(' -->', ']]></w:t></w:r></w:p>') + sequence, 'word/document.xml'), /SEQ 图/)
@@ -416,7 +432,7 @@ test('tags in a comment of the XML are no tags', async () => {
 test('a code and words in CDATA are read', async () => {
   const cdata = value => `<![CDATA[${value}]]>`, TEXT = ' TOC \\o "2-3" \\h \\z '
   await restored(list(cdata(TEXT), ...ownEntries), list(WRITER, ...writtenEntries), opened)
-  await restored(opened, list(WRITER, ...same.map(([target, title, number]) => written(target, cdata(title), number))))
+  await untouched(opened, list(WRITER, ...same.map(([target, title, number]) => written(target, cdata(title), number))))
   await restored(list(TOC, ...same.map(([target, title, number]) => entry(target, cdata(title), number))), list(WRITER, ...writtenEntries), opened)
   assert.equal((await save(opened, list(TOC, ...same.map(([target, title, number]) => entry(target, cdata(title), number))))).same, true)
 })

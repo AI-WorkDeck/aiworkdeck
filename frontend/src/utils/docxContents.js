@@ -19,7 +19,7 @@ export const isContentsName = name => name.startsWith(PLACE)
 
 const plain = text => text.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&apos;', "'").replaceAll('&amp;', '&')
 const escaped = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-/** The same XML for reading with patterns: no tags in comments or processing instructions, and no CDATA sections. Writer writes none of them. */
+/** The same XML for reading with patterns, never for writing: no tags in comments or processing instructions, and no CDATA sections. Writer writes none of them. */
 export function legible(xml) {
   if (!xml.includes('<!') && !xml.includes('<?', 1)) return xml
   const kept = []
@@ -289,8 +289,8 @@ function restore(xml, opened, kept) {
     if (!match) continue
     left.delete(match.was)
     const { was: { code, entries }, found, count } = match
-    // An update gives the entries other targets. Without any, only a list that still has every entry is the opened one.
-    const most = Math.max(list.entries.length, entries.length), enough = own === match.was || (list.entries.some(one => one.target) ? count * 2 >= most : count === most)
+    // An update gives the entries other targets. Without any, or when a list is gone, only one that still has every entry is the opened one.
+    const most = Math.max(list.entries.length, entries.length), enough = own === match.was || (kept && list.entries.some(one => one.target) ? count * 2 >= most : count === most)
     let ownCode = enough && list.at >= 0 && code && list.code !== code
     list.entries.forEach((now, i) => {
       const edited = own === match.was && list.entries.length === entries.length && !found[i] ? fieldsAfter(now, entries[i]) : undefined
@@ -313,7 +313,9 @@ function restore(xml, opened, kept) {
 export async function restoreContents(bytes, opened, current, sound, kept) {
   const lists = [...opened || []].filter(isContentsName).flatMap(name => JSON.parse(name.slice(PLACE.length)))
   if (!lists.length) return bytes
-  const xml = legible(await current()), restored = restore(xml, lists, kept)
+  const xml = await current()
+  if (legible(xml) !== xml) return bytes
+  const restored = restore(xml, lists, kept)
   if (restored === xml || !await sound(restored)) return bytes
   return rewriteEntry(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), DOCUMENT, () => restored)
 }

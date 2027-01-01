@@ -626,7 +626,7 @@ function listSettings(model) {
       for (const name of ['Level', 'CreateFromOutline', 'CreateFromMarks', 'CreateFromLevelParagraphStyles', 'CreateFromChapter']) {
         try { kept.push(name + '=' + list.getPropertyValue(name)); } catch (e) {} // not every kind of list has it
       }
-      settings.set(list.getName(), kept.join());
+      settings.set(list.getName(), { kept: kept.join(), list: list });
     }
   } catch (e) { log('lists not read: ' + errStr(e)); return null; }
   return settings;
@@ -637,8 +637,9 @@ function listsUpdated() {
   if (!opened || opened.updated) return opened ? true : undefined;
   const now = listSettings(xModel);
   if (!now || !opened.settings) return undefined;
-  if (Array.from(opened.settings).some(function ([name, kept]) { return now.has(name) && now.get(name) !== kept; }) || Array.from(now.keys()).some(function (name) { return !opened.settings.has(name); })) return true;
-  return now.size === opened.settings.size ? false : undefined;
+  if (Array.from(opened.settings).some(function ([name, was]) { return now.has(name) && now.get(name).kept !== was.kept; }) || Array.from(now.keys()).some(function (name) { return !opened.settings.has(name); })) return true;
+  // A list pasted after the opened one was deleted takes over its name.
+  return now.size === opened.settings.size && Array.from(opened.settings).every(function ([name, was]) { return zetajs.sameUnoObject(now.get(name).list, was.list); }) ? false : undefined;
 }
 
 // On the frame of every loaded document. A provider of its own: the one for comments keeps its fixed list of commands.

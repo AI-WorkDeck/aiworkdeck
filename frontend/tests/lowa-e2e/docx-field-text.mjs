@@ -58,7 +58,14 @@ async function read(bytes) {
 }
 
 // The product has no command of its own that updates a table of contents: the native menu does it. A test asks the engine.
-const updateIndex = `update_index(q) { const index = xModel.getDocumentIndexes().getByIndex(0); if (q.remove) { index.dispose(); return { success: true } } if (q.level) index.setPropertyValue('Level', shortAny(q.level)); index.update(); return { success: true, text: index.getAnchor().getString() }; },`
+const updateIndex = `update_index(q) {
+  const cursor = ctrl.getViewCursor(), text = xModel.getText();
+  if (q.take) { cursor.gotoRange(text.getStart(), false); cursor.gotoRange(text.getEnd(), true); globalThis.taken = ctrl.getTransferable(); return { success: true } }
+  if (q.put) { if (q.over) { cursor.gotoRange(text.getStart(), false); cursor.gotoRange(text.getEnd(), true) } else cursor.gotoEnd(false); ctrl.insertTransferable(globalThis.taken); return { success: true } }
+  const lists = xModel.getDocumentIndexes(), all = Array.from({ length: lists.getCount() }, (_, i) => lists.getByIndex(i));
+  const index = q.without ? all.find(one => !one.getAnchor().getString().includes(q.without)) : all[0];
+  if (q.cut) { const entries = index.getAnchor().createEnumeration(); while (entries.hasMoreElements()) { const entry = entries.nextElement(); if (entry.getString().includes(q.cut)) { const line = entry.getText().createTextCursorByRange(entry.getStart()); line.gotoRange(entries.nextElement().getStart(), true); line.setString(''); return { success: true, text: index.getAnchor().getString() } } } return { success: false } }
+  if (q.remove) { index.dispose(); return { success: true } } if (q.level) index.setPropertyValue('Level', shortAny(q.level)); index.update(); return { success: true, text: index.getAnchor().getString() }; },`
 const server = await startServer({ patchServed: (url, body) => url.endsWith('/office_thread.js') ? Buffer.from(body.toString().replace('const EXEC = {', 'const EXEC = {\n' + updateIndex))
   : /^\/assets\/editor-.*\.js$/.test(url) ? Buffer.from(body.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"update_index"')) : body }), browser = await launchBrowser(await loadPuppeteer())
 let failed = 0
@@ -748,6 +755,30 @@ try {
       same(own(await codes(saved.bytes)), '1-1', 'saved')
       await open(saved.bytes)
       same(own(await codes((await save()).bytes)), '1-1', 'after a second save')
+    })
+    // With changes not recorded the opened list is gone at once, and its name is free for the next one.
+    const levels = async bytes => [...(await shape(bytes)).join('\n').matchAll(/\{(TOC[^:|}]*)/g)].map(m => m[1].match(/\\o "([^"]*)"/)?.[1]).join()
+    const low = list(' TOC \\o &quot;2-3&quot; \\h \\z ', [link('_Toc2', text('第一条 定义') + tab + page9('_Toc2')), link('_Toc3', text('第二条 价款') + tab + page9('_Toc3'))])
+    const around = xml => p(text('封面')) + xml + headings
+    for (const over of [true, false]) await check('a table of contents pasted ' + (over ? 'with the rest of another version over everything' : 'after the opened one was deleted') + ' keeps its own levels', async () => {
+      await open(await docx(around(contents['as Word writes it'])))
+      must((await call('update_index', { take: true })).success, 'not taken')
+      await open(await docx(around(low)))
+      await call('set_track_changes', { on: false })
+      if (!over) must((await call('update_index', { remove: true })).success, 'not removed')
+      must((await call('update_index', { put: true, over })).success, 'not pasted')
+      const saved = await save()
+      same(await levels(saved.bytes), '1-3', 'saved')
+      await open(saved.bytes)
+      same(await levels((await save()).bytes), '1-3', 'after a second save')
+    })
+    await check('the code of a deleted table of contents is not for the one that is left', async () => {
+      await open(await docx(around(list(' TOC \\o &quot;1-1&quot; \\h \\z ', [link('_Toc1', text('第一章 总则') + tab + page9('_Toc1'))]) + p(text('隔开')) + contents['as Word writes it'])))
+      await call('set_track_changes', { on: false })
+      must((await call('update_index', { remove: true, without: '第二条' })).success, 'not removed')
+      const left = await call('update_index', { cut: '第一条' })
+      must(left.success && /第一章/.test(left.text) && !/第一条/.test(left.text) && /第二条/.test(left.text), 'not cut ' + JSON.stringify(left))
+      same(await levels((await save()).bytes), '1-3', 'saved')
     })
   }
 } finally { await browser.close(); server.close() }
