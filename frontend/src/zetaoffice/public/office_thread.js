@@ -6129,13 +6129,13 @@ function commitCalcCellEdit(keepTyping) {
   try {
     const risk = calcCommitRisk(sel);
     if (risk) { log('commitCalcCellEdit: not committed, ' + risk); return false; }
-    const typed = calcEditInput.text, before = keepTyping && calcActiveCell();
+    const typed = calcEditInput.text, bare = calcEditInput.bare, before = keepTyping && calcActiveCell();
     postNativeKeys([{ key: 'RETURN' }]);
     if (nativeKeysPending) { log('commitCalcCellEdit: Enter was not applied'); return false; }
     if (calcCellEditState() !== false) { log('commitCalcCellEdit: the cell is still being edited'); return false; }
     calcEditInput = null;
     if (sel) restoreCalcSelectionAfterEnter(sel);
-    if (keepTyping) noteCalcResume(typed, before);
+    if (keepTyping) noteCalcResume(typed, before, bare);
     return true;
   } catch (e) { log('commitCalcCellEdit: ' + errStr(e)); return false; }
   finally { releaseUno(sel); }
@@ -6144,6 +6144,7 @@ function commitCalcCellEdit(keepTyping) {
 // { model, text } while an edit seen from its first key is open; text null when it cannot be followed (the edit was
 // opened by a double-click or F2, the caret was moved inside it). null: no cell
 // being edited. Read only to decide whether the save may press Enter for the user.
+// bare: the engine's own % was taken out of this edit (see calcResume.percent), so a second retry takes it out too.
 let calcEditInput = null;
 // After the retry link committed the cell (keepTyping), the next character would start a new entry and replace what was
 // just saved. So what was typed is kept, { model, text, place, content, percent }, and the next character or Backspace in that
@@ -6170,10 +6171,10 @@ function calcActiveCell() {
   } catch (e) { return null; }
   finally { releaseUno(cell, sheet, sel); }
 }
-function noteCalcResume(text, before) {
+function noteCalcResume(text, before, bare) {
   const at = calcActiveCell();
   if (at) calcResume = { model: xModel, text: text, place: at.place, content: at.content,
-    percent: at.percent && !(before && before.percent) && text.indexOf('%') >= 0 };
+    percent: at.percent && (!!bare || (!(before && before.percent) && text.indexOf('%') >= 0)) };
   else log('commitCalcCellEdit: the cell was not read, typing on starts a new entry');
 }
 // Is the cursor still on the closed cell the retry link committed, with the text it left there?
@@ -6211,7 +6212,7 @@ function trackCalcEditKeys(keys) {
     else if (CALC_EDIT_END_KEYS.has(k.key)) text = undefined;
     else if (text !== undefined) text = null; // an arrow, Home, F2...: the caret moved, or the edit ended
   }
-  calcEditInput = text === undefined ? null : { model: xModel, text: text };
+  calcEditInput = text === undefined ? null : { model: xModel, text: text, bare: !!(calcEditInput && calcEditInput.model === xModel && calcEditInput.bare) };
 }
 // LibreOffice takes input starting with = as a formula, and + or - too unless it is a plain number.
 function calcFormulaLike(text) {
@@ -6492,7 +6493,10 @@ function postNativeKeys(keys) {
       if (again.length && resume.percent) {
         const r = postNativeKeys(again);
         if (!r.success) { calcResume = resume; return r; }
-        if (calcCellEditState() === true) postNativeKeys([{ key: 'DELETE' }]); // the engine's own %, right behind the caret
+        if (calcCellEditState() === true) {
+          postNativeKeys([{ key: 'DELETE' }]); // the engine's own %, right behind the caret
+          if (calcEditInput) calcEditInput.bare = true;
+        }
         resume = null;
       } else keys = again.concat(keys);
       trackCalcEditKeys(keys);

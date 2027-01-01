@@ -312,6 +312,11 @@ try {
         await percentCell(); await type(first); await retry(); await type(rest); await leave(); check('percent cell: retry ' + first + ', then ' + rest, want)
       }
       await fresh(); await type('5%'); await retry(); await back(); await type('0%'); await leave(); check('retry 5%, Backspace, 0%', '0.5')
+      await fresh(); await type('5%07'); await leave(); const want = cellValue(disk, 'B3')
+      await fresh(); await type('5%'); await retry(); await type('0'); await retry(); await type('7'); await leave(); check('retry 5%, then 0, retry, then 7', want)
+      await fresh(); await type('12.5%%'); await leave(); const two = cellValue(disk, 'B3')
+      await fresh(); await type('12.5%'); await retry(); await type('%'); await leave(); check('retry 12.5%, then %', two)
+      for (const again of [false, true]) { await fresh(); await type('50%'); if (again) await retry(); await back(); await leave(); console.log('     50%' + (again ? ', retry' : '') + ', Backspace: B3 on disk=' + JSON.stringify(cellValue(disk, 'B3'))) }
     },
     // nothing typed after the retry: the cell stays as Enter would leave it, closed, nothing new to save, also after Esc
     'retry-then-nothing': async () => {

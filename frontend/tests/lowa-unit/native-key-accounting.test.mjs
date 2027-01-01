@@ -124,7 +124,7 @@ function worker(kind, opts = {}) {
     ${replaceSrc}
     ${loadSrc}
     };
-    return { EXEC, postNativeKeys, noteCalcResume, dropCalcResumeElsewhere, setCtrl(c) { ctrl = c }, getCtrl: () => ctrl, get model() { return xModel } };
+    return { EXEC, postNativeKeys, noteCalcResume, dropCalcResumeElsewhere, setCtrl(c) { ctrl = c }, getCtrl: () => ctrl, editInput: () => calcEditInput, get model() { return xModel } };
   })()`
   // (byte arrays are passed as plain Arrays: a Uint8Array from this realm fails the worker's instanceof checks)
   const w = vm.runInContext(script, env)
@@ -376,6 +376,18 @@ test('Calc, typing on after the retry link in a cell the commit made a percent c
   a.opts.refuses = false
   assert.equal(a.type('0')[1], undefined)
   assert.equal(a.st.applied.join(' '), '5 % DELETE 0')
+})
+test('Calc, the retry link pressed again in such a cell: the engine\'s % is taken out once more', () => {
+  const a = afterRetry('5%', '5%', true, { percent: false })
+  a.type('0')
+  assert.equal(a.w.editInput().text + a.w.editInput().bare, '5%0true')
+  a.type('RETURN'); a.at.content = '5%0'
+  a.w.noteCalcResume('5%0', { percent: true }, true)
+  a.type('7')
+  assert.equal(a.w.editInput().text, '5%07')
+  assert.equal(a.st.applied.join(' '), '5 % 0 DELETE 7')
+  a.type('RETURN', 'x')
+  assert.equal(a.w.editInput().bare, false, 'not carried into the next cell')
 })
 test('Calc, after the retry link: a first letter the engine refuses does not lose the text typed before', () => {
   const a = afterRetry('abc', 'abc')
