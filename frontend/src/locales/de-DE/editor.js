@@ -1236,4 +1236,6 @@ export default {
     }
   },
   quickstartEditorFailedTitle: "Der Editor konnte nicht installiert werden. Derzeit nur Vorschau möglich.",
+  resting: "Der Arbeitsspeicher reicht nicht aus, deshalb wurde diese Datei vorerst geschlossen. Klicken Sie, um weiterzuarbeiten",
+  restWaiting: "Wartet, bis die andere Seite fertig ist",
 }

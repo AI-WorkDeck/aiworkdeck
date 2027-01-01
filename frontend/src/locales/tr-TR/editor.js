@@ -1236,4 +1236,6 @@ export default {
     }
   },
   quickstartEditorFailedTitle: "Düzenleyici kurulamadı. Şimdilik yalnızca önizleme kullanılabilir.",
+  resting: "Bilgisayarın belleği yetersiz olduğu için bu dosya şimdilik kapatıldı. Düzenlemeye devam etmek için tıklayın",
+  restWaiting: "Diğer tarafın bitmesi bekleniyor",
 }

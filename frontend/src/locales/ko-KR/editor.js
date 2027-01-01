@@ -1236,4 +1236,6 @@ export default {
     }
   },
   quickstartEditorFailedTitle: "편집기를 설치하지 못해 지금은 미리 보기만 가능합니다.",
+  resting: "컴퓨터 메모리가 부족해 이 파일을 잠시 접어 두었습니다. 클릭하면 이어서 편집합니다",
+  restWaiting: "다른 쪽 수정이 끝나기를 기다리는 중",
 }
