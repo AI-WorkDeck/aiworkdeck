@@ -24,7 +24,7 @@ const PAGE = n => `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:ins
 const change = n => `<w:sectPrChange w:id="${n}" w:author="甲"><w:sectPr><w:titlePg/></w:sectPr></w:sectPrChange>`
 
 // A file: one object for each section, { 'header even': content, …, titlePg, extra }; content written twice is one part.
-async function docx(sections, { alternating = false, rels = {}, prefix = 'x', background = '', shown = false } = {}) {
+async function docx(sections, { alternating = false, rels = {}, prefix = 'x', background = '', shown = false, styles = STYLES } = {}) {
   const zip = new JSZip(), ids = []
   const all = sections.map(({ titlePg, type, extra = '', ...refs }) => '<w:sectPr>' + Object.entries(refs).map(([kind, content]) => {
     const [part, of] = kind.split(' '), name = part + (ids.length + 1), tag = part === 'header' ? 'hdr' : 'ftr'
@@ -36,7 +36,7 @@ async function docx(sections, { alternating = false, rels = {}, prefix = 'x', ba
   }).join('') + (type ? `<w:type w:val="${type}"/>` : '') + (titlePg ? '<w:titlePg/>' : '') + extra + '</w:sectPr>')
   zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>')
   zip.file('word/_rels/document.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${ids.map(([id, name]) => `<Relationship Id="${id}" Type="t" Target="${name}.xml"/>`).join('')}</Relationships>`)
-  zip.file('word/styles.xml', STYLES)
+  zip.file('word/styles.xml', styles)
   zip.file('word/settings.xml', `<w:settings ${NS}>${shown ? '<w:displayBackgroundShape/>' : ''}${alternating ? '<w:evenAndOddHeaders/>' : ''}</w:settings>`)
   zip.file('word/document.xml', `<w:document ${NS}>${background}<w:body>${all.map((x, i) => i < all.length - 1 ? `<w:p><w:pPr>${x}</w:pPr></w:p>` : x).join('')}</w:body></w:document>`)
   return zip.generateAsync({ type: 'uint8array' })
@@ -125,6 +125,10 @@ test('a first page that got an empty header for the engine loses only an empty o
   const own = { 'header default': HEAD, titlePg: true }, opened = await docx([{ ...own, 'header first': 'GIVEN' }])
   assert.deepEqual(await save(opened, await docx([{ ...own, 'header first': empty('Normal', '<w:widowControl w:val="false"/>') }])), ['header default'])
   assert.deepEqual(await save(opened, await docx([{ ...own, 'header first': HEAD }])), ['header default, header first'])
+  // Writer says it where a paragraph keeps its lines together, which they do unless the style says otherwise.
+  const together = { ...own, 'header first': empty('Normal', '<w:widowControl/><w:bidi w:val="0"/><w:jc w:val="start"/>') }
+  assert.deepEqual(await save(opened, await docx([together], { styles: STYLES.replace('<w:widowControl w:val="false"/>', '') })), ['header default'])
+  assert.deepEqual(await save(opened, await docx([together])), ['header default, header first'], 'not as the style has it')
 })
 test('with a section more or less only a kind no section had goes', async () => {
   const own = { 'header default': HEAD, 'footer default': FOOT }, blank = { ...own, 'header even': BLANK.header, 'footer even': BLANK.footer }

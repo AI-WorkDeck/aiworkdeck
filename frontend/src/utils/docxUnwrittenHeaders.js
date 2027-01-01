@@ -68,7 +68,11 @@ function childrenOf(xml) {
   }
   return found
 }
-const valuesOf = xml => Object.fromEntries([...xml.match(/^<[^>]*>/)[0].matchAll(/\s(w:\w+)="([^"]*)"/g)].map(([, name, value]) => [name, value]))
+/** The attributes of an element; one without any is switched on. */
+const valuesOf = xml => {
+  const all = [...xml.match(/^<[^>]*>/)[0].matchAll(/\s(w:\w+)="([^"]*)"/g)].map(([, name, value]) => [name, value])
+  return Object.fromEntries(all.length ? all : [['w:val', 'true']])
+}
 /** The paragraph properties of a style of the saved file, with those of the styles it is based on. */
 function styleOf(styles, id) {
   const chain = []
@@ -84,7 +88,7 @@ function styleOf(styles, id) {
   }
   return own
 }
-const PLAIN = { 'w:bidi': ['0', 'false'], 'w:jc': ['start', 'left'], 'w:spacing': ['0'], 'w:ind': ['0'], 'w:suppressLineNumbers': ['0', 'false'] }
+const PLAIN = { 'w:bidi': ['0', 'false'], 'w:jc': ['start', 'left'], 'w:spacing': ['0'], 'w:ind': ['0'], 'w:suppressLineNumbers': ['0', 'false'], 'w:widowControl': ['1', 'true'] }
 /** An empty paragraph as Writer makes it: nothing is set but what its style has, which Writer writes out again. */
 function isBlank(part, styles) {
   const own = inner(part).trim()
