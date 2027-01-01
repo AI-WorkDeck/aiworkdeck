@@ -315,8 +315,8 @@ class IntlPlatformCallSitesTest {
      * to {@link #sites()} if it is a new kind of request, and only then be counted here.
      */
     private static final Map<String, Map<String, Integer>> REGISTERED = new TreeMap<>(Map.of(
-            // builds every chat / background / writing / capture model
-            "service/ai/ChatModelFactory.java", Map.of("platform key", 15, "model client", 12),
+            // builds every chat / background / writing / capture model; one platform-key read only asks whether the channel carries reasoning levels
+            "service/ai/ChatModelFactory.java", Map.of("platform key", 16, "model client", 12),
             // the /chat/completions transport itself
             "service/ai/OpenRouterStreamingChatModel.java", Map.of("model endpoint", 1),
             "service/ai/DecisionAssistService.java", Map.of("platform key", 1, "model endpoint", 1, "settings on a direct request", 1),

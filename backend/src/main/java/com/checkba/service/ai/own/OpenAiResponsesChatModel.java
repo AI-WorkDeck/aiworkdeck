@@ -115,6 +115,7 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
     private final String apiKey;
     private final String modelName;
     private volatile boolean oneShot;
+    private volatile String effort;
     private volatile boolean summaryRejected;
 
     public OpenAiResponsesChatModel(String apiKey, String baseUrl, String modelName, Duration timeout) {
@@ -139,6 +140,12 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
     @Override
     public String modelName() {
         return modelName;
+    }
+
+    /** The level the user picked for a normal turn; null sends none. Small requests always use low. */
+    OpenAiResponsesChatModel effort(String level) {
+        this.effort = level;
+        return this;
     }
 
     @Override
@@ -331,10 +338,12 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
         include.add("reasoning.encrypted_content");
 
         boolean smallRequest = oneShot || maxOutputTokens != null;
-        if (smallRequest) {
-            root.putObject("reasoning").put("effort", "low");
-        } else if (requestSummary) {
-            root.putObject("reasoning").put("summary", "auto");
+        String level = smallRequest ? "low" : effort;
+        if (level != null) {
+            root.putObject("reasoning").put("effort", level);
+        }
+        if (!smallRequest && requestSummary) {
+            root.withObject("/reasoning").put("summary", "auto");
         }
         if (maxOutputTokens != null) {
             int effectiveMax = Math.max(1, maxOutputTokens) + SMALL_REASONING_HEADROOM;

@@ -197,13 +197,17 @@ class AgentOrchestratorOwnAccountTest {
     }
 
     private void send(String conversation, String model) {
+        orchestrator.handleUserMessage(request(conversation, model), 7L);
+    }
+
+    private static AiAgentController.AgentChatRequest request(String conversation, String model) {
         AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
         request.setProjectId(1L);
         request.setConversationId(conversation);
         request.setMessage("hello");
         request.setModel(model);
         request.setMode("AGENT");
-        orchestrator.handleUserMessage(request, 7L);
+        return request;
     }
 
     /** Waits for the run to end. A run waiting to retry has not ended, so a hidden retry shows up here or in the counts. */
@@ -231,6 +235,24 @@ class AgentOrchestratorOwnAccountTest {
         assertEquals(1, events.stream().filter("error"::equals).count());
         assertEquals(1, ownRequests.size(), "no automatic retry on the user's account");
         assertEquals(0, officialRequests.get(), "never moved to official AI");
+    }
+
+    /** The picked reasoning level goes out with the turn, and only on a model that takes one. */
+    @ParameterizedTest
+    @CsvSource(value = {"openai,high,high", "openai,none,none", "openai,extreme,none", "deepseek,high,none"})
+    void thePickedReasoningLevelIsSentWhenTheModelTakesIt(String provider, String picked, String sent) throws Exception {
+        if (provider.equals("openai")) account.useOpenAi();
+        status = 401;
+        body = "{\"error\":{\"message\":\"no\"}}";
+        AiAgentController.AgentChatRequest request = request("own-effort-" + provider + picked, null);
+        request.setReasoningEffort(picked.equals("none") ? null : picked);
+        orchestrator.handleUserMessage(request, 7L);
+        settle(request.getConversationId());
+
+        assertEquals(1, ownRequests.size());
+        JsonNode asked = ownRequests.get(0);
+        assertEquals(sent, asked.path("reasoning").path("effort").asText("none"), asked.toString());
+        assertTrue(asked.path("reasoning_effort").isMissingNode(), asked.toString());
     }
 
     @Test

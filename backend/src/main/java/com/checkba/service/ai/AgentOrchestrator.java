@@ -4099,6 +4099,19 @@ public class AgentOrchestrator {
         }
     }
 
+    /** 律师选的思考强度；没选、智能挑的模型、或这一轮的模型带不上时，用路由给的。 */
+    private String pickedEffort(AiAgentController.AgentChatRequest request, SmartModelRouter.RouteDecision route) {
+        String picked = request.getReasoningEffort();
+        if (picked == null || picked.isBlank() || route.routed()) return route.reasoningEffort();
+        try {
+            if (chatModelFactory.reasoningEfforts(route.effectiveModelId()).contains(picked)) return picked;
+        } catch (RuntimeException e) {
+            // the model call itself reports what is wrong with the account
+            log.warn("Could not check reasoning levels for {}", route.effectiveModelId(), LogSafe.trace(e));
+        }
+        return route.reasoningEffort();
+    }
+
     /** The user's own account: no tiers and no scoring, just the account's model for this request (dev-board#2863). */
     private SmartModelRouter.RouteDecision ownAccountRoute(String requested) {
         String model = chatModelFactory.resolveEffectiveModelId(requested);
@@ -5151,7 +5164,7 @@ public class AgentOrchestrator {
             if (chatModelFactory.usesProviderCatalog() && agentMode != AgentMode.ASK) {
                 chatModelFactory.ensureToolCapableModel(effectiveModelId);
             }
-            guard.reasoningEffortOverride = routeDecision.reasoningEffort();
+            guard.reasoningEffortOverride = pickedEffort(request, routeDecision);
             // The website no longer offers the picked model: say which one answers instead (dev-board#2286)
             if (!guard.assignmentRun && chatModelFactory.pickReplaced(request.getModel())) {
                 sendTextDelta(guard, "> " + com.checkba.service.pack.PackText.get("modelUnavailableSwitch")
@@ -7241,7 +7254,7 @@ public class AgentOrchestrator {
             if (guard != null && guard.localOnly && localModelCheck == null) throw new LocalModelCheck.NotLocalException();
             StreamingChatLanguageModel currentModel = guard != null && guard.localOnly
                     ? localModelCheck.require(modelId, () -> chatModelFactory.getStreamingChatModel(modelId))
-                    : chatModelFactory.getStreamingChatModel(modelId);
+                    : resolveStreamingModel(modelId, guard);
             // Reading attachments and compacting take time: a region lost since the start of the round gives another model
             // here under the old name. Answered in onError, which switches openly (dev-board#2989).
             if (chatModelFactory.regionReplacement(modelId, com.checkba.service.ai.context.ChatMessageText.containsImage(messages)) != null) {

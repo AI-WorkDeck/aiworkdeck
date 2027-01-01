@@ -130,6 +130,16 @@ public enum OwnAiProvider {
         return fromId(providerId).map(OwnAiProvider::hasImageModel).orElse(false);
     }
 
+    /**
+     * Reasoning levels the user may pick for this model; empty = no choice. Only providers whose own documentation lists
+     * the values: Haiku runs with thinking off here, and the other services take whatever model the user typed in.
+     */
+    public List<String> reasoningEfforts(String modelId) {
+        boolean offered = this == OPENAI
+                || this == CLAUDE && modelId != null && !modelId.toLowerCase(java.util.Locale.ROOT).contains("haiku");
+        return offered ? List.of("low", "medium", "high") : List.of();
+    }
+
     public List<ModelOption> models() {
         if (this == OPENROUTER) {
             return Arrays.stream(AllowedModels.values())
