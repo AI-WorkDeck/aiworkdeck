@@ -182,7 +182,7 @@ function installNotices() {
     ] : []),
     ['engine', '.libre-engine-notice', [() => set({ engineNotice: '编辑器已重新打开' }), () => set({ engineNotice: long }), () => set({ engineNotice: '' })]],
     ['open-notice', '.libre-open-notice', [() => set({ openNoticeClosed: false, openNotice: { kinds: ['comment'] } }), () => set({ openNotice: { kinds: ['text', 'revision', 'comment', 'link', 'picture', 'toc'], savedBefore: true } }),
-      () => set({ openNotice: { unverified: true } }), () => set({ openNotice: null, revisionsNotShown: true }), () => set({ revisionsNotShown: false })]],
+      () => set({ openNotice: { unverified: true } }), () => set({ openNotice: null, revisionsNotShown: true }), () => set({ openNotice: null, revisionsNotShown: false })]],
     ['restart-tasks', '.restart-recovery, .status-bar .status-item', [() => { host.restartPendingTasks = [{ conversationId: 'a' }] }, () => { host.restartPendingTasks = 'abcdefghijklmnopq'.split('').map(conversationId => ({ conversationId })) }, () => { host.restartPendingTasks = [] }]],
     ['assistant', '.afb', [() => { host.assistants = [{ id: 'a', name: '合同助理' }] }, () => { host.activeFileLeft.savedToMatter = { fileId: 2, projectId: 2, projectName: '示例案件' } }, () => { host.assistants = []; host.activeFileLeft.savedToMatter = null }]],
   ]
