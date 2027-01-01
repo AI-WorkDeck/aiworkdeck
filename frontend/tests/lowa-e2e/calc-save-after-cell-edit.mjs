@@ -246,6 +246,75 @@ try {
       await saveCommitting(false); check('composition finished, then Cmd+S without leaving the cell', '1中')
     },
   })
+  // The retry link commits the open cell too, and then gives the keyboard back to the document (keepTyping): typing on
+  // continues the text of that cell. Each pair is compared with the same text typed in one go, so a number, a date or
+  // an auto-completed entry ends the way it does without the retry.
+  const retry = async () => {
+    const r = await exec('get_doc_kind', { settle: true, commitCell: true, keepTyping: true })
+    if (r.committedCell || await dirty()) await save()
+    return r
+  }
+  const same = (label, actual, expected) => { const ok = actual === expected; results.push([label, ok, actual, expected]); console.log((ok ? 'ok   ' : 'FAIL ') + label + ': ' + JSON.stringify(actual) + ' want ' + JSON.stringify(expected)) }
+  const leave = async () => { await page.keyboard.press('Enter'); await saveIfDirty() }
+  const back = async () => { await page.keyboard.press('Backspace'); await exec('get_ui_state', {}); await pause(60) }
+  const editing = async () => (await exec('debug_selected_range')).editing
+  const fill = (cell, text) => exec('sheet_write_cells', { startCell: cell, rows: [[text]] })
+  Object.assign(cases, {
+    'retry-then-type': async () => {
+      for (const [first, rest, above] of [['zqbfkqz', 'zqbfmqz'], ['1.0', '5'], ['3-1', '2'], ['007', '1'], ['5%', '0'], ['Ap', 'ril', 'Apple'], ['a b ', 'c'], ["'01", '2']]) {
+        const before = async () => { await fresh(); if (above) await fill('B2', above) }
+        await before(); await type(first + rest); await leave(); const want = cellValue(disk, 'B3')
+        await before(); await type(first); const r = await retry()
+        same('retry ' + first + ': committed', r.committedCell, true)
+        const kept = cellValue(disk, 'B3')
+        same('retry ' + first + ': the cell is closed', await editing(), false)
+        await retry(); await type(rest); await leave()
+        same('retry ' + first + ', then ' + rest + ' (the file had ' + kept + ')', cellValue(disk, 'B3'), want)
+      }
+    },
+    'retry-then-type-more': async () => {
+      await fresh(); await ime('ceshi', '测试'); await retry(); await ime('wenzi', '文字'); await retry(); await type('ab'); await leave()
+      check('Chinese, retry, Chinese, retry, letters', '测试文字ab')
+      await fresh(); await type('abc'); await retry(); await back(); await type('d'); await leave()
+      check('retry, Backspace, typing on', 'abd')
+      const long = 'abcdefghi '.repeat(30)
+      await fresh(); await exec('insert_at_cursor', { text: long }); await retry()
+      const t0 = Date.now(); await type('z'); console.log('     typing on after ' + long.length + ' characters: ' + (Date.now() - t0) + ' ms')
+      await leave(); check('retry after a long text, typing on', long + 'z')
+    },
+    // nothing typed after the retry: the cell stays as Enter would leave it, closed, nothing new to save, also after Esc
+    'retry-then-nothing': async () => {
+      for (const text of ['abc', '1.0', '2027-03-01']) {
+        await fresh(); await type(text); await leave(); const want = cellValue(disk, 'B3')
+        await fresh(); await type(text); await retry(); check('retry ' + text + ', nothing typed after it', want)
+        await pause(1500)
+        same('retry ' + text + ': closed and nothing new to save', JSON.stringify([await editing(), await dirty(), await lastCellEdit()]), '[false,false,false]')
+        await page.keyboard.press('Escape'); await pause(300); await save(); check('retry ' + text + ', Esc', want)
+        await type('x'); await leave(); check('retry ' + text + ', Esc, then typing starts a new entry', 'x')
+      }
+    },
+    // the user went elsewhere, changed the cell another way, or was not typing in a cell: nothing of the retry is left
+    'retry-not-continued': async () => {
+      await fresh(); await type('abc'); await retry(); await page.mouse.click(...D6); await pause(600); await page.mouse.click(...B3); await pause(600)
+      await type('x'); await leave(); check('retry, a click on another cell and back, typing', 'x')
+      await fresh(); await type('abc'); await retry(); await page.mouse.click(...D6); await type('x'); await leave()
+      check('retry, a click on another cell, typing', 'abc'); checkAt('retry, a click on another cell, typing', 'D6', 'x')
+      await fresh(); await type('abc'); await retry(); await fill('B3', 'other'); await type('x'); await leave()
+      check('retry, the cell changed by something else, typing', 'x')
+      await fresh(); await fill('B3', 'old'); await retry(); same('retry with no cell being typed into opens none', await editing(), false)
+      await type('x'); await leave(); check('retry with no cell being typed into, typing', 'x')
+      await fresh(); await type('=1+1'); const r = await retry(); same('retry on a formula does not commit it', r.code, 'CELL_EDIT_NOT_ENDED')
+      await type('+1'); await leave(); check('retry on a formula, typing on', '3')
+    },
+    'retry-in-range': async () => {
+      await fresh(); await leaveB3()
+      await page.mouse.move(...B3); await page.mouse.down(); await page.mouse.move(B3[0], B3[1] + 20, { steps: 4 })
+      await page.mouse.move(B3[0], B3[1] + 40, { steps: 4 }); await page.mouse.up(); await pause(400)
+      await type('9'); await page.keyboard.press('Enter'); await pause(200)
+      await type('1'); await retry(); await type('2'); await page.keyboard.press('Enter'); await type('3'); await leave()
+      checkAt('retry in a marked range, typing on', 'B4', '12'); checkAt('then Enter moves on inside it', 'B5', '3'); checkAt('the cell before', 'B3', '9')
+    },
+  })
   const selected = Object.entries(cases).filter(([name]) => !ONLY.length || ONLY.includes(name))
   assert.ok(selected.length, 'no such case: ' + ONLY)
   for (let round = 1; round <= ROUNDS; round++)
