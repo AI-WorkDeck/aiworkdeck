@@ -19,7 +19,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  classifyLoadFailure, shouldSelfHealLoadFailure, loadBudgetMs, openFailureOf, STATUS_OPEN_FAILED,
+  classifyLoadFailure, shouldSelfHealLoadFailure, loadBudgetMs, reopenBudgetMs, openFailureOf, STATUS_OPEN_FAILED,
   DIAG_DOC_REJECTED, DIAG_LOAD_TIMEOUT, DIAG_DOC_ENCRYPTED, isEncryptedOoxml,
 } from '../../src/utils/editorLoadFailure.js'
 import { createAuthorNameResolver } from '../../src/utils/editorAuthor.js'
@@ -37,13 +37,13 @@ function loadOptions() {
     'getFileBytesUrl', 'getCurrentUser', 'createRelayExecutor',
     'webviewTransport', 'iframeTransport', 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar',
     'getAuthHeaders', 'host', 'classifyLoadFailure', 'shouldSelfHealLoadFailure',
-    'createAuthorNameResolver', 'loadBudgetMs', 'openFailureOf', 'STATUS_OPEN_FAILED', 'DIAG_DOC_REJECTED', 'DIAG_DOC_ENCRYPTED', 'isEncryptedOoxml', body)
+    'createAuthorNameResolver', 'loadBudgetMs', 'reopenBudgetMs', 'openFailureOf', 'STATUS_OPEN_FAILED', 'DIAG_DOC_REJECTED', 'DIAG_DOC_ENCRYPTED', 'isEncryptedOoxml', body)
   return factory(() => import('../../src/utils/officeEncryption.js'), () => import('../../src/utils/legacyOfficeDecrypt.js'),
     (...args) => HARNESS.createFile(...args), (id) => '/upload/' + id, ...Object.values(barriers), (id) => '/download/' + id, () => ({ name: '测试用户' }),
     null, null, null, null, null, null, null,
     { zetaoffice: { getEditor: async () => ({ kind: 'iframe', url: 'about:blank' }) } },
     classifyLoadFailure, shouldSelfHealLoadFailure, createAuthorNameResolver,
-    loadBudgetMs, openFailureOf, STATUS_OPEN_FAILED, DIAG_DOC_REJECTED, DIAG_DOC_ENCRYPTED, isEncryptedOoxml)
+    loadBudgetMs, reopenBudgetMs, openFailureOf, STATUS_OPEN_FAILED, DIAG_DOC_REJECTED, DIAG_DOC_ENCRYPTED, isEncryptedOoxml)
 }
 const HARNESS = { createFile: async () => { throw new Error('createFile not stubbed') } }
 const OPTIONS = loadOptions()
@@ -350,6 +350,13 @@ test('预览条上的「重新加载」：卡住或判定打不开时出现，�
   assert.equal(visible({ noWebGL: true, stuck: true }), false, '没有 WebGL：重启没有意义')
   // 模板接线：按钮真的绑在这个判据和 retryLoad 上
   assert.match(SRC, /<view v-if="stripReloadVisible" class="libre-loading-retry libre-strip-reload" @click="retryLoad">/)
+})
+
+// dev-board#3178: an engine that could not start is a failure, not a file that takes long to open.
+test('the preview strip says that the engine could not start, before it says that opening takes long', () => {
+  const strip = SRC.slice(SRC.indexOf('class="libre-preview-strip"'), SRC.indexOf('v-if="stripReloadVisible"'))
+  assert.match(strip, /v-else-if="bootFailReason"[^>]*role="alert">\{\{ bootFailText \}\}/)
+  assert.ok(strip.indexOf('v-else-if="bootFailReason"') < strip.indexOf('v-else-if="stuck"'), 'a failed start also sets stuck')
 })
 
 test('卡住满 30s：亮出出路并打一行带文件类型/大小/耗时的日志（只打一次）', (t) => {
