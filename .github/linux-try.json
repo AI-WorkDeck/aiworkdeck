@@ -1,0 +1,6 @@
+{
+  "items": [
+    {"commit": "446eaa40c5fc757c32f60443122a16c9cee44139",
+     "tests": "LocalCoreBootstrapTest,LocalCorePersistenceContractTest,VaultLocalAiEgressTest"}
+  ]
+}
