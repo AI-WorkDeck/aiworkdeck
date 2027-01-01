@@ -1,8 +1,8 @@
 {
   "items": [
     {
-      "commit": "41d814f01ade9fc917bd978b6d886f6a86085d47",
-      "tests": "OfficeSaveGuardTest,OfficePackageLossTest"
+      "commit": "87bac5aad7614400044899fb88139e7a8b5cbf10",
+      "tests": "RecentConversations*Test,ProjectConversationSummaryQueryTest,ClientMemberRoutesTest,AiBlockedReadersTest,ProjectMember*Test"
     }
   ]
 }
