@@ -9,6 +9,7 @@ import { addEntry, rewriteEntry } from './docxAppProps.js'
 //  - it counts words of a tracked deletion as still there, and writes nothing to a document property, so Word shows the old words.
 // So the data goes out as it was in the opened file, with the words of the controls the user has changed. The engine also
 // puts the data in place of the words a control held; those come back too when nobody typed there.
+// Tracked changes among those words would not: a control that has any is opened with a path the engine finds nowhere.
 
 const DATA = 'custom data\0'
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
@@ -53,6 +54,7 @@ export function boundControls(xml) {
           one.kind = name
           if (name === 'date') Object.assign(one, { date: a['w:fullDate'] || '', day: [m.index, m.index + all.length] })
         } else if (name === 'storeMappedDataAs') one.as = a['w:val']
+        else if (name === 'dateFormat') one.format = a['w:val'] || ''
         else if (name === 'listItem') one.items.push([a['w:displayText'] ?? a['w:value'], a['w:value']])
         else if (name === 'checked') one.checked = /^(?:1|true|on)$/.test(a['w14:val'])
         else if (name === 'sdtContent' && !empty) { content = 1; one.from = m.index + all.length }
@@ -73,6 +75,18 @@ export function boundControls(xml) {
   }
   return controls
 }
+
+const HELD = /(<(?:w|w15):dataBinding\s[^>]*?w:xpath=["'])\/awd_held(?=\/)/g
+/**
+ * A part for the editor: bound controls with tracked changes in them do not find their data, so the engine leaves their
+ * words alone. The mark stands in the path: with an id it does not know, the engine tries the path on every data store.
+ */
+export function holdBindings(xml) {
+  const cuts = boundControls(xml).filter(({ from, to }) => from && /<w:(?:ins|del|moveFrom|moveTo)\s/.test(xml.slice(from, to))).flatMap(control => control.cuts)
+  for (const [from, to] of cuts.sort((a, b) => b[0] - a[0])) xml = xml.slice(0, from) + xml.slice(from, to).replace(/(\sw:xpath\s*=\s*["'])(?=\/)/, '$1/awd_held') + xml.slice(to)
+  return xml
+}
+export const releaseBindings = xml => xml.replace(HELD, '$1')
 
 /**
  * Where the value stands that a binding names: { value, put(text) }, null when there is none, or undefined when the
@@ -149,11 +163,23 @@ async function dataText(entry) {
   return new TextDecoder(label).decode(bytes).replace(/^(\s*<\?xml\s[^?]*encoding=["'])(?!utf-8)[^"']+/i, '$1UTF-8')
 }
 
-// The data stores of a package by their id, in the order the document names them, `linked` when the relationship to the id is there.
+// The engine may write a bound control as two, one inside the other, and Word does not open such a file. The inner one
+// says nothing but the binding of the outer one: its words go to the outer one.
+function unnested(xml) {
+  const controls = boundControls(xml), cuts = []
+  for (const { from, to, store, path } of controls) {
+    const start = from ? xml.lastIndexOf('<w:sdt>', from) : -1, end = '</w:sdtContent>'
+    if (start < 0 || !/^<w:sdt><w:sdtPr><w:dataBinding\s[^>]*\/><\/w:sdtPr><w:sdtContent>$/.test(xml.slice(start, from)) || !xml.startsWith(end, to - end.length)) continue
+    if (controls.some(outer => outer.from <= start && outer.to > to && outer.store === store && outer.path === path)) cuts.push([start, from], [to - end.length, to + '</w:sdt>'.length])
+  }
+  for (const [from, to] of cuts.sort((a, b) => b[0] - a[0])) xml = xml.slice(0, from) + xml.slice(to)
+  return xml
+}
+
+// The data stores of a package by their id, `linked` when the relationship to the id is there.
 async function stores(zip) {
-  const all = new Map(), document = await zip.file('word/_rels/document.xml.rels')?.async('string') || ''
-  const order = name => (document.indexOf(name) + 1 || Infinity)
-  for (const name of Object.keys(zip.files).sort((a, b) => Math.sign(order(a) - order(b)) || 0)) {
+  const all = new Map()
+  for (const name of Object.keys(zip.files)) {
     const n = /^customXml\/item(\d+)\.xml$/.exec(name)?.[1]
     if (!n) continue
     const rels = zip.file(`customXml/_rels/item${n}.xml.rels`)
@@ -165,18 +191,16 @@ async function stores(zip) {
   return all
 }
 
-// A binding without a store is to the first one that has its path (Word goes by the order of the relationships).
-// `shown`: the values of all of them, for the engine shows another one; `items` gets their data.
-async function findStore(control, all, zip, items) {
-  if (control.store) return
-  control.shown = []
+// The stores that have the path of a binding which names none, as [id, value]; `items` gets their data.
+async function placesOf({ path, names }, all, zip, items) {
+  const places = []
   for (const id of new Set([...Object.keys(items || {}), ...all.keys()])) {
-    const place = all.has(id) && dataAt(items?.[id] ?? await dataText(zip.file(all.get(id).name)), control.path, control.names)
+    const place = all.has(id) && dataAt(items?.[id] ?? await dataText(zip.file(all.get(id).name)), path, names)
     if (!place) continue
-    control.store ||= id
-    control.shown.push(place.value)
+    places.push([id, place.value])
     if (items?.[id] === null) items[id] = await dataText(zip.file(all.get(id).name))
   }
+  return places
 }
 
 const DAY = /^(\d{4})-(\d\d)-(\d\d)(?:T[\d:.]*Z?)?$/
@@ -184,12 +208,21 @@ export const isDataName = name => name.startsWith(DATA)
 
 /** What readDocxBaseline keeps of the bound controls: their words, and the data they are bound to. */
 export async function dataNames(zip) {
-  const opened = { items: {}, words: {}, dates: {} }, all = await stores(zip)
+  const opened = { items: {}, words: {}, dates: {}, loose: {} }, all = await stores(zip)
   for (const [id, { linked }] of all) if (linked) opened.items[id] = null
   let bound = false
-  for (const part of Object.keys(zip.files).filter(name => STORY.test(name))) for (const control of boundControls(await zip.file(part).async('string'))) {
+  const controls = []
+  for (const part of Object.keys(zip.files).filter(name => STORY.test(name))) controls.push(...boundControls(await zip.file(part).async('string')))
+  // Which of several stores Word takes for a binding that names none follows no rule to rely on: it is the one that says
+  // what the control holds here. Without such a one the binding stays as it is, unless the user types there.
+  for (const control of controls.filter(({ store }) => !store)) {
+    const { text, kind, date, path } = control, places = await placesOf(control, all, zip, opened.items)
+    const own = places.length > 1 ? places.find(([, value]) => value.trim() === text.trim() || (kind === 'date' && DAY.test(value) && value.slice(0, 10) === date.slice(0, 10))) : places[0]
+    if (places.length && !opened.loose[path]?.sure) opened.loose[path] = { id: (own || places[0])[0], sure: !!own }
+  }
+  for (const control of controls) {
     bound = true
-    await findStore(control, all, zip, opened.items)
+    control.store ||= opened.loose[control.path]?.id || ''
     const { store, path, text, kind, date } = control
     const key = store + '\n' + path
     ;(opened.words[key] ||= []).push(text)
@@ -199,9 +232,23 @@ export async function dataNames(zip) {
   return !bound && [...all.values()].every(({ linked }) => linked) ? [] : [DATA + JSON.stringify(opened)]
 }
 
+// The day that words name in a date format of numbers, as "2027-01-09"; undefined when Word would not show that day in these very words.
+function dayIn(text, format = '') {
+  const order = [], number = { yyyy: '(\\d{4})', MM: '(\\d\\d)', dd: '(\\d\\d)', M: '([1-9]\\d?)', d: '([1-9]\\d?)' }
+  const pattern = format.replace(/'([^']*)'|y+|M+|d+|[\s\S]/g, (token, quoted) => {
+    if (!/^[yMd]/.test(token)) return (quoted ?? token).replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')
+    order.push(number[token] ? token[0] : '?')
+    return number[token]
+  })
+  const numbers = [...order].sort().join('') === 'Mdy' && new RegExp(`^${pattern}$`).exec(text.trim())?.slice(1)
+  if (!numbers) return undefined
+  const [y, m, d] = ['y', 'M', 'd'].map(part => numbers[order.indexOf(part)].padStart(2, '0')), day = `${y}-${m}-${d}`, real = new Date(day + 'T00:00:00Z')
+  return !isNaN(real) && real.toISOString().startsWith(day) ? day : undefined
+}
+
 // What stands in the data for the words of a control the user has changed; null when that cannot be said.
 function valueOf(control, was, dates) {
-  const { kind, text, date, as, items, checked, rich } = control
+  const { kind, text, date, as, format, items, checked, rich } = control
   // Data that is no date: the engine takes a number for a day counted from 30 December 1899 ("2011" is in 1905), and the rest for day zero.
   if (kind === 'date' && was && !DAY.test(was) && !DAY.test(date)) {
     const shown = new Date(Date.UTC(1899, 11, 30 + (/^\s*\d{1,6}\s*$/.test(was) ? +was : 0))).toISOString().slice(0, 10).split('-').flatMap(part => [part, String(+part), part.slice(-2)])
@@ -210,12 +257,15 @@ function valueOf(control, was, dates) {
   if (rich || /^\s*<(?:\?xml|pkg:)/.test(was)) return null
   if (kind === 'checkbox') return /^(?:true|false)$/.test(was) ? String(checked) : checked ? '1' : '0'
   if (kind === 'dropDownList' || kind === 'comboBox') return items.find(([shown]) => shown === text)?.[1] ?? text
+  // Without Z: Word would move the day by the time zone.
+  const stored = day => as === 'date' ? day : day + 'T00:00:00'
+  const named = kind === 'date' && as !== 'text' && dayIn(text, format)
+  if (named) return stored(named)
   // A day picked in the editor, unless something else was typed over it.
   const day = kind === 'date' && as !== 'text' && !dates.some(one => one.slice(0, 10) === date.slice(0, 10)) && DAY.exec(date)
   if (day) {
     const parts = day.slice(1).flatMap(part => [part, String(+part), part.slice(-2)]), numbers = text.match(/\d+/g)
-    // Without Z: Word would move the day by the time zone.
-    if (numbers?.every(number => parts.includes(number))) return as === 'date' ? date.slice(0, 10) : date.slice(0, 10) + 'T00:00:00'
+    if (numbers?.every(number => parts.includes(number))) return stored(date.slice(0, 10))
   }
   return text
 }
@@ -237,13 +287,18 @@ export async function connectData(zip, opened) {
   const all = await stores(zip)
   // The engine drops the relationships only of a file with bound controls.
   if (!known && ![...all.values()].some(store => !store.linked)) return written
-  const { items, words, dates } = known ? JSON.parse(known.slice(DATA.length)) : { items: null, words: {}, dates: {} }
+  const { items, words, dates, loose } = known ? JSON.parse(known.slice(DATA.length)) : { items: null, words: {}, dates: {}, loose: {} }
 
   const controls = new Map(), parts = new Map()
   for (const name of Object.keys(zip.files).filter(name => STORY.test(name))) {
-    const xml = await zip.file(name).async('string')
+    const raw = await zip.file(name).async('string'), xml = unnested(raw)
+    if (xml !== raw) put(name, xml)
     for (const control of boundControls(xml)) {
-      await findStore(control, all, zip, items)
+      if (!control.store) {
+        const places = await placesOf(control, all, zip, items), known = loose[control.path]
+        // The engine may have shown any of them.
+        Object.assign(control, { shown: places.map(([, value]) => value), store: known?.id || places[0]?.[0] || '', sure: known?.sure })
+      }
       const key = control.store + '\n' + control.path
       controls.set(key, [...controls.get(key) || [], { ...control, part: name }])
       parts.set(name, xml)
@@ -263,6 +318,7 @@ export async function connectData(zip, opened) {
     const other = group.filter(({ kind, text }) => kind !== 'picture' && !(words[key] || []).some(one => same(one, text)))
     const changed = other.filter(control => !place || (!control.shown?.some(value => same(control.text, value)) && !same(control.text, was) && valueOf(control, was, dates[key] || []) !== was))
     for (const control of changed) typed.add(control)
+    if (changed.length) for (const control of group) control.sure = true
     if (new Set(words[key]).size === 1) for (const { part, from, to } of other.filter(control => !changed.includes(control))) {
       const back = from && wordsBack(parts.get(part).slice(from, to), words[key][0])
       if (back) cuts.push([part, from, to, back])
@@ -276,18 +332,24 @@ export async function connectData(zip, opened) {
       for (const { part, cuts: own } of changed) cuts.push(...own.map(cut => [part, ...cut]))
       for (const control of changed) control.cut = true
     }
-    else data.set(name, now)
+    else {
+      data.set(name, now)
+      if (DAY.test(value)) for (const control of changed) control.now = value.slice(0, 10) + 'T00:00:00Z'
+    }
   }
   // The day of a date control: the engine makes one up from the data, and Word does not open a file where it is no date.
   for (const [key, group] of controls) for (const control of group) {
     if (control.kind !== 'date') continue
-    const { part, date, day: [from, to] } = control, was = new Set(dates[key]), day = !typed.has(control) && was.size === 1 ? [...was][0] : DAY.test(date) ? date : ''
+    const { part, date, now, day: [from, to] } = control, was = new Set(dates[key]), day = now || (!typed.has(control) && was.size === 1 ? [...was][0] : DAY.test(date) ? date : '')
     if (day !== date) cuts.push([part, from, to, parts.get(part).slice(from, to).replace(/\sw:fullDate\s*=\s*(?:"[^"]*"|'[^']*')/, '').replace(/^<w:date/, day ? `$& w:fullDate="${day}"` : '$&')])
   }
-  // The engine numbers the data anew: from now on the binding has to say which it means.
-  for (const { part, store, shown, cut, cuts: own } of [...controls.values()].flat()) if (shown && store && !cut) for (const [from, to] of own) {
-    const tag = parts.get(part).slice(from, to).replace(/\sw:storeItemID\s*=\s*(?:""|'')/, '')
-    cuts.push([part, from, to, tag.replace(/(?=\s*\/?>)/, ` w:storeItemID="${store}"`)])
+  // The engine numbers the data anew: from now on the binding has to say which it means. And it writes w:prefixMappings=""
+  // where there were none, with which Word no longer finds the data.
+  for (const { part, store, shown, sure, cut, cuts: own } of [...controls.values()].flat()) if (!cut) for (const [from, to] of own) {
+    const tag = parts.get(part).slice(from, to)
+    let now = tag.replace(/\sw:prefixMappings\s*=\s*(?:""|'')/, '')
+    if (shown && sure) now = now.replace(/\sw:storeItemID\s*=\s*(?:""|'')/, '').replace(/(?=\s*\/?>)/, ` w:storeItemID="${store}"`)
+    if (now !== tag) cuts.push([part, from, to, now])
   }
   for (const [part, from, to, instead = ''] of cuts.sort((a, b) => b[1] - a[1])) parts.set(part, parts.get(part).slice(0, from) + instead + parts.get(part).slice(to))
   for (const part of new Set(cuts.map(([part]) => part))) put(part, parts.get(part))

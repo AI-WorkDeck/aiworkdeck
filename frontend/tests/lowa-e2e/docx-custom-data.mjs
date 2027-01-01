@@ -57,7 +57,7 @@ async function docx({ body = BODY, header = p(text('页眉法院：') + control(
 
 // What Word finds for each bound control, by the last name of its path: the data, reached through the relationships.
 async function dataOf(bytes) {
-  const zip = await JSZip.loadAsync(bytes, { checkCRC32: true }), read = name => zip.file(name)?.async('string'), stores = {}, out = {}
+  const zip = await JSZip.loadAsync(bytes, { checkCRC32: true }), read = name => zip.file(name)?.async('string'), stores = {}, out = {}, words = {}, days = {}, changes = []
   const types = await read('[Content_Types].xml')
   stores[CORE] = await read('docProps/core.xml'); stores[APP] = await read('docProps/app.xml')
   for (const [, target] of (await read('word/_rels/document.xml.rels')).matchAll(/Target="\.\.\/(customXml\/item\d+\.xml)"/g)) {
@@ -66,12 +66,16 @@ async function dataOf(bytes) {
     stores[/itemID="([^"]+)"/.exec(await read('customXml/' + props))[1].toUpperCase()] = await read(target)
   }
   for (const name of Object.keys(zip.files).filter(n => /^word\/(?:document|header\d*)\.xml$/.test(n)).sort()) {
-    for (const c of boundControls(await read(name))) {
+    const xml = await read(name)
+    for (const c of boundControls(xml)) {
+      changes.push(...[...xml.slice(c.from, c.to).matchAll(/<w:(ins|del)\s[\s\S]*?<w:(?:t|delText)[^>]*>([^<]*)/g)].map(([, kind, words]) => (kind === 'ins' ? '+' : '-') + words))
       const data = stores[c.store.toUpperCase()], key = /(\w+)\[1\]$/.exec(c.path)[1]
+      words[key] = c.text
+      if (c.kind === 'date') days[key] = c.date
       out[key] = data === undefined ? 'NOT FOUND' : dataAt(data, c.path, c.names)?.value
     }
   }
-  return { data: out, stores }
+  return { data: out, words, days, stores, changes: [...new Set(changes)] } // one header can be written as several parts
 }
 const OPENED = { title: '租赁合同', Company: '旧公司', PublishDate: '2017-11-22T00:00:00', CompanyAddress: '甲路一号', CompanyPhone: '', party: '甲公司', court: '乙法院', year: '2011' }
 
@@ -112,10 +116,11 @@ try {
     must(found, 'not found: ' + words)
     return found
   }
-  const change = async (from, to) => must((await call('replace_at_position', { anchor: await place(from), newText: to, __agent: true })).success, 'not changed: ' + from)
-  const track = async on => must((await call('set_track_changes', { on })).success, 'track changes not set')
+  // This command always leaves a tracked change.
+  const change = async (from, to) => must((await call('replace_at_position', { anchor: await place(from), newText: to })).success, 'not changed: ' + from)
   // The words of a person: select what the control shows, then keys.
   const type = async (from, to) => {
+    must((await call('set_track_changes', { on: false })).success, 'track changes not set')
     await page.click('#qtcanvas')
     must((await call('set_selection', { anchor: await place(from) })).success, 'not selected: ' + from)
     await page.waitForFunction(() => document.activeElement?.tagName === 'INPUT', { timeout: 5000 })
@@ -145,33 +150,53 @@ try {
       must(read.stores[OWN] === OWN_DATA, 'own data: ' + read.stores[OWN])
     })
   })
-  for (const tracked of [false, true]) await check(`words changed in a control reach the data, tracked changes ${tracked ? 'on' : 'off'}`, async () => {
+  for (const tracked of [false, true]) await check(`words changed in a control reach the data, ${tracked ? 'as tracked changes' : 'the changes accepted'}`, async () => {
     await open(await docx())
-    await track(tracked)
     await change('别的段落', '改过的段落')
     await change('租赁合同', '买卖合同')
     await change('旧公司', '新公司')
     await change('甲路一号', '乙路二号')
     await change('甲公司', '丙公司')
-    await twice({ ...OPENED, title: '买卖合同', Company: '新公司', CompanyAddress: '乙路二号', party: '丙公司' })
+    if (!tracked) must((await call('resolve_all_revisions', { action: 'accept' })).success, 'changes not accepted')
+    await twice({ ...OPENED, title: '买卖合同', Company: '新公司', CompanyAddress: '乙路二号', party: '丙公司' }, read =>
+      same(read.changes, tracked ? ['+买卖', '-租赁', '+新', '-旧', '+乙路二', '-甲路一', '+丙', '-甲'] : [], 'tracked changes'))
   })
   await check('words changed in a control of a header reach the data', async () => {
     await open(await docx())
-    await track(false)
     await change('别的段落', '改过的段落')
     await change('乙法院', '丁法院')
     await twice({ ...OPENED, court: '丁法院' })
   })
+  await check('tracked changes in the controls of the opened file stay', async () => {
+    const at = 'w:author="甲" w:date="2026-01-02T03:04:05Z"'
+    const swapped = (xml, was, now, rest) => xml.replace(text(was + rest), `<w:ins w:id="901" ${at}>${text(now)}</w:ins><w:del w:id="902" ${at}><w:r><w:delText>${was}</w:delText></w:r></w:del>${text(rest)}`)
+    const body = swapped(swapped(BODY, '甲', '丙', '公司'), '11/22', '11/23', '/2017').replace('2017-11-22T', '2017-11-23T')
+    await open(await docx({ body, header: p(text('页眉法院：') + swapped(control(inOwn('court'), '乙法院'), '乙', '丁', '法院')),
+      items: { 3: [COVER, COVER_DATA.replace('2017-11-22', '2017-11-23')], 7: [OWN, own({ party: '丙公司', court: '丁法院', kept: '不在文中', year: '2011' })] } }))
+    await change('别的段落', '改过的段落')
+    await twice({ ...OPENED, PublishDate: '2017-11-23T00:00:00', party: '丙公司', court: '丁法院' }, read => same(read.changes, ['+11/23', '-11/22', '+丙', '-甲', '+丁', '-乙'], 'tracked changes'))
+  })
+  const signed = '<w:dateFormat w:val="yyyy年M月d日"/><w:lid w:val="zh-CN"/><w:storeMappedDataAs w:val="dateTime"/><w:calendar w:val="gregorian"/></w:date>'
+  const DAYS = { signed: '2027-01-01T00:00:00', blank: '2027年  月  日', spelled: '二〇二七年一月一日', open: '待定' }
+  for (const typed of [false, true]) await check(`dates of a contract: ${typed ? 'a day typed in is stored as a date' : 'nobody touched them'}`, async () => {
+    const body = Object.entries(DAYS).map(([name, value]) => p(text(name + '：') + control(inOwn(name), name === 'signed' ? '2027年1月1日' : value, (name === 'signed' ? '<w:date w:fullDate="2027-01-01T00:00:00Z">' : '<w:date>') + signed))).join('') + p(text('别的段落'))
+    await open(await docx({ body, header: p(text('页眉')), items: { 1: [OWN, own(DAYS)] } }))
+    await change('别的段落', '改过的段落')
+    if (typed) await type('2027年1月1日', '2027年3月15日')
+    await twice(typed ? { ...DAYS, signed: '2027-03-15T00:00:00' } : DAYS, read => {
+      same(read.words, { ...DAYS, signed: typed ? '2027年3月15日' : '2027年1月1日' }, 'words')
+      same(read.days, { signed: typed ? '2027-03-15T00:00:00Z' : '2027-01-01T00:00:00Z', blank: '', spelled: '', open: '' }, 'w:fullDate')
+      must(typed || read.stores[OWN] === own(DAYS), 'own data: ' + read.stores[OWN])
+    })
+  })
   await check('words typed on the keyboard reach the data', async () => {
     await open(await docx())
-    await track(false)
     await change('别的段落', '改过的段落')
     await type('甲路一号', 'No. 5 Main St')
     await twice({ ...OPENED, CompanyAddress: 'No. 5 Main St' })
   })
   await check('the last item has the lowest number', async () => {
     await open(await docx({ items: { 9: [COVER, COVER_DATA], 2: [OWN, OWN_DATA] } }))
-    await track(false)
     await change('别的段落', '改过的段落')
     await change('甲公司', '丙公司')
     await twice({ ...OPENED, party: '丙公司' })
