@@ -30,6 +30,7 @@ export default {
   "streamInterruptedResumable": "Jawaban terputus; bagian yang sudah diterima tetap tersimpan di atas. Pilih “Lanjutkan” untuk melanjutkan dari titik berhenti, atau “Coba lagi” untuk mulai dari awal.",
   "streamInterruptedTwice": "Terputus lagi. Pilih “Coba lagi” untuk membuat seluruh jawaban dari awal.",
   "serverError": "Terjadi masalah di sisi kami dan tindakan ini tidak selesai. Coba lagi nanti; jika terus terjadi, kirimi kami “Masukan”.",
+  "requestOutcomeUncertain": "Permintaan ini mungkin sudah diproses, dan mencoba lagi dapat dikenai biaya lagi. Permintaan tidak dikirim ulang secara otomatis; silakan tentukan sendiri apakah ingin mencoba lagi.",
   "conflict": "Ini diubah di tempat lain, atau tindakan sebelumnya masih berjalan. Segarkan lalu coba lagi.",
   "fileTooLarge": "File terlalu besar (batas {limit}). Kompres atau bagi file, lalu unggah lagi.",
   "fileUnreadable": "File ini tidak dapat dibuka; mungkin rusak atau dilindungi kata sandi. Simpan salinan baru dari aplikasi aslinya lalu coba lagi.",

@@ -5,6 +5,7 @@ import { SaxesParser } from 'saxes'
 import { findStuckLink } from './docxStuckLink.js'
 import { rewriteEntry, showRevisionsInWord } from './docxAppProps.js'
 import { fieldCodeCheck, releaseFields, repairFieldStart, withoutFieldMarks } from './docxFieldText.js'
+import { isHeaderPart, headerWraps, withoutWrapMarks } from './docxHeaderWraps.js'
 import { numberingNames } from './docxFieldNames.js'
 
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
@@ -190,6 +191,7 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
       const fields = fieldCodeCheck()
       if (!await checkPart(entry, deadline, fields.onTag, fields.onText)) inherited.add(entry.name)
       for (const place of [...fields.found(), ...fields.entries(entry.name)]) inherited.add(place)
+      if (isHeaderPart(entry.name)) for (const wrap of headerWraps(await entry.async('string'))) inherited.add(wrap)
       if (fields.numbered()) for (const place of numberingNames(entry.name, await entry.async('string'))) inherited.add(place)
     }
     return inherited
@@ -214,7 +216,7 @@ export async function refusedWithCopy({ bytes, revisionsHiddenInSettings }, { li
     for (const entry of Object.values(zip.files)) {
       if (!corePart.test(entry.name)) continue
       if (/^word\/[^/]+\.xml$/.test(entry.name)) {
-        const xml = await entry.async('string'), plain = withoutFieldMarks(xml)
+        const xml = await entry.async('string'), plain = withoutFieldMarks(isHeaderPart(entry.name) ? withoutWrapMarks(xml, baseline) : xml)
           .replace(/[\u2062-\u2064]/g, '')
           .replace(/<w:bookmarkStart\s[^>]*w:name="_awd[a-z]+_[^>]*\/>/g, tag => (ends.push(/w:id="(\d+)"/.exec(tag)?.[1]), ''))
         const ids = new Set(ends.splice(0))
@@ -264,7 +266,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
   const explained = async name => {
     const xml = await (await JSZip.loadAsync(result.bytes)).file(name).async('string'), before = fieldCodeCheck()
     if (Date.now() >= deadline) await checkPart(new JSZip().file(name, xml).file(name), Infinity, before.onTag, before.onText)
-    return before.found().length + (xml.match(/ADDIN\s+awdw\s/g) || []).length
+    return before.found().length + (xml.match(/ADDIN\s+awdl?w\s/g) || []).length
   }
   const output = () => bytes === result.bytes ? result : { ...result, bytes, size: bytes.length }
   const mustReject = name => corePart.test(name) && baseline !== null && !baseline.has(name)

@@ -369,6 +369,7 @@ export default {
   "queueInstead": "Fila",
   "steerInstead": "Redirecionar agora",
   "sendFailedDraftKept": "Falha no envio. Seu rascunho e anexos foram mantidos.",
+  "openingHint": "Abrindo a conversa. Você poderá enviar quando ela abrir.",
   "inboxTitle": "Mensagens pendentes",
   "inboxSteer": "Redirecionar agora",
   "inboxQueued": "Na fila",

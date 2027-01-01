@@ -388,6 +388,7 @@ export default {
   queueInstead: 'Queue',
   steerInstead: 'Steer now',
   sendFailedDraftKept: 'Send failed. Your draft and attachments were kept.',
+  openingHint: 'Opening the conversation. You can send once it is open.',
   inboxTitle: 'Pending messages',
   inboxSteer: 'Steer now',
   inboxQueued: 'Queued',

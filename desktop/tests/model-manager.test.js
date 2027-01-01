@@ -946,12 +946,12 @@ test('#3167 POSIX: a grandchild that does not share our output is stopped before
     onProgress: (e) => events.push(e), progressPollMs: 20, stallMs: 1e9, killGraceMs: 200,
     spawnSpecOverride: (component, ctx, source) => {
       // the grandchild records its PID only after its SIGTERM handler is in place (that is the readiness marker)
-      const grandchild = `process.on('SIGTERM', () => {}); require('fs').appendFileSync(${JSON.stringify(gcFile)}, process.pid + '\\n'); setTimeout(() => process.exit(0), 5000); setInterval(() => {}, 1000)`
+      const grandchild = `process.on('SIGTERM', () => {}); require('fs').appendFileSync(process.argv[1], process.pid + '\\n'); setTimeout(() => process.exit(0), 5000); setInterval(() => {}, 1000)`
       const code = source === 'modelscope'
         ? `
           const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
           fs.mkdirSync(path.join(process.cwd(), 'models', 'kokoro'), { recursive: true });
-          spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: 'ignore' });
+          spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}, ${JSON.stringify(gcFile)}], { stdio: 'ignore' });
           setInterval(() => {}, 1000);
         `
         : `
@@ -1032,7 +1032,7 @@ function naturalCloseManager(t, root, exitCode, events, onEvent) {
   const order = path.join(root, 'order.log')
   const gcFile = path.join(root, 'grandchild.pid')
   t.after(() => killRecordedAndWait(gcFile))
-  const grandchild = `process.on('SIGTERM', () => {}); require('fs').appendFileSync(${JSON.stringify(gcFile)}, process.pid + '\\n'); setTimeout(() => process.exit(0), 5000); setInterval(() => {}, 1000)`
+  const grandchild = `process.on('SIGTERM', () => {}); require('fs').appendFileSync(process.argv[1], process.pid + '\\n'); setTimeout(() => process.exit(0), 5000); setInterval(() => {}, 1000)`
   const mm = createModelManager({
     dataDir: root, resourcesPath: null, packaged: false,
     onProgress: (e) => { events.push(e); if (onEvent) onEvent(e) }, progressPollMs: 20, stallMs: 1e9, killGraceMs: 200,
@@ -1041,7 +1041,7 @@ function naturalCloseManager(t, root, exitCode, events, onEvent) {
         ? `
           const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
           fs.mkdirSync(path.join(process.cwd(), 'models', 'kokoro'), { recursive: true });
-          spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: 'ignore' });
+          spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}, ${JSON.stringify(gcFile)}], { stdio: 'ignore' });
           const ready = setInterval(() => {
             if (!fs.existsSync(${JSON.stringify(gcFile)})) return
             clearInterval(ready);

@@ -369,6 +369,7 @@ export default {
   "queueInstead": "Baris gilir",
   "steerInstead": "Arahkan sekarang",
   "sendFailedDraftKept": "Hantaran gagal. Draf dan lampiran anda dikekalkan.",
+  "openingHint": "Perbualan sedang dibuka. Hantar selepas ia terbuka.",
   "inboxTitle": "Mesej tertunda",
   "inboxSteer": "Arahkan sekarang",
   "inboxQueued": "Dalam baris gilir",

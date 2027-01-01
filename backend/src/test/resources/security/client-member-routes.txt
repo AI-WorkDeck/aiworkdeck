@@ -28,6 +28,7 @@ DELETE /api/addin/git-links/{id}
 GET /api/agent/harness/evolutions
 GET /api/ai/conversations
 GET /api/ai/memory/spaces                                # their personal memory; the project's memory as unavailable, without its id
+GET /api/ai/conversations/recent                         # their own conversations; without the projects they are a client in
 GET /api/ai/conversations/search
 GET /api/ai/visible-label                                # the label setting of this app and whether an answer carries the label; no content
 POST /api/ai/visible-label/copied                        # a note on this computer that the caller copied an answer; empty reply

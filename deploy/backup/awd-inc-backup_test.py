@@ -62,8 +62,8 @@ class Case(unittest.TestCase):
         os.makedirs(os.path.join(self.data, "projects"))
         self.fake = F.FakeOSS(B)
         self.addCleanup(self.fake.close)
-        # 04:30 in Beijing, days ahead of the real clock so that files made by the test look settled.
-        self.fake.time = float((int(time.time()) // DAY + 10) * DAY + 20 * 3600 + 1800)
+        # 04:05 in Beijing, days ahead of the real clock so that files made by the test look settled.
+        self.fake.time = float((int(time.time()) // DAY + 10) * DAY + 20 * 3600 + 300)
         for name, value in (("now", lambda: self.fake.time), ("sleep", lambda s: None),
                             ("PART_THRESHOLD", B.PART_THRESHOLD), ("PART_SIZE", B.PART_SIZE), ("log", self.capture)):
             self.addCleanup(setattr, B, name, getattr(B, name))
@@ -469,6 +469,7 @@ class BackupRestore(Case):
         self.backup(prefix="inc")  # same target: state kept
         self.assertEqual(self.last.sent, 0)
         self.set_rules(prefix="new")
+        self.fake.prefix = "new"
         self.backup(prefix="new")  # other target: state of the old one says nothing about it
         self.assertEqual(self.last.sent, total)
 
@@ -576,10 +577,10 @@ class BackupRestore(Case):
         with open(snap, "rb") as f:
             good = f.read()
 
-        def export():
+        def export(more=""):
             out = tempfile.mkdtemp(dir=self.tmp)
             env = {"PATH": tools + ":" + os.environ["PATH"], "PG_RUN": "", "PG_DATABASES": "one", "PG_ROLES": "one",
-                   "SQLITE_SNAPSHOT_DIR": snaps}
+                   "SQLITE_SNAPSHOT_DIR": snaps, "SQLITE_MORE_SNAPSHOTS": more}
             p = subprocess.run(["bash", os.path.join(HERE, "awd-inc-backup-db.sh"), out], env=env,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             return p.returncode, p.stdout.decode(), out
@@ -597,6 +598,30 @@ class BackupRestore(Case):
         self.write(snap, good)
         self.write(snap + "-wal", b"pending")
         self.assertIn("not finished", export()[1])
+        os.remove(snap + "-wal")
+
+        # Other databases: the newest one counts, whoever made it, and a missing one is a failed backup.
+        boards = os.path.join(self.tmp, "boards")
+        os.mkdir(boards)
+        old, new = (self.write("board-%s.db" % n, d, boards) for n, d in (("1", b"older"), ("by-hand", good)))
+        os.utime(old, (time.time() - 60,) * 2)
+        code, text, out = export(" board=%s " % boards)
+        self.assertEqual((code, sorted(os.listdir(out))),
+                         (0, ["board.db.gz", "pg-one.dump", "pg-one.rows", "pg-roles.sql", "website-awd.db.gz"]), text)
+        with gzip.open(os.path.join(out, "board.db.gz")) as f:
+            self.assertEqual(f.read(), good)
+        code, text, _ = export("board=%s\nother=%s" % (boards, boards))  # "other" would be left out without a word
+        self.assertEqual(code, 1, text)
+        self.assertIn("one line only", text)
+        os.utime(new, (time.time() - 27 * 3600,) * 2)
+        self.assertIn("board is damaged or empty", export("board=" + boards)[1])
+        os.utime(old, (time.time() - 27 * 3600,) * 2)
+        for more, why in (("board=" + boards, "no SQLite snapshot board-*.db newer than 26 hours"), ("board", "NAME=/FOLDER"),
+                          ("board=boards", "NAME=/FOLDER"), ("../x=" + boards, "only letters"), ("=" + boards, "is not set"),
+                          ("website-awd=" + boards, "two databases")):
+            code, text, _ = export(more)
+            self.assertEqual(code, 1, more)
+            self.assertIn(why, text)
 
     # -- Git
 
@@ -768,6 +793,8 @@ class BackupRestore(Case):
                 ("backup", "GET", self.blob(b"a"), ()), ("backup", "GET", "", [("versions", None)]),
                 ("backup", "DELETE", self.blob(b"a"), ()), ("backup", "DELETE", self.blob(b"a"), [("versionId", "V1")]),
                 ("backup", "PUT", "", [("lifecycle", None)]),
+                ("backup", "PUT", "inc-verify/heartbeat", ()), ("backup", "PUT", "inc-other/x", ()), ("backup", "PUT", "x", ()),
+                ("verify", "GET", "other/snapshots/x/DONE", ()), ("verify", "GET", "inc-verify/heartbeat", ()),
                 ("verify", "GET", self.blob(b"a"), ()), ("verify", "GET", snap + "manifest.json", ()),
                 ("verify", "HEAD", self.blob(b"a"), ()), ("verify", "PUT", snap + "DONE", ()),
                 ("restore", "PUT", self.blob(b"a"), ()), ("restore", "DELETE", self.blob(b"a"), ())):
@@ -1032,11 +1059,11 @@ class Timeline(Case):
         self.assertAlmostEqual(self.simulate(1.05, 32), 27.20, delta=0.03)
 
     def test_deleted_file_uploaded_after_eight(self):
-        self.assertAlmostEqual(self.simulate(1.05, 32, late=3.5 * 3600 + 300), 28.05, delta=0.03)
+        self.assertAlmostEqual(self.simulate(1.05, 32, late=4 * 3600), 28.05, delta=0.03)
 
     def test_deleted_file_with_the_other_set(self):
         # 1.97, not 2: at two full days each stage crosses one more midnight and the total jumps to 29.
-        self.assertAlmostEqual(self.simulate(1.97, 32, late=3.5 * 3600 + 300, sets=(19, 4)), 27.98, delta=0.03)
+        self.assertAlmostEqual(self.simulate(1.97, 32, late=4 * 3600, sets=(19, 4)), 27.98, delta=0.03)
 
 
 class Lag(Case):

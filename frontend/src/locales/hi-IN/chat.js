@@ -369,6 +369,7 @@ export default {
   "queueInstead": "कतार",
   "steerInstead": "अभी स्टीयर करें",
   "sendFailedDraftKept": "भेजना विफल रहा। आपका ड्राफ़्ट और अनुलग्नक सुरक्षित रखे गए।",
+  "openingHint": "बातचीत खुल रही है। खुलने के बाद भेजें।",
   "inboxTitle": "लंबित संदेश",
   "inboxSteer": "अभी स्टीयर करें",
   "inboxQueued": "कतार में",

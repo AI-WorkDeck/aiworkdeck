@@ -369,6 +369,7 @@ export default {
   "queueInstead": "คิวงาน",
   "steerInstead": "บังคับทันที",
   "sendFailedDraftKept": "ส่งไม่สำเร็จ ระบบยังคงเก็บฉบับร่างและไฟล์แนบของคุณไว้",
+  "openingHint": "กำลังเปิดการสนทนา ส่งได้เมื่อเปิดเสร็จแล้ว",
   "inboxTitle": "ข้อความที่รอดำเนินการ",
   "inboxSteer": "บังคับทันที",
   "inboxQueued": "อยู่ในคิว",

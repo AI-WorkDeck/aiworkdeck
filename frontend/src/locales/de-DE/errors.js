@@ -30,6 +30,7 @@ export default {
   "streamInterruptedResumable": "Die Antwort wurde abgebrochen; der bisher eingetroffene Teil bleibt oben erhalten. Wählen Sie „Fortfahren“, um dort weiterzumachen, wo sie abgebrochen wurde, oder „Erneut versuchen“, um neu zu beginnen.",
   "streamInterruptedTwice": "Sie wurde erneut abgebrochen. Wählen Sie „Erneut versuchen“, um die gesamte Antwort neu zu erstellen.",
   "serverError": "Auf unserer Seite ist ein Fehler aufgetreten, die Aktion wurde nicht abgeschlossen. Versuchen Sie es später erneut; tritt das weiterhin auf, senden Sie uns Feedback.",
+  "requestOutcomeUncertain": "Diese Anfrage wurde möglicherweise bereits verarbeitet, und ein erneuter Versuch könnte erneut berechnet werden. Sie wurde nicht automatisch noch einmal gesendet; bitte entscheiden Sie selbst, ob Sie es erneut versuchen möchten.",
   "conflict": "Dies wurde an anderer Stelle geändert, oder die vorherige Aktion läuft noch. Aktualisieren Sie und versuchen Sie es erneut.",
   "fileTooLarge": "Die Datei ist zu groß (Limit {limit}). Komprimieren oder teilen Sie sie und laden Sie sie erneut hoch.",
   "fileUnreadable": "Diese Datei lässt sich nicht öffnen; sie ist möglicherweise beschädigt oder passwortgeschützt. Speichern Sie in der Originalanwendung eine neue Kopie und versuchen Sie es erneut.",

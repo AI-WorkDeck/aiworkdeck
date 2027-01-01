@@ -369,6 +369,7 @@ export default {
   "queueInstead": "キュー",
   "steerInstead": "即時指示",
   "sendFailedDraftKept": "送信に失敗しました。下書きと添付ファイルは保持されています。",
+  "openingHint": "会話を開いています。開いてから送信してください。",
   "inboxTitle": "送信待ちメッセージ",
   "inboxSteer": "即時指示",
   "inboxQueued": "キューに追加済み",

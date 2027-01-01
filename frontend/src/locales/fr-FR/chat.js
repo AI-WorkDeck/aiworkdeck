@@ -369,6 +369,7 @@ export default {
   "queueInstead": "File d'attente",
   "steerInstead": "Rediriger immédiatement",
   "sendFailedDraftKept": "Échec de l'envoi. Votre brouillon et vos pièces jointes ont été conservés.",
+  "openingHint": "Ouverture de la conversation. Vous pourrez envoyer une fois qu'elle sera ouverte.",
   "inboxTitle": "Messages en attente",
   "inboxSteer": "Rediriger immédiatement",
   "inboxQueued": "En attente",

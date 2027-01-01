@@ -390,6 +390,7 @@ export default {
   queueInstead: '排队',
   steerInstead: '立即调整',
   sendFailedDraftKept: '发送失败，草稿和附件已保留',
+  openingHint: '正在打开对话，打开后再发送',
   inboxTitle: '待处理消息',
   inboxSteer: '立即调整',
   inboxQueued: '排队',

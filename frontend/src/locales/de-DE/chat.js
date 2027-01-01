@@ -369,6 +369,7 @@ export default {
   "queueInstead": "Warteschlange",
   "steerInstead": "Sofort umlenken",
   "sendFailedDraftKept": "Senden fehlgeschlagen. Ihr Entwurf und Ihre Anhänge wurden beibehalten.",
+  "openingHint": "Unterhaltung wird geöffnet. Senden Sie, sobald sie geöffnet ist.",
   "inboxTitle": "Ausstehende Nachrichten",
   "inboxSteer": "Sofort umlenken",
   "inboxQueued": "In Warteschlange",

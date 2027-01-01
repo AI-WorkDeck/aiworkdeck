@@ -105,6 +105,7 @@
           }
         },
         "publicKey": { "$ref": "#/$defs/pubKeyPath", "description": "Ed25519 public key that verifies the manifest. Example: \"keys/update.pub.pem\"." },
+        "nextPublicKey": { "$ref": "#/$defs/pubKeyPath", "description": "Optional second key the app accepts, for a later change of the signing key. Leave it out unless you hold its private half. Example: \"keys/update-next.pub.pem\"." },
         "majorDownloadPage": { "$ref": "#/$defs/httpsUrl", "description": "Page opened when a full new version cannot be installed in place." }
       },
       "if": { "properties": { "enabled": { "const": true } } },

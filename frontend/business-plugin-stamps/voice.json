@@ -18,8 +18,8 @@
     "16252c537e917d14df3892f8fd01e553a4f5c5544271a77fe42480df8c5d0610  frontend/scripts/panel-messages.mjs",
     "36dea0cfff90082784b9fdf123e6a0e5fab6fd73e442a7c489035d0ca12f6d79  frontend/scripts/patch-uni-compiler-shared.mjs",
     "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
-    "f38851ccee4d696b1b5ef165606bdc15667a91629c5d93ca175201e84598e04d  frontend/src/components/AwdDialog.vue",
-    "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
+    "65db5ffc37214f63d67e118e9a309b24696fdf937f660769e915bb011f196038  frontend/src/components/AwdDialog.vue",
+    "14eaf3e44ab3a444284182e411e41cd9549f2d8cedf06fb9d453384b01edb844  frontend/src/components/AwdDialogHost.vue",
     "5881b71c294ab38f349ae42060f3e5f0ce0d4f80d285c5e0fb3f42c8d07dff51  frontend/src/components/AwdSelect.vue",
     "af8c0ef05a853f4e31844ea0ef6a311b997b524ec8703ba4dd165ecbcd19be72  frontend/src/components/AwdSwitch.vue",
     "e08e5c86661e9743f2a9b833050e4a4d5ae8fc924d71bffd323dead3cf2a19b7  frontend/src/components/EasyVoicePane.vue",
@@ -207,8 +207,8 @@
     "459874fd85bece08bb2596bb79decdda324d8b6269723299bb87212d27e15370  frontend/src/locales/zh-TW/onboarding.js",
     "880625be84e90fcded2176be8500afdfbe955940e24f1fd57dd0fcfad2c014d4  frontend/src/locales/zh-TW/panels.js",
     "4a7c5be18973fd6e3005965121eeb954520e90b0d67dd567c84b54c13c66b308  frontend/src/locales/zh-TW/workbench.js",
-    "de6737505bf3a816a4392e937022a1cf6d66171f0074850a7b0cba6086f28c43  frontend/src/utils/dialog.js",
-    "478ce3f14793d89f3332adef7ebb538befb14cbac280cd465ad203efeb40f19f  frontend/src/utils/dialogCore.js",
+    "69d6fd96885d85f9c9b979c241f1ac1d2bb644bcea13d073601d83a8631f5a15  frontend/src/utils/dialog.js",
+    "1d9d58bbd58046e156e7e3ba4f2d2bf3d3cb542ecf651887cb8d30e01320d218  frontend/src/utils/dialogCore.js",
     "4b84ecb0ec16c7a758b037d0212daded3105746b5026ee41b2239c1bf86c48bc  frontend/src/utils/errorToast.js",
     "b2140998ea801cb0d32fb768b057f66b51720a0040dacbdec0b08a7c57629e95  frontend/src/utils/media/speakerColors.js",
     "6d955cb5d227902fa9d07922eb6fb2504f7de0cbd3fb42a3150c06b5130ac685  frontend/src/utils/modalEscape.js",
@@ -219,7 +219,7 @@
     "2fb7504e58645a460fe9afa7c712114b8ac34f0affc9d8418296a32509b8347a  frontend/src/utils/ttsSystemReader.js",
     "57d698aa7ca81bdaea05c7cb166835b3c3c11b7857a4402b2730ab37096b8422  frontend/src/utils/ttsText.js",
     "6d7ac18b247a0665148683afb15a12a1409f0df5c803067c829de9973b5a2f45  frontend/src/utils/ttsWav.js",
-    "8f54d1305efc9af2cd3d344d2ee7fe166dba6e4e4d0fdc5bdab21278c4b8248a  frontend/src/utils/userMessage.js",
+    "e8d79f59ca4c5239e48603f3c1807a5f92e73dde5a7dc9a5f010bd11bc3aa97e  frontend/src/utils/userMessage.js",
     "368824b7464f092dec46e71e5e704effd0135aa999191eab8817fc9499753eae  frontend/vite.business-plugins.config.js",
     "e0fb272850466140ee5974ee2532978496ff0047274d9d0ba6127e097e58a79a  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
@@ -237,11 +237,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/voice/web/assets/index-B0ekNl3o.css",
-    "a761c3e3d3613b2a50b2648b667313d996fd7451d81c32863b2af55b9495d4e8  official-plugins/voice/web/assets/index-BwxDuIgs.js",
-    "8603ac8e9e08def7e1d8fcc79e9b27a8c00b105335bfe26c69a161591c25a593  official-plugins/voice/web/assets/pages-panel.BkRjD5xZ.js",
+    "7285136bd12d7f424bc43f48383836260e8196e60359191f03044982c83d38c5  official-plugins/voice/web/assets/index-D85nzRdr.css",
+    "7148553de2401178538e61587cf3ba6b33dc5f267cac8925a98d7f6a507befcb  official-plugins/voice/web/assets/index-E72uLGxq.js",
+    "a614b64d031cbf7b2801ada3504aee7df0f2f7e9c5687ccb9816fdcd26b65e43  official-plugins/voice/web/assets/pages-panel.P4c1Imj4.js",
     "f0184d41cd8655f5f5d399aef6b9beeba8296b043c46757c386a1abd94999202  official-plugins/voice/web/assets/panel-BpCXEBd7.css",
     "f018971312b7d872b368202f6fa190567df9aaf1bc2906317fb6e834037a46bd  official-plugins/voice/web/assets/uni.96623763.css",
-    "620b85f81797b76f9dfd7fc2bdbb5bd3d0a9400c14c703fa7873ec83db343f3c  official-plugins/voice/web/index.html"
+    "8e44dc64135d3e2d43533e4ba8b8c065f70fa31b30dae00e8c81796b90ab95ee  official-plugins/voice/web/index.html"
   ]
 }

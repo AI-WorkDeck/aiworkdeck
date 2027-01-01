@@ -369,6 +369,7 @@ export default {
   "queueInstead": "Antrean",
   "steerInstead": "Arahkan sekarang",
   "sendFailedDraftKept": "Pengiriman gagal. Draf dan lampiran Anda tetap disimpan.",
+  "openingHint": "Sedang membuka percakapan. Kirim setelah terbuka.",
   "inboxTitle": "Pesan tertunda",
   "inboxSteer": "Arahkan sekarang",
   "inboxQueued": "Dalam antrean",

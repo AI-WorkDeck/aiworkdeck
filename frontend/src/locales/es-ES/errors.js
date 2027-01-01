@@ -30,6 +30,7 @@ export default {
   "streamInterruptedResumable": "La respuesta se interrumpió; lo recibido hasta ahora se conserva arriba. Pulsa «Continuar» para retomarla donde se detuvo o «Reintentar» para empezar de nuevo.",
   "streamInterruptedTwice": "Se interrumpió de nuevo. Pulsa «Reintentar» para generar la respuesta completa otra vez.",
   "serverError": "Algo falló por nuestra parte y la acción no terminó. Inténtalo más tarde; si sigue ocurriendo, envíanos «Comentarios».",
+  "requestOutcomeUncertain": "Es posible que esta solicitud ya se haya procesado y volver a intentarlo podría generar un nuevo cobro. No se ha reenviado automáticamente; decide tú si deseas reintentar.",
   "conflict": "Esto se cambió en otro sitio o la acción anterior sigue en curso. Actualiza e inténtalo de nuevo.",
   "fileTooLarge": "El archivo es demasiado grande (límite: {limit}). Comprímelo o divídelo y vuelve a subirlo.",
   "fileUnreadable": "No se puede abrir este archivo; puede estar dañado o protegido con contraseña. Guarda una copia nueva desde la aplicación original e inténtalo de nuevo.",

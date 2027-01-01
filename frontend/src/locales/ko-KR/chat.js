@@ -369,6 +369,7 @@ export default {
   "queueInstead": "대기열",
   "steerInstead": "즉시 전환",
   "sendFailedDraftKept": "전송에 실패했습니다. 초안과 첨부 파일이 그대로 보관되었습니다.",
+  "openingHint": "대화를 여는 중입니다. 열린 후에 보내 주세요.",
   "inboxTitle": "대기 중인 메시지",
   "inboxSteer": "즉시 전환",
   "inboxQueued": "대기 중",

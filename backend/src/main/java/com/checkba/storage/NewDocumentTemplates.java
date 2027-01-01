@@ -66,6 +66,16 @@ public final class NewDocumentTemplates {
         };
     }
 
+    /** Every blank template a new file with this lower-case extension may have started from; empty if none. */
+    static Set<String> resourcesFor(String extension) {
+        Set<String> all = new java.util.LinkedHashSet<>();
+        for (Paper paper : Paper.values()) for (String language : new String[]{"zh-CN", "en-US"}) {
+            String resource = resourceFor(extension, paper, language);
+            if (resource != null) all.add(resource);
+        }
+        return all;
+    }
+
     public static InputStream open(String resource) throws IOException {
         // A brand may bring its own files under templates/document/ (brand/templates.md).
         InputStream in = com.checkba.brand.BrandConfig.get().open("templates/document/" + resource.substring(RESOURCE_DIR.length()));

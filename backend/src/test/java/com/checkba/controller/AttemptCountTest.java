@@ -18,6 +18,7 @@ import com.checkba.service.UserSessionService;
 import com.checkba.service.account.AccountDeletionService;
 import com.checkba.service.account.AccountTransport;
 import com.checkba.service.account.AwdkLoginService;
+import com.checkba.service.account.RelayClientSigner;
 import com.checkba.service.ai.PlatformAiKeyService;
 import com.checkba.service.auth.SecondFactorService;
 import com.checkba.service.auth.VerificationCodeStore;
@@ -129,7 +130,7 @@ class AttemptCountTest {
             return b;
         });
         AwdkLoginService site = new AwdkLoginService(true, "https://site.invalid", this::site, bindingRows,
-                userService, tokens, mock(PlatformAiKeyService.class));
+                userService, tokens, mock(PlatformAiKeyService.class), new RelayClientSigner("", false));
 
         VerificationCodeStore store = new VerificationCodeStore();
         SmsGateway gateway = new SmsGateway() {
