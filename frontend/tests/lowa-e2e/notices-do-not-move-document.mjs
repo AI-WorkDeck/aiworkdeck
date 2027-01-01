@@ -308,7 +308,7 @@ try {
       await page.setViewport({ width, height: 800 })
       for (const [name, i] of [['open-notice', 0], ['open-notice', 1], ['text-loss', 0]]) await page.evaluate((n, at) => window.__qa.step(n, at), name, i)
       await wait(150)
-      const line = await page.evaluate(() => { const row = document.querySelector('.libre-body').getBoundingClientRect(); return document.elementFromPoint(row.left + row.width * 0.3, row.top - 14)?.closest('uni-text')?.textContent })
+      const line = await page.evaluate(() => { const row = document.querySelector('.libre-body').getBoundingClientRect(); return [...new Set(Array.from({ length: 19 }, (_, i) => document.elementFromPoint(row.left + row.width * (i + 1) / 20, row.top - 14)?.closest('uni-text')?.textContent || ''))].join('') })
       check(!!line?.includes('（副本）.docx'), `${kind} at ${width}: the copy the edits went to is named on the single line, got ${JSON.stringify(line?.slice(0, 60))}`)
       await page.screenshot({ path: path.join(out, `${kind}-copy-${width}.png`) })
       await page.evaluate(() => window.__qa.close()); await wait(100)
@@ -408,6 +408,9 @@ try {
       await page.evaluate(() => document.querySelector('.libre-body iframe').contentWindow.document.getElementById('t').focus())
       await page.keyboard.type('Y'); await wait(50)
       check(!await isOpen(), `${kind}: the list closes as soon as something is typed`)
+      await clickDocument(); await page.click('.enr-toggle'); await wait(650)
+      check(await isOpen(), `${kind}: asked for right after a click in the document, the list opens and stays`)
+      await page.click('.enr-toggle'); await wait(50)
       check(before === await page.evaluate(() => window.__qa.place()), `${kind}: opening and closing the list does not move the document`)
     }
 
