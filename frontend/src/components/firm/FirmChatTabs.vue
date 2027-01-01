@@ -46,8 +46,17 @@ export default {
     activeKey() { return this.rows.find(tab => tab.active)?.key || '' },
   },
   watch: { activeKey: { flush: 'post', handler() { this.reveal() } } },
-  mounted() { this.reveal() },
-  beforeUnmount() { this.stopDrag() },
+  mounted() {
+    this.reveal()
+    // 开文件栏、拖分隔线会把这一排变窄：当前那个跟着滚回来
+    if (typeof ResizeObserver === 'undefined') return
+    this._resized = new ResizeObserver(() => this.reveal())
+    this._resized.observe(this.$refs.list)
+  },
+  beforeUnmount() {
+    this._resized?.disconnect()
+    this.stopDrag()
+  },
   methods: {
     canClose(tab) { return !!tab.id || this.rows.length > 1 || this.closeLast },
     /** 放不下时整排横着滚：当前那个要看得见 */

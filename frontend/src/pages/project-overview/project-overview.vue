@@ -5164,6 +5164,7 @@ export default {
         this.viewMode = 'ide'
         this.openWelcomeTab()
       }
+      await this.$nextTick() // 上面刚改过布局的话，先让 viewMode 的监听收完旧提示，别把这一条也收了
       this.nudgeFirmLayout()
     }).catch((error) => {
       console.error('[project-overview] 初始化对话模式失败', error)

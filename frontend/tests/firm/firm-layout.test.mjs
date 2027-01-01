@@ -519,3 +519,8 @@ test('上一条、下一条按左栏所见次序走：助理在前，收着的�
   vm.step(1); vm.openFirst({})
   assert.equal(sent.length, 8)
 })
+
+test('提示一次排在布局改完之后出：同一拍里出，会被 viewMode 的监听当成旧提示收掉', () => {
+  assert.match(overview, /viewMode\(\) \{ this\.firmNudge = false/)
+  assert.match(overview, /await this\.\$nextTick\(\)[^\n]*\n\s*this\.nudgeFirmLayout\(\)/)
+})
