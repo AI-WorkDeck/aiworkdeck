@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.own.plan;
 
+import com.checkba.service.ai.context.ProjectContextHolder;
 import com.checkba.service.ai.tools.ToolContext;
 import com.checkba.service.ai.tools.ToolContextHolder;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -67,6 +68,8 @@ class PlanChatModelTest {
 
     @BeforeEach
     void setUp() throws IOException {
+        // 同一 JVM 里前面的测试可能在这条线程上留下用户号，会改变会话归属
+        ProjectContextHolder.clear();
         Files.createDirectories(SCRATCH_BASE);
         testDir = SCRATCH_BASE.resolve("chatmodel-" + UUID.randomUUID());
         codexHome = testDir.resolve("codex-home");
@@ -118,6 +121,7 @@ class PlanChatModelTest {
 
     @AfterEach
     void tearDown() {
+        ProjectContextHolder.clear();
         if (manager != null) manager.releaseAll();
         if (codexAppServer != null) codexAppServer.shutdown();
         if (claudeProcess != null) claudeProcess.stopAll();
