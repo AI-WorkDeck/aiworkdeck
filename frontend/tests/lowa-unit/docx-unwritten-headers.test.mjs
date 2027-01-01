@@ -156,7 +156,7 @@ test('files compared or merged: only if none of them had it', async () => {
 })
 test('a file too large to check in time is looked at all the same; one that was never read is left alone', async () => {
   const own = { 'header default': HEAD }, exported = await docx([{ ...own, 'header even': BLANK.header }])
-  const late = await readDocxBaseline(await docx([own]), { budgetMs: -1, log() {} })
+  const late = await readDocxBaseline(await docx([own], { alternating: true }), { budgetMs: -1, log() {} })
   assert.equal(late.unread, true)
   assert.deepEqual(await kindsOf((await guard(exported, late)).bytes), ['header default'])
   assert.equal((await guard(exported, null)).bytes, exported)

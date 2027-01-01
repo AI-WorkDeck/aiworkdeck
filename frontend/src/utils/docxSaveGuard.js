@@ -11,7 +11,7 @@ import { withoutDirections } from './docxBoxLook.js'
 import { CELL_PARTS, cellNames, cellRestorer, cellWatch, isCellName } from './docxCellMargins.js'
 import { isPageName, pageNames, pageRestorer, pageWatch } from './docxPageFormats.js'
 import { withoutNumbers } from './docxFormulas.js'
-import { isUnwrittenName, unwrittenNames, withoutUnwritten } from './docxUnwrittenHeaders.js'
+import { shareUnwritten, watchUnwritten, withoutUnwritten } from './docxUnwrittenHeaders.js'
 
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types'
@@ -216,12 +216,13 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
       if (pages.paged()) paged.push(entry.name)
       if (entry.name === 'word/document.xml') sections = pages.sections
     }
-    for (const place of [...await pageNames(zip, sections, paged), ...await unwrittenNames(zip, sections), ...cellNames(cells)]) inherited.add(place)
+    for (const place of [...await pageNames(zip, sections, paged), ...cellNames(cells)]) inherited.add(place)
+    await watchUnwritten(inherited, zip, sections)
     return inherited
   } catch (error) {
     log('[docx-save-check] Opened-file baseline unavailable: ' + String(error?.message || error))
-    const own = zip && await ownOnly(zip).catch(() => [])
-    return own?.length ? Object.assign(new Set(own), { unread: true }) : null
+    const own = zip && await ownOnly(zip).catch(() => null)
+    return own && Object.assign(own, { unread: true })
   }
 }
 const watchers = (name, pages, cells) => !CELL_PARTS.has(name) ? pages : {
@@ -237,13 +238,15 @@ async function ownOnly(zip) {
     if (pages.paged()) paged.push(entry.name)
     if (entry.name === 'word/document.xml') sections = pages.sections
   }
-  return [...await pageNames(zip, sections, paged), ...await unwrittenNames(zip, sections), ...cellNames(cells)]
+  const own = new Set([...await pageNames(zip, sections, paged), ...cellNames(cells)])
+  return await watchUnwritten(own, zip, sections) || own.size ? own : null
 }
 
 /** One baseline for a comparison or merge of several files. Page number formats, headers and tables belong to one file: they count only if all had the same. */
 export function mergeBaselines(baselines) {
   if (baselines.includes(null)) return null
-  const all = new Set(baselines.flatMap(names => [...names].filter(name => !isPageName(name) && !isUnwrittenName(name) && !isCellName(name) || baselines.every(other => other.has(name)))))
+  const all = new Set(baselines.flatMap(names => [...names].filter(name => !isPageName(name) && !isCellName(name) || baselines.every(other => other.has(name)))))
+  shareUnwritten(all, baselines)
   return baselines.some(names => names.unread) ? Object.assign(all, { unread: true }) : all
 }
 

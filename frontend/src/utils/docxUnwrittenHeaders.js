@@ -8,25 +8,32 @@
 // again; the parts stay in the file without one. What somebody put there since stays.
 import { readZipEntryText, rewriteEntry } from './docxAppProps.js'
 
-const DOCUMENT = 'word/document.xml', PLACE = 'unwritten\0', GIVEN = 'awdBlank_' // GIVEN: the empty ones docxEngineShape.js opens a file with
+const DOCUMENT = 'word/document.xml', GIVEN = 'awdBlank_' // GIVEN: the empty ones docxEngineShape.js opens a file with
 const KINDS = ['header', 'footer'].flatMap(part => ['default', 'first', 'even'].map(type => part + ' ' + type))
-export const isUnwrittenName = name => name.startsWith(PLACE)
 const on = tag => !!tag && !/\sw:val="(?:0|false|off)"/.test(tag)
 const attribute = (tag, name) => tag.match(new RegExp('\\s' + name + '="([^"]*)"'))?.[1]
 const alternating = settings => on(settings?.match(/<w:evenAndOddHeaders(?=[\s/>])[^>]*>/)?.[0])
 
-/**
- * What a save has to know of the opened file, as one name for the set of such things: for each section, which kinds
- * it shows, its own or those of the section before. `sections` come from pageWatch (docxPageFormats.js).
- */
-export async function unwrittenNames(zip, sections) {
+// What a save has to know of the opened file, by its baseline (readDocxBaseline): which kinds each section shows, its
+// own or those of the section before. Kept beside the baseline, whose names are the damage the file had.
+const known = new WeakMap()
+
+/** Keeps that for `baseline`; `sections` come from pageWatch (docxPageFormats.js). True if the pages could show one the file has not. */
+export async function watchUnwritten(baseline, zip, sections) {
   const current = {}
   const shown = (sections.length ? sections : [{ refs: {} }]).map(({ refs, titlePg }) => {
     for (const [kind, id] of Object.entries(refs)) current[kind] = id?.startsWith(GIVEN) ? 'given' : 'own'
     return { titlePg: !!titlePg, ...current }
   })
-  if (shown.every(one => KINDS.every(kind => one[kind] === 'own'))) return []
-  return [PLACE + JSON.stringify({ alternating: alternating(await zip.file('word/settings.xml')?.async('string')), sections: shown })]
+  const was = { alternating: alternating(await zip.file('word/settings.xml')?.async('string')), sections: shown }
+  known.set(baseline, JSON.stringify(was))
+  return was.alternating || shown.some(one => one.titlePg || ['header', 'footer'].some(part => !one[part + ' default'] && (one[part + ' first'] || one[part + ' even'])))
+}
+/** One baseline for several files knows it only if they are all alike in this. */
+export function shareUnwritten(baseline, baselines) {
+  const [one, ...others] = baselines.map(each => known.get(each))
+  if (one && others.every(other => other === one)) known.set(baseline, one)
+  return baseline
 }
 
 function sectionsOf(xml) {
@@ -103,10 +110,9 @@ function plain(part, rels) {
 
 /** A checked save without the headers and footers only Writer knows of; the same bytes if it has none, or if that is not certain. */
 export async function withoutUnwritten(bytes, opened) {
-  const places = [...opened || []].filter(isUnwrittenName)
-  if (places.length !== 1) return bytes
+  if (!known.has(opened)) return bytes
   try {
-    const was = JSON.parse(places[0].slice(PLACE.length)), read = async name => { const text = await readZipEntryText(bytes, name); return typeof text === 'string' ? text : '' }
+    const was = JSON.parse(known.get(opened)), read = async name => { const text = await readZipEntryText(bytes, name); return typeof text === 'string' ? text : '' }
     const xml = await read(DOCUMENT), sections = sectionsOf(xml), aligned = sections.length === was.sections.length
     const names = new Map([...(await read('word/_rels/document.xml.rels')).matchAll(/<Relationship\s[^>]*>/g)].map(([tag]) => [attribute(tag, 'Id'), ('word/' + attribute(tag, 'Target')).replace(/^word\/\//, '')]))
     const settings = await read('word/settings.xml'), styles = await read('word/styles.xml')
