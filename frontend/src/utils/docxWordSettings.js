@@ -39,6 +39,8 @@ const COMPAT_ORDER = `useSingleBorderforContiguousCells wpJustification noTabHan
   doNotUseIndentAsNumberingTabStop useAltKinsokuLineBreakRules allowSpaceOfSameStyleInTable doNotSuppressIndentation
   doNotAutofitConstrainedTables autofitToFirstFixedWidthCell underlineTabInNumList displayHangulFixedWidth splitPgBreakAndParaMark
   doNotVertAlignCellWithSp doNotBreakConstrainedForcedTable doNotVertAlignInTxbx useAnsiKerningPairs cachedColBalance`.split(/\s+/)
+// The engine has already split the paragraphs this one stands for: back in the file, it would split them again at every opening.
+const DONE = new Set(['splitPgBreakAndParaMark'])
 const rank = (order, name) => { const at = order.indexOf(name); return at < 0 ? order.length : at }
 
 const TAG = /<(\/?)(?:([\w.-]+):)?([\w.-]+)((?:\s+[\w.:-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>/g
@@ -100,7 +102,7 @@ export function mergeWordSettings(opened, saved) {
   }
   const settings = lacking(from, to, name => KEPT.includes(name))
   const [compat, savedCompat] = [[from, from], [to, to]].map(([parent, root]) => own(parent, root).find(child => child.name === 'compat'))
-  const switches = lacking(compat, savedCompat, name => COMPAT_ORDER.includes(name))
+  const switches = lacking(compat, savedCompat, name => COMPAT_ORDER.includes(name) && !DONE.has(name))
   if (switches.length) {
     if (savedCompat && !savedCompat.empty) place(savedCompat, COMPAT_ORDER, switches)
     else {

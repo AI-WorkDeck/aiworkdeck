@@ -61,6 +61,11 @@ test('nothing is added that the opened file did not have, and a value the engine
 test('tracked changes, mail merge and other settings are not touched', async () => {
   assert.equal(await saved(settingsOf('<w:mailMerge><w:query w:val="x"/></w:mailMerge><w:trackRevisions/><w:drawingGridVerticalSpacing w:val="156"/><w:rsids/>')), ENGINE)
 })
+test('the switch that splits a paragraph at its page break does not come back: the engine has split them', async () => {
+  const opened = own => settingsOf(`<w:compat><w:useFELayout/>${own}</w:compat>`), engine = settingsOf('<w:zoom/>')
+  for (const own of ['<w:splitPgBreakAndParaMark/>', '<w:splitPgBreakAndParaMark w:val="1"/>', '<w:splitPgBreakAndParaMark w:val="0"/>']) assert.equal(await saved(opened(own), engine), '<w:zoom/><w:compat><w:useFELayout/></w:compat>')
+  assert.equal(await saved(settingsOf('<w:compat><w:splitPgBreakAndParaMark/></w:compat>'), engine), '<w:zoom/>')
+})
 test('a saved file without w:compat, or with an empty one, gets one', async () => {
   const opened = settingsOf('<w:compat><w:useFELayout/><w:spaceForUL/></w:compat>'), compat = '<w:compat><w:spaceForUL/><w:useFELayout/></w:compat>'
   assert.equal(await saved(opened, settingsOf('<w:zoom/><m:mathPr/>')), `<w:zoom/>${compat}<m:mathPr/>`)
