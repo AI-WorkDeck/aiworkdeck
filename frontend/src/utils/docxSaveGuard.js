@@ -8,6 +8,8 @@ import { fieldCodeCheck, releaseFields, repairFieldStart, withoutFieldMarks } fr
 import { isHeaderPart, headerWraps, withoutWrapMarks } from './docxHeaderWraps.js'
 import { numberingNames } from './docxFieldNames.js'
 import { isPageName, pageNames, pageRestorer, pageWatch } from './docxPageFormats.js'
+import { contentsNames, restoreContents } from './docxContents.js'
+import { commentLines } from './docxListComments.js'
 
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types'
@@ -188,7 +190,7 @@ function checkPart(entry, deadline, onTag, onText, onClose) {
 
 // Capture only names, never retain the opened document's bytes: the parts whose XML
 // was already broken, the field codes that already had words in them, and the codes
-// of its index entries, numberings and page numbers. null means the
+// of its index entries, numberings, page numbers and tables of contents. null means the
 // baseline could not be checked: a later save must not guess that damage is new.
 // Page number formats are read all the same, however long that takes, for without them a save would
 // change the numbers without a word: such a set is marked `unread`, and counts as null for the rest.
@@ -211,6 +213,10 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
       if (fields.numbered()) for (const place of numberingNames(entry.name, await entry.async('string'))) inherited.add(place)
       if (pages.paged()) paged.push(entry.name)
       if (entry.name === 'word/document.xml') sections = pages.sections
+      if (fields.contents() && entry.name === 'word/document.xml') {
+        const xml = await entry.async('string'), comments = await zip.file('word/comments.xml')?.async('string')
+        for (const place of [...contentsNames(xml), ...(comments ? commentLines(comments, xml) : [])]) inherited.add(place)
+      }
     }
     for (const place of await pageNames(zip, sections, paged)) inherited.add(place)
     return inherited
@@ -295,7 +301,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
   if (!result?.success || !result.bytes) return result
   const deadline = Date.now() + budgetMs, opened = baseline
   if (baseline?.unread) baseline = null
-  let knownInvalid = false, unchecked = false, bytes = result.bytes
+  let knownInvalid = false, unchecked = false, bytes = result.bytes, repairedDocument = null
   // The parts releaseFields rewrote, and those that get their page number formats back, are checked to the end; the
   // rest shares the time limit.
   const rewritten = new Set()
@@ -320,6 +326,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     if (own === text) return false
     if (!await checkPart(new JSZip().file(name, own).file(name), Infinity, check.onTag, check.onText) || losesWords(check)) return false
     bytes = await rewriteEntry(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), name, () => own)
+    if (name === 'word/document.xml') repairedDocument = own
     return true
   }
   // One part: the refusal, or null when it may go out, repaired or as it is.
@@ -347,6 +354,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
       const patched = await rewriteEntry(patchInput, entry.name, () => repaired)
       if (patched === patchInput || Date.now() >= until) return blocked()
       bytes = patched
+      if (main) repairedDocument = repaired
       knownInvalid = false
       // Only now, for the repairs know a page field by the code Writer gives it.
       await restored(entry.name, repaired)
@@ -393,6 +401,11 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
       const refused = await refusal(entry)
       if (refused) return refused
     }
+    // Lists the user updated in this session are the user's: nothing of the old ones comes back.
+    if (!result.listsUpdated) bytes = await restoreContents(bytes, baseline, () => repairedDocument ?? zip.file('word/document.xml').async('string'), async xml => {
+      const fields = fieldCodeCheck()
+      return await checkPart(new JSZip().file('word/document.xml', xml).file('word/document.xml'), deadline, fields.onTag, fields.onText) && !losesWords(fields)
+    })
     return output()
   } catch (error) {
     if (knownInvalid || unchecked) return blocked()
