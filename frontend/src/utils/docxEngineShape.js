@@ -266,25 +266,29 @@ function shapeSections(xml, headerText, token, kept) {
 }
 /** With `references` added, and those to first-page headers and footers behind the others, as Word writes them. */
 function withReferences(sect, references) {
-  sect = sect.replace(/<w:(?:header|footer)Reference\s[^>]*w:type="first"[^>]*\/>/g, first => { references = first + references; return '' })
-  const at = sect.search(new RegExp('<w:(?:' + AFTER_REFERENCES.join('|') + ')[\\s/>]|</w:sectPr>'))
-  return sect.slice(0, at) + references + sect.slice(at)
+  const own = ownPart(sect), moved = own.replace(/<w:(?:header|footer)Reference\s[^>]*w:type="first"[^>]*\/>/g, first => { references = first + references; return '' }) + sect.slice(own.length)
+  const at = moved.search(new RegExp('<w:(?:' + AFTER_REFERENCES.join('|') + ')[\\s/>]|</w:sectPr>'))
+  return moved.slice(0, at) + references + moved.slice(at)
 }
 
-/** The section properties of an export with what the opened file had; anything set differently since then stays. */
+/**
+ * The section properties of an export with what the opened file had; anything set differently since then stays. `was.raw`:
+ * what the engine wrote right after opening. What a section no longer says the same way was set in the editor.
+ */
 function asOpened(sect, was) {
-  const now = readSection(sect)
-  if (was.type !== 'nextPage' && now.type === 'nextPage' || was.table && now.type === 'continuous') { sect = withType(sect, was.type); now.type = was.type }
+  const now = readSection(sect), { raw } = was, untouched = name => !raw || now[name] === raw[name]
+  const numbered = untouched('start') && untouched('format') && untouched('chapStyle')
+  if (untouched('type') && (was.type !== 'nextPage' && now.type === 'nextPage' || was.table && now.type === 'continuous')) { sect = withType(sect, was.type); now.type = was.type }
   // Nothing of these is written for a section that runs on in the page style of the one before.
   const runsOn = was.type === 'continuous' && !/<w:pgNumType\s/.test(now.sect)
-  const start = now.start || (runsOn ? was.start : undefined)
-  const same = runsOn || now.format === written(was.format)
+  const start = now.start || (runsOn && numbered ? was.start : undefined)
+  const same = numbered && (runsOn || now.format === written(was.format))
   const format = same ? was.format : now.format, chapStyle = same ? was.chapStyle : now.chapStyle, chapSep = same ? was.chapSep : now.chapSep
   if (start !== now.start || format !== now.format || chapStyle !== now.chapStyle) {
     const own = Object.entries({ fmt: format === 'decimal' ? undefined : format, start, chapStyle, chapSep }).map(([name, value]) => value === undefined ? '' : ' w:' + name + '="' + value + '"').join('')
     sect = withPart(sect, 'pgNumType', '<w:pgNumType' + own + '/>', AFTER_NUMBER)
   }
-  return runsOn && was.title !== now.title ? withPart(sect, 'titlePg', was.title ? '<w:titlePg/>' : '', AFTER_TITLE) : sect
+  return runsOn && untouched('title') && was.title !== now.title ? withPart(sect, 'titlePg', was.title ? '<w:titlePg/>' : '', AFTER_TITLE) : sect
 }
 
 /**
@@ -315,20 +319,34 @@ function keptMarks(xml, prefix, taken) {
   return { marks: marks.filter(([, name]) => kept.has(name)).map(([at, name, renamed]) => [at, kept.get(name), renamed]), edits }
 }
 
-function restoreSections(xml, kept) {
+const plainStart = sect => withType(sect, typeOf(sect).replace(/^(?:odd|even)/, 'next'))
+
+/** `opening`: this is the export made right after opening, which shows what the engine changes by itself. */
+function restoreSections(xml, kept, opening) {
   const opened = new Map(kept), tokens = [...new Set(kept.map(([key]) => key.split('_')[0]))]
   const { marks, edits } = marksIn(xml, MARK + '(?:' + tokens.join('|') + ')_\\d+_(?:odd|even|cont|col|is)')
   if (!edits.length) return xml
+  const sections = sectionsOf(xml), placed = new Set(marks.map(([, name]) => opened.get(name.slice(MARK.length, name.lastIndexOf('_')))))
+  if (opening) for (const [, was] of kept) was.raw = null
+  const file = kept.map(([, was]) => was).filter(was => was.raw !== undefined)   // the open file's, not a compared one's
   // Where a section starts, the engine puts the start of the mark at the end of the paragraph before: its end tells.
   let from = 0, unplaced = marks.map(([, name, , at]) => ({ at, was: opened.get(name.slice(MARK.length, name.lastIndexOf('_'))) })).sort((a, b) => a.at - b.at)
-  for (const { start, end } of sectionsOf(xml)) {
+  sections.forEach(({ start, end }, i) => {
     // A paragraph carrying the section's properties, in any place among its own, holds its bookmark after them.
     const paragraph = lastStart(xml, start, 'w:p'), to = paragraph >= from && paragraph >= 0 ? Math.max(end, elementEnd(xml, paragraph, 'w:p')) : end
-    const mark = unplaced.find(({ at, was }) => was && at >= from && at < to)
-    if (mark) edits.push([start, end, asOpened(xml.slice(start, end), mark.was)])
+    const held = unplaced.filter(({ at, was }) => was && at >= from && at < to).map(({ was }) => was)
+    // With as many sections as in the file, each is the one it was there. Unless a break was deleted and another added:
+    // as with the start of a section moved into another one, two marks are in one section then and none is in another.
+    const home = file.length === sections.length ? file[i] : undefined, before = xml.slice(start, end), as = was => was ? asOpened(before, was) : before
+    const which = !home?.raw ? [held[0]] : held.includes(home) ? [home, held[0]] : held.length ? [held[0]] : placed.has(home) ? [undefined, home] : [home]
+    if (opening && which[0] && !which[0].raw) which[0].raw = readSection(before)
+    const [next, other = next] = which.map(as)
+    // Which of the two it is cannot be told. It matters, unless all there is to it is an odd or even page.
+    if (plainStart(next) !== plainStart(other)) throw Error('Section not recognised: ' + i)
+    if (next !== before) edits.push([start, end, next])
     unplaced = unplaced.filter(({ at }) => at >= to)
     from = to
-  }
+  })
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }
 
@@ -943,9 +961,10 @@ async function hasParagraphChanges(source) {
 /**
  * The export of a document opened from shapeForEngine's bytes, with its own section starts and without added marks.
  * `revisions`: the places the export marked where it may have left a tracked change out. `changed` gets the names of the
- * parts rewritten. Throws when the added marks cannot all be taken out.
+ * parts rewritten. `opening`: this is the export made right after opening; it shows what the engine changes by itself.
+ * Throws when the added marks cannot all be taken out.
  */
-export async function restoreFromEngine(exported, state, revisions = [], changed = new Set()) {
+export async function restoreFromEngine(exported, state, revisions = [], changed = new Set(), opening = false) {
   const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size
   if (!all && !state?.sections.length && !state?.frames.length && !state?.ends.length && !state?.mode) return exported
   let bytes = asBytes(exported)
@@ -957,7 +976,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     return xml
   }
   for (const name of [DOCUMENT, 'word/_rels/document.xml.rels']) await read(name)
-  const change = xml => {
+  const change = (xml, name) => {
     let next = revisions.length ? restoreRevisions(xml, revisions) : xml
     if (state?.nested) next = next.replace(new RegExp('( w:author="[^"]*)' + OTHER_AUTHOR + '"', 'g'), '$1"')
     if (state?.filled && next.includes(FILL)) next = dropFill(next)
@@ -966,11 +985,11 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (state?.pictures) next = dropPictureMarks(next, state.known)
     if (state?.frames.length) next = restoreFrames(next, state.frames)
     if (state?.ends.length) next = restoreEnds(next, state.ends, state.changes)
-    return state?.sections.length ? restoreSections(next, state.sections) : next
+    return state?.sections.length ? restoreSections(next, state.sections, opening && name === DOCUMENT) : next
   }
   for (const name of all ? await storiesOf(bytes, STORIES) : [DOCUMENT]) {
     const xml = await read(name)
-    if (editable(xml)) bytes = await rewritten(bytes, name, xml, change, changed)
+    if (editable(xml)) bytes = await rewritten(bytes, name, xml, x => change(x, name), changed)
   }
   const [name, settings] = state?.mode ? await settingsOf(bytes, read) : []
   if (name) bytes = await rewritten(bytes, name, settings, s => restoreMode(s, state.mode), changed)
@@ -1033,7 +1052,7 @@ export function withEngineShape({ executeCommand, dispose }) {
     if (action === 'load_document' && result?.success && result.baselineBytes) {
       const { baselineBytes, baselineRevisionMarks, ...rest } = result, changed = new Set()
       try {
-        let bytes = await restoreFromEngine(baselineBytes, opened || state, baselineRevisionMarks || [], changed)
+        let bytes = await restoreFromEngine(baselineBytes, opened || state, baselineRevisionMarks || [], changed, true)
         if (state.shapes) {
           await noteTurned(state.shapes, bytes)
           bytes = await putShapesRight(asBytes(bytes), state.shapes, changed)
