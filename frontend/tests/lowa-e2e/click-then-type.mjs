@@ -25,6 +25,7 @@ const DEBUG = `
     try { s.body = xModel.getText().getString(); s.modified = xModel.isModified(); } catch (e) {}
     return s;
   },
+  debug_view(p) { const t = performance.now(); let v; for (let i = 0; i < p.n; i++) v = viewShown(); return { success: true, v: v, ms: (performance.now() - t) / p.n }; },
   debug_keep(p) { self.__keep = p.n; return { success: true }; },
   debug_count_field() {
     const f = xModel.createInstance('com.sun.star.text.TextField.CharacterCount'), v = ctrl.getViewCursor();
@@ -35,7 +36,7 @@ const server = await startServer({ patchServed(url, body) {
   if (url === '/office_thread.js') return Buffer.from(body.toString('utf8').replace('const EXEC = {', 'const EXEC = {' + DEBUG)
     .replace('async get_click_seen(p) {', m => m + ' if (self.__same) goToPlace(self.__same);') // Writer reports the click and keeps the selection
     .replace('\n        else insertTextAtCursor(vc, text);', '\n        else if (!(self.__keep != null && self.__keep-- <= 0)) insertTextAtCursor(vc, text);')) // after the first n, the engine loses what is typed
-  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(body.toString('utf8').replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_busy","debug_state","debug_same","debug_keep","debug_count_field"'))
+  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(body.toString('utf8').replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_busy","debug_state","debug_same","debug_view","debug_keep","debug_count_field"'))
   return body
 } })
 const browser = await launchBrowser(await loadPuppeteer())
@@ -596,6 +597,37 @@ try {
     assert.equal((await exec('get_doc_kind', { settle: true, endTextEdit: false })).changed, true); assert.deepEqual(await told(), [])
   })
 
+  // ---- a click behind a command that scrolls: under the same point of the screen there is something else by then. It is not
+  // made there, the user is told. When nothing scrolled it is made as always.
+  const scrolls = async (kind, { keyword, at, keys, read, top, cases = {} }) => {
+    await check(kind + ': reading what is on the screen costs next to nothing', async () => {
+      const r = await exec('debug_view', { n: 300 }); console.log(`  ${kind}: ${r.ms.toFixed(3)} ms, "${r.v}"`)
+      assert.ok(r.v, 'it can be read'); assert.ok(r.ms < 1, String(r.ms))
+    })
+    const find = () => exec('find_navigate', { keyword, direction: 'next' })
+    const all = { 'a search that goes elsewhere': [top, find, false], 'a search that stays there': [async () => { await top(); await find() }, find, true], ...cases }
+    for (const [name, [before, command, lands]] of Object.entries(all)) await check(`${kind}, clicked behind ${name}: ` + (lands ? 'typed there' : 'nothing is written, the user is told'), async () => {
+      await before(); await settle(); const was = await read(), view = (await exec('debug_view', { n: 1 })).v; await told()
+      const done = page.evaluate(ms => { window.__loExecutor.executeCommand('debug_busy', { ms }) }, 900)
+      await pause(100); const ran = command(); await pause(100); await click(at); await page.keyboard.type(keys, { delay: 40 }); await done; await pause(2500)
+      const says = await told(), scrolled = (await exec('debug_view', { n: 1 })).v !== view
+      if (kind === 'Excel') await page.keyboard.press('Enter')
+      await settle(); const now = await read()
+      if (now !== was) for (let i = 0; i < 20 && await read() !== was; i++) await exec('undo')
+      assert.equal(scrolled, !lands, 'the test scrolls when it should: ' + view + ' ' + JSON.stringify(await ran))
+      if (lands) { assert.ok(now.includes(keys), 'typed'); assert.deepEqual(says, []) }
+      else { assert.equal(now, name.startsWith('undo') ? now.replace(keys, '') : was, 'nothing is written'); assert.ok(!now.includes(keys)); assert.ok(says.map(s => s.split(':')[1]).join('').includes(keys[0]) && says.some(s => /^click-lost/.test(s)), JSON.stringify(says)) }
+    })
+  }
+  restore = async () => { await toQt({}); await settle() }
+  await exec('ui_command', { name: 'select_all' }); await settle()
+  await exec('replace_selection', { text: Array.from({ length: 160 }, (_, i) => i === 1 ? 'topword in the second line' : i === 150 ? 'farword in a line far below' : `line ${i} with a few words in it`).join('\n') }); await settle()
+  const top = async () => { await exec('find_navigate', { keyword: 'topword', direction: 'next' }); await settle() }
+  await top(); const low = { x: word.x, y: word.y + 150 }
+  await scrolls('Word', { keyword: 'farword', at: low, keys: 'nnmm', read: body, top, cases: {
+    'undo of something far away': [async () => { await exec('find_navigate', { keyword: 'farword', direction: 'next' }); await settle(); await page.keyboard.press('ArrowRight'); await page.keyboard.type('qq'); await settle(); await top() }, () => exec('undo'), false],
+  } })
+
   const E = fileURLToPath(new URL('../../../scripts/eval/fixtures/', import.meta.url))
   // ---- Excel
   restore = async () => { await toQt({}); await track(false); await release(); await settle() }
@@ -666,6 +698,10 @@ try {
     await click(p2); await page.keyboard.type('55', { delay: 60 }); await page.keyboard.press('Enter'); await settle()
     assert.notEqual(await range('A1:J40'), was)
   })
+  restore = async () => { await toQt({}); await settle() }
+  await load('far.xlsx', fs.readFileSync(E + 'case-ledger.xlsx')); await settle()
+  await exec('sheet_write_cells', { startCell: 'B200', rows: [['farword']] }); await settle()
+  await scrolls('Excel', { keyword: 'farword', at: p2, keys: '7788', read: async () => await range('A1:M40') + await range('A195:M245'), top: () => exec('sheet_select_range', { range: 'A1' }) })
   // ---- PowerPoint
   await load('case-report.pptx', fs.readFileSync(E + 'case-report.pptx')); await settle()
   await check('PPT: after a crash a click comes first, and the click is seen', async () => {
@@ -678,6 +714,10 @@ try {
     await click(p1, { count: 2, delay: 30 }); await settle()
     assert.equal((await state()).releases, n + 3)
   })
+  const slides = async () => { const out = []; for (let i = 1; i <= 50; i++) { const p = await exec('slide_get_page', { slideNumber: i }); if (!p.success) break; out.push((p.shapes || []).map(s => s.text || '')) } return out }
+  const pages = await slides(), last = pages.at(-1).join(' ').match(/[\p{L}\p{N}]{2,}/gu)?.find(w => !pages.slice(0, -1).flat().join(' ').includes(w))
+  await check('PPT: a word that is on the last slide only', async () => assert.ok(pages.length > 1 && last, JSON.stringify(pages).slice(0, 300)))
+  await scrolls('PPT', { keyword: last, at: p1, keys: 'nnmm', read: async () => { const n = Number.parseInt((await exec('debug_view', { n: 1 })).v), all = await slides(); await exec('slide_goto', { slideNumber: n }); return JSON.stringify(all) }, top: () => exec('slide_goto', { slideNumber: 1 }) })
   await check('PPT: the engine knows which clicks it reports', async () => { await hits(GRID, []) })
 } finally { await browser.close(); server.close() }
 console.log(`${results.filter(Boolean).length}/${results.length} passed`)

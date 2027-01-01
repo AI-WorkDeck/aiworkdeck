@@ -629,12 +629,14 @@ try {
         'tags': ['.awd-dialog-mask', () => vm((v) => { v.$refs.fileTree.showTagManager = true })],
         'rename': ['.dialog-overlay', () => vm((v) => { v.$refs.fileTree.showRenameDialog = true })],
       }
-      for (const [dialog, [mask, open]] of Object.entries(DIALOGS)) await check(`${name}, dark part of a dialog clicked (${dialog}): nothing written, all four letters named, and a click on the document ends it`, async () => {
+      // typed at once (0 ms) the first letters can be ahead of the word that the dialog took the click
+      for (const [dialog, gap] of [['tags', 100], ['rename', 100], ['tags', 0], ['tags', 0], ['rename', 0], ['tags', 30]]) await check(`${name}, dark part of a dialog clicked (${dialog}), typed ${gap} ms later: nothing written, all four letters named, and a click on the document ends it`, async () => {
+        const [mask, open] = DIALOGS[dialog]
         await settled(); await press('.explorer-search-toggle'); await sleep(500); await press('.explorer-search-toggle'); await sleep(300)
         try {
           await open(); await sleep(600); assert.ok(await visible(mask), 'the dialog is open')
-          await click({ x: frame.x + 40, y: frame.y + frame.h - 40 }); await sleep(100); assert.ok(!await visible(mask), 'the dialog is closed')
-          await page.keyboard.type('zwaz', { delay: 50 }); await sleep(2500)
+          await click({ x: frame.x + 40, y: frame.y + frame.h - 40 }); if (gap) await sleep(gap)
+          await page.keyboard.type('zwaz', { delay: gap === 100 ? 50 : 25 }); await sleep(2500); assert.ok(!await visible(mask), 'the dialog is closed')
           const s = await said(), why = JSON.stringify({ keyboard: await keyboard(), s })
           assert.equal(await kind.read(), START, 'nothing written: ' + why)
           assert.match(s.notice, /zwaz/, why); assert.doesNotMatch(s.state, /^Saved$/, why)

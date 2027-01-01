@@ -368,6 +368,48 @@ test('a dialog over there took the press on the document: nothing typed after it
   await t.type('p', 720); assert.equal(t.log.at(-1), 'p', 'the word of it came after a later press on the document')
 })
 
+test('the word of that press comes behind the first letters typed after it: they are taken back and named, never written again', async () => {
+  const named = [], stays = [], back = []
+  const taking = can => setup({ onRefused: x => named.push(x), onTypedEarly: x => stays.push(x), takeBack: async items => { await tick(20); back.push(...items.map(i => i.text)); return { success: can } } })
+  let t = taking(true)
+  t.click(5); await tick(5); await t.type('a', 100); await t.type('r', 300)
+  t.order.pressMissed(200); t.host('q', 250, 200)
+  assert.equal(await t.order.emptyBy(Date.now()), false, 'saving waits for it')
+  await tick(1100)
+  assert.deepEqual([back.join(''), t.log.filter(x => x === 'r').length, t.log.includes('q'), [...named].sort().join('')], ['r', 1, false, 'qr'])
+  assert.equal((await t.type('b', 310)).refused, true)
+  // the letter on the page around comes first and has the others taken back already
+  named.length = 0; t = taking(true); t.click(5); await tick(5); await t.type('r', 300); t.host('q', 250, 200); t.order.pressMissed(200); await tick(1100)
+  assert.deepEqual([t.log.filter(x => x === 'r').length, t.log.includes('q'), [...named].sort().join('')], [1, false, 'qr'])
+  // and the document is pressed again before they are dealt with
+  named.length = 0; t = taking(true); t.click(5); await tick(5); await t.type('r', 300); t.host('q', 250, 200); t.order.pressMissed(200)
+  t.mouse('mousedown', 50, { timeStamp: 900 }); t.mouse('mouseup', 50, { timeStamp: 910 }); const typed = t.type('n', 920); await typed; await tick(1100)
+  assert.deepEqual([t.log.filter(x => x === 'r').length, t.log.includes('q'), t.log.at(-1), [...named].sort().join('')], [1, false, 'n', 'qr'])
+  // cannot be taken back (a slide): it stays, and it is named
+  named.length = 0; t = taking(false); t.click(5); await tick(5); await t.type('m', 300); t.order.pressMissed(200); await tick(40)
+  assert.deepEqual([stays, named, t.log.at(-1)], [['m'], [], 'm'])
+})
+
+test('a command before it scrolled the document: a waiting click is not made on what is there now, and the user is told', async () => {
+  const says = async (run, scrolled) => {
+    const told = [], t = setup({ onClickLost: why => told.push(why) }); let end
+    const done = run(t, async () => { await new Promise(r => { end = r }); return { success: true, ...(scrolled && { scrolled }) } })
+    t.click(100); const typed = t.type('n'); await tick(5); end(); await done
+    const refused = !!(await typed).refused
+    return [t.log.join(' '), told.join(' '), refused]
+  }
+  const ways = { search: (t, f) => t.order.search(performance.now(), f), moveCaret: (t, f) => t.order.moveCaret(f), key: (t, f) => { t.keydown('a'); return t.order.run(f, { action: 'undo' }) } }
+  for (const [name, run] of Object.entries(ways)) {
+    assert.deepEqual(await says(run, true), ['', 'moved', true], name)
+    assert.deepEqual(await says(run, false), ['down@100 up@100 n', '', false], name)
+  }
+  // typed second, handed over first, and that letter scrolled: taken back, and not written anywhere
+  const told = [], named = [], t = setup({ onClickLost: why => told.push(why), onRefused: x => named.push(x), takeBack: async () => ({ success: true }) })
+  await t.type('z', 500, { success: true, scrolled: true })
+  t.mouse('mousedown', 100, { timeStamp: 400 }); t.mouse('mouseup', 100, { timeStamp: 410 }); await tick(20)
+  assert.deepEqual([t.log, told, named], [['z'], ['moved'], ['z']])
+})
+
 test('a search asked for before the user went back to the document is not made; a press during one waits for its end', async () => {
   const find = (t, at, wait) => t.order.search(at, async () => { t.log.push('found'); if (wait) await wait; return { success: true } })
   const t = setup()
