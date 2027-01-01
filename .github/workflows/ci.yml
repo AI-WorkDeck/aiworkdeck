@@ -295,6 +295,9 @@ jobs:
       - name: Text typed beside a symbol stays readable, note signs keep their font (every PR, dev-board#3200)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-symbol-fonts.mjs
+      - name: Vertical text boxes still look the same in Word after three saves (every PR, dev-board#3200)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-visible-words.mjs
       - name: A tall wrapped picture in the page header does not stop the save (every PR, dev-board#3164)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-header-wrap.mjs
@@ -701,6 +704,9 @@ jobs:
       - name: Build H5
         working-directory: frontend
         run: npm run build:h5
+      - name: Nothing is sent while a conversation is still opening, in a real browser (dev-board#3170)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:chat-opening-e2e
       - name: No remote resources fetched by the built app at launch (D7)
         working-directory: frontend
         run: node scripts/check-dist-egress.mjs

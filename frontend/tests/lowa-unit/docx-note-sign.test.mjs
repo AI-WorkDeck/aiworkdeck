@@ -26,6 +26,7 @@ test('the mark of a note gets the font it has in the text', () => {
     assert.equal(restoreMarks(written, kind, marks), note(run('<w:sym w:font="Symbol" w:char="F0A7"/>', '<w:rStyle w:val="FR"/>') + run('<w:t>注文</w:t>'), kind))
   }
   assert.equal(marksOf(reference('<w:t>*</w:t>', 'Arial'), 'footnote').size, 0)
+  assert.equal(marksOf(reference('<w:t>\uf0a7</w:t>', 'Symbol').replace('w:customMarkFollows="1" w:id="2"', 'w:id="2" w:customMarkFollows="1"'), 'footnote').size, 1, 'in either order')
 })
 
 test('a sign the user has given another font says that font once, with the format before a tracked change left alone', () => {

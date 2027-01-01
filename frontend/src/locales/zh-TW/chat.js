@@ -367,6 +367,7 @@ export default {
   "queueInstead": "排隊",
   "steerInstead": "立即調整",
   "sendFailedDraftKept": "傳送失敗，草稿和附件已保留",
+  "openingHint": "正在開啟對話，開啟後再傳送",
   "inboxTitle": "待處理訊息",
   "inboxSteer": "立即調整",
   "inboxQueued": "排隊",

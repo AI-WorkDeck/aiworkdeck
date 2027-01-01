@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parse as parseSfc } from 'vue/compiler-sfc'
+import { chatOpeningMethods } from '../../src/pages/project-overview/chatOpening.js'
 import { parse as parseJs } from '@babel/parser'
 
 const source = parseSfc(readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')).descriptor.script.content
@@ -20,6 +21,7 @@ function workbench(send = async () => 'conversation-1') {
   const actual = new Function('uni', 'setTimeout', `return ({${bodies.join(',\n')}})`)(
     { $emit: (...args) => calls.commands.push(args) }, callback => callback())
   const vm = {
+    ...chatOpeningMethods,
     ...actual,
     projectId: 7,
     isActiveOverviewInstance: () => true,
@@ -30,7 +32,7 @@ function workbench(send = async () => 'conversation-1') {
       return { sendExternalPrompt: async prompt => { calls.prompts.push(prompt); return send(prompt) } }
     },
     openPluginTab: id => calls.tabs.push(id),
-    $nextTick: callback => callback(),
+    $nextTick: async callback => callback?.(),
     $refs: { chatInterface: { setInputText: text => calls.drafts.push(text) } },
   }
   return { vm, calls }

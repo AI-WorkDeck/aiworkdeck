@@ -29,13 +29,13 @@ function direct() {
   const h = new Function(
     'ref', 'reactive', 'watch', 'nextTick', 'onBeforeUnmount', 'bubbles', 'currentConversationId',
     'performPptGeneration', 'retryMissingPptPages', 'onPptGenerationResult', 'extractOfficialImageRetryRequired',
-    'isOfficialPermitInvalid', 'ownAiProviderDisplayName', 'openAiAccountSettings', 't', 'uni', 'console',
+    'isOfficialPermitInvalid', 'ownAiProviderDisplayName', 'openAiAccountSettings', 't', 'uni', 'console', 'props',
     cut('    // --- PPT Config Logic ---', '    // --- Rollback Functions ---')
       + '\nreturn { pptConfigData, confirmPptGeneration, retryMissingPages, confirmOfficialImageRetry, imageConsentDialog, acceptImageConsent, declineImageConsent, invalidateOfficialImagePrompts }',
   )(
     Vue.ref, Vue.reactive, Vue.watch, Vue.nextTick, () => {}, bubbles, Vue.ref('c1'), send('deck'), send('retry'), () => {},
     extractOfficialImageRetryRequired, isOfficialPermitInvalid, (p) => p, () => {}, (k) => k,
-    { showToast: (o) => toasts.push(o.title), showModal: (o) => o.success({ confirm: true }) }, { error() {}, log() {} },
+    { showToast: (o) => toasts.push(o.title), showModal: (o) => o.success({ confirm: true }) }, { error() {}, log() {} }, {},
   )
   const texts = () => bubbles.value.map((b) => b.content)
   return { h, calls, toasts, answers, texts }
