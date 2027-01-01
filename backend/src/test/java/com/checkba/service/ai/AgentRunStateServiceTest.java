@@ -53,6 +53,34 @@ class AgentRunStateServiceTest {
     }
 
     @Test
+    @DisplayName("正在做的那一步：只在跑着时有；做完再留 10 秒；这一轮停下就没了；没有中文名的工具不显示上一步")
+    void stepFollowsTheRunningTool() {
+        long[] now = {1_000_000L};
+        service.setClockMillis(() -> now[0]);
+        service.beginStep("c", "修改正文", "合同.docx");
+        assertNull(service.stepOf("c"), "没在跑就没有这一步");
+
+        service.mark("c", AgentRunStateService.RunStatus.RUNNING);
+        service.beginStep("c", "修改正文", "合同.docx");
+        now[0] += 60_000;
+        assertEquals("修改正文 · 合同.docx", service.stepOf("c"), "还在做就一直显示");
+        service.endStep("c");
+        now[0] += 10_000;
+        assertEquals("修改正文 · 合同.docx", service.stepOf("c"));
+        now[0] += 1;
+        assertNull(service.stepOf("c"), "做完很久的事不能还说正在做");
+
+        service.beginStep("c", "查找资料", null);
+        assertEquals("查找资料", service.stepOf("c"));
+        service.beginStep("c", null, null);
+        assertNull(service.stepOf("c"));
+
+        service.beginStep("c", "查找资料", null);
+        service.mark("c", AgentRunStateService.RunStatus.AWAITING_INPUT);
+        assertNull(service.stepOf("c"));
+    }
+
+    @Test
     @DisplayName("未超过 7 天的记录不受影响：purgeStaleStates 不会误删刚更新的状态")
     void purgeStaleStatesKeepsFreshEntries() {
         long[] now = {1_000_000L};

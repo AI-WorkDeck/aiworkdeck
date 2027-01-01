@@ -237,6 +237,19 @@ test('左栏改名：没改、清空、按 Esc 都不提交，输入法选字的
   } finally { globalThis.document = before }
 })
 
+test('助理第二行：先说等你决定和出错，再说正在做的那一步，然后才是最后说的一句', () => {
+  const { methods } = sidebar()({})
+  const line = item => methods.assistantLine.call({ stateLabel: state => state, $t: (key, args) => `${key.split('.').pop()}:${Object.values(args)}` },
+    { talks: [], matterCount: 2, runningCount: 0, state: '', ...item })
+  const doing = { state: 'running', title: '核对合同', runStep: '修改正文 · 合同.docx' }
+  assert.equal(line({ state: 'waiting', talks: [doing] }), 'waiting')
+  assert.equal(line({ state: 'error', talks: [doing] }), 'error')
+  assert.equal(line({ state: 'running', talks: [doing], runningCount: 1 }), '修改正文 · 合同.docx')
+  assert.equal(line({ state: 'running', talks: [{ ...doing, runStep: null }], runningCount: 1 }), 'assistantDoing:核对合同')
+  assert.equal(line({ state: 'running', runningCount: 3 }), 'assistantRunning:3')
+  assert.equal(line({}), 'assistantMatters:2')
+})
+
 test('删掉之后，删之前发出去的清单请求晚到也不会把那条带回来', async () => {
   const waiting = []
   const later = () => new Promise(resolve => waiting.push(resolve))

@@ -35,6 +35,7 @@
 - 软件替用户发话一律走 `sendToChat` / `resolveChatInterface`，它会先从助理页回到案件对话；绕开它，话会发进被盖住的对话。
 - 换对话没打开时不发送，主对话与并排的格子都是。规则见 `ref/ai-chat/chat-ui-input.md`。
 - 助理自己的工作区（`projectType: 'ASSISTANT'`）绝不出现在案件里。助理只在桌面端有。
+- 助理行第二行（`FirmSidebar.assistantLine`）的次序：等你决定／出错 → 正在做的那一步 → 正在做哪条对话 → 正在处理几件事 → 最后说的一句 → 负责几个案件。那一步来自 `GET /api/ai/conversations` 每条带的 `runStep`（「显示名 · 文件名」）：`AgentOrchestrator.noteRunStep` 在工具开跑时登记，`AgentRunStateService.stepOf` 只在 RUNNING 时给，做完再留 10 秒；只在内存，不落库。没有正式名称的工具不登记，内部工具名不能露给律师。
 - 透传给 `ChatInterface` 的事件不写进 `FirmChatPane` 的 `emits`，写了就到不了页面。
 
 ### 另一个案件并排开着

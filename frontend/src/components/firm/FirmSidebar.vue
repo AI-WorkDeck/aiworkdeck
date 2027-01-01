@@ -265,11 +265,13 @@ export default {
     stateLabel(state) { return this.$t('workbench.firm.state.' + state) },
     ago(value) { const ago = agoOf(value, this.now); return ago ? this.$t('chat.' + ago.key, { n: ago.n }) : '' },
     /** 正在做的那件事最先说，其次等你决定，再次是最后一句话 */
+    /** 等你决定的先说，再是正在做的那一步，都没有就是它最后说的一句 */
     assistantLine(item) {
+      if (item.state === 'waiting' || item.state === 'error') return this.stateLabel(item.state)
       const doing = item.talks.find(chat => chat.state === 'running')
+      if (doing && doing.runStep) return doing.runStep
       if (doing && doing.title) return this.$t('workbench.firm.assistantDoing', { title: doing.title })
       if (item.runningCount > 0) return this.$t('workbench.firm.assistantRunning', { count: item.runningCount }, item.runningCount)
-      if (item.state === 'waiting' || item.state === 'error') return this.stateLabel(item.state)
       const said = item.last && conversationTitle({ title: item.last.lastMessage || item.last.title })
       if (said) return said
       return item.matterCount > 0 ? this.$t('workbench.firm.assistantMatters', { count: item.matterCount }, item.matterCount) : ''

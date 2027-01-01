@@ -3534,6 +3534,7 @@ public class AgentOrchestrator {
         int readSnapshot = guard != null && guard.assignmentRun && "extract_file_text".equals(toolName)
                 ? FileReadLedger.stateOf(conversationId, assignmentReadFileId(argsJson)) : 0;
         ToolRegistry.ToolResult result = null;
+        noteRunStep(conversationId, toolName, argsJson, guard);
         try {
             if (guard != null && ("extract_file_text".equals(toolName) || "read_matter_file".equals(toolName) || "read_document".equals(toolName)
                     || "list_attached_files".equals(toolName))) {
@@ -3549,6 +3550,7 @@ public class AgentOrchestrator {
                 result = toolRegistry.execute(toolName, argsJson, ctx);
             }
         } finally {
+            agentRunStateService.endStep(conversationId);
             // 抛出来的也算「可能已经执行」（result 为 null）
             if (guard != null && !NO_CHANGE_TOOLS.contains(toolName) && !toolRegistry.isReadOnlyTool(toolName)
                     && (result == null || mayHaveChanged(result))) guard.toolChangedSomething = true;
@@ -9973,6 +9975,25 @@ public class AgentOrchestrator {
         if (guard.memorySaved) return said.stream().anyMatch(com.checkba.service.assistant.RememberForm::asks);
         return com.checkba.service.assistant.RememberForm.owesNotSaved(said, userVisibleText(content))
                 || com.checkba.service.assistant.RememberForm.owesNotSaved(said, userVisibleText(guard.toolRoundText.toString()));
+    }
+
+    /** 左栏助理行的「正在做的那一步」。没有中文名字的工具不登记，免得把内部名字露给律师。 */
+    private void noteRunStep(String conversationId, String toolName, String argsJson, RunGuard guard) {
+        String label = displayNameOf(toolName);
+        if (label == null || label.equals(toolName)) {
+            agentRunStateService.beginStep(conversationId, null, null);
+            return;
+        }
+        String file = null;
+        try {
+            com.checkba.model.entity.ProjectFile target = fileByIdArg(argsJson);
+            file = target != null ? target.getName()
+                    : guard != null && guard.activeFileId != null && actsOnActiveDocument(toolName) ? activeFileNameOrLookup(guard)
+                    : extractArg(argsJson, "fileName");
+        } catch (Exception e) {
+            log.debug("取不到这一步碰的文件名，只写步骤: {}", LogSafe.why(e)); // 查名字失败绝不能挡住工具
+        }
+        agentRunStateService.beginStep(conversationId, label, file);
     }
 
     private String displayNameOf(String toolName) {
