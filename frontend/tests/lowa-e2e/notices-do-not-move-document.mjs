@@ -342,14 +342,14 @@ try {
     // the editor is not responding, and one more: both are on the line, each readable
     for (const width of [1280, 760]) {
       await page.setViewport({ width, height: 800 })
-      for (const [name, selector, patch] of [['not applied', '.libre-not-applied', { inputError: '刚才那处改动没有写进去' }], ['reopened', '.libre-engine-notice', { engineNotice: '编辑器已重新打开' }]]) {
+      for (const [name, selector, patch] of [['not applied', '.libre-not-applied', { inputError: '刚才那处改动没有写进去' }], ['reopened', '.libre-engine-notice', { engineNotice: '编辑器已重新打开' }], ['saved to a copy', '.libre-disk-conflict', { diskConflictCopyName: '合同（副本）.docx' }]]) {
         const seen = await page.evaluate(async (other, notice) => {
           window.__qa.quiet(); Object.assign(window.__ed, { engineSilent: true }, notice); await new Promise(r => setTimeout(r, 150))
           const row = document.querySelector('.enr-body').getBoundingClientRect()
           return ['.libre-engine-silent', other].map(s => { const el = document.querySelector(s), r = el.getBoundingClientRect(); return r.top >= row.top - 1 && r.bottom <= row.bottom + 1 && el.contains(document.elementFromPoint(r.left + 30, r.top + r.height / 2)) ? Math.round(r.width) : 0 })
         }, selector, patch)
         check(seen.every(w => w > 150), `${kind} at ${width}: "not responding" and "${name}" are both on screen, widths ${seen}`)
-        await page.screenshot({ path: path.join(out, `${kind}-silent-and-${name.replace(' ', '-')}-${width}.png`) })
+        await page.screenshot({ path: path.join(out, `${kind}-silent-and-${name.replaceAll(' ', '-')}-${width}.png`) })
       }
     }
     // with every notice up these two stay the ones on the line; where they do not fit side by side, the edit that was not
@@ -357,9 +357,9 @@ try {
     for (const width of [1280, 520]) {
       await page.setViewport({ width, height: 800 }); await page.evaluate(() => { window.__qa.quiet(); window.__qa.open() }); await wait(200)
       const seen = await page.evaluate(() => { const body = document.querySelector('.enr-body'), row = body.getBoundingClientRect()
-        return { row: row.width, on: [...body.children].filter(el => { const r = el.getBoundingClientRect(); return r.height && r.top < row.bottom - 1 && r.bottom > row.top + 1 }).map(el => ({ order: getComputedStyle(el).order, width: el.getBoundingClientRect().width })) } })
-      const orders = seen.on.map(x => +x.order).sort((a, b) => a - b), want = width === 1280 ? [-4, -3] : [-4]
-      check(String(orders) === String(want) && seen.on.every(x => x.width >= Math.min(259, seen.row - 1)), `${kind} at ${width}: every notice up, the line shows ${JSON.stringify(seen)}`)
+        return { row: row.width, on: [...body.children].filter(el => { const r = el.getBoundingClientRect(); return r.height && r.top < row.bottom - 1 && r.bottom > row.top + 1 }).map(el => ({ is: /engine-silent/.test(el.className) ? 'not responding' : /disk-conflict|text-loss/.test(el.className) ? 'copy' : /not-applied/.test(el.className) ? 'not applied' : el.className, left: el.getBoundingClientRect().left, width: el.getBoundingClientRect().width })) } })
+      const shown = seen.on.sort((a, b) => a.left - b.left).map(x => x.is), want = width === 1280 ? ['not applied', 'not responding'] : ['not applied']
+      check(String(shown) === String(want) && seen.on.every(x => x.width >= Math.min(259, seen.row - 1)), `${kind} at ${width}: every notice up, the line shows ${JSON.stringify(seen)}`)
       await page.screenshot({ path: path.join(out, `${kind}-silent-and-all-${width}.png`) })
       if (width === 520) {
         const told = await page.evaluate(async () => {

@@ -136,7 +136,7 @@ export default {
 .enr .enr-body :deep(.libre-disk-conflict), .enr .enr-body :deep(.libre-text-loss) { order: -3; }
 .enr .enr-body :deep(.libre-office-loss) { order: -2; }
 .enr .enr-body :deep(.libre-input-error) { order: -1; }
-.enr .enr-body :deep(.libre-engine-silent) { order: -3; } /* after .libre-input-error, which it also is */
+.enr .enr-body :deep(.libre-engine-silent) { order: -3; } /* after .libre-input-error, which it also is; before the two above, which come later in the editor */
 .enr .enr-body :deep(.libre-author-prompt) { order: 1; }
 
 /* above the review overview (30) and the canvas notices (28), below the toolbar's own menus (40) */
