@@ -68,6 +68,11 @@ test('values of the default brand are refused', () => {
   assert.match(change((b) => { b.update.manifestUrls.default.push('https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json') }), /update\.manifestUrls\.default\.1/)
   assert.match(change((b) => { b.id = 'aiworkdeck' }), /choose another id/)
   assert.match(broken(({ dir }) => fs.copyFileSync(path.join(DEFAULT_BRAND_DIR, 'keys/update.pub.pem'), path.join(dir, 'keys/update.pub.pem'))), /is the default brand's key update\.pub\.pem/)
+  assert.match(broken(({ dir, edit }) => {
+    fs.copyFileSync(path.join(DEFAULT_BRAND_DIR, 'keys/update.pub.pem'), path.join(dir, 'keys/update-next.pub.pem'))
+    edit('brand.json', (b) => { b.update.nextPublicKey = 'keys/update-next.pub.pem' })
+  }), /is the default brand's key update\.pub\.pem/)
+  assert.match(change((b) => { b.update.nextPublicKey = 'keys/update-next.pub.pem' }), /update\.nextPublicKey/, 'the file is missing')
 })
 
 test('an id that is a word for test versions is refused: 0.98.0-rc.1 must stay older than 0.98.0', () => {

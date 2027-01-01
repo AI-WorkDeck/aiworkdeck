@@ -191,6 +191,44 @@ public class MemoryManager {
     }
 
     /**
+     * 这个用户已有的、同一标题的个人记忆（scope=user）；与 {@link #saveMemory} 原位覆写认的是同一条。
+     * save_memory 再存一次已有的个人记忆时据此判断（dev-board#2669）。
+     */
+    public Optional<MemoryEntry> findPersonalEntry(Long userId, String key) {
+        String wanted = normalizeTitle(key);
+        if (userId == null || wanted.isEmpty()) return Optional.empty();
+        List<MemoryEntry> existingUserEntries = memoryEntryRepository.findAllPersonalByUserId(userId);
+        if (existingUserEntries == null) return Optional.empty();
+        for (MemoryEntry existing : existingUserEntries) {
+            if (existing == null || isIndexDocumentEntry(existing) || existing.getMemoryKey() == null) continue;
+            if (wanted.equals(normalizeTitle(existing.getMemoryKey()))) return Optional.of(existing);
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 记忆标题比对用：去掉首尾空白（含全角空格、不换行空格），NFKC 归一全半角，再统一小写。
+     * 两边都走这一个方法，同一标题多一个全角空格、括号全半角不同或大小写不同都算同一条。
+     */
+    public static String normalizeTitle(String title) {
+        if (title == null) return "";
+        String folded = java.text.Normalizer.normalize(stripSpaces(title), java.text.Normalizer.Form.NFKC);
+        return stripSpaces(folded).toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static String stripSpaces(String s) {
+        int start = 0;
+        int end = s.length();
+        while (start < end && isSpace(s.charAt(start))) start++;
+        while (end > start && isSpace(s.charAt(end - 1))) end--;
+        return s.substring(start, end);
+    }
+
+    private static boolean isSpace(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
+    }
+
+    /**
      * 幂等防噪与 L3 同键覆写：
      * <ul>
      *   <li>L3 用户级记忆（{@code scope=user}）：同一 {@code userId + memoryKey} 更新时原位覆写，
@@ -211,35 +249,31 @@ public class MemoryManager {
         String incomingValue = cleanMemoryValue(entry.getMemoryValue());
         try {
             if (MemoryEntry.MemoryScope.USER.equals(entry.getScope()) && entry.getUserId() != null) {
-                List<MemoryEntry> existingUserEntries = memoryEntryRepository.findByUserIdAndScope(
-                        entry.getUserId(), MemoryEntry.MemoryScope.USER, PageRequest.of(0, 50));
-                if (existingUserEntries != null) {
-                    for (MemoryEntry existing : existingUserEntries) {
-                        if (existing == null || isIndexDocumentEntry(existing) || existing.getMemoryKey() == null) {
-                            continue;
-                        }
-                        if (key.equals(existing.getMemoryKey().trim())) {
-                            existing.setMemoryValue(entry.getMemoryValue());
-                            if (entry.getMemoryType() != null) {
-                                existing.setMemoryType(entry.getMemoryType());
-                            }
-                            if (Boolean.TRUE.equals(entry.getIsProtected())) {
-                                existing.setIsProtected(true);
-                            }
-                            if (entry.getImportanceScore() != null) {
-                                existing.setImportanceScore(Math.max(
-                                        existing.getImportanceScore() != null ? existing.getImportanceScore() : 0.7,
-                                        entry.getImportanceScore()));
-                            }
-                            existing.setLastAccessedAt(LocalDateTime.now());
-                            existing.setAccessCount((existing.getAccessCount() == null ? 0 : existing.getAccessCount()) + 1);
-                            return existing;
-                        }
+                Optional<MemoryEntry> same = findPersonalEntry(entry.getUserId(), key);
+                if (same.isPresent()) {
+                    MemoryEntry existing = same.get();
+                    existing.setMemoryValue(entry.getMemoryValue());
+                    if (entry.getMemoryType() != null) {
+                        existing.setMemoryType(entry.getMemoryType());
                     }
+                    if (Boolean.TRUE.equals(entry.getIsProtected())) {
+                        existing.setIsProtected(true);
+                    }
+                    if (entry.getImportanceScore() != null) {
+                        existing.setImportanceScore(Math.max(
+                                existing.getImportanceScore() != null ? existing.getImportanceScore() : 0.7,
+                                entry.getImportanceScore()));
+                    }
+                    existing.setLastAccessedAt(LocalDateTime.now());
+                    existing.setAccessCount((existing.getAccessCount() == null ? 0 : existing.getAccessCount()) + 1);
+                    return existing;
                 }
-            } else if (entry.getProjectId() != null && isProjectScope(entry.getScope())) {
-                List<MemoryEntry> sameKeyEntries = memoryEntryRepository.findByProjectIdAndMemoryKeyIn(
-                        entry.getProjectId(), List.of(key));
+            } else if (entry.getProjectId() != null
+                    && (isProjectScope(entry.getScope()) || MemoryEntry.MemoryScope.CONVERSATION.equals(entry.getScope()))) {
+                List<MemoryEntry> sameKeyEntries = isProjectScope(entry.getScope())
+                        ? memoryEntryRepository.findByProjectIdAndMemoryKeyIn(entry.getProjectId(), List.of(key))
+                        : retrieveConversationMemories(entry.getProjectId(), entry.getConversationId()).stream()
+                                .filter(e -> e.getMemoryKey() != null && key.equals(e.getMemoryKey().trim())).toList();
                 if (sameKeyEntries != null) {
                     String targetScope = normalizeScope(entry.getScope());
                     for (MemoryEntry existing : sameKeyEntries) {
@@ -517,11 +551,19 @@ public class MemoryManager {
      * 根据关键词检索记忆（排序引入时间衰减因子，命中后更新 lastAccessedAt）
      */
     public List<MemoryEntry> retrieveMemories(Long projectId, String query, String memoryType, int limit) {
+        return retrieveMemories(projectId, query, memoryType, limit, null);
+    }
+
+    /**
+     * conversationId：正在进行的对话，它自己的「只属于这次对话」的记忆一起参与检索与排序；
+     * null 表示只找项目共用的。别的对话的一条都不会出现（dev-board#2668）。
+     */
+    public List<MemoryEntry> retrieveMemories(Long projectId, String query, String memoryType, int limit, String conversationId) {
         log.info("Retrieving memories: projectId={}, query={}, type={}, limit={}",
                 projectId, LogSafe.chars(query), memoryType, limit);
 
         List<MemoryEntry> ranked = rankWithTimeDecay(
-                fetchKeywordCandidates(projectId, query, memoryType, limit * 3), limit);
+                fetchKeywordCandidates(projectId, query, memoryType, limit * 3, conversationId), limit);
         touchMemories(ranked);
         return ranked;
     }
@@ -572,7 +614,7 @@ public class MemoryManager {
     /**
      * 关键词候选检索（内部使用：不做衰减排序，不更新 lastAccessedAt）
      */
-    private List<MemoryEntry> fetchKeywordCandidates(Long projectId, String query, String memoryType, int fetchLimit) {
+    private List<MemoryEntry> fetchKeywordCandidates(Long projectId, String query, String memoryType, int fetchLimit, String conversationId) {
         List<MemoryEntry> raw;
         if (query == null || query.isBlank()) {
             // 没有查询时返回最重要的记忆
@@ -582,12 +624,19 @@ public class MemoryManager {
             raw = memoryEntryRepository.searchByKeywordAndType(
                     projectId, query, memoryType, PageRequest.of(0, fetchLimit));
         }
-        if (raw == null || raw.isEmpty()) {
-            return Collections.emptyList();
-        }
-        return withoutBlockedSources(projectId, raw.stream()
+        List<MemoryEntry> own = retrieveConversationMemories(projectId, conversationId).stream()
+                .filter(e -> memoryType == null || memoryType.equals(e.getMemoryType()))
+                .filter(e -> query == null || query.isBlank()
+                        || containsIgnoreCase(e.getMemoryKey(), query) || containsIgnoreCase(e.getMemoryValue(), query))
+                .limit(fetchLimit).toList();
+        return withoutBlockedSources(projectId, java.util.stream.Stream.concat(own.stream(),
+                        raw == null ? java.util.stream.Stream.<MemoryEntry>empty() : raw.stream())
                 .filter(e -> !isIndexDocumentEntry(e))
                 .collect(Collectors.toList()));
+    }
+
+    private static boolean containsIgnoreCase(String text, String part) {
+        return text != null && text.toLowerCase(java.util.Locale.ROOT).contains(part.toLowerCase(java.util.Locale.ROOT));
     }
 
     /**
@@ -595,7 +644,7 @@ public class MemoryManager {
      */
     public List<MemoryEntry> semanticSearch(Long projectId, String query, int limit) {
         List<MemoryEntry> ranked = rankWithTimeDecay(
-                semanticSearchInternal(projectId, query, limit), limit);
+                semanticSearchInternal(projectId, query, limit, null), limit);
         touchMemories(ranked);
         return ranked;
     }
@@ -603,12 +652,12 @@ public class MemoryManager {
     /**
      * 语义检索（内部使用：不做衰减排序，不更新 lastAccessedAt）
      */
-    private List<MemoryEntry> semanticSearchInternal(Long projectId, String query, int limit) {
+    private List<MemoryEntry> semanticSearchInternal(Long projectId, String query, int limit, String conversationId) {
         log.info("Semantic search: projectId={}, query={}, limit={}", projectId, LogSafe.chars(query), limit);
 
         try {
             Embedding queryEmbedding = embedOrNull(query);
-            if (queryEmbedding == null) return fetchKeywordCandidates(projectId, query, null, limit);
+            if (queryEmbedding == null) return fetchKeywordCandidates(projectId, query, null, limit, conversationId);
             
             EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
                     .queryEmbedding(queryEmbedding)
@@ -623,10 +672,10 @@ public class MemoryManager {
                     .filter(match -> {
                         String pid = match.embedded().metadata().getString("projectId");
                         String scope = match.embedded().metadata().getString("scope");
-                        return pid != null && pid.equals(String.valueOf(projectId)) && isProjectScope(scope);
+                        return pid != null && pid.equals(String.valueOf(projectId))
+                                && (isProjectScope(scope) || conversationId != null && MemoryEntry.MemoryScope.CONVERSATION.equals(scope));
                     })
                     .map(match -> Long.parseLong(match.embedded().metadata().getString("memoryId")))
-                    .limit(limit)
                     .collect(Collectors.toList());
             
             if (memoryIds.isEmpty()) {
@@ -634,18 +683,20 @@ public class MemoryManager {
             }
             
             return withoutBlockedSources(projectId, memoryEntryRepository.findAllById(memoryIds).stream()
-                    .filter(entry -> isProjectScope(entry.getScope())).toList());
+                    .filter(entry -> isProjectScope(entry.getScope()) && !isIndexDocumentEntry(entry)
+                            || conversationId != null && MemoryEntry.MemoryScope.CONVERSATION.equals(entry.getScope())
+                                    && conversationId.equals(entry.getConversationId()))
+                    .limit(limit).toList());
         } catch (Exception e) {
             log.error("Semantic search failed: {}", LogSafe.why(e), LogSafe.trace(e));
             // 降级到关键词搜索
-            return fetchKeywordCandidates(projectId, query, null, limit);
+            return fetchKeywordCandidates(projectId, query, null, limit, conversationId);
         }
     }
 
     private static boolean isProjectScope(String scope) {
         return scope == null || MemoryEntry.MemoryScope.PROJECT.equals(scope)
-                || MemoryEntry.MemoryScope.FILE.equals(scope)
-                || MemoryEntry.MemoryScope.CONVERSATION.equals(scope);
+                || MemoryEntry.MemoryScope.FILE.equals(scope);
     }
 
     private static String normalizeScope(String scope) {
@@ -745,17 +796,21 @@ public class MemoryManager {
      * @return 融合后的记忆列表，按 RRF 分数降序排列
      */
     public List<MemoryEntry> hybridSearch(Long projectId, String query, int limit) {
+        return hybridSearch(projectId, query, limit, null);
+    }
+
+    /** conversationId 的含义同 {@link #retrieveMemories(Long, String, String, int, String)}。 */
+    public List<MemoryEntry> hybridSearch(Long projectId, String query, int limit, String conversationId) {
         log.info("Hybrid search (RRF): projectId={}, query={}, limit={}", projectId, LogSafe.chars(query), limit);
         
         if (query == null || query.isBlank()) {
-            return withoutBlockedSources(projectId,
-                    memoryEntryRepository.findTopImportantMemories(projectId, PageRequest.of(0, limit)));
+            return fetchKeywordCandidates(projectId, null, null, limit, conversationId).stream().limit(limit).toList();
         }
         
         // 1. 并行执行关键词检索和语义检索
         int fetchLimit = limit * 3;  // 多取一些用于融合
-        List<MemoryEntry> keywordResults = fetchKeywordCandidates(projectId, query, null, fetchLimit);
-        List<MemoryEntry> semanticResults = semanticSearchInternal(projectId, query, fetchLimit);
+        List<MemoryEntry> keywordResults = fetchKeywordCandidates(projectId, query, null, fetchLimit, conversationId);
+        List<MemoryEntry> semanticResults = semanticSearchInternal(projectId, query, fetchLimit, conversationId);
 
         log.debug("Keyword results: {}, Semantic results: {}", keywordResults.size(), semanticResults.size());
 
@@ -778,10 +833,9 @@ public class MemoryManager {
             if (memoryType != null && !memoryType.isEmpty()) {
                 return withoutBlockedSources(projectId,
                         memoryEntryRepository.findByProjectIdAndMemoryTypeOrderByImportanceScoreDesc(projectId, memoryType))
-                        .stream().limit(limit).collect(Collectors.toList());
+                        .stream().filter(e -> !isIndexDocumentEntry(e)).limit(limit).collect(Collectors.toList());
             }
-            return withoutBlockedSources(projectId,
-                    memoryEntryRepository.findTopImportantMemories(projectId, PageRequest.of(0, limit)));
+            return fetchKeywordCandidates(projectId, null, null, limit, null);
         }
         
         // 执行混合检索
@@ -983,7 +1037,12 @@ public class MemoryManager {
     @Transactional
     public void cleanupExpiredMemories() {
         log.info("Cleaning up expired memories...");
-        memoryEntryRepository.deleteExpiredMemories(LocalDateTime.now());
+        LocalDateTime now = LocalDateTime.now();
+        if (memoryDocumentService != null) {
+            java.util.Set<String> notes = memoryEntryRepository.findExpiredConversationUids(now);
+            if (!notes.isEmpty()) memoryDocumentService.retireConversationNotes(notes);
+        }
+        memoryEntryRepository.deleteExpiredMemories(now);
     }
 
     // ==================== 对话摘要操作 ====================

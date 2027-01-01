@@ -52,16 +52,18 @@ class RecentConversationsControllerTest {
     }
 
     @Test
-    void asksOnlyForVisibleProjectsAndDropsTheOnesJoinedAsClient() {
-        when(projects.getTaskVisibleProjects(7L)).thenReturn(List.of(project(1), project(2)));
-        when(members.isClient(2L, 7L)).thenReturn(true);
+    void looksUpConversationsOnlyAfterDroppingTheProjectsJoinedAsClient() {
+        List<Project> visible = List.of(project(1), project(2));
+        when(projects.getTaskVisibleProjects(7L)).thenReturn(visible);
+        when(members.withoutClientProjects(visible, 7L)).thenReturn(visible.subList(0, 1));
         when(runs.statusName("a")).thenReturn("RUNNING");
         when(messages.listRecentConversations(any(), any(), anyInt(), any()))
-                .thenReturn(new LinkedHashMap<>(Map.of(1L, found("a"), 2L, found("b"))));
+                .thenReturn(new LinkedHashMap<>(Map.of(1L, found("a"))));
 
         Map<Long, Map<String, Object>> out = call(7L, 6);
 
-        verify(messages).listRecentConversations(eq(List.of(1L, 2L)), eq(7L), eq(6), any());
+        verify(messages).listRecentConversations(eq(List.of(1L)), eq(7L), eq(6), any());
+        verify(members, never()).isClient(any(), any());
         assertEquals(Set.of(1L), out.keySet());
         assertEquals("RUNNING", ((Map<?, ?>) ((List<?>) out.get(1L).get("conversations")).get(0)).get("runStatus"));
     }

@@ -316,9 +316,10 @@ class IntlPlatformCallSitesTest {
      */
     private static final Map<String, Map<String, Integer>> REGISTERED = new TreeMap<>(Map.of(
             // builds every chat / background / writing / capture model; one platform-key read only asks whether the channel carries reasoning levels
-            "service/ai/ChatModelFactory.java", Map.of("platform key", 16, "model client", 12),
-            // the /chat/completions transport itself
+            "service/ai/ChatModelFactory.java", Map.of("platform key", 16, "model client", 8),
+            // the /chat/completions transports (streaming and website-gateway blocking)
             "service/ai/OpenRouterStreamingChatModel.java", Map.of("model endpoint", 1),
+            "service/ai/GatewayBlockingChatModel.java", Map.of("model endpoint", 1),
             "service/ai/DecisionAssistService.java", Map.of("platform key", 1, "model endpoint", 1, "settings on a direct request", 1),
             "service/dd/DdAiGateway.java", Map.of("platform key", 1, "model endpoint", 1, "settings on a direct request", 1),
             // dictation: zdr, deny and two named hosts, no ignore list (VoiceDictationServiceTest)

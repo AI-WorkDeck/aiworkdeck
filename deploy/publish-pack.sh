@@ -7,8 +7,9 @@
 # 在**本机**运行（不是服务器上）：
 #
 #   bash deploy/publish-pack.sh check   <本地产物目录>
-#     只在本地验产物，不碰网络：manifest.json 字段完整、每个组件的实物 sha256/size
-#     与 manifest 声明一致、tar 可解、条目防护抽查（无绝对路径/../条目、无符号链接
+#     只在本地验产物，不碰网络：manifest.json 字段完整、目录内只含清单与声明的
+#     组件包（拒绝说明文件或其它未声明文件）、每个组件的实物 sha256/size 与
+#     manifest 声明一致、tar 可解、条目防护抽查（无绝对路径/../条目、无符号链接
 #     残留——build-pack.js 打包时已 -h 物化过软链，出现说明产物不对劲）。
 #
 #   bash deploy/publish-pack.sh sign <本地产物目录>
@@ -127,6 +128,28 @@ for c in m["components"]:
 print(f"OK，{len(m['components'])} 个组件")
 PY
 
+  step "目录文件白名单检查（排除说明文件与未声明文件）"
+  python3 - "$dir" "$manifest" <<'PY'
+import json, os, sys
+pack_dir, manifest_path = sys.argv[1], sys.argv[2]
+m = json.load(open(manifest_path))
+allowed = {"manifest.json", "manifest.json.sig"}
+for c in m["components"]:
+    allowed.add(c["archive"])
+extra = []
+for root, dirs, files in os.walk(pack_dir):
+    for d in sorted(dirs):
+        extra.append(os.path.relpath(os.path.join(root, d), pack_dir) + "/")
+    for f in sorted(files):
+        rel = os.path.relpath(os.path.join(root, f), pack_dir)
+        if rel not in allowed:
+            extra.append(rel)
+if extra:
+    print("目录里存在未声明文件或说明文件，已中止：", ", ".join(extra), file=sys.stderr)
+    sys.exit(1)
+print("OK，无未声明文件")
+PY
+
   step "逐组件对账实物（size / sha256）+ tar 完整性 + 条目防护抽查"
   local name archive want_size want_sha archpath got_size got_sha entries
   while IFS=$'\t' read -r name archive want_size want_sha; do
@@ -237,6 +260,20 @@ python3 - "$src" <<'PY'
 import hashlib, json, os, sys
 src = sys.argv[1]
 m = json.load(open(os.path.join(src, "manifest.json")))
+allowed = {"manifest.json", "manifest.json.sig"}
+for c in m["components"]:
+    allowed.add(c["archive"])
+extra = []
+for root, dirs, files in os.walk(src):
+    for d in sorted(dirs):
+        extra.append(os.path.relpath(os.path.join(root, d), src) + "/")
+    for f in sorted(files):
+        rel = os.path.relpath(os.path.join(root, f), src)
+        if rel not in allowed:
+            extra.append(rel)
+if extra:
+    print("暂存目录存在未声明文件或说明文件，拒绝换入:", ", ".join(extra), file=sys.stderr)
+    sys.exit(1)
 for c in m["components"]:
     p = os.path.join(src, c["archive"])
     if not os.path.isfile(p):
@@ -274,6 +311,7 @@ mkdir -p "$dst_stage"
 rc=1
 for i in 1 2 3; do
   if rsync -a --partial --timeout="$timeout" \
+      --exclude='*.md' --exclude='*.txt' --exclude='*.log' --exclude='*.sh' \
       -e "ssh -i ${key} -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o ServerAliveInterval=15" \
       "${bj_host}:${packs_root}/${id}/${version}/" "${dst_stage}/"; then
     rc=0; break
@@ -364,10 +402,14 @@ cmd_publish() {
   cmd_check "$dir"
   [ -f "$dir/manifest.json.sig" ] || die "缺 manifest.json.sig，先跑：bash $0 sign $dir"
 
-  step "上传到北京暂存区 ${STAGE_ROOT}/${id}/${version}/（web root 之外）"
-  $SSH "$BJ_HOST" "mkdir -p '$STAGE_ROOT/$id/$version'"
-  rsync -a --partial --partial-dir=/root/.pack-partial --timeout="$SYNC_TIMEOUT" -e "$SSH" \
-    "$dir"/ "$BJ_HOST:$STAGE_ROOT/$id/$version/"
+  step "上传到北京暂存区 ${STAGE_ROOT}/${id}/${version}/（web root 之外，仅传清单、签名与组件包）"
+  $SSH "$BJ_HOST" "rm -rf '$STAGE_ROOT/$id/$version' && mkdir -p '$STAGE_ROOT/$id/$version'"
+  {
+    printf '%s\n' "manifest.json" "manifest.json.sig"
+    manifest_components_tsv "$dir/manifest.json" | cut -f2
+  } | rsync -a --partial --partial-dir=/root/.pack-partial --timeout="$SYNC_TIMEOUT" \
+    --files-from=- --exclude='*.md' --exclude='*.txt' --exclude='*.log' --exclude='*.sh' \
+    -e "$SSH" "$dir"/ "$BJ_HOST:$STAGE_ROOT/$id/$version/"
 
   step "北京：校验暂存区并换入正式版本目录（immutable）"
   swap_in_pack "$BJ_HOST" "$id" "$version"

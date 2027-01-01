@@ -18,8 +18,8 @@
     "16252c537e917d14df3892f8fd01e553a4f5c5544271a77fe42480df8c5d0610  frontend/scripts/panel-messages.mjs",
     "36dea0cfff90082784b9fdf123e6a0e5fab6fd73e442a7c489035d0ca12f6d79  frontend/scripts/patch-uni-compiler-shared.mjs",
     "9331b4f0da74fa2409ad013963f5cc606222afd95e7f730f15e312d34407a5fa  frontend/scripts/vue-shared-gate.mjs",
-    "f38851ccee4d696b1b5ef165606bdc15667a91629c5d93ca175201e84598e04d  frontend/src/components/AwdDialog.vue",
-    "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
+    "65db5ffc37214f63d67e118e9a309b24696fdf937f660769e915bb011f196038  frontend/src/components/AwdDialog.vue",
+    "14eaf3e44ab3a444284182e411e41cd9549f2d8cedf06fb9d453384b01edb844  frontend/src/components/AwdDialogHost.vue",
     "5881b71c294ab38f349ae42060f3e5f0ce0d4f80d285c5e0fb3f42c8d07dff51  frontend/src/components/AwdSelect.vue",
     "af8c0ef05a853f4e31844ea0ef6a311b997b524ec8703ba4dd165ecbcd19be72  frontend/src/components/AwdSwitch.vue",
     "e08e5c86661e9743f2a9b833050e4a4d5ae8fc924d71bffd323dead3cf2a19b7  frontend/src/components/EasyVoicePane.vue",
@@ -197,7 +197,7 @@
     "dea8ccf9340e4068dd17da6265202c440653c38161f5e611d6dc54ce78ee390e  frontend/src/locales/zh-CN/meeting.js",
     "93f9387e478b9ef9c0a0e4af69370ca398fc943563cc77859bde87f490689e17  frontend/src/locales/zh-CN/onboarding.js",
     "7463a694db8891adef15f53b4829ea3f2cb56b5738806c0d3253b4291dc812c6  frontend/src/locales/zh-CN/panels.js",
-    "f5f3349716ccb65580a2f536d7d54ce9b6139a13f5bf09e323827c38994e74c6  frontend/src/locales/zh-CN/workbench.js",
+    "cbd7d025e97f8655e23fdb2a507cd21a13f6e52d07e2ad8029a2d31732d9d53f  frontend/src/locales/zh-CN/workbench.js",
     "d3fb1e8ff4f51cb636231580a202240edef49ffa89aad306cc511a78d79e4207  frontend/src/locales/zh-TW/account.js",
     "8cdac87e0fe708d9f3936cd3d495ede2b00a57479e9562d3d3f36e9822110a6d  frontend/src/locales/zh-TW/accountPassword.js",
     "28eb4cff855eea4ec4811c14248b7931364aaa690ec5c782d97e38474acfced9  frontend/src/locales/zh-TW/admin.js",
@@ -207,8 +207,8 @@
     "459874fd85bece08bb2596bb79decdda324d8b6269723299bb87212d27e15370  frontend/src/locales/zh-TW/onboarding.js",
     "880625be84e90fcded2176be8500afdfbe955940e24f1fd57dd0fcfad2c014d4  frontend/src/locales/zh-TW/panels.js",
     "4a7c5be18973fd6e3005965121eeb954520e90b0d67dd567c84b54c13c66b308  frontend/src/locales/zh-TW/workbench.js",
-    "de6737505bf3a816a4392e937022a1cf6d66171f0074850a7b0cba6086f28c43  frontend/src/utils/dialog.js",
-    "478ce3f14793d89f3332adef7ebb538befb14cbac280cd465ad203efeb40f19f  frontend/src/utils/dialogCore.js",
+    "69d6fd96885d85f9c9b979c241f1ac1d2bb644bcea13d073601d83a8631f5a15  frontend/src/utils/dialog.js",
+    "1d9d58bbd58046e156e7e3ba4f2d2bf3d3cb542ecf651887cb8d30e01320d218  frontend/src/utils/dialogCore.js",
     "4b84ecb0ec16c7a758b037d0212daded3105746b5026ee41b2239c1bf86c48bc  frontend/src/utils/errorToast.js",
     "b2140998ea801cb0d32fb768b057f66b51720a0040dacbdec0b08a7c57629e95  frontend/src/utils/media/speakerColors.js",
     "6d955cb5d227902fa9d07922eb6fb2504f7de0cbd3fb42a3150c06b5130ac685  frontend/src/utils/modalEscape.js",
@@ -219,7 +219,7 @@
     "2fb7504e58645a460fe9afa7c712114b8ac34f0affc9d8418296a32509b8347a  frontend/src/utils/ttsSystemReader.js",
     "57d698aa7ca81bdaea05c7cb166835b3c3c11b7857a4402b2730ab37096b8422  frontend/src/utils/ttsText.js",
     "6d7ac18b247a0665148683afb15a12a1409f0df5c803067c829de9973b5a2f45  frontend/src/utils/ttsWav.js",
-    "0f3934b9dc393c2cfbf2d40b5329720e7d7d03ffe627f58a4b09c31e20d5085e  frontend/src/utils/userMessage.js",
+    "1cd36c9db332b7eac5dbf6e22cf6eeeafe2923faceecb5992496ef41a215274d  frontend/src/utils/userMessage.js",
     "368824b7464f092dec46e71e5e704effd0135aa999191eab8817fc9499753eae  frontend/vite.business-plugins.config.js",
     "e0fb272850466140ee5974ee2532978496ff0047274d9d0ba6127e097e58a79a  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
@@ -237,11 +237,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/voice/web/assets/index-B0ekNl3o.css",
-    "9abd1b0ec4c0615c3d28db495db4c1260e9ca8129e5e5495d86d81bd1cb1c80a  official-plugins/voice/web/assets/index-iuhnbWj6.js",
-    "9792d4b3238e55a8be38d1f2d22a8856e1262a084583393f4f57a7204569fd21  official-plugins/voice/web/assets/pages-panel.DsKPeOjs.js",
+    "7285136bd12d7f424bc43f48383836260e8196e60359191f03044982c83d38c5  official-plugins/voice/web/assets/index-D85nzRdr.css",
+    "c2d8a68888251e8e8bcb46cea2c64ba0347ad5ccc702d5531d3f47984a6bb6db  official-plugins/voice/web/assets/index-lfzzq-JD.js",
+    "99c2077a9b8be30f049bbc9eb527eb58e04a644b58e18dade78776d274588184  official-plugins/voice/web/assets/pages-panel.hrupbHjw.js",
     "f0184d41cd8655f5f5d399aef6b9beeba8296b043c46757c386a1abd94999202  official-plugins/voice/web/assets/panel-BpCXEBd7.css",
     "f018971312b7d872b368202f6fa190567df9aaf1bc2906317fb6e834037a46bd  official-plugins/voice/web/assets/uni.96623763.css",
-    "4a619b12474ca1968dd3a1dd1c1b27bb8832e0a3664797b2b5f37dde99e75d57  official-plugins/voice/web/index.html"
+    "9ececa239b41e2b2e74c5a9b2df3e22f070a94574f0f7e982b51894c55decbaf  official-plugins/voice/web/index.html"
   ]
 }

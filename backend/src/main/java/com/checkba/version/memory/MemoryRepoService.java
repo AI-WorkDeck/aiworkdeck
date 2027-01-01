@@ -14,6 +14,7 @@ import org.eclipse.jgit.lib.Constants;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectLoader;
 import org.eclipse.jgit.lib.ObjectReader;
+import org.eclipse.jgit.lib.RefUpdate;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
@@ -339,7 +340,8 @@ public class MemoryRepoService {
         try (Repository repo = open(repoKey); Git git = new Git(repo)) {
             Iterable<PushResult> results = git.push()
                     .setRemote(url)
-                    .setTransportConfigCallback(com.checkba.version.CloudGitEpochClient.transport(repo.getConfig(),url,username,secret))
+                    .setTransportConfigCallback(pushTransport(
+                            com.checkba.version.CloudGitEpochClient.frozenHeaders(repo.getConfig(), url, username, secret)))
                     .setCredentialsProvider(new UsernamePasswordCredentialsProvider(
                             username == null ? "" : username, secret == null ? "" : secret))
                     .setRefSpecs(new RefSpec("refs/heads/" + MAIN_BRANCH + ":refs/heads/" + MAIN_BRANCH))
@@ -353,7 +355,10 @@ public class MemoryRepoService {
                         case OK, UP_TO_DATE -> { }
                         default -> {
                             rejected = true;
-                            msg.append(u.getRemoteName()).append(':').append(u.getStatus()).append(' ');
+                            msg.append(u.getRemoteName()).append(':').append(u.getStatus());
+                            String said = u.getMessage() == null ? "" : oneLine(u.getMessage());
+                            if (!said.isEmpty()) msg.append(" (").append(said).append(')');
+                            msg.append(' ');
                         }
                     }
                 }
@@ -365,8 +370,100 @@ public class MemoryRepoService {
         }
     }
 
+    /** The most of a remote's message that is kept. */
+    static final int REMOTE_MESSAGE_CHARS = 300;
+
+    /**
+     * Text from the other side (a remote's message, a pushed path) as one line of at most
+     * {@link #REMOTE_MESSAGE_CHARS} characters including the ellipsis, so it cannot write lines of its own into the
+     * log. Bidi controls are taken out, so it cannot reorder what is shown around it either.
+     */
+    static String oneLine(String text) {
+        String s = text.replaceAll("[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069\\u061C]", "")
+                .replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}\\s]+", " ").trim();
+        if (s.length() <= REMOTE_MESSAGE_CHARS) return s;
+        int cut = REMOTE_MESSAGE_CHARS - 1;
+        if (Character.isHighSurrogate(s.charAt(cut - 1))) cut--;
+        return s.substring(0, cut) + "…";
+    }
+
+    /**
+     * The headers of a push over HTTP: the cloud epoch headers, plus the language of the app, so the reason a case
+     * library gives for turning a push away comes back in that language.
+     */
+    static java.util.Map<String, String> pushHeaders(java.util.Map<String, String> cloudHeaders) {
+        java.util.Map<String, String> headers = new java.util.LinkedHashMap<>(cloudHeaders);
+        headers.put(com.checkba.config.AppLanguageRequestFilter.HEADER, com.checkba.service.LangText.localeCode());
+        return java.util.Map.copyOf(headers);
+    }
+
+    private static org.eclipse.jgit.api.TransportConfigCallback pushTransport(java.util.Map<String, String> cloudHeaders) {
+        java.util.Map<String, String> headers = pushHeaders(cloudHeaders);
+        return transport -> {
+            if (transport instanceof org.eclipse.jgit.transport.TransportHttp http) http.setAdditionalHeaders(headers);
+        };
+    }
+
     /** 本地已知的 origin/master sha（不联网）。 */
     public String remoteMasterSha(String repoKey) {
         return resolveRef(repoKey, ORIGIN_MASTER);
+    }
+
+    /**
+     * 本地 master 上还没进远端（{@code sinceSha} 之后）的提交里，有没有共享记忆仓库不收的改动
+     * （见 {@link MemoryReceiveGuard}）。{@code sinceSha} 为 null 表示远端还是空仓。
+     */
+    public boolean hasUnsendableChange(String repoKey, String sinceSha) {
+        return hasUnsendableChange(repoKey, sinceSha, java.util.Set.of());
+    }
+
+    /** {@code recordedPrivate}: ids of conversation notes this computer's database knows. */
+    public boolean hasUnsendableChange(String repoKey, String sinceSha, java.util.Collection<String> recordedPrivate) {
+        try (Repository repo = open(repoKey)) {
+            ObjectId tip = repo.resolve(MAIN_BRANCH);
+            if (tip == null) return false;
+            List<ObjectId> known = new ArrayList<>();
+            if (sinceSha != null) known.add(ObjectId.fromString(sinceSha));
+            return MemoryReceiveGuard.privateChange(repo, tip, known, recordedPrivate) != null;
+        } catch (IOException e) {
+            throw new VersionException("检查记忆仓库失败: " + repoKey, e);
+        }
+    }
+
+    /**
+     * 丢掉本地全部提交，回到「刚建好、还没有提交」的空仓：config（含云端绑定）保留，
+     * 工作区清空。只用于远端还是空仓、本地历史里有远端不收的改动时——内容都在 DB 里，
+     * 下一次导出从 DB 重新写出。
+     */
+    public void discardLocalHistory(String repoKey) {
+        try (Repository repo = open(repoKey)) {
+            ObjectId tip = repo.resolve(MAIN_BRANCH);
+            if (tip != null) {
+                RefUpdate detach = repo.updateRef(Constants.HEAD, true);
+                detach.setNewObjectId(tip);
+                detach.forceUpdate();
+                RefUpdate drop = repo.updateRef(Constants.R_HEADS + MAIN_BRANCH);
+                drop.setForceUpdate(true);
+                RefUpdate.Result r = drop.delete();
+                if (r != RefUpdate.Result.FORCED && r != RefUpdate.Result.FAST_FORWARD
+                        && r != RefUpdate.Result.NO_CHANGE) {
+                    throw new VersionException("丢弃记忆仓库本地历史失败: " + repoKey + " " + r);
+                }
+                repo.updateRef(Constants.HEAD).link(Constants.R_HEADS + MAIN_BRANCH);
+            }
+            Files.deleteIfExists(repo.getIndexFile().toPath());
+            Path work = workTree(repoKey);
+            if (Files.isDirectory(work)) {
+                try (var paths = Files.walk(work)) {
+                    for (Path p : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                        if (!p.equals(work)) Files.delete(p);
+                    }
+                }
+            }
+        } catch (VersionException e) {
+            throw e;
+        } catch (IOException e) {
+            throw new VersionException("丢弃记忆仓库本地历史失败: " + repoKey, e);
+        }
     }
 }

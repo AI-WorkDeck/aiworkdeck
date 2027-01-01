@@ -83,7 +83,14 @@ public class VaultOnboardingService {
 
     /** 调一次 AI，返回模型的原始文字。抛异常 = AI 暂时不可用（额度、网络），整个任务暂停。 */
     public interface Ai {
+        record Reply(String text, boolean websiteGateway) {}
+
         String complete(Long userId, String system, String user) throws Exception;
+
+        /** 返回模型原始文字以及本次发送是否走网站 AI 网关（dev-board#3172）。 */
+        default Reply completeWithChannel(Long userId, String system, String user) throws Exception {
+            return new Reply(complete(userId, system, user), false);
+        }
 
         /** 开始前检查能否用 AI（额度/账户），不能就直接报给用户。 */
         default void preflight(Long userId) {}
@@ -197,13 +204,21 @@ public class VaultOnboardingService {
         this.ai = new Ai() {
             @Override
             public String complete(Long userId, String system, String user) {
+                return completeWithChannel(userId, system, user).text();
+            }
+
+            @Override
+            public Reply completeWithChannel(Long userId, String system, String user) {
                 return PlatformAiUserScope.call(userId, () -> {
                     var model = models.getAuxChatModel(Duration.ofSeconds(120));
+                    boolean gateway = ChatModelFactory.isWebsiteGateway(model);
                     var response = model.generate(List.of(SystemMessage.from(system), UserMessage.from(user)));
                     if (response.tokenUsage() != null) {
                         usage.recordUsage(null, userId, models.modelIdOf(model), response.tokenUsage(), "vault-onboarding");
                     }
-                    return response.content() == null ? "" : String.valueOf(response.content().text());
+                    String text = response.content() == null || response.content().text() == null
+                            ? "" : response.content().text();
+                    return new Reply(text, gateway);
                 });
             }
 
@@ -639,16 +654,20 @@ public class VaultOnboardingService {
         String user = LangText.of("文件名：", "File name: ") + it.path + "\n\n"
                 + LangText.of("内容（可能只截取了开头）：\n", "Content (may be truncated):\n") + excerpt;
         for (int attempt = 0; attempt < 2; attempt++) {
-            String reply;
+            Ai.Reply reply;
             try {
-                reply = ai.complete(userId, analysePrompt(), user);
+                reply = ai.completeWithChannel(userId, analysePrompt(), user);
             } catch (Exception e) {
                 aiDown.compareAndSet(null, e.getMessage() == null ? "" : e.getMessage());
                 return; // 保持 pending，继续时重读
             }
-            if (applyAnalysis(it, reply)) {
+            if (applyAnalysis(it, reply.text())) {
                 finish(it, "read", null);
                 return;
+            }
+            // 网站网关空回答不自动重发（dev-board#3172）；非空坏 JSON 按既定口径保留第 2 次
+            if (reply.websiteGateway() && (reply.text() == null || reply.text().isBlank())) {
+                break;
             }
         }
         finish(it, "failed", "ai_failed");

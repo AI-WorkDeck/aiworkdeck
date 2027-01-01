@@ -11,8 +11,8 @@
   "db_export": ["/opt/aiworkdeck/ops/awd-inc-backup-db.sh"],
   "sources": [
     {"name": "cloud", "base": "/PATH/TO/cloud", "members": ["data", "home"],
-     "exclude": ["data/.cache", "data/.ocr-cache", "home/.cache"]},
+     "exclude": ["data/.cache", "data/.ocr-cache", "home/.cache", "home/.pki"]},
     {"name": "website", "base": "/PATH/TO/website", "members": ["data"],
-     "exclude": ["data/awd.db*", "data/backups", "data/vault-blobs/tmp"]}
+     "exclude": ["data/awd.db*", "data/appstore-sandbox.sqlite*", "data/backups", "data/vault-blobs/tmp"]}
   ]
 }

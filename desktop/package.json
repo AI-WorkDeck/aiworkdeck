@@ -30,7 +30,7 @@
     "@xmldom/xmldom": "^0.8.15",
     "brace-expansion": "^2.1.7",
     "builder-util-runtime": "^9.7.0",
-    "glob": "^14.0.9",
+    "glob": "^15.0.5",
     "js-yaml": "^4.3.3",
     "minimatch": {
       ".": "^11.0.25",

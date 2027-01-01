@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[Unit]
+Description=Alert (mail/SMS) when the copy of the promotion board database fails
+
+[Service]
+Type=oneshot
+TimeoutStartSec=5min
+ExecStart=/usr/bin/python3 -I /opt/aiworkdeck/ops/awd-inc-backup-alert.py awd-sqlite-snapshot.service

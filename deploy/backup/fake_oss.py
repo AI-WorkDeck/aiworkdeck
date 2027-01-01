@@ -6,6 +6,7 @@ virtual clock, and faults on request. Only what awd-inc-backup.py uses. Tests on
 Not proof of how the real service behaves: that is what the test bucket is for (README, "测试桶").
 """
 import base64
+import email.utils
 import hashlib
 import http.server
 import socketserver
@@ -46,6 +47,7 @@ class FakeOSS:
     def __init__(self, tool, bucket="synthetic-test"):
         self.tool, self.bucket, self.region = tool, bucket, "cn-test"
         self.time = 0.0
+        self.prefix = "inc"    # the backup folder the identities are limited to
         self.objects = {}      # key -> versions, oldest first
         self.uploads = {}      # id -> {key, at, parts}
         self.lifecycle_xml = rules()
@@ -83,15 +85,18 @@ class FakeOSS:
         self.server.shutdown()
         self.server.server_close()
 
-    # -- what each identity may do; mirrors the permission table in the design, section 8
+    # -- what each identity may do; mirrors the policies in README, "身份"
 
-    @staticmethod
-    def allowed(who, action, key):
+    def allowed(self, who, action, key):
         if who == "backup":
-            return action == "PutObject"
+            return action == "PutObject" and key.startswith(self.prefix + "/")
         if who == "verify":
             return action in ("ListObjects", "ListObjectVersions", "GetBucketLifecycle") or (
-                action == "GetObject" and key.endswith(("/blobs.idx", "/DONE")))
+                action == "GetObject" and key.startswith(self.prefix + "/snapshots/")
+                and key.endswith(("/blobs.idx", "/DONE"))) or (
+                action == "PutObject" and key == "inc-verify/heartbeat")
+        if who == "heartbeat":  # the server's health check
+            return action == "GetObject" and key == "inc-verify/heartbeat"
         if who == "restore":
             return action in ("ListObjects", "ListObjectVersions", "GetObject", "GetObjectVersion")
         return False
@@ -220,7 +225,8 @@ class FakeOSS:
         found = [v for v in versions if v["id"] == q["versionId"]] if "versionId" in q else versions[-1:]
         if not found or found[0]["marker"]:
             return 404, {}, b"<Error><Code>NoSuchKey</Code></Error>"
-        return 200, {"ETag": '"%s"' % found[0]["etag"]}, found[0]["data"]
+        return 200, {"ETag": '"%s"' % found[0]["etag"],
+                     "Last-Modified": email.utils.formatdate(found[0]["mtime"], usegmt=True)}, found[0]["data"]
 
     def put(self, key, data, etag=None, crc=None, marker=False):
         with self.lock:
