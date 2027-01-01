@@ -139,6 +139,9 @@
       class="libre-toolbar-reserve"
       aria-hidden="true"
     ></view>
+    <!-- EditorNoticeRow（main.js 全局注册）：高度固定的一行。往编辑器上方加新的提示条，都放进它里面，不许另占高度，
+         否则提示条一出现或消失就会把文档推动，单击变成拖选。 -->
+    <EditorNoticeRow ref="noticeRow" class="libre-notice-row">
     <!-- 文件保存状态只反映当前编辑内容是否落盘；版本提交与同步在全局面板管理。 -->
     <view v-if="authorPromptVisible" class="libre-author-prompt" role="region" :aria-label="$t('editor.authorPrompt.text')">
       <text class="libre-author-prompt-text">{{ $t('editor.authorPrompt.text') }}</text>
@@ -147,7 +150,8 @@
       <view class="libre-author-prompt-btn" role="button" @tap="dismissAuthorPrompt"><text>{{ $t('editor.authorPrompt.later') }}</text></view>
       <text v-if="authorPromptError" class="libre-author-prompt-error">{{ authorPromptError }}</text>
     </view>
-    <view v-if="saveStateText" class="libre-save-bar" :class="{ 'is-quiet': saveBarQuiet, 'invalid-docx': localSaveReason === 'DOCX_INVALID_XML' || localSaveReason === 'TEXT_LOSS_NOT_KEPT' }">
+    <template #state>
+    <view v-if="saveStateText" class="libre-save-bar" :class="{ 'is-quiet': saveBarQuiet }">
       <view v-if="saveStateText" class="libre-save-state" :class="{ error: isError && !saving }" role="status">
         <text class="libre-save-label" :title="saveStateText">{{ saveStateText }}</text>
         <text v-if="(statusKey === 'saveFailed' || statusKey === 'movedSaveFailed') && !saving" class="libre-save-retry" @tap="retrySave({ commitCell: true })">{{ $t('editor.retrySave') }}</text>
@@ -159,9 +163,10 @@
         <text v-if="legacyProtected" class="libre-save-retry libre-legacy-copy" :class="{ busy: legacyCopyBusy }" @tap="saveProtectedCopy">{{ legacyCopyBusy ? $t('editor.legacyProtected.copying') : $t(legacyImport ? 'editor.legacyProtected.saveCopyPlain' : 'editor.legacyProtected.saveCopy', { ext: legacyProtected }) }}</text>
       </view>
     </view>
+    </template>
     <view v-if="officeLossWaiting && officeLossFindings.length" class="libre-office-loss" role="region" :aria-label="officeLossDescription">
       <text>{{ officeLossDescription }}</text>
-      <text>{{ $t(officeDraftRetained ? 'editor.officeRecovery.waiting' : 'editor.officeRecovery.waitingUnretained') }}</text>
+      <text class="libre-loss-detail">{{ $t(officeDraftRetained ? 'editor.officeRecovery.waiting' : 'editor.officeRecovery.waitingUnretained') }}</text>
       <button v-if="officeLossFindings.some(item => item.kind === 'originalStoreFull')" type="button" @click="$refs.officeRecoveryBar?.openManager()">{{ $t('editor.officeRecovery.manageKept') }}</button>
       <button type="button" @click="resolveOfficeLoss('copy')">{{ $t('editor.officeRecovery.saveCopy') }}</button>
       <button type="button" @click="resolveOfficeLoss('overwrite')">{{ $t(officeLossFindings.some(item => ['originalStoreFull', 'originalUnavailable', 'originalDamaged'].includes(item.kind)) ? 'editor.officeRecovery.saveWithoutOriginal' : 'editor.officeRecovery.saveAnyway') }}</button>
@@ -191,6 +196,7 @@
       </view>
       <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="closeOpenNotice">×</button>
     </view>
+    </EditorNoticeRow>
     <!-- review-overview-open：审阅概览现在浮在画布右侧（不挤宽画布），画布上的
          宿主浮层据此让出面板宽度，见样式 .libre-review-overview 之后那一段。 -->
     <view class="libre-body" :class="{ 'review-overview-open': reviewOverviewShown, 'review-en': reviewPanelEn }">
@@ -803,7 +809,7 @@ export default {
     saveBarQuiet() {
       return this.ready && !!this.file && !this.loadingOverlayVisible && !this.docLoadFailed
         && !this.formatReadOnly && !this.legacyProtected && !this.saving && !this.localContentSaveText
-        && this.statusKey === 'ready' && !this.dirty && !this.inputError && !this.savedThisSession
+        && this.statusKey === 'ready' && !this.dirty && !this.savedThisSession
         && !this.calcCellEditing
     },
     // dev-board#2775 B10: the lines of the one open notice, each only when it applies. #3136 alone (the text check found
@@ -2762,6 +2768,7 @@ export default {
     subscribeHostEvents(transport) {
       this._eventUnsub = transport.subscribe((msg) => {
         if (!msg || msg.__lo !== 'lo-relay') return
+        this.$refs?.noticeRow?.documentInput(msg)
         const lostNotice = this.recentLostInputNotice()
         if (msg.type === 'inline-review-request') {
           if (msg.action === 'autocomplete') {
@@ -6185,7 +6192,7 @@ export default {
 .libre-editor-wrapper.presenting .libre-body,
 .libre-editor-wrapper.presenting .libre-canvas-wrap,
 .libre-editor-wrapper.presenting .libre-host { background: inherit; }
-.libre-editor-wrapper.presenting .office-nav, .libre-editor-wrapper.presenting .libre-save-bar { display: none; }
+.libre-editor-wrapper.presenting .office-nav, .libre-editor-wrapper.presenting .libre-notice-row { display: none; }
 .libre-toolbar-reserve { height: 38px; border-bottom: 1px solid transparent; flex-shrink: 0; }
 /* Floating status pill, pinned over the CANVAS's top-right corner (not the
    wrapper's — the review panel sits to the right and would be covered). No
@@ -6206,7 +6213,6 @@ export default {
 .libre-host-loading { opacity: 0; pointer-events: none; }
 /* Explicit review overview overlays the native gutter without shrinking the canvas. */
 .libre-review-overview { position: absolute; top: 0; right: 0; bottom: 0; z-index: 30; max-width: 100%; box-shadow: -8px 0 24px #00000018; }
-/* 文件保存状态固定在工具栏下面，不随正文滚动。 */
 .libre-author-prompt {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
   flex-shrink: 0; padding: 6px 10px; box-sizing: border-box;
@@ -6224,15 +6230,10 @@ export default {
 .libre-save-bar {
   display: flex; align-items: center; justify-content: flex-end; gap: 6px;
   height: 26px; flex-shrink: 0; padding: 2px 12px; box-sizing: border-box;
-  background: var(--awd-bg); border-bottom: 1px solid var(--awd-border-subtle);
 }
 .libre-save-bar.is-quiet { display: none; }
-.format-readonly .libre-save-bar { height: auto; min-height: 26px; }
-.format-readonly .libre-save-bar .libre-save-label { white-space: normal; line-height: 1.4; }
 .libre-save-state { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; margin-left: auto; font-size: 11px; line-height: 1.2; color: var(--awd-text-2); }
 .libre-save-label { min-width: 0; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.libre-save-bar.invalid-docx { height: auto; min-height: 28px; }
-.libre-save-bar.invalid-docx .libre-save-label { white-space: normal; line-height: 1.5; }
 .libre-save-state .libre-save-retry { flex-shrink: 0; }
 .libre-save-state.error { color: var(--awd-danger); }
 

@@ -506,6 +506,10 @@ jobs:
       - name: Text typed after a click in the file list reaches the document on screen (dev-board#3089)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-list-click
+      - name: Notices above a Word, Excel or PowerPoint file never move it under the mouse
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-notices
 
   frontend:
     name: Frontend (build:h5)

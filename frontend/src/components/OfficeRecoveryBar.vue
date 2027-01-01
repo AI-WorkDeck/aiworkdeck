@@ -45,6 +45,8 @@ import { getRetainedOfficeOriginal, listOfficeRecoveryDrafts, readOfficeRecovery
 export default {
   name: 'OfficeRecoveryBar',
   emits: ['restore', 'resume', 'copy'],
+  // the row above the document this bar sits in; the list of kept files needs it opened
+  inject: { editorNotices: { default: null } },
   props: {
     projectId: { type: [Number, String], default: null },
     file: { type: Object, default: null },
@@ -73,6 +75,7 @@ export default {
     async openManager() {
       const projectId = this.projectId
       this.managerOpen = true
+      this.editorNotices?.show()
       try {
         const response = await listKeptOfficeFiles(projectId)
         if (projectId === this.projectId) this.keptFiles = response.data || []
