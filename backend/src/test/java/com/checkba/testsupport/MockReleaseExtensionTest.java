@@ -58,6 +58,9 @@ class MockReleaseExtensionTest {
     @Test
     void aUserServiceLeftBehindByASpringTestClassIsPutBack() {
         Object before = ReflectionTestUtils.getField(AuthController.class, "staticUserService");
+        // 和本类开始前的值不同；否则放回的是本类存下的那份，也会通过
+        UserService current = mock(UserService.class);
+        ReflectionTestUtils.setField(AuthController.class, "staticUserService", current);
         MockReleaseExtension extension = new MockReleaseExtension();
 
         extension.beforeAll(contextOf(Outer.class));
@@ -67,7 +70,7 @@ class MockReleaseExtensionTest {
         ReflectionTestUtils.setField(AuthController.class, "staticUserService", before);
         extension.beforeAll(contextOf(MockReleaseExtensionTest.class)); // 本类剩下的方法还要靠它登记 mock
 
-        assertThat(after == before).isTrue();
+        assertThat(after == current).isTrue();
     }
 
     static ExtensionContext contextOf(Class<?> test) {
