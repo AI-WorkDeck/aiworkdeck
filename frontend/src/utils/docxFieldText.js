@@ -89,7 +89,7 @@ export function holdFieldText(xml, name, sequences, carried = {}) {
       // One paragraph can be put together from others only once.
       if (!packed || !portable(plainPart(packed.data)) || (packed.edit && packed.start <= joined)) return
       if (packed.edit) { edits.push(packed.edit); joined = lastStart(xml, to) }
-      edits.push([start.at, to, `<w:${deleted ? 'delI' : 'i'}nstrText xml:space="preserve"> ADDIN awd${lock}${kind} ${encode((!comment && kind !== 'w' && depthAt() > (kind === 'x' ? 0 : 1) ? REVISED : '') + packed.data)} </w:${deleted ? 'delI' : 'i'}nstrText>${result}`])
+      edits.push([start.at, to, `<w:${deleted ? 'delI' : 'i'}nstrText xml:space="preserve"> ADDIN awd${lock}${kind} ${encode((!comment && kind !== 'w' && depthAt() > (inner ? 0 : 1) ? REVISED : '') + packed.data)} </w:${deleted ? 'delI' : 'i'}nstrText>${result}`])
       whole = true
     }
     // Alone Writer would let such a field out of its insertion or deletion.

@@ -83,6 +83,16 @@ for (const shown of ['第2页', '']) test(`added by one and deleted by another, 
   const engine = held(whole).replace(open, '').replace(close, '').replace(/<w:r>(?:(?!<\/w:r>).)*<w:delText[ >](?:(?!<\/w:r>).)*<\/w:r>/g, one => open + one + close).replaceAll('delInstrText', 'instrText')
   assert.equal(releaseFieldText(engine), whole)
 })
+for (const shown of ['第2页', '']) test(`inserted in the file and deleted by another in the editor, a condition ${shown ? 'with' : 'without'} a result has both`, () => {
+  // As the engine writes it: the code is only deleted, the words are both, the separator and the end are neither.
+  const engine = held(wrap(text('前') + tag('ins', 1) + condition(shown).join('') + '</w:ins>' + text('后'))).replace(tag('ins', 1), '').replace('</w:ins>', '').replace(/<w:r>(?:(?!<\/w:r>).)*"begin".*"end"\/><\/w:r>/, all => {
+    const [begin, code, separate, words, end] = all.replace('</w:instrText><w:fldChar', '</w:instrText></w:r><w:r><w:fldChar').match(/<w:r>.*?<\/w:r>/g)
+    return tag('del', 2, '乙') + begin + code.replaceAll('instrText', 'delInstrText') + '</w:del>' + separate + tag('ins', 1) + tag('del', 3, '乙') + words.replace(/(<\/?w:)t(?=[ >])/g, '$1delText') + '</w:del></w:ins>' + end
+  })
+  const saved = releaseFieldText(engine)
+  assert.match(saved, /前<\/w:t><\/w:r><w:ins\s[^>]*"甲"[^>]*><w:del\s[^>]*"乙"[^>]*>(?:(?!<\/?w:(?:ins|del)[\s>]).)*"end"\/><\/w:r><\/w:del><\/w:ins><w:r>/)
+  assert.deepEqual(countFields(saved), { 'IF(PAGE,PAGE)': 1 })
+})
 test('a file without revisions passes as the same text', () => {
   const xml = wrap(condition('第2页').join(''))
   assert.equal(joinRevisions(xml, () => assert.fail('not asked')), xml)
