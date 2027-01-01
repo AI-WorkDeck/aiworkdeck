@@ -120,6 +120,7 @@
     "test:lowa-field-text": "node tests/lowa-e2e/docx-field-text.mjs",
     "test:lowa-restore-check": "node tests/lowa-e2e/docx-restore-check.mjs",
     "test:lowa-cell-margins": "node tests/lowa-e2e/docx-cell-margins.mjs",
+    "test:lowa-auto-underlines": "node tests/lowa-e2e/docx-auto-underlines.mjs",
     "test:lowa-generated": "node tests/lowa-e2e/generated-docx.mjs",
     "test:lowa-reply": "node tests/lowa-e2e/reply-insertion.mjs",
     "test:lowa-table-row-delete": "node tests/lowa-e2e/table-row-delete.mjs",
