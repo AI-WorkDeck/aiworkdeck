@@ -381,6 +381,39 @@ function withEntry(bytes, cd, regions, entryName, { method, crc, size, data }) {
   return out
 }
 
+/** 在包末尾加一个条目（名字须是纯 ASCII），其余字节不动；包读不懂或已有同名条目就抛错。 */
+export function addZipPart(bytes, name, text) {
+  const cd = readCentral(bytes)
+  if (!cd || cd.entries.some((e) => e.name === name)) throw Error('Not added: ' + name)
+  const label = new TextEncoder().encode(name), data = new TextEncoder().encode(text)
+  // 本地头与中央目录共有的一段：version needed … extra len，方法 STORED
+  const common = new Uint8Array(26)
+  putU16(common, 0, 20)
+  putU16(common, 8, 0x21) // 1980-01-01
+  putU32(common, 10, crc32(data))
+  putU32(common, 14, data.length)
+  putU32(common, 18, data.length)
+  putU16(common, 22, label.length)
+  const local = new Uint8Array(30 + label.length), central = new Uint8Array(46 + label.length)
+  putU32(local, 0, LOCAL_SIG)
+  local.set(common, 4)
+  local.set(label, 30)
+  putU32(central, 0, CENTRAL_SIG)
+  putU16(central, 4, 20)
+  central.set(common, 6)
+  putU32(central, 42, cd.cdOffset)
+  central.set(label, 46)
+  const eocd = bytes.slice(cd.eocdAt), added = local.length + data.length
+  putU16(eocd, 8, cd.entries.length + 1)
+  putU16(eocd, 10, cd.entries.length + 1)
+  putU32(eocd, 12, cd.cdSize + central.length)
+  putU32(eocd, 16, cd.cdOffset + added)
+  const out = new Uint8Array(bytes.length + added + central.length)
+  let at = 0
+  for (const part of [bytes.subarray(0, cd.cdOffset), local, data, bytes.subarray(cd.cdOffset, cd.cdOffset + cd.cdSize), central, eocd]) { out.set(part, at); at += part.length }
+  return out
+}
+
 /** 条目的原始数据区（本地头之后、compSize 长）；越界返回 null。 */
 function rawDataOf(b, entry) {
   const lo = entry.localOffset

@@ -127,6 +127,10 @@ export default {
     "databaseUnreadable": "Bu bilgisayardaki veritabanı açılamıyor. Uygulama özgün dosyayı boşaltmadı veya başka bir dosyayla değiştirmedi.",
     "databaseFile": "Veritabanının konumu:",
     "databaseBackups": "Yedeklerin konumu:",
-    "databaseNoBackup": "Henüz yedek yok."
+    "databaseNoBackup": "Henüz yedek yok.",
+    "databaseCopying": "Verileriniz yedekleniyor. Lütfen uygulamayı kapatmayın",
+    "databaseNoSpace": "Verileriniz açılmadan önce yedeklenmeli, ancak diskte {size} daha boş alan gerekiyor. Yer açıp uygulamayı yeniden açın. Verileriniz değiştirilmedi.",
+    "databaseCopyFailed": "Verileriniz açılmadan önce yedeklenmeli, ancak bu yedekleme başarısız oldu. Verileriniz değiştirilmedi. Yeniden deneyebilirsiniz.",
+    "databaseFolder": "Verileriniz açılmadan önce yedeklenmeli, ancak yedekleme klasörü kullanılamıyor. Aşağıdaki konumda bulunan öğeyi yeniden adlandırın veya taşıyın, ardından uygulamayı yeniden açın. Uygulama yeni bir klasör oluşturacak. Verileriniz değiştirilmedi."
   }
 }

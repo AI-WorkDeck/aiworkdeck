@@ -127,6 +127,10 @@ export default {
     "databaseUnreadable": "No se puede abrir la base de datos de este equipo. La aplicación no ha vaciado ni sustituido el archivo original.",
     "databaseFile": "Ubicación de la base de datos:",
     "databaseBackups": "Ubicación de las copias de seguridad:",
-    "databaseNoBackup": "Todavía no hay ninguna copia de seguridad."
+    "databaseNoBackup": "Todavía no hay ninguna copia de seguridad.",
+    "databaseCopying": "Haciendo una copia de seguridad de sus datos. No cierre la aplicación",
+    "databaseNoSpace": "Antes de abrir sus datos hay que hacer una copia de seguridad, pero faltan {size} de espacio libre en el disco. Libere espacio y vuelva a abrir la aplicación. Sus datos no se han modificado.",
+    "databaseCopyFailed": "Antes de abrir sus datos hay que hacer una copia de seguridad, pero esta vez no se ha podido completar. Sus datos no se han modificado. Puede intentarlo de nuevo.",
+    "databaseFolder": "Antes de abrir sus datos hay que hacer una copia de seguridad, pero no se puede usar la carpeta de copias de seguridad. Cambie el nombre del elemento que está en la ubicación indicada abajo o muévalo, y vuelva a abrir la aplicación. La aplicación creará una carpeta nueva. Sus datos no se han modificado."
   }
 }
