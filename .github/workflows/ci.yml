@@ -512,7 +512,17 @@ jobs:
       - name: Notices above a Word, Excel or PowerPoint file never move it under the mouse
         if: ${{ !cancelled() }}
         working-directory: frontend
+        env:
+          NOTICES_OUT: ${{ runner.temp }}/notices
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-notices
+      - name: Keep the pictures of the notices
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: notices-${{ github.sha }}
+          path: ${{ runner.temp }}/notices/*.png
+          if-no-files-found: warn
+          retention-days: 14
 
   frontend:
     name: Frontend (build:h5)
