@@ -542,6 +542,83 @@ class DocxTextGuardTest {
         assertFalse(compare(before, noEnd, "{}").isEmpty(), "end marker gone");
     }
 
+    // ---- dev-board#3197: comments on no words; the engine leaves out the empty range and keeps the reference ----
+
+    private static String start(int id) { return "<w:commentRangeStart w:id=\"" + id + "\"/>"; }
+
+    private static String end(int id) { return "<w:commentRangeEnd w:id=\"" + id + "\"/>"; }
+
+    private static String reference(int id) { return "<w:r><w:rPr/><w:commentReference w:id=\"" + id + "\"/></w:r>"; }
+
+    private static String point(int id) { return start(id) + end(id) + reference(id); }
+
+    private Path commented(String paragraph, String... texts) throws IOException {
+        return docxWith("<w:p>" + paragraph + "</w:p>" + p("Next clause."), "word/comments.xml", comments(texts));
+    }
+
+    @Test void emptyCommentRangeWrittenAsItsReferenceIsEqual() throws IOException {
+        // In the middle, at the start and at the end of a paragraph, and two in one place.
+        String[][] places = {{run("Price "), run("clause")}, {"", run("Price clause")}, {run("Price clause"), ""}};
+        for (String[] at : places) {
+            assertTrue(compare(commented(at[0] + point(1) + at[1], "Check"), commented(at[0] + reference(1) + at[1], "Check"), "{}").isEmpty());
+            assertTrue(compare(commented(at[0] + point(1) + point(2) + at[1], "Check", "Agreed"),
+                    commented(at[0] + reference(1) + reference(2) + at[1], "Check", "Agreed"), "{}").isEmpty());
+            assertTrue(compare(commented(at[0] + point(1) + at[1], "Check"), commented(at[0] + point(1) + at[1], "Check"), "{}").isEmpty());
+        }
+        // Beside tracked changes, and beside a comment that does mark words.
+        String tracked = ins("A", "new ") + del("B", "old ");
+        assertTrue(compare(commented(tracked + point(1) + run("tail"), "Check"), commented(tracked + reference(1) + run("tail"), "Check"), "{}").isEmpty());
+        assertTrue(compare(commented(point(1) + comment(2, "Price clause"), "Check", "Words"),
+                commented(reference(1) + comment(2, "Price clause"), "Check", "Words"), "{}").isEmpty());
+        // A range of the next paragraph that starts at the end of this one, beside the point.
+        String next = "<w:p>" + run("Term") + end(2) + reference(2) + "</w:p>";
+        Path before = docxWith("<w:p>" + run("Price") + start(2) + point(1) + "</w:p>" + next, "word/comments.xml", comments("Check", "Words"));
+        Path after = docxWith("<w:p>" + run("Price") + reference(1) + "</w:p>" + next.replace("<w:p>", "<w:p>" + start(2)), "word/comments.xml", comments("Check", "Words"));
+        assertTrue(compare(before, after, "{}").isEmpty());
+    }
+
+    @Test void emptyCommentRangeWhoseCommentIsGoneIsALoss() throws IOException {
+        Path before = commented(run("Price ") + point(1) + run("clause"), "Check");
+        assertFalse(compare(before, commented(run("Price clause"), "Check"), "{}").isEmpty(), "reference gone");
+        assertFalse(compare(before, commented(run("Price ") + reference(1) + run("clause"), "Other"), "{}").isEmpty(), "another comment");
+        Path two = commented(run("Price ") + point(1) + point(2) + run("clause"), "Check", "Check");
+        assertFalse(compare(two, commented(run("Price ") + reference(1) + run("clause"), "Check"), "{}").isEmpty(), "one of two gone");
+    }
+
+    @Test void emptyCommentRangeWhoseReferenceMovedIsALoss() throws IOException {
+        Path before = commented(run("Price ") + point(1) + run("clause"), "Check");
+        assertEquals(java.util.Set.of("comment"), kinds(compare(before, commented(run("Price clause") + reference(1), "Check"), "{}")));
+        assertEquals(java.util.Set.of("comment"), kinds(compare(before, commented(reference(1) + run("Price clause"), "Check"), "{}")));
+        // Two comments that changed places.
+        assertFalse(compare(commented(point(1) + run("Price") + point(2), "One", "Two"),
+                commented(reference(2) + run("Price") + reference(1), "One", "Two"), "{}").isEmpty());
+        // The range is empty but its reference was not beside it in the file.
+        Path apart = commented(run("Price ") + start(1) + end(1) + run("clause") + reference(1), "Check");
+        assertFalse(compare(apart, commented(run("Price clause") + reference(1), "Check"), "{}").isEmpty());
+        assertFalse(compare(apart, commented(run("Price ") + reference(1) + run("clause"), "Check"), "{}").isEmpty());
+    }
+
+    @Test void wordsLostBesideAnEmptyCommentRangeIsALoss() throws IOException {
+        assertEquals(java.util.Set.of("text"), kinds(compare(commented(run("Price ") + point(1) + run("clause"), "Check"),
+                commented(run("Price ") + reference(1), "Check"), "{}")));
+    }
+
+    @Test void rangeWithContentWrittenAsItsReferenceIsALoss() throws IOException {
+        for (String held : new String[]{run("clause"), run(" "), "<w:r><w:br/></w:r>", "<w:r><w:tab/></w:r>", PICTURE, ins("A", "new"), del("B", "old")}) {
+            assertEquals(java.util.Set.of("comment"), kinds(compare(commented(run("Price") + start(1) + held + end(1) + reference(1), "Check"),
+                    commented(run("Price") + held + reference(1), "Check"), "{}")), held);
+        }
+        // Over a paragraph end.
+        assertFalse(compare(docxWith("<w:p>" + run("One") + start(1) + "</w:p><w:p>" + end(1) + reference(1) + run("Two") + "</w:p>", "word/comments.xml", comments("Check")),
+                docxWith(p("One") + "<w:p>" + reference(1) + run("Two") + "</w:p>", "word/comments.xml", comments("Check")), "{}").isEmpty());
+    }
+
+    @Test void placeOfAReferenceThatNeverHadARangeIsNotCompared() throws IOException {
+        // As before #3197.
+        assertTrue(compare(commented(run("Price ") + reference(1) + run("clause"), "Check"),
+                commented(run("Price clause") + reference(1), "Check"), "{}").isEmpty());
+    }
+
     @Test void deletedParagraphWithAFormatChangeRevivedIsALoss() throws IOException {
         // redline-para-join / forum-mso-en-13192-min / synthetic 02b: a whole paragraph deleted as a tracked change that
         // also carries a paragraph-format change comes back as ordinary text; the edit elsewhere is the session's.
@@ -907,6 +984,32 @@ class DocxTextGuardTest {
         assertFalse(compare(line(CIRCLED, FRACTION), line(FRACTION), "{}").isEmpty(), "one of two");
         assertFalse(compare(p("Body.") + "<w:tbl><w:tr><w:tc>" + line(CIRCLED) + "</w:tc></w:tr></w:tbl>",
                 p("Body.") + "<w:tbl><w:tr><w:tc>" + line() + "</w:tc></w:tr></w:tbl>", "{}").isEmpty(), "in a table");
+    }
+
+    @Test void aSymbolFieldWithoutAStoredResultThatIsGoneIsReported() throws IOException {
+        for (boolean separate : new boolean[]{false, true}) for (String code : List.of(" SYMBOL 94 \\f &quot;Symbol&quot; \\h ", " SYMBOL 9746 \\u ")) {
+            String symbol = equation(separate, code);
+            assertFalse(compare(line(symbol), line(), "{}").isEmpty(), code);
+            assertTrue(compare(line(symbol), line(symbol), "{}").isEmpty(), code);
+        }
+        String full = field("<w:r><w:instrText> SYMBOL 94 \\f &quot;Symbol&quot; </w:instrText></w:r>", "<w:r><w:sym w:font=\"Symbol\" w:char=\"F05E\"/></w:r>");
+        assertTrue(compare(line(full), line(full), "{}").isEmpty());
+    }
+
+    @Test void anEquationOrSymbolFieldThatIsGoneFromACommentIsReported() throws IOException {
+        String body = "<w:p>" + comment(1, "Price clause") + "</w:p>";
+        for (String field : List.of(CIRCLED, FRACTION, equation(false, " SYMBOL 94 \\f &quot;Symbol&quot; "), equation(true, " SYMBOL 94 \\f &quot;Symbol&quot; "))) {
+            String with = comments("Check").replace("</w:p>", field + "</w:p>");
+            assertTrue(with.contains(field));
+            assertFalse(compare(docxWith(body, "word/comments.xml", with), docxWith(body, "word/comments.xml", comments("Check")), "{}").isEmpty(), field);
+            assertTrue(compare(docxWith(body, "word/comments.xml", with), docxWith(body, "word/comments.xml", with), "{}").isEmpty(), field);
+        }
+    }
+
+    @Test void aDeletedEquationFieldThatComesBackIsReported() throws IOException {
+        String deleted = "<w:del w:id=\"1\" w:author=\"A\">" + FRACTION.replace("instrText", "delInstrText") + "</w:del>";
+        assertFalse(compare(line(deleted), line(FRACTION), "{}").isEmpty());
+        assertFalse(compare(line(deleted), line(), "{}").isEmpty());
     }
 
     @Test void editingBesideOrDeletingAnEquationFieldIsNotHeldBack() throws IOException {
