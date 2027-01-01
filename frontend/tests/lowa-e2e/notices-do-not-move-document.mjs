@@ -250,6 +250,9 @@ const check = (ok, text) => { console.log((ok ? 'ok      ' : 'FAILED  ') + text)
 async function openEditor(kind, { width = 1280, height = 800, query = '' } = {}) {
   const page = await browser.newPage()
   page.on('pageerror', e => check(false, kind + ' page error: ' + e.message))
+  // Vue writes an error of an update to the console and goes on: the notices then stay as they were (the stand-in
+  // backend does not have every file the page asks for, that one is no error of the page)
+  page.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) check(false, kind + ' console error: ' + m.text().slice(0, 300)) })
   await page.setViewport({ width, height })
   await page.goto(`${ORIGIN}/?kind=${kind}${query}#/pages/host/index`)
   await page.waitForSelector('.libre-body iframe')
@@ -284,6 +287,28 @@ async function typeAfter(page, frame, act) {
 }
 
 try {
+  // one change at a time on a page just opened, the way notices come in use: each is there while it applies, and the
+  // details open, close and keep up with what comes and goes
+  for (const kind of ['docx', 'xlsx', 'pptx']) {
+    const { page } = await openEditor(kind), wrong = []
+    const look = async what => {
+      await wait(120)
+      const bad = await page.evaluate(() => {
+        const ed = window.__ed, row = ed.$refs.noticeRow, due = { '.libre-not-applied:not(.libre-disk-conflict):not(.libre-text-loss)': ed.inputError, '.libre-disk-conflict': ed.diskConflictCopyName, '.libre-text-loss': ed.textLossCopyName, '.libre-office-loss': ed.officeLossWaiting, '.libre-engine-notice:not(.libre-open-notice)': ed.engineNotice }
+        return Object.keys(due).filter(q => window.__qa.shown(q) !== !!due[q]).concat(row && row.open !== !!document.querySelector('.enr-body.is-panel') ? ['details'] : [])
+      })
+      if (bad.length) wrong.push(what + ': ' + bad)
+    }
+    const steps = [['not-applied', 0], ['not-applied', -1], ['disk-conflict', 0], ['disk-conflict', -1], ['text-loss', 0], ['engine', 0], ['engine', 1], ['disk-conflict', 0], ['not-applied', 0], 'details', ['loss', 1], ['text-loss', -1], 'details', ['engine', -1], ['loss', -1], ['not-applied', 1]]
+    for (const step of steps) {
+      if (step === 'details') await page.evaluate(() => document.querySelector('.enr-toggle')?.click())
+      else await page.evaluate((n, i) => window.__qa.step(n, i), ...step)
+      await look(String(step))
+    }
+    check(!wrong.length, `${kind}: notices coming and going one by one are each on screen while they apply` + (wrong.length ? `, wrong ${wrong.length} times: ${wrong.slice(0, 6).join('; ')}` : ''))
+    await page.close()
+  }
+
   for (const kind of ['docx', 'xlsx', 'pptx']) {
     const { page, frame } = await openEditor(kind)
     await page.screenshot({ path: path.join(out, kind + '-quiet.png') })

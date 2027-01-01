@@ -832,7 +832,20 @@ test('2825 r2: Cmd+S from the editor page (save-request) commits the open cell a
 test('2825 r2: the retry link commits the open cell (the template calls retrySave with commitCell)', () => {
   const link = source.match(/<text[^>]*class="libre-save-retry"[^>]*>/)
   assert.ok(link, 'the retry link is in the template')
-  assert.match(link[0], /@tap="retrySave\(\{ commitCell: true \}\)"/)
+  assert.match(link[0], /@tap="retrySave\(\{ commitCell: true, keepTyping: true \}\)"/)
+})
+
+test('the retry link asks the engine to go on with the committed cell when the user types on; Cmd+S and closing do not', async () => {
+  for (const [save, keep] of [[vm => vm.retrySave({ commitCell: true, keepTyping: true }), true], [vm => vm.retrySave({ commitCell: true }), false], [vm => vm.flushSave({ final: true }), false]]) {
+    const guest = cellCommit()
+    assert.equal(await save(makeVm(guest, { docKind: 'calc', savedThisSession: true })), true)
+    const [asked] = settleParams(guest)
+    assert.equal(asked.commitCell, true)
+    assert.equal(asked.keepTyping, keep ? true : undefined)
+  }
+  const guest = cellCommit()
+  await makeVm(guest, { docKind: 'impress', savedThisSession: true }).retrySave({ commitCell: true, keepTyping: true })
+  assert.ok(settleParams(guest).every(p => !('keepTyping' in p)), 'Word and PPT are asked as before')
 })
 
 test('2825 r2: Excel: Cmd+S during an ordinary flush (no commit) runs its own committing flush after it', async () => {
