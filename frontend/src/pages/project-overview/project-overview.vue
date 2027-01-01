@@ -3105,6 +3105,9 @@ export default {
   // 要去的是设置页时不用离开：工作台里设置是一个标签（dev-board#582），组件走 openSettingsTab。
   provide() {
     return {
+      // 打开时核对挂住的 docx 借隐藏引擎补核对（dev-board#3186）
+      borrowHiddenEngine: (opts) => this.borrowLibreRecheckEngine(opts),
+      returnHiddenEngine: (handle) => this.returnLibreRecheckEngine(handle),
       openLegalReferenceTab: (reference) => this.openLegalReferenceTab(reference),
       // AI 面板核查表的「在标签页中打开」（dev-board#2460）
       openFileCheckTab: (table) => this.openFileCheckTab(table),

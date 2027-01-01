@@ -388,7 +388,11 @@ public class ProjectFileContentService {
                     // Before quota/DB locks: Git uses this same content lock, and only the first
                     // save in an editor session needs the incoming version recorded.
                     boolean standalone = StringUtils.hasText(original.getExternalPath());
-                    retainOriginal = standalone || !sessions.recordVersionedOriginalBeforeSave(projectId, original.getFilePath(), actor);
+                    // dev-board#3186: a save the open-time check could not judge (UNCHECKED) is written over the file; its
+                    // opened bytes are kept here too, so "恢复原件" works without the version history.
+                    boolean unchecked = textExpected != null && textExpected.baseline() == SaveConflictGuard.TextBaseline.UNCHECKED;
+                    boolean versioned = !standalone && sessions.recordVersionedOriginalBeforeSave(projectId, original.getFilePath(), actor);
+                    retainOriginal = standalone || unchecked || !versioned;
                 }
                 guardOfficeUpload(checked, actor, staged, incoming, offset, totalSize, saveOrder, acceptedOfficeLosses, retainOriginal);
                 UploadResult result;
