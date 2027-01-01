@@ -125,7 +125,8 @@ function promptAccountAction(payload) {
         .catch((e) => console.warn('[SSE] 账户弹层不可用:', e))
 }
 
-export function useAgentStream() {
+/** reasoningEffort：发送那一刻问一次思考深度，空 = 自动 */
+export function useAgentStream({ reasoningEffort = () => '' } = {}) {
     // STATE: List of all bubbles (history + active)
     const bubbles = ref([])
     const isConnected = ref(false)
@@ -1121,6 +1122,7 @@ export function useAgentStream() {
 
             // 4. Send POST
             messageAbortController = new AbortController()
+            const effort = reasoningEffort()
             const payload = {
                 projectId: typeof projectId === 'string' ? parseInt(projectId) : projectId,
                 conversationId,
@@ -1129,6 +1131,7 @@ export function useAgentStream() {
                 // 只有真给了才带字段：null/缺省在后端就是 displayContent 为空、回退 content
                 displayText: displayText || null,
                 model: modelId,
+                ...(effort ? { reasoningEffort: effort } : {}),
                 mode: mode, // Agent 模式: ASK, PLAN, AGENT
                 submissionMode: continuingRun && submissionMode === 'queue' ? 'queue' : 'steer',
                 clientRequestId: requestId,

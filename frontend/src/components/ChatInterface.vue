@@ -813,9 +813,9 @@
                        {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                     </view>
                     <AiAccountSwitch v-if="pane" compact @settings="openAiAccountSettings" />
-                    <ComposerModel v-if="pane" placement="down" :name="currentModelName" :groups="modelGroups" :current-model-id="currentModelId"
+                    <ComposerModel v-if="pane" placement="down" :name="currentModelName" :efforts="currentModelEfforts" :effort="currentEffort" :groups="modelGroups" :current-model-id="currentModelId"
                       :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :empty-state="modelsState"
-                      @open="refreshAiState" @select="selectModel" @retry="refreshChangedAiState" />
+                      @open="refreshAiState" @select="selectModel" @effort="pickEffort" @retry="refreshChangedAiState" />
                     <DictationButton v-if="dictationShown" :state="dictationState" @toggle="toggleDictation" />
                     <button :title="$t('chat.stop')" v-if="isStreaming && !conversationOpening" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
                     <button :title="$t('chat.sendAria')" type="button" class="send-btn" :class="{ disabled: !inputPrompt.trim() || isUploadingPasted || conversationOpening }" :aria-disabled="conversationOpening || null" :aria-label="$t('chat.sendAria')" @click="handleSubmit(followUpMode)">
@@ -1088,9 +1088,9 @@
                    {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                 </view>
                 <AiAccountSwitch v-if="pane" compact @settings="openAiAccountSettings" />
-                <ComposerModel v-if="pane" placement="up" :name="currentModelName" :groups="modelGroups" :current-model-id="currentModelId"
+                <ComposerModel v-if="pane" placement="up" :name="currentModelName" :efforts="currentModelEfforts" :effort="currentEffort" :groups="modelGroups" :current-model-id="currentModelId"
                   :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :empty-state="modelsState"
-                  @open="refreshAiState" @select="selectModel" @retry="refreshChangedAiState" />
+                  @open="refreshAiState" @select="selectModel" @effort="pickEffort" @retry="refreshChangedAiState" />
                 <DictationButton v-if="dictationShown" :state="dictationState" @toggle="toggleDictation" />
                 <button :title="$t('chat.stop')" v-if="isStreaming && !conversationOpening" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
                 <button :title="$t('chat.sendAria')" type="button" class="send-btn" :class="{ disabled: !inputPrompt.trim() || isUploadingPasted || conversationOpening }" :aria-disabled="conversationOpening || null" :aria-label="$t('chat.sendAria')" @click="handleSubmit(followUpMode)">
@@ -1193,6 +1193,7 @@ import { selectableChatSkills } from '@/utils/chatSelectableSkills.mjs'
 import { getPendingAgentRestarts, resumeAgentRestart, getCloudAccountGeneration, getTurnCost } from '@/services/api.js'
 import { pollTurnCost } from '@/utils/turnCost.js'
 import { modelsSignedOut } from '@/utils/modelsEmptyState.js'
+import { EFFORT_KEY, modelEfforts, usableEffort } from '@/utils/reasoningEffort.js'
 import { rememberTurnRun, forgetTurnRun, uniTurnRunStore } from '@/utils/turnCostRuns.js'
 import { fileChangesForBubble, summarizeFileChanges } from '@/utils/chatFileChange.js'
 import RootBubble from './AgentMessage/RootBubble.vue'
@@ -1445,7 +1446,7 @@ export default {
       inboxState,
       updateInbox,
       deleteInbox,
-    } = useAgentStream()
+    } = useAgentStream({ reasoningEffort: () => currentEffort.value })
 
     // 可选组件缺失闸（设计 §4.2）。下载走应用级单例（dev-board#581）：与首次登录面板、
     // 组件管理页同一份编排、同一份进度，顺序 pack → 模型 → ensure(service) 不能换。
@@ -2200,6 +2201,15 @@ export default {
       }
       const hit = availableModels.value.find(m => m.id === id)
       currentModelId.value = hit ? hit.id : (id || '')
+    }
+
+    // 思考深度：只有事务所的输入框旁有得选，别的布局看不到也就不带
+    const pickedEffort = ref(String(uni.getStorageSync(EFFORT_KEY) || ''))
+    const currentModelEfforts = computed(() => props.pane ? modelEfforts(availableModels.value, currentModelId.value) : [])
+    const currentEffort = computed(() => usableEffort(currentModelEfforts.value, pickedEffort.value))
+    const pickEffort = (level) => {
+      pickedEffort.value = level
+      uni.setStorageSync(EFFORT_KEY, level)
     }
 
     // 当前模型能不能直接读图。**三态**：true 支持 / false 不支持 / null 未知。
@@ -6680,6 +6690,9 @@ export default {
        networkRegionBasis,
        modelsRegionLimited,
        currentModelVision,
+       currentModelEfforts,
+       currentEffort,
+       pickEffort,
        // 「⋯」菜单与第一屏常用任务（dev-board#2460）
        showMoreMenu,
        moreMenuModelOpen,
