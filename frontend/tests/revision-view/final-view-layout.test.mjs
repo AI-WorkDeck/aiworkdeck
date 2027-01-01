@@ -35,6 +35,7 @@ function rig({ mode = 'all', obeys = true, readable = true, layout = true } = {}
     'readShowChanges', 'hostContextMenu', 'contextMenuInterceptor', 'selectionTouchesDeletion', 'releaseUno',
     `let ctrl = ctrl0, atCursorPending = null; const inUndoStep = (title, fn) => fn(), inlineUndoTitle = String;
      ${viewCode}\n${resetCode}\n${routing}\n${resolution}\n${contextMenu}
+     function noteMarginEntered() {}
      return { apply: applyUserRevisionView, state: userRevisionViewState, hidden: layoutHidesChanges, reset: resetRevisionView, wants: wantsFinalText,
        resolve: runRevisionResolution, menu: hostHandlesContextMenu, newController(c) { ctrl = c }, switchModel(m) { applyRevisionView(m) } }`)(
     css, {}, ctrl, { unoObject: (t, o) => o, fromAny: (v) => v }, (Name, Value) => ({ Name, Value }), String,
