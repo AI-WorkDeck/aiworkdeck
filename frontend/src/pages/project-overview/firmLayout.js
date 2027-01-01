@@ -100,12 +100,21 @@ export const firmLayoutComputed = {
 
 export const firmLayoutMethods = {
   // ---- 默认布局 ----
-  /** 新用户默认事务所，用过的人不动。判过一次就记住，之后不再重算。 */
+  /** 新用户默认事务所，用过的人不动。判过一次就记住，之后不再重算；这次才判成新用户的，还要拿案件清单核一遍。 */
   layoutDefault() {
     const read = (key) => { try { return uni.getStorageSync(key) } catch { return '' } }
     const { value, fresh } = resolveLayoutDefault({ stored: read(LAYOUT_DEFAULT_KEY), used: USED_BEFORE_KEYS.some(key => !!read(key)) })
     if (fresh) { try { uni.setStorageSync(LAYOUT_DEFAULT_KEY, value) } catch { /* 存不了就下次再判 */ } }
+    if (fresh && value === 'firm') this._layoutUnconfirmed = true
     return value
+  },
+  /** 本机记录没了（清过设置、重装），自己建的案件还在：仍是用过的人。回 true＝改判了。读不到清单就照原来判的。 */
+  async confirmNewUser(loadProjects) {
+    this._layoutUnconfirmed = false
+    const projects = await loadProjects().catch(() => [])
+    if (!Array.isArray(projects) || !projects.some(project => project.myRole === 'OWNER')) return false
+    uni.setStorageSync(LAYOUT_DEFAULT_KEY, 'ide')
+    return true
   },
   nudgeFirmLayout() {
     if (this.isClientView || this.isFirmMode || this.layoutDefault() !== 'ide' || uni.getStorageSync(LAYOUT_NUDGED_KEY)) return

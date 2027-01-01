@@ -5138,6 +5138,7 @@ export default {
     // 恢复了编辑器就不另开欢迎页；快照里本来就有欢迎标签则照恢复）。
     this.startOverviewEarly?.(query)
     this.restoreTabSnapshot().then(async (restored) => {
+      if (this._layoutUnconfirmed && await this.confirmNewUser(async () => (await getMyProjects()).filter(item => !isQuickstartSampleProject(item)))) this.initializeChatViewMode(query)
       if (!this.hasProject && !this.isChatMode && this.showWelcomeOnStartup && !restored) this.openWelcomeTab()
       // 兼容旧项目列表直链，等快照恢复后再激活欢迎页目录。
       if (query?.pane === 'projects') this.openProjectsPane()

@@ -52,6 +52,54 @@ test('新用户第一次开就记下来，开过项目之后也还是事务所',
   })
 })
 
+test('本机记录没了、自己的案件还在，仍是用过的人：回工作台，提示一次', async () => {
+  const store = {}
+  const before = globalThis.uni
+  globalThis.uni = { getStorageSync: key => store[key] || '', setStorageSync: (key, value) => { store[key] = value } }
+  try {
+    const page = pageOf({ isFirmMode: false })
+    assert.equal(page.layoutDefault(), 'firm')
+    assert.equal(page._layoutUnconfirmed, true)
+    assert.equal(await page.confirmNewUser(async () => [{ id: 7, myRole: 'OWNER' }]), true)
+    assert.equal(page.layoutDefault(), 'ide')
+    page.nudgeFirmLayout()
+    assert.equal(page.firmNudge, true)
+  } finally { globalThis.uni = before }
+})
+
+test('没有案件、只是被请进别人的案件、清单没读到：都还是新用户；核过一次不再核', async () => {
+  const lists = [async () => [], async () => [{ id: 7, myRole: 'MEMBER' }], async () => { throw new Error('读不到') }]
+  for (const load of lists) {
+    const store = {}
+    const before = globalThis.uni
+    globalThis.uni = { getStorageSync: key => store[key] || '', setStorageSync: (key, value) => { store[key] = value } }
+    try {
+      const page = pageOf({ isFirmMode: false })
+      page.layoutDefault()
+      assert.equal(await page.confirmNewUser(load), false)
+      assert.equal(page.layoutDefault(), 'firm')
+      assert.equal(page._layoutUnconfirmed, false)
+      const again = pageOf({ isFirmMode: false })
+      again.layoutDefault()
+      assert.equal(again._layoutUnconfirmed, undefined)
+    } finally { globalThis.uni = before }
+  }
+})
+
+test('换账号：布局和提示都跟着这台电脑，不重新判、不再提示', () => {
+  const store = { checkba_last_project_id: '7' }
+  withStorage(store, () => {
+    const page = pageOf({ isFirmMode: false })
+    page.nudgeFirmLayout()
+    delete store.checkba_last_project_id // 切换本机身份时会删掉它
+    const next = pageOf({ isFirmMode: false })
+    next.nudgeFirmLayout()
+    assert.equal(next.layoutDefault(), 'ide')
+    assert.equal(next._layoutUnconfirmed, undefined)
+    assert.equal(next.firmNudge, false)
+  })
+})
+
 test('老用户只提示一次；新用户、客户、已经在用的人不提示', () => {
   const store = { checkba_last_project_id: '7' }
   withStorage(store, () => {
