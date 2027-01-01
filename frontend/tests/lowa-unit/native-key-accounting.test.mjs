@@ -348,7 +348,7 @@ function afterRetry(text, content, percent, before) {
     getViewData: () => at.view, getSelection: () => ({ getPropertyValue: () => at.place }),
     getActiveSheet: () => ({ getCellByPosition: (col, row) => { assert.deepEqual([col, row], at.view.split(';')[3].split('/').slice(0, 2).map(Number)); return { getFormula: () => at.content, getPropertyValue: () => percent ? 11 : 0 } } }),
   })
-  w.model.getNumberFormats = () => ({ getByKey: key => ({ getPropertyValue: () => key ? 17 : 1 }) })
+  w.model.getNumberFormats = () => ({ getByKey: key => ({ getPropertyValue: () => key ? 129 : 17 }) })
   w.noteCalcResume(text, before)
   const type = (...keys) => { st.applied.length = 0; const r = w.postNativeKeys(keys.map(k => k.length > 1 ? { key: k } : { ch: k })); return [st.applied.join(' '), r.code] }
   return { st, w, at, opts, type }

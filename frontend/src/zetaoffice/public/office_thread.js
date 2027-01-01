@@ -6165,7 +6165,7 @@ function calcActiveCell() {
     if (!at) return null;
     cell = sheet.getCellByPosition(Number(at[1]), Number(at[2]));
     let percent = false;
-    try { percent = (Number(xModel.getNumberFormats().getByKey(cell.getPropertyValue('NumberFormat')).getPropertyValue('Type')) & 16) !== 0; } catch (e) {}
+    try { percent = (Number(xModel.getNumberFormats().getByKey(cell.getPropertyValue('NumberFormat')).getPropertyValue('Type')) & 128) !== 0; } catch (e) {}
     return { place: String(sel.getPropertyValue('AbsoluteName')) + ' ' + at[1] + '/' + at[2], content: String(cell.getFormula()), percent: percent };
   } catch (e) { return null; }
   finally { releaseUno(cell, sheet, sel); }

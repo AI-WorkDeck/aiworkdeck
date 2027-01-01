@@ -290,6 +290,20 @@ try {
       await page.keyboard.press('Enter'); await sleep(200); await settled()
       assert.ok((await strings(id)).includes(k.join('')), 'in the saved file: ' + (await strings(id)).filter((t) => t.includes(k[0]) || t.includes(k[2])))
     })
+    for (const button of [false, true, true, true]) await check(`three cells marked, typing${button ? ', "Try again"' : ''}, typing on`, async () => {
+      const k = [mark(), mark()], steps = []
+      const note = async (what) => { const s = await state(); steps.push([what, uploads[id], s.status, s.dirty, s.saving, s.cell, (await strings(id)).filter((t) => t.includes(k[0]) || t.includes(k[1])).join()].join(' ')) }
+      await nextCell(); const x = box.x + 330, y = box.y + box.h * 0.3 + (row - 1) * 20; row += 2
+      await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 20, { steps: 4 }); await page.mouse.move(x, y + 40, { steps: 4 }); await page.mouse.up(); await sleep(400)
+      await page.keyboard.type(k[0], { delay: 30 }); await sleep(1200); await note('typed')
+      if (button) await tryAgain()
+      await sleep(1500); await note('before typing on')
+      await page.keyboard.type(k[1], { delay: 30 }); await sleep(300); await note('typed on')
+      await page.keyboard.press('Enter'); await sleep(200); await note('Enter')
+      await until('the cell in the saved file', async () => (await strings(id)).includes(k.join('')), 45000).catch(() => {})
+      await note('end'); console.log('      ' + steps.join('\n      '))
+      assert.ok((await strings(id)).includes(k.join('')), 'in the saved file')
+    })
   }
 
   // ---------- a file opened for the first time from the list, typing without a click on the page ----------
