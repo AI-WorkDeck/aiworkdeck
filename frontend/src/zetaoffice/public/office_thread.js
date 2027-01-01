@@ -6176,15 +6176,18 @@ function noteCalcResume(text, before) {
     percent: at.percent && !(before && before.percent) && text.indexOf('%') >= 0 };
   else log('commitCalcCellEdit: the cell was not read, typing on starts a new entry');
 }
+// Is the cursor still on the closed cell the retry link committed, with the text it left there?
+function calcResumeHere() {
+  const was = calcResume;
+  if (!was || was.model !== xModel || calcCellEditState() !== false) return false;
+  const at = calcActiveCell();
+  return !!at && at.place === was.place && at.content === was.content;
+}
 // The keys to post first: what the retry link committed, when these keys go on typing it.
 function calcResumeKeys(keys) {
-  const was = calcResume;
+  const was = calcResume, goesOn = keys.length && (!keys[0].key || keys[0].key === 'BACKSPACE') && calcResumeHere();
   calcResume = null;
-  if (!was || was.model !== xModel || !keys.length || (keys[0].key && keys[0].key !== 'BACKSPACE')) return [];
-  if (calcCellEditState() !== false) return [];
-  const at = calcActiveCell();
-  if (!at || at.place !== was.place || at.content !== was.content) return [];
-  return Array.from(was.text).map(function (ch) { return { ch: ch }; });
+  return goesOn ? Array.from(was.text).map(function (ch) { return { ch: ch }; }) : [];
 }
 // A click on another cell and back to this one starts a new entry, as always.
 function dropCalcResumeElsewhere() {
@@ -10708,6 +10711,15 @@ const EXEC = {
       const selection = calcClipboardSelection();
       const lines = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
       if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+      // A paste right after the retry link goes on in the cell like typing does, instead of replacing what was typed
+      // before it. Several rows or columns cannot: refused with the usual notice, and a second paste replaces as always.
+      if (p && p.clipboard && typeof calcResumeHere === 'function' && calcResumeHere()) {
+        if (lines.length === 1 && lines[0].indexOf('\t') < 0) {
+          return Object.assign(postNativeKeys(Array.from(lines[0]).map(function (ch) { return { ch: ch }; })), { text: rawText });
+        }
+        calcResume = null;
+        return { success: false, code: 'INPUT_NOT_TAKEN', error: '文字没有写进文档：当前位置不能输入。请点一下要输入的位置再试。' };
+      }
       const rows = (lines.length ? lines : ['']).map(function (ln) { return ln.split('\t'); });
       const r = EXEC.sheet_write_cells({
         sheet: selection.sheet.getName(),

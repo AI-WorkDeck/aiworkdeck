@@ -29,6 +29,8 @@ const calcReportSrc = cut('let calcCellEditReported = false, calcCellEditModel =
 const settleSrc = cut('function settleInput(', 'let nativeKeyRefreshTimer = 0;')
 const postSrc = cut('function postNativeKeys(keys) {', '// 全屏标志在引擎处理完')
 const kindSrc = cut('  get_doc_kind(p) {', '  // housekeeping: drop the hidden anchor bookmarks.')
+const clipSrc = cut('function calcClipboardSelection()', '// Impress 当前幻灯片')
+const replaceSrc = cut('  replace_selection(p) {', '  // [verified] model-native search')
 const loadSrc = cut('  load_document(p) {', '  // [Track E] export the current document')
 
 // A model of the engine: Calc cells (a cell edit holds typed text until Return/Tab commits it) and Impress text.
@@ -115,11 +117,14 @@ function worker(kind, opts = {}) {
     ${endedSrc}
     ${settleSrc}
     ${postSrc}
+    ${clipSrc}
+    const activeCalcSelection = () => null, colLetterOf = c => String.fromCharCode(65 + c);
     const EXEC = {
     ${kindSrc}
+    ${replaceSrc}
     ${loadSrc}
     };
-    return { EXEC, postNativeKeys, noteCalcResume, dropCalcResumeElsewhere, setCtrl(c) { ctrl = c }, get model() { return xModel } };
+    return { EXEC, postNativeKeys, noteCalcResume, dropCalcResumeElsewhere, setCtrl(c) { ctrl = c }, getCtrl: () => ctrl, get model() { return xModel } };
   })()`
   // (byte arrays are passed as plain Arrays: a Uint8Array from this realm fails the worker's instanceof checks)
   const w = vm.runInContext(script, env)
@@ -378,6 +383,24 @@ test('Calc, after the retry link: a first letter the engine refuses does not los
   assert.equal(a.type('d')[1], 'INPUT_NOT_TAKEN')
   a.opts.refuses = false
   assert.deepEqual(a.type('e'), ['a b c e', undefined])
+})
+test('Calc, a paste right after the retry link goes on in the cell; several rows or columns are refused, once', () => {
+  const paste = (a, text) => { a.st.applied.length = 0; const r = a.w.EXEC.replace_selection({ text, clipboard: true }); return [a.st.applied.join(' '), r.code || r.success] }
+  const ready = () => { const a = afterRetry('abc', 'abc'), cells = []
+    a.w.EXEC.sheet_write_cells = args => { cells.push(args.rows); return { success: true } }
+    a.w.model.getSheets = () => ({ getByIndex: () => ({ getName: () => 'Sheet' }) })
+    const sel = a.w.getCtrl().getSelection
+    a.w.getCtrl().getSelection = () => Object.assign(sel(), { getRangeAddress: () => ({ Sheet: 0, StartColumn: 1, EndColumn: 1, StartRow: 2, EndRow: 2 }) })
+    return Object.assign(a, { cells }) }
+  let a = ready()
+  assert.deepEqual(paste(a, 'de\n'), ['a b c d e', true]); assert.equal(a.cells.length, 0)
+  for (const text of ['x\ty', 'x\ny']) {
+    a = ready()
+    assert.deepEqual(paste(a, text), ['', 'INPUT_NOT_TAKEN']); assert.equal(a.cells.length, 0)
+    assert.deepEqual(paste(a, text), ['', true]); assert.equal(a.cells.length, 1)
+  }
+  a = ready(); a.at.content = 'x'
+  assert.deepEqual(paste(a, 'de'), ['', true]); assert.equal(a.cells.length, 1)
 })
 test('Calc, after the retry link: another key, another cell, other content or a cell being edited starts as always', () => {
   const other = [(a) => a.type('LEFT'), (a) => { a.at.place = '$Sheet.$D$6'; a.at.view = a.at.view.replace('1/2', '3/5') },
