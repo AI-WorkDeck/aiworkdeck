@@ -91,6 +91,44 @@ for (const kind of ['writer', 'calc', 'impress']) {
   })
 }
 
+test('Find while typing: says when the letter was typed, and a search that was not made leaves no count and no error', async () => {
+  const { vm } = fixture('writer'), sent = []
+  vm.call = async (action, params) => { sent.push(params); return { success: true, found: false, superseded: true } }
+  vm.findText = 'z'; vm.onFindInput({ timeStamp: 0 }); const typed = Date.now()
+  await new Promise(r => setTimeout(r, 450))
+  assert.equal(sent.length, 1); assert.ok(Math.abs(sent[0].askedAt - typed) < 50, 'not the time of the search')
+  assert.deepEqual([vm.findTotal, vm.findErr], [null, ''])
+})
+
+// The editor page as far as this goes: a search or a replacement asked for before the last click is not made.
+function clicked(kind, atStep = () => {}) {
+  const { vm } = fixture(kind), log = []; let click = 0
+  vm.findText = 'old'; vm.replaceText = 'new'
+  const user = { click() { click = Date.now() + 1; log.push('click') } }
+  vm.call = async (action, params) => {
+    await new Promise(r => setTimeout(r, 5))
+    const late = params.askedAt !== undefined && params.askedAt < click
+    log.push((late ? 'not made: ' : '') + action); const answer = late ? { success: true, superseded: true } : { success: true, found: true, index: 1, total: 1 }
+    atStep(log, user); return answer
+  }
+  return { vm, log, user }
+}
+test('Replace after the document was clicked: what was found is searched for again, not what is selected now', async () => {
+  const { vm, log, user } = clicked('writer')
+  await vm.findNext(); user.click(); await new Promise(r => setTimeout(r, 5)); await vm.replaceCurrent()
+  assert.deepEqual(log, ['find_navigate', 'click', 'not made: replace_selection', 'find_navigate', 'replace_selection', 'find_navigate'])
+})
+test('Replace, the document clicked while it searches: nothing is replaced', async () => {
+  const { vm, log } = clicked('writer', (log, user) => { if (log.length === 1) user.click() })
+  await vm.replaceCurrent()
+  assert.ok(!log.includes('replace_selection'), log.join()); assert.equal(vm.findErr, '')
+})
+for (const kind of ['writer', 'calc', 'impress']) test(`${kind}: the document clicked right after a replacement: the search for the next one is not made`, async () => {
+  const { vm, log } = clicked(kind, (log, user) => { if (/^(replace_selection|find_replace)$/.test(log.at(-1))) user.click() })
+  await vm.findNext(); await vm.replaceCurrent()
+  assert.deepEqual(log.slice(-2), ['click', 'not made: find_navigate'])
+})
+
 test('PPT shape and table confirms use fresh text while notes apply reads its real textarea', async () => {
   const { vm, calls } = fixture('impress')
   vm.impressShapeTextInput = 'old shape'

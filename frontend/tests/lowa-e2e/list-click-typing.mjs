@@ -126,8 +126,11 @@ function webviewFocusRule() {
 }
 
 // window.__qtLate: presses and releases reach the engine this many ms late, as when the machine is busy.
+// window.__timersLate: setTimeout(fn, 0) comes this many ms late there, for the same reason.
 function lateEngineMouse() {
   if (!location.pathname.startsWith('/zetaoffice/')) return
+  const wait = window.setTimeout
+  window.setTimeout = (fn, ms, ...rest) => wait.call(window, fn, ms > 0 ? ms : window.__timersLate || 0, ...rest)
   const add = EventTarget.prototype.addEventListener
   EventTarget.prototype.addEventListener = function (type, fn, o) {
     if (!/^mouse(down|up)$/.test(type) || this.id !== 'qtcanvas' || !/soffice/.test(new Error().stack)) return add.call(this, type, fn, o)
@@ -182,7 +185,9 @@ try {
   })
   const point = async (selector, name) => {
     const at = await page.evaluate((s, n) => {
-      const el = [...document.querySelectorAll(s)].find((e) => e.getClientRects().length && (!n || e.textContent.includes(n)))
+      const all = [...document.querySelectorAll(s)].filter((e) => e.getClientRects().length && (!n || e.textContent.includes(n)))
+      // an open file that is not on top keeps its toolbar in the page, under the one on top
+      const el = all.find((e) => { const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(b.x + Math.min(b.width, 200) / 2, b.y + b.height / 2)) }) || all[0]
       const b = el?.getBoundingClientRect()
       return b && { x: b.x + Math.min(b.width, 200) / 2, y: b.y + b.height / 2 }
     }, selector, name)
@@ -246,14 +251,18 @@ try {
       return (0, eval)('(' + src + ')')(ed, ...a)
     }, fn.toString(), A, args)
     const said = () => editor((ed) => ({ notice: ed.inputError || '', dropped: ed.engineDroppedText || '', state: ed.saveStateText }))
-    const frame = await editor((ed) => { const r = ed.webviewEl.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } })
-    const first = { x: frame.x + frame.w / 2, y: frame.y + frame.h * 0.5 }, target = { x: frame.x + frame.w / 2, y: frame.y + frame.h * 0.3 }
+    const place = () => editor((ed) => { const r = ed.webviewEl.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } })
+    const first = {}, target = {}
     const pressAt = async (at, wall) => { for (const [type, buttons] of [['mousePressed', 1], ['mouseReleased', 0]]) await cdp.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', buttons, clickCount: 1, timestamp: wall / 1000 }) }
     const body = () => text(A)
     const undoTo = async (was) => { for (let i = 0; i < 40 && await body() !== was; i++) await editor((ed) => ed.executor.executeCommand('undo', {})); assert.equal(await body(), was, 'put back by undo') }
     const lineOf = (now, was) => { const a = now.split('\n'), b = was.split('\n'); return a.findIndex((t, i) => t !== b[i]) }
     await clickRow(A); await until(A, async () => await shown() === A); await sleep(700)
     const START = await body()
+    // The first change to a file brings up the save line, 26 px above the document. It is changed once, then measured.
+    const frame = await place()
+    const aim = async () => { const y = (await place()).y; for (const [p, h] of [[first, 0.5], [target, 0.3]]) { p.x = frame.x + frame.w / 2; p.y = y + frame.h * h } }
+    await aim(); await page.mouse.click(first.x, first.y); await sleep(600); await page.keyboard.type('w'); await sleep(600); await undoTo(START); await aim()
     const lineAt = async (at) => { await page.mouse.click(at.x, at.y); await sleep(600); await page.keyboard.type('w'); await sleep(600); const n = lineOf(await body(), START); await undoTo(START); return n }
     const LINE = await lineAt(target), CARET = await lineAt(first)
     assert.ok(LINE >= 0 && CARET > LINE, `two lines to tell apart: ${LINE} ${CARET}`)
@@ -274,11 +283,11 @@ try {
       'the find box': { use: async () => { if (await boxText(FIND) == null) await find(); await sleep(300); await at(FIND) }, box: FIND, done: find },
     }
     const clean = async (box, done) => { if (box) await clear(box); if (done) await done(); await sleep(200); await undoTo(START); await editor((ed) => { ed.closeInputError(); ed.engineDroppedText = '' }) }
-    const quiet = async () => { await page.mouse.click(first.x, first.y); await sleep(1200); await editor((ed) => { ed.closeInputError(); ed.engineDroppedText = '' }); assert.equal(await body(), START) }
+    const quiet = async () => { await aim(); await page.mouse.click(first.x, first.y); await sleep(1200); await editor((ed) => { ed.closeInputError(); ed.engineDroppedText = '' }); assert.equal(await body(), START) }
     // a state that is not "saving" or "not saved yet" any more
     const rested = async () => { let s; await until('saved', async () => !/Saving|not saved|Unsaved|pending/i.test((s = await said()).state), 15000).catch(() => {}); return s }
 
-    for (const [name, c] of Object.entries(CONTROLS)) for (const gap of [50, 150, 400]) await check(`after ${name}, document clicked, click ${gap} ms behind the first letter`, async () => {
+    for (const [name, c] of Object.entries(CONTROLS)) for (const gap of process.env.LIST_CLICK_FIND ? [] : [50, 150, 400]) await check(`after ${name}, document clicked, click ${gap} ms behind the first letter`, async () => {
       await quiet(); await c.use(); await sleep(400)
       const had = await keyboard()
       if (name !== 'a tab') assert.doesNotMatch(had, /^editor/, 'the control has the keyboard')
@@ -299,6 +308,36 @@ try {
         }
       } finally { await clean(c.box, c.done) }
     })
+
+    // The search box looks 350 ms after the last letter typed in it, and selects what it finds. Here that falls behind the
+    // click, before or in the middle of the word typed in the document. The letter is in the first line of the file too.
+    // About 350 ms the command has just been sent when the click comes.
+    for (const gap of [100, 150, 200, 250, 300, 340, 355, 370]) for (const pause of [0, 700]) await check(`find box: a letter, document clicked ${gap} ms later and typed in${pause ? ' after a pause' : ''}`, async () => {
+      const c = CONTROLS['the find box']
+      await quiet(); await c.use(); await sleep(400)
+      try {
+        await page.keyboard.press('z'); await sleep(gap); await page.mouse.click(target.x, target.y); await sleep(pause)
+        await page.keyboard.type('wazuwazu', { delay: 60 }); await sleep(1600)
+        const now = await body(), why = JSON.stringify({ s: await said(), first: now.split('\n')[0], line: now.split('\n')[LINE] })
+        assert.equal(lineOf(now, START), LINE, 'where it was clicked: ' + why)
+        assert.equal(now.replace('wazuwazu', ''), START, 'all of it, and nothing overwritten: ' + why); assert.ok(now.includes('wazuwazu'), why)
+      } finally { await clean(c.box, c.done) }
+    })
+    // "Replace": only what was found, and the caret stays where the document was clicked.
+    const NEW = '.etb-find .etb-input ~ .etb-input input'
+    const replacing = (what, act) => check(`find box, Replace: ${what}`, async () => {
+      const c = CONTROLS['the find box']
+      await quiet(); await c.use(); await page.keyboard.type('First'); await at(NEW); await page.keyboard.type('Last'); await sleep(1500)
+      try {
+        await act(() => at('.etb-find-b', 'Replace')); await sleep(1600)
+        const now = await body(), lines = now.split('\n'), why = JSON.stringify({ s: await said(), first: lines[0], line: lines[LINE] })
+        assert.equal(now.replace('wazu', '').replace('Last', 'First'), START, 'nothing else is overwritten: ' + why)
+        return { lines, why, replaced: now.includes('Last') }
+      } finally { await clean(NEW, null); await clean(c.box, c.done) }
+    })
+    await replacing('another word was selected after it was found', async (replace) => { await page.mouse.click(target.x, target.y, { clickCount: 2 }); await sleep(900); await replace() })
+    for (const gap of [0, 30, 120, 300]) await replacing(`document clicked ${gap} ms later and typed in`, async (replace) => { await replace(); await sleep(gap); await page.mouse.click(target.x, target.y); await page.keyboard.type('wazu', { delay: 60 }); await sleep(1600); assert.match((await body()).split('\n')[LINE], /wazu/, 'where it was clicked') })
+    if (process.env.LIST_CLICK_FIND) return
 
     // An input method cannot start over there: what the letter did there, then a phrase made in the document.
     for (const [name, c] of Object.entries(CONTROLS)) await check(`after ${name}, document clicked, then a phrase with the input method`, async () => {
@@ -377,19 +416,23 @@ try {
     const KINDS = {
       [A]: { at: [[0.5, 0.5], [0.3, 0.3]], // the second is outside the engine's menu as well
         read: () => text(A) },
-      'slides.pptx': { at: [[0.486, 0.245], [0.298, 0.53]], read: () => inEditor('slides.pptx', async (ed) => JSON.stringify((await ed.executor.executeCommand('slide_get_page', { slideNumber: 1 })).shapes.map((s) => s.text))),
+      'slides.pptx': { find: '\u4e00', at: [[0.486, 0.245], [0.298, 0.53]], read: () => inEditor('slides.pptx', async (ed) => JSON.stringify((await ed.executor.executeCommand('slide_get_page', { slideNumber: 1 })).shapes.map((s) => s.text))),
         leave: [0.5, 0.06], // beside the slide: a box being edited takes no text from a command
         back: (start) => inEditor('slides.pptx', async (ed, start) => { // undo stops at the box being edited
           const shapes = (await ed.executor.executeCommand('slide_get_page', { slideNumber: 1 })).shapes, was = JSON.parse(start)
           for (let i = 0; i < shapes.length; i++) if (shapes[i].text !== was[i]) await ed.executor.executeCommand('slide_set_shape_text', { slideNumber: 1, shapeName: shapes[i].name, text: was[i] })
         }, start) },
-      'sheet.xlsx': { at: [[0.5, 0.6], [0.3, 0.4]], enter: true, read: () => inEditor('sheet.xlsx', async (ed) => JSON.stringify((await ed.executor.executeCommand('sheet_read_range', { range: 'A1:Z60' })).rows)) },
+      'sheet.xlsx': { find: 'I', at: [[0.5, 0.6], [0.3, 0.4]], enter: true, read: () => inEditor('sheet.xlsx', async (ed) => JSON.stringify((await ed.executor.executeCommand('sheet_read_range', { range: 'A1:Z60' })).rows)) },
     }
     const press = async (selector, name) => { const b = await point(selector, name); await page.mouse.click(b.x, b.y) }
     const MENUS = {
       'the "+" of the tabs': ['.tabs-plus-mask', () => press('.tabs-plus')],
       'the "+" of the file list': ['.explorer-create-mask', () => press('[data-create-trigger]')],
-      'a tab, right button': ['.tab-ctx-mask', async () => { const b = await point('.tab-item', A); await page.mouse.click(b.x, b.y, { button: 'right' }) }],
+      'a tab, right button': ['.tab-ctx-mask', async () => {
+        const name = await shown() // its own tab, scrolled to: with many files open the others may be out of sight
+        await page.evaluate((n) => [...document.querySelectorAll('.tab-item')].find((e) => e.textContent.includes(n)).scrollIntoView({ inline: 'center', block: 'nearest' }), name); await sleep(300)
+        const b = await point('.tab-item', name); await page.mouse.click(b.x, b.y, { button: 'right' })
+      }],
       'a file, right button': ['.context-menu-mask', async () => { const b = await row(B); await page.mouse.click(b.x, b.y, { button: 'right' }) }],
       'sorting the files': ['.sort-menu-mask', () => vm((v) => v.$refs.fileTree.toggleSortMenu())],
       'several files at once': ['.batch-menu-mask', () => vm((v) => { v.showBatchMenu = true })],
@@ -432,7 +475,7 @@ try {
       await check(`${name}: two places to tell apart`, () => assert.ok(different, JSON.stringify({ THERE, WANTED }).slice(0, 600)))
       if (!different) continue
 
-      for (const [menu, [mask, open]] of Object.entries(MENUS)) await check(`${name}, menu open (${menu}), document clicked: typed there, every letter`, async () => {
+      for (const [menu, [mask, open]] of process.env.LIST_CLICK_FIND ? [] : Object.entries(MENUS)) await check(`${name}, menu open (${menu}), document clicked: typed there, every letter`, async () => {
         await settled()
         try {
           await open(); await sleep(500); assert.ok(await visible(mask), 'the menu is open')
@@ -443,6 +486,30 @@ try {
           assert.ok(!await visible(mask), 'the menu is closed'); assert.equal(s.notice + s.dropped, '', 'nothing to tell: ' + why)
         } finally { if (await visible(mask)) await page.evaluate((q) => document.querySelector(q).click(), mask); await reset() }
       })
+
+      // The search box looks 350 ms after the last letter and selects what it finds, in all three kinds of file.
+      for (const gap of [100, 200, 250, 300, 355]) await check(`${name}, a letter in the find box, document clicked ${gap} ms later: typed there, every letter`, async () => {
+        await settled()
+        const find = () => press('.etb-btn[title^="Find"]')
+        try {
+          await find(); await sleep(300); await press('.etb-find input'); await sleep(200); await page.keyboard.sendCharacter(kind.find || 'F'); await sleep(gap)
+          await click(target); await write('zwaz'); await sleep(900)
+          const now = await kind.read(), s = await said(); assert.equal(now, WANTED, JSON.stringify({ keyboard: await keyboard(), s }))
+        } finally { if (await visible('.etb-find')) { await page.$eval('.etb-find input', (e) => { e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })) }); await sleep(200); await find() } await sleep(300); await reset() }
+      })
+      // The engine is busy looking when the document is clicked, and the page is slow to take the keyboard from the canvas.
+      await check(`${name}, the engine still looking, document clicked from the find box: typed there, every letter`, async () => {
+        await settled()
+        const late = (ms) => inEditor(name, (ed, ms) => { ed.webviewEl.contentWindow.__timersLate = ms }, ms)
+        try {
+          await press('.etb-btn[title^="Find"]'); await sleep(300); await press('.etb-find input'); await sleep(200); await late(150)
+          const at = { x: target.x, y: target.y + (await place()).y - frame.y }
+          await inEditor(name, (ed, keyword) => { for (let i = 0; i < 12; i++) ed.executor.executeCommand('find_navigate', { keyword, direction: 'next' }) }, kind.find || 'F')
+          await page.mouse.click(at.x, at.y); await write('zwaz'); await sleep(900)
+          const now = await kind.read(), s = await said(); assert.equal(now, WANTED, JSON.stringify({ keyboard: await keyboard(), s }))
+        } finally { await late(0); if (await visible('.etb-find')) await press('.etb-btn[title^="Find"]'); await sleep(300); await reset() }
+      })
+      if (process.env.LIST_CLICK_FIND) continue
 
       // The engine's own right-button menu, drawn in the document itself: the click next to it is taken by the menu alone.
       await check(`${name}, the document's own right-button menu open, document clicked: typed there, every letter`, async () => {
