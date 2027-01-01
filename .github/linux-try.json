@@ -1,8 +1,8 @@
 {
   "items": [
     {
-      "commit": "323d6a742d5800c9e074dbf21a36b55313ad0d7d",
-      "tests": "H2*Test,DesktopDatabase*Test"
+      "commit": "b80edac7998046318ef5be9b8113406887621189",
+      "tests": "AgentOrchestratorInboxTest,AgentOrchestratorOpinionCompletionCheckTest,AgentOrchestratorReviewCounterexampleTest,AgentOrchestratorShownTextTest"
     }
   ]
 }
