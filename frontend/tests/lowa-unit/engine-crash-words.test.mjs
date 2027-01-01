@@ -44,6 +44,7 @@ function editor(answer = () => undefined, extra = {}) {
   vm.say = m => { for (const s of [...subs]) s({ __lo: 'lo-relay', ...m }) }
   vm.executor = createRelayExecutor(transport)
   vm.subscribeHostEvents(transport)
+  vm.stop = () => { clearTimeout(vm._typingProbeTimer); vm._typing = null }
   // the file is open again: what finishDocLoad does after a load that worked
   vm.reopened = async () => { vm.executor = createRelayExecutor(transport); vm.ready = true; vm.statusKey = 'ready'; await vm.afterEngineRenewed() }
   return vm
@@ -374,6 +375,83 @@ test('words kept in a copy are named with the copy and not called missing; a wor
     await vm.reopened()
     assert.match(vm.engineNotice, /engineCopyKept\{"name":"b\.docx"\}/)
     assert.equal(said(vm), more)
+  }
+})
+
+// dev-board#3141: the page sees a key before the engine reports the change (up to a second in a long contract)
+test('a word typed after the last save, to the file or to a copy: nothing says saved from the key on, until a save that holds it', async () => {
+  for (const copy of [false, true]) {
+    const SAVED = copy ? /status\.savedToCopy\{"name":"b\.docx"\}/ : /status\.saved。/
+    const vm = ready(engine(), { uploadBytes: async () => copy ? JSON.stringify({ code: 0, textLoss: { copy: { fileId: 9, name: 'b.docx' }, differences: [] } }) : undefined })
+    await typedAndSaved(vm)
+    assert.match(vm.saveStateText, SAVED)
+    key(vm)
+    assert.match(vm.saveStateText, /status\.pendingSave/, 'before the engine reports it, copy=' + copy)
+    vm.say({ type: 'modified' })
+    assert.match(vm.saveStateText, /status\.pendingSave/)
+    let during
+    const upload = vm.uploadBytes
+    vm.uploadBytes = async () => { key(vm); during = vm.saveStateText; return upload() }
+    await vm.autoSaveNow()
+    assert.match(during, /status\.saving/)
+    assert.match(vm.saveStateText, /status\.pendingSave/, 'typed while that save was on its way, copy=' + copy)
+    vm.uploadBytes = upload
+    vm.say({ type: 'modified' }); await vm.autoSaveNow()
+    assert.match(vm.saveStateText, SAVED)
+    // a key that changed nothing: back to saved, without another save
+    key(vm); await wait(1200)
+    assert.match(vm.saveStateText, SAVED, 'Backspace at the start, copy=' + copy)
+    assert.equal(!!vm._typing.unsure(), false)
+    vm.stop()
+  }
+})
+
+test('the engine says "changed" but never reports it: marked unsaved on the second answer in a Word file, so it is saved; not in a slide still being typed into', async () => {
+  for (const docKind of ['writer', 'impress']) {
+    const vm = ready(engine({ settle: { changed: true } }), { docKind })
+    await typedAndSaved(vm)
+    key(vm); await wait(1200)
+    assert.equal(vm.dirty, false)
+    assert.match(vm.saveStateText, /status\.pendingSave/)
+    await wait(2200)
+    assert.equal(vm.dirty, docKind === 'writer')
+    assert.match(vm.saveStateText, /status\.pendingSave/)
+    vm.stop()
+  }
+})
+
+test('caret keys, selecting, copy, select all, save, Esc, switching the input method, a phrase begun and cancelled: none leaves the status at unsaved', async (t) => {
+  const k = (key, more = {}) => ({ key, ...more }), cmd = [{ ctrlKey: true }, { metaKey: true }]
+  const quiet = { // the status never moves
+    caret: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].flatMap(x => [k(x), k(x, { metaKey: true }), k(x, { altKey: true })]),
+    selecting: [k('ArrowRight', { shiftKey: true }), k('End', { shiftKey: true }), k('ArrowDown', { shiftKey: true, metaKey: true }), 'pointer'],
+    shortcuts: cmd.flatMap(c => ['a', 'c', 's', 'A', 'C', 'S'].map(x => k(x, c))),
+    esc: [k('Escape')],
+    inputMethod: [k('CapsLock'), k('Shift', { shiftKey: true }), k('Control', { ctrlKey: true }), k('Meta', { metaKey: true })],
+  }
+  const taken = k('Process', { keyCode: 229 })
+  const asked = { // may have typed: the engine is asked, and the status comes back
+    inputMethod: [k(' ', { ctrlKey: true }), k(' ', { metaKey: true }), k(' ', { altKey: true }), k('Unidentified', { keyCode: 229 })],
+    cancelled: [taken, 'open', taken, 'open', k('Escape', { isComposing: true, keyCode: 229 }), 'close'],
+  }
+  for (const docKind of ['writer', 'calc', 'impress']) for (const copy of docKind === 'writer' ? [false, true] : [false]) {
+    const SAVED = copy ? /status\.savedToCopy/ : /status\.saved。/
+    const vm = ready(engine(), { docKind, uploadBytes: async () => copy ? JSON.stringify({ code: 0, textLoss: { copy: { fileId: 9, name: 'b.docx' }, differences: [] } }) : undefined })
+    t.after(vm.stop)
+    const send = e => e === 'open' || e === 'close' ? vm.say({ type: 'ime-composing', composing: e === 'open' }) : key(vm, e !== 'pointer' && typing.keyMayChangeText(e))
+    await typedAndSaved(vm)
+    for (const [what, keys] of Object.entries(quiet)) for (const e of keys) { send(e); assert.match(vm.saveStateText, SAVED, `${docKind} copy=${copy} ${what} ${JSON.stringify(e)}`) }
+    for (const [what, keys] of Object.entries(asked)) {
+      for (const e of keys) send(e)
+      assert.match(vm.saveStateText, /status\.pendingSave/, 'not known yet: ' + what)
+      await wait(1200)
+      assert.match(vm.saveStateText, SAVED, `${docKind} copy=${copy} ${what}`)
+    }
+    // the end of the cancelled phrase never arrives (the input method was switched or lost the page)
+    send(taken); send('open'); await wait(1200)
+    assert.match(vm.saveStateText, /status\.pendingSave/, 'still composing')
+    vm._imeComposingAt -= 60000; await wait(1200)
+    assert.match(vm.saveStateText, SAVED, `${docKind} copy=${copy} lost end`)
   }
 })
 
