@@ -261,9 +261,10 @@ try {
   const fill = (cell, text) => exec('sheet_write_cells', { startCell: cell, rows: [[text]] })
   Object.assign(cases, {
     'retry-then-type': async () => {
-      for (const [first, rest, above] of [['zqbfkqz', 'zqbfmqz'], ['1.0', '5'], ['3-1', '2'], ['007', '1'], ['5%', '0'], ['Ap', 'ril', 'Apple'], ['a b ', 'c'], ["'01", '2']]) {
-        const before = async () => { await fresh(); if (above) await fill('B2', above) }
+      for (const [first, rest, above] of [['zqbfkqz', 'zqbfmqz'], ['1.0', '5'], ['3-1', '2'], ['007', '1'], ['5%', '0'], ['5%', ' off'], ['-5%', '0'], ['12:30', ':15'], ['$5', '0'], ['1 1/2', ' cup'], ['1e3', '0'], ['Ap', 'ril', 'Apple'], ['a b ', 'c'], ["'01", '2']]) {
+        const before = async () => { await fresh(); if (above) { await fill('B2', above); await leaveB3(); await pause(600); await page.mouse.click(...B3); await pause(300) } }
         await before(); await type(first + rest); await leave(); const want = cellValue(disk, 'B3')
+        assert.ok(want, first + rest + ' typed in one go: in the file')
         await before(); await type(first); const r = await retry()
         same('retry ' + first + ': committed', r.committedCell, true)
         const kept = cellValue(disk, 'B3')
@@ -308,15 +309,15 @@ try {
       await fresh(); await type('=1+1'); const r = await retry(); same('retry on a formula does not commit it', r.code, 'CELL_EDIT_NOT_ENDED')
       await type('+1'); await leave(); check('retry on a formula, typing on', '3')
     },
-    // what a cell already holds: neither the retry nor Esc after it changes it, with the cell closed or opened with F2
+    // what a cell already holds: neither the retry nor Esc after it changes it, with the cell closed or opened with a double click
     'retry-on-kept-cells': async () => {
       for (const text of ['=1+2', '2027-03-01', 'line 1\nline 2', '1.50']) {
         const name = 'retry on a cell holding ' + JSON.stringify(text)
         await fresh(); await fill('B3', text); await save(); const want = cellValue(disk, 'B3'); assert.ok(want, name + ': in the file')
         await retry(); same(name + ' opens none', await editing(), false); await save(); check(name, want)
-        await page.keyboard.press('F2'); await pause(300)
-        const r = await retry(); same(name + ', opened with F2: left open', r.code, 'CELL_EDIT_NOT_ENDED')
-        await page.keyboard.press('Escape'); await pause(300); await save(); check(name + ', opened with F2, then Esc', want)
+        await leaveB3(); await pause(600); await page.mouse.click(...B3, { count: 2 }); await pause(500); same(name + ', double click: opens', await editing(), true)
+        const r = await retry(); same(name + ', opened with a double click: left open', r.code, 'CELL_EDIT_NOT_ENDED')
+        await page.keyboard.press('Escape'); await pause(300); await save(); check(name + ', opened with a double click, then Esc', want)
       }
     },
     'retry-in-range': async () => {

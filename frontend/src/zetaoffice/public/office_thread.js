@@ -6129,13 +6129,13 @@ function commitCalcCellEdit(keepTyping) {
   try {
     const risk = calcCommitRisk(sel);
     if (risk) { log('commitCalcCellEdit: not committed, ' + risk); return false; }
-    const typed = calcEditInput.text;
+    const typed = calcEditInput.text, before = keepTyping && calcActiveCell();
     postNativeKeys([{ key: 'RETURN' }]);
     if (nativeKeysPending) { log('commitCalcCellEdit: Enter was not applied'); return false; }
     if (calcCellEditState() !== false) { log('commitCalcCellEdit: the cell is still being edited'); return false; }
     calcEditInput = null;
     if (sel) restoreCalcSelectionAfterEnter(sel);
-    if (keepTyping) noteCalcResume(typed);
+    if (keepTyping) noteCalcResume(typed, before);
     return true;
   } catch (e) { log('commitCalcCellEdit: ' + errStr(e)); return false; }
   finally { releaseUno(sel); }
@@ -6146,12 +6146,14 @@ function commitCalcCellEdit(keepTyping) {
 // being edited. Read only to decide whether the save may press Enter for the user.
 let calcEditInput = null;
 // After the retry link committed the cell (keepTyping), the next character would start a new entry and replace what was
-// just saved. So what was typed is kept, { model, text, place, content }, and the next character or Backspace in that
+// just saved. So what was typed is kept, { model, text, place, content, percent }, and the next character or Backspace in that
 // cell types it again first. Not opened again at once: an open cell would keep the bar at "not saved". Typed again, not
 // F2: a committed 1.0, 007 or 3-1 is no longer the text that was typed. Gone with any other key, another place, or a
 // cell that no longer holds what the commit left in it (undo, paste).
+// percent: the commit made it a percent cell (5% was typed). The engine puts a % of its own behind a number typed into
+// such a cell, which was not there the first time; it is taken out again.
 let calcResume = null;
-// The active cell: its place (with the marked range) and content; null when not read.
+// The active cell: its place (with the marked range), content, and whether it shows percent; null when not read.
 function calcActiveCell() {
   let sel = null, sheet = null, cell = null;
   try {
@@ -6162,24 +6164,27 @@ function calcActiveCell() {
     const at = /^(\d+)[/+](\d+)[/+]/.exec(view[3 + Number(view[1])] || '');
     if (!at) return null;
     cell = sheet.getCellByPosition(Number(at[1]), Number(at[2]));
-    return { place: String(sel.getPropertyValue('AbsoluteName')) + ' ' + at[1] + '/' + at[2], content: String(cell.getFormula()) };
+    let percent = false;
+    try { percent = (Number(xModel.getNumberFormats().getByKey(cell.getPropertyValue('NumberFormat')).getPropertyValue('Type')) & 16) !== 0; } catch (e) {}
+    return { place: String(sel.getPropertyValue('AbsoluteName')) + ' ' + at[1] + '/' + at[2], content: String(cell.getFormula()), percent: percent };
   } catch (e) { return null; }
   finally { releaseUno(cell, sheet, sel); }
 }
-function noteCalcResume(text) {
+function noteCalcResume(text, before) {
   const at = calcActiveCell();
-  if (at) calcResume = { model: xModel, text: text, place: at.place, content: at.content };
+  if (at) calcResume = { model: xModel, text: text, place: at.place, content: at.content,
+    percent: at.percent && !(before && before.percent) && text.indexOf('%') >= 0 };
   else log('commitCalcCellEdit: the cell was not read, typing on starts a new entry');
 }
-// The keys to post: what the retry link committed first, when these keys go on typing it.
+// The keys to post first: what the retry link committed, when these keys go on typing it.
 function calcResumeKeys(keys) {
   const was = calcResume;
   calcResume = null;
-  if (!was || was.model !== xModel || !keys.length || (keys[0].key && keys[0].key !== 'BACKSPACE')) return keys;
-  if (calcCellEditState() !== false) return keys;
+  if (!was || was.model !== xModel || !keys.length || (keys[0].key && keys[0].key !== 'BACKSPACE')) return [];
+  if (calcCellEditState() !== false) return [];
   const at = calcActiveCell();
-  if (!at || at.place !== was.place || at.content !== was.content) return keys;
-  return Array.from(was.text).map(function (ch) { return { ch: ch }; }).concat(keys);
+  if (!at || at.place !== was.place || at.content !== was.content) return [];
+  return Array.from(was.text).map(function (ch) { return { ch: ch }; });
 }
 // A click on another cell and back to this one starts a new entry, as always.
 function dropCalcResumeElsewhere() {
@@ -6477,7 +6482,19 @@ function postNativeKeys(keys) {
   if (!keyRobot) keyRobot = css.awt.Toolkit.create(context);
   activateKeyWindow();
   let resume = null;
-  if (isCalcDoc()) { try { resume = calcResume; if (resume) keys = calcResumeKeys(keys); trackCalcEditKeys(keys); } catch (e) { calcEditInput = null; } }
+  if (isCalcDoc()) {
+    try {
+      resume = calcResume;
+      const again = resume ? calcResumeKeys(keys) : [];
+      if (again.length && resume.percent) {
+        const r = postNativeKeys(again);
+        if (!r.success) { calcResume = resume; return r; }
+        if (calcCellEditState() === true) postNativeKeys([{ key: 'DELETE' }]); // the engine's own %, right behind the caret
+        resume = null;
+      } else keys = again.concat(keys);
+      trackCalcEditKeys(keys);
+    } catch (e) { calcEditInput = null; }
+  }
   let quiet = false;
   if (isImpressDoc() && !impressEditTyped && keys.every(function (k) { return k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key); })) {
     try { quiet = !xModel.isModified() && impressTextEditState() === true; } catch (e) { quiet = false; }
