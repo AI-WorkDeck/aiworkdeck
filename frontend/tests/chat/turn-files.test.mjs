@@ -6,7 +6,6 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { groupTurn, runCounts } from '../../src/components/AgentMessage/turnWork.mjs'
-import { visibleChatTimeline, isTimelineEntryActive } from '../../src/components/AgentMessage/chatTimeline.mjs'
 import { APPROVAL_PLAN_TYPES } from '../../src/components/AgentMessage/chatTurns.mjs'
 import * as errors from '../../src/utils/executionErrors.js'
 import { findChatFile, isCurrentDocSentinel, matchesActiveTab } from '../../src/utils/chatFileChange.js'
@@ -14,6 +13,8 @@ const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom'), { parse, compileScript } = require('@vue/compiler-sfc')
 const dom = new JSDOM('<!doctype html><body></body>')
 for (const key of ['window', 'document', 'Document', 'Element', 'Node', 'HTMLElement', 'SVGElement']) globalThis[key] = dom.window[key]
+// 这份会带进 vue；vue 载入那一刻就认准 document，要排在上面后头
+const { visibleChatTimeline, isTimelineEntryActive } = await import('../../src/components/AgentMessage/chatTimeline.mjs')
 const Vue = require('vue/dist/vue.cjs.js')
 
 const { fileEdits } = errors
