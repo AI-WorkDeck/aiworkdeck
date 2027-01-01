@@ -8,12 +8,14 @@
 //               takes the inner fields apart. Opened as that one paragraph, and made several again on saving.
 // Whatever else is in a code is left to the engine. tornFields finds the fields it then takes apart, for the save check.
 
+import { REVISED } from './docxFieldRevisions.js'
+
 const attr = (tag, name) => [...tag.matchAll(/\s([^\s=]+)="([^"]*)"/g)].find(([, key]) => key === name)?.[2]
 const DRAWING = /<w:drawing(?=[\s>])[\s\S]*?<\/w:drawing>/g
 const PROPERTIES = String.raw`<w:pPr/>|<w:pPr>[\s\S]*?</w:pPr>`
 const HEAD = new RegExp('^(?:' + PROPERTIES + ')')
 const PICTURES = '<awd:pictures/>' // 15 bytes: 20 characters of base64 whatever follows
-export const hasPictures = (data, encode) => data.startsWith(encode(PICTURES))
+export const hasPictures = (data, encode) => data.slice(data.startsWith(encode(REVISED)) ? 20 : 0).startsWith(encode(PICTURES))
 /** Longer than this a picture is not put into a code. */
 const MOST = 3 * 1024 * 1024
 
@@ -202,9 +204,14 @@ export function nestedFields(left, parts) {
   for (const xml of parts) countFields(xml, counts)
   return [NESTED + JSON.stringify({ watched: Object.keys(watched).filter(name => name.includes('(')), counts })]
 }
+const typesOf = name => name.split(/[(),]/).filter(Boolean)
 /** Whether one of them is gone from `parts` while a piece of it stands there by itself. */
 export function tornField(name, parts) {
   const { watched, counts: was } = JSON.parse(name.slice(NESTED.length)), now = {}
   for (const xml of parts) countFields(xml, now)
-  return watched.some(whole => (now[whole] || 0) < was[whole] && whole.split(/[(),]/).some(type => type && (now[type] || 0) > (was[type] || 0)))
+  const more = Object.keys(now).filter(one => now[one] > (was[one] || 0)).map(typesOf)
+  return watched.some(whole => {
+    const own = typesOf(whole)
+    return (now[whole] || 0) < was[whole] && more.some(piece => piece.length < own.length && piece.every(type => own.includes(type)))
+  })
 }

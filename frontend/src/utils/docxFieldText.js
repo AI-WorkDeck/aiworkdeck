@@ -5,6 +5,7 @@ import { isEquation, isSymbol, spelledOut, shownByCode, resultFor, untouchedResu
 import { REPEATED } from './docxStuckLink.js'
 import { nameMarkAt, readableSequence, releaseNames, hasNameMark, entryNames, restoreEntries, isNumbering, restoreNumberings, uncountedNames } from './docxFieldNames.js'
 import { isHeaderPart, restoreHeaderWraps } from './docxHeaderWraps.js'
+import { REVISED, joinRevisions } from './docxFieldRevisions.js'
 import { packCode, plainPart, splitParagraphs, readPictures, placePictures, hasPictures, nestedFields } from './docxFieldCode.js'
 
 // Word fields the user has not touched keep the words of the file, on screen and
@@ -22,7 +23,8 @@ import { packCode, plainPart, splitParagraphs, readPictures, placePictures, hasP
 //                     and others Writer would drop; they are not shown meanwhile
 //   ADDIN awdq DATA   an EQ or SYMBOL without a result, with one we made (docxFieldShown.js);
 //                     also what would be awdw, inside an insertion or deletion
-// DATA may bring pictures and paragraph ends along (docxFieldCode.js).
+// DATA may bring pictures and paragraph ends along (docxFieldCode.js), and says when the field is
+// inside an insertion or deletion of the file (docxFieldRevisions.js).
 // A locked field (w:fldLock), which Word must not update, has an l after awd, as Writer
 // drops the lock: awdl CODE, awdlx DATA, awdlw, awdlq. F9 does not touch those either.
 // On F9 the editor works out new words for awd fields (office_thread.js, updateHeldFields).
@@ -70,7 +72,7 @@ export function holdFieldText(xml, name, sequences, carried = {}) {
   const { pictures = new Map(), wanted = new Set(), left = [] } = carried
   if (!/<w:(?:fldChar|fldSimple)\b/.test(xml)) return xml
   const comment = name === 'word/comments.xml', open = [], edits = [], original = xml
-  if (!comment) xml = spelledOut(xml, code => lostWithoutResult(code) || SILENT.has(typeOf(code)))
+  if (!comment) xml = joinRevisions(spelledOut(xml, code => lostWithoutResult(code) || SILENT.has(typeOf(code))), field => field.inner || !field.shown)
   let joined = -1 // the last paragraph that is part of the one before it
   // Text between `from` and `to` is a field's result; `where` is just inside its first code element with more than spaces.
   let whole = false // is the field just decided carried
@@ -86,7 +88,7 @@ export function holdFieldText(xml, name, sequences, carried = {}) {
       // One paragraph can be put together from others only once.
       if (!packed || !portable(plainPart(packed.data)) || (packed.edit && packed.start <= joined)) return
       if (packed.edit) { edits.push(packed.edit); joined = lastStart(xml, to) }
-      edits.push([start.at, to, `<w:${deleted ? 'delI' : 'i'}nstrText xml:space="preserve"> ADDIN awd${lock}${kind} ${encode(packed.data)} </w:${deleted ? 'delI' : 'i'}nstrText>${result}`])
+      edits.push([start.at, to, `<w:${deleted ? 'delI' : 'i'}nstrText xml:space="preserve"> ADDIN awd${lock}${kind} ${encode((kind === 'x' && !comment && revisionsAt(xml, start.at).length ? REVISED : '') + packed.data)} </w:${deleted ? 'delI' : 'i'}nstrText>${result}`])
       whole = true
     }
     // Alone Writer would let such a field out of its insertion or deletion.
@@ -100,7 +102,7 @@ export function holdFieldText(xml, name, sequences, carried = {}) {
       const shown = empty && !inner && shownByCode(code)
       if (shown) return carry(end, 'q', resultFor(shown, formatAt(xml, start.at), deleted))
       // Writer finishes one with others in its code in its own way: what is inside it comes out as text.
-      if (separate < 0 ? lostWithoutResult(code) || (inner && !LIVE.has(type)) : empty && isSymbol(code)) return unseen()
+      if (separate < 0 ? lostWithoutResult(code) || (inner && !LIVE.has(type)) : empty && (isSymbol(code) || (inner && !LIVE.has(type) && revisionsAt(xml, start.at).length))) return unseen()
     }
     if (!type || separate < 0) return
     const result = xml.slice(separate, end)
@@ -146,6 +148,7 @@ export function holdFieldText(xml, name, sequences, carried = {}) {
 /** How many codes in an export of the engine bring words or pictures along that stood in the code of the opened file. */
 export const carriedWords = xml => [...xml.matchAll(/ADDIN\s+awdl?([wxq])\s+([^<\s]*)/g)].filter(([, kind, data]) => kind === 'w' || hasPictures(data, encode)).length
 
+const OURS = /^\s*ADDIN awd[xwq] /
 const CODES = /(<w:(?:instrText|delInstrText)\b[^>]*>)([^<]*)|(<w:fldSimple\b[^>]*?\sw:instr=")([^"]*)/g
 // The lock goes back on the begin mark of the field the code belongs to: the innermost open
 // one, or the first of several with no code between them, as Writer writes the field that
@@ -179,7 +182,7 @@ function restoreLocks(xml) {
 /** A carried code as elements again, `element` being the kind of code text it was found in. */
 function ownElements(data, element) {
   const deleted = element === 'delInstrText'
-  return decode(data.trim())
+  return decode(data.trim()).replace(REVISED, '')
     .replace(/(<\/?w:)(?:t|delText)(?=[\s/>])/g, deleted ? '$1delText' : '$1t')
     .replace(/(<\/?w:)(?:instrText|delInstrText)(?=[\s/>])/g, deleted ? '$1delInstrText' : '$1instrText')
     // Writer has numbered its bookmarks anew: keep clear of those.
@@ -198,7 +201,7 @@ const releaseShown = (xml, unreadable) => !xml.includes('ADDIN awdq') ? xml : xm
 /** `unreadable` gets a code that cannot be read back, its kind and the error, and returns what to write; without it that throws. */
 export function releaseFieldText(xml, unreadable = (code, kind, error) => { throw error }) {
   if (hasNameMark(xml)) xml = xml.replace(CODES, (all, tag = '', code = '', simple = '', instruction = '') => tag + simple + releaseNames(code + instruction))
-  xml = releaseShown(gathered(restoreLocks(xml)), unreadable)
+  xml = releaseShown(joinRevisions(gathered(restoreLocks(xml)), field => OURS.test(field.code), code => code.includes(' awdx ' + encode(REVISED))), unreadable)
   return splitParagraphs(xml.replace(/(<w:fldSimple\b[^>]*?\sw:instr="\s*)ADDIN awd /g, '$1').replace(/<w:(instrText|delInstrText)\b([^>]*)>(\s*)ADDIN awd([xw]?) ([^<]*)<\/w:\1>((?:(?!<w:(?:fldChar|instrText|delInstrText)\b)[\s\S])*?<w:fldChar\b[^>]*?w:fldCharType="separate"[^>]*?(?:\/>|><\/w:fldChar>))?/g, (all, element, attributes, space, kind, data, rest = '') => {
     if (!kind) return `<w:${element}${attributes}>${space}${data}</w:${element}>${rest}`
     let own

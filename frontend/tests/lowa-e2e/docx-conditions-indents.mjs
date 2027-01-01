@@ -191,6 +191,111 @@ try {
     assert.ok(answer.copy?.length)
   })
 
+  // ---- Conditions in tracked changes: saved and opened three times, then resolved. ----
+  const STAMP = 'w:author="甲律师" w:date="2026-01-02T03:04:00Z"'
+  const gone = x => x.replaceAll('w:instrText', 'w:delInstrText').replace(/(<\/?w:)t(?=[ >])/g, '$1delText')
+  let id = 50
+  const inOne = (kind, x, stamp = STAMP) => `<w:${kind} w:id="${id++}" ${stamp}>${kind === 'del' ? gone(x) : x}</w:${kind}>`
+  const byRun = (kind, x) => x.replace(/<w:r>[\s\S]*?<\/w:r>/g, r => inOne(kind, r))
+  // As the engine writes a field deleted in it: the marks around the result are outside the deletion.
+  const inPieces = x => { const at = x.lastIndexOf(mark('separate')), to = x.lastIndexOf(mark('end')); return at < 0 || x.slice(at).includes('instrText') ? inOne('del', x.slice(0, to)) + '<w:r></w:r>' + inOne('del', run('')) + mark('end') : inOne('del', x.slice(0, at)) + inOne('del', run('')) + mark('separate') + byRun('del', x.slice(at + mark('separate').length, to)) + mark('end') }
+  /** What is in the file when all changes are accepted or rejected, by the letter of the file. */
+  const resolved = async (bytes, accept, part) => {
+    const zip = await JSZip.loadAsync(bytes), found = []
+    for (const name of Object.keys(zip.files).filter(n => new RegExp(`^word/${part === 'body' ? 'document' : part}\\d*\\.xml$`).test(n))) {
+      const xml = await zip.file(name).async('string')
+      assert.ok(!/_awd|ADDIN\s*awd|<awd:/.test(xml), 'a mark of ours in ' + name)
+      let out = xml
+      for (let before = ''; before !== out;) { before = out; out = out.replace(accept ? /<w:del\s[^>]*[^/]>(?:(?!<w:(?:ins|del)\s)[\s\S])*?<\/w:del>/g : /<w:ins\s[^>]*[^/]>(?:(?!<w:(?:ins|del)\s)[\s\S])*?<\/w:ins>/g, '').replace(accept ? /<w:ins\s[^>]*[^/]>((?:(?!<w:(?:ins|del)\s)[\s\S])*?)<\/w:ins>/g : /<w:del\s[^>]*[^/]>((?:(?!<w:(?:ins|del)\s)[\s\S])*?)<\/w:del>/g, '$1') }
+      const { fields, words } = fieldsOf(out.replace(/w:delInstrText/g, 'w:instrText').replace(/w:delText/g, 'w:t')), marks = kind => (out.match(new RegExp(`w:fldCharType="${kind}"`, 'g')) || []).length
+      assert.equal(marks('begin'), marks('end'), `a field of ${name} without an end, ${accept ? 'accepted' : 'rejected'}`)
+      if (words || part === 'body') found.push(JSON.stringify({ fields, words: words.replaceAll(TYPED, '') }))
+    }
+    assert.equal(new Set(found).size, 1, `${part}: ${[...new Set(found)].join('\n')}`)
+    return JSON.parse(found[0])
+  }
+  const three = async (bytes, part, kind) => {
+    const on = [await resolved(bytes, true, part), await resolved(bytes, false, part)]
+    const stays = async (file, want, what) => assert.deepEqual([await resolved(file, true, part), await resolved(file, false, part)], want, what)
+    const title = name
+    for (let round = 1; round <= 3; round++) {
+      await open(bytes)
+      await call('set_track_changes', { on: false })
+      if (round === 2) await stays(await save('untouched'), on, 'saved untouched')
+      await select('别的段落', 'end')
+      await call('insert_at_cursor', { text: TYPED })
+      bytes = await save('round' + round)
+      await stays(bytes, on, 'round ' + round)
+      const authors = [...(await (await JSZip.loadAsync(bytes)).file(part === 'body' ? 'word/document.xml' : Object.keys((await JSZip.loadAsync(bytes)).files).find(n => n.startsWith('word/' + part))).async('string')).matchAll(/<w:(?:ins|del) [^>]*w:author="([^"]*)"/g)].map(m => m[1])
+      assert.ok(authors.length && authors.every(author => author === kind), 'the author of the change: ' + authors)
+    }
+    for (const action of ['accept', 'reject']) {
+      await open(bytes)
+      await call('resolve_all_revisions', { action })
+      const want = on[action === 'accept' ? 0 : 1]
+      let file = await save(action)
+      await stays(file, [want, want], action)
+      await open(file)
+      file = await save(action + '-again')
+      await stays(file, [want, want], action + ', opened and saved again')
+    }
+    name = title
+  }
+  const deletable = { 'with a result': 'signature page at the end', 'without a result': 'no number on the first page', 'two deep': 'two conditions deep' }
+  for (const [what, key] of Object.entries(deletable)) await check(`tracked: a condition ${what} deleted in the editor, three times saved and opened, accepted, rejected`, async () => {
+    const source = await docx(p(text('甲') + conditions[key] + text('乙')) + OTHER), before = await resolved(source, false, 'body')
+    await open(source)
+    await call('set_track_changes', { on: true })
+    await select('甲', 'start')
+    await call('ui_command', { name: 'line_end_sel' })
+    await call('delete_selection')
+    const bytes = await save('deleted')
+    await open(bytes)
+    await save('opened-again')
+    assert.deepEqual(await resolved(bytes, false, 'body'), before, 'rejected')
+    assert.deepEqual(await resolved(bytes, true, 'body'), { fields: [], words: '别的段落' }, 'accepted')
+    await three(bytes, 'body', '乙')
+  })
+  for (const [what, key] of Object.entries(deletable)) for (const part of ['body', 'footer']) for (const [shape, change] of Object.entries({
+    'deleted in one piece': x => inOne('del', x), 'deleted run by run': x => byRun('del', x), 'deleted as the engine writes it': inPieces, 'inserted in one piece': x => inOne('ins', x), 'inserted run by run': x => byRun('ins', x),
+  })) await check(`tracked: a condition ${what} opened ${shape}, ${part}`, async () => {
+    const more = p(text('甲') + change(conditions[key]) + text('乙'))
+    const whole = await docx((part === 'body' ? p(text('甲') + inOne(shape.startsWith('ins') ? 'ins' : 'del', conditions[key]) + text('乙')) : '') + OTHER, part === 'body' ? {} : { footer: p(text('甲') + inOne(shape.startsWith('ins') ? 'ins' : 'del', conditions[key]) + text('乙')) })
+    const source = shape.endsWith('engine writes it') ? await docx((part === 'body' ? more : '') + OTHER, part === 'body' ? {} : { footer: more }) : whole
+    if (source === whole) return three(await docx((part === 'body' ? more : '') + OTHER, part === 'body' ? {} : { footer: more }), part, '甲律师')
+    // That shape says something else by its letter: what it means is the whole one.
+    await open(source)
+    const bytes = await save('first')
+    assert.deepEqual([await resolved(bytes, true, part), await resolved(bytes, false, part)], [await resolved(whole, true, part), await resolved(whole, false, part)], 'put right')
+    await three(bytes, part, '甲律师')
+  })
+  await check('tracked: another one deletes a condition somebody had inserted', async () => {
+    await open(await docx(p(text('甲') + inOne('ins', conditions['signature page at the end']) + text('乙')) + OTHER))
+    await call('set_track_changes', { on: true })
+    await select('甲', 'start')
+    await call('ui_command', { name: 'line_end_sel' })
+    await call('delete_selection')
+    let bytes = await save('deleted')
+    for (let round = 1; round <= 3; round++) {
+      assert.deepEqual(await resolved(bytes, true, 'body'), { fields: [], words: '别的段落' }, 'accepted, round ' + round)
+      assert.deepEqual(await resolved(bytes, false, 'body'), { fields: [], words: '甲乙别的段落' }, 'rejected, round ' + round)
+      await open(bytes)
+      bytes = await save('round' + round)
+    }
+  })
+  await check('tracked: only the words a condition shows are deleted, the condition stays', async () => {
+    await open(await docx(p(text('甲') + field(code(' IF ') + page + code(' = 1 "天地玄黄" "" '), text('天地玄黄')) + text('乙')) + OTHER))
+    await call('set_track_changes', { on: true })
+    await select('玄黄')
+    await call('delete_selection')
+    let bytes = await save('words')
+    for (let round = 1; round <= 2; round++) {
+      assert.deepEqual((await resolved(bytes, true, 'body')).fields, ['{IF {PAGE|1} = 1 "天地玄黄" ""|天地}'], 'round ' + round)
+      await open(bytes)
+      bytes = await save('round' + round)
+    }
+  })
+
   // ---- Indents ----
   const LEFT = 'w:leftChars="0"', FIRST = 'w:firstLineChars="0"', BOTH = 'w:leftChars="0" w:left="0" w:firstLineChars="0" w:firstLine="0"'
   const indented = () => docx(styled('甲段按样式', '') + styled('乙段没有左缩进', LEFT) + styled('丙段没有首行缩进', FIRST) + styled('丁段两种都写', BOTH) + styled('', LEFT) + styled('戊段样式里就没有', '', 'A2') + OTHER)

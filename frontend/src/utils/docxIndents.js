@@ -14,16 +14,19 @@ const AFTER = /<w:(?:contextualSpacing|mirrorIndents|suppressOverlap|jc|textDire
 
 export const noIndents = token => ({ token, kept: new Map(), styles: new Map(), elsewhere: false })
 
-/** Paragraphs in order of their end: { start, inside, end, depth, whole }, `whole` = no field reaches over their borders. */
+/** Paragraphs in order of their end: { start, inside, end, depth, whole, bare }, `whole` = no field reaches over their borders, `bare` = <w:p/>, with nothing in it. */
 function paragraphsOf(xml) {
   const found = [], open = []
   let fields = 0
-  for (const m of xml.matchAll(/<(\/?)w:p(?=[\s>])[^>]*>|<w:fldChar\s[^>]*?w:fldCharType="(begin|end)"/g)) {
-    if (m[2]) { fields += m[2] === 'begin' ? 1 : -1; continue }
+  for (const m of xml.matchAll(/<(\/?)w:p(?=[\s/>])[^>]*>|<w:fldChar\s[^>]*?w:fldCharType="(begin|end)"/g)) {
+    if (m[2]) { fields = Math.max(0, fields + (m[2] === 'begin' ? 1 : -1)); continue }
     if (m[1]) {
       const { fieldsBefore, ...paragraph } = open.pop() || {}
       if (paragraph.inside) found.push({ ...paragraph, end: m.index, depth: open.length, whole: !fieldsBefore && !fields })
-    } else if (!m[0].endsWith('/>')) {
+    } else if (m[0].endsWith('/>')) {
+      const at = m.index + m[0].length - 2
+      found.push({ start: m.index, inside: at, end: at, depth: open.length, whole: !fields, bare: true })
+    } else {
       const after = m.index + m[0].length
       open.push({ start: m.index, inside: after + xml.slice(after, after + 200).search(/\S|$/), fieldsBefore: fields })
     }
@@ -58,13 +61,14 @@ export function markIndents(xml, indents, main) {
     if (!paragraph.whole || !switchedOff(ind)) return
     marks.set(paragraph, ind)
     // The one before gets a mark that says nothing: joined to it, this paragraph is no longer the one it was.
-    if (before?.whole && !marks.has(before) && /^<\/w:p>\s*$/.test(xml.slice(before.end, paragraph.start))) marks.set(before, null)
+    if (before?.whole && !marks.has(before) && /^(?:<\/w:p>|\/>)\s*$/.test(xml.slice(before.end, paragraph.start))) marks.set(before, null)
   })
   if (!main && marks.size) indents.elsewhere = true
   return applied(xml, [...marks].flatMap(([paragraph, ind]) => {
     const n = indents.kept.size, name = MARK + indents.token + '_' + n + '_is', at = textAt(xml, paragraph)
+    const from = '<w:bookmarkStart w:id="' + (MARK_ID + n) + '" w:name="' + name + '"/>', to = '<w:bookmarkEnd w:id="' + (MARK_ID + n) + '"/>'
     indents.kept.set(name, { ind })
-    return [[at, at, '<w:bookmarkStart w:id="' + (MARK_ID + n) + '" w:name="' + name + '"/>'], [paragraph.end, paragraph.end, '<w:bookmarkEnd w:id="' + (MARK_ID + n) + '"/>']]
+    return paragraph.bare ? [[at, at + 2, '>' + from + to + '</w:p>']] : [[at, at, from], [paragraph.end, paragraph.end, to]]
   }))
 }
 
@@ -72,7 +76,10 @@ const STYLES = /<w:style\s[^>]*w:type="paragraph"[^>]*>[\s\S]*?<\/w:style>/g
 const nameOf = style => style.match(/<w:name\s+w:val="([^"]*)"/)?.[1].toLowerCase()
 export function noteStyleIndents(xml, indents) {
   if (!/<w:ind\s[^>]*Chars="0"/.test(xml)) return
-  for (const [style] of xml.matchAll(STYLES)) if (switchedOff(indOf(style))) indents.styles.set(nameOf(style), { ind: indOf(style) })
+  for (const [style] of xml.matchAll(STYLES)) {
+    const name = nameOf(style)
+    if (name && switchedOff(indOf(style))) indents.styles.set(name, { ind: indOf(style) })
+  }
 }
 
 /** What tells whether an indent is still the one of the opened file. */
@@ -101,7 +108,7 @@ function putBack(kept, properties, at, opening, broken) {
 /** Without our bookmarks, and with the kept indents. */
 export function restoreIndents(xml, indents, opening) {
   if (!xml.includes('w:name="' + MARK + indents.token)) return xml
-  const edits = [], marks = [], paragraphs = paragraphsOf(xml).sort((a, b) => a.start - b.start)
+  const edits = [], marks = [], paragraphs = paragraphsOf(xml).filter(paragraph => !paragraph.bare).sort((a, b) => a.start - b.start)
   for (const m of xml.matchAll(new RegExp('<w:bookmarkStart\\s[^>]*w:name="(' + MARK + indents.token + '_\\d+_is)[^"]*"[^>]*/>', 'g'))) {
     const id = m[0].match(/\sw:id="([^"]*)"/)[1], close = new RegExp('<w:bookmarkEnd\\s[^>]*w:id="' + id + '"[^>]*/>', 'g')
     close.lastIndex = m.index
@@ -118,8 +125,9 @@ export function restoreIndents(xml, indents, opening) {
     for (let i = first; i < marks.length && marks[i].at < paragraph.end; i++) if (marks[i].to >= paragraph.inside) near.push(marks[i])
     if (!near.length) continue
     // Words written in front of the bookmark leave it inside the paragraph; those of a paragraph joined to it have their own.
+    // The bookmark of a copy (the engine numbers its name) behind other words came with pasted ones: not of this paragraph.
     const run = xml.slice(paragraph.inside, paragraph.end).search(/<w:(?:r|sdt|hyperlink)[\s>]/), text = run < 0 ? paragraph.end : paragraph.inside + run
-    const mark = near.findLast(mark => mark.at <= text && mark.to >= text) || near.find(mark => mark.at > paragraph.start), kept = mark?.kept
+    const mark = near.findLast(mark => mark.at <= text && mark.to >= text) || near.find(mark => mark.at > paragraph.start && mark.name.endsWith('_is')), kept = mark?.kept
     if (!kept?.ind || (paragraph.depth && near.every(mark => mark.at < paragraph.start && mark.to > paragraph.end))) continue
     edits.push(...putBack(kept, ownProperties(xml, paragraph.inside), paragraph.inside, opening, halves.includes(mark)))
   }

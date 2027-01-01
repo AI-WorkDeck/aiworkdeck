@@ -107,3 +107,29 @@ test('a file with line breaks between its elements, and a paragraph that holds a
   assert.deepEqual([...saved.matchAll(/w:\w+Chars="0"/g)].map(m => m[0]), [ZERO, FIRST])
   assert.ok(!/bookmark/.test(saved))
 })
+test('pasted to the end of another paragraph, or joined to an empty one that got words, it gives its indent to neither', async () => {
+  const doc = (source, change) => edited(source, (xml, name) => name.endsWith('document.xml') ? change(xml) : xml).then(read).then(inds)
+  const marked = /(<w:bookmarkStart[^>]*>)(<w:r><w:t>二二<\/w:t><\/w:r>)(<w:bookmarkEnd[^>]*>)/
+  const pasted = await doc(await docx(P('一') + P('隔开') + P('二二', ZERO)), xml => {
+    const copy = xml.match(marked)[0].replace('_is"', '_is1"').replaceAll('w:id="', 'w:id="7')
+    return xml.replace('一</w:t></w:r>', all => all + copy)
+  })
+  assert.deepEqual(pasted, [['一二二', ''], ['隔开', ''], ['二二', ZERO]])
+  for (const empty of ['<w:p/>', '<w:p w:rsidR="00112233"/>']) {
+    const source = await docx(P('一') + empty + P('二二', ZERO))
+    assert.deepEqual((await doc(source, xml => xml)).at(-1), ['二二', ZERO])
+    const joined = await doc(source, xml => xml.replace(/<w:p(?: w:rsidR="\w+")?>((?:<w:bookmark[^>]*>)+)<\/w:p><w:p>(<w:pPr>.*?<\/w:pPr>)/, (all, own, properties) => `<w:p>${properties}${text('新前文')}${own}`))
+    assert.deepEqual(joined, [['一', ''], ['新前文二二', '']])
+  }
+})
+test('a style without a name gives its indent to no other', async () => {
+  const bare = (id, ind) => `<w:style w:type="paragraph" w:styleId="${id}"><w:pPr>${ind}<w:jc w:val="left"/></w:pPr></w:style>`
+  const styles = bare('S1', `<w:ind ${ZERO}/>`) + bare('S2', '') + style('A2', ZERO)
+  const saved = await read(await edited(await docx(P('一'), { styles }), undefined), 'styles')
+  assert.equal(saved.match(/leftChars/g).length, 1)
+  assert.match(saved, /w:styleId="A2".*leftChars/)
+})
+test('the end of a field that never began does not switch the indents off', async () => {
+  const end = '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+  assert.deepEqual(inds(await read(await edited(await docx(P('一').replace('</w:p>', end + '</w:p>') + P('二', ZERO)), undefined)))[1], ['二', ZERO])
+})

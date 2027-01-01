@@ -172,3 +172,12 @@ test('a carried field the user replaces by a plain one is saved: only what could
   const bytes = await file(P(FIRST)), baseline = await readDocxBaseline(bytes), own = await file(P(field(code(' PAGE '), text('2'))))
   assert.equal((await guardDocxExport({ success: true, bytes: own }, { baseline })).bytes, own)
 })
+test('a condition in a condition that only lost its outer one is taken apart as well', async () => {
+  const last = field(code(' IF ') + inner('NUMPAGES', '3') + code(' = 3 "A" "B" '), text('A'))
+  const both = field(code(' IF ') + inner('PAGE', '1') + code(' = 1 "" ') + last + '<w:sdt><w:sdtContent>' + code(' ') + '</w:sdtContent></w:sdt>', text('A'))
+  const baseline = await readDocxBaseline(await file(P(both) + P(last)))
+  for (const [body, torn] of [[P(last) + P(last), true], [P(last), false], [P(both) + P(last + last), false]]) {
+    const own = await file(body), result = await guardDocxExport({ success: true, bytes: own }, { baseline })
+    assert.equal(result.code === INVALID_DOCX, torn, body)
+  }
+})
