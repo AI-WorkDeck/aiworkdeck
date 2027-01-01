@@ -6,14 +6,16 @@
 // breaks the line at the width of the box: a page number WPS centred stands to the left, and the end of a name is gone.
 // What the file says is opened as part of the name of the box, which the engine keeps through every edit, and goes back
 // into each save; the name is then as it was. The size goes back to a box that still has the size and the words that
-// opening gave it. Of a box alone the older form does say whether its words wrap: where that changed since opening, the
-// user changed it, and the save says so.
+// opening gave it, and so does the room around it. Of a box alone the older form does say whether its words wrap: where
+// that changed since opening, the user changed it, and the save says so.
 
 const attr = (tag, name) => tag.match(new RegExp('\\s' + name + '="([^"]*)"'))?.[1]
 const MARK = /\[awdw:(\d+):([a-z]*)\]/, STARTS = '[awdw:'
 /** What is kept, each under its letter; g is a box of a group that grows with its words. */
 const KEPT = { n: ['wrap', 'none'], s: ['wrap', 'square'], v: ['vertOverflow', 'clip'], e: ['vertOverflow', 'ellipsis'], h: ['horzOverflow', 'clip'], u: ['upright', '1'] }
 const OLD = '<v:(shape|rect|roundrect|oval)\\s[^>]*[^/]>', TURNED = /\srot="-?[1-9]/, NO_WRAP = /mso-wrap-style:\s*none/
+// The room a shape needs around it for its line and its effects stands right after its size.
+const ROOM = /^<wp:extent\s[^>]*>(?:<\/wp:extent>)?\s*(<wp:effectExtent\s[^>]*>)/, EFFECTS = /<a:effectLst(?:\s[^>]*)?>|<a:(?:effectDag|scene3d|sp3d)[\s/>]|<a:effectRef\s+idx="[1-9]|<v:shadow(?![^>]*\son="f)|<o:extrusion(?![^>]*\son="f)|[";\s]rotation:/
 const EXT = /<a:ext\s+cx="(\d+)"\s+cy="(\d+)"\s*\/>/, EXTENT = /<wp:extent\s[^>]*>/
 
 /** Only in a tag: the same characters in the text of a document are words. */
@@ -50,7 +52,7 @@ function boxesIn(xml) {
   return boxes
 }
 function box(xml, { name, tag, at }, end, shape, around) {
-  const found = { at, end, words: wordsOf(shape) }
+  const found = { at, end, words: wordsOf(shape), effects: EFFECTS.test(shape) }
   if (name !== 'wps:wsp') return { ...found, old: name, tag, tagAt: at, mark: tag.match(MARK), size: [] }
   const grouped = around.length > 0, own = shape.match(/^<wps:wsp[^>]*>\s*(<wps:cNvPr\s[^>]*>)/)
   const docPr = xml.lastIndexOf('<wp:docPr ', at), tagAt = grouped ? own ? at + own[0].length - own[1].length : at + tag.length : docPr
@@ -69,7 +71,9 @@ function box(xml, { name, tag, at }, end, shape, around) {
     size.push(+attr(all, 'cx'), +attr(all, 'cy'))
     sizes.push({ at: extent, length: all.length, write: (x, y) => all.replace(/\scx="[^"]*"/, ` cx="${x}"`).replace(/\scy="[^"]*"/, ` cy="${y}"`) })
   }
-  return { ...found, grouped, tag: named, tagAt, mark: named?.match(MARK), body: body?.[0], bodyAt: at + (body?.index ?? 0), fits: body ? shape.slice(body.index + body[0].length) : '', turned: TURNED.test(head.match(/<a:xfrm[^>]*>/)?.[0] || '') || around.some(o => o.turned), size, sizes }
+  const room = extent >= 0 && extent !== false && xml.slice(extent, docPr).match(ROOM)
+  if (room) Object.assign(found, { room: ['l', 't', 'r', 'b'].map(side => +attr(room[1], side)), roomAt: extent + room[0].length - room[1].length, roomLength: room[1].length })
+  return { ...found, lined: !/<a:ln(?:\s[^>]*)?>\s*<a:noFill\/>/.test(head), grouped, tag: named, tagAt, mark: named?.match(MARK), body: body?.[0], bodyAt: at + (body?.index ?? 0), fits: body ? shape.slice(body.index + body[0].length) : '', turned: TURNED.test(head.match(/<a:xfrm[^>]*>/)?.[0] || '') || around.some(o => o.turned), size, sizes }
 }
 
 /**
@@ -102,7 +106,7 @@ export function markBoxes(xml, all) {
     } else if (b.tag) edits.push([b.tagAt, b.tag.length, / name="/.test(b.tag) ? b.tag.replace(/( name="[^"]*)"/, `$1${mark}"`) : b.tag.replace(/\s*\/?>$/, ` name="${mark}"$&`)])
     else if (b.grouped) edits.push([b.tagAt, 0, `<wps:cNvPr id="0" name="${mark}"/>`])
     else { if (b.words) (letters ? all.unsure.add(b.words) : all.others.push(b.words)); continue }
-    all.marked.set(String(all.count++), { words: b.words, size: b.size, needed: !!letters, old: !!b.old, mark })
+    all.marked.set(String(all.count++), { words: b.words, size: b.size, room: b.room, effects: b.effects || b.turned, needed: !!letters, old: !!b.old, mark })
   }
   const out = edited(xml, edits)
   if (!ids.size) return out
@@ -153,7 +157,7 @@ export function noteOpened(parts, all) {
   parts = parts.map(xml => nameMarked(xml, all))
   for (const xml of parts) {
     const wraps = wrapsIn(xml)
-    for (const { mark, words, size } of boxesIn(xml)) if (mark) all.opened.set(mark[1], { words, size, wraps: wraps.get(mark[1])?.[0] })
+    for (const { mark, words, size, room } of boxesIn(xml)) if (mark) all.opened.set(mark[1], { words, size, room, wraps: wraps.get(mark[1])?.[0] })
   }
   all.adrift = lostWraps(parts, all)
 }
@@ -199,7 +203,12 @@ export function restoreBoxes(xml, all) {
     if (next) edits.push([b.end + next[0].length, 0, 'mso-wrap-style:none;'])
     const fixed = letters.includes('g') ? b.fits.indexOf('<a:noAutofit/>') : -1
     if (fixed >= 0) edits.push([b.bodyAt + b.body.length + fixed, '<a:noAutofit/>'.length, '<a:spAutoFit/>'])
-    if (source?.size.length === b.size.length && opened?.words === b.words && same(opened.size, b.size)) {
+    const asOpened = opened?.words === b.words && same(opened.size, b.size)
+    // Where the file says nothing of the room, the engine writes up to 0.1 pt of rounding, and Word moves the box by it.
+    const rounding = !source?.room && !source?.effects && !b.effects && !b.turned && !b.lined && b.room?.every(n => n >= 0 && n <= 1270)
+    const room = source && b.room && (source.room ? asOpened && String(opened.room) === String(b.room) && source.room : rounding && [0, 0, 0, 0])
+    if (room && room.every(Number.isInteger)) edits.push([b.roomAt, b.roomLength, `<wp:effectExtent l="${room[0]}" t="${room[1]}" r="${room[2]}" b="${room[3]}"/>`])
+    if (source?.size.length === b.size.length && asOpened) {
       b.sizes.forEach((s, i) => edits.push([s.at, s.length, s.write(source.size[2 * i], source.size[2 * i + 1])]))
     }
     grows.set(b.mark[0], [...(grows.get(b.mark[0]) || []), { none: letters.includes('n'), grows: fixed >= 0 || b.fits.includes('<a:spAutoFit'), inset: [['lIns', 91440], ['tIns', 45720], ['rIns', 91440], ['bIns', 45720]].map(([side, usual]) => points(body, side, usual) + 'pt').join(',') }])

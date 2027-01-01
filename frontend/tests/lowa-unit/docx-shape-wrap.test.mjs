@@ -283,3 +283,49 @@ test('a header that is named but missing takes nothing from the rest of the file
   assert.deepEqual(shown(await saved(await save(file, await lacking(p(SAVED('1', name)))))), ['1 none spAutoFit'])
   await kept(await save(await lacking('<!-- x -->' + p(NUMBER('1'))), await lacking(p(SAVED('1', '文本框 9')))))
 })
+
+test('the room the engine adds around a box is taken back, and the room of a line, a shadow or a turn is not', async () => {
+  const room = (...sides) => `<wp:effectExtent l="${sides[0]}" t="${sides[1]}" r="${sides[2]}" b="${sides[3]}"/>`
+  const rooms = xml => [...xml.matchAll(/<wp:effectExtent l="(\d+)" t="(\d+)" r="(\d+)" b="(\d+)"/g)].map(m => m.slice(1).join())
+  const NONE = '<a:ln w="0"><a:noFill/></a:ln>'
+  /** A box as the engine writes it, with its room, its line and what else it says of its looks. */
+  const made = (name, sides, { looks = NONE, turn = '', cx = 1828800, text = '12' } = {}) => SIZED(text, name, cx, 247650)
+    .replace('<wp:docPr', (sides ? room(...sides) : '') + '$&').replace('<a:xfrm>', `<a:xfrm${turn}>`).replace('</wps:spPr>', looks + '$&')
+  const old = (more = '', style = 'mso-wrap-style:none') => p(OLD('rect', '框', '12', '', style).replace('<v:textbox>', more + '$&'))
+  const after = async (file, now, opened = now) => rooms(await saved(await save(file, p(now), p(opened))))
+
+  // An older file says nothing of it: 635 and 1270 are only the rounding of the engine, also once the box has grown.
+  const mark = '框[awdw:0:n]', grown = made(mark, [0, 0, 635, 1270], { cx: 10673080 })
+  assert.deepEqual(await after(old(), grown, made(mark, [0, 0, 635, 1270])), ['0,0,0,0'])
+  assert.deepEqual(await after(old('<v:shadow on="f"/>'), grown), ['0,0,0,0'])
+  // So does a newer one without it, whose box may be in the text.
+  const bare = p(made('框')), [name] = await opens(bare), inline = xml => xml.replace(/wp:anchor/g, 'wp:inline')
+  assert.deepEqual(await after(bare, made(name, [635, 0, 635, 0])), ['0,0,0,0'])
+  assert.deepEqual(await after(inline(bare), inline(made(name, [635, 0, 635, 0]))), ['0,0,0,0'])
+
+  // What the box shows needs its room, whoever gave it; and more than rounding is there for a reason.
+  const looks = {
+    line: '<a:ln w="38100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>', unknown: '',
+    shadow: NONE + '<a:effectLst><a:outerShdw dist="12700"/></a:effectLst>', glow: NONE + '<a:effectDag/>',
+    solid: NONE + '<a:scene3d/><a:sp3d/>', styled: NONE + '</wps:spPr><wps:style><a:effectRef idx="2"/></wps:style><wps:spPr>',
+  }
+  for (const [kind, look] of Object.entries(looks)) assert.deepEqual(await after(old(), made(mark, [0, 0, 635, 1270], { looks: look })), ['0,0,635,1270'], kind)
+  assert.deepEqual(await after(old(), made(mark, [0, 0, 635, 1270], { turn: ' rot="2700000"' })), ['0,0,635,1270'])
+  assert.deepEqual(await after(old(), made(mark, [0, 0, 19050, 19050])), ['0,0,19050,19050'])
+  // The file had a shadow, a depth or a turn that the engine may have dropped.
+  for (const more of ['<v:shadow on="t"/>', '<v:shadow/>', '<o:extrusion on="t"/>']) assert.deepEqual(await after(old(more), grown), ['0,0,635,1270'], more)
+  assert.deepEqual(await after(old('', 'rotation:45;mso-wrap-style:none'), grown), ['0,0,635,1270'])
+
+  // A box that had its own gets that back, as long as nobody changed the box.
+  const own = { looks: looks.line }, file = p(made('框', [0, 0, 26670, 23495], own)), [second] = await opens(file)
+  const first = made(second, [5715, 5715, 4445, 4445], own)
+  assert.deepEqual(await after(file, first), ['0,0,26670,23495'])
+  assert.deepEqual(await after(file, made(second, [19050, 19050, 19050, 19050], own), first), ['19050,19050,19050,19050'])
+  assert.deepEqual(await after(file, made(second, [5715, 5715, 4445, 4445], { ...own, text: '13' }), first), ['5715,5715,4445,4445'])
+  assert.deepEqual(await after(file, made(second, [5715, 5715, 4445, 4445], { ...own, cx: 99000 }), first), ['5715,5715,4445,4445'])
+  assert.deepEqual(await after(file, made(second)), [])
+  // Also where the file says it without the size of the shape itself.
+  const short = p(made('框', [0, 0, 1000, 0]).replace(/<a:ext [^>]*>/, '')), [third] = await opens(short.replace('<wps:bodyPr>', '<wps:bodyPr wrap="none">'))
+  assert.match(third, /awdw/)
+  assert.deepEqual(await after(short.replace('<wps:bodyPr>', '<wps:bodyPr wrap="none">'), made(third, [0, 0, 635, 0])), ['0,0,1000,0'])
+})
