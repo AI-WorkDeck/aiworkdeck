@@ -89,6 +89,21 @@ test('they belong to the document that is open', async () => {
   assert.equal(await after([['load_document', wps], ['load_document', plain]], [OK, failed]), FULL)
   assert.equal(await after([['load_document', wps], ['compare_document', { baseBytes: plain.bytes }]], [OK, OK]), FULL)
 })
+test('a change of who signs the revisions, before, during or after the opening, keeps them', async () => {
+  const author = { authorName: '李四' }, wps = { bytes: await docx(settingsOf(WPS)) }, engine = await exported(settingsOf(ENGINE))
+  for (const steps of [[wps, author], [author, wps], [wps, author, author]]) {
+    for (const together of [false, true]) {
+      const relay = editor(...steps.map(() => OK), engine, engine), sent = []
+      for (const params of steps) { sent.push(relay.executeCommand('load_document', params)); if (!together) await sent.at(-1) }
+      await Promise.all(sent)
+      for (let save = 0; save < 2; save++) assert.equal(await inside((await relay.executeCommand('export_document')).bytes), FULL)
+    }
+  }
+  const relay = editor(OK, OK, engine)
+  await relay.executeCommand('load_document', wps)
+  await relay.executeCommand('load_document', { ...author, bytes: new Uint8Array(0) })
+  assert.equal(await inside((await relay.executeCommand('export_document')).bytes), ENGINE, 'an empty file is another document')
+})
 test('the copy of a refused save has them too', async () => {
   const { withWordSettings } = await import('../../src/utils/docxWordSettings.js')
   const answers = [OK, { success: false, code: 'X', copy: await docx(settingsOf(ENGINE)) }]

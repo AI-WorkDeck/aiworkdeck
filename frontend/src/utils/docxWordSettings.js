@@ -62,7 +62,7 @@ function readSettings(xml) {
     }
     const node = { name, prefix, attributes, start, end, children: [], empty: !!empty }
     if (!open.length) {
-      const space = prefix && new RegExp(`\\sxmlns:${prefix.replace(/[.-]/g, '\\$&')}\\s*=\\s*["']([^"']*)`).exec(attributes)
+      const space = prefix && new RegExp(`\\sxmlns:${prefix.replace(/[\\.-]/g, '\\$&')}\\s*=\\s*["']([^"']*)`).exec(attributes)
       if (root || name !== 'settings' || empty || !space || !WORD.has(space[1])) return null
       root = node
     } else open.at(-1).children.push(node)
@@ -132,7 +132,8 @@ export function withWordSettings({ executeCommand, dispose }) {
   return {
     dispose(...args) { closed = true; return dispose(...args) },
     executeCommand(action, params = {}, callOpts) {
-      if (OPENS.has(action)) {
+      // load_document without bytes only changes who signs the revisions: the same document stays open.
+      if (OPENS.has(action) && (action !== 'load_document' || params?.blank || params?.bytes !== undefined)) {
         const bytes = action === 'load_document' && (params?.bytes?.byteLength || params?.bytes?.length) ? params.bytes : null
         // Read from the bytes at once: the engine may be handed them for good.
         const doc = { settings: bytes && readZipEntryText(bytes, SETTINGS), previous: open }
