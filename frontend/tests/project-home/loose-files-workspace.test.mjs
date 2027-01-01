@@ -3,6 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { chatOpeningMethods } from '../../src/pages/project-overview/chatOpening.js'
 import { resolveLooseWorkspace } from '../../src/pages/project-overview/looseFiles.js'
 
 const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
@@ -120,7 +121,7 @@ test('保存成功后仍等待导航回执，导航失败向打开请求报告',
   const leave = new Function('flushDirtyEditors', 'uni', 'confirmLeaveWithDrafts', 'leaveAttempt', `return async function(url, options = {}) {${body('leaveWorkbench')}}`)(
     async () => ({ failed: 0 }), { reLaunch: opts => { navigate = opts } }, async () => true, () => ({}))
   let complete = false
-  const host = { confirmVersionBeforeLeaving: async () => true }
+  const host = { ...chatOpeningMethods, $refs: {}, confirmVersionBeforeLeaving: async () => true }
   const pending = leave.call(host, '/target').then(value => { complete = true; return value })
   await Promise.resolve()
   await Promise.resolve()
@@ -132,6 +133,7 @@ test('保存成功后仍等待导航回执，导航失败向打开请求报告',
   await Promise.resolve()
   navigate.fail(new Error('navigation failed'))
   await assert.rejects(failure, /navigation failed/)
+  assert.equal(host._chatLeft, false, '没走成：这一页还能照常打开对话')
 })
 
 test('独立文件禁止项目面板切换，即使菜单以外的调用方传入项目key', () => {
