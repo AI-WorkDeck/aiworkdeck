@@ -36,11 +36,24 @@ export function colleagueCount(members) {
   return members.filter((m) => m && m.owner !== true && m.role !== 'OWNER' && !isClientRole(m.role)).length
 }
 
+/** 案件库名单里的受邀客户人数；名单读不到时为 null。 */
+export function clientCount(members) {
+  if (!Array.isArray(members)) return null
+  return members.filter((m) => m && isClientRole(m.role)).length
+}
+
 /** 勾选项的文案与默认值：只有客户时默认勾上；有同事或名单不明时默认不勾。 */
 export function libraryOption(colleagues, t) {
   if (colleagues === 0) return { label: t('projects.deleteAlsoFromLibraryClients'), checked: true }
   if (colleagues > 0) return { label: t('projects.deleteAlsoFromLibraryColleagues', { count: colleagues }), checked: false }
   return { label: t('projects.deleteAlsoFromLibrary'), checked: false }
+}
+
+/** 没勾选「同时从团队案件库移除」时显示在选项下方的提示；确知有客户、名单/角色不明、确知无客户分别措辞。 */
+export function libraryUncheckedHint(clients, t) {
+  if (clients === 0) return t('projects.deleteUncheckedKeepLibraryNoClients')
+  if (typeof clients === 'number' && clients > 0) return t('projects.deleteUncheckedKeepLibraryClients')
+  return t('projects.deleteUncheckedKeepLibraryUnknown')
 }
 
 /** 案件库那份的 AI 助手：'none' | 'open' | 'off' | 'unknown'（读不到），mine = 看的人就是发布人（付费人）。 */
@@ -113,6 +126,9 @@ export async function confirmProjectDelete(projectId, { getStatus, check, getMem
     const option = libraryOption(colleagueCount(members), t)
     opts.optionLabel = option.label
     opts.optionChecked = option.checked
+    opts.optionUncheckedHint = libraryUncheckedHint(status.myRole ? clientCount(members) : null, t)
+  } else if (inLibrary) {
+    opts.content += '\n' + t('projects.deleteLocalOnlyKeepsLibrary')
   }
   opts.content += '\n' + t('projects.deleteKeeps')
   const r = await dialog(opts)

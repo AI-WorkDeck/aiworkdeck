@@ -85,3 +85,30 @@ test('the selection read is skipped when the worker stays busy past the wait lim
   await wait(150)
   assert.equal(reads.length, 0)
 })
+
+// dev-board#3163: the read moves the view cursor, and Writer then forgets the column Shift+Up/Down aim for.
+test('while keys change the selection nothing is read; the next real mouse move reads it once', async (t) => {
+  const { dom, canvas } = page()
+  const reads = []
+  const drag = attachSelectionDrag({
+    canvas,
+    execute: async (action, params) => { if (action === 'get_cursor_rect') reads.push(params); return { success: true, collapsed: true } },
+  })
+  t.after(() => { drag.destroy(); dom.window.close() })
+  const move = x => canvas.dispatchEvent(new dom.window.MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: 50 }))
+  move(10)
+  for (let i = 0; i < 2; i++) {
+    dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }))
+    drag.refreshSelection()
+    await wait(60)
+  }
+  move(10) // the page changed under a mouse that stays still
+  await wait(30)
+  assert.equal(reads.length, 0)
+  move(11); move(12)
+  await wait(30)
+  assert.deepEqual(reads, [{ selectionRects: true }])
+  drag.refreshSelection(0) // a change that no key made is read as before
+  await wait(30)
+  assert.equal(reads.length, 2)
+})

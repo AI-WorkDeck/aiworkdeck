@@ -222,16 +222,35 @@ test('electron-builder.config writes brand.json atomically and isolates test out
     child.on('close', (code) => resolve({ code, out, err }))
   })
   const writerCode = "const cfg = require('./electron-builder.config.cjs'); for (let i = 0; i < 40; i++) cfg.loadForOutDir(process.argv[1]);"
+  // Windows refuses to replace a file while any process has it open. Readers that never let go blocked the writers past
+  // their last retry, so each one lets go between two reads, and reads for as long as the writers write.
+  const written = path.join(outDir, 'written')
   const readerCode = `
     const fs = require('node:fs');
-    const file = ${JSON.stringify(target)};
-    for (let i = 0; i < 1000; i++) {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (parsed.id !== 'aiworkdeck') throw new Error('unexpected brand id: ' + parsed.id);
+    const [file, written] = ${JSON.stringify([target, written])};
+    const rest = new Int32Array(new SharedArrayBuffer(4));
+    let reads = 0;
+    while (!fs.existsSync(written)) {
+      let text;
+      try { text = fs.readFileSync(file, 'utf8') } catch (err) {
+        // While a file is being replaced, Windows can refuse to open it or call it missing for a moment (up to 0.27 s
+        // measured). The test is about half-written content, so try again; the count below makes sure enough was read.
+        if (process.platform !== 'win32' || err.syscall !== 'open' || !['ENOENT', 'EPERM'].includes(err.code)) throw err;
+      }
+      if (text !== undefined) {
+        const parsed = JSON.parse(text);
+        if (parsed.id !== 'aiworkdeck') throw new Error('unexpected brand id: ' + parsed.id);
+        reads++;
+      }
+      Atomics.wait(rest, 0, 0, 1);
     }
+    if (reads < 5) throw new Error('only ' + reads + ' reads while the file was being replaced');
   `
-  const results = await Promise.all([runWorker(writerCode, [outDir]), runWorker(writerCode, [outDir]), runWorker(readerCode), runWorker(readerCode)])
-  for (const res of results) assert.equal(res.code, 0, res.err || res.out)
+  const readers = [runWorker(readerCode), runWorker(readerCode)]
+  const writers = await Promise.all([runWorker(writerCode, [outDir]), runWorker(writerCode, [outDir])])
+  fs.writeFileSync(written, '')
+  for (const res of [...writers, ...await Promise.all(readers)]) assert.equal(res.code, 0, res.err || res.out)
+  assert.equal(JSON.parse(fs.readFileSync(target, 'utf8')).id, 'aiworkdeck')
   // No stray temporary files left next to brand.json or brand.nsh
   assert.deepEqual(fs.readdirSync(path.join(outDir, 'bundled/brand')), ['brand.json'])
   assert.deepEqual(fs.readdirSync(path.join(outDir, 'build/win/generated')), ['brand.nsh'])

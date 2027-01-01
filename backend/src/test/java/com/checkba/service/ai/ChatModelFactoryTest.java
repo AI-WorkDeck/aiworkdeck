@@ -935,8 +935,10 @@ class ChatModelFactoryTest {
         when(platformAiChannel.apiKey()).thenReturn("awdai_account-a");
         when(platformAiChannel.isBailian()).thenReturn(true);
         factory.clearCache();
-        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(
-                PlatformAiUserScope.call(72L, () -> factory.getChatModel(flash))), "国内网关丢弃 provider 偏好：不换传输");
+        assertInstanceOf(GatewayBlockingChatModel.class, DsmlSafeChatModel.unwrap(
+                PlatformAiUserScope.call(72L, () -> factory.getChatModel(flash))), "网站网关使用无重试无连接复用的专用阻塞客户端");
+        assertTrue(ChatModelFactory.isWebsiteGateway(
+                PlatformAiUserScope.call(72L, () -> factory.getChatModel(flash))), "连接级网关标识随模型携带");
     }
 
     @Test

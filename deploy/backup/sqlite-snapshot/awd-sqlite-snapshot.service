@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[Unit]
+Description=Consistent copy of the promotion board database, for the nightly backup
+OnFailure=awd-sqlite-snapshot-alert.service
+
+[Service]
+Type=oneshot
+Nice=10
+UMask=0077
+PrivateTmp=yes
+NoNewPrivileges=yes
+# A database that stays locked is waited for; this ends the wait and raises the alert.
+TimeoutStartSec=5min
+# SNAPSHOT_DATABASE, SNAPSHOT_FOLDER: real paths, only on the server
+EnvironmentFile=/etc/aiworkdeck/sqlite-snapshot.env
+ExecStart=/usr/bin/python3 -I /opt/aiworkdeck/ops/awd-sqlite-snapshot.py ${SNAPSHOT_DATABASE} ${SNAPSHOT_FOLDER} promotion-board

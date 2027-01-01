@@ -321,7 +321,7 @@ resolveTokens('About [[brand]]', brand.tokens.cn['en-US'])
 | `resolveTokens(text, table)`, `resolveDeep(value, table)` | text or nested texts with tokens replaced; an unknown form throws |
 | `assetPath(loaded, 'logo.mark')` | absolute path, or null when the brand has none |
 | `lockupPath(loaded, 'en-US', { onDark })` | absolute path of the lockup for a language |
-| `publicKeys(loaded, 'update' \| 'registry' \| 'pack' \| 'trial')` | PEM text |
+| `publicKeys(loaded, 'update' \| 'updateNext' \| 'registry' \| 'pack' \| 'trial')` | PEM text |
 | `enabledSites(loaded)`, `canonicalLocale(code)`, `brandDir(env)` | small helpers |
 
 Browser code imports `tools/lib/tokens.mjs`, which holds only the token functions and has no Node imports.
