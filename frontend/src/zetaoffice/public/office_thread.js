@@ -230,6 +230,7 @@ function holdingFieldTexts(load) {
         try {
           const model = event.Source;
           if (!model.supportsService('com.sun.star.text.TextDocument')) return;
+          noteOpenedTotals(model);
           const texts = heldFields(model);
           if (!texts.length) return;
           texts.fixedNumbers = openingFixedNumbers;
@@ -520,29 +521,85 @@ function updateReferences(native, command, selected, changed) {
   }));
   xModel.setModified(true);
 }
+// The Word code of a field the host holds, or ''.
+function heldCode(field) {
+  if (!field.supportsService('com.sun.star.text.Fieldmark')) return '';
+  const parameters = field.getParameters(), key = 'vnd.oasis.opendocument.field.code';
+  const given = parameters.hasByName(key) ? parameters.getByName(key) : '';
+  const code = /^\s*ADDIN awd ([\s\S]*)$/.exec(String(given && given.val !== undefined ? given.val : given));
+  return code ? code[1] : '';
+}
+// What a formula shows now by the numbers of its table: null for a formula that is in no table, text null if that is
+// not certain. `tables` keeps the texts by table, with the new results, as later formulas add them up.
+function formulaResult(result, code, old, tables) {
+  const cell = result.getPropertyValue('Cell'), table = cell && result.getPropertyValue('TextTable');
+  const at = cell && /^([A-Z]+)(\d+)$/.exec(cell.getPropertyValue('CellName'));
+  if (!at) return null;
+  const name = table.getName(), row = at[2] - 1, column = letterIndex(at[1]);
+  if (!tables.has(name)) tables.set(name, tableTexts(table));
+  const rows = tables.get(name), text = rows ? formulaText(code, old, rows, row, column) : null;
+  if (rows && text !== null) rows[row][column] = rows[row][column].replace(old, function () { return text; });
+  return { table: table, cell: at[0], text: text };
+}
+
+// ---- Totals that did not follow (dev-board#3118) --------------------------
+// Totals are not worked out while the user types, as in Word. A save tells the host which of them the user's changes
+// have left behind. What did not add up when the file was opened is the file's own and not told.
+// RuntimeUID → what was known then, for documents with a formula; the last two, as in heldTexts.
+const openedTotals = new Map();
+function staleTotals(model) {
+  const found = [], tables = new Map();
+  for (const en = model.getTextFields().createEnumeration(); en.hasMoreElements();) {
+    const field = en.nextElement();
+    try {
+      const code = heldCode(field);
+      if (!/^\s*=/.test(code)) continue;
+      const result = field.getAnchor(), shown = result.getString(), now = formulaResult(result, code, shown, tables);
+      if (!now || now.text === shown) { found.push(null); continue; }
+      // Not certain: it is told when one of the other numbers of the table is another one.
+      const known = now.text !== null ? now.text : now.table.getCellNames().filter(function (name) { return name !== now.cell; })
+        .map(function (name) { return now.table.getCellByName(name).getString(); }).filter(function (text) { return /\d/.test(text); }).join('\n');
+      found.push({ key: [now.table.getName(), code, shown, known].join('\0'), table: now.table, shown: shown, value: now.text || '' });
+    } catch (e) { log('total not checked: ' + errStr(e)); }
+  }
+  return found;
+}
+function noteOpenedTotals(model) {
+  const found = staleTotals(model);
+  if (!found.length) return;
+  openedTotals.set(model.getPropertyValue('RuntimeUID'), new Set(found.filter(Boolean).map(function (t) { return t.key; })));
+  if (openedTotals.size > 2) openedTotals.delete(openedTotals.keys().next().value);
+}
+// undefined: there are no formulas. table: which one of the document, counted from 1; 0 if it is not in the body.
+function totalsLeftBehind() {
+  try {
+    const opened = isWriterDoc() && openedTotals.size && openedTotals.get(xModel.getPropertyValue('RuntimeUID'));
+    if (!opened) return undefined;
+    const left = staleTotals(xModel).filter(function (t) { return t && !opened.has(t.key); });
+    if (!left.length) return [];
+    const order = [];
+    for (const en = xModel.getText().createEnumeration(); en.hasMoreElements();) {
+      const part = en.nextElement();
+      if (part.supportsService('com.sun.star.text.TextTable')) order.push(part.getName());
+    }
+    return left.map(function (t) { return { table: order.indexOf(t.table.getName()) + 1, shown: t.shown, value: t.value }; });
+  } catch (e) { log('totals not checked: ' + errStr(e)); return undefined; }
+}
 function updateHeldFields(selected, changed) {
   const en = xModel.getTextFields().createEnumeration(), now = new Date(), tables = new Map();
   while (en.hasMoreElements()) {
     const field = en.nextElement();
     try {
-      if (!field.supportsService('com.sun.star.text.Fieldmark')) continue;
-      const parameters = field.getParameters(), key = 'vnd.oasis.opendocument.field.code';
-      const given = parameters.hasByName(key) ? parameters.getByName(key) : '';
-      const code = /^\s*ADDIN awd ([\s\S]*)$/.exec(String(given && given.val !== undefined ? given.val : given));
+      const code = heldCode(field);
       if (!code) continue;
       const result = field.getAnchor();
       if (!selected(result)) continue;
       const old = result.getString();
-      let text = clockText(code[1], now) || propertyText(code[1]);
-      if (/^\s*=/.test(code[1])) {
-        const cell = result.getPropertyValue('Cell'), table = cell && result.getPropertyValue('TextTable');
-        const at = cell && /^([A-Z]+)(\d+)$/.exec(cell.getPropertyValue('CellName'));
-        if (!at) continue;
-        const name = table.getName(), row = at[2] - 1;
-        if (!tables.has(name)) tables.set(name, tableTexts(table));
-        const rows = tables.get(name), column = letterIndex(at[1]);
-        text = rows ? formulaText(code[1], old, rows, row, column) : null;
-        if (rows && text !== null) rows[row][column] = rows[row][column].replace(old, function () { return text; }); // later formulas add it up
+      let text = clockText(code, now) || propertyText(code);
+      if (/^\s*=/.test(code)) {
+        const formula = formulaResult(result, code, old, tables);
+        if (!formula) continue;
+        text = formula.text;
       }
       if (text === null || text === old) continue;
       changed.push([result, paragraphTextOf(result)]);
@@ -574,10 +631,10 @@ function reportFieldUpdates(changed) {
 function fieldUpdateDispatch(native, url) {
   return zetajs.unoObject([css.frame.XDispatch], {
     dispatch(command, args) {
+      if (!isReviewWritable()) return;
+      const changed = [];
       if (url.Complete === '.uno:UpdateFields') {
-        if (!isReviewWritable()) return;
         const selected = selectionTest();
-        const changed = [];
         inUndoStep('更新域', function () { updateReferences(native, command, selected, changed); updateHeldFields(selected, changed); });
         reportFieldUpdates(changed);
         return;
@@ -585,7 +642,8 @@ function fieldUpdateDispatch(native, url) {
       native.dispatch(command, [mkProp('SynchronMode', true)]);
       if (url.Complete === '.uno:UpdateAll') {
         fieldTexts().splice(0, Infinity, ...heldFields(xModel));
-        inUndoStep('更新域', function () { updateHeldFields(function () { return true; }, []); });
+        inUndoStep('更新域', function () { updateHeldFields(function () { return true; }, changed); });
+        reportFieldUpdates(changed);
       }
       restoreFieldTexts();
     },
@@ -12575,7 +12633,7 @@ const EXEC = {
     const done = function (bytes) { return Object.assign(written(bytes), revisionMarks ? { revisionMarks: revisionMarks.marks } : {}); };
     const written = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, officeFeatures === undefined ? {} : { officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, officeFeatures === undefined ? {} : { officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, edit.staleTotals ? { staleTotals: edit.staleTotals } : {}, drained ? {} : { inputNotApplied: true });
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
@@ -19061,6 +19119,7 @@ function formatReadOnlyAllows(action, params) {
 // dev-board#3142: a Word save counts only when the host asks: the server found revisions or comments missing, and the
 // document moved on after the sliced count the host already has (officeCountedAt). Excel and PPT are counted as before.
 function exportFeatures(p, edit) {
+  if (p && Number.isSafeInteger(p.saveSnapshotId) && p.saveSnapshotId > 0) edit.staleTotals = totalsLeftBehind(); // told with the save
   const at = p && p.officeCountedAt;
   if (isWriterDoc() && (!at || (at.editSession === edit.editSession && at.editGen === edit.editGen))) return undefined;
   return officeModelFeatures();

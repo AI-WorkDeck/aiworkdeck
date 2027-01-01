@@ -100,6 +100,8 @@ export default {
   "engineOptimizingHint": "Typ hier verder; de tekst wordt daarna in het document gezet.",
   "engineTypedNotInserted": "Tekst die tijdens het optimaliseren van het geheugen is getypt, kon niet in het document worden gezet. Kopieer hem hier: {text}",
   "revisionsNotShown": "Sommige bijgehouden wijzigingen in dit bestand konden niet worden weergegeven. Een deel van de tekst op het scherm is mogelijk al verwijderd. Ga uit van wat u in Word of WPS ziet.",
+  "staleTotals": "Een totaal dat in deze tabel met een formule is berekend, is niet bijgewerkt. Controleer het en pas het met de hand aan.",
+  "staleTotalsItem": "Tabel {table}: er staat {shown}; volgens de huidige getallen moet dat {value} zijn.",
   "linkPreviewTitle": "Linkvoorbeeld",
   "linkPreviewUnavailable": "Deze verwijzing kan niet worden weergegeven. Uw leespositie blijft ongewijzigd.",
   "linkPreviewTruncated": "Fragment ingekort",

@@ -214,8 +214,9 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
     const previousBaseline = docxBaseline
     let openedBaseline
     const sources = action === 'load_document' ? [params.bytes] : action === 'build_comparison_document' ? [params.baseBytes, params.revisedBytes]
-      : action === 'build_merge_draft' ? [params.baseBytes, params.otherBytes, params.mainBytes] : []
-    if (sources.some(bytes => bytes?.byteLength || bytes?.length)) {
+      : action === 'build_merge_draft' ? [params.baseBytes, params.otherBytes, params.mainBytes] : action === 'compare_document' ? [params.baseBytes] : []
+    // What compare_document shows is never saved: the baseline stays that of the document it was loaded from.
+    if (action !== 'compare_document' && sources.some(bytes => bytes?.byteLength || bytes?.length)) {
       openedBaseline = import('../utils/docxSaveGuard.js').then(async ({ readDocxBaseline }) => {
         const baselines = await Promise.all(sources.filter(Boolean).map(bytes => readDocxBaseline(bytes)))
         return baselines.includes(null) ? null : new Set(baselines.flatMap(names => [...names]))

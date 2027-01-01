@@ -100,6 +100,8 @@ export default {
   "engineOptimizingHint": "Hier weiterschreiben – der Text wird danach in das Dokument eingefügt.",
   "engineTypedNotInserted": "Text, der während der Speicheroptimierung eingegeben wurde, konnte nicht in das Dokument eingefügt werden. Hier kopieren: {text}",
   "revisionsNotShown": "Einige Änderungen aus der Änderungsverfolgung dieser Datei konnten nicht angezeigt werden. Ein Teil des Textes auf dem Bildschirm wurde möglicherweise bereits gelöscht. Maßgeblich ist die Anzeige in Word oder WPS.",
+  "staleTotals": "Eine per Formel berechnete Summe in dieser Tabelle wurde nicht aktualisiert. Bitte prüfen und von Hand korrigieren.",
+  "staleTotalsItem": "Tabelle {table}: Dort steht {shown}, nach den aktuellen Zahlen müsste es {value} sein.",
   "linkPreviewTitle": "Linkvorschau",
   "linkPreviewUnavailable": "Dieser Verweis kann nicht in der Vorschau angezeigt werden. Ihre Leseposition bleibt unverändert.",
   "linkPreviewTruncated": "Auszug gekürzt",

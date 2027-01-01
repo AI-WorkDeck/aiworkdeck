@@ -100,6 +100,8 @@ export default {
   "engineOptimizingHint": "Cứ tiếp tục gõ ở đây; văn bản sẽ được đưa vào tài liệu khi xong.",
   "engineTypedNotInserted": "Không thể đưa văn bản đã gõ trong lúc tối ưu bộ nhớ vào tài liệu. Hãy sao chép tại đây: {text}",
   "revisionsNotShown": "Không thể hiển thị một số thay đổi được theo dõi trong tệp này. Một phần văn bản trên màn hình có thể đã bị xóa. Hãy căn cứ vào nội dung hiển thị trong Word hoặc WPS.",
+  "staleTotals": "Một tổng được tính bằng công thức trong bảng này chưa được cập nhật. Vui lòng kiểm tra và sửa thủ công.",
+  "staleTotalsItem": "Bảng {table}: đang ghi {shown}; theo các số hiện tại phải là {value}.",
   "linkPreviewTitle": "Xem trước liên kết",
   "linkPreviewUnavailable": "Không thể xem trước tham chiếu này. Vị trí đang đọc được giữ nguyên.",
   "linkPreviewTruncated": "Đoạn trích đã bị cắt bớt",

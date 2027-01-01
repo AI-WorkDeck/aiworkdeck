@@ -101,6 +101,8 @@ export default {
   engineOptimizingHint: '可以在这里继续输入，完成后会放回文档。',
   engineTypedNotInserted: '优化内存期间输入的文字未能放回文档，请从这里复制：{text}',
   revisionsNotShown: '这份文件里有修订没能显示出来，屏幕上的部分文字可能是已被删除的内容。请以 Word 或 WPS 里看到的为准。',
+  staleTotals: '这个表格里有公式算的合计，没有跟着更新，请核对后手工改。',
+  staleTotalsItem: '第 {table} 个表格：写着 {shown}，按现在的数应是 {value}。',
   linkPreviewTitle: "链接预览",
   linkPreviewUnavailable: "暂不能预览此引用，已保留原文位置。",
   linkPreviewTruncated: "摘录已截断",

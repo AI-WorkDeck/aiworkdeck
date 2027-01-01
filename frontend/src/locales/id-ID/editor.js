@@ -100,6 +100,8 @@ export default {
   "engineOptimizingHint": "Lanjutkan mengetik di sini; teks akan dimasukkan ke dokumen setelah selesai.",
   "engineTypedNotInserted": "Teks yang diketik saat memori dioptimalkan tidak dapat dimasukkan ke dokumen. Salin dari sini: {text}",
   "revisionsNotShown": "Sebagian perubahan terlacak dalam file ini tidak dapat ditampilkan. Sebagian teks di layar mungkin sudah dihapus. Jadikan tampilan di Word atau WPS sebagai acuan.",
+  "staleTotals": "Total yang dihitung dengan rumus dalam tabel ini belum diperbarui. Periksa dan perbaiki secara manual.",
+  "staleTotalsItem": "Tabel {table}: tertulis {shown}; menurut angka saat ini seharusnya {value}.",
   "linkPreviewTitle": "Pratinjau Tautan",
   "linkPreviewUnavailable": "Referensi ini tidak dapat dipratinjau. Posisi baca Anda tidak berubah.",
   "linkPreviewTruncated": "Kutipan dipotong",

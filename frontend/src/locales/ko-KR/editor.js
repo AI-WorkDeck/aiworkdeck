@@ -100,6 +100,8 @@ export default {
   "engineOptimizingHint": "여기에서 계속 입력하세요. 완료되면 문서에 들어갑니다.",
   "engineTypedNotInserted": "메모리 최적화 중 입력한 텍스트를 문서에 넣지 못했습니다. 여기에서 복사하세요: {text}",
   "revisionsNotShown": "이 파일의 변경 내용 중 일부를 표시하지 못했습니다. 화면에 보이는 텍스트 일부는 이미 삭제된 내용일 수 있습니다. Word 또는 WPS에 표시되는 내용을 기준으로 확인하세요.",
+  "staleTotals": "이 표에 수식으로 계산된 합계가 업데이트되지 않았습니다. 확인한 후 직접 수정하세요.",
+  "staleTotalsItem": "{table}번째 표: {shown}(으)로 적혀 있지만 현재 숫자로는 {value}이어야 합니다.",
   "linkPreviewTitle": "링크 미리보기",
   "linkPreviewUnavailable": "이 참조는 미리 볼 수 없습니다. 읽던 위치는 그대로 유지됩니다.",
   "linkPreviewTruncated": "발췌문이 잘렸습니다",

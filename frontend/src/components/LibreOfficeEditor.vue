@@ -180,6 +180,10 @@
       <text user-select>{{ $t('editor.revisionsNotShown') }}</text>
       <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="revisionsNotShown = false">×</button>
     </view>
+    <view v-if="staleTotals.length" class="libre-input-error libre-engine-notice" role="alert">
+      <text user-select>{{ $t('editor.staleTotals') }}<template v-for="(total, i) in staleTotalsNamed" :key="i"> {{ $t('editor.staleTotalsItem', total) }}</template></text>
+      <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="staleTotals = []">×</button>
+    </view>
     <!-- review-overview-open：审阅概览现在浮在画布右侧（不挤宽画布），画布上的
          宿主浮层据此让出面板宽度，见样式 .libre-review-overview 之后那一段。 -->
     <view class="libre-body" :class="{ 'review-overview-open': reviewOverviewShown, 'review-en': reviewPanelEn }">
@@ -514,6 +518,8 @@ export default {
       engineNotice: '',
       // 原文件里有修订、打开后的文档里没有（dev-board#3136）：屏幕上的部分文字可能是已删除的内容
       revisionsNotShown: false,
+      // 用户改过表格、公式算的合计没有跟着更新（dev-board#3118）：[{ table, shown, value }]，存盘时由引擎告诉
+      staleTotals: [],
       // 硬上限换引擎期间（dev-board#2174）：键盘在宿主的输入框里，记下的字换好后放回文档
       memoryRenewing: false,
       renewTyped: '',
@@ -625,6 +631,10 @@ export default {
     }
   },
   computed: {
+    // table 0：不在正文的表格里；value 为空：算不准。这两种只给通用的一句
+    staleTotalsNamed() {
+      return this.staleTotals.filter((total) => total.table && total.value).slice(0, 3)
+    },
     formatReadOnly() {
       return this.embeddedReadOnly || (!!this.file && !isOfficeSaveSupported(this.file.name || this.file.fileName, this.file.fileType))
     },
@@ -802,6 +812,8 @@ export default {
         this.assignmentDraftActive = false
         this.editedThisSession = false
         this.revisionsNotShown = false
+        this.staleTotals = []
+        this._totalsTold = null
         this._inlineReviewHost?.setBallSuppressed?.(this.shouldSuppressInlineReviewBall())
       }
       if (!newFile || oldFile) return
@@ -3160,11 +3172,20 @@ export default {
       this.checkRevisionsShown?.(bytes)
       return true
     },
+    // 一次打开只提示一次；显示着的随每次存盘更新，数字对上了就撤下。换过引擎以后，新引擎把当时的合计当成
+    // 文件原有的，它说「没有」不算数，提示照留。
+    noteStaleTotals(totals, session) {
+      if (!totals || (this._totalsTold ? this._totalsTold !== session || !this.staleTotals.length : !totals.length)) return
+      this._totalsTold = session
+      this.staleTotals = totals
+    },
     // 打开后在后台比一次：原文件里的修订，编辑器是否都认到了（dev-board#3136）。不 await：不拖打开速度，
     // 读不到、比不了一律不出声。同一份文件换引擎（_engineRenewal）不再比，已有的提示照留。
     checkRevisionsShown(bytes) {
       if (this._engineRenewal) return
       this.revisionsNotShown = false
+      this.staleTotals = []
+      this._totalsTold = null
       if (this.docKind !== 'writer' || bytes[0] !== 0x50 || bytes[1] !== 0x4b) return
       const gen = this._loadGen, fileId = this.file?.id, executor = this.executor, content = this.navigationContentKey
       const isCurrent = () => !this._backendHealthDisposed && gen === this._loadGen && fileId === this.file?.id && executor === this.executor
@@ -4340,6 +4361,7 @@ export default {
         this.countOfficeBaseline(officeCounted ? null : edit)
         inputRecorder?.saved(inputRevision, check)
         this._savedOnce = true
+        this.noteStaleTotals(res.staleTotals, res.editSession)
         this.officeLossWaiting = false
         this.officeRecoveryError = ''
         this.savedThisSession = true

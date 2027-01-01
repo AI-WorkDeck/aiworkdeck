@@ -100,6 +100,8 @@ export default {
   "engineOptimizingHint": "可以在這裡繼續輸入，完成後會放回文件。",
   "engineTypedNotInserted": "最佳化記憶體期間輸入的文字未能放回文件，請從這裡複製：{text}",
   "revisionsNotShown": "這份文件中有修訂未能顯示出來，畫面上的部分文字可能是已被刪除的內容。請以 Word 或 WPS 中看到的為準。",
+  "staleTotals": "這個表格中有以公式計算的合計，沒有跟著更新，請核對後手動修改。",
+  "staleTotalsItem": "第 {table} 個表格：寫著 {shown}，按目前的數字應為 {value}。",
   "linkPreviewTitle": "連結預覽",
   "linkPreviewUnavailable": "暫不能預覽此引用，已保留原文位置。",
   "linkPreviewTruncated": "摘錄已截斷",
