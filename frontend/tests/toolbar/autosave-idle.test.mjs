@@ -24,9 +24,9 @@ test('the autosave gate uses the adaptive window, not a fixed 1.5 s', () => {
 })
 
 // dev-board#2169: a slow export (1000 tracked changes: ~1.5 s) must not start mid-typing or
-// within 3.5 s of the last key; the crash-loss ceiling rises to max(60 s, 4x export).
+// within 3.5 s of the last key; the crash-loss ceiling is 40x the export, 10 s to 60 s, never under 4x (dev-board#3178).
 const gateStart = src.indexOf('function autoSaveGate(')
-const consts = src.match(/const FORCE_SAVE_DIRTY_AGE_MS = \d+[\s\S]*?const SLOW_EXPORT_IDLE_MS = \d+/)[0]
+const consts = src.match(/const FORCE_SAVE_DIRTY_AGE_MS = \d+[\s\S]*?const SLOW_EXPORT_FORCE_FACTOR = \d+/)[0]
 const gate = new Function(src.slice(start, src.indexOf('\n}\n', start) + 2) + consts + '\n' + src.slice(gateStart, src.indexOf('\n}\n', gateStart) + 2) + '\nreturn autoSaveGate')()
 
 test('small documents keep the 1.5 s idle gate and the 10 s ceiling (60 s while an AI command runs)', () => {
@@ -35,9 +35,10 @@ test('small documents keep the 1.5 s idle gate and the 10 s ceiling (60 s while 
   assert.deepEqual(gate(120, true), { idleMs: 1500, forceAfterMs: 60000 })
 })
 
-test('slow exports wait for 3.5 s of quiet and are only forced after max(60 s, 4x export)', () => {
-  assert.deepEqual(gate(250, false), { idleMs: 3500, forceAfterMs: 60000 })
-  assert.deepEqual(gate(1473, false), { idleMs: 3500, forceAfterMs: 60000 }, 'baseline: 1000 redlines')
+test('slow exports wait for 3.5 s of quiet and are only forced after 40x the export, 10 s to 60 s', () => {
+  assert.deepEqual(gate(250, false), { idleMs: 3500, forceAfterMs: 10000 })
+  assert.deepEqual(gate(1473, false), { idleMs: 3500, forceAfterMs: 58920 }, 'baseline: 1000 redlines')
+  assert.deepEqual(gate(500, true), { idleMs: 3500, forceAfterMs: 60000 }, 'an AI command runs')
   assert.deepEqual(gate(2700, false), { idleMs: 5400, forceAfterMs: 60000 })
   assert.deepEqual(gate(17000, false), { idleMs: 8000, forceAfterMs: 68000 }, '150-page export')
 })

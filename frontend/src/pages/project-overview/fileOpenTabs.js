@@ -17,6 +17,8 @@ import { findChatFile, isCurrentDocSentinel, matchesActiveTab } from '@/utils/ch
 import { isDocxDoc, runDocxComparison } from '@/utils/docxComparison.js'
 import { errorText } from '@/utils/errorToast.js'
 import { flushEditorsForFiles } from '@/utils/deletedFileTabs.js'
+import { saveWithin } from '@/utils/engineWatch.js'
+import { tellLoss } from '@/utils/untoldLoss.js'
 
 // 轻量文本编辑器（PlainTextEditor.vue）承接的扩展名（dev-board#37）。
 // dev-board#61 插件开发形态起收纳代码文件（js/json/html/css 等），供律师直改插件源码。
@@ -658,28 +660,32 @@ export const fileOpenTabsMethods = {
         if (inst && inst.ready && !inst.docLoadFailed && inst.file && !(inst._pendingReload && !inst.dirty && !inst.saving)) {
           inst._closePending = true
           try {
-            let saved = false, failed = false
-            // 交互关闭等真实保存结果，不沿用后台 LRU 的十秒预算把慢保存报成失败。
-            try { saved = (await inst.flushSave({ final: true })) !== false } catch (e) { failed = true; console.warn('[ProjectOverview] close flush-save failed:', e) }
+            // 交互关闭等真实保存结果，不沿用后台 LRU 的十秒预算把慢保存报成失败；引擎停住不回话时不无限等，改为问用户（dev-board#3178）。
+            const { saved, failed, timedOut } = await saveWithin(inst, { final: true })
             if (!saved || inst.dirty || inst.saving) {
               // dev-board#2775: everything is in a copy; the file itself was not written, so still ask, and say so
-              const copy = !failed && inst.savedCopyName
-              if (!copy && !failed && !inst.isError && !inst._savePaused && (inst.dirty || inst.saving)) {
+              const copy = !failed && !timedOut && inst.savedCopyName
+              if (!copy && !failed && !timedOut && !inst.isError && !inst._savePaused && (inst.dirty || inst.saving)) {
                 uni.showToast({ title: this.$t('editor.closeNewChanges'), icon: 'none' })
                 return
               }
               const discard = await new Promise((resolve) => uni.showModal({
                 title: this.$t(copy ? 'editor.copyCloseTitle' : 'editor.unsavedCloseTitle'),
-                content: copy ? this.$t('editor.copyCloseBody', { name: copy }) : this.$t('editor.unsavedCloseBody'),
+                content: [this.$t(copy ? 'editor.copyCloseBody' : 'editor.unsavedCloseBody', { name: copy }), inst.untoldLoss?.() || (copy ? '' : inst.unsavedCloseDetail?.())].filter(Boolean).join('\n'),
                 confirmText: this.$t(copy ? 'common.close' : 'editor.discardAndClose'),
                 cancelText: this.$t('editor.keepEditing'),
-                success: (res) => resolve(!!res.confirm),
+                success: (res) => { inst.lossTold?.(); resolve(!!res.confirm) },
                 fail: () => resolve(false),
               }))
               if (!discard) return
               inst.discardPendingSave()
             }
           } finally { inst._closePending = false }
+        }
+        // the engine stopped, words may be missing, and the user has not seen that yet (dev-board#3178)
+        if (inst?.untoldLoss?.()) {
+          inst._closePending = true
+          try { if (!await tellLoss([inst], (k, p) => this.$t(k, p))) return } finally { inst._closePending = false }
         }
         // 落盘期间列表可能已变（并发关闭）——重新定位，已被移除则到此为止
         idx = list.findIndex(f => f.id === fileId)
