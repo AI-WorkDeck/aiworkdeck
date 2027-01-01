@@ -20,7 +20,7 @@ import {
 export const ERROR_KEYS = Object.freeze([
   'offline', 'timeout', 'localServiceDown', 'signInRequired', 'sessionExpired', 'forbidden',
   'balanceLow', 'balanceLowTurn', 'balanceTooLowForRequest', 'platformCreditsUnavailable', 'rateLimited', 'modelUnavailable', 'modelKeyInvalid', 'streamInterrupted',
-  'serverError', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
+  'serverError', 'requestOutcomeUncertain', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
   'marketplaceUnavailable', 'pluginInstallFailed', 'accountReconnect', 'modelNotConfigured', 'localOnlyChat', 'unknown',
   ...OWN_AI_ERROR_KEYS,
 ])
@@ -31,7 +31,7 @@ const ACTION = {
   localOnlyChat: '',
   offline: 'retry', timeout: 'retry', localServiceDown: 'retry', signInRequired: 'signIn',
   sessionExpired: 'signIn', modelKeyInvalid: 'signIn', rateLimited: 'retry', modelUnavailable: 'retry',
-  streamInterrupted: 'retry', serverError: 'retry', conflict: 'refresh', notFound: 'refresh',
+  streamInterrupted: 'retry', serverError: 'retry', requestOutcomeUncertain: 'retry', conflict: 'refresh', notFound: 'refresh',
   marketplaceUnavailable: 'refresh', pluginInstallFailed: 'retry', accountReconnect: 'reconnect', unknown: 'retry',
   // Q29: retrying with an empty wallet fails the same way; the button opens top-up instead.
   balanceLow: 'topUp',
@@ -131,7 +131,7 @@ export function toUserMessage(err, ctx = {}) {
 
   // Account and billing first: they carry their own codes regardless of HTTP status.
   if (RECONNECT_KINDS.has(String(ctx.accountKind || (err && err.kind) || ''))) return done('accountReconnect')
-  if (chosen && (!ctx.partial || chosen === 'localOnlyChat') && ERROR_KEYS.includes(chosen)) return done(chosen)
+  if (chosen && (!ctx.partial || chosen === 'localOnlyChat' || chosen === 'requestOutcomeUncertain') && ERROR_KEYS.includes(chosen)) return done(chosen)
   if ((err && err.accountRequired === true) || code === 4011) return done('signInRequired')
   if (code === 4010) return done('sessionExpired')
   // D39: the chat-start refusal carries the account envelope (reason=no_credits); match it before any text

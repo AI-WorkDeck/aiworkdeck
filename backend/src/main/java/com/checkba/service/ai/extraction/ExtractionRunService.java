@@ -275,6 +275,8 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
         volatile boolean cancelled;
         volatile String fatal;
         ChatLanguageModel model;
+        /** 本次运行使用的模型是否走网站 AI 网关（dev-board#3172）：发送前绑定，出错不重查账户。 */
+        boolean websiteGateway;
         long lastFlush;
         ExtractionCostService.Rate rate;
         /** 这一轮（开跑或确认后）最多发出的模型调用数，见 beginRunning。 */
@@ -627,6 +629,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             RunCtx ctx = new RunCtx(run, cols);
             ctx.rate = rate;
             ctx.model = model;
+            ctx.websiteGateway = ChatModelFactory.isWebsiteGateway(model);
             ctx.playbooksByCol.putAll(playbooksByCol);
             ctx.dependencyValues.putAll(depOverrides);
             try {
@@ -1657,6 +1660,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                             ctx.run.getTableInstructions())));
             String raw = callModel(ctx, msgs);
             if (raw == null) return null;
+            if (ctx.websiteGateway && raw.isBlank()) return null;
             AnswerReconciler.WindowResult r = AnswerReconciler.parseWindow(raw, cols, w.index(), verifier, language, w.start(), w.end());
             if (r != null) return r;
             log.info("extraction run {}: window {}/{} answer was not valid JSON (attempt {})", ctx.run.getId(), w.index(), w.count(), attempt + 1);
@@ -1699,6 +1703,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                         + AnswerReconciler.reconcileUser(group, sub, headings, wins.size(), ids) + "<<<END " + tag + ">>>\n";
                 String raw = callModel(ctx, List.of(SystemMessage.from(ExtractionPrompts.reconcileSystem(language)), UserMessage.from(user)));
                 if (raw == null) break;
+                if (ctx.websiteGateway && raw.isBlank()) break;
                 got = AnswerReconciler.parseReconcile(raw, group, ids, sub, language);
             }
             for (ExtractionColumn c : group) {
@@ -1771,7 +1776,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 synchronized (ctx) {
                     if (msg.contains("429") || msg.toLowerCase(java.util.Locale.ROOT).contains("rate limit"))
                         run.setRateLimitErrors((run.getRateLimitErrors() == null ? 0 : run.getRateLimitErrors()) + 1);
-                    if (!fatal(msg) && attempt < 2)
+                    if (!fatal(msg) && !ctx.websiteGateway && attempt < 2)
                         run.setModelRetries((run.getModelRetries() == null ? 0 : run.getModelRetries()) + 1);
                 }
                 if (fatal(msg)) {
@@ -1781,8 +1786,9 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                     log.warn("extraction run {} stopped: {}", run.getId(), LogSafe.why(e));
                     return null;
                 }
-                if (attempt >= 2) {
-                    log.warn("extraction run {} model call failed after retries: {}", run.getId(), LogSafe.why(e));
+                if (ctx.websiteGateway || attempt >= 2) {
+                    log.warn("extraction run {} model call failed{}: {}", run.getId(),
+                            ctx.websiteGateway ? " (website gateway, no auto-retry)" : " after retries", LogSafe.why(e));
                     return null;
                 }
             } finally {
@@ -2352,6 +2358,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
             r.setSettledCents(null);
         }
         ctx.model = modelFor(userId);
+        ctx.websiteGateway = ChatModelFactory.isWebsiteGateway(ctx.model);
         r.setModelId(chatModelFactory.modelIdOf(ctx.model));
         ctx.playbooksByCol.putAll(loadPlaybooks(r.getProjectId(), userId, cols, r.getLanguage()));
         for (var entry : savedPlaybookHashes.entrySet()) {

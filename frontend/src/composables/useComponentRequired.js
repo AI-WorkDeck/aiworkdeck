@@ -16,6 +16,8 @@
 // 生成中发出的消息按插话（steer）处理，后端会把这一轮里还没执行的工具回填成「被用户打断」，
 // 模型读到后把整件事再做一遍。这时把原消息挂成「待继续」（pendingContinue），
 // 由界面给一个「组件已就绪，继续」的动作，用户点了才发（continuePending）。
+// 例外三（dev-board#3170）：装的途中换了对话，原消息属于上一条——不重发、也不挂「继续」
+//（点下去同样会进现在这条），只提示可以重试。
 //
 // 依赖同样全部注入（与 useOptionalComponents 同源），单测不需要真后端与 Electron。
 // 这里用相对路径 import 而不是 @/ 别名：node --test 不认那个别名。
@@ -59,9 +61,9 @@ export function createComponentRequiredHandler(deps) {
    */
   async function continuePending({ streaming = false } = {}) {
     if (!pending || streaming) return false
-    const { text, item } = pending
+    const { text, item, mark } = pending
     pending = null
-    await deps.resend(text, item)
+    await deps.resend(text, item, mark)
     return true
   }
 
@@ -97,12 +99,15 @@ export function createComponentRequiredHandler(deps) {
       // 重发的是拦截这一刻的原消息；装完时对话里最新的一条可能已经是用户后来发的
       const text = deps.lastUserMessage()
       const mark = deps.mark ? deps.mark(item) : null
+      const conversation = deps.conversation?.()
+      const moved = () => deps.conversation?.() !== conversation
 
       if (deps.isInstalling && deps.isInstalling(item.packId)) {
         // 已经在别的入口下载中：不再问一遍，直接挂上进度
         if (deps.attach) deps.attach(item)
       } else {
         await deps.fillSizes(item)          // sizeMb 为 0（后端没缓存）时补一次
+        if (moved()) return { installed: false, resent: false }
         if (!(await deps.confirm(item))) return { installed: false, resent: false }
       }
 
@@ -112,13 +117,17 @@ export function createComponentRequiredHandler(deps) {
         return { installed: false, resent: false }
       }
       if (!text) return { installed: true, resent: false }
+      if (moved()) {
+        if (deps.readyNotice) deps.readyNotice(item)
+        return { installed: true, resent: false }
+      }
       if (deps.shouldResend && !deps.shouldResend(mark, item)) {
-        pending = { text, packId: item.packId, localeKey: item.localeKey, item }
+        pending = { text, packId: item.packId, localeKey: item.localeKey, item, mark }
         if (deps.readyNotice) deps.readyNotice(item, { canContinue: true })
         return { installed: true, resent: false, pending: true }
       }
       pending = null
-      await deps.resend(text, item)
+      await deps.resend(text, item, mark)
       return { installed: true, resent: true }
     } finally {
       inFlight.delete(p.packId)

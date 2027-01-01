@@ -1614,4 +1614,213 @@ class MobileAssistantServiceTest {
         verify(safety).checkSummary(any(),any(),any(),any());
         assertTrue(summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key).isEmpty());
     }
+
+    /** dev-board#3172 Item 10: reproducing the 10-minute repeating model call loop on website gateway. */
+    private interface FakeGatewayModel extends dev.langchain4j.model.chat.ChatLanguageModel, WebsiteGatewayModel {}
+
+    @Test void websiteGatewaySummaryFailureIsRecordedAndStopsTenMinuteSyncLoopUntilChangedOrForced() {
+        enable();
+        var gatewayModel = mock(FakeGatewayModel.class);
+        doReturn(new ChatModelFactory.PlatformChatModel(gatewayModel, "gateway-model"))
+                .when(models).getPlatformChatModel(any(), eq(2200));
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new RuntimeException(new java.io.InterruptedIOException("timeout")));
+
+        Instant t0 = Instant.now().minus(Duration.ofMinutes(25));
+        // Cycle 1 (00:00): times out on website gateway -> records failed row
+        assertThrows(IllegalArgumentException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.toString(), "未变更的案卷资料")));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        // Cycle 2 (00:10) & Cycle 3 (00:20): desktop sync pushes unchanged material -> must NOT call model again
+        var cycle2 = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(10)).toString(), "未变更的案卷资料"));
+        var cycle3 = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(20)).toString(), "未变更的案卷资料"));
+        assertEquals("failed", cycle2.get("status"));
+        assertEquals("failed", cycle3.get("status"));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        // Explicit user retry (force=true) on unchanged content -> regenerates
+        doReturn(Response.from(AiMessage.from("用户手动触发后生成的摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var forced = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(21)).toString(), "未变更的案卷资料", true));
+        assertEquals("ready", forced.get("status"));
+        assertEquals("用户手动触发后生成的摘要", forced.get("summary"));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+
+        // Fail again on new content -> stops at 1 call AND preserves prior ready summary until content changes again
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenReturn(Response.from(AiMessage.from("   ")));
+        assertThrows(IllegalArgumentException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(22)).toString(), "第二版资料")));
+        verify(gatewayModel, times(3)).generate(any(ChatMessage[].class));
+        var skippedBlank = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(23)).toString(), "第二版资料"));
+        assertEquals("ready", skippedBlank.get("status"));
+        assertEquals("用户手动触发后生成的摘要", skippedBlank.get("summary"));
+        verify(gatewayModel, times(3)).generate(any(ChatMessage[].class));
+
+        // Content changes to third version -> automatically regenerates
+        doReturn(Response.from(AiMessage.from("第三版资料的新摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var changed = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(24)).toString(), "第三版资料"));
+        assertEquals("ready", changed.get("status"));
+        assertEquals("第三版资料的新摘要", changed.get("summary"));
+        verify(gatewayModel, times(4)).generate(any(ChatMessage[].class));
+    }
+
+    @Test void websiteGatewaySummaryFailurePreservesPriorReadySummaryAndSources() throws Exception {
+        enable();
+        var file = source("证据材料正文：合同约定违约金为总价10%。");
+        var gatewayModel = mock(FakeGatewayModel.class);
+        doReturn(new ChatModelFactory.PlatformChatModel(gatewayModel, "gateway-model"))
+                .when(models).getPlatformChatModel(any(), eq(2200));
+        doReturn(Response.from(AiMessage.from("旧的可用摘要：已读证据.txt")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+
+        Instant t0 = Instant.now().minus(Duration.ofMinutes(30));
+        var first = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.toString(), "第一版资料"));
+        assertEquals("ready", first.get("status"));
+        assertEquals("旧的可用摘要：已读证据.txt", first.get("summary"));
+
+        // Content changes and regeneration fails on website gateway (timeout) -> old ready summary MUST remain intact
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new RuntimeException(new java.io.InterruptedIOException("timeout")));
+        var timeoutEx = assertThrows(IllegalArgumentException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(5)).toString(), "第二版资料")));
+        assertFalse(timeoutEx.getMessage().contains("手动重试"), "must not promise nonexistent manual retry button: " + timeoutEx.getMessage());
+
+        var listed = service.search(user, "");
+        assertEquals(1, listed.size());
+        assertEquals("ready", listed.get(0).get("status"));
+        assertEquals("旧的可用摘要：已读证据.txt", listed.get(0).get("summary"));
+        @SuppressWarnings("unchecked")
+        var sources = (List<Map<String, Object>>) listed.get(0).get("sources");
+        assertTrue(sources.stream().anyMatch(s -> file.getUid().equals(s.get("id")) && Boolean.TRUE.equals(s.get("readForSummary"))),
+                "prior summary sources must stay intact: " + sources);
+
+        // Subsequent unchanged sync does NOT call model again and still returns intact prior summary
+        var skipped = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(15)).toString(), "第二版资料"));
+        assertEquals("ready", skipped.get("status"));
+        assertEquals("旧的可用摘要：已读证据.txt", skipped.get("summary"));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+    }
+
+    @Test void websiteGatewaySummaryNoCreditsRetriesWhenBalanceChangesAndHasNoManualRetryCopy() {
+        enable();
+        service.setTurnBilling(platform, null);
+        var gatewayModel = mock(FakeGatewayModel.class);
+        doReturn(new ChatModelFactory.PlatformChatModel(gatewayModel, "gateway-model"))
+                .when(models).getPlatformChatModel(any(), eq(2200));
+        when(platform.balance(user)).thenReturn(new MobileBillingClient.BalanceResult(0, "CNY", "free"));
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(
+                        402, "{\"error\":{\"code\":\"no_credits\",\"type\":\"no_credits\",\"message\":\"平台 AI 可用额度不足\"}}"));
+
+        Instant t0 = Instant.now().minus(Duration.ofMinutes(30));
+        // Cycle 1: fails with 402 no_credits at balance 0
+        assertThrows(dev.ai4j.openai4j.OpenAiHttpException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.toString(), "固定案卷资料")));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        // Cycle 2: balance unchanged (still 0) -> skips calling model; copy must NOT mention nonexistent manual retry
+        var skipped = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(10)).toString(), "固定案卷资料"));
+        assertEquals("failed", skipped.get("status"));
+        assertFalse(String.valueOf(skipped.get("summary")).contains("手动重试"), String.valueOf(skipped.get("summary")));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        // Cycle 3: user tops up (balance changes from 0 -> 1000) -> auto-retries even with unchanged content
+        when(platform.balance(user)).thenReturn(new MobileBillingClient.BalanceResult(1000, "CNY", "paid"));
+        doReturn(Response.from(AiMessage.from("充值后自动重新生成的摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var retried = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(20)).toString(), "固定案卷资料"));
+        assertEquals("ready", retried.get("status"));
+        assertEquals("充值后自动重新生成的摘要", retried.get("summary"));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+    }
+
+    @Test void websiteGatewayNetworkAndRateLimitFailuresBackOffExponentiallyAndAutoRetryUnchangedContent() {
+        enable();
+        var gatewayModel = mock(FakeGatewayModel.class);
+        doReturn(new ChatModelFactory.PlatformChatModel(gatewayModel, "gateway-model"))
+                .when(models).getPlatformChatModel(any(), eq(2200));
+
+        var clockNow = new java.util.concurrent.atomic.AtomicReference<>(Instant.now().minus(Duration.ofHours(3)));
+        service.setClock(new Clock() {
+            @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(ZoneId zone) { return this; }
+            @Override public Instant instant() { return clockNow.get(); }
+        });
+
+        // 1. Network unreachable (ConnectException): backs off 15m -> 30m, then recovers on unchanged content
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new RuntimeException(new java.net.ConnectException("Connection refused")));
+        assertThrows(RuntimeException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "断网案卷资料")));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        // +10m (< 15m backoff): skipped, no model call
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(10)));
+        var duringFirstBackoff = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "断网案卷资料"));
+        assertEquals("failed", duringFirstBackoff.get("status"));
+        assertFalse(String.valueOf(duringFirstBackoff.get("summary")).contains("手动重试"));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        // +16m (> 15m backoff): auto-retries on unchanged content -> fails again -> backoff widens to 30m
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(6)));
+        assertThrows(RuntimeException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "断网案卷资料")));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+
+        // +20m after second failure (> 15m, < 30m widened backoff): still skipped!
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(20)));
+        service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "断网案卷资料"));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+
+        // +31m after second failure (>= 30m): auto-retries and succeeds on unchanged content
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(11)));
+        doReturn(Response.from(AiMessage.from("网络恢复后自动生成的摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var recoveredNet = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "断网案卷资料"));
+        assertEquals("ready", recoveredNet.get("status"));
+        assertEquals("网络恢复后自动生成的摘要", recoveredNet.get("summary"));
+        verify(gatewayModel, times(3)).generate(any(ChatMessage[].class));
+
+        // 2. Rate limit (429 busy) after a ready summary exists: preserves ready summary AND auto-retries after backoff
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(
+                        429, "{\"error\":{\"code\":\"busy\",\"type\":\"busy\",\"message\":\"并发请求较多，请稍后重试\"}}"));
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(5)));
+        assertThrows(dev.ai4j.openai4j.OpenAiHttpException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "限流后新版资料")));
+        verify(gatewayModel, times(4)).generate(any(ChatMessage[].class));
+
+        // +10m (< 15m): skipped, old ready summary preserved intact
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(10)));
+        var during429Backoff = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "限流后新版资料"));
+        assertEquals("ready", during429Backoff.get("status"));
+        assertEquals("网络恢复后自动生成的摘要", during429Backoff.get("summary"));
+        verify(gatewayModel, times(4)).generate(any(ChatMessage[].class));
+
+        // +16m (>= 15m): auto-retries unchanged content and updates summary
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(6)));
+        doReturn(Response.from(AiMessage.from("限流解除后自动更新的摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var recovered429 = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "限流后新版资料"));
+        assertEquals("ready", recovered429.get("status"));
+        assertEquals("限流解除后自动更新的摘要", recovered429.get("summary"));
+        verify(gatewayModel, times(5)).generate(any(ChatMessage[].class));
+    }
 }
