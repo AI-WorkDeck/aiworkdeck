@@ -5580,21 +5580,33 @@ function openNumbers(name, before, now) {
   try {
     const rows = cellEdges(name, now);
     now.grid.forEach(function (l, r) {
-      l.filter(function (c) { return c.s > 0; }).forEach(function (c, i) { if (!known.has(c.t)) c.like = numbersLeftOpen(rows.xml.slice(rows[r][i][2], rows[r][i][3])); });
+      l.filter(function (c) { return c.s > 0; }).forEach(function (c, i) { if (!known.has(c.t)) c.like = openParts(rows, rows[r][i]); });
     });
   } catch (e) { log('openNumbers: ' + errStr(e)); }   // compared as it reads
   return now;
 }
-// The text of a cell without white space, cut at the numbers the document fills in and at a table; null when it has none.
+function openParts(rows, cell) {
+  const parts = (rows.docx ? docxParts : numbersLeftOpen)(rows.xml.slice(cell[2], cell[3]));
+  return parts.length < 2 ? null : parts;
+}
+// The text of a cell without white space, cut at the numbers the document fills in and at a table.
 function numbersLeftOpen(xml) {
   const parts = xml.replace(/<office:annotation[ >][^]*?<\/office:annotation>/g, '').replace(/<table:table[ >][^]*<\/table:table>/, '\uFFFC')
     .replace(/<text:note [^]*?<\/text:note>|<(text:(?!(?:p|h|a|span|ruby|ruby-base)[ >])[\w-]+)(?: [^>]*)?>[^<]*<\/\1>|<text:change [^>]*>/g, '\uFFFC')
     .split(/<[^>]*>/).join('').replace(/\s+/g, '').split('\uFFFC');
-  return parts.length < 2 ? null : parts.map(function (k) { return k.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'); });
+  return parts.map(function (k) { return k.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'); });
+}
+// The same for a cell in a docx. Everything in it that is not plain text is left open.
+function docxParts(xml) {
+  const field = /<w:fldChar (?=[^>]*"begin")[^>]*>(?:(?!<w:fldChar [^>]*"begin")[^])*?<w:fldChar (?=[^>]*"end")[^>]*>/g;
+  let x = xml.replace(/<w:tbl>[^]*<\/w:tbl>|<(mc:AlternateContent|w:drawing|w:pict|w:object|w:fldSimple|w:del|w:moveFrom)[ >][^]*?<\/\1>/g, '\uFFFC');
+  for (let last = ''; last !== x;) { last = x; x = x.replace(field, '\uFFFC'); }
+  return numbersLeftOpen(x.replace(/<w:(?:footnoteReference|endnoteReference|sym|noBreakHyphen|softHyphen|pgNum)(?: [^>]*)?\/>/g, '\uFFFC'));
 }
 function fits(parts, text) {
   const t = text.replace(/\s+/g, ''), last = parts[parts.length - 1], end = t.length - last.length;
   let at = parts[0].length;
+  if (parts.length < 2) return t === last;
   if (!t.startsWith(parts[0]) || !t.endsWith(last)) return false;
   for (const k of parts.slice(1, -1)) {
     const found = t.indexOf(k, at);
@@ -5634,8 +5646,68 @@ function mergedCellsRefusal() {
 // Left and right edge of every cell, row by row, without the cells covered from above. Rows can have the same number of cells and
 // still be merged at different places, and nothing in the API shows it; the flat ODF of the document does. null: not found out.
 // Each cell also has where its content begins and ends in .xml.
+// The engine (r17) often cannot write the flat ODF any more once a row or column with a field in it was deleted and brought back,
+// in this table or another one; it still writes a docx, which has the merges too.
 function cellEdges(name, before) {
-  const chunks = [], wasModified = xModel.isModified();
+  try { return odfCellEdges(name, before); }
+  catch (e) { log('cellEdges: ' + errStr(e)); return docxCellEdges(before); }
+}
+function storeAside(url, args) {
+  const wasModified = xModel.isModified();
+  exportInFlight = true;   // as in export_pdf: storing reports the document modified
+  try { xModel.storeToURL(url, args); }
+  finally {
+    try { if (!!xModel.isModified() !== !!wasModified) xModel.setModified(!!wasModified); } catch (e) { /* ignore */ }
+    exportInFlight = false;
+  }
+}
+// A docx has no table names: it is the table with as many cells in every row, and of several such the one with the same text.
+// null when those are merged at different places.
+function docxCellEdges(before) {
+  const url = 'file:///tmp/awd_cell_edges.docx', sfa = css.ucb.SimpleFileAccess.create(context);
+  const grid = before.grid.map(function (l) { return l.filter(function (c) { return c.s > 0; }); });
+  let found = [];
+  try {
+    storeAside(url, [mkProp('Overwrite', true), mkProp('FilterName', 'MS Word 2007 XML')]);
+    const names = Array.from(css.packages.zip.ZipFileAccess.createWithURL(context, url).getElementNames());
+    for (const part of names.filter(function (n) { return /^word\/(document|header\d+|footer\d+)\.xml$/.test(n); })) {
+      const xml = new TextDecoder().decode(byteStringToU8(zipEntryByteString(url, part)));
+      for (const rows of docxTables(xml.replace(/<w:(tblGrid|trPr|tcPr)Change[ >][^]*?<\/w:\1Change>/g, ''))) {   // how it was before a tracked change
+        if (rows.length === grid.length && rows.every(function (l, r) { return l.length === grid[r].length && l.every(function (k) { return k[1] > k[0]; }); })) found.push(rows);
+      }
+    }
+  } finally { try { sfa.kill(url); } catch (e) { /* not written */ } }
+  if (found.length > 1) {
+    found = found.filter(function (rows) {
+      return rows.every(function (l, r) { return l.every(function (k, i) { return fits(docxParts(rows.xml.slice(k[2], k[3])), grid[r][i].t); }); });
+    });
+  }
+  const places = function (rows) { return JSON.stringify(rows.map(function (l) { return l.map(function (k) { return [k[0], k[1]]; }); })); };
+  return found.length && found.every(function (rows) { return places(rows) === places(found[0]); }) ? found[0] : null;
+}
+// Every table of a part of a docx, as cellEdges has them.
+function docxTables(xml) {
+  const all = [], open = [], tags = /<(\/?)w:(tbl|tr|tc|gridCol|gridBefore|gridSpan|vMerge)(?=[ \/>])([^>]*)>/g;
+  for (let m; (m = tags.exec(xml));) {
+    const t = open[open.length - 1], val = Number((/ w:(?:val|w)="(\d+)"/.exec(m[3]) || [])[1]);
+    if (m[2] === 'tbl') { if (m[1]) all.push(open.pop().rows); else open.push({ edges: [0], rows: Object.assign([], { xml: xml, docx: true }), col: 0, cell: null }); }
+    else if (!t) continue;
+    else if (m[2] === 'gridCol') t.edges.push(t.edges[t.edges.length - 1] + val);
+    else if (m[2] === 'gridBefore') t.col += val;
+    else if (m[2] === 'tr') { if (!m[1]) { t.rows.push([]); t.col = 0; } }
+    else if (m[2] === 'gridSpan') t.cell.span = val;
+    else if (m[2] === 'vMerge') t.cell.covered = !/"restart"/.test(m[3]);
+    else if (!m[1]) t.cell = { span: 1, covered: false, from: tags.lastIndex };
+    else {
+      const end = t.col + t.cell.span;
+      if (!t.cell.covered) t.rows[t.rows.length - 1].push([t.edges[t.col], t.edges[end], t.cell.from, m.index]);
+      t.col = end;
+    }
+  }
+  return all;
+}
+function odfCellEdges(name, before) {
+  const chunks = [];
   const sink = zetajs.unoObject([css.io.XOutputStream], {
     writeBytes(seq) {
       const b = new Uint8Array(seq.buffer ? seq.buffer.slice(seq.byteOffset, seq.byteOffset + seq.byteLength) : seq);
@@ -5644,12 +5716,7 @@ function cellEdges(name, before) {
     flush() {},
     closeOutput() {},
   });
-  exportInFlight = true;   // as in export_pdf: storing reports the document modified
-  try { xModel.storeToURL('private:stream', [mkProp('OutputStream', sink), mkProp('Overwrite', true), mkProp('FilterName', 'OpenDocument Text Flat XML')]); }
-  finally {
-    try { if (!!xModel.isModified() !== !!wasModified) xModel.setModified(!!wasModified); } catch (e) { /* ignore */ }
-    exportInFlight = false;
-  }
+  storeAside('private:stream', [mkProp('OutputStream', sink), mkProp('Overwrite', true), mkProp('FilterName', 'OpenDocument Text Flat XML')]);
   const utf8 = new TextDecoder();
   const xml = chunks.map(function (b) { return utf8.decode(b, { stream: true }); }).join('') + utf8.decode();
   const attr = function (tag, key) { const m = new RegExp(' ' + key + '="([^"]*)"').exec(tag); return m && m[1]; };
@@ -5709,12 +5776,18 @@ function innerTableRefusal(r, before, title, heads) {
   return heads.some(function (name) { return !r.table.getCellByName(name).createEnumeration().nextElement().supportsService('com.sun.star.text.Paragraph'); })
     ? tableFail(title + '未生效，表格没有改动：格子里还有一张表，这里删不准，请手动处理') : null;
 }
+// In one of its cells, in a table in one, or in a text box in one. What cannot be found out counts as held.
 function holdsTable(name) {
   const all = xModel.getTextTables();
-  for (let i = all.getCount() - 1; i >= 0; i--) {
-    const owner = all.getByIndex(i).getAnchor().getPropertyValue('TextTable');
-    if (owner && owner.getName() === name) return true;
-  }
+  try {
+    for (let i = all.getCount() - 1; i >= 0; i--) {
+      for (let place = all.getByIndex(i).getAnchor(), holder; place; place = holder && holder.getAnchor()) {
+        const table = place.getPropertyValue('TextTable');
+        if (table && table.getName() === name) return true;
+        holder = table || place.getPropertyValue('TextFrame');
+      }
+    }
+  } catch (e) { log('holdsTable: ' + errStr(e)); return true; }
   return false;
 }
 // Runs the attempts one after the other until check(grid) holds for one: each is one undo step, taken back when it does not.

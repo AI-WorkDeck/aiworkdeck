@@ -432,18 +432,126 @@ await session(served(), async page => {
     }
     assert.equal(problems.join('\n'), '')
   })
-  // The engine (r17) often cannot write its own format any more once a row with a field was deleted and brought back.
-  await check('每行有编号域，删一行再撤销，然后删列：要么删对，要么一格不动，照样存得了', async () => {
-    const number = numbered.编号域[0], rows = [1, 2, 3, 4].map(r => ['a', 'b', 'c'].map(c => ({ t: '', s: 1, xml: para(run(c + r) + (c === 'b' ? number(r) : '')) })))
-    const names = s => s.rows.map(r => r.map(c => c.t.slice(0, 2)))
-    for (const agent of [true, false]) for (const row of [1, 2, 4]) {
-      await load(rows)
-      await ok('table_delete_row', { tableIndex: 0, position: row })
+  // The engine (r17) often cannot write its own format any more once a row with a field was deleted and brought back, and then
+  // not for any table of the document.
+  const field = (code, text) => `<w:fldSimple w:instr=" ${code} ">${run(text)}</w:fldSimple>`, target = `<w:bookmarkStart w:id="7" w:name="_Ref7"/>${run('目标')}<w:bookmarkEnd w:id="7"/>`
+  const FIELDS = { 编号: r => field('SEQ 表 \\* ARABIC', r), 页码: () => field('PAGE', 1), 总页数: () => field('NUMPAGES', 1), 日期: () => field('DATE \\@ &quot;yyyy-MM-dd&quot;', '2026-12-01'), 交叉引用: () => field('REF _Ref7 \\h', '目标'), 求和: () => field('=SUM(ABOVE)', 6) }
+  const withFields = (number, letter) => [1, 2, 3, 4].map(r => ['a', 'b', 'c'].map(c => (c === letter ? { t: '', s: 1, xml: para(run(c + r) + number(r)) } : c + r)))
+  const plainTwo = [1, 2, 3, 4].map(r => ['x', 'y', 'z'].map(c => c + r))
+  const tablesIn = xml => xml.split('<w:tbl>').slice(1).map(t => savedTable('<w:tbl>' + t.slice(0, t.indexOf('</w:tbl>') + 8)).map(r => r.map(c => c.t.slice(0, 2))))
+  for (const [what, number] of Object.entries(FIELDS)) await check(`没有合并的表，格子里有${what}，删一行再撤销：接着在本表和别的表删行删列都照删`, async () => {
+    const problems = []
+    for (const [table, axis, position] of [[0, 'col', 1], [0, 'col', 2], [0, 'row', 1], [1, 'col', 1], [1, 'row', 2]]) for (const agent of [true, false]) {
+      await load(para(target) + tableXml(withFields(number, 'b')) + para(run('中间')) + tableXml(plainTwo))
+      await ok('table_delete_row', { tableIndex: 0, position: 3 })
       await ok('undo')
-      const before = names(await save()), r = await call('table_delete_col', { tableIndex: 0, position: 1, ...(agent ? { __agent: true } : {}) })
-      assert.deepEqual(names(await save()), r.success ? before.map(l => l.slice(1)) : before, JSON.stringify(r))
+      const before = tablesIn((await save()).xml), r = await call('table_delete_' + axis, { tableIndex: table, position, ...(agent ? { __agent: true } : {}) })
+      const want = before.map((t, i) => (i !== table ? t : axis === 'row' ? t.filter((_, k) => k !== position - 1) : t.map(l => l.filter((_, k) => k !== position - 1))))
+      const got = tablesIn((await save()).xml)
+      if (before.length !== 2 || !r.success || JSON.stringify(got) !== JSON.stringify(want)) problems.push(`第 ${table + 1} 张表删 ${axis} ${position}，${agent ? 'AI' : '用户'}：${r.error || '删了'} → ${JSON.stringify(got)}`)
+    }
+    assert.equal(problems.join('\n'), '')
+  })
+  await check('同一份文档里删过带编号的行又撤销：有合并的表照样认得出，没碰到合并的列照删', async () => {
+    const problems = []
+    for (const [name, position, refused] of [['横着合并', 1, true], ['横着合并', 3, false], ['每行格数相同但错开', 1, true], ['格数相同四列错开', 2, true], ['错开又有竖着合并', 2, true]]) for (const agent of [true, false]) {
+      const other = TABLES[name], twin = cells(other).map(l => l.map(c => c.t + '乙'))   // as many cells a row, nothing merged
+      await load(tableXml(withFields(FIELDS.编号, 'b')) + para('') + (other.every(l => l.length === other[0].length) ? tableXml(twin) + para('') : '') + tableXml(other))
+      await ok('table_delete_row', { tableIndex: 0, position: 3 })
+      await ok('undo')
+      const before = (await save()).xml, r = await call('table_delete_col', { tableIndex: other.every(l => l.length === other[0].length) ? 2 : 1, position, ...(agent ? { __agent: true } : {}) }), after = (await save()).xml
+      if (refused ? r.code !== 'TABLE_MERGED_CELLS' || after !== before : !r.success || JSON.stringify(tablesIn(after).pop()) !== JSON.stringify(savedTable(tableXml(withoutCols(other, position - 1, 1).rows)).map(l => l.map(c => c.t.slice(0, 2))))) problems.push(`${name} 删第 ${position} 列，${agent ? 'AI' : '用户'}：${r.error || '删了'} → ${JSON.stringify(tablesIn(after).pop())}`)
+    }
+    assert.equal(problems.join('\n'), '')
+  })
+  await check('同一份文档里删过带编号的行又撤销：各种没有合并的表，删列照删', async () => {
+    const problems = [], ragged = [[H('A1', 2), H('B1', 2), 'C1'], [H('A2', 3), 'B2', 'C2'], ['A3', H('B3', 3), 'C3']], first = tableXml(withFields(FIELDS.编号, 'b')) + para('')
+    const struck = tableXml(plainTwo).replace(/(<w:tr>)((?:(?!<w:tr>).)*x2)/s, `$1<w:trPr><w:del w:id="70" ${MARK}/></w:trPr>$2`)
+    const SAMPLES = {
+      边线略不齐: [first + tableXml(ragged, [2900, 100, 200, 1800, 2500])],
+      里面的表: [first + tableXml([['p1', { t: '', s: 1, xml: para(run('p2')) + tableXml(plainTwo) + para('') }], ['p3', 'p4']])],
+      页眉里的表: [first, tableXml(plainTwo)],
+      有一行已标删: [first + struck],
+      两张一样的表: [first + tableXml(plainTwo) + para('') + tableXml(plainTwo)],
+    }
+    for (const [name, [content, header]] of Object.entries(SAMPLES)) for (const agent of [true, false]) {
+      await load(content, { header })
+      const key = name === '边线略不齐' ? 'A2' : 'x2', at = []
+      for (let i = 0; i < 4; i++) at.push(JSON.stringify(await call('table_read', { tableIndex: i })))
+      const tableIndex = at.findIndex(t => t.includes(key) && !t.includes('p1')), numbered = at.findIndex(t => t.includes('a1'))
+      await ok('table_delete_row', { tableIndex: numbered, position: 3 })
+      await ok('undo')
+      const r = await call('table_delete_col', { tableIndex, position: 1, ...(agent ? { __agent: true } : {}) }), left = JSON.stringify(await call('table_read', { tableIndex }))
+      await save()
+      if (!r.success || left.includes(key) || !left.includes(key === 'A2' ? 'B2' : 'y2')) problems.push(`${name}，${agent ? 'AI' : '用户'}：${r.error || '删了'} → ${left.slice(0, 200)}`)
+    }
+    assert.equal(problems.join('\n'), '')
+  })
+  await check('删过带编号的行又撤销，某行前面或后面少一格的表：和没撤销过时一样', async () => {
+    const skip = k => tableXml([['x1', 'y1', 'z1'], k === 'gridBefore' ? ['y2', 'z2'] : ['x2', 'y2'], ['x3', 'y3', 'z3']]).replace(/(<w:tr>)((?:(?!<w:tr>).)*y2)/s, `$1<w:trPr><w:${k} w:val="1"/></w:trPr>$2`)
+    const problems = []
+    for (const kind of ['gridBefore', 'gridAfter']) for (const position of [1, 2, 3]) for (const agent of [true, false]) {
+      const seen = []
+      for (const undone of [false, true]) {
+        await load(tableXml(withFields(FIELDS.编号, 'b')) + para('') + skip(kind))
+        if (undone) { await ok('table_delete_row', { tableIndex: 0, position: 3 }); await ok('undo') }
+        const r = await call('table_delete_col', { tableIndex: 1, position, ...(agent ? { __agent: true } : {}) })
+        seen.push(JSON.stringify([r.success, r.code, tablesIn((await save()).xml)[1]]))
+      }
+      if (seen[0] !== seen[1]) problems.push(`${kind} 删第 ${position} 列，${agent ? 'AI' : '用户'}：${seen.join(' → ')}`)
+    }
+    assert.equal(problems.join('\n'), '')
+  })
+  await check('只在正文里删掉一段带编号、带交叉引用的字又撤销：没有合并的表删列照删', async () => {
+    const problems = []
+    for (const what of ['编号', '交叉引用']) for (const agent of [true, false]) {
+      await load(para(target) + para(run('正文') + FIELDS[what](1)) + tableXml(plainTwo))
+      await ok('set_track_changes', { on: false })
+      let index = 0
+      while (!(await call('get_paragraph', { index })).text.startsWith('正文')) index++
+      await ok('select_paragraph', { index })
+      await ok('delete_backward')
+      assert.ok(!(await save()).xml.includes('正文'))
+      await ok('undo')
+      assert.ok((await save()).xml.includes('正文'))
+      const r = await call('table_delete_col', { tableIndex: 0, position: 1, ...(agent ? { __agent: true } : {}) }), got = JSON.stringify(tablesIn((await save()).xml)[0])
+      if (!r.success || got !== JSON.stringify(plainTwo.map(l => l.slice(1)))) problems.push(`${what}，${agent ? 'AI' : '用户'}：${r.error || '删了'} → ${got}`)
+    }
+    assert.equal(problems.join('\n'), '')
+  })
+  await check('删过带编号的行又撤销，两张表的字一样、只有一张合并错开：不多删', async () => {
+    const merged = [['k1', H('k2', 2)], [H('m1', 2), 'm2'], ['n1', H('n2', 2)]], plain = merged.map(l => l.map(c => c.t || c))
+    for (const agent of [true, false]) for (const which of [1, 2]) {
+      await load(tableXml(withFields(FIELDS.编号, 'b')) + para('') + tableXml(merged) + para('') + tableXml(plain))
+      await ok('table_delete_row', { tableIndex: 0, position: 3 })
+      await ok('undo')
+      const before = (await save()).xml, r = await call('table_delete_col', { tableIndex: which, position: 1, ...(agent ? { __agent: true } : {}) }), after = (await save()).xml
+      if (r.success) { assert.equal(which, 2); assert.deepEqual(tablesIn(after)[2], plain.map(l => l.slice(1))) } else { assert.equal(r.code, 'TABLE_MERGED_CELLS'); assert.equal(after, before) }
     }
   })
+  const textBox = content => `<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" style="width:120pt;height:60pt" type="#_x0000_t202"><v:textbox><w:txbxContent>${content}${para('')}</w:txbxContent></v:textbox></v:shape></w:pict></w:r>`
+  const drawn = content => `<w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" Requires="wps"><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="1500000" cy="700000"/><wp:docPr id="7" name="box"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1500000" cy="700000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent>${content}${para('')}</w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Choice></mc:AlternateContent></w:r>`
+  for (const [kind, box] of Object.entries({ VML: textBox, DrawingML: drawn })) {
+    const boxed = { t: '', s: 1, xml: para(run('b3') + box(tableXml([['i1', 'i2'], ['i3', 'i4']]))) }
+    await check(kind + '：格子里有文本框，文本框里有一张表，另一行有合并：哪一行哪一列都不删，文件不变，照样存得了', async () => {
+      await load([['a1', 'b1', 'c1'], [H('小计', 2), 'c2'], ['a3', boxed, 'c3']])
+      const tableIndex = JSON.stringify(await call('table_read', { tableIndex: 0 })).includes('"a1"') ? 0 : 1, before = await save()
+      for (const agent of [true, false]) for (const [axis, position] of [['col', 1], ['col', 2], ['col', 3], ['row', 1], ['row', 2], ['row', 3]]) {
+        const r = await call('table_delete_' + axis, { tableIndex, position, ...(agent ? { __agent: true } : { row: 1 }) })
+        assert.deepEqual([r.success, r.code], [false, 'TABLE_MERGED_CELLS'], axis + position + JSON.stringify(r))
+        assert.equal((await save()).xml, before.xml)
+      }
+    })
+    await check(kind + '：格子里有文本框，文本框里有一张表，没有合并：行列照删，照样存得了', async () => {
+      for (const agent of [true, false]) for (const [axis, position, gone] of [['col', 1, 'a'], ['col', 2, 'b'], ['row', 1, '1'], ['row', 3, '3']]) {
+        await load([['a1', 'b1', 'c1'], ['a2', 'b2', 'c2'], ['a3', boxed, 'c3']])
+        const tableIndex = JSON.stringify(await call('table_read', { tableIndex: 0 })).includes('"a1"') ? 0 : 1
+        await ok('table_delete_' + axis, { tableIndex, position, ...(agent ? { __agent: true } : { row: 1 }) })
+        const { xml } = await save(), names = ['a1', 'b1', 'c1', 'a2', 'b2', 'c2', 'a3', 'b3', 'c3']
+        assert.deepEqual(names.filter(t => xml.includes('>' + t + '<')), names.filter(t => !t.includes(gone)), axis + position)
+      }
+    })
+  }
 
   // ---- Reading: the confirmation card shows only the position when the reply has a note ----
   await check('读表：有合并单元格的都注明，列数按最宽的一行', async () => {
