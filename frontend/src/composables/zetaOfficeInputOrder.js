@@ -25,6 +25,9 @@
 //     typed after it is refused until the document is pressed, never written at the old place.
 //   - The engine's own right-button menu takes the click that closes it. Next to the menu, that click is made again on the
 //     document; on an item, it is not about the caret and nothing waits for it. Cannot be told: refused, as above.
+//   - The search box looks while the user types in it, and every result moves the caret. Once the document has been
+//     pressed or typed in, a search asked for before that is not made (search), and "Replace" does not take the selection
+//     for what was found (movedSince). A press during a search waits for its end.
 //   - Saving and closing wait for what is held here (emptyBy), or hear that it is not in the document yet.
 //   - A click that can no longer be replayed where it was made (the page changed size, the page goes away) is dropped
 //     and the user is told.
@@ -91,8 +94,10 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
   let lastDown = { at: -Infinity, x: 0, y: 0 }
   let points = []             // where the outstanding clicks were pressed
   let lost = null             // { count, points, gone }: the last click on the text did not reach Writer
+  let pressedKeyAt = -Infinity // the last key on this page
   let menu = null             // { before, open }: the right button was used here and no click has arrived since
-  let holds = 0               // something else is moving text or the caret (a dragged selection)
+  let holds = 0               // something else is moving text or the caret (a dragged selection, a search)
+  let searches = 0            // of those, the searches: nothing of the user's is in them, saving does not wait
   let waiting = ''
   let waitTimer = 0, spaceTimer = 0
   let disposed = false
@@ -136,6 +141,21 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     const done = () => { holds--; pump() }
     Promise.resolve(until).then(done, done)
   }
+  /** The user has gone back to the document since: pressed it (known here or taken by a dialog) or typed in it. */
+  const movedSince = at => pressedKeyAt > at || (missedAt !== Infinity && missedAt > at) || presses.some(p => p.doc && p.got > at)
+  /** A search in the document, which selects what it finds. at: when the user asked for it, in this page's event time.
+   *  null: not made, the user has gone back to the document since. */
+  async function search(at, command) {
+    if (movedSince(at)) return null
+    holds++; searches++
+    try {
+      const result = await command()
+      if (result && result.outcomeUnknown) await engineAnswers()
+      if (result && result.success !== false && (missedAt === Infinity || missedAt <= at)) caretPlaced()
+      return result
+    } finally { holds--; searches--; pump() }
+  }
+  function caretPlaced() { lost = null; missedAt = Infinity }
   // only what was typed for this click: commands behind a later click have that one to go by
   function refuseHead() {
     while (queue.length && queue[0].run) queue.shift().resolve({ ...REFUSED })
@@ -271,7 +291,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     if (since || !last.doc || last.at > q.at - HOST_CLOCK_MS || last.at <= q.press + HOST_CLOCK_MS) return 'unclear'
     return 'here'
   }
-  const keysHeld = () => holds > 0 || asked.some(q => !q.box) || queue.some(q => q.run || q.mouse.late)
+  const keysHeld = () => holds > searches || asked.some(q => !q.box) || queue.some(q => q.run || q.mouse.late)
   /** false: at that time (Date.now) keys still wait here. true: all of them are with the engine, or were refused. */
   async function emptyBy(time) {
     while (!disposed && keysHeld()) {
@@ -461,6 +481,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
   function onKey(e) {
     if (!e.isTrusted || /^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) return
     forgetMenu()
+    pressedKeyAt = e.timeStamp
     const ime = e.isComposing || e.keyCode === 229
     if (!(ime && typedAt && typedAt.ime)) typedAt = { at: e.timeStamp, ime } // a composition counts from its first key
   }
@@ -481,11 +502,13 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
   return {
     run,
     hold,
+    search,
+    movedSince,
     hostKey,
     askKey,
     emptyBy,
-    /** The caret was put somewhere on purpose (a file was loaded, a search result selected): no click to wait for. */
-    caretPlaced() { lost = null; missedAt = Infinity },
+    /** The caret was put somewhere on purpose (a file was loaded, a cell selected): no click to wait for. */
+    caretPlaced,
     /** at: this page's event time; Infinity: the user has pressed something else since */
     pressMissed(at) { if (at === Infinity || !presses.some(p => p.doc && p.at > at)) missedAt = at },
     destroy() {

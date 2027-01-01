@@ -754,6 +754,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       const take = () => { window.focus(); overlay?.focus() }
       if (focusGuard) focusGuard.allow(take) // the user pressed in the document: the keyboard belongs here
       else take()
+      overlay?.expectKeys?.()
     },
     onWaiting: (waiting) => hostTransport.send({ __lo: 'lo-relay', type: 'input-waiting', ...waiting }),
     onClickLost: () => hostTransport.send({ __lo: 'lo-relay', type: 'click-lost' }),
@@ -766,12 +767,14 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
   takeHostKey = ({ ask, key, text, at, press, focus, box }) => {
     const [action, params] = text ? ['insert_at_cursor', { text, replaceSelection: true }] : HOST_KEYS[key] || []
     const write = action && { action, text, run: id => runCommand(action, { ...params, ...(id ? { __typed: id } : {}) }) }
-    const when = { at: here(at), press: here(press) }
+    const when = { at: here(at), press: press === undefined ? undefined : here(press) } // not given: the document's as it is
     if (ask) inputOrder.askKey({ ...when, focus: here(focus), write, box }, found => tellKeyOwner(ask, found))
     else inputOrder.hostKey({ ...write, ...when })
   }
   takeMissedPress = at => inputOrder.pressMissed(at ? here(at) : Infinity)
-  endpoint.executor.executeCommand = (action, params, callOpts) => isOrderedInput(action, params)
+  endpoint.executor.executeCommand = (action, params, callOpts) => action === 'replace_selection' && params?.askedAt && inputOrder.movedSince(here(params.askedAt))
+    ? Promise.resolve({ success: true, superseded: true }) // "Replace": the selection is not what the search found any more
+    : isOrderedInput(action, params)
     ? inputOrder.run(id => runCommand(action, id ? { ...params, __typed: id } : params, callOpts), { action, text: params?.text }) : runCommand(action, params, callOpts)
   const runCommand = async (action, params, callOpts) => {
     if (action === 'get_doc_kind' && params?.settle) { // saving or closing: first what has not reached the engine
@@ -797,8 +800,11 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
     reviewHover.suspend()
     commentShading.suspend(action)
     try {
-      const res = await executeWithReview(action, params, callOpts)
-      if (['load_document', 'set_selection', 'select_paragraph', 'find_navigate'].includes(action) && !params?.__agent && res?.success !== false) inputOrder.caretPlaced()
+      const send = () => executeWithReview(action, params, callOpts)
+      const res = action === 'find_navigate' && !params?.__agent
+        ? await inputOrder.search(params?.askedAt ? here(params.askedAt) : performance.now(), send) : await send()
+      if (!res && action === 'find_navigate') return { success: true, found: false, superseded: true }
+      if (['load_document', 'set_selection', 'select_paragraph'].includes(action) && !params?.__agent && res?.success !== false) inputOrder.caretPlaced()
       if (action === 'set_selection' || action === 'select_paragraph' || action === 'find_navigate') {
         selectionDrag?.refreshSelection(20)
       }

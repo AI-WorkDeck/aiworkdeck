@@ -110,13 +110,13 @@ function dispatchInput(win, target, data, init = {}) {
 test('deactivating overlay blocks post-switch IME & Qt canvas keys (Word/Excel/PPT) while allowing pre-switch in-flight key to finish in old file', () => {
   const env = mountOverlayInDom()
   try {
-    const nowWall = performance.timeOrigin + performance.now()
+    const now = performance.now(), nowWall = performance.timeOrigin + now
     // Simulate deactivation happening at nowWall
     env.overlay.setActive(false, { epoch: 1, deactivatedAtWallMs: nowWall })
     assert.equal(env.overlay.element.disabled, true, 'overlay input must be disabled when inactive')
 
     // A key physically pressed BEFORE the switch (30ms earlier) still belongs to the old file
-    const preSwitchTs = Math.max(1, performance.now() - 30)
+    const preSwitchTs = Math.max(1, now - 30)
     dispatchInput(env.window, env.overlay.element, 'P', { timeStamp: preSwitchTs })
     assert.deepEqual(env.commits, ['P'], 'in-flight key pressed before leaving must finish landing in old file')
 
@@ -2100,4 +2100,27 @@ test('LibreOfficeEditor, editor-main, and project-overview wire active cutoff, f
   assert.match(OVERVIEW_VUE, /v-for="sp in libreHiddenSpares"[\s\S]*?:active="false"/, 'hidden spares must be marked active=false')
   assert.match(OVERVIEW_VUE, /:pane-focused="!splitMode \|\| focusedPane === 'left'"/, 'left pane must pass paneFocused')
   assert.match(OVERVIEW_VUE, /:pane-focused="splitMode && focusedPane === 'right'"/, 'right pane must pass paneFocused')
+})
+
+test('a press that is held back brings the keyboard to the canvas: the first letter is not left to Qt (dev-board#3203)', async () => {
+  const env = mountOverlayInDom()
+  try {
+    await new Promise(r => setTimeout(r, 20)) // the overlay takes the first moment after it is mounted
+    env.canvas.focus()
+    dispatchKey(env.window, env.canvas, 'w')
+    assert.deepEqual([env.qtCanvasKeys, env.commits], [['w'], []], 'without notice the canvas keeps its keys')
+    env.overlay.expectKeys()
+    dispatchKey(env.window, env.canvas, 'a')
+    assert.deepEqual([env.qtCanvasKeys, env.commits], [['w'], ['a']])
+    assert.equal(env.window.document.activeElement, env.overlay.element, 'and the next ones land where they belong')
+    // coming back from the page around it, the input has the keyboard for a moment before the canvas
+    env.canvas.focus(); env.overlay.expectKeys(); env.overlay.element.focus(); env.canvas.focus()
+    dispatchKey(env.window, env.canvas, 'b')
+    assert.deepEqual([env.qtCanvasKeys, env.commits], [['w'], ['a', 'b']])
+    // the engine's own menu keeps the keyboard
+    env.canvas.dispatchEvent(new env.window.MouseEvent('contextmenu', { bubbles: true }))
+    env.overlay.expectKeys()
+    dispatchKey(env.window, env.canvas, 'z')
+    assert.deepEqual(env.commits, ['a', 'b'])
+  } finally { env.cleanup() }
 })

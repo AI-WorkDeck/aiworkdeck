@@ -368,6 +368,26 @@ test('a dialog over there took the press on the document: nothing typed after it
   await t.type('p', 720); assert.equal(t.log.at(-1), 'p', 'the word of it came after a later press on the document')
 })
 
+test('a search asked for before the user went back to the document is not made; a press during one waits for its end', async () => {
+  const find = (t, at, wait) => t.order.search(at, async () => { t.log.push('found'); if (wait) await wait; return { success: true } })
+  const t = setup()
+  assert.equal((await find(t, 100)).success, true)
+  t.mouse('mousedown', 7, { timeStamp: 190 }); t.mouse('mouseup', 7, { timeStamp: 195 }); await tick(5)
+  assert.ok(await find(t, performance.now() + 1000), 'asked for after the press')
+  assert.equal(await find(t, 200), null, 'the press was made before it and came here after it')
+  const u = setup(); await u.type('a', 300)
+  assert.equal(await find(u, 250), null); assert.ok(await find(u, 350))
+  u.order.pressMissed(400); assert.equal(await find(u, 380), null); assert.equal((await u.type('b', 410)).refused, true, 'that press is still missing')
+  const v = setup(); let end
+  const found = find(v, performance.now(), new Promise(r => { end = r })); v.click(7); const typed = v.type('n'); await tick(5)
+  assert.deepEqual(v.log, ['found']); end(); await found; await typed
+  assert.deepEqual(v.log, ['found', 'down@7', 'up@7', 'n'])
+  const r = setup(), found1 = performance.now(); assert.equal(r.order.movedSince(found1), false)
+  await tick(2); r.click(7); assert.equal(r.order.movedSince(found1), true, 'what was found is not what is selected now')
+  assert.equal(r.order.movedSince(performance.now() + 1), false)
+  const w = setup(); find(w, 0, new Promise(() => {})); assert.equal(await w.order.emptyBy(Date.now()), true, 'saving does not wait for a search')
+})
+
 // ---- the engine's own right-button menu: drawn in the canvas, and it takes the click that closes it ----
 // A page 80 by 60 squares; a menu at columns 20-45, rows 10-40, white with a frame and two lines of text.
 function picture({ menu = false, caret = false, selected = false } = {}) {

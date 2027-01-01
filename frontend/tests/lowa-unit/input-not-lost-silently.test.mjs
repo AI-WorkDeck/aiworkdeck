@@ -7,13 +7,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as loadFailure from '../../src/utils/editorLoadFailure.js'
 import { createTypingLedger, keyMayChangeText } from '../../src/utils/unsavedTyping.js'
-import { eventWall, keyAtControl } from '../../src/utils/hostKeyOwner.js'
+import { JSDOM } from 'jsdom'
+import { createHostPressWatch, eventWall, keyAtControl, onNotice } from '../../src/utils/hostKeyOwner.js'
 
 const source = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
 const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
   .replace(/^import OfficeNavigation .*$/m, 'const OfficeNavigation = {}')
   .replace(/^import .*$/gm, '').replace(/export default \{/, 'return {')
-const scope = { ...loadFailure, createTypingLedger, keyMayChangeText, eventWall, keyAtControl, pressMissedDocument: e => !!e.target.mask, documentPressed() {}, ReviewPanel: null, EditorToolbar: null, EvidenceStaleBar: null,
+const scope = { ...loadFailure, createTypingLedger, keyMayChangeText, eventWall, keyAtControl, onNotice, pressMissedDocument: e => !!e.target.mask, documentPressed() {}, ReviewPanel: null, EditorToolbar: null, EvidenceStaleBar: null,
   editNotAppliedNotice: () => ({ title: 'not applied', reason: 'click first' }),
   uni: { $emit() {}, showToast() {} }, host: { zetaoffice: { getEditor: async () => ({}) } } }
 const options = new Function(...Object.keys(scope), body)(...Object.values(scope))
@@ -97,8 +98,9 @@ test('the keyboard is on the page around the document: the character is handed t
   vm.canWrite = false; key({}); vm.canWrite = true; key({ key: 'Enter' })
   assert.equal(vm.inputError, ''); assert.equal(vm.focused, 0)
   const sent = []; vm._transportSend = m => sent.push(m)
-  vm.handleHostPagePointerDown({ button: 0, target: {}, timeStamp: performance.now() - 40 })
-  key({ timeStamp: performance.now() - 10 }); key({ key: 'Enter', timeStamp: performance.now() })
+  const now = performance.now()
+  vm.handleHostPagePointerDown({ button: 0, target: {}, timeStamp: now - 40 })
+  key({ timeStamp: now - 10 }); key({ key: 'Enter', timeStamp: performance.now() })
   assert.deepEqual(sent.map(m => m.type + ':' + m.key + ':' + m.text), ['host-key:z:z', 'host-key:Enter:'])
   assert.ok(Math.abs(sent[0].at - sent[0].press - 30) < 15, sent[0].at - sent[0].press + ' ms: when the key and the press before it were made')
   assert.equal(vm.inputError, ''); assert.equal(vm.focused, 2)
@@ -193,4 +195,26 @@ test('a click on the dark part of a dialog, over the document: what is typed the
   vm.closeInputError(); at({ control: true }); assert.equal(sent.at(-1).at, 0); say(key('a').ask, {}); assert.equal(vm.inputError, '', 'a button was pressed: its key')
   at(mask); key('Tab'); say(key('b').ask, {}); assert.equal(vm.inputError, '', 'Tab: the user moved the keyboard there')
   at(mask); vm.say({ type: 'pointer', down: true }); say(key('c').ask, {}); assert.equal(vm.inputError, '', 'the document was pressed')
+})
+
+// What is said above the document belongs to it: in the row under the toolbar, or over the top of the page.
+for (const where of ['enr', 'libre-canvas-notices']) test(`a button of a notice was clicked (${where}): what is typed next is the document's, wherever the keyboard was before; a box beside it and Space on the button keep theirs`, t => {
+  const was = globalThis.document, { window } = new JSDOM(`<div id="list" tabindex="0"></div><div id="ed"><div class="${where}"><button>Details</button><input></div></div>`), doc = window.document
+  t.after(() => { globalThis.document = was; window.close() }); globalThis.document = doc
+  const vm = editor(t), sent = [], [details, box, list] = ['button', 'input', '#list'].map(q => doc.querySelector(q))
+  const now = (type, target, o) => ({ type, target, isTrusted: true, timeStamp: performance.now(), preventDefault() { this.defaultPrevented = true }, stopPropagation() {}, ...o })
+  const on = {}, watch = createHostPressWatch({ document: doc, addEventListener: (k, f) => { on[k] = f }, removeEventListener() {} }, () => false)
+  Object.assign(vm, { $el: doc.getElementById('ed'), webviewEl: null, isEditorOpenFailed: () => false, _transportSend: m => sent.push(m), _hostPressWatch: watch, _inputHandoff: { captureKeyEvent: () => ({ handled: false }), isReplaying: () => false },
+    isInteractiveFocusOutsideEditor: el => el !== doc.body })
+  const press = el => { const e = now('pointerdown', el, { button: 0 }); on.pointerdown(e); vm.handleHostPagePointerDown(e); el.focus(); on.focus({ target: el }); mock.timers.tick(1) }
+  const key = k => { const el = doc.activeElement, e = now('keydown', el, { key: k }); on.keydown(e); vm.handleHostPageKeyDown(e); mock.timers.tick(1); return sent.at(-1) }
+  press(list); const before = watch.times().press; assert.ok(before)
+  press(details); assert.equal(watch.times().press, before, 'not a press outside the document')
+  const space = key(' '); assert.ok(space.ask && !space.key, 'Space: the button\'s'); assert.equal(doc.activeElement, details)
+  for (const k of 'ab') { const m = key(k); assert.deepEqual([m.type, m.text, m.ask, m.press], ['host-key', k, undefined, undefined], 'in its turn, without waiting for a click') }
+  assert.equal(doc.activeElement, doc.body); assert.equal(vm.inputError, '')
+  press(box); const typed = key('c'); assert.ok(typed.ask && typed.box && !typed.text, 'a box keeps its text'); assert.ok(watch.times().press >= before)
+  press(details); key('Tab'); list.focus(); assert.ok(key('d').ask, 'the keyboard was taken elsewhere')
+  details.focus(); assert.ok(key('e').ask, 'reached with Tab it keeps the keyboard')
+  vm.$refs = { noticeRow: { isReturningFocus: () => true } }; let armed = 0; vm.armAfterToolbar = () => { armed++ }; doc.activeElement.blur(); key('f'); assert.equal(armed, 1, 'the row is giving the keyboard back')
 })

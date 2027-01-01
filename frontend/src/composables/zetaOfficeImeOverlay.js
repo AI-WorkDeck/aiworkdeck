@@ -531,8 +531,10 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
   let nativeMenuOpen = false
   let clickHandoff = false
   let clickHandoffTimer = null
+  let pressHeld = false
   const clearClickHandoff = () => {
     clickHandoff = false
+    pressHeld = false
     if (clickHandoffTimer) { clearTimeout(clickHandoffTimer); clickHandoffTimer = null }
   }
   const armClickHandoff = (ms = 250) => {
@@ -546,7 +548,8 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     || e.key === 'F10'
     || (!isMac && ((e.key === 'Alt' && !e.ctrlKey && !e.metaKey) || (e.altKey && !e.ctrlKey && !e.metaKey && !ARROW_DIR[e.key])))
   )
-  const onInputFocus = () => { nativeMenuOpen = false; clearClickHandoff() }
+  // Coming back to this page focuses the input first and the canvas right after it: a held press still expects its keys.
+  const onInputFocus = () => { nativeMenuOpen = false; if (!pressHeld) clearClickHandoff() }
   input.addEventListener('focus', onInputFocus)
 
   // Clipboard: the document selection lives in LO (not the DOM), so native
@@ -968,6 +971,9 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
   return {
     element: input,
     focus,
+    /** A press on the document is being held back, this overlay does not see it. It brings the keyboard to the canvas
+     *  all the same: a letter typed before focus() has moved it on is taken from there, not left to the engine. */
+    expectKeys() { if (!disposed && active && !nativeMenuOpen) { armClickHandoff(250); pressHeld = true } },
     setActive,
     isComposing: () => composing,
     /** resolves when every character pressed so far has arrived, or the user was told */
