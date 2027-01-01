@@ -128,6 +128,10 @@ export default {
     "databaseUnreadable": "Không thể mở cơ sở dữ liệu trên máy tính này. Ứng dụng không xóa nội dung và cũng không thay thế tệp gốc.",
     "databaseFile": "Vị trí cơ sở dữ liệu:",
     "databaseBackups": "Vị trí bản sao lưu:",
-    "databaseNoBackup": "Chưa có bản sao lưu nào."
+    "databaseNoBackup": "Chưa có bản sao lưu nào.",
+    "databaseCopying": "Đang sao lưu dữ liệu của bạn. Vui lòng không đóng ứng dụng",
+    "databaseNoSpace": "Cần sao lưu dữ liệu của bạn trước khi mở, nhưng ổ đĩa còn thiếu {size} dung lượng trống. Hãy giải phóng dung lượng rồi mở lại ứng dụng. Dữ liệu của bạn chưa bị thay đổi.",
+    "databaseCopyFailed": "Cần sao lưu dữ liệu của bạn trước khi mở, nhưng lần sao lưu này không thành công. Dữ liệu của bạn chưa bị thay đổi. Bạn có thể thử lại.",
+    "databaseFolder": "Cần sao lưu dữ liệu của bạn trước khi mở, nhưng không thể dùng thư mục sao lưu. Hãy đổi tên hoặc di chuyển mục ở vị trí bên dưới rồi mở lại ứng dụng. Ứng dụng sẽ tạo thư mục mới. Dữ liệu của bạn chưa bị thay đổi."
   }
 }

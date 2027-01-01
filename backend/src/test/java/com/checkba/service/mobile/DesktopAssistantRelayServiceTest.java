@@ -6,6 +6,7 @@ import com.checkba.config.AiModelProperties;
 import com.checkba.controller.ai.AiAgentController.AgentChatRequest;
 import com.checkba.model.entity.*;
 import com.checkba.repository.*;
+import com.checkba.service.assignment.AssignmentTexts;
 import com.checkba.service.LangText;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.ProjectAiMessageService;
@@ -665,6 +666,53 @@ class DesktopAssistantRelayServiceTest {
         assertEquals("assistant:违约金2,265元。", texts(history).get(1));
         assertFalse(history.toString().contains("请核对"), "nowhere in what the phone gets");
         assertTrue(messageRows.findAll().stream().noneMatch(m -> m.getContent().contains("请核对")));
+    }
+
+    /** 手机没有回答下方那一行的位置：说法条的接在回答后面一起给，金额的照旧不给；取几次都一样，存下来的正文里没有。 */
+    @Test
+    void theNoteAboutTheLawFollowsTheAnswerOnThePhone() {
+        String amount = "请核对：下列金额没有在文件里找到。";
+        List<String> laws = new ArrayList<>();
+        for (String text : List.of("违约金过高的，可以请求法院酌减。", "違約金過高的，可以請求法院酌減。", "Excessive liquidated damages may be reduced by a court.")) {
+            laws.add(AssignmentTexts.legalSourceNotice(text, List.of("《民法典》第585条"), List.of()));
+            laws.add(AssignmentTexts.legalCheckUnfinishedNotice(text));
+            laws.add(AssignmentTexts.lawContentMismatchNotice(text, List.of("30%")));
+        }
+        laws.addAll(List.of("这次没能查成下列法条，请自行核实后再引用：《民法典》第585条。", "這次沒能查成下列法條，請自行核實後再引用：《民法典》第585條。",
+                "These provisions could not be looked up this time. Please verify them yourself before relying on them: Article 585 of the Civil Code."));
+        laws.add(laws.get(0) + "\n" + laws.get(2));
+        String conversation = null;
+        List<String> expected = new ArrayList<>();
+        for (int i = 0; i < laws.size(); i++) {
+            conversation = send("req-" + i, conversation, "违约金多少？");
+            messages.upsertAssistantMessage(String.valueOf(assistant.getHomeProjectId()), alice, conversation, null,
+                    "<final>可以请求酌减。</final>", null, null, i % 2 == 0 ? laws.get(i) : amount + "\n" + laws.get(i));
+            states.mark(conversation, AgentRunStateService.RunStatus.FINISHED);
+            active.remove(conversation);
+            expected.add("user:违约金多少？");
+            expected.add("assistant:可以请求酌减。\n\n" + laws.get(i));
+        }
+        for (int again = 0; again < 3; again++) {
+            JsonNode history = data("CHAT_HISTORY", "conversationId", conversation);
+            assertEquals(expected, texts(history));
+            assertFalse(history.toString().contains(amount));
+            history.path("messages").forEach(m -> assertFalse(m.path("truncated").asBoolean()));
+        }
+        assertTrue(messageRows.findAll().stream().noneMatch(m -> laws.stream().anyMatch(m.getContent()::contains)), "never saved into the answer");
+    }
+
+    @Test
+    void aLongAnswerIsCutBeforeTheNoteAboutTheLawIs() {
+        String law = AssignmentTexts.legalCheckUnfinishedNotice("长");
+        String conversation = send("req-1", null, "逐条说");
+        messages.upsertAssistantMessage(String.valueOf(assistant.getHomeProjectId()), alice, conversation, null,
+                "<final>" + "长".repeat(20_000) + "</final>", null, null, law);
+        states.mark(conversation, AgentRunStateService.RunStatus.FINISHED);
+        active.remove(conversation);
+        JsonNode answer = data("CHAT_HISTORY", "conversationId", conversation).path("messages").get(1);
+        assertEquals(20_000, answer.path("text").asText().length());
+        assertTrue(answer.path("text").asText().endsWith("长\n\n" + law));
+        assertTrue(answer.path("truncated").asBoolean());
     }
 
     @Test
