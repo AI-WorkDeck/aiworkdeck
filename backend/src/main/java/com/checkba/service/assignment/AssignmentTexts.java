@@ -380,9 +380,9 @@ public final class AssignmentTexts {
         java.util.List<String> some = details.subList(0, shown);
         String zh = "（" + String.join("；", some) + (more ? "等）" : "）");
         return inTextLanguage(language,
-                "请核对条文内容：回答中以下内容与本轮查到的条文原文对不上，请以原文为准。" + zh,
-                "請核對條文內容：回答中以下內容與本輪查到的條文原文對不上，請以原文為準。" + zh,
-                "Please check the statute text: the following details in the answer do not match the provisions retrieved in this run; please rely on the official text. ("
+                "请核对条文内容：回答中以下内容与本轮查到的条文对不上，引用前请打开原文核对。" + zh,
+                "請核對條文內容：回答中以下內容與本輪查到的條文對不上，引用前請打開原文核對。" + zh,
+                "Please check the statute text: the following details in the answer do not match the provisions retrieved in this run; open the official text and check it before citing. ("
                         + String.join("; ", some) + (more ? "; and others)" : ")"));
     }
 
