@@ -181,7 +181,8 @@ function installNotices() {
       ['author-prompt', '.libre-author-prompt', [() => set({ authorPromptNeeded: true }), () => set({ authorPromptError: long }), () => set({ authorPromptNeeded: false, authorPromptError: '' })]],
     ] : []),
     ['engine', '.libre-engine-notice', [() => set({ engineNotice: '编辑器已重新打开' }), () => set({ engineNotice: long }), () => set({ engineNotice: '' })]],
-    ['open-notice', '.libre-open-notice', [() => set({ openNotice: { kinds: ['comment'] } }), () => set({ openNotice: { kinds: ['text', 'revision', 'comment', 'link', 'picture', 'toc'], savedBefore: true } }), () => set({ openNotice: null })]],
+    ['open-notice', '.libre-open-notice', [() => set({ openNoticeClosed: false, openNotice: { kinds: ['comment'] } }), () => set({ openNotice: { kinds: ['text', 'revision', 'comment', 'link', 'picture', 'toc'], savedBefore: true } }),
+      () => set({ openNotice: { unverified: true } }), () => set({ openNotice: null, revisionsNotShown: true }), () => set({ revisionsNotShown: false })]],
     ['restart-tasks', '.restart-recovery, .status-bar .status-item', [() => { host.restartPendingTasks = [{ conversationId: 'a' }] }, () => { host.restartPendingTasks = 'abcdefghijklmnopq'.split('').map(conversationId => ({ conversationId })) }, () => { host.restartPendingTasks = [] }]],
     ['assistant', '.afb', [() => { host.assistants = [{ id: 'a', name: '合同助理' }] }, () => { host.activeFileLeft.savedToMatter = { fileId: 2, projectId: 2, projectName: '示例案件' } }, () => { host.assistants = []; host.activeFileLeft.savedToMatter = null }]],
   ]
@@ -191,21 +192,25 @@ function installNotices() {
   const close = async () => { for (const [, , steps] of each) await steps.at(-1)() }
   notices.push(['all-together', '.libre-engine-notice', [open, close]])
 
+  // every place the document has been since: one look per frame
+  const watch = () => {
+    const start = place(), seen = []
+    let on = true
+    const frame = () => { const now = place(); if (now !== (seen.at(-1) || start)) seen.push(now); if (on) requestAnimationFrame(frame) }
+    frame()
+    return () => { on = false; return seen }
+  }
   const place = () => { const r = document.querySelector('.libre-body').getBoundingClientRect(); return [r.top, r.height].join() }
   window.__qa = {
-    quiet: () => set(quiet), place, open, close, step: (name, i) => notices.find(n => n[0] === name)[2].at(i)(),
+    quiet: () => set(quiet), place, shown, watch: () => { window.__qa.stop = watch() }, open, close, step: (name, i) => notices.find(n => n[0] === name)[2].at(i)(),
     names: notices.map(n => n[0]),
     async walk() {
       const report = []
       for (const [name, selector, steps] of notices) {
-        const start = place(), seen = []
-        let on = true
-        const frame = () => { const now = place(); if (now !== (seen.at(-1) || start)) seen.push(now); if (on) requestAnimationFrame(frame) }
-        frame()
-        const missing = []
+        const start = place(), stop = watch(), missing = []
         for (const [i, step] of steps.entries()) { await step(); await settle(70); if (shown(selector) !== (i < steps.length - 1)) missing.push(i) }
-        await settle(40); on = false
-        report.push({ name, start, moved: seen, missing })
+        await settle(40)
+        report.push({ name, start, moved: stop(), missing })
       }
       return report
     },
@@ -216,7 +221,8 @@ function installNotices() {
     },
     // every button of the notices: can it be clicked where it is drawn?
     unreachable(within) {
-      return [...document.querySelectorAll(within)].filter(el => el.offsetHeight).filter(el => {
+      const all = [...document.querySelectorAll(within)].filter(el => el.offsetHeight)
+      return !all.length ? ['none found: ' + within] : all.filter(el => {
         el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
         return !(hit && (el === hit || el.contains(hit)))
@@ -267,6 +273,16 @@ try {
       check(!missing.length, `${kind} ${name}: the notice is on screen while it applies, gone after` + (missing.length ? `, wrong at step ${missing}` : ''))
     }
 
+    // closed by hand, with the notice's own button
+    for (const [name, selector] of [['not-applied', '.libre-not-applied'], ['engine', '.libre-engine-notice'], ['open-notice', '.libre-open-notice']]) {
+      await page.evaluate(n => window.__qa.step(n, 0), name); await wait(100)
+      await page.evaluate(() => window.__qa.watch())
+      await page.click(selector + ' uni-button'); await wait(100)
+      const moved = await page.evaluate(() => window.__qa.stop())
+      check(!moved.length && !await page.evaluate(s => window.__qa.shown(s), selector), `${kind} ${name}: its close button takes it away and the document stays where it is` + (moved.length ? `, moved to ${moved.join(' -> ')}` : ''))
+      await page.evaluate(n => window.__qa.step(n, -1), name)
+    }
+
     // the click itself: pressed while a notice comes, changes, goes
     for (const name of ['not-applied', 'loss', 'recovery', 'engine', 'restart-tasks', 'all-together']) {
       const last = name === 'all-together' ? [0, -1] : [0, 1, -1]
@@ -290,7 +306,7 @@ try {
       const before = await page.evaluate(() => window.__qa.place())
       await page.click('.enr-toggle'); await wait(100)
       check(await isOpen(), `${kind}: the list of notices opens when asked for`)
-      const stuck = await page.evaluate(() => window.__qa.unreachable('.enr-body button, .enr-body .prb-link, .enr-body .libre-author-prompt-btn'))
+      const stuck = await page.evaluate(() => window.__qa.unreachable('.enr-body button, .enr-body uni-button, .enr-body .prb-link, .enr-body .libre-author-prompt-btn, .enr-body .prb-btn, .enr-body .esb-btn, .enr-body .esb-link'))
       check(!stuck.length, `${kind}: every button in the list can be clicked` + (stuck.length ? ', not: ' + stuck : ''))
       await page.screenshot({ path: path.join(out, kind + '-open.png') })
       await clickDocument(); check(await isOpen(), `${kind}: the list stays still for the second half of a double click`)
