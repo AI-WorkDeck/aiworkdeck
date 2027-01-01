@@ -22,11 +22,15 @@
 1. **地址默认指本机，漏了就不启动。** 开关 `awd.test.local-only`（环境变量 `AWD_TEST_LOCAL_ONLY=true`），只给测试用，正式包不设。
    打开后 `LocalOnlyEnvironmentPostProcessor` 在建任何连接之前逐项看：官网账户、手机同步、案件库、反馈上传、使用统计、插件目录、技能目录、
    安装包目录、安装包撤销名单。有一项没设、又会落到内置的官方地址，或解析成本机以外的地址，就启动失败，报错里点名是哪几项、该设哪个变量。
-2. **不用代理**：`-Djava.net.useSystemProxies=false` 加 `NETWORK_PROXY_AUTO_REFRESH=false`。给 Maven 自己下载用的 `-Dhttps.proxyHost` 等
-   会被 surefire 传进测试进程，而且压过 argLine，所以测试开始前由 `NoProxyInTests` 清掉（代理会替我们查域名，第 3 层就拦不住了）。
+2. **不用代理**（代理会替我们查域名，第 3 层就拦不住了）：第 1 层的开关打开时，`LocalOnlyEnvironmentPostProcessor` 从启动起就清掉代理。
+   只靠启动参数不够：macOS 上 JVM 一启动就把系统代理写进 `http(s).proxyHost`，`-Djava.net.useSystemProxies=false` 挡不住，
+   `NETWORK_PROXY_AUTO_REFRESH=false` 只管以后的更换。清掉以后 `SystemProxyRefresher` 也不会再启用。**不打开开关就没有这一层**，
+   旧安装包没有这个开关，要另用系统沙盒只放行自己的端口。给 Maven 自己下载用的 `-Dhttps.proxyHost` 等会传进测试进程，
+   由 `NoProxyInTests` 在测试开始前清掉。
 3. **查不到外部域名**：`-Djdk.net.hosts.file=scripts/testing/loopback-hosts`，写死在代码里的地址也连不出去。它只管 JVM 自己，
    后端起的子进程（Chromium、Python）不受它管。
-   本机名也不在表里，`InetAddress.getLocalHost()` 会抛异常；数据库要用本机名，所以同时给 `-Dh2.bindAddress=127.0.0.1`。
+   本机名也不在表里，`InetAddress.getLocalHost()` 会抛异常，Java 连 `0.0.0.0` 也要先查它，所以假服务器的地址写 `127.0.0.1`；
+   要一个「看着不像本机」的地址就用表里的 `cloud-ai.test`。数据库要用本机名，所以同时给 `-Dh2.bindAddress=127.0.0.1`。
 
 - **从脚本起**：`scripts/testing/local-backend.mjs` 的 `backendEnv(port)` 已经带齐；shell 脚本用
   `settings=$(node scripts/testing/local-backend.mjs --env <端口>) && eval "$settings"`。用例自己有假服务器时，把那一项的变量写在它后面。
@@ -34,7 +38,7 @@
 - **`mvn test`**：`backend/pom.xml` 的 `test.local-only.args` 给 surefire 和 failsafe 都加了上面的参数，
   `LocalAddressesEnvironmentPostProcessor`（测试类路径）把各项地址默认成 `http://127.0.0.1:9`。用例要看内置的默认地址，
   就设 `awd.test.local-only=false` 和 `awd.test.local-addresses=false`（照 `SiteProbe`），并且不许真的发请求。
-- 守着的测试：`LocalOnlyStartTest`（每次只漏一项，逐项启动失败并点名）、`LocalOnlyTestJvmTest`（pom 里的参数真的生效）、
+- 守着的测试：`LocalOnlyStartTest`（每次只漏一项，逐项启动失败并点名；开关打开时从启动起就没有代理，正式包照旧用系统代理；启动时自动读的插件封禁名单只去本机，正式包照旧读自己站点的）、`SystemProxyRefresherTest`（启动参数写明了代理的，一分钟后也不会被换成系统代理）、`LocalOnlyTestJvmTest`（pom 里的参数真的生效）、
   `UnknownAccountServerTest`（正式包把官网地址指到别处时，没单独设的各项关闭）、`node --test scripts/testing/local-backend.test.mjs`。
 
 ## 已知地雷（节选）

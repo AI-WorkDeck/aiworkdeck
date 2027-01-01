@@ -3,6 +3,10 @@
 
 package com.checkba.service.site;
 
+import com.checkba.service.account.AccountService;
+import com.checkba.service.ai.PluginMarketService;
+import com.checkba.service.ai.PluginRevocationService;
+import com.checkba.service.ai.PluginService;
 import com.checkba.service.market.MarketPurchaseGate;
 import com.checkba.service.mobile.MobileRelayClientService;
 import com.checkba.service.pack.NativePackService;
@@ -22,7 +26,9 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -50,7 +56,7 @@ final class SiteProbe {
                 environment.getProperty("security.license.dir"), table,
                 Boolean.parseBoolean(environment.getProperty("ai.account.legacy-install", "false")));
         sites.setEnvironment(environment);
-        gate = new MarketPurchaseGate(null, null);
+        gate = new MarketPurchaseGate(Mockito.mock(AccountService.class), null);
         ReflectionTestUtils.setField(gate, "sites", sites);
         packs = new NativePackService(binder.bindOrCreate("ai.packs", PackProperties.class), "", "0.98.0");
         ReflectionTestUtils.setField(packs, "siteProfileService", sites);
@@ -73,9 +79,9 @@ final class SiteProbe {
         StandardEnvironment environment = new StandardEnvironment();
         environment.getPropertySources().replace(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
                 new SystemEnvironmentPropertySource(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, env));
-        // Like an installed app: without the local addresses of the tests, and with the check only when asked for
+        // Like an installed app: the local addresses of the tests and the check only when asked for
         environment.getPropertySources().addFirst(new MapPropertySource("probe", Map.of(
-                LocalAddressesEnvironmentPostProcessor.DEFAULTS, "false",
+                LocalAddressesEnvironmentPostProcessor.DEFAULTS, variables.getOrDefault("AWD_TEST_LOCAL_ADDRESSES", "false"),
                 LocalAddressesEnvironmentPostProcessor.SWITCH, variables.getOrDefault("AWD_TEST_LOCAL_ONLY", "false"))));
         SpringApplication app = new SpringApplication(Nothing.class);
         app.setWebApplicationType(WebApplicationType.NONE);
@@ -100,6 +106,20 @@ final class SiteProbe {
         } catch (IllegalArgumentException refused) {
             return false;
         }
+    }
+
+    /** Where the app reads the list of withdrawn plugins, which it does by itself at every start. */
+    List<String> readsOfTheWithdrawnPlugins() {
+        List<String> read = new ArrayList<>();
+        PluginMarketService market = new PluginMarketService(environment.getProperty("ai.plugins.registry-url"), "", "plugins", null, gate) {
+            @Override
+            protected String httpGet(String url) {
+                read.add(url);
+                return "[]";
+            }
+        };
+        new PluginRevocationService(market, Mockito.mock(PluginService.class)).sync();
+        return read;
     }
 
     Map<String, String> addresses() {

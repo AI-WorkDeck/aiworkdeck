@@ -186,4 +186,43 @@ class SystemProxyRefresherTest {
         assertTrue(java.net.ProxySelector.getDefault().select(target).toString().contains("8234"),
                 "改了属性但选路没跟上，端口自愈整个是死的");
     }
+
+    // ==================== 测试后端（awd.test.local-only）====================
+
+    /** 启动时带着一个回环代理（继承来的，或启动参数写明的），一分钟后系统代理是另一个端口。返回那时的选路。 */
+    private String routeAfterTheFirstRefresh(boolean testSwitch) {
+        String os = System.getProperty("os.name");
+        try {
+            System.setProperty("os.name", "Mac OS X");
+            setJvmProxy("127.0.0.1", "1");
+            var environment = new org.springframework.core.env.StandardEnvironment();
+            environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("test",
+                    Map.of("awd.test.local-only", testSwitch, "awd.test.local-addresses", true)));
+            new com.checkba.testsupport.LocalAddressesEnvironmentPostProcessor().postProcessEnvironment(environment, null);
+            new com.checkba.service.site.LocalOnlyEnvironmentPostProcessor().postProcessEnvironment(environment, null);
+            new SystemProxyRefresher() {
+                @Override
+                Optional<Endpoint> readOsProxy() {
+                    return Optional.of(new Endpoint("127.0.0.1", 2));
+                }
+            }.refresh();
+            return java.net.ProxySelector.getDefault().select(java.net.URI.create("https://www.aiworkdeck.com")).toString();
+        } finally {
+            System.setProperty("os.name", os);
+        }
+    }
+
+    @Test
+    @DisplayName("测试后端：启动时写明了代理，之后也不会被换成系统代理")
+    void aTestBackendIsNeverMovedToTheProxyOfTheSystem() {
+        assertEquals("[DIRECT]", routeAfterTheFirstRefresh(true));
+        for (String k : KEYS) assertNull(System.getProperty(k), k);
+    }
+
+    @Test
+    @DisplayName("正式包：代理软件换了端口，照旧自己跟上")
+    void anInstalledAppStillFollowsTheSystem() {
+        routeAfterTheFirstRefresh(false);
+        assertEquals("2", System.getProperty("https.proxyPort"));
+    }
 }

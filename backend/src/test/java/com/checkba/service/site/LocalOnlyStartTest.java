@@ -3,16 +3,24 @@
 
 package com.checkba.service.site;
 
+import com.checkba.brand.BrandConfig;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.URI;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -83,6 +91,26 @@ class LocalOnlyStartTest {
         SiteProbe.start(home, "desktop", "cn", Map.of("AI_ACCOUNT_BASE_URL", LOCAL));
     }
 
+    /** Every backend reads the list of withdrawn plugins by itself as it starts, so a test that sets no address must not get the real one. */
+    @Test
+    void aTestReadsTheWithdrawnPluginsFromThisComputerOnly() throws Exception {
+        Map<String, String> test = Map.of("AWD_TEST_LOCAL_ONLY", "true", "AWD_TEST_LOCAL_ADDRESSES", "true");
+        for (String profile : new String[]{"desktop", "cloud", "case"}) {
+            for (String site : new String[]{"cn", "intl"}) {
+                assertEquals(List.of(LOCAL + "/revoked"), SiteProbe.start(home, profile, site, test).readsOfTheWithdrawnPlugins(), profile + " " + site);
+            }
+        }
+    }
+
+    @Test
+    void anInstalledAppReadsTheWithdrawnPluginsOfItsSite() throws Exception {
+        assertEquals(List.of(), SiteProbe.start(home, "desktop", "", Map.of()).readsOfTheWithdrawnPlugins());
+        for (String site : new String[]{"cn", "intl"}) {
+            SiteProbe app = SiteProbe.start(home, "desktop", site, Map.of());
+            assertEquals(List.of(BrandConfig.get().host(site, "registry") + "/plugins/revoked"), app.readsOfTheWithdrawnPlugins());
+        }
+    }
+
     private static Map<String, String> all() {
         Map<String, String> out = new HashMap<>();
         ADDRESSES.keySet().forEach(variable -> out.put(variable, LOCAL));
@@ -97,5 +125,72 @@ class LocalOnlyStartTest {
         Map<String, String> variables = new HashMap<>(set);
         variables.put("AWD_TEST_LOCAL_ONLY", "true");
         SiteProbe.start(home, profile, "", variables);
+    }
+
+    /** On a Mac the proxy of the system is in the JVM from its first moment; here it is set by hand, as on any system. */
+    @Test
+    void noProxyFromTheStartOn() throws Exception {
+        withAProxy(() -> {
+            assertEquals(Proxy.Type.HTTP, route("https://www.aiworkdeck.com").type());
+            start("desktop", all());
+            for (String name : PROXY) assertNull(System.getProperty(name), name);
+            for (String url : new String[]{"http://example.com", "https://www.aiworkdeck.com", "socket://example.com:443"}) assertEquals(Proxy.NO_PROXY, route(url), url);
+        });
+    }
+
+    /** What the program does by itself on Windows: the selector follows the system, whatever the properties are. */
+    @Test
+    void noProxyOfWindowsEither() throws Exception {
+        withAProxy(() -> {
+            System.setProperty("java.net.useSystemProxies", "true");
+            ProxySelector.setDefault(ProxySelector.of(new InetSocketAddress("127.0.0.1", 1)));
+            start("desktop", all());
+            assertEquals(Proxy.NO_PROXY, route("https://www.aiworkdeck.com"));
+        });
+    }
+
+    /** Not even while the start is refused. */
+    @Test
+    void noProxyWhenTheStartIsRefused() throws Exception {
+        withAProxy(() -> {
+            refused(new HashMap<>());
+            assertEquals(Proxy.NO_PROXY, route("https://www.aiworkdeck.com"));
+        });
+    }
+
+    @Test
+    void anInstalledAppKeepsTheProxyOfTheSystem() throws Exception {
+        withAProxy(() -> {
+            SiteProbe.start(home, "desktop", "intl", Map.of());
+            for (String name : PROXY) assertEquals(name.endsWith("Host") ? "127.0.0.1" : "1", System.getProperty(name), name);
+            assertEquals(Proxy.Type.HTTP, route("https://www.workdeck.ai").type());
+        });
+    }
+
+    private static final String[] PROXY = {"http.proxyHost", "http.proxyPort", "https.proxyHost", "https.proxyPort", "socksProxyHost", "socksProxyPort"};
+
+    private static Proxy route(String url) {
+        return ProxySelector.getDefault().select(URI.create(url)).get(0);
+    }
+
+    private static void withAProxy(Executable body) throws Exception {
+        Map<String, String> before = new HashMap<>();
+        for (String name : PROXY) before.put(name, System.getProperty(name));
+        before.put("java.net.useSystemProxies", System.getProperty("java.net.useSystemProxies"));
+        ProxySelector selector = ProxySelector.getDefault();
+        try {
+            for (String name : PROXY) System.setProperty(name, name.endsWith("Host") ? "127.0.0.1" : "1");
+            body.execute();
+        } catch (Exception | Error e) {
+            throw e;
+        } catch (Throwable e) {
+            throw new AssertionError(e);
+        } finally {
+            ProxySelector.setDefault(selector);
+            before.forEach((name, value) -> {
+                if (value == null) System.clearProperty(name);
+                else System.setProperty(name, value);
+            });
+        }
     }
 }

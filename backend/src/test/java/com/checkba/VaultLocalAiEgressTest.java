@@ -58,8 +58,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * What a cloud AI really receives from the vault (dev-board#3009). A fake AI service on this computer records every
  * request; the notes carry marker words that occur nowhere else (text, file name, folder name), and each way the vault
  * reaches an AI is walked through its real entry point: first with the folder set to local AI only (nothing may arrive),
- * then without (it must arrive, so the check is known to see it). The service answers on 0.0.0.0, which the product does
- * not take for this computer, so to the product it is a cloud service; on 127.0.0.1 it is an Ollama.
+ * then without (it must arrive, so the check is known to see it). The service answers on every address of this computer. Under the
+ * name {@link #CLOUD} (scripts/testing/loopback-hosts) the product does not take it for this computer, so to the product
+ * it is a cloud service; on 127.0.0.1 it is an Ollama.
  *
  * <p>Every address of the website, the phone relay and the model provider points at that service, and a request to
  * anywhere else is recorded, led to a closed port and fails the test.
@@ -74,6 +75,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class VaultLocalAiEgressTest {
     private static final String TEXT = "ZQTEXTQZ", FILE = "ZQFILEQZ", FOLDER = "ZQFOLDERQZ", WORD = "ZQWORDQZ", OPEN = "ZQOPENQZ", ANSWER = "ZQANSWERQZ";
     private static final List<String> SECRET = List.of(TEXT, FILE, FOLDER, WORD, ANSWER);
+    private static final String CLOUD = "cloud-ai.test";
     private static final String DIR = "Matters " + FOLDER;
     private static final String NOTE = DIR + "/" + FILE + " retainer.md";
     private static final String MOVED = DIR + "/to move.md";
@@ -113,7 +115,7 @@ class VaultLocalAiEgressTest {
                 "cloud.collab.base-url", "collab.directory.base-url", "ref.case.base-url", "external.qichacha.base-url", "external.tushare.base-url")) {
             registry.add(key, () -> "http://127.0.0.1:" + ai.getAddress().getPort() + "/other");
         }
-        registry.add("ai.model.open-router.base-url", () -> "http://0.0.0.0:" + ai.getAddress().getPort());
+        registry.add("ai.model.open-router.base-url", () -> "http://" + CLOUD + ":" + ai.getAddress().getPort());
         registry.add("network.proxy.auto-refresh", () -> "false");
     }
 
@@ -125,7 +127,7 @@ class VaultLocalAiEgressTest {
         @Override
         public List<Proxy> select(URI uri) {
             String host = String.valueOf(uri.getHost());
-            if (Set.of("localhost", "127.0.0.1", "0.0.0.0", "[::1]", "::1").contains(host)) return List.of(Proxy.NO_PROXY);
+            if (Set.of("localhost", "127.0.0.1", CLOUD, "[::1]", "::1").contains(host)) return List.of(Proxy.NO_PROXY);
             outside.add(host);
             return List.of(new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", 1)));
         }
@@ -157,7 +159,7 @@ class VaultLocalAiEgressTest {
     private static void answer(HttpExchange exchange) throws IOException {
         String raw = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         received.add(raw);
-        if (String.valueOf(exchange.getRequestHeaders().getFirst("Host")).startsWith("0.0.0.0")) toCloud.add(raw);
+        if (String.valueOf(exchange.getRequestHeaders().getFirst("Host")).startsWith(CLOUD)) toCloud.add(raw);
         String path = exchange.getRequestURI().getPath();
         if (!path.endsWith("/chat/completions")) {
             boolean tags = path.equals("/api/tags"), catalogue = path.endsWith("/models");
@@ -327,7 +329,7 @@ class VaultLocalAiEgressTest {
 
     @Test
     void nothingOfTheFolderReachesACloudAi() throws Exception {
-        String address = "http://0.0.0.0:" + ai.getAddress().getPort();
+        String address = "http://" + CLOUD + ":" + ai.getAddress().getPort();
         Mockito.doReturn(new PlatformAiKeyService.Resolved("synthetic", "f", null, "openrouter", address, null)).when(platform).connection();
         Mockito.doReturn("synthetic").when(platform).apiKey();
         Mockito.doReturn(false).when(platform).isBailian(); // the domestic channel never changes the model
@@ -338,7 +340,7 @@ class VaultLocalAiEgressTest {
             return new CloudSyncService.RawResponse(200, "application/json", null, "{}".getBytes(StandardCharsets.UTF_8));
         }).when(cloudSync).proxyClientAgent(Mockito.anyLong(), Mockito.any(), Mockito.any(), Mockito.any());
         seed();
-        use("0.0.0.0");
+        use(CLOUD);
         Path matterDir = Files.createDirectories(temp.resolve("matter").toAbsolutePath());
         Files.writeString(matterDir.resolve("plain.txt"), "A plain file about the indemnity cap.");
         long matter = api(HttpMethod.POST, "/api/projects/open-local", Map.of("localRoot", matterDir.toString(), "name", "Sample")).path("data").path("projectId").asLong();
@@ -350,7 +352,7 @@ class VaultLocalAiEgressTest {
         walk("closed", closed, matter, matterDir);
         onThisComputer(closed, matter);
 
-        use("0.0.0.0");
+        use(CLOUD);
         System.out.println("  lifted: " + api(HttpMethod.POST, "/api/vault/local-ai-folders", Map.of("folder", DIR, "on", false)));
         Map<String, Set<String>> open = new LinkedHashMap<>();
         walk("open", open, matter, matterDir);
@@ -376,7 +378,7 @@ class VaultLocalAiEgressTest {
         use("127.0.0.1");
         assertTrue(sent("local: vault page", local, () -> api(HttpMethod.POST, "/api/vault/ask", Map.of("question", "What is the indemnity cap?"))).contains(TEXT));
         assertTrue(sent("local: chat", local, () -> ask(matter, moved, "What is the indemnity cap?", Map.of())).contains(TEXT), "a local AI may use the note");
-        use("0.0.0.0");
+        use(CLOUD);
         sent("same conversation: next step suggested", closed, () -> System.out.println("  " + api(HttpMethod.POST, "/api/ai/suggestions", Map.of("conversationId", moved, "modelId", "test-main"))));
         sent("same conversation: goes on in the cloud", closed, () -> ask(matter, moved, "Hello again.", Map.of()));
         JsonNode copy = api(HttpMethod.POST, "/api/ai/conversation/" + moved + "/fork", Map.of());
@@ -397,7 +399,7 @@ class VaultLocalAiEgressTest {
         sent("account changed meanwhile: retry after a failure", table, toCloud, () -> {
             faultOn = "cap, while busy?";
             fault = "busy";
-            meanwhile = () -> use("0.0.0.0");
+            meanwhile = () -> use(CLOUD);
             ask(matter, busy, "What is the indemnity cap, while busy?", Map.of());
         });
         use("127.0.0.1");
@@ -405,7 +407,7 @@ class VaultLocalAiEgressTest {
             faultOn = "cap, when refused?";
             fault = "gone";
             goneModel = "";
-            meanwhile = () -> use("0.0.0.0");
+            meanwhile = () -> use(CLOUD);
             ask(matter, refused, "What is the indemnity cap, when refused?", Map.of());
             fault = "";
             ask(matter, refused, "What is the indemnity cap?", Map.of());
@@ -414,12 +416,12 @@ class VaultLocalAiEgressTest {
         for (int i = 0; i < 8; i++) ask(matter, many, "What is the indemnity cap? Part " + i, Map.of());
         sent("account changed meanwhile: summary of a long chat", table, toCloud, () -> {
             faultOn = "cap, in short?";
-            meanwhile = () -> use("0.0.0.0");
+            meanwhile = () -> use(CLOUD);
             ask(matter, many, "What is the indemnity cap, in short?", Map.of());
             api(HttpMethod.POST, "/api/ai/suggestions", Map.of("conversationId", many, "modelId", "test-main"));
         });
         assertEquals(null, meanwhile, "the account was changed while the answer was under way");
-        use("0.0.0.0");
+        use(CLOUD);
     }
 
     private void walk(String run, Map<String, Set<String>> cloud, long matter, Path matterDir) throws Exception {
@@ -451,7 +453,7 @@ class VaultLocalAiEgressTest {
         List<String> asked = received.stream().filter(q -> q.contains("\"stream\":true") || q.contains("\"stream\" : true")).map(q -> q.replaceAll("(?s).*?\"model\"\\s*:\\s*\"([^\"]+)\".*", "$1")).distinct().toList();
         System.out.println("  models asked: " + asked);
         assertTrue(asked.size() >= 2, "the backup model was asked: " + asked);
-        use("0.0.0.0");
+        use(CLOUD);
         sent("vault page: ask", cloud, () -> System.out.println("  " + api(HttpMethod.POST, "/api/vault/ask", Map.of("question", "What is the indemnity cap?"))));
 
         // A Word file of the vault opened on its own, then used in the chat
@@ -525,7 +527,7 @@ class VaultLocalAiEgressTest {
         String moved = fresh();
         use("127.0.0.1");
         sent("same conversation: first on this computer", new LinkedHashMap<>(), () -> ask(matter, moved, "What is the indemnity cap?", Map.of()));
-        use("0.0.0.0");
+        use(CLOUD);
         sent("same conversation: next step suggested", cloud, () -> api(HttpMethod.POST, "/api/ai/suggestions", Map.of("conversationId", moved, "modelId", "test-main")));
         sent("same conversation: goes on in the cloud", cloud, () -> ask(matter, moved, "Hello again.", Map.of()));
     }

@@ -45,7 +45,9 @@ import static org.mockito.Mockito.when;
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:account-lock-order;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=20000",
         "security.local-mode=false", "security.admin.allow-all-users=false", "security.awdk-login-enabled=true",
-        "security.platform-key-secret=synthetic-test-value"
+        "security.platform-key-secret=synthetic-test-value",
+        // Nothing is sent: AccountTransport is a mock that answers for this address
+        "awd.test.local-only=false", "ai.account.base-url=https://www.aiworkdeck.com"
 })
 @ActiveProfiles("desktop")
 public class AccountLockOrderTest {

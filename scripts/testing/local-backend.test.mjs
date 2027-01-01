@@ -21,7 +21,7 @@ test('a test backend gets no address outside this computer', () => {
   for (const name of ['AI_ACCOUNT_SITES_CN_BASE_URL', 'AI_ACCOUNT_SITES_INTL_BASE_URL']) assert.ok(new URL(env[name]).hostname !== '127.0.0.1', name)
   assert.equal(env.SECURITY_CORS_ALLOWED_ORIGINS, 'http://127.0.0.1:5174')
   const names = fs.readFileSync(hostsFile, 'utf8').split('\n').filter(line => line && !line.startsWith('#'))
-  assert.deepEqual(names, ['127.0.0.1 localhost', '::1 localhost'])
+  assert.deepEqual(names, ['127.0.0.1 localhost', '127.0.0.1 cloud-ai.test', '::1 localhost'])
 })
 
 test('the Java options of the caller are kept', () => {

@@ -51,7 +51,8 @@ class SiteOverridesTest {
             String account = addresses.get("account");
             if (!entry.getKey().startsWith("desktop") || account.contains("workdeck")) continue;
             off++;
-            for (String service : new String[]{"relay", "case library", "feedback", "statistics"}) addresses.put(service, "");
+            for (String service : new String[]{"relay", "feedback", "statistics"}) addresses.put(service, "");
+            addresses.put("case library", "null"); // not there at all
             addresses.put("packs", "[]");
             String catalogues = account.startsWith("https://only-") ? account + "/api/registry/" : "";
             addresses.put("plugins", catalogues.isEmpty() ? "" : catalogues + "plugins");
