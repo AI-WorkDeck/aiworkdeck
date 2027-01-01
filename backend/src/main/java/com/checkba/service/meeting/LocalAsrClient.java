@@ -214,6 +214,16 @@ public class LocalAsrClient {
         }
     }
 
+    /** 本机识别一次只跑一份：会议正在转写时，后来的要等它跑完，可能是几十分钟。 */
+    public boolean busy() {
+        return starter.inUse("asr-service");
+    }
+
+    /** 用户刚点了语音输入：上一次没启动成的结果不算数，这次重新启动。 */
+    public void userAsked() {
+        if (startsOnDemand(baseUrl())) starter.userAsked("asr-service");
+    }
+
     private String send(String base, File audio) throws Exception {
         String boundary = "----awdasr" + Long.toHexString(System.nanoTime());
         String head = "--" + boundary + "\r\n"

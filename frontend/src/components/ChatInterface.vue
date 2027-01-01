@@ -817,6 +817,7 @@
                     <ComposerModel v-if="pane" placement="down" :name="currentModelName" :groups="modelGroups" :current-model-id="currentModelId"
                       :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :empty-state="modelsState"
                       @open="refreshAiState" @select="selectModel" @retry="refreshChangedAiState" />
+                    <DictationButton v-if="dictationShown" :state="dictationState" @toggle="toggleDictation" />
                     <button :title="$t('chat.stop')" v-if="isStreaming && !conversationOpening" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
                     <button :title="$t('chat.sendAria')" type="button" class="send-btn" :class="{ disabled: !inputPrompt.trim() || isUploadingPasted || conversationOpening }" :aria-disabled="conversationOpening || null" :aria-label="$t('chat.sendAria')" @click="handleSubmit(followUpMode)">
                        <text class="send-icon">↑</text>
@@ -1091,6 +1092,7 @@
                 <ComposerModel v-if="pane" placement="up" :name="currentModelName" :groups="modelGroups" :current-model-id="currentModelId"
                   :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :empty-state="modelsState"
                   @open="refreshAiState" @select="selectModel" @retry="refreshChangedAiState" />
+                <DictationButton v-if="dictationShown" :state="dictationState" @toggle="toggleDictation" />
                 <button :title="$t('chat.stop')" v-if="isStreaming && !conversationOpening" type="button" class="stop-btn" :aria-label="$t('chat.stop')" @click="handleAbort"><text>■</text></button>
                 <button :title="$t('chat.sendAria')" type="button" class="send-btn" :class="{ disabled: !inputPrompt.trim() || isUploadingPasted || conversationOpening }" :aria-disabled="conversationOpening || null" :aria-label="$t('chat.sendAria')" @click="handleSubmit(followUpMode)">
                    <text class="send-icon">↑</text>
@@ -1210,23 +1212,25 @@ import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composable
 import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
 import { dropChatDraft, stashChatDraft, takeChatDraft } from '@/utils/chatDraftCarry.js'
 import { askedId, lastAsked, turnState } from '@/utils/askedTurn.js'
-import { getCloudWriteHeaders, createFolder, createFile, importLocalFile, getProjectFiles, getApiBaseUrl, getAiHistory, rollbackConversation, performPptGeneration, getSkills, selectBuiltinWorkflowVersion, getCurrentUser as getCurrentUserApi, fetchAiModels, getAiConfig, cancelBackgroundTask, listPluginJobs, cancelPluginJob, getMeetingRecordings, resolveProjectFileByPath, retryMissingPptPages } from '@/services/api.js'
+import { dictateLocally, probeLocalAsr, getCloudWriteHeaders, createFolder, createFile, importLocalFile, getProjectFiles, getApiBaseUrl, getAiHistory, rollbackConversation, performPptGeneration, getSkills, selectBuiltinWorkflowVersion, getCurrentUser as getCurrentUserApi, fetchAiModels, getAiConfig, cancelBackgroundTask, listPluginJobs, cancelPluginJob, getMeetingRecordings, resolveProjectFileByPath, retryMissingPptPages } from '@/services/api.js'
 import { extractOfficialImageRetryRequired, isOfficialPermitInvalid, isSwitchAccountChoice } from '@/utils/officialImageConfirm.js'
 import { ownAiProviderDisplayName } from '@/utils/ownAiAccounts.js'
 import { audioNeedingTranscription, isTranscribableMedia, transcribedAudioFileIds } from '@/utils/audioAttachment.js'
 import { getAuthHeaders, getCurrentUser, getSessionId } from '@/utils/auth.js'
-import { host } from '@/services/host.js'
+import { host, isDesktopHost } from '@/services/host.js'
 import { watchLocalServiceRecovery } from '@/utils/localServiceRecovery.js'
 import { captureDroppedFiles, importDroppedFile, isPreImportReadError, savedUnderAnotherName } from '@/utils/fileTreeExternalDrop.js'
 import ChatSuggestionControl from './ChatSuggestionControl.vue'
 import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
 import { useKeepAsk } from '@/composables/useKeepAsk.js'
+import { isDictationKey, spaced, useDictation } from '@/composables/useDictation.js'
 import { memoryToOpen } from '@/composables/memoryToOpen.js'
 import KeepAsk from './AgentMessage/KeepAsk.vue'
 import AwdLoadingBlock from './AwdLoadingBlock.vue'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
 import AiAccountSwitch from './firm/AiAccountSwitch.vue'
 import ComposerModel from './chat/ComposerModel.vue'
+import DictationButton from './chat/DictationButton.vue'
 import CrossBorderConsentCard from './account/CrossBorderConsentCard.vue'
 import { mayLeaveMainland, processingGroups } from '@/utils/modelProcessing.js'
 import ReviewTaskCard from './chat/ReviewTaskCard.vue'
@@ -1293,7 +1297,7 @@ import {
 
 export default {
   name: 'ChatInterface',
-  components: { AwdLoadingBlock, OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, AiAccountSwitch, ComposerModel, CrossBorderConsentCard, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, KeepAsk, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
+  components: { AwdLoadingBlock, OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, AiAccountSwitch, ComposerModel, DictationButton, CrossBorderConsentCard, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, KeepAsk, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
   inject: { openSettingsTab: { default: null }, openFileCheckTab: { default: null } },
   methods: {
     goToMcpManagement() {
@@ -5144,6 +5148,52 @@ export default {
       conversationId: currentConversationId, projectId: () => props.projectId, streaming: isStreaming, hold: addWithoutMoving, input: richInput,
     })
     const viewKept = (saved) => { memoryToOpen.value = saved; emit('open-settings', { nav: 'memory' }) }
+    // 语音输入：桌面版的事务所里才有，只走本机识别
+    const dictationShown = !!props.pane && isDesktopHost()
+    const dictation = useDictation({
+      t,
+      probe: probeLocalAsr,
+      transcribe: dictateLocally,
+      confirm: options => new Promise(resolve => uni.showModal({ ...options, success: res => resolve(!!res.confirm), fail: () => resolve(false) })),
+      say: title => uni.showToast({ title, icon: 'none' }),
+      // 正在换对话时哪条都不算
+      conversation: () => (props.conversationOpening ? {} : currentConversationId.value),
+      install: () => emit('open-settings', { nav: 'components' }),
+      allowMic: () => (host.permissions ? host.permissions.openSettings('microphone') : emit('open-settings', { nav: 'permissions' })),
+      insert: writeDictation,
+    })
+    // 光标还在框里就写在光标处，不在就接在最后，不把焦点抢过来；正用输入法选字时等选完
+    let composing = false
+    function writeDictation(text) {
+      const box = richInput.value?.$el || richInput.value
+      if (!box) return
+      if (composing) { box.addEventListener('compositionend', () => setTimeout(() => writeDictation(text)), { once: true }); return }
+      const caret = window.getSelection()
+      if (box.contains(document.activeElement) && caret.rangeCount && box.contains(caret.getRangeAt(0).startContainer)) {
+        const before = caret.getRangeAt(0).cloneRange()
+        before.collapse(true)
+        before.setStart(box, 0)
+        document.execCommand('insertText', false, spaced(before.toString(), text))
+        return
+      }
+      box.append(spaced(box.innerText, text))
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    const chatRoot = getCurrentInstance()
+    const noteComposing = (e) => { composing = e.type === 'compositionstart' }
+    const onDictationKey = (e) => {
+      if (!isDictationKey(e) || !props.visible || !richInput.value) return
+      const at = document.activeElement
+      if (!chatRoot.proxy.$el?.contains?.(at) && !(props.pane === 'main' && (!at || at === document.body))) return
+      e.preventDefault()
+      dictation.toggle()
+    }
+    const DICTATION_EVENTS = { keydown: onDictationKey, compositionstart: noteComposing, compositionend: noteComposing }
+    if (dictationShown) onMounted(() => { for (const [name, run] of Object.entries(DICTATION_EVENTS)) document.addEventListener(name, run) })
+    onBeforeUnmount(() => {
+      for (const [name, run] of Object.entries(DICTATION_EVENTS)) document.removeEventListener(name, run)
+      dictation.dispose()
+    })
     let suggestAfterTurn = null
     // 一轮最多问一件事：要问「以后都这样」时，不再给下一句建议
     onTurnFinished((end) => (end?.keepAsk ? keepFinished() : suggestAfterTurn?.()))
@@ -6521,6 +6571,7 @@ export default {
        backgroundComponentGate,
        inputPrompt,
        richInput,
+       dictationShown, dictationState: dictation.state, toggleDictation: dictation.toggle,
        decisionAssistEnabled, toggleDecisionAssist, isLocalOnlyProvider, decisionAssistAvailable,
        chatSuggestions, suggestionEnabled, visibleSuggestion, keepAsk, saveKeep, skipKeep, undoKeep, viewKept,
        followUpMode,

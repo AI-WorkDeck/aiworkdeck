@@ -207,6 +207,12 @@ decision comes from the AI WorkDeck backend instead of Orca's agent status; the 
 option, Linux, WSL and team policy are left out; the addon is built while the Windows package is
 made and loaded from the app's resources folder. The addon is compiled with `node-addon-api` (MIT).
 
+Chat voice input (dev-board#3182), from commit `5295be1d143c49f3fa2756b27820b05b69a9fdff`:
+`frontend/src/components/chat/DictationButton.vue` follows the microphone button of
+`src/renderer/src/components/native-chat/composer/controls/NativeChatDictationButton.tsx` (arcs beside the microphone while
+recording, a spinner while the speech is turned into text, `Cmd/Ctrl+E`), rewritten in Vue with
+AI WorkDeck's tokens. Recording and recognition are AI WorkDeck's own and use the local engine only.
+
 ## 9. H2 Database (two patched storage classes)
 
 | Attribute | Details |

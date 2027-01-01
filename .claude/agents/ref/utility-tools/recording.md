@@ -141,6 +141,12 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 **本地 ASR（`asr-service/`，P3 起）**：faster-whisper 的 OpenAI 兼容薄包装，形态与 `kokoro-service/` 同构（`app.py` + `requirements.in/lock`，进 pysvc 单包，定位走 `pysvcPath()`）。端点 `GET /health`（带 `modelReady`，不加载模型）+ `POST /v1/audio/transcriptions`。桌面侧 `desktop/main/services/asr-service.js` 分配端口并把 `EXTERNAL_ASR_LOCAL_BASE_URL` 注入后端；模型 `Systran/faster-whisper-medium`（约 1.5GB）走组件管理 `asr-models` 下载，运行时 `HF_HUB_OFFLINE=1`。后端 `service/meeting/LocalAsrClient.java` 探测 + 转写，`controller/LocalAsrProbeController.java` 出 `GET /api/asr/local/probe`（匿名窗口口径与 Ollama 探测共用 `WizardStateService`）。
 **Whisper 说普通话时稳定输出繁体**（本机实测两分钟会见录音整篇繁体），社区常用的 `initial_prompt` 偏置一个字都没纠正过来——所以在 `app.py` 里用 OpenCC 做确定性的繁转简后处理（`ASR_OUTPUT_SCRIPT=original` 可关）。
 
+**对话框语音输入（dev-board#3182）**：只在桌面版的事务所布局里有（`ChatInterface` 有 `pane` 且 `isDesktopHost()`），点麦克风或 ⌘E / Ctrl+E 开始、再按一次停，最长 5 分钟。录音与状态在 `frontend/src/composables/useDictation.js`（依赖全由调用方给），按钮 `components/chat/DictationButton.vue`，接口 `POST /api/asr/local/dictate`（`LocalDictationController`，仅本机模式）。
+- **只走本机识别，没有云端退路**：没装就弹窗带去装组件，不自动改用平台转写，也不进会议录音的扣费链。
+- asr-service 一次只跑一路：会议正在本机转写时 `LocalAsrClient.busy()` 为真，直接回 `BUSY`，不排队。
+- 没转成时录音留在内存里可以再试；说完时已经换了对话，先问再写，绝不直接写进另一个案件。
+- 录音和文字都不进日志；临时文件转完即删。回归：`frontend/tests/chat/dictation.test.mjs`、`LocalDictationControllerTest`。
+
 ## 已知地雷（节选）
 
 - **asr-service 不像 kokoro 那样把服务门在模型上**：kokoro 的 descriptor 有 `enabled`（没模型不起进程），asr-service **没有**。就绪探测必须能分开「服务没起」（重启应用）与「模型没下」（下 1.5GB），不起进程就只剩前一种结论，用户照提示重启一万次也不会有模型。
