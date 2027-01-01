@@ -15,9 +15,18 @@ export function keyMayChangeText(e) {
   return !((e.ctrlKey || e.metaKey) && !e.altKey && NO_TEXT_SHORTCUTS.has(String(e.key).toLowerCase()))
 }
 
+/** One key, one character in the text. */
+export const isCharacterKey = (e) => !e.isComposing && e.keyCode !== 229 && !e.ctrlKey && !e.metaKey && Array.from(String(e.key || '')).length === 1
+
 // typed: keys so far. confirmed: how many of them are known to be in the file, or known to have changed nothing.
 export function createTypingLedger() {
   let typed = 0, confirmed = 0
-  const confirm = (seq) => { confirmed = Math.max(confirmed, seq) }
-  return { typed: () => { typed++ }, seq: () => typed, confirm, unsure: () => typed > confirmed }
+  let others = [] // the keys not confirmed yet that were not one character each: Enter, Backspace, an input method's text
+  const confirm = (seq) => { confirmed = Math.max(confirmed, seq); others = others.filter(n => n > confirmed) }
+  return { typed: (character) => { typed++; if (!character) others.push(typed) }, seq: () => typed, confirm, unsure: () => typed > confirmed,
+    /** How many characters typed after number seq are not confirmed; -1: there are some, and they cannot be counted. */
+    missingAfter(seq) {
+      const from = Math.max(seq, confirmed)
+      return others.some(n => n > from) ? -1 : typed - from
+    } }
 }

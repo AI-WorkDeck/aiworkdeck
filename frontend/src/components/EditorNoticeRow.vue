@@ -99,6 +99,7 @@ export default {
 .enr .enr-body.is-line :deep(.libre-open-notice-text) { display: block; height: 27px; line-height: 27px; overflow: hidden; }
 .enr .enr-body.is-line :deep(.libre-loss-detail) { display: none; }
 /* the one the single line shows when there are several */
+.enr .enr-body :deep(.libre-engine-silent) { order: -3; }
 .enr .enr-body :deep(.libre-office-loss) { order: -2; }
 .enr .enr-body :deep(.libre-input-error) { order: -1; }
 .enr .enr-body :deep(.libre-author-prompt) { order: 1; }

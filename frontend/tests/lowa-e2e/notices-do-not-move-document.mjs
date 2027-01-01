@@ -154,7 +154,7 @@ function installNotices() {
   const ed = window.__ed, host = window.__host, writer = ed.file.fileType === 'docx', long = '这一句很长，窄的地方放不下，要换行或省略。'.repeat(8)
   const settle = ms => new Promise(r => setTimeout(r, ms))
   const quiet = { ready: true, chromeInitialized: true, docLoadFailed: false, dirty: false, saving: false, savedThisSession: false, statusKey: 'ready', localSaveReason: '',
-    officeLossWaiting: false, officeLossFindings: [], authorPromptNeeded: false, engineNotice: '', openNotice: null, openNoticeClosed: false, revisionsNotShown: false, inputError: '' }
+    officeLossWaiting: false, officeLossFindings: [], authorPromptNeeded: false, engineNotice: '', engineSilent: false, engineWordsMissing: false, openNotice: null, openNoticeClosed: false, revisionsNotShown: false, inputError: '' }
   const set = patch => Object.assign(ed, patch)
   const kept = async (original, drafts) => { document.cookie = `kept=original=${original}&drafts=${drafts}`; await ed.$refs.officeRecoveryBar.refresh() }
   const revision = id => ({ id, fileId: 1, source: 'mcp', createdAt: '2027-01-01T02:00:00Z', edits: [{ find: '三十日', replace: '十五日' }] })
@@ -173,6 +173,7 @@ function installNotices() {
       ['assignment-draft', '.adb', [() => draft({ entry: { id: 5 } }), () => draft({ actionError: long }), () => draft({ entry: null, actionError: '', settled: { decision: 'IGNORED', entry: { id: 5 } } }), () => draft({ entry: null })]],
       ['author-prompt', '.libre-author-prompt', [() => set({ authorPromptNeeded: true }), () => set({ authorPromptError: long }), () => set({ authorPromptNeeded: false, authorPromptError: '' })]],
     ] : []),
+    ['engine silent', '.libre-engine-silent', [() => set({ engineSilent: true }), () => set({ engineWordsMissing: true }), () => set({ engineSilent: false, engineWordsMissing: false })]],
     ['engine', '.libre-engine-notice', [() => set({ engineNotice: '编辑器已重新打开' }), () => set({ engineNotice: long }), () => set({ engineNotice: '' })]],
     ['open-notice', '.libre-open-notice', [() => set({ openNotice: { kinds: ['comment'] } }), () => set({ openNotice: { kinds: ['text', 'revision', 'comment', 'link', 'picture', 'toc'], savedBefore: true } }), () => set({ openNotice: null })]],
     ['restart-tasks', '.restart-recovery, .status-bar .status-item', [() => { host.restartPendingTasks = [{ conversationId: 'a' }] }, () => { host.restartPendingTasks = 'abcdefghijklmnopq'.split('').map(conversationId => ({ conversationId })) }, () => { host.restartPendingTasks = [] }]],

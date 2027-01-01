@@ -185,6 +185,10 @@
       :file-id="file.id"
       @draft-state="onAssignmentDraftState"
     />
+    <view v-if="engineSilent" class="libre-input-error libre-engine-notice libre-engine-silent" role="alert">
+      <text user-select>{{ $t(engineWordsMissing ? 'editor.engineWordsCheck' : 'editor.engineSilent') }}</text>
+      <button v-if="engineWordsMissing" :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="engineSilent = engineWordsMissing = false">×</button>
+    </view>
     <view v-if="engineNotice" class="libre-input-error libre-engine-notice" role="alert">
       <text user-select>{{ engineNotice }}</text>
       <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="engineNotice = ''">×</button>
@@ -382,7 +386,7 @@ import { localContentUrl, localContentCapability, observeLocalContentBackend, do
 import { resolveDocumentSaveOperation } from '@/utils/checkpointSaveBarrier.js'
 import { runCommandById } from '@/utils/appMenuBridge.js'
 import { createTypingLedger } from '@/utils/unsavedTyping.js'
-import { createEngineWatch, commandAllowanceMs, isWholeRead, WATCH_TICK_MS, STALL_ASK_MS, STALL_MIN_MS, STALL_WORK_FACTOR, CLOSE_MIN_MS } from '@/utils/engineWatch.js'
+import { createEngineWatch, commandAllowanceMs, isWholeRead, WATCH_TICK_MS, STALL_ASK_MS, STALL_DOUBT_MS, STALL_TELL_MS, STALL_MIN_MS, STALL_WORK_FACTOR, CLOSE_MIN_MS } from '@/utils/engineWatch.js'
 
 let seq = 0
 
@@ -587,6 +591,10 @@ export default {
       assignmentDraftActive: false,
       // 引擎意外停止后已自动恢复：告诉用户恢复到了哪一刻、哪些改动没保存上（R-086）
       engineNotice: '',
+      engineWaiting: false, // the engine was given something and has not answered for STALL_DOUBT_MS (tellEngineSilence)
+      engineSilent: false, // told that it does not answer; stays until what was typed is in the file
+      engineWordsMissing: false, // it answers again, and keys typed meanwhile changed nothing
+      noticeWordsGone: false, // engineNotice is about words that are certainly not in the file
       noticeWordsLost: false, // that notice says words may be missing
       // 引擎停掉、文件还没重新打开（dev-board#3196）：{ at 盘上内容的时间, unsaved 有改动没存上, unsure 可能少了最后几个字 }
       engineLoss: null,
@@ -785,6 +793,7 @@ export default {
       if (!this.saving && (this.localSaveReason === 'DOCX_INVALID_XML' || this.localSaveReason === 'TEXT_LOSS_NOT_KEPT')) return this.localContentSaveText
       if (this.legacyProtected) return this.$t(this.dirty ? 'editor.legacyProtected.edited' : (this.legacyImport ? 'editor.legacyProtected.readOnlyOldFormat' : 'editor.legacyProtected.readOnly'), { ext: this.legacyProtected })
       if (this.waitingVerdict) return this.$t('editor.status.checkingFile')
+      if (this.engineSilent && this.engineWaiting) return this.$t('editor.status.notResponding')
       if (this.saving) return this.$t('editor.status.saving')
       if (this.localContentSaveText) return this.localContentSaveText
       if (this.statusKey === 'saveFailed' && this.saveRetryDelaySec > 0) return this.$t('editor.status.saveRetryScheduled', { seconds: this.saveRetryDelaySec })
@@ -799,6 +808,9 @@ export default {
       if (this.statusKey !== 'ready') return ''
       if (this.dirty && this.savedCopyName) return this.$t('editor.status.savedToCopy', { name: this.savedCopyName })
       if (this.dirty) return this.$t('editor.status.pendingSave')
+      // Not "saved" while the engine has something in hand, or while words typed meanwhile may not be in the file (dev-board#3178)
+      if (this.engineWordsMissing || (this.engineNotice && this.noticeWordsGone)) return this.$t('editor.status.wordsNotSaved')
+      if (this.engineWaiting || this.engineSilent) return this.$t('editor.status.processing')
       // beside the notice that words may be missing, "saved" would read as those words (dev-board#3196)
       if (this.engineNotice && this.noticeWordsLost && !this.inputError) return this.$t('editor.status.noPendingChanges')
       // 提示「修改未生效」时，这里说的是之前的内容，不能让人读成刚才那处改动已保存（V01）
@@ -810,7 +822,7 @@ export default {
       return this.ready && !!this.file && !this.loadingOverlayVisible && !this.docLoadFailed
         && !this.formatReadOnly && !this.legacyProtected && !this.saving && !this.localContentSaveText
         && this.statusKey === 'ready' && !this.dirty && !this.savedThisSession
-        && !this.calcCellEditing
+        && !this.calcCellEditing && !this.engineSilent
     },
     // dev-board#2775 B10: the lines of the one open notice, each only when it applies. #3136 alone (the text check found
     // nothing to lose, or could not check) keeps its own sentence.
@@ -2890,7 +2902,7 @@ export default {
         } else if (msg.type === 'composition-aborted') {
           this.notifyDroppedHandoffInput({ reason: 'compositionAborted', text: msg.text || '' })
         } else if (msg.type === 'user-input') {
-          if (msg.edit) this.noteTyping()
+          if (msg.edit) this.noteTyping(msg.character)
           this._engineWatch?.gave()
           if (!this.isEditorInputActive()) return
           this._userInputSeq = (this._userInputSeq || 0) + 1 // every real input, including those inside the activity throttle
@@ -3371,9 +3383,9 @@ export default {
         : this.$t('editor.engineRecoveredDisk')]
       // the original was opened again; edits saved to a copy are in that copy, not on screen
       if (renewal.copyName) parts.push(this.$t('editor.engineCopyKept', { name: renewal.copyName }))
-      if (renewal.unsaved) parts.push(this.$t('editor.engineUnsavedLost'))
-      else if (renewal.unsure) parts.push(this.$t('editor.engineWordsUnsure'))
-      this._noticeLoss = { unsaved: !!renewal.unsaved, unsure: !!renewal.unsure, copyName: renewal.copyName || '' }
+      if (renewal.unsaved || renewal.unsure) parts.push(this.lostWordsSentence(renewal))
+      this.noticeWordsGone = !!(renewal.unsaved || renewal.wordsGone)
+      this._noticeLoss = { unsaved: !!renewal.unsaved, unsure: !!renewal.unsure, wordsGone: renewal.wordsGone || 0, copyName: renewal.copyName || '' }
       this.noticeWordsLost = !!(renewal.unsaved || renewal.unsure)
       this.engineLoss = null
       // 中日文句号后不加空格
@@ -3383,27 +3395,32 @@ export default {
     },
     // dev-board#3196: a key that may change the text reached the page. It counts as "may be missing" until a save that
     // was exported after it lands, or the engine says it changed nothing (Backspace at the start of the document).
-    noteTyping() {
+    noteTyping(character = false) {
       if (!this.ready || !this.file || this.docLoadFailed || this.canWrite === false || this.formatReadOnly) return
       if (!this._typing) this._typing = createTypingLedger()
-      this._typing.typed()
+      this._typing.typed(character)
       clearTimeout(this._typingProbeTimer)
       this._typingProbeTimer = setTimeout(() => this.probeTyping(), 1000)
     },
     // Only asks; it never marks the document unsaved. A change that is there is reported by the engine as before.
     async probeTyping() {
       const typing = this._typing, executor = this.executor
-      if (!typing?.unsure() || !executor || this.dirty || this.saving || this._imeComposing || this._calcCellEditLive) return
+      if (!typing?.unsure() || !executor || this._typingProbed === executor || this.dirty || this.saving || this._imeComposing || this._calcCellEditLive) return
       const seq = typing.seq()
+      this._typingProbed = executor // one at a time
       let r = null
       try { r = await executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: false }, { background: true, timeoutMs: 5000 }) } catch (e) { /* stays unsure */ }
-      if (r?.success === true && r.settled === true && r.changed === false && !this.dirty && !this.saving && this.executor === executor) typing.confirm(seq)
+      if (this._typingProbed === executor) this._typingProbed = null
+      if (r?.success === true && r.settled === true && r.changed === false && !this.dirty && !this.saving && this.executor === executor) {
+        typing.confirm(seq)
+        if (this.engineSilent) this.engineWordsMissing = true // typed while it did not answer, and the text is as before
+      }
     },
     // webview 的渲染进程没了（被系统回收 / OOM / 崩溃）。引擎连同文档一起消失，
     // 界面上却什么都看不出来——不重启的话下一条命令要等到 relay 超时才报错。
     // 重启引擎并重装当前文件（未保存的编辑随进程一起没了，重装拿到的是后端
     // 最后一次落盘的内容，这已是能做到的最好结果）。
-    async onGuestProcessGone(reason) {
+    async onGuestProcessGone(reason, { silent = false } = {}) {
       if (this._loadInFlight) this._loadInFlight.crashed = true
       // Even a second crash must settle pending commands before restart throttling.
       if (this.executor && typeof this.executor.dispose === 'function') this.executor.dispose()
@@ -3415,9 +3432,13 @@ export default {
       const copyName = this._textLossShownName || prev?.copyName || '' // edits kept in a copy are not lost: the notice names it (dev-board#2775)
       const unsure = !unsaved && !!(this.saving || this._typing?.unsure() || this.latestUnsaved || this.saveUnconfirmed || this._imeComposing ||
         this.calcCellEditing || this._calcCellEditLive || this._inputHandoff?.pendingCount?.() > 0 || this._inputHandoff?.isReplaying?.() || prev?.unsure)
-      this._engineRenewal = { kind: 'crashed', unsaved, unsure, copyName, lastSavedAt: this._savedContentAt || this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
+      // Typed on an engine that did not answer: not in the file, and that is certain. How many, when each key was a character.
+      const gone = silent ? this._typing?.missingAfter(0) || 0 : 0
+      const wordsGone = prev?.wordsGone ? (gone ? -1 : prev.wordsGone) : gone
+      this.engineWaiting = this.engineSilent = this.engineWordsMissing = false
+      this._engineRenewal = { kind: 'crashed', unsaved, unsure, wordsGone, copyName, lastSavedAt: this._savedContentAt || this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
         position: last && this.file && last.fileId === this.file.id ? last.position : null }
-      this.engineLoss = { unsaved, unsure, copyName, at: this._engineRenewal.lastSavedAt, since: Date.now(), slow: false }
+      this.engineLoss = { unsaved, unsure, wordsGone, copyName, at: this._engineRenewal.lastSavedAt, since: Date.now(), slow: false }
       if (unsaved || unsure) this._lossToTell = true
       if (unsaved || unsure) this.savedThisSession = false // nothing says "saved" over words that may be missing
       this._typing = null
@@ -3453,17 +3474,18 @@ export default {
       await this.remountEditor()
     },
     // dev-board#3178: an engine that stops answering without a crash signal is found here and recovered like a crash.
-    // Every five seconds; only counts while the engine owes an answer for something it was given (utils/engineWatch.js).
+    // Every second; only counts while the engine owes an answer for something it was given (utils/engineWatch.js).
     watchEngine() {
       const watch = this._engineWatch
       watch?.tick()
       if (this.engineLoss && !this.ready) { this.watchReopening(); return }
+      this.tellEngineSilence(watch)
       if (!watch?.owes() || !this.ready || !this.file || this.docLoadFailed || this._nativeSurface || !this.executor) return
       // the page's own reads are not seen here, only how long a question waited until the engine answered again
       this._fileWorkMs = Math.max(this._fileWorkMs || 0, watch.longestMs())
       const silent = watch.silentMs()
       if (silent >= Math.max(STALL_MIN_MS, STALL_WORK_FACTOR * (this._fileWorkMs || 0), watch.allowMs())) {
-        this.onGuestProcessGone('engine not responding for ' + Math.round(silent / 1000) + 's')
+        this.onGuestProcessGone('engine not responding for ' + Math.round(silent / 1000) + 's', { silent: true })
         return
       }
       // A key has no answer of its own: ask one small question, never a second while the first is on its way.
@@ -3473,14 +3495,42 @@ export default {
       const done = () => { if (this.executor === executor) this._engineAsked = false }
       executor.executeCommand('get_ui_state', {}, { background: true }).then(done, done)
     },
+    // What the screen says about it (dev-board#3178). Three seconds without an answer: "saved" is not said any more. Ten,
+    // or what this file and the command in hand are known to take: told not to go on. That stays until the engine answers
+    // and everything typed is in the file; keys that turn out to have changed nothing are named as missing.
+    tellEngineSilence(watch) {
+      if (!watch || !this.ready || !this.file || this.docLoadFailed || this._nativeSurface || !this.executor
+        || this.canWrite === false || this.formatReadOnly || this.legacyProtected) {
+        this.engineWaiting = this.engineSilent = this.engineWordsMissing = false
+        return
+      }
+      const silent = watch.silentMs()
+      this.engineWaiting = silent >= STALL_DOUBT_MS
+      if (this.engineWaiting) {
+        if (silent >= Math.max(STALL_TELL_MS, STALL_WORK_FACTOR * (this._fileWorkMs || 0), watch.allowMs(STALL_DOUBT_MS)) && watch.waitedMs() >= STALL_DOUBT_MS) {
+          this.engineSilent = true
+          this.engineWordsMissing = false
+        }
+        return
+      }
+      if (!this.engineSilent || this.engineWordsMissing || watch.owes() || this.dirty || this.saving || this._imeComposing) return
+      if (this._typing?.unsure()) this.probeTyping()
+      else this.engineSilent = false
+    },
     /** Closing and quitting ask the user sooner than the engine is given up. */
     engineSilentForClose() {
       const watch = this._engineWatch
       return !!watch && watch.silentMs() >= Math.max(CLOSE_MIN_MS, STALL_WORK_FACTOR * (this._fileWorkMs || 0), watch.allowMs())
     },
+    /** wordsGone: that many characters are certainly missing; -1: some are, not countable; 0: cannot be told. */
+    lostWordsSentence({ unsaved, wordsGone }) {
+      if (wordsGone > 0) return this.$t('editor.engineWordsLostCount', { count: wordsGone })
+      if (unsaved) return this.$t('editor.engineUnsavedLost')
+      return this.$t(wordsGone ? 'editor.engineWordsLost' : 'editor.engineWordsUnsure')
+    },
     lossSentences(loss, last) {
       const parts = [loss.at ? this.$t('editor.engineReopenAt', { time: new Date(loss.at).toLocaleTimeString() }) : this.$t('editor.engineReopenDisk')]
-      if (loss.unsaved || loss.unsure) parts.push(this.$t(loss.unsaved ? 'editor.engineUnsavedLost' : 'editor.engineWordsUnsure'))
+      if (loss.unsaved || loss.unsure) parts.push(this.lostWordsSentence(loss))
       if (loss.copyName) parts.push(this.$t('editor.engineCopyKept', { name: loss.copyName }))
       if (last) parts.push(last)
       return parts.join(/[。！？]$/.test(parts[0]) ? '' : ' ')
