@@ -3,6 +3,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { localContentUrl } from '../../src/utils/localContentProtocol.js'
+import { withInputPresence } from '../../src/utils/officeInputRecovery.js'
 
 const source = readFileSync(new URL('../../src/components/OfficeRecoveryBar.vue', import.meta.url), 'utf8')
 const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
@@ -11,9 +13,9 @@ const deferred = () => { let resolve; const promise = new Promise(r => { resolve
 const draft = { id: 'draft-one', sourceSha256: 'source', savedAt: '2026-12-27T00:00:00Z',
   context: { documentSession: 'session', actorId: 3, fileUid: 'stable' } }
 function vm({ status = async () => ({ data: { original: { keptAt: '2026-12-27T00:00:00Z' }, currentSha256: 'source', fileUid: 'stable' } }),
-  inputStore = { list: async () => [], write: async () => {} },
+  inputStore = { list: async () => [], write: async () => {} }, openStore = () => inputStore,
   drafts = async () => ({ data: [draft] }), bytes = async () => Uint8Array.of(1, 2, 3) } = {}) {
-  const options = new Function('officeInputStore', 'getRetainedOfficeOriginal', 'listOfficeRecoveryDrafts', 'readOfficeRecoveryDraft', body)(() => inputStore, status, drafts, bytes)
+  const options = new Function('officeInputStore', 'getRetainedOfficeOriginal', 'listOfficeRecoveryDrafts', 'readOfficeRecoveryDraft', body)(openStore, status, drafts, bytes)
   const events = [], instance = { ...options.data(), projectId: 9, file: { id: 7, uid: 'stable', name: 'contract.docx' },
     active: true, canWrite: true, $emit: (...args) => events.push(args), $t: key => key }
   for (const [key, method] of Object.entries(options.methods)) instance[key] = method.bind(instance)
@@ -26,6 +28,23 @@ test('kept originals and pending drafts stay visible after reopening the file', 
   assert.notEqual(instance.original, null)
   assert.equal(instance.drafts[0].id, draft.id)
   assert.equal(instance.currentSha256, 'source')
+})
+
+test('an ordinary contract opens without an error when the web page and its API share an origin', async () => {
+  const store = readFileSync(new URL('../../src/services/officeInputRecovery.js', import.meta.url), 'utf8')
+    .replace(/^import .*$/gm, '').replace('export function officeInputStore', 'function officeInputStore') + '\nreturn officeInputStore'
+  let scope
+  const openStore = new Function('getFileBytesUrl', 'getCurrentUser', 'localContentUrl', 'browserInputStore', 'withInputPresence', store)(
+    id => `/api/files/${id}/download`, () => ({ id: 3 }), localContentUrl,
+    value => { scope = value; return { list: async () => [], write: async () => {} } }, withInputPresence)
+  globalThis.location = { href: 'https://office.example/#/pages/project-overview/project-overview?id=9' }
+  try {
+    const { instance } = vm({ openStore, drafts: async () => ({ data: [] }),
+      status: async () => ({ data: { original: null, currentSha256: 'source', fileUid: 'stable' } }) })
+    await instance.refresh()
+    assert.equal(instance.error, '')
+    assert.deepEqual(JSON.parse(scope), ['https://office.example', '3', '9', 'stable'])
+  } finally { delete globalThis.location }
 })
 
 test('restoring is one explicit click and delegates to the shared editor save barrier', async () => {
