@@ -31,11 +31,14 @@ import java.util.regex.Pattern;
 @Service
 public class MemoryDocumentService {
     public static final String INDEX_PATH = "remember.md";
-    private static final Pattern LEGACY_LINK = Pattern.compile("\\]\\(legacy/([^)/]+)\\.md\\)");
+    /** A link to the file of a memory entry: the folder and the id. No marker of a topic list fits in one. */
+    public static final Pattern NOTE_LINK = Pattern.compile("\\]\\((legacy|conversation)/([^)/<>\\r\\n]{1,256})\\.md\\)");
+    /** More characters than {@link #NOTE_LINK} or a marker of a topic list ever has. */
+    public static final int MAX_LINK_CHARS = 300;
     public static final int MAX_INDEX_HOOK_CHARS = 120;
     private static final int MAX_CONTENT_CHARS = 128 * 1024;
-    private static final String LINKS_START = "<!-- memory-topics:start -->";
-    private static final String LINKS_END = "<!-- memory-topics:end -->";
+    public static final String LINKS_START = "<!-- memory-topics:start -->";
+    public static final String LINKS_END = "<!-- memory-topics:end -->";
     private static final Pattern HEADING = Pattern.compile("(?m)^#\\s+(.+?)\\s*$");
     private static final Pattern MARKDOWN_LINK = Pattern.compile("\\[[^\\]]*]\\(([^)]+)\\)");
     private static final Pattern INLINE_MARKDOWN_LINK = Pattern.compile("\\[([^\\]]+)]\\([^)]*\\)");
@@ -690,25 +693,41 @@ public class MemoryDocumentService {
         return visibleDocuments(space).stream().filter(d -> !INDEX_PATH.equals(d.getPath())).toList();
     }
 
-    /** The lines of the generated topic list (between the markers), or none. */
-    public static java.util.List<String> topicListLines(String content) {
-        int start = content == null ? -1 : content.indexOf(LINKS_START), end = start < 0 ? -1 : content.indexOf(LINKS_END, start);
-        if (end < 0) return java.util.List.of();
-        return content.substring(start + LINKS_START.length(), end).lines().toList();
+    /**
+     * An index without the managed links to notes that nobody else has, or to files of one conversation. Text outside
+     * the managed blocks belongs to a person and stays. Used on what goes to and comes from other computers, where an
+     * earlier version may have written the index.
+     */
+    public static String withLinksOnlyTo(String content, java.util.function.Predicate<String> sharedUid) {
+        return withoutLinks(content, link -> "conversation".equals(link.group(1)) || !sharedUid.test(link.group(2)));
     }
 
     /**
-     * An index without the managed links to notes that nobody else has. Text outside the managed block belongs to a person
-     * and stays. Used on what goes to and comes from other computers, where an earlier version may have written the index.
+     * Without the lines that hold an {@code unwanted} link inside a topic list. Every block between the markers counts,
+     * one that is not closed up to the end of the text; the rest is returned as it is.
      */
-    public static String withLinksOnlyTo(String content, java.util.function.Predicate<String> sharedUid) {
-        int start = content == null ? -1 : content.indexOf(LINKS_START), end = start < 0 ? -1 : content.indexOf(LINKS_END, start);
-        if (end < 0) return content;
-        String block = content.substring(start, end).lines().filter(line -> {
-            Matcher link = LEGACY_LINK.matcher(line);
-            return !link.find() || sharedUid.test(link.group(1));
-        }).collect(java.util.stream.Collectors.joining("\n"));
-        return content.substring(0, start) + block + "\n" + content.substring(end);
+    private static String withoutLinks(String content, java.util.function.Predicate<Matcher> unwanted) {
+        int start = content == null ? -1 : content.indexOf(LINKS_START);
+        if (start < 0) return content;
+        StringBuilder out = new StringBuilder(content.length());
+        int done = 0;
+        while (start >= 0) {
+            int from = start + LINKS_START.length(), end = content.indexOf(LINKS_END, from);
+            if (end < 0) end = content.length();
+            out.append(content, done, from);
+            for (int line = from; line < end; ) {
+                int next = content.indexOf('\n', line) + 1;
+                if (next == 0 || next > end) next = end;
+                Matcher link = NOTE_LINK.matcher(content).region(line, next);
+                boolean keep = true;
+                while (keep && link.find()) keep = !unwanted.test(link);
+                if (keep) out.append(content, line, next);
+                line = next;
+            }
+            done = end;
+            start = content.indexOf(LINKS_START, end);
+        }
+        return out.append(content, done, content.length()).toString();
     }
 
     private void refreshIndex(MemoryDocumentSpace space, Long userId) { refreshIndex(space,userId,false); }
@@ -719,7 +738,7 @@ public class MemoryDocumentService {
         if (reducing && content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > index.getContent().getBytes(java.nio.charset.StandardCharsets.UTF_8).length) return;
         Set<String> hidden = conversationOnly(space);
         // Only a link to a hidden note would go: readers do not see it, and saving would give old text a new time for the sync
-        if (content.equals(withLinksOnlyTo(index.getContent(), uid -> !hidden.contains(uid)))) return;
+        if (content.equals(withoutLinks(index.getContent(), link -> "legacy".equals(link.group(1)) && hidden.contains(link.group(2))))) return;
         if (!content.equals(index.getContent())) {
             if(!reducing)beginMutation(space.getScope(),space.getOwnerKey());
             index.setContent(content);

@@ -75,6 +75,17 @@ class TextBaselineControllerTest {
         assertTrue(Files.exists(document) && java.util.Arrays.equals(opened, Files.readAllBytes(document)), "nothing is written");
     }
 
+    @Test void aTitleWordCannotFindIsLossyText() throws Exception {
+        String rels = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\""
+                + " Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/></Relationships>";
+        byte[] opened = docx(p("Contract"), "", "_rels/.rels", rels);
+        Files.write(document, opened);
+        assertEquals("clean", check(opened, sha(opened)).getBody().get("verdict"));
+        var response = check(docx(p("Contract"), "", "_rels/.rels", rels.replace("package/2006/relationships/metadata", "officedocument/2006/relationships/metadata")), sha(opened));
+        assertEquals("lossy", response.getBody().get("verdict"));
+        assertEquals(List.of("text"), response.getBody().get("kinds"));
+    }
+
     @Test void lostWordsAreLossyText() throws Exception {
         byte[] opened = docx(p("1. The buyer pays 100.") + p("2. Delivery within ten days.") + p("3. Governing law is Singapore."), "");
         Files.write(document, opened);

@@ -82,6 +82,23 @@ class ConversationNotesAndTheSharedRepositoryTest {
             return m.repo.pushToRemote(key, url, null, null);
         }
 
+        /**
+         * A change of this computer made before it saw {@code remote}, merged with it the way the old version merges
+         * ({@code keepNote}: a file the library deleted stays) and pushed.
+         */
+        MemoryRepoService.PushOutcome mergeAndPush(String text, String remote, boolean keepNote) throws Exception {
+            String base = remote + "^";
+            m.repo.fetchFromRemote(key, url, null, null);
+            m.repo.hardResetTo(key, m.repo.resolveRef(key, base));
+            Path work = m.repo.workTree(key);
+            if (!keepNote) Files.delete(work.resolve("conversation/" + secret + ".md"));
+            sharedText = text;
+            write(work, "project/" + shared + ".md", file(shared, "project", "合同", text, 4000L));
+            m.repo.commitAll(key, "old", "old", "old@test");
+            m.repo.commitMergeWithSecondParent(key, remote, "merge", "old", "old@test");
+            return m.repo.pushToRemote(key, url, null, null);
+        }
+
         /** One sync whose push never happened, for example because the computer was offline. */
         void commit() throws Exception {
             m.repo.init(key);
@@ -250,6 +267,43 @@ class ConversationNotesAndTheSharedRepositoryTest {
         assertFalse(hubTree(old.m).contains("九千万"));
     }
 
+    /**
+     * A computer that was away for a very long time has more commits than the library takes at once. It goes back to
+     * the version of the library and writes what its database holds as one commit, so it does not stay stuck.
+     */
+    @Test
+    void aComputerWithMoreCommitsThanTheLibraryTakesStillSyncs() throws Exception {
+        MemorySyncTestMachine alice = new MemorySyncTestMachine(tmp.resolve("alice"), upgradedLibrary(), MemoryRealm.project(4));
+        MemoryEntry shared = alice.addEntry("project", "合同", "普通的一条");
+        alice.syncNow();
+        String before = hubHead(alice);
+        try (org.eclipse.jgit.api.Git git = org.eclipse.jgit.api.Git.open(alice.repo.workTree(alice.realm.repoKey()).toFile());
+             org.eclipse.jgit.lib.ObjectInserter ins = ((org.eclipse.jgit.internal.storage.file.ObjectDirectory)
+                     git.getRepository().getObjectDatabase()).newPackInserter()) {
+            org.eclipse.jgit.lib.Repository repo = git.getRepository();
+            org.eclipse.jgit.lib.ObjectId tip = repo.resolve("master"), tree = repo.resolve("master^{tree}");
+            org.eclipse.jgit.lib.PersonIdent who = new org.eclipse.jgit.lib.PersonIdent("alice", "alice@test");
+            for (int i = 0; i <= MemoryReceiveGuard.Limits.DEFAULT.commits(); i++) {
+                org.eclipse.jgit.lib.CommitBuilder c = new org.eclipse.jgit.lib.CommitBuilder();
+                c.setTreeId(tree);
+                c.setParentId(tip);
+                c.setAuthor(who);
+                c.setCommitter(who);
+                c.setMessage("记忆更新 " + i);
+                tip = ins.insert(c);
+            }
+            ins.flush();
+            org.eclipse.jgit.lib.RefUpdate master = repo.updateRef("refs/heads/master");
+            master.setNewObjectId(tip);
+            master.update();
+        }
+        shared.setMemoryValue("离线时改过的一条");
+        shared.setUpdatedAt(LocalDateTime.now().plusMinutes(1));
+        alice.syncNow();
+        assertTrue(hubTree(alice).contains("离线时改过的一条"), hubTree(alice));
+        assertEquals(before, alice.repo.resolveRef(alice.realm.repoKey(), hubHead(alice) + "^"), "as one commit");
+    }
+
     /** The library says why it turned a push away, and the reason reaches the computer that pushed. */
     @Test
     void aTurnedAwayPushSaysWhy() throws Exception {
@@ -322,6 +376,105 @@ class ConversationNotesAndTheSharedRepositoryTest {
         upgradeAndSync(old);
         String tree = hubTree(old.m);
         assertTrue(tree.contains("普通的一条") && tree.contains("Bob 写的一条"), tree);
+    }
+
+    /**
+     * The owner takes the note out of the library. An old version that merges its own change with that brings the note
+     * back; the library turns it away and says to upgrade. Without such a note the same old version syncs as before.
+     */
+    @Test
+    void anOldVersionCannotBringBackARemovedNoteAndOtherwiseStillSyncs() throws Exception {
+        old.sync();
+        MemorySyncTestMachine owner = machine("owner", 3);
+        String secretPath = "conversation/" + old.secret + ".md", ownerKey = owner.realm.repoKey();
+        owner.repo.init(ownerKey);
+        owner.repo.hardResetTo(ownerKey, owner.repo.fetchFromRemote(ownerKey, hubUrl, null, null));
+        Files.delete(owner.repo.workTree(ownerKey).resolve(secretPath));
+        owner.repo.commitAll(ownerKey, "remove", "owner", "owner@test");
+        assertTrue(owner.repo.pushToRemote(ownerKey, hubUrl, null, null).pushed());
+        String removed = hubHead(owner);
+
+        old.url = upgradedLibrary();
+        MemoryRepoService.PushOutcome back = old.mergeAndPush("改过的一条", removed, true);
+        assertFalse(back.pushed(), "the removed note came back: " + back.message());
+        assertTrue(back.message().contains("升级"), back.message());
+        assertEquals(removed, hubHead(owner));
+
+        MemoryRepoService.PushOutcome without = old.mergeAndPush("又改过的一条", removed, false);
+        assertTrue(without.pushed(), without.message());
+        String tree = hubTree(owner);
+        assertTrue(tree.contains("又改过的一条"), tree);
+        assertFalse(tree.contains(secretPath), tree);
+    }
+
+    /** An upgraded computer whose push meets the removal of an old note does not bring the note back in its second try. */
+    @Test
+    void anUpgradedComputerThatMeetsTheRemovalWhilePushingStillSyncs() throws Exception {
+        old.sync();
+        MemorySyncTestMachine owner = machine("owner", 3);
+        String secretPath = "conversation/" + old.secret + ".md", ownerKey = owner.realm.repoKey();
+        owner.repo.init(ownerKey);
+        owner.repo.hardResetTo(ownerKey, owner.repo.fetchFromRemote(ownerKey, hubUrl, null, null));
+        Files.delete(owner.repo.workTree(ownerKey).resolve(secretPath));
+        owner.repo.commitAll(ownerKey, "remove", "owner", "owner@test");
+
+        MemorySyncTestMachine bob = machine("bob", 2);
+        bob.syncNow();
+        bob.addEntry("project", "Bob 的", "Bob 写的一条").setUid(UUID.randomUUID().toString());
+        bob.cfg.setUrl(upgradedLibrary());
+        bob.beforeNextPush = () -> assertTrue(owner.repo.pushToRemote(ownerKey, hubUrl, null, null).pushed());
+        bob.syncNow();
+        assertFalse(Boolean.TRUE.equals(bob.cfg.getPendingUpload()), "the second try was turned away");
+        String tree = hubTree(owner);
+        assertTrue(tree.contains("Bob 写的一条") && !tree.contains(secretPath), tree);
+    }
+
+    /** A shared repository that is not checked, or was written before the upgrade: the folder says project, the file does not. */
+    @Test
+    void aFileWhoseOwnScopeIsNotSharedHereIsNotImported() throws Exception {
+        MemorySyncTestMachine alice = machine("alice", 4);
+        String key = alice.realm.repoKey(), good = UUID.randomUUID().toString();
+        alice.repo.init(key);
+        Path work = alice.repo.workTree(key);
+        List<String> scopes = java.util.Arrays.asList("conversation", "user", "global", "Conversation", "", null);
+        for (String scope : scopes) {
+            old.write(work, "project/" + UUID.randomUUID() + ".md", old.file("", scope, "底价", SECRET, 2000L));
+        }
+        old.write(work, "project/" + good + ".md", old.file(good, "project", "合同", "普通的一条", 2000L));
+        alice.repo.commitAll(key, "old", "old", "old@test");
+        assertTrue(alice.repo.pushToRemote(key, hubUrl, null, null).pushed());
+        String before = hubHead(alice);
+
+        MemorySyncTestMachine bob = machine("bob", 2);
+        bob.syncNow();
+        nothingPrivate(bob);
+        assertEquals(1, bob.db.size(), database(bob));
+        assertEquals("普通的一条", bob.byUid(good).getMemoryValue());
+        assertEquals(before, hubHead(bob), "the files are left as they are, not written again on every sync");
+        bob.syncNow();
+        assertFalse(Boolean.TRUE.equals(bob.cfg.getPendingUpload()));
+    }
+
+    /** What the library looks for in a topic list, the import takes out. */
+    @Test
+    void theImportLooksAtTheWholeTopicList() throws Exception {
+        String second = "\n<!-- memory-topics:start -->\n" + line("底价", old.secret, SECRET) + "<!-- memory-topics:end -->\n";
+        String open = "\n<!-- memory-topics:start -->\n" + line("底价", old.secret, SECRET);
+        String sharedLine = line("合同", old.shared, "普通的一条");
+        for (String text : List.of(
+                index(sharedLine) + second,
+                index(sharedLine) + open,
+                index(sharedLine, "- [好](legacy/" + old.shared + ".md) [底价](legacy/" + old.secret + ".md) — " + SECRET + "\n"),
+                index(sharedLine, "- [底价](conversation/" + old.secret + ".md) — " + SECRET + "\n"),
+                index(sharedLine, "- [底价](conversation/" + old.shared + ".md) — " + SECRET + "\n"),
+                "x".repeat((int) MemoryReceiveGuard.MAX_BLOB_BYTES + 1) + "\n" + index(sharedLine, line("底价", old.secret, SECRET)))) {
+            String clean = com.checkba.service.ai.memory.document.MemoryDocumentService.withLinksOnlyTo(text, old.shared::equals);
+            assertFalse(clean.contains(SECRET), clean.substring(Math.max(0, clean.length() - 400)));
+            assertTrue(clean.contains(sharedLine) && clean.contains("手写的说明"));
+            assertEquals(clean, com.checkba.service.ai.memory.document.MemoryDocumentService.withLinksOnlyTo(clean, old.shared::equals));
+        }
+        String nothingToTakeOut = index(sharedLine) + "\n自己写的 [底价](conversation/x.md)\n";
+        assertEquals(nothingToTakeOut, com.checkba.service.ai.memory.document.MemoryDocumentService.withLinksOnlyTo(nothingToTakeOut, old.shared::equals));
     }
 
     private void upgradeAndSync(OldVersion version) {

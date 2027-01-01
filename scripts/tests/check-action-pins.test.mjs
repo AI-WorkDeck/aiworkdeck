@@ -22,8 +22,9 @@ function check(line) {
 
 for (const line of [
   `      - uses: actions/checkout@${sha} # v4.4.0`,
-  `        uses: "github/codeql-action/init@${sha}"`,
-  `      - { uses: actions/checkout@${sha} }`,
+  `        uses: "github/codeql-action/init@${sha}" # v3.39.7`,
+  `      - { uses: actions/checkout@${sha} } # v4.4.0`,
+  `      - {"uses":"actions/checkout@${sha}"} # v4.4.0`,
   '        uses: ./.github/actions/maven-setup',
   `        uses: docker://alpine@sha256:${'a'.repeat(64)}`,
 ]) test(`accepts ${line.trim()}`, () => assert.equal(check(line).status, 0, check(line).stderr))
@@ -37,6 +38,12 @@ for (const line of [
   `        uses: actions/checkout@${sha}0`,
   "        'uses': 'actions/checkout@v4'",
   '      - { name: x, uses: actions/checkout@v4 }',
+  '      - {"uses":"actions/checkout@v4"}',
+  `      - {"name":"x",'uses':'actions/checkout@v4'}`,
+  `      - uses: actions/checkout@${sha}`,
+  `      - uses: actions/checkout@${sha} # pinned`,
+  `        uses: "github/codeql-action/init@${sha}"`,
+  `      - { uses: actions/checkout@${sha} }`,
   '        uses:\n          actions/checkout@v4',
   '        uses: docker://alpine:3',
   '    uses: other/repo/.github/workflows/build.yml@main',
@@ -47,7 +54,7 @@ for (const line of [
 })
 
 test('a commented-out line is not a reference', () => {
-  assert.match(check(`      # uses: actions/checkout@v4\n      - uses: a/b@${sha}`).stdout, /1 references/)
+  assert.match(check(`      # uses: actions/checkout@v4\n      - uses: a/b@${sha} # v1`).stdout, /1 references/)
 })
 
 test('this repository passes', () => {
