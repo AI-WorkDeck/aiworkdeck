@@ -2605,7 +2605,6 @@ export default {
     subscribeHostEvents(transport) {
       this._eventUnsub = transport.subscribe((msg) => {
         if (!msg || msg.__lo !== 'lo-relay') return
-        const lostNotice = this.recentLostInputNotice()
         if (msg.type === 'inline-review-request') {
           if (msg.action === 'autocomplete') {
             if (msg.session === this._inlineReviewHost?.session && typeof msg.data?.enabled === 'boolean') {
@@ -2750,6 +2749,7 @@ export default {
           // 之前某个键「等待编辑器结果超时」，但引擎又报改动落地了：那条提示已经过时（R3）
           // input-committed：输入法上屏成功（不节流）。PPT 的上屏走原生按键，引擎不报 modified，
           // 而 modified 的中继有 500ms 前沿节流，这里不能只等它（0.98.1）。
+          const lostNotice = this.recentLostInputNotice()
           if (this.inputError) this.inputError = ''
           if (lostNotice) this.inputError = lostNotice
           // the cell being typed into was committed (Enter, another cell): the hint no longer applies, unless the engine
