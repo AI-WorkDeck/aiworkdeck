@@ -40,7 +40,7 @@ async function save(file, saved, opened = saved) {
   } })
   const open = await relay.executeCommand('load_document', { bytes: await parts(file) })
   assert.ok(open.baselineBytes, open.baselineError)
-  assert.doesNotMatch(await textOf(open.baselineBytes), /awdw/)
+  assert.doesNotMatch(await textOf(open.baselineBytes), /<[^<>]*awdw/)
   return relay.executeCommand('export_document', { name: 'a.docx' })
 }
 const kept = async result => {
@@ -197,4 +197,76 @@ test('a file without such boxes is opened as the very same bytes', async () => {
     const bytes = await docx(body), opened = await shapeForEngine(bytes)
     assert.equal(opened.bytes, bytes)
   }
+})
+
+const bodyOf = async body => textOf((await shapeForEngine(await docx(body))).bytes)
+
+test('the mark goes on the box itself: a bookmark, a style or another box with the same id keeps its own', async () => {
+  const plain = '<w:p><w:pPr><w:pStyle w:val="Normal"/></w:pPr><w:bookmarkStart w:id="1" w:name="bm"/><w:r><w:t>#1 Normal</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>'
+  const xml = await bodyOf(plain + p(OLD('shape', '1', '甲'), OLD('shape', 'Normal', '乙'), '<o:r idref="#1"/><o:r idref="#Normal"/><o:r idref="#10"/>'))
+  assert.ok(xml.includes(plain))
+  assert.deepEqual(xml.match(/<v:shape id="[^"]*"|idref="[^"]*"/g), ['<v:shape id="1[awdw:0:n]"', '<v:shape id="Normal[awdw:1:n]"', 'idref="#1[awdw:0:n]"', 'idref="#Normal[awdw:1:n]"', 'idref="#10"'])
+  // The next box of a chain, and a control, name a box too.
+  const chained = await bodyOf(p(OLD('shape', '_x0000_s1030', '甲'), '<w:pict><v:shape id="b"><v:textbox style="mso-next-textbox:#_x0000_s1030"/></v:shape></w:pict><w:control w:shapeid="_x0000_s1030"/>'))
+  assert.match(chained, /mso-next-textbox:#\[awdw:0:n\]"[^]*w:shapeid="\[awdw:0:n\]"/)
+})
+
+test('boxes of an older file that share one id are each opened with what they say', async () => {
+  const file = p(OLD('shape', 'shape_0', '甲'), OLD('shape', 'shape_0', '乙', '', 'mso-wrap-style:square'), OLD('shape', 'shape_0', '丙'), '<o:r idref="#shape_0"/>')
+  assert.deepEqual((await bodyOf(file)).match(/<v:shape id="[^"]*"|idref="[^"]*"/g), ['<v:shape id="shape_0[awdw:0:n]"', '<v:shape id="shape_0"', '<v:shape id="shape_0[awdw:1:n]"', 'idref="#shape_0"'])
+  const opened = p(SAVED('甲', 'shape_0[awdw:0:n]'), SAVED('乙', 'shape_0', { none: 'square' }), SAVED('丙', 'shape_0[awdw:1:n]'))
+  assert.deepEqual(shown(await saved(await save(file, opened))), ['甲 none spAutoFit', '乙  spAutoFit', '丙 none spAutoFit'])
+})
+
+test('a refused save keeps no mark in its copy, and every word', async () => {
+  const text = '标记 [awdw:1:n] 照留', file = p(NUMBER('1'), t(text)), [name] = await opens(p(NUMBER('1')))
+  const { refusedWithCopy } = await import('../../src/utils/docxSaveGuard.js')
+  const copies = [await refusedWithCopy({ bytes: await docx(p(SAVED('1', name), t(text)), { headers: { footer1: p(SAVED('2', name)) } }) }, { checked: true })]
+  // The same through the relay, where the check inside it refuses.
+  const relay = withEngineShape({ dispose() {}, executeCommand: async action => action === 'load_document' ? { success: true } : copies[0] })
+  await relay.executeCommand('load_document', { bytes: await docx(file) })
+  copies.push(await relay.executeCommand('export_document', {}))
+  for (const { copy } of copies) {
+    const xml = await textOf(copy)
+    assert.deepEqual(namesIn(xml), ['文本框 9'])
+    assert.ok(xml.includes(text))
+    assert.doesNotMatch(await textOf(copy, 'footer1'), /awdw/)
+  }
+})
+
+test('a box the user lets wrap, or stops from wrapping, is saved so', async () => {
+  const file = p(NUMBER('1')), [name] = await opens(file), opened = p(SAVED('1', name)), wraps = p(SAVED('1', name, { none: 'square' }))
+  const xml = await saved(await save(file, wraps, opened))
+  assert.deepEqual(shown(xml), ['1 square spAutoFit'])
+  assert.match(xml, /ID="文本框 9" stroked="f" style="position:absolute;width:144pt;mso-wrap-style:square">/)
+  // Only that one of two with one name; and a box of an older file.
+  assert.deepEqual(shown(await saved(await save(file, p(SAVED('1', name), SAVED('1', name, { none: 'square' })), opened))), ['1 none spAutoFit', '1 square spAutoFit'])
+  const old = p(OLD('rect', '框', '密级')), made = none => p(SAVED('密级', '框[awdw:0:n]', { none }))
+  assert.deepEqual(shown(await saved(await save(old, made('square'), made('none')))), ['密级 square spAutoFit'])
+  // Where the engine writes that it wraps from the start, as in a group, nothing tells: it stays as the file has it.
+  assert.deepEqual(shown(await saved(await save(file, wraps, wraps))), ['1 none spAutoFit'])
+  const other = p(SIZED('甲', '框', 54610, 80010)), [second] = await opens(other)
+  const now = none => p(SAVED('甲', second, { none }))
+  assert.deepEqual(shown(await saved(await save(other, now('none'), now('square')))), ['甲 none spAutoFit'])
+})
+
+test('words that look like a mark are words', async () => {
+  const text = '示例标记为 [awdw:1:n] 不要删', file = p(NUMBER('1'), t(text)), [name] = await opens(file)
+  assert.match(name, /\[awdw:0:n\]$/)
+  const xml = await saved(await save(file, p(SAVED('1', name), t(text))))
+  assert.ok(xml.includes(text))
+  assert.deepEqual(shown(xml), ['1 none spAutoFit'])
+})
+
+test('a box in a footer that cannot be marked as the document itself has a comment is kept as a copy', async () => {
+  const file = { body: '<!-- x -->' + p(t('正文')), headers: { footer1: p(NUMBER('1')) } }
+  await kept(await save(file, { body: p(t('正文')), headers: { footer1: p(SAVED('1', '文本框 9')) } }))
+})
+
+test('a box without a name, and an older form that says less', async () => {
+  const group = p(GROUP('100%', '甲公司')).replace('<wps:cNvPr id="3" name="比例"/>', '<wps:cNvPr id="3"/>')
+  assert.deepEqual(await opens(group), ['组合 1', '[awdw:0:ng]', '公司'])
+  const [name] = await opens(p(NUMBER('1')))
+  const less = p(SAVED('1', name)).replace(';mso-wrap-style:none', '').replace('<v:textbox>', '<v:textbox style="a:b">')
+  assert.match(await saved(await save(p(NUMBER('1')), less)), /ID="文本框 9" stroked="f" style="mso-wrap-style:none;position:absolute;width:144pt"><v:textbox style="mso-fit-shape-to-text:t;a:b" inset=/)
 })

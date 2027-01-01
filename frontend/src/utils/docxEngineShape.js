@@ -767,7 +767,7 @@ export async function shapeForEngine(source) {
     const xml = await readZipEntryText(bytes, DOCUMENT)
     if (!editable(xml)) {
       const looks = await looksOf(bytes), boxes = noBoxes()
-      noteUnmarked(xml, boxes)
+      for (const name of await storiesOf(bytes, HEADERS)) noteUnmarked(await readZipEntryText(bytes, name), boxes)
       return { bytes: source, state: worthWatching(looks) || boxes.unsure.size ? { ...NOTHING(), shapes: worthWatching(looks) ? { looks, bends: new Map() } : null, boxes } : null }
     }
     const headers = await targetsOf(bytes, DOCUMENT, HEADERS), text = new Map(), done = new Map()
