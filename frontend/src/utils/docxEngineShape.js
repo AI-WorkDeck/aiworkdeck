@@ -43,8 +43,9 @@
 //              wrong place. The width is written out before opening, the leader put right in the export
 //              (utils/docxShapeLines.js).
 //   sizes      Some old shapes come out many times their size, up to one Word cannot take. A shape that only lacks the
-//              measure or the type of its outline is opened with it. The rest is not put right: an export whose drawings have outgrown
-//              those of the file is refused with a copy.
+//              measure or the type of its outline is opened with it. The rest is not put right: a save that still
+//              has a drawing opening made many times as large is refused with a copy, and with a reason of its own
+//              ("hugeDrawing") when Word cannot open it. What the user makes larger is saved.
 //   marks      Notes with a sign of their own: see docxNoteSign.js.
 //   shapes     The engine puts text boxes behind pictures, turns gradients round and makes plain text of WordArt. Negative
 //              gradient angles are opened as the positive ones that mean the same. The opened file is compared with the
@@ -55,9 +56,9 @@
 //
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
 import { MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
-import { boxesOf, worthWatching, turnedBoxes, stillTurned, positiveGradients, liftBoxes, bendsOf, bendAgain, withoutComments } from './docxShapeLook.js'
-import { layersOf, sentBehind, stillBehind, leaveBroughtForward, bringForward } from './docxShapeLayers.js'
-import { usualWeight, widenLines, leadersOf, turnLeaders, sizesOf, joinSizes, outgrown, measureOutlines } from './docxShapeLines.js'
+import { boxesOf, worthWatching, turnedBoxes, stillTurned, positiveGradients, liftBoxes, bendsOf, bendAgain } from './docxShapeLook.js'
+import { layersOf, placesOf, sentBehind, stillBehind, bringForward } from './docxShapeLayers.js'
+import { usualWeight, widenLines, leadersOf, turnLeaders, sizesOf, joinSizes, beyondWord, beyondInside, outgrown, blownUp, stillBlown, measureOutlines, plain } from './docxShapeLines.js'
 import { dropDoubled, dropMarks, hasOwnMarks, marksOf, restoreMarks, restoreSigns } from './docxNoteSign.js'
 
 const DOCUMENT = 'word/document.xml'
@@ -748,7 +749,7 @@ async function targetsOf(bytes, part, type = /./) {
   }
   return found
 }
-const HEADERS = /\/(?:header|footer)$/, SETTINGS = /\/settings$/
+const DRAWN = /<w:(?:pict|object|drawing)[\s>]/, HEADERS = /\/(?:header|footer)$/, SETTINGS = /\/settings$/
 /** The settings part as [name, text]; [] when there is none to read. */
 async function settingsOf(bytes, read = name => readZipEntryText(bytes, name)) {
   const [name] = (await targetsOf(bytes, DOCUMENT, SETTINGS)).values(), xml = name && await read(name)
@@ -774,21 +775,26 @@ export async function shapeForEngine(source) {
     const given = bytes
     const xml = await readZipEntryText(bytes, DOCUMENT)
     if (!editable(xml)) {
-      const looks = await looksOf(bytes)
-      const shapes = watched(looks, new Map(), await layersOfAll(bytes))
-      return { bytes: source, state: shapes && { ...NOTHING(), shapes } }
+      // Opened as it is; what the engine makes of its drawings is looked at all the same.
+      const shapes = watched(await looksOf(bytes), new Map(), await layersOfAll(bytes)), leaders = []
+      let sizes = null
+      for (const name of await storiesOf(bytes, HEADERS)) {
+        const part = await readZipEntryText(bytes, name)
+        if (DRAWN.test(part)) { sizes = sizesOf(plain(part), sizes || undefined); leadersOf(plain(part), leaders) }
+      }
+      return { bytes: source, state: shapes || sizes ? { ...NOTHING(), shapes, sizes, leaders } : null }
     }
     const headers = await targetsOf(bytes, DOCUMENT, HEADERS), text = new Map(), done = new Map()
-    const sections = [], frames = [], ends = [], leaders = [], looks = [], layers = [], bends = new Map()
+    const sections = [], frames = [], ends = [], leaders = [], looks = [], bends = new Map()
     let sizes = null
     let changes = new Set()
     let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
     const beside = noneBeside()
     let weights
+    const drawnIn = part => { if (DRAWN.test(part)) { sizes = sizesOf(part, sizes || undefined); leadersOf(part, leaders) } }
     const lined = async (source, kind) => {
       const part = measureOutlines(source)
-      leadersOf(part, leaders)
-      if (/<w:(?:pict|object|drawing)[\s>]/.test(part)) sizes = sizesOf(part, sizes || undefined)
+      drawnIn(part)
       if (part.includes('<v:')) weights ??= (await settingsOf(bytes))[1] || ''
       return widenLines(part, usualWeight(weights, kind))
     }
@@ -808,7 +814,6 @@ export async function shapeForEngine(source) {
         const part = await readZipEntryText(bytes, name)
         done.set(name, editable(part) ? visible(part, /r:(?:embed|id)=/.test(part) ? await targetsOf(bytes, name) : new Map()) : '')
         looks.push(...looksIn(part, false))
-        layers.push(...layersIn(part, false))
         if (editable(part)) {
           count(part)
           bendsOf(part, bends)
@@ -816,20 +821,20 @@ export async function shapeForEngine(source) {
           tables ||= part.includes('</w:tbl>')
           const drawn = await lined(part, 'w:hdrShapeDefaults')
           bytes = await rewritten(bytes, name, part, () => named(closeFloatingTable(positiveGradients(dropCopiedGoBacks(drawn)))))
-        }
+        } else if (typeof part === 'string') drawnIn(plain(part))
       }
       text.set(id, done.get(name))
     }
     looks.push(...boxesOf(xml, true))
-    layers.push(...layersIn(xml, true))
     bendsOf(xml, bends)
-    const shapes = watched(looks, bends, layers)
+    const shapes = watched(looks, bends, await layersOfAll(given))
     const formatted = xml.includes('<w:pPrChange'), signs = hasOwnMarks(xml)
     let next = positiveGradients(dropCopiedGoBacks(await lined(xml, 'w:shapeDefaults')))
     if (/<w:(?:footnote|endnote)Reference\s/.test(next)) {
       next = splitNoteRuns(next)
       for (const name of ['word/footnotes.xml', 'word/endnotes.xml']) {
         const notes = await readZipEntryText(bytes, name)
+        if (typeof notes === 'string') drawnIn(plain(notes))
         if (notes === MISSING_PART || !editable(notes)) continue
         const freed = notes.includes(OF_NUMBER) ? notes : freeNumbers(notes)
         numbers ||= freed !== notes
@@ -897,6 +902,7 @@ const placeOldFormats = xml => xml.replace(RECORDED, (all, own, change, style = 
  */
 export async function restoreFromEngine(exported, state, revisions = [], changed = new Set()) {
   const sizes = state?.sizes ? sizesOf('') : null
+  let unturned = false
   const all = revisions.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.recorded || state?.leaders.length || state?.sizes || state?.beside.outside.size
   if (!all && !state?.sections.length && !state?.frames.length && !state?.ends.length && !state?.mode && !state?.signs) return exported
   let bytes = asBytes(exported)
@@ -915,7 +921,6 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (state?.beside.outside.size && next.includes(' w:author="')) next = releaseNeighbours(next, state.beside)
     if (state?.numbers && next.includes(OF_NUMBER)) next = returnNumbers(next)
     if (state?.leaders.length) next = turnLeaders(next, state.leaders)
-    if (sizes) sizesOf(next, sizes)
     if (state?.pictures) next = dropPictureMarks(next, state.known)
     if (state?.recorded) next = placeOldFormats(next)
     if (state?.signs) next = restoreSigns(dropDoubled(next))
@@ -926,8 +931,13 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
   for (const name of all ? await storiesOf(bytes, STORIES) : [DOCUMENT]) {
     const xml = await read(name)
     if (editable(xml)) bytes = await rewritten(bytes, name, xml, change, changed)
+    if (typeof xml !== 'string' || !DRAWN.test(xml)) continue
+    // A part that is not reworded is measured all the same, and holds the save back when it has a leader to turn.
+    const seen = plain(xml)
+    if (sizes) sizesOf(seen, sizes)
+    unturned ||= !editable(xml) && !!state?.leaders.length && turnLeaders(seen, state.leaders) !== seen
   }
-  if (state) state.grown = !!sizes && outgrown(sizes, state.sizes)
+  if (state) Object.assign(state, { measured: sizes, unturned })
   for (const kind of state?.signs ? ['footnote', 'endnote'] : []) {
     const marks = marksOf(await read(DOCUMENT), kind), part = 'word/' + kind + 's.xml', xml = marks.size && await read(part)
     if (editable(xml)) bytes = await rewritten(bytes, part, xml, notes => restoreMarks(notes, kind, marks), changed)
@@ -938,7 +948,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
 }
 
 /** The text boxes and WordArt of one part. A part with comments is not reworded, but looked at all the same. */
-const looksIn = (xml, body) => typeof xml === 'string' && !xml.includes('<![CDATA[') ? boxesOf(withoutComments(xml), body) : []
+const looksIn = (xml, body) => typeof xml === 'string' ? boxesOf(plain(xml), body) : []
 /** The text boxes and WordArt of a whole file, as shapeForEngine collects them. */
 async function looksOf(bytes) {
   const looks = []
@@ -947,49 +957,64 @@ async function looksOf(bytes) {
   }
   return looks
 }
-/** What floats in one part, and in a whole file. */
-const layersIn = (xml, body) => typeof xml === 'string' && /<(?:wp:anchor|w:pict|w:object)[\s>]/.test(xml) && !xml.includes('<![CDATA[') ? layersOf(withoutComments(xml), body) : []
+/** What floats in a file, part by part, and where its headers and footers stand, as utils/docxShapeLayers.js compares them. */
 async function layersOfAll(bytes) {
-  const layers = []
-  for (const name of await storiesOf(bytes, HEADERS)) layers.push(...layersIn(await readZipEntryText(bytes, name), name === DOCUMENT))
-  return layers
+  const xml = await readZipEntryText(bytes, DOCUMENT), ids = await targetsOf(bytes, DOCUMENT, HEADERS)
+  const { count, at } = ids.size && typeof xml === 'string' ? placesOf(plain(xml)) : { count: 0, at: new Map() }, parts = new Map()
+  for (const [id, name] of [['', DOCUMENT], ...ids]) {
+    if (!parts.has(name)) {
+      const part = name === DOCUMENT ? xml : await readZipEntryText(bytes, name), text = typeof part === 'string' && /<(?:wp:anchor|w:pict|w:object)[\s>]/.test(part) ? plain(part) : ''
+      const places = new Set()
+      parts.set(name, { name, kind: name === DOCUMENT ? 'body' : /<w:ftr[\s>]/.test(part) ? 'footer' : 'header', places, layers: layersOf(text) })
+    }
+    for (const place of at.get(id) || []) parts.get(name).places.add(place)
+  }
+  return { count, parts: [...parts.values()] }
 }
 /** What to compare with the export made on opening; null when nothing in the file can go wrong. */
 const watched = (looks, bends, layers) => {
-  const inFront = layers.some(l => !l.behind)
-  return worthWatching(looks) || inFront ? { looks: worthWatching(looks) ? looks : [], bends, layers: inFront ? layers : [] } : null
+  const inFront = layers.parts.some(p => p.layers.some(l => !l.behind))
+  return worthWatching(looks) || inFront ? { looks: worthWatching(looks) ? looks : [], bends, layers: inFront ? layers : null } : null
 }
 /** Keeps with `shapes` what opening alone did to them, for the saves to come, and which bent words to bend again in them. */
 async function noteTurned(shapes, baseline) {
   try {
-    if (shapes.layers.length) shapes.sent = sentBehind(shapes.layers, await layersOfAll(asBytes(baseline)))
+    if (shapes.layers) shapes.sent = sentBehind(shapes.layers, await layersOfAll(asBytes(baseline)))
     if (!shapes.looks.length) return
     const opened = await looksOf(asBytes(baseline)), turned = turnedBoxes(shapes.looks, opened)
     if (turned.length) Object.assign(shapes, { turned, opened, bent: new Map([...shapes.bends].filter(([words, bend]) => bend && turned.some(t => t.art === words))) })
   } catch (error) { console.warn('[docx-shape] shapes not compared:', error) }
 }
 
-/** An export with the boxes back in front and the words bent again, where opening alone changed that. */
-async function putShapesRight(bytes, { turned, opened, bent, sent = [] } = {}, changed) {
-  if (sent.length) leaveBroughtForward(await layersOfAll(bytes), sent)
-  const lifts = turned?.some(t => t.lift), all = bent?.size || sent.length
+/** An export with the boxes back in front and the words bent again, where opening alone changed that; `shapes.left`: whether one is in a part that is not reworded. */
+async function putShapesRight(bytes, shapes, changed) {
+  const { turned, opened, bent, sent } = shapes, behind = sent ? stillBehind(await layersOfAll(bytes), sent) : new Map()
+  shapes.left = false
+  const lifts = turned?.some(t => t.lift), all = bent?.size || behind.size
   for (const name of all ? await storiesOf(bytes, HEADERS) : lifts ? [DOCUMENT] : []) {
-    const xml = await readZipEntryText(bytes, name)
+    const xml = await readZipEntryText(bytes, name), layers = behind.get(name) || []
     if (editable(xml)) bytes = await rewritten(bytes, name, xml, x => {
-      const next = bent ? bendAgain(lifts && name === DOCUMENT ? liftBoxes(x, turned, opened) : x, bent) : x
-      return sent.length ? bringForward(next, name === DOCUMENT, sent) : next
+      // Bending moves what comes after it, so the places found are used first.
+      const next = bringForward(lifts && name === DOCUMENT ? liftBoxes(x, turned, opened) : x, layers)
+      return bent ? bendAgain(next, bent) : next
     }, changed)
+    else shapes.left ||= layers.length > 0
   }
   return bytes
 }
 
 /** Whether a save still shows its shapes the way opening left them. One that cannot be compared is not held back. */
-async function showsTurned({ turned, opened, sent = [] } = {}, bytes) {
+async function showsTurned({ turned, opened, left } = {}, bytes) {
   try {
-    if (sent.length && stillBehind(await layersOfAll(asBytes(bytes)), sent).length) return true
-    return !!turned && stillTurned(turned, opened, await looksOf(asBytes(bytes)))
+    return !!left || !!turned && stillTurned(turned, opened, await looksOf(asBytes(bytes)))
   } catch (error) { console.warn('[docx-shape] shapes not compared:', error) }
   return false
+}
+/** Whether a save has drawings many times as large as in the file, by the engine's doing: '' for not, 'huge' for a size that Word cannot open, else 'large'. */
+function grownOf({ sizes, measured, blown, compared }) {
+  if (!sizes || !measured) return ''
+  if (beyondWord(measured, sizes)) return 'huge'
+  return beyondInside(measured, sizes) || blown && stillBlown(measured, blown) || (compared || !blown) && outgrown(measured, sizes) ? 'large' : ''
 }
 
 // ---- the relay
@@ -1013,7 +1038,9 @@ export function withEngineShape({ executeCommand, dispose }) {
     if (action === 'load_document' && result?.success && result.baselineBytes) {
       const { baselineBytes, baselineRevisionMarks, ...rest } = result, changed = new Set()
       try {
-        let bytes = await restoreFromEngine(baselineBytes, opened || state, baselineRevisionMarks || [], changed)
+        const own = opened || state
+        let bytes = await restoreFromEngine(baselineBytes, own, baselineRevisionMarks || [], changed)
+        if (own.sizes) own.blown = blownUp(own.measured, own.sizes)
         if (state.shapes) {
           await noteTurned(state.shapes, bytes)
           bytes = await putShapesRight(asBytes(bytes), state.shapes, changed)
@@ -1043,10 +1070,10 @@ export function withEngineShape({ executeCommand, dispose }) {
     let bytes, refusal
     try {
       bytes = await restoreFromEngine(result.bytes, exporting, revisionMarks, changed)
-      const { grown } = exporting
+      const grown = grownOf(exporting), { unturned } = exporting
       if (exporting.shapes) bytes = await putShapesRight(asBytes(bytes), exporting.shapes, changed)
       if (changed.size) refusal = await (await guard()).recheckRewritten(result, bytes, changed)
-      if (!refusal && (grown || await showsTurned(exporting.shapes || undefined, bytes))) refusal = await (await guard()).refusedWithCopy({ ...result, bytes }, { checked: true })
+      if (!refusal && (grown || unturned || await showsTurned(exporting.shapes || undefined, bytes))) refusal = { ...await (await guard()).refusedWithCopy({ ...result, bytes }, { checked: true }), ...(grown === 'huge' && { reason: 'hugeDrawing' }) }
     } catch (error) {
       console.warn('[docx-shape] not saved:', error)
       refusal = await (await guard()).refusedWithCopy(result, { checked: true })
@@ -1069,7 +1096,7 @@ export function withEngineShape({ executeCommand, dispose }) {
         if (action === 'compare_document') states.push(state)
         result = run(action, files.length ? next : params, callOpts, files.length ? {
           sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), ends: states.flatMap(s => s.ends), changes: new Set(states.flatMap(s => [...s.changes])), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
-          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), signs: states.some(s => s.signs), leaders: states.flatMap(s => s.leaders), sizes: joinSizes(states.map(s => s.sizes).filter(Boolean)), beside: noneBeside(states.map(s => s.beside)),
+          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), signs: states.some(s => s.signs), leaders: states.flatMap(s => s.leaders), sizes: joinSizes(states.map(s => s.sizes).filter(Boolean)), blown: action === 'compare_document' ? state.blown : undefined, compared: action === 'compare_document', beside: noneBeside(states.map(s => s.beside)),
           mode: action === 'compare_document' ? state.mode : states[0]?.mode || '',
           shapes: action === 'compare_document' ? state.shapes : action === 'load_document' ? states[0]?.shapes || null : null,
         } : blank)
