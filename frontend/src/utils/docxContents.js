@@ -15,34 +15,53 @@ const DOCUMENT = 'word/document.xml', PLACE = 'contents\0'
 const LIST = /^\s*(?:TOC|TOA|INDEX)(?![^\s\\])/i
 const NUMBER = /^\s*(?:PAGEREF|SEQ)\s/i, LINK = /^\s*HYPERLINK\s/i
 export const isContents = code => LIST.test(code)
+export const isContentsName = name => name.startsWith(PLACE)
 
 const plain = text => text.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&apos;', "'").replaceAll('&amp;', '&')
 const escaped = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+/** The same XML for reading with patterns: no tags in comments or processing instructions, and no CDATA sections. Writer writes none of them. */
+export const legible = xml => xml.includes('<!') || xml.includes('<?', 1)
+  ? xml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?(?!xml\s)[\s\S]*?\?>/g, (all, words) => words === undefined ? '' : escaped(words)) : xml
 const units = text => text.match(/&[^;]*;|[\s\S]/g) || [] // what counts as one character of a w:t
 const SHOWN = { tab: '\t', br: '\n', cr: '\n', noBreakHyphen: '\u2011', softHyphen: '\u00ad' }
 const targetOf = code => code.match(/^\s*PAGEREF\s+"?([^\s"\\]+)/i)?.[1] || code.match(/^\s*HYPERLINK\s[\s\S]*?\\l\s+"?([^\s"\\]+)/i)?.[1]
 
+// Where the paragraph that `at` stands in starts, past those of a text box before it; 0 when it stands in none.
+function paragraphAt(xml, at) {
+  for (let i = at, closed = 0; (i = xml.lastIndexOf('w:p', i - 1)) > 0;) {
+    if (xml.startsWith('</', i - 2)) { if (xml[i + 3] === '>') closed++ }
+    else if (xml[i - 1] === '<' && /[\s>]/.test(xml[i + 3]) && xml[xml.indexOf('>', i) - 1] !== '/' && !closed--) return i - 1
+  }
+  return 0
+}
+
 // The lists of a document: { code, at, to, entries }, the code standing from `at` to `to`; it is null when there is more
 // than text in it. An entry is a paragraph: { text, target, fields: [{ from, to, code }], whole, start, end }; `whole` if nothing in it is in doubt.
+// The paragraphs of a text box in an entry are neither entries nor words of it.
 function listsOf(xml) {
-  const lists = [], open = []
+  const lists = [], open = [], around = [] // around: the paragraphs with the text box we are in
   let list = null, entry = null
   const codes = [...xml.matchAll(/(?:>|instr=")\s*(?:TOC|TOA|INDEX)[\s\\<"]/gi)]
   if (!codes.length) return lists
   const first = codes[0].index, last = codes.at(-1).index
-  const begin = Math.max(xml.lastIndexOf('<w:p ', first), xml.lastIndexOf('<w:p>', first), 0)
-  const startEntry = at => { entry = { text: '', target: undefined, fields: [], whole: true, start: at, end: -1 }; list?.entries.push(entry) }
+  const startEntry = at => {
+    const inside = entry && list && entry.of === list
+    if (entry) { entry.whole = false; around.push(entry) }
+    entry = { text: '', target: undefined, fields: [], whole: true, start: at, end: -1, of: list }
+    if (list && !inside) list.entries.push(entry)
+  }
+  const starts = made => { list = made; lists.push(list); if (entry) { entry.before = entry.text.length; entry.of = list } return list }
   // The paragraph a list starts or ends in may show nothing of the list: it is no entry then.
   const leave = () => { if (entry && !entry.fields.length && entry.text.length === (entry.before || 0)) entry.outside = true }
-  const tokens = /<w:p(?=[ >])(?:[^>]*[^/>])?>|<\/w:p>|<w:fldChar\b[^>]*?w:fldCharType="(begin|separate|end)"[^>]*>|<w:(?:instrText|delInstrText)\b[^>]*?(?:\/>|>([^<]*))|<w:t(?: [^>]*)?>([^<]*)|<w:(tab|br|cr|noBreakHyphen|softHyphen)(?: w:(?:type|clear)="[^"]*")*\/>|<w:fldSimple\b[^>]*?\sw:instr="([^"]*)"[^>]*?(\/?)>|<\/w:fldSimple>|<w:hyperlink\b[^>]*>|<w:(?:del|moveFrom|moveTo|txbxContent|sym|delText)[ >]/g
-  tokens.lastIndex = begin
+  const tokens = /<w:p(?=[\s>])(?:[^>]*[^/>])?>|<\/w:p>|<w:fldChar\b[^>]*?w:fldCharType="(begin|separate|end)"[^>]*>|<w:(?:instrText|delInstrText)\b[^>]*?(?:\/>|>([^<]*))|<w:t(?:\s[^>]*)?(?<!\/)>([^<]*)|<w:(tab|br|cr|noBreakHyphen|softHyphen)(?:\s+w:(?:type|clear)="[^"]*")*\s*\/>|<w:fldSimple\b[^>]*?\sw:instr="([^"]*)"[^>]*?(\/?)>|<\/w:fldSimple>|<w:hyperlink\b[^>]*>|<w:(?:del|moveFrom|moveTo|txbxContent|sym|delText)[\s>]/g
+  tokens.lastIndex = paragraphAt(xml, first)
   for (let m; (m = tokens.exec(xml));) {
     const [token, kind, code, words, special, instruction, empty] = m, field = open.at(-1)
     if (kind === 'begin' || instruction !== undefined) {
       if (field?.reading) field.inner = true
       if (empty) continue
       open.push({ code: instruction || '', reading: instruction === undefined, inner: false, at: [], entry, from: entry?.text.length ?? 0 })
-      if (instruction !== undefined && !list && isContents(instruction)) { open.at(-1).list = list = { code: instruction, at: -1, to: -1, entries: [entry] }; lists.push(list); if (entry) entry.before = entry.text.length }
+      if (instruction !== undefined && !list && isContents(instruction)) { open.at(-1).list = starts({ code: instruction, at: -1, to: -1, entries: [entry] }) }
     } else if (code !== undefined) {
       if (!field?.reading) continue
       field.code += code
@@ -55,9 +74,7 @@ function listsOf(xml) {
         const [at, to] = [field.at[0], field.at.at(-1)], between = xml.slice(at, to).replace(/<w:rPr>(?:(?!<\/?w:rPr>)[\s\S])*<\/w:rPr>|<\/?w:(?:r|instrText)(?: [^>]*)?>/g, '')
         // Only whole runs may go when the code is put back: a revision or a paragraph that starts or ends in between would lose one of its tags.
         const apart = field.inner || between.replaceAll('<w:tab/>', '') !== field.code
-        field.list = list = { code: between === field.code ? field.code : null, at: apart ? -1 : at, to, entries: entry ? [entry] : [] }
-        lists.push(list)
-        if (entry) entry.before = entry.text.length
+        field.list = starts({ code: between === field.code ? field.code : null, at: apart ? -1 : at, to, entries: entry ? [entry] : [] })
       }
     } else if (kind === 'end' || token === '</w:fldSimple>') {
       const done = open.pop()
@@ -70,15 +87,15 @@ function listsOf(xml) {
         entry.fields.push({ from: done.from, to: entry.text.length, code: done.code })
         entry.target ??= targetOf(plain(done.code))
       }
-    } else if (token === '</w:p>') { if (entry) entry.end = m.index; if (list) leave(); entry = null; if (!list && m.index > last) break }
-    else if (token.startsWith('<w:p')) startEntry(m.index)
+    } else if (token === '</w:p>') { if (entry) entry.end = m.index; if (list) leave(); entry = around.pop() || null; if (!entry && !list && m.index > last) break }
+    else if (/^<w:p[\s>]/.test(token)) startEntry(m.index)
     else if (!entry) continue
     else if (words !== undefined) { if (!field?.reading) entry.text += plain(words) }
     else if (special) { if (!field?.reading) entry.text += SHOWN[special] }
     else if (token.startsWith('<w:hyperlink')) entry.target ??= token.match(/\sw:anchor="([^"]*)"/)?.[1]
     else entry.whole = false
   }
-  for (const one of lists) one.entries = one.entries.filter(e => e && !e.outside && (e.text || e.fields.length))
+  for (const one of lists) one.entries = one.entries.filter(e => e && !e.outside && e.end > e.start && (e.text || e.fields.length))
   return lists
 }
 
@@ -91,23 +108,26 @@ const mended = (text, field) => {
 
 /** What a save has to know of the lists of the opened document, as one name for the set of such things. */
 export function contentsNames(xml) {
-  const lists = listsOf(xml).map(({ code, entries }) => ({ code, entries: entries.map(({ text, target, fields, whole }) => ({ text, target, fields: fields.map(field => mended(text, field)), whole })) }))
+  const lists = listsOf(legible(xml)).map(({ code, entries }) => ({ code, entries: entries.map(({ text, target, fields, whole }) => ({ text, target, fields: fields.map(field => mended(text, field)), whole })) }))
   return lists.length ? [PLACE + JSON.stringify(lists)] : []
 }
 
+// The format of a run; the one before a change of it stands inside.
+const FORMAT = String.raw`(?:<w:rPr>(?:(?!</w:r>|<w:(?:t|tab|fldChar|instrText|delInstrText)[\s>/])[\s\S])*</w:rPr>)?`, RUN = `<w:r(?:\\s[^>]*)?>${FORMAT}`
+const OWN_FORMAT = new RegExp(String.raw`^\s*${FORMAT}`)
 // A paragraph with its PAGEREF and SEQ fields around the characters they had, or null when a run cannot be told apart.
 function withFields(paragraph, fields) {
   if (paragraph.includes('<w:fldSimple')) return null
   const pieces = [], open = [], places = []
   let at = 0, place = 0
-  for (const [piece, content] of paragraph.matchAll(/<w:r(?: [^>]*)?>([\s\S]*?)<\/w:r>|<[^>]*>|[^<]+/g)) {
+  for (const [piece, content] of paragraph.matchAll(/<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>|<[^>]*>|[^<]+/g)) {
     if (content === undefined) {
-      if (/^<w:(?:hyperlink|sdt|smartTag|customXml|ins)[ >]/.test(piece) && !piece.endsWith('/>')) places.push(place = pieces.length + 1)
+      if (/^<w:(?:hyperlink|sdt|smartTag|customXml|ins)[\s>]/.test(piece) && !piece.endsWith('/>')) places.push(place = pieces.length + 1)
       else if (/^<\/w:(?:hyperlink|sdt|smartTag|customXml|ins)>/.test(piece)) { places.pop(); place = places.at(-1) || 0 }
       pieces.push({ xml: piece })
       continue
     }
-    const format = content.match(/^\s*<w:rPr>[\s\S]*?<\/w:rPr>/)?.[0] || '', inside = content.slice(format.length)
+    const format = content.match(OWN_FORMAT)?.[0] || '', inside = content.slice(format.length)
     const kind = inside.match(/<w:fldChar\b[^>]*?w:fldCharType="(begin|separate|end)"/)?.[1], code = inside.match(/<w:instrText\b[^>]*>([^<]*)/)?.[1]
     if (kind || code !== undefined) {
       if (inside.replace(/<w:fldChar\b[^>]*?(?:\/>|><\/w:fldChar>)|<w:instrText\b[^>]*>[^<]*<\/w:instrText>/, '').trim()) return null
@@ -162,7 +182,7 @@ function withFields(paragraph, fields) {
   return pieces.map(piece => piece.xml).join('')
 }
 
-const alike = (now, was) => now.text === was.text && (!now.target || !was.target || now.target === was.target)
+const alike = (now, was) => now.text === was.text && (!now.target || now.target === was.target)
 // The entry of `was` for every one of `now`, or undefined: the same words, and as many of them or the same target.
 function pairs(now, was) {
   const byText = new Map()
@@ -188,9 +208,9 @@ function fieldsAfter(now, was) {
 }
 
 // A page field with the tab in it, in an entry with revisions: the tab and the title before it go in front, in the same revision.
-const FORMAT = String.raw`(?:<w:rPr>(?:(?!</w:r>|<w:(?:t|tab|fldChar|instrText|delInstrText)[ >/])[\s\S])*</w:rPr>)?`, RUN = `<w:r(?: [^>]*)?>${FORMAT}`
 const TAB_INSIDE = new RegExp(String.raw`(${RUN}<w:fldChar\b[^>]*?w:fldCharType="begin"[^>]*?(?:/>|></w:fldChar>)</w:r>${RUN}<w:(instrText|delInstrText)\b[^>]*>\s*PAGEREF\s[^<]*</w:\2></w:r>${RUN}<w:fldChar\b[^>]*?w:fldCharType="separate"[^>]*?(?:/>|></w:fldChar>)</w:r>)(${RUN})((?:<w:tab/>|<w:(?:t|delText)\b[^>]*>[^<]*</w:(?:t|delText)>)*<w:tab/>)((?:<w:(t|delText)\b[^>]*>[^<]*</w:\6>)?)</w:r>`, 'g')
-const tabsOut = paragraph => paragraph.replace(TAB_INSIDE, (all, field, kind, run, title, number) => `${run}${title}</w:r>${field}${number && `${run}${number}</w:r>`}`)
+// Not in a text box: what stands there is not of the entry.
+const tabsOut = paragraph => paragraph.split(/(<w:txbxContent[\s>][\s\S]*<\/w:txbxContent>)/).map((part, i) => i % 2 ? part : part.replace(TAB_INSIDE, (all, field, kind, run, title, number) => `${run}${title}</w:r>${field}${number && `${run}${number}</w:r>`}`)).join('')
 
 // Two lists in one content control: Writer keeps their entries and drops the fields around them. Such a field goes back
 // around paragraphs that are exactly the entries of the opened list, in its order.
@@ -201,15 +221,38 @@ function relist(xml, { code, entries }) {
     const link = `<w:hyperlink w:anchor="${target}"`, at = xml.indexOf(link)
     return at === xml.lastIndexOf(link) ? at : -1
   })
-  const start = Math.max(xml.lastIndexOf('<w:p>', first), xml.lastIndexOf('<w:p ', first)), end = xml.indexOf('</w:p>', last)
-  if (first < 0 || last < first || start < 0 || end < 0) return null
-  const head = xml.slice(start, first).match(/^<w:p(?: [^>]*)?>(?:<w:pPr>(?:(?!<w:pPr[ >]|<\/w:pPr>)[\s\S])*<\/w:pPr>)?/)?.[0]
+  if (first < 0 || last < first) return null
+  const start = paragraphAt(xml, first), end = xml.indexOf('</w:p>', last)
+  if (!start || end < 0) return null
+  const head = xml.slice(start, first).match(/^<w:p(?:\s[^>]*)?>(?:<w:pPr>(?:(?!<w:pPr[ >]|<\/w:pPr>)[\s\S])*<\/w:pPr>)?/)?.[0]
   if (!head) return null
   const mark = kind => `<w:r><w:fldChar w:fldCharType="${kind}"/></w:r>`, at = start + head.length
   const open = mark('begin') + '<w:r><w:instrText xml:space="preserve">'
   const own = xml.slice(0, at) + open + code + '</w:instrText></w:r>' + mark('separate') + xml.slice(at, end) + mark('end') + xml.slice(end)
   const list = listsOf(own).find(one => one.at === at + open.length)
   return list?.entries.length === entries.length && list.entries.every((one, i) => one.whole && one.text === entries[i].text && one.target === targets[i]) ? own : null
+}
+
+// For every list the opened one it is: { was, found, count }, the share of common entries being the best of both. Two that
+// fit equally well are not told apart, unless they say the same: a guess would give a new list the code of an old one.
+function matches(lists, opened) {
+  const copies = new Map(), claims = new Map()
+  for (const was of opened) { const key = JSON.stringify(was); copies.has(key) ? copies.get(key).push(was) : copies.set(key, [was]) }
+  for (const [index, list] of lists.entries()) {
+    const fits = [...copies].map(([key, [was]]) => {
+      const found = pairs(list.entries, was.entries), count = found.filter(Boolean).length
+      return { key, index, found, count, rank: count / Math.max(list.entries.length, was.entries.length, 1) + count / 1e9 }
+    }).filter(fit => fit.count).sort((a, b) => b.rank - a.rank)
+    if (!fits.length || fits[1]?.rank === fits[0].rank) continue
+    const { key } = fits[0]
+    claims.has(key) ? claims.get(key).push(fits[0]) : claims.set(key, [fits[0]])
+  }
+  const best = new Map()
+  for (const [key, fits] of claims) {
+    const own = copies.get(key), next = fits.sort((a, b) => b.rank - a.rank)[own.length]
+    for (const fit of fits.filter(fit => !next || fit.rank > next.rank).sort((a, b) => a.index - b.index)) best.set(fit.index, { ...fit, was: own.shift() })
+  }
+  return best
 }
 
 // `kept`: the editor knows that no list was updated, added or removed.
@@ -220,25 +263,24 @@ function restore(xml, opened, kept) {
     for (const was of opened) if (!was.entries.some(one => known.has(one.target))) xml = relist(xml, was) ?? xml
     lists = listsOf(xml)
   }
-  const left = [...opened], edits = [], targets = list => new Set(list.entries.map(one => one.target).filter(Boolean))
+  const best = matches(lists, opened), left = new Set(opened), edits = [], targets = list => new Set(list.entries.map(one => one.target).filter(Boolean))
   // The opened list at the same place, unless its entries all have other targets now.
   const same = (list, i) => {
-    if (!kept || lists.length !== opened.length || !left.includes(opened[i])) return undefined
+    if (!kept || lists.length !== opened.length || (best.has(i) ? best.get(i).was !== opened[i] : !left.has(opened[i]))) return undefined
     const now = targets(list), was = targets(opened[i])
     return (now.size ? [...now].some(target => was.has(target)) : list.entries.length === opened[i].entries.length) ? opened[i] : undefined
   }
+  for (const { was } of best.values()) left.delete(was)
   for (const [index, list] of lists.entries()) {
-    let [best] = left.map(was => ({ was, found: pairs(list.entries, was.entries) })).map(one => ({ ...one, count: one.found.filter(Boolean).length })).sort((a, b) => b.count - a.count)
-    const own = same(list, index)
-    if (own && !best?.count) best = { was: own, found: [], count: 0 }
-    if (!best || !best.count && !own) continue
-    left.splice(left.indexOf(best.was), 1)
-    const { was: { code, entries }, found, count } = best
+    const own = same(list, index), match = best.get(index) || own && { was: own, found: pairs(list.entries, own.entries), count: 0 }
+    if (!match) continue
+    left.delete(match.was)
+    const { was: { code, entries }, found, count } = match
     // An update gives the entries other targets. Without any, only a list that still has every entry is the opened one.
-    const most = Math.max(list.entries.length, entries.length), enough = own === best.was || (list.entries.some(one => one.target) ? count * 2 >= most : count === most)
+    const most = Math.max(list.entries.length, entries.length), enough = own === match.was || (list.entries.some(one => one.target) ? count * 2 >= most : count === most)
     let ownCode = enough && list.at >= 0 && code && list.code !== code
     list.entries.forEach((now, i) => {
-      const edited = own === best.was && list.entries.length === entries.length && !found[i] ? fieldsAfter(now, entries[i]) : undefined
+      const edited = own === match.was && list.entries.length === entries.length && !found[i] ? fieldsAfter(now, entries[i]) : undefined
       const fields = found[i]?.whole ? found[i].fields : edited || now.fields.map(field => mended(now.text, field))
       if (now.whole && JSON.stringify(now.fields) === JSON.stringify(fields)) return
       let paragraph = xml.slice(now.start, now.end)
@@ -256,9 +298,9 @@ function restore(xml, opened, kept) {
 
 /** The exported bytes with the lists of the opened document as they were, `opened` being what readDocxBaseline knows of it, `current` the document part of these bytes and `kept` whether the editor knows that no list was updated, added or removed. What is put back is written only when `sound` accepts the whole part. */
 export async function restoreContents(bytes, opened, current, sound, kept) {
-  const lists = [...opened || []].filter(name => name.startsWith(PLACE)).flatMap(name => JSON.parse(name.slice(PLACE.length)))
+  const lists = [...opened || []].filter(isContentsName).flatMap(name => JSON.parse(name.slice(PLACE.length)))
   if (!lists.length) return bytes
-  const xml = await current(), restored = restore(xml, lists, kept)
+  const xml = legible(await current()), restored = restore(xml, lists, kept)
   if (restored === xml || !await sound(restored)) return bytes
   return rewriteEntry(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), DOCUMENT, () => restored)
 }

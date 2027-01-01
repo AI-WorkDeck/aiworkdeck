@@ -103,7 +103,7 @@ export function holdFieldText(xml, name, sequences) {
     if (inner) carry(separate, 'x')
     else edits.push([where, where, xml[where] === ' ' ? ' ADDIN awd' + lock : `ADDIN awd${lock} `])
   }
-  const tokens = /<w:fldChar\b[^>]*?w:fldCharType="(begin|separate|end)"[^>]*>|<w:(?:instrText|delInstrText)\b[^>]*?(?:\/>|>([^<]*)<)|<w:fldSimple\b([^>]*?\sw:instr=")([^"]*)"[^>]*?(\/?)>|<\/w:fldSimple>/g
+  const tokens = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<w:fldChar\b[^>]*?w:fldCharType="(begin|separate|end)"[^>]*>|<w:(?:instrText|delInstrText)\b[^>]*?(?:\/>|>([^<]*)(?=<))|<w:fldSimple\b([^>]*?\sw:instr=")([^"]*)"[^>]*?(\/?)>|<\/w:fldSimple>/g
   for (let m; (m = tokens.exec(xml));) {
     const field = open.at(-1), [token, kind, code, attributes, instruction, empty] = m
     if (kind === 'begin' || attributes !== undefined) {

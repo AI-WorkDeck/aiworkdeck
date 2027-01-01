@@ -58,7 +58,7 @@ async function read(bytes) {
 }
 
 // The product has no command of its own that updates a table of contents: the native menu does it. A test asks the engine.
-const updateIndex = `update_index(q) { const index = xModel.getDocumentIndexes().getByIndex(0); if (q.level) index.setPropertyValue('Level', shortAny(q.level)); index.update(); return { success: true, text: index.getAnchor().getString() }; },`
+const updateIndex = `update_index(q) { const index = xModel.getDocumentIndexes().getByIndex(0); if (q.remove) { index.dispose(); return { success: true } } if (q.level) index.setPropertyValue('Level', shortAny(q.level)); index.update(); return { success: true, text: index.getAnchor().getString() }; },`
 const server = await startServer({ patchServed: (url, body) => url.endsWith('/office_thread.js') ? Buffer.from(body.toString().replace('const EXEC = {', 'const EXEC = {\n' + updateIndex))
   : /^\/assets\/editor-.*\.js$/.test(url) ? Buffer.from(body.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"update_index"')) : body }), browser = await launchBrowser(await loadPuppeteer())
 let failed = 0
@@ -734,6 +734,33 @@ try {
       must((await call('update_index', { level: 1 })).success, 'not updated')
       const saved = await shape((await save()).bytes)
       must(saved[0].startsWith('{TOC \\z \\o "1-1"') && /^[^\n]*:第一章 总则\t1>}$/.test(saved[0]) && !saved[1].includes('{'), 'saved ' + saved)
+    })
+    // The code of the old one is not for the new one, whether the old one is still there or not.
+    for (const remove of [false, true]) await check('a new table of contents keeps its own levels' + (remove ? ', the old one gone' : ' in front of the old one'), async () => {
+      await open(await docx(contents['other levels, some entries without a page'] + headings))
+      if (remove) must((await call('update_index', { remove })).success, 'not removed')
+      const made = await call('insert_toc', { levels: 1, title: '', position: 'start' })
+      must(made.success && made.entries !== 0, 'not inserted ' + JSON.stringify(made))
+      const codes = async bytes => [...(await shape(bytes)).join('\n').matchAll(/\{(TOC[^:|}]*)/g)].map(m => m[1].match(/\\o "([^"]*)"/)?.[1])
+      const saved = await save()
+      same(await codes(saved.bytes), remove ? ['1-1'] : ['1-1', '2-3'], 'saved')
+      await open(saved.bytes)
+      same(await codes((await save()).bytes), remove ? ['1-1'] : ['1-1', '2-3'], 'after a second save')
+    })
+    await check('a text box in an entry leaves the table of contents and the text after it alone', async () => {
+      const box = run(`<w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="box" type="#_x0000_t202" style="position:absolute;margin-left:20pt;margin-top:5pt;width:80pt;height:30pt"><v:textbox><w:txbxContent>${p(text('框里的字'))}</w:txbxContent></v:textbox></v:shape></w:pict>`)
+      const body = list(' TOC \\o &quot;2-3&quot; \\h \\z ', [link('_Toc2', text('第一条 定义') + tab + page9('_Toc2')) + box, link('_Toc3', text('第二条 价款') + tab + page9('_Toc3'))]) + headings + p(text('见第') + tab + field(' PAGEREF _Toc3 \\h ', '9') + text('页'))
+      const unboxed = async bytes => { const zip = await JSZip.loadAsync(bytes), name = 'word/document.xml', xml = await zip.file(name).async('string')
+        must(xml.includes('框里的字'), 'the box has gone')
+        return shape(await zip.file(name, xml.replace(/<mc:AlternateContent>[\s\S]*?<\/mc:AlternateContent>|<w:pict>[\s\S]*?<\/w:pict>/g, '')).generateAsync({ type: 'uint8array' })) }
+      const bytes = await docx(body), before = ended(await unboxed(bytes)).map(w => w.replace('别的', '改过的').replace(/见第\t.*$/, ''))
+      await open(bytes)
+      await change('别的段落', '改过的段落')
+      const saved = await save(), first = await unboxed(saved.bytes)
+      same(first.map(w => w.replace(/见第\t.*$/, '')), before, 'document')
+      must(/见第\t.*PAGEREF _Toc3.*页$/.test(first.at(-1)), 'the text after it: ' + first.at(-1))
+      await open(saved.bytes)
+      same(await unboxed((await save()).bytes), first, 'after a second save')
     })
   }
 } finally { await browser.close(); server.close() }

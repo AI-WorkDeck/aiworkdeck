@@ -4,10 +4,11 @@
 // real engine writes; tests/lowa-e2e/docx-field-text.mjs has the engine's part.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import JSZip from 'jszip'
 import { SaxesParser } from 'saxes'
 import { holdFieldText, holdFields, releaseFields } from '../../src/utils/docxFieldText.js'
-import { guardDocxExport, readDocxBaseline } from '../../src/utils/docxSaveGuard.js'
+import { guardDocxExport, mergeBaselines, readDocxBaseline } from '../../src/utils/docxSaveGuard.js'
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 const run = xml => `<w:r><w:rPr><w:noProof/></w:rPr>${xml}</w:r>`
@@ -262,4 +263,151 @@ test('an empty table of contents is carried past Writer, which would drop it', a
   const zip = await JSZip.loadAsync(await docx(held)), bytes = await releaseFields(zip, await docx(held), new Set())
   assert.equal(shape((await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')).match(/<w:body>(.*)<\/w:body>/s)[1]), shape(empty))
   assert.equal(holdFieldText(opened, 'word/document.xml').includes('ADDIN awd'), false)
+})
+
+// ---- initials like our mark, text boxes, several lists, comments and CDATA in the XML (all by hand: Writer writes none of the last two) ----
+const same = [['_Toc1', '总则', '1'], ['_Toc2', '定义', '2'], ['_Toc3', '价款', '2']], ownEntries = same.map(one => entry(...one)), writtenEntries = same.map(one => written(...one))
+const signed = (id, initials, body) => `<w:comment w:id="${id}" w:author="甲" w:initials="${initials}">${body}</w:comment>`
+const packed = value => 'awd:' + Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64')
+// Initials no one of us wrote: not base64, not JSON, not two strings.
+const INITIALS = ['awd:hz', 'awd:', 'awd:李', packed('no JSON'), packed(['one']), packed([1, 2]), packed({ length: 2 }), packed('null')]
+
+test('initials that begin like our mark are the user\'s, in a file without a list and on a list', async () => {
+  const plain = p(text('普通合同正文') + on(1)), listed = list(TOC, link('_Toc1', text('总则') + on(1) + tab + page('_Toc1', text('1'))))
+  for (const body of [plain, listed]) for (const initials of INITIALS) {
+    const own = signed(1, initials, p(text('普通批注')))
+    assert.ok((await saveWith([body, own], [body, own]))[1].includes(own), initials)
+  }
+  const bytes = await docx(plain, signed(1, 'awd:hz', p(text('普通批注'))))
+  assert.equal(await holdFields(bytes), bytes)
+})
+test('a comment on a list whose paragraph tag has a line break gets its paragraphs back, one without a paragraph stays', async () => {
+  const body = list(TOC, link('_Toc1', text('总则') + on(1) + tab + page('_Toc1', text('1')))), was = signed(1, 'J', p(text('行一')) + p(text('行二')))
+  for (const tag of ['<w:p\n w:rsidR="001">', '<w:p\tw:rsidR="001">', '<w:p\n>']) {
+    const back = (await saveWith([body, was], [body, signed(1, 'J', `${tag}${text('行一行二')}</w:p>`)]))[1]
+    assert.deepEqual(words(back), ['行一', '行二'])
+    assert.ok(back.includes(tag))
+  }
+})
+const thread = readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
+const cut = (from, to) => { const at = thread.indexOf(from), end = thread.indexOf(to, at); assert.ok(at >= 0 && end > at, from); return thread.slice(at, end) }
+test('the editor fills in the comments we marked and leaves initials of the user\'s alone', () => {
+  const comment = initials => { const all = { Content: '', Initials: initials }; return { all, getPropertyValue: name => all[name], setPropertyValue: (name, value) => { all[name] = value } } }
+  const ours = comment(packed(['J', 'words'])), others = INITIALS.map(comment), undo = { lock() {}, unlock() {} }
+  new Function('model', 'comments', 'log', 'errStr', `${cut('function fillComments(', '\n}\n')}\n}\nfillComments(model, comments)`)({ getUndoManager: () => undo }, [...others, ours], () => {}, String)
+  assert.deepEqual([ours.all.Initials, ours.all.Content], ['J', 'words'])
+  assert.deepEqual(others.map(one => [one.all.Initials, one.all.Content]), INITIALS.map(one => [one, '']))
+})
+
+const boxed = xml => run(`<w:drawing><w:txbxContent>${xml}</w:txbxContent></w:drawing>`), box = boxed(p(text('框')))
+test('a text box in an entry: nothing after the entry is touched, the other entries and the code come back', async () => {
+  const after = p(text('正文引用') + page('_BodyRef', tab, text('9')))
+  const within = (number, first = '') => link('_Toc1', first + text('总则') + box + number), now = page('_Toc1', tab, text('1')), own = tab + page('_Toc1', text('1'))
+  await restored(list(TOC, within(own)) + after, list(TOC, within(now)) + after)
+  await restored(list(TOC, within(own), ...ownEntries.slice(1)) + after, list(WRITER, within(now), ...writtenEntries.slice(1)) + after)
+  // The box before every word, two boxes, a box of Word with its copy for older versions, a page field in the box.
+  const twice = run(`<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="wps"><w:txbxContent>${p(text('框'))}</w:txbxContent></mc:Choice><mc:Fallback><w:txbxContent>${p(text('框'))}</w:txbxContent></mc:Fallback></mc:AlternateContent>`)
+  for (const first of [box, box + box, twice, boxed(p(text('框') + page('_Box', tab, text('7'))) + p(text('二')))]) {
+    await restored(list(TOC, within(own, first), ...ownEntries.slice(1)) + after, list(WRITER, within(now, first), ...writtenEntries.slice(1)) + after)
+  }
+})
+test('a table of contents that stands in a text box, or after one in its first paragraph, comes back', async () => {
+  await restored(p(text('前') + boxed(opened)), p(text('前') + boxed(list(WRITER, ...writtenEntries))))
+  const first = lead => (instruction, entries) => list(instruction, ...entries).replace('<w:p>', `<w:p>${lead}`)
+  for (const lead of [box, box + box]) await restored(first(lead)(TOC, ownEntries), first(lead)(WRITER, writtenEntries))
+})
+
+const REF = '__RefHeading___Toc', four = ['第一章', '总则', '定义', '价款'].map((title, i) => [REF + (i + 1), title, '1'])
+const ownList = list(TOC, ...four.slice(1).map(one => entry(...one))), savedList = list(WRITER, ...four.slice(1).map(one => written(...one)))
+const newList = list(WRITER, ...four.map(one => written(...one)))
+test('a new table of contents before or after the opened one keeps its code, the opened one gets its own back', async () => {
+  await restored(ownList, newList + savedList, newList + ownList)
+  await restored(ownList, savedList + newList, ownList + newList)
+})
+test('a table of contents that is no better match than another gets no code', async () => {
+  const both = (...pair) => list(WRITER, ...pair.map(one => written(...one)))
+  await untouched(list(TOC, ...four.map(one => entry(...one))), both(four[0], four[1]) + both(four[2], four[3]))
+  // Two opened ones with the same words and other codes, one left: which of them is not known.
+  const other = ' TOC \\o &quot;1-1&quot; \\h '
+  await untouched(list(TOC, ...ownEntries) + list(other, ...ownEntries), list(WRITER, ...writtenEntries))
+  // Both left, the editor knowing of no change, or two that say the same: the place tells.
+  const now = list(WRITER, ...writtenEntries) + list(WRITER, ...writtenEntries)
+  assert.equal((await save(list(TOC, ...ownEntries) + list(other, ...ownEntries), now, { listsUpdated: false })).shape, shape(list(TOC, ...ownEntries) + list(other, ...ownEntries)))
+  await restored(opened + opened, now)
+})
+test('a new table of contents with links is not one without', async () => {
+  const bare = list(' TOC \\o &quot;2-3&quot; \\n ', ...['总则', '定义', '价款'].map(title => text(title)))
+  const linked = list(WRITER, ...['总则', '定义', '价款'].map((title, i) => link(REF + i, text(title))))
+  await untouched(bare, linked + bare)
+  await untouched(bare, linked)
+})
+test('in a comparison a table of contents and the comments on one count only if all files had the same', async () => {
+  const names = async (...file) => readDocxBaseline(await docx(...file)), one = { baseline: null, log() {} }
+  const base = list(' TOC \\o &quot;1-3&quot; \\h \\z ', ...four.map(one => entry(...one)))
+  const merged = mergeBaselines([await names(base), await names(ownList)]), result = await guardDocxExport({ success: true, bytes: await docx(savedList) }, { ...one, baseline: merged })
+  const xml = await (await JSZip.loadAsync(result.bytes)).file('word/document.xml').async('string')
+  assert.equal(shape(xml.match(/<w:body>(.*)<\/w:body>/s)[1]), shape(savedList))
+  const body = list(TOC, link('_Toc1', text('总则') + on(1))), two = remark(1, '行一', '行二')
+  const kinds = baseline => [...baseline].map(name => name.split('\0')[0]).filter(kind => /^(?:contents|comment lines)$/.test(kind)).sort()
+  assert.deepEqual(kinds(mergeBaselines([await names(body, two), await names(body, two)])), ['comment lines', 'contents'])
+  assert.deepEqual(kinds(mergeBaselines([await names(body, two), await names(body, remark(1, '行一行二'))])), ['contents'])
+})
+
+const editor = (opened, now = opened) => {
+  const lists = { current: opened }, sent = [], model = { getDocumentIndexes: () => ({ getCount: () => lists.current.length, getByIndex: i => ({ getName: () => lists.current[i], getPropertyValue: () => 3 }) }), createInstance: () => ({ setPropertyValue() {}, update() {}, getAnchor: () => ({ getString: () => '' }) }) }
+  const cursor = { gotoStart() {}, collapseToEnd() {}, getText: () => ({ insertTextContent: () => { lists.current = now } }) }
+  const names = ['xModel', 'isWriterDoc', 'log', 'errStr', 'zetajs', 'css', 'mkProp', 'restoreFieldTexts', 'ctrl', 'applyProfileToStylesSafe', 'shortAny', 'HOUSE', 'tableFail', 'invalidateParaIndex', 'fieldTexts', 'heldFields', 'inUndoStep', 'updateHeldFields']
+  const own = new Function(...names, `${cut('function fieldUpdateDispatch(', '// A save puts the code')}${cut('const openedLists', 'let fieldUpdateWatch')}
+    openedLists.set(xModel, { settings: listSettings(xModel), updated: false })
+    return { updated: listsUpdated, commands: FIELD_UPDATES, dispatch: fieldUpdateDispatch, exec: { ${cut('  insert_toc(p) {', '  // 分页符/分节符')} } }`)(model, () => true, () => {}, String, { unoObject: (_, it) => it }, { frame: {} }, (name, value) => ({ name, value }), () => {}, { getViewCursor: () => cursor }, () => {}, Number, { tocLevels: 3, tocTitle: '目录' }, error => ({ error }), () => {}, () => [], () => [], (_, work) => work(), () => {})
+  return { ...own, lists, sent, run: (command, args) => own.dispatch({ dispatch: (...one) => sent.push(one) }, { Complete: command }).dispatch(command, args) }
+}
+test('the editor says that a list was updated after a new one and after the dialogs of a list', () => {
+  const untouchedOne = editor(['目录1'])
+  assert.equal(untouchedOne.updated(), false)
+  for (const now of [['目录1', '目录2'], ['目录1']]) { // the name of a deleted one is given again
+    const one = editor(['目录1'], now)
+    assert.equal(one.exec.insert_toc({ levels: 3 }).success, true)
+    assert.equal(one.updated(), true)
+  }
+  const pasted = editor(['目录1'])
+  pasted.lists.current = ['目录1', '目录2']
+  assert.equal(pasted.updated(), true)
+  pasted.lists.current = []
+  assert.equal(pasted.updated(), undefined)
+  for (const command of ['.uno:EditCurIndex', '.uno:InsertMultiIndex']) {
+    const one = editor(['目录1']), args = [{ name: 'a' }]
+    assert.ok(one.commands.includes(command), command)
+    one.run(command, args)
+    assert.deepEqual(one.sent, [[command, args]]) // as the user gave it
+    assert.equal(one.updated(), true)
+  }
+})
+
+test('tags in a comment of the XML are no tags', async () => {
+  const note = `<!-- ${mark('begin')}${code(' TOC \\o "1-3" ')}${mark('separate')} -->`, tail = p(text('正文') + on(5))
+  const two = remark(5, '第一句', '第二句'), file = await docx(p(text('前')) + note + opened + tail, two)
+  assert.ok((await commentsOf(await holdFields(file))).includes(two))
+  await restored(p(text('前')) + note + opened + tail, p(text('前')) + note + list(WRITER, ...writtenEntries) + tail, p(text('前')) + opened + tail)
+  // In an entry, and in front of a number that is no field of a list.
+  const inside = '<!-- <w:t>12</w:t> -->'
+  const was = ownEntries.map(xml => xml.replace('</w:t>', '</w:t>' + inside)), now = same.map(([target, title, number]) => link(target, page(target, run(`<w:t>${title}</w:t>${inside}<w:tab/><w:t>${number}</w:t>`))))
+  await restored(list(TOC, ...was), list(WRITER, ...now), opened)
+  const sequence = p(field(' SEQ 图 \\* ARABIC ', text('1')))
+  assert.match(holdFieldText(note + sequence, 'word/document.xml'), /SEQ 图/)
+  assert.match(holdFieldText(note.replace('<!-- ', '<w:p><w:r><w:t><![CDATA[').replace(' -->', ']]></w:t></w:r></w:p>') + sequence, 'word/document.xml'), /SEQ 图/)
+})
+test('a code and words in CDATA are read', async () => {
+  const cdata = value => `<![CDATA[${value}]]>`, TEXT = ' TOC \\o "2-3" \\h \\z '
+  await restored(list(cdata(TEXT), ...ownEntries), list(WRITER, ...writtenEntries), opened)
+  await restored(opened, list(WRITER, ...same.map(([target, title, number]) => written(target, cdata(title), number))))
+  await restored(list(TOC, ...same.map(([target, title, number]) => entry(target, cdata(title), number))), list(WRITER, ...writtenEntries), opened)
+  assert.equal((await save(opened, list(TOC, ...same.map(([target, title, number]) => entry(target, cdata(title), number))))).same, true)
+})
+test('an entry with a changed format gets the page field back that Writer dropped', async () => {
+  const format = '<w:rPr><w:b/><w:rPrChange w:id="3" w:author="甲" w:date="2026-01-01T00:00:00Z"><w:rPr><w:i/></w:rPr></w:rPrChange></w:rPr>'
+  const changed = value => run(`${format}<w:t>${value}</w:t>`), gap = run(format + '<w:tab/>')
+  const entries = last => [link('_Toc1', changed('总则'), gap, last), ...writtenEntries.slice(1)]
+  const [xml] = await saveWith([list(TOC, ...entries(page('_Toc1', changed('1'))))], [list(WRITER, ...entries(changed('1')))])
+  assert.equal(shape(xml.replaceAll(format, '').replaceAll('<w:t>', '<w:t xml:space="preserve">').match(/<w:body>(.*)<\/w:body>/s)[1]), shape(opened))
 })
