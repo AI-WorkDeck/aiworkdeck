@@ -354,7 +354,7 @@ try {
       await page.mouse.click(x.x, x.y); await sleep(6000)
       const open = await page.evaluate((n) => window.__checkbaActiveOverviewVm.leftFiles.some((f) => f.name === n), A)
       let saved = ''
-      if (uploaded[11]) { const b = uploaded[11], end = b.lastIndexOf('PK\x05\x06', undefined, 'latin1'); saved = (await (await JSZip.loadAsync(b.subarray(b.indexOf('PK\x03\x04', 0, 'latin1'), end + 22))).file('word/document.xml').async('string')).replace(/<[^>]+>/g, '') }
+      if (uploaded[11]) { const b = uploaded[11], end = b.lastIndexOf('PK\x05\x06', undefined, 'latin1'); saved = [...(await (await JSZip.loadAsync(b.subarray(b.indexOf('PK\x03\x04', 0, 'latin1'), end + 22))).file('word/document.xml').async('string')).matchAll(/<w:t(?: [^>]*)?>([^<]*)</g)].map((m) => m[1]).join('') }
       console.log(`  closed: ${!open}; in the saved file: ${saved.includes('zwazu')}`)
       assert.ok(open || saved.includes('zwazu'), 'closed without the word; uploaded: ' + !!uploaded[11])
     })

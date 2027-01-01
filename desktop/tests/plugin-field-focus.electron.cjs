@@ -14,11 +14,9 @@ app.setPath('userData', fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.t
 app.dock?.hide()
 const TRIES = +process.env.TRIES || 60
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const html = {
-  '/plugin': '<body style="margin:0"><input id="i" style="margin:20px;width:150px">',
-  '/editor': '<body style="margin:0"><canvas id="c" width="600" height="600"></canvas><input id="ime" style="position:absolute;left:5px;top:5px;width:5px"><script>c.onmousedown = e => { e.preventDefault(); ime.focus() }</script>',
-  '/host': port => `<body style="margin:0"><iframe sandbox="allow-scripts allow-forms" src="http://localhost:${port}/plugin" style="position:absolute;left:0;top:50px;width:250px;height:600px;border:0"></iframe><webview src="http://127.0.0.1:${port}/editor" style="position:absolute;left:300px;top:50px;width:600px;height:600px"></webview>`,
-}
+const PLUGIN = '<body style="margin:0"><input id="i" style="margin:20px;width:150px">'
+const EDITOR = '<body style="margin:0"><canvas id="c" width="600" height="600"></canvas><input id="ime" style="position:absolute;left:5px;top:5px;width:5px"><script>c.onmousedown = e => { e.preventDefault(); ime.focus() }</script>'
+const hostPage = port => `<body style="margin:0"><iframe sandbox="allow-scripts allow-forms" src="http://localhost:${port}/plugin" style="position:absolute;left:0;top:50px;width:250px;height:600px;border:0"></iframe><webview src="http://127.0.0.1:${port}/editor" style="position:absolute;left:300px;top:50px;width:600px;height:600px"></webview>`
 const watchdog = setTimeout(() => { console.error('timed out'); app.exit(1) }, 240000)
 
 async function run(port, preload) {
@@ -49,7 +47,7 @@ async function run(port, preload) {
 
 app.on('window-all-closed', () => {})
 app.whenReady().then(async () => {
-  const server = http.createServer((q, r) => { const page = html[q.url]; r.setHeader('content-type', 'text/html'); r.end(typeof page === 'function' ? page(server.address().port) : page || '') })
+  const server = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(q.url === '/host' ? hostPage(server.address().port) : q.url === '/editor' ? EDITOR : q.url === '/plugin' ? PLUGIN : '') })
   await new Promise(r => server.listen(0, r))
   const port = server.address().port
   const without = await run(port), fixed = await run(port, path.join(__dirname, '../preload/preload.js'))
