@@ -5599,6 +5599,12 @@ $color-accent: var(--awd-mint); // Mint Green
   min-width: 380px;
 }
 
+/* 事务所：右侧只有文件清单时是一条窄栏，宽度留给对话；开了文件再加宽 */
+.page-project-overview.firm-files-only.chat-canvas-open .workbench-main {
+  > .side-panel-ai { flex: 1 1 0; width: 0 !important; max-width: none; }
+  > .content-area { flex: 0 0 320px; min-width: 0; }
+}
+
 /* 事务所：顶上只放左栏没有的。左栏开着时案件名就在里面，这里不再写一遍 */
 .page-project-overview.firm-side-open .project-title-row > :is(.project-name, .project-switcher),
 .page-project-overview.firm-side-open .project-info .project-meta { display: none; }

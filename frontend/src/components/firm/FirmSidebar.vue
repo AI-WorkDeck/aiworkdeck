@@ -525,7 +525,8 @@ export default {
 .firm-assistant:has(.firm-count) .firm-line-row:first-child { padding-inline-end: 32px; }
 .firm-assistant-fold { position: absolute; inset-inline-end: 5px; bottom: 3px; width: 22px; height: 22px; }
 .firm-assistant.has-chats:is(:hover, .is-open, :has(.firm-hover:focus-visible)) .firm-line-row:nth-child(2) { padding-inline-end: 22px; }
-.firm-assistant:hover .firm-hover, .firm-assistant.is-open .firm-hover { opacity: 1; }
+/* 只认直接的一层：页面最外层在看助理时也带 firm-assistant 这个类名 */
+.firm-assistant:hover > .firm-hover, .firm-assistant.is-open > .firm-hover { opacity: 1; }
 .firm-chat.is-assistant { padding-inline-start: 32px; }
 
 .firm-split { flex: none; position: relative; height: 1px; margin: 0; background: var(--awd-border-subtle); cursor: row-resize; touch-action: none; }
