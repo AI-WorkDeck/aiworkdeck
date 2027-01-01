@@ -192,6 +192,21 @@ class MemoryReceiveGuardLimitsTest {
         assertNull(check(few, commit(library)), "three more would be too many");
     }
 
+    /** New texts of notes the library already holds are bounded too, even when it holds more notes than texts. */
+    @Test
+    void newTextsOfKnownNotesAreOnlyRememberedWithinTheLimit() throws Exception {
+        ObjectId same = ins.insert(Constants.OBJ_BLOB, note("同一段"));
+        for (int i = 0; i < 10; i++) notes.put("k" + i + ".md", same);
+        library = commit(library);
+        byte[] fresh = note("新的文字");
+        notes.put("k0.md", ins.insert(Constants.OBJ_BLOB, fresh));
+        Limits few = limits(1_000, 5, 1_000_000, 1_000_000);
+        assertEquals(Kind.CONVERSATION_FILE, check(few, commit(library)).kind());
+        notes.put("k0.md", same);
+        files.put("other.md", ins.insert(Constants.OBJ_BLOB, fresh));
+        assertNull(check(few, commit(library)), "the library alone holds more than the limit");
+    }
+
     /** The same bytes under many names and in many versions are read, and counted, once. */
     @Test
     void theSameBytesAreReadOnce() throws Exception {

@@ -13,8 +13,9 @@ import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Repository;
 import org.eclipse.jgit.lib.TreeFormatter;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -37,14 +38,16 @@ import static org.mockito.Mockito.spy;
 
 /**
  * Two checks of the same repository that run at the same time both keep what they found. The first check is held
- * after it has looked at what was remembered and before it reads the files of any version; the second runs to the end meanwhile.
+ * after it has looked at what was remembered, either before it reads the library's own history or before it reads what
+ * is pushed; the second runs to the end meanwhile.
  */
 class MemoryReceiveGuardConcurrencyTest {
 
     @TempDir Path dir;
 
-    @Test
-    void twoChecksAtOnceBothKeepWhatTheyFound() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void twoChecksAtOnceBothKeepWhatTheyFound(boolean heldBeforeTheLibraryIsRead) throws Exception {
         try (Git git = Git.init().setDirectory(dir.toFile()).setInitialBranch("master").call()) {
             Repository repo = git.getRepository();
             String first = UUID.randomUUID().toString(), second = UUID.randomUUID().toString();
@@ -57,11 +60,11 @@ class MemoryReceiveGuardConcurrencyTest {
             CountDownLatch held = new CountDownLatch(1), release = new CountDownLatch(1);
             AtomicBoolean once = new AtomicBoolean();
             Repository slow = spy(repo);
-            ObjectId firstTree = repo.resolve(pushOne.name() + "^{tree}");
+            ObjectId heldAt = repo.resolve((heldBeforeTheLibraryIsRead ? library : pushOne).name() + "^{tree}");
             doAnswer(inv -> {
                 ObjectReader reader = spy((ObjectReader) inv.callRealMethod());
                 doAnswer(open -> {
-                    if (firstTree.equals(open.getArgument(0)) && once.compareAndSet(false, true)) {
+                    if (heldAt.equals(open.getArgument(0)) && once.compareAndSet(false, true)) {
                         held.countDown();
                         assertTrue(release.await(30, TimeUnit.SECONDS));
                     }

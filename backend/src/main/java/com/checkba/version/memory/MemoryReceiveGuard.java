@@ -387,11 +387,13 @@ public final class MemoryReceiveGuard {
             // what the library already holds is its own; only what is pushed counts towards the limits
             for (RevCommit c; (c = walk.next()) != null; ) notesIn(reader, c, read, uids, blobs, null);
         }
-        if (key != null) cached = remember(key, cached, tips, uids, blobs);
-        int held = Math.max(uids.size(), blobs.size());
+        if (key != null) remember(key, cached, tips, uids, blobs);
+        int heldUids = uids.size(), heldBlobs = blobs.size();
         for (RevCommit c : pushed) notesIn(reader, c, read, uids, blobs, budget);
-        int all = Math.max(uids.size(), blobs.size());
-        if (key != null && !pushed.isEmpty() && (all == held || all <= budget.limits.files())) {
+        boolean nothingNew = uids.size() == heldUids && blobs.size() == heldBlobs;
+        if (key != null && !pushed.isEmpty()
+                && (nothingNew || Math.max(uids.size(), blobs.size()) <= budget.limits.files())) {
+            // joined with what is kept by now, which may hold more than this check has seen
             tips.add(pushed.get(0).copy());
             remember(key, cached, tips, uids, blobs);
         }
@@ -424,9 +426,9 @@ public final class MemoryReceiveGuard {
     /**
      * Keeps {@code now} for {@code key}. When another check stored something after {@code read} was taken, the two
      * are joined instead of the later one replacing the earlier: each one's tips were read in full, so the join of
-     * their tips, ids and bytes holds too, and nothing either of them found is lost. Returns what is kept.
+     * their tips, ids and bytes holds too, and nothing either of them found is lost.
      */
-    private static Scanned remember(String key, Scanned read, Set<ObjectId> tips, Set<String> uids, Set<ObjectId> blobs) {
+    private static void remember(String key, Scanned read, Set<ObjectId> tips, Set<String> uids, Set<ObjectId> blobs) {
         Scanned now = new Scanned(Set.copyOf(tips), Set.copyOf(uids), Set.copyOf(blobs));
         synchronized (SCANNED) {
             Scanned current = SCANNED.get(key);
@@ -435,7 +437,6 @@ public final class MemoryReceiveGuard {
                         union(current.blobs(), now.blobs()));
             }
             SCANNED.put(key, now);
-            return now;
         }
     }
 
