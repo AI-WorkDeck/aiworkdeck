@@ -137,4 +137,57 @@ class OfficeSaveGuardTest {
             assertThrows(IllegalArgumentException.class, () -> OfficeSaveGuard.parseIntent(invalid));
     }
 
+    // ---- dev-board#3201: Word range marks on the path that trusts the editor (textBaseline=clean) ----
+
+    /** A .docx whose body holds these paragraphs (raw w: XML). */
+    private Path docx(String body) throws Exception {
+        Path file = Files.createTempFile(root, "synthetic-", ".docx");
+        try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(file))) {
+            for (String[] entry : new String[][]{
+                    {"[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                            + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"},
+                    {"_rels/.rels", "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"main\" "
+                            + "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"/word/document.xml\"/></Relationships>"},
+                    {"word/document.xml", "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>" + body + "</w:body></w:document>"}}) {
+                zip.putNextEntry(new java.util.zip.ZipEntry(entry[0]));
+                zip.write(entry[1].getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        }
+        return file;
+    }
+
+    private static String para(String text) { return "<w:p><w:r><w:t>" + text + "</w:t></w:r></w:p>"; }
+
+    private static String ranged(String family, int id, String text) {
+        return "<w:" + family + "Start w:id=\"" + id + "\" w:author=\"Synthetic Reviewer\" w:date=\"2026-01-01T00:00:00Z\"/>"
+                + para(text) + "<w:" + family + "End w:id=\"" + id + "\"/>";
+    }
+
+    /** Two paragraphs moved as in LibreOffice's tdf150166 sample: each is in a move-from range and again in a move-to range. */
+    private static final String MOVED = para("Contract") + ranged("customXmlMoveToRange", 1, "First moved") + ranged("customXmlMoveToRange", 2, "Second moved")
+            + para("Middle") + ranged("customXmlMoveFromRange", 3, "First moved") + ranged("customXmlMoveFromRange", 4, "Second moved") + para("End");
+
+    @Test void acceptingOrRejectingEveryMoveIsNotHeldBack() throws Exception {
+        // ITEM2E: the engine counts the moves in its model (tdf150166: 3); accepting all keeps the moved-to paragraphs,
+        // rejecting all the moved-from ones, without marks.
+        var guard = guard(1_000_000);
+        Path source = docx(MOVED);
+        Path accepted = docx(para("Contract") + para("First moved") + para("Second moved") + para("Middle") + para("End"));
+        Path rejected = docx(para("Contract") + para("Middle") + para("First moved") + para("Second moved") + para("End"));
+        assertNull(guard.check(source, accepted, "docx", context, 1, Set.of(), false, java.util.Map.of("revisions", 3)));
+        assertNull(guard.check(source, rejected, "docx", context, 2, Set.of(), false, java.util.Map.of("revisions", 3)));
+        // The engine dropping every mark while the paragraphs stay is still asked about, even with some removals seen.
+        Path dropped = docx(MOVED.replaceAll("<w:customXml[A-Za-z]+ [^>]*/>", ""));
+        var asked = guard.check(source, dropped, "docx", context, 3, Set.of(), false, java.util.Map.of("revisions", 3));
+        assertNotNull(asked);
+        assertEquals("revisions", asked.findings().get(0).kind());
+    }
+
+    @Test void deletingAParagraphWithRangeMarksIsNotHeldBack() throws Exception {
+        // ITEM2F: no revision was resolved in the model; the paragraph with the marks is gone.
+        Path source = docx(para("Contract") + ranged("customXmlMoveFromRange", 1, "Moved clause") + para("End"));
+        assertNull(guard(1_000_000).check(source, docx(para("Contract") + para("End")), "docx", context, 1, Set.of(), false, java.util.Map.of()));
+    }
+
 }

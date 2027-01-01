@@ -144,12 +144,42 @@ class SubAgentServiceTest {
     @Test void anArticleASubAgentLookedUpIsASourceForTheConversation() {
         when(registry.getAllSpecifications(any())).thenReturn(List.of(ToolSpecification.builder().name("law_search").description("test").build()));
         for (boolean found : new boolean[]{false, true}) {
-            when(registry.execute(eq("law_search"), any(), any())).thenReturn(new ToolRegistry.ToolResult("《民法典》第五百八十五条 约定的违约金过分高于造成的损失的", null, found));
+            // #3050 第八轮：law_search 只有逐条记录（法宝 search_article 的真实回执形状）才算出处，自由文本按未核实处理，所以输入改成记录。
+            when(registry.execute(eq("law_search"), any(), any())).thenReturn(new ToolRegistry.ToolResult("{\n  \"gid\": \"aa00daaeb5a4fe4ebdfb\",\n  \"law_title\": \"中华人民共和国民法典\",\n  \"article_content\": \"第五百八十五条　当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。\",\n  \"article_number\": \"585.0\",\n  \"article_label\": \"第五百八十五条\"\n}", null, found));
             when(model.generate(anyList(), anyList())).thenReturn(toolCallTurn("law_search", "{\"query\":\"违约金\"}")).thenReturn(textTurn("查完"));
             newService().dispatch("查法条", "摘要", List.of("law_search"),
                     new ToolContext(42L, "conv-sub-law-" + found, 7L, AUX_MODEL, List.of(), null, "parent-run", null));
             var basis = com.checkba.service.ai.FileReadLedger.legal("conv-sub-law-" + found);
             assertEquals(found, basis != null && !basis.given().isEmpty());
+        }
+    }
+
+    /**
+     * #2924 r11 BLOCKING 1：子 Agent 单条查询的法条，回执里这一条的法名要与所查的法名对上才算出处；
+     * 回的是别的法（《公司法》第五百八十五条）或没写法名，都不算。
+     */
+    @Test void anArticleASubAgentLookedUpCountsOnlyWhenTheReturnedLawMatches() {
+        when(registry.getAllSpecifications(any())).thenReturn(List.of(ToolSpecification.builder().name("get_law_article").description("test").build()));
+        String body = "第五百八十五条　当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金。";
+        var cases = new java.util.LinkedHashMap<String, Boolean>();
+        cases.put("《中华人民共和国民法典》第五百八十五条（现行有效）\n" + body, true);
+        cases.put("《中华人民共和国公司法》第五百八十五条（现行有效）\n" + body, false);
+        cases.put(body, false);
+        int i = 0;
+        for (var c : cases.entrySet()) {
+            String conv = "conv-sub-article-" + (i++);
+            com.checkba.service.ai.FileReadLedger.forget(conv);
+            when(registry.execute(eq("get_law_article"), any(), any())).thenReturn(new ToolRegistry.ToolResult(c.getKey(), null, true));
+            when(model.generate(anyList(), anyList())).thenReturn(toolCallTurn("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}"))
+                    .thenReturn(textTurn("查完"));
+            newService().dispatch("查法条", "摘要", List.of("get_law_article"),
+                    new ToolContext(42L, conv, 7L, AUX_MODEL, List.of(), null, "parent-run", null));
+            var basis = com.checkba.service.ai.FileReadLedger.legal(conv);
+            String answer = "按《民法典》第585条可以请求酌减。";
+            boolean backed = basis != null && com.checkba.service.ai.LegalSourceCheck.known(
+                    com.checkba.service.ai.LegalSourceCheck.find(answer).get(0), basis, java.util.Map.of());
+            assertEquals(c.getValue(), backed, c.getKey());
+            com.checkba.service.ai.FileReadLedger.forget(conv);
         }
     }
 
