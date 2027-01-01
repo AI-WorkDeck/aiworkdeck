@@ -63,6 +63,11 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
     private final Set<Integer> relocatedChunks = new HashSet<>();
 
     /**
+     * LOCAL CHANGE: whether the layout map lists chunks that are not in the file any more.
+     */
+    private boolean goneChunks;
+
+    /**
      * LOCAL CHANGE: see isOverlapping().
      */
     private boolean overlapping;
@@ -82,6 +87,7 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
         // LOCAL CHANGE: while a file is recovered, use the copy of the chunk that is really there.
         // This has to happen before any page is read from it, layout pages included
         if (recoveryChunks != null && chunk.isAllocated()) {
+            relocatedChunks.remove(chunk.id);
             SFChunk there = recoveryChunks.get(chunk.block);
             if (there == null || there.version != chunk.version) {
                 for (SFChunk copy : recoveryChunks.values()) {
@@ -218,17 +224,22 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
         return freeSpace.getLastFree();
     }
 
-    // LOCAL CHANGE: save the positions corrected in createChunk(), the next start reads them from the file
+    // LOCAL CHANGE: save the positions corrected in createChunk(), the next start reads them from the file,
+    // and take chunks that are gone out of the layout map, their position can be in use by other chunks.
+    // Both are saved by the next commit, the one on close included
     @Override
     public MVMap<String, String> start() {
         MVMap<String, String> metaMap = super.start();
-        if (!relocatedChunks.isEmpty() && !isReadOnly()) {
+        if ((!relocatedChunks.isEmpty() || goneChunks) && !isReadOnly()) {
             getMvStore().executeFilestoreOperation(() -> {
                 for (int id : relocatedChunks) {
                     SFChunk chunk = getChunks().get(id);
                     if (chunk != null && chunk.isAllocated()) {
                         saveChunkMetadataChanges(chunk);
                     }
+                }
+                if (goneChunks) {
+                    dropUnusedChunks();
                 }
             });
         }
@@ -377,17 +388,19 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
             }
             removeAbandonedChunks(chunkComparator, validChunksByLocation);
             recoveryChunks = validChunksByLocation;
-
-            if (!findLastChunkWithCompleteValidChunkSet(chunkComparator, validChunksByLocation, true)
-                    && hasPersistentData()) {
-                throw DataUtils.newMVStoreException(
-                        DataUtils.ERROR_FILE_CORRUPT,
-                        "File is corrupted - unable to recover a valid set of chunks");
+            try {
+                if (!findLastChunkWithCompleteValidChunkSet(chunkComparator, validChunksByLocation, true)
+                        && hasPersistentData()) {
+                    throw DataUtils.newMVStoreException(
+                            DataUtils.ERROR_FILE_CORRUPT,
+                            "File is corrupted - unable to recover a valid set of chunks");
+                }
+            } finally {
+                recoveryChunks = null;
             }
-            recoveryChunks = null;
-            // LOCAL CHANGE: this file was closed cleanly, its header refers to the newest version.
-            // Do not settle for another one
-            if (overlapping && (lastChunk.version != newest.version || lastChunk.time != newest.time)) {
+            // LOCAL CHANGE: the header says closed cleanly, do not settle for anything older than it refers to.
+            // One version more is possible: the next start was stopped after its first chunk, before the header
+            if (overlapping && (lastChunk.version < newest.version || lastChunk.time < newest.time)) {
                 throw DataUtils.newMVStoreException(
                         DataUtils.ERROR_FILE_CORRUPT,
                         "File is corrupted - version {0} can not be opened, only {1}",
@@ -396,6 +409,16 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
         }
 
         clear();
+        // LOCAL CHANGE: chunks that are gone come first and do not have to wait, nothing can be read from them
+        goneChunks = false;
+        for (SFChunk c : getChunks().values()) {
+            if (!c.isLive() && !c.isAllocated()) {
+                c.time = Long.MIN_VALUE;
+                c.unusedAtVersion = MVStore.INITIAL_VERSION;
+                registerDeadChunk(c);
+                goneChunks = true;
+            }
+        }
         // build the free space list
         for (SFChunk c : getChunks().values()) {
             if (c.isAllocated()) {
@@ -403,7 +426,7 @@ public abstract class RandomAccessStore extends FileStore<SFChunk>
                 int length = c.len * FileStore.BLOCK_SIZE;
                 markUsed(start, length);
             }
-            if (!c.isLive()) {
+            if (!c.isLive() && c.isAllocated()) {
                 registerDeadChunk(c);
             }
         }

@@ -56,6 +56,7 @@ public class H2PatchProbe {
             System.out.println(n + " from " + c.getProtectionDomain().getCodeSource().getLocation());
         }
         Class.forName("org.h2.mvstore.MVStore").getDeclaredMethod("beginUpdate", Class.forName("org.h2.mvstore.MVMap"));
+        Class.forName("org.h2.mvstore.RandomAccessStore").getDeclaredMethod("isOverlapping");
         try (java.sql.Connection c = java.sql.DriverManager.getConnection("jdbc:h2:file:" + a[0] + "/probe", "sa", "");
              java.sql.Statement s = c.createStatement()) {
             s.execute("create table t(id int primary key)");

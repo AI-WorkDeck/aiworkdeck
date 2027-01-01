@@ -4,14 +4,20 @@ package com.checkba.h2;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import org.h2.mvstore.FileStore;
 import org.h2.mvstore.MVMap;
 import org.h2.mvstore.MVStore;
 import org.h2.mvstore.MVStoreException;
@@ -102,18 +108,20 @@ class H2RestartTest {
     /**
      * 强停在整理文件的途中，重开后很快又正常退出：作废的块还记在位置表里，它原来的位置已经给了别的块。
      * 种子是挑过的：没有 RandomAccessStore.chunksOverlap() 时，每个都有一些停点从此打不开。
+     * 重开后一次提交也没有时，正常退出也要把作废的记录清掉，否则以后每次启动都要读完整个文件。
      */
     @ParameterizedTest
     @ValueSource(ints = {7, 12, 14})
     void normalCloseSoonAfterAStopOpensAgain(int seed) throws IOException {
         List<String> lost = new ArrayList<>();
         List<Stop> all = stopsWhileCommittingAndMovingChunks(seed);
-        for (int i = 0; i < all.size(); i++) {
-            put(STOPPED, all.get(i).file);
+        for (int i = 0; i < all.size() * 3; i++) {
+            put(STOPPED, all.get(i / 3).file);
+            int commits = List.of(0, 1, COMMITS).get(i % 3);
             int last;
             try (Opened s = new Opened(STOPPED)) {
                 last = s.last();
-                for (int n = 0; n < COMMITS; n++) {
+                for (int n = 0; n < commits; n++) {
                     s.commit(++last, 1);
                 }
                 s.store.close();
@@ -121,17 +129,84 @@ class H2RestartTest {
             for (int again = 0; again < 5; again++) {
                 try (Opened s = new Opened(STOPPED)) {
                     if (s.last() != last) {
-                        lost.add("stop " + i + ": opened commit " + s.last() + " of " + last);
+                        lost.add("stop " + i / 3 + ", " + commits + " commits: opened commit " + s.last() + " of " + last);
+                    }
+                    if (((RandomAccessStore) s.store.getFileStore()).isOverlapping()) {
+                        lost.add("stop " + i / 3 + ", " + commits + " commits: read the whole file");
                     }
                     s.commit(++last, 1);
                     s.store.close();
                 } catch (MVStoreException e) {
-                    lost.add("stop " + i + ": " + e.getMessage());
+                    lost.add("stop " + i / 3 + ", " + commits + " commits: " + e.getMessage());
                     break;
                 }
             }
         }
         assertEquals(List.of(), lost, "of " + all.size() + " stops");
+    }
+
+    /** 正常关好的文件里有作废记录，再启动时写完第一块就停：文件头还是上一次的，内容已经多了一次提交。 */
+    @Test
+    void aCommitNotYetInTheHeaderIsKeptWhenTheFileListsAChunkThatIsGone() throws Exception {
+        closeNormallyListingAChunkThatIsGone();
+        try (Opened s = new Opened("recordstops:" + FILE)) {
+            recording = true;
+            s.commit(COMMITS + 1, 1);
+            recording = false;
+        }
+        put(STOPPED, stops.get(0).file);
+        try (Opened s = new Opened(STOPPED)) {
+            assertEquals(COMMITS + 1, s.last());
+        }
+    }
+
+    /** 正常关好的文件里有作废记录，最新内容又缺了一块：宁可打不开，也不悄悄打开更旧的。 */
+    @Test
+    void anOlderVersionIsNotOpenedWhenTheFileListsAChunkThatIsGone() throws Exception {
+        byte[] file = closeNormallyListingAChunkThatIsGone();
+        put(STOPPED, file);
+        try (Opened s = new Opened(STOPPED)) {
+            assertEquals(COMMITS, s.last());
+        }
+        int lost = file.length;
+        for (int block = 2 * 4096; block < file.length; block += 4096) {
+            String header = new String(file, block, 100, StandardCharsets.ISO_8859_1);
+            if (header.startsWith("chunk:" + Integer.toHexString(COMMITS - 1) + ",")) {
+                lost = block;
+            }
+        }
+        Arrays.fill(file, lost, lost + 4096, (byte) 0);
+        put(STOPPED, file);
+        MVStoreException e = assertThrows(MVStoreException.class, () -> new Opened(STOPPED).close());
+        assertTrue(e.getMessage().contains("can not be opened, only"), e.getMessage());
+    }
+
+    private static byte[] closeNormallyListingAChunkThatIsGone() throws Exception {
+        FileUtils.delete(FILE);
+        try (Opened s = new Opened(FILE)) {
+            // 先放满，后面每次提交只改其中一页：倒数第二次写的那一块因此一直用得着
+            s.commit(1, 2000);
+            for (int n = 2; n < COMMITS; n++) {
+                s.commit(n, 1);
+            }
+            Field layout = FileStore.class.getDeclaredField("layout");
+            layout.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            MVMap<String, String> chunks = (MVMap<String, String>) layout.get(s.store.getFileStore());
+            String there = chunks.get("chunk." + Integer.toHexString(COMMITS / 2));
+            chunks.put("chunk.3ff", "chunk:3ff," + there.replaceFirst(".*(block:[0-9a-f]+).*", "$1")
+                    + ",len:1,pages:1,livePages:0,max:600,liveMax:0,map:2,root:ffc0000029d6,time:1,"
+                    + "unused:2,unusedAtVersion:2,version:1,toc:601,occupancy:01");
+            s.commit(COMMITS, 1);
+            s.store.close(0);
+        }
+        try (FileChannel c = FileUtils.open(FILE, "r")) {
+            ByteBuffer all = ByteBuffer.allocate((int) c.size());
+            while (all.hasRemaining() && c.read(all, all.position()) > 0) {
+                // 读满为止
+            }
+            return all.array();
+        }
     }
 
     /**
