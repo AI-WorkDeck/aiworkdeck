@@ -774,13 +774,14 @@ export async function shapeForEngine(source) {
     if (!isPackage(bytes)) return { bytes: source, state: null }
     const given = bytes
     const xml = await readZipEntryText(bytes, DOCUMENT)
+    if (xml === MISSING_PART) return { bytes: source, state: null }
     if (!editable(xml)) {
       // Opened as it is; what the engine makes of its drawings is looked at all the same.
       const shapes = watched(await looksOf(bytes), new Map(), await layersOfAll(bytes)), leaders = []
       let sizes = null
       for (const name of await storiesOf(bytes, HEADERS)) {
         const part = await readZipEntryText(bytes, name)
-        if (DRAWN.test(part)) { sizes = sizesOf(plain(part), sizes || undefined); leadersOf(plain(part), leaders) }
+        if (typeof part === 'string' && DRAWN.test(part)) { sizes = sizesOf(plain(part), sizes || undefined); leadersOf(plain(part), leaders) }
       }
       return { bytes: source, state: shapes || sizes ? { ...NOTHING(), shapes, sizes, leaders } : null }
     }
@@ -965,7 +966,7 @@ async function layersOfAll(bytes) {
     if (!parts.has(name)) {
       const part = name === DOCUMENT ? xml : await readZipEntryText(bytes, name), text = typeof part === 'string' && /<(?:wp:anchor|w:pict|w:object)[\s>]/.test(part) ? plain(part) : ''
       const places = new Set()
-      parts.set(name, { name, kind: name === DOCUMENT ? 'body' : /<w:ftr[\s>]/.test(part) ? 'footer' : 'header', places, layers: layersOf(text) })
+      parts.set(name, { name, kind: name === DOCUMENT ? 'body' : typeof part === 'string' && /<w:ftr[\s>]/.test(part) ? 'footer' : 'header', places, layers: layersOf(text) })
     }
     for (const place of at.get(id) || []) parts.get(name).places.add(place)
   }

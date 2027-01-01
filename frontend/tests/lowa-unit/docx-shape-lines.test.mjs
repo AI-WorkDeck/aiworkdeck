@@ -5,6 +5,7 @@
 // the leader of an old callout is put where it was in each export. The files are made up; the engine's forms are its own.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import JSZip from 'jszip'
 import { withEngineShape } from '../../src/utils/docxEngineShape.js'
 import { sizesOf, outgrown, usualWeight, widenLines, turnLeaders, leadersOf, measureOutlines, plain } from '../../src/utils/docxShapeLines.js'
 import { readZipEntryText } from '../../src/utils/docxAppProps.js'
@@ -212,4 +213,34 @@ test('the time to read a part grows with its length', () => {
     read(text)
     assert.ok(performance.now() - from < 5000, name + ' ' + (performance.now() - from))
   }
+})
+
+/** A file with a header that its relationships name but that is not there. */
+async function lacking(body, headers) {
+  const zip = await JSZip.loadAsync(await docx(body, { headers: { ...headers, header9: '<w:p/>' } }))
+  zip.remove('word/header9.xml')
+  return zip.generateAsync({ type: 'uint8array' })
+}
+
+test('a header that is named but missing takes nothing from the rest of the file; a file of another kind is passed without a warning', async t => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  const behind = value => `<w:p><w:r><w:drawing><wp:anchor behindDoc="${value}"><wp:extent cx="1270000" cy="635000"/><wp:docPr id="1" name="Logo"/></wp:anchor></w:drawing></w:r></w:p>`
+  const run = async (file, written) => {
+    const seen = {}, relay = withEngineShape({ dispose() {}, async executeCommand(action, params) {
+      if (action !== 'load_document') return { success: true, bytes: await written }
+      seen.bytes = params.bytes
+      return { success: true, baselineBytes: await written }
+    } })
+    await relay.executeCommand('load_document', { bytes: file, baseline: true })
+    return { seen, result: await relay.executeCommand('export_document') }
+  }
+  const { seen, result } = await run(await lacking(old(LINE), { header1: behind(0) }), lacking(old(LINE), { header1: behind(1) }))
+  assert.match(await body(seen.bytes), /strokeweight=".75pt"/)
+  assert.equal(result.success, true)
+  assert.match(await readZipEntryText(result.bytes, 'word/header1.xml'), / behindDoc="0"/)
+  const huge = (await run(await lacking('<!-- a -->' + old(group(200, 50))), lacking(drawn(HUGE)))).result
+  assert.deepEqual([huge.success, huge.reason], [false, 'hugeDrawing'])
+  const book = new Uint8Array(await new JSZip().file('xl/workbook.xml', '<workbook/>').generateAsync({ type: 'uint8array' }))
+  assert.equal((await run(book, book)).seen.bytes, book)
+  assert.deepEqual(warn.mock.calls.map(c => c.arguments.join(' ')), [])
 })
