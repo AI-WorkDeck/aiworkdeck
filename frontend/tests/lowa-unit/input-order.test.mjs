@@ -98,6 +98,14 @@ test('a menu takes the first click, the cell clicked 250 ms later gets its own c
   assert.deepEqual(t.log, ['down@7', 'up@7', 'down@90', 'up@90', 'n'])
 })
 
+test('two quick presses at the same place without leaving the canvas can both report one click', async () => {
+  let now = 0
+  const t = setup({ now: () => now })
+  t.click(7); now = 120; t.click(7)
+  assert.deepEqual(t.log, ['down@7', 'up@7', 'down@7', 'up@7'])
+  await tick(5); t.order.destroy()
+})
+
 test('double click and drag stay together; the rest of a drag still held goes straight through', async () => {
   const t = setup()
   t.key('a', true); t.click(7); t.click(7, 2); await tick(2); t.open(); await tick(10)

@@ -414,9 +414,11 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     const firstLate = queue.findIndex(q => after(q.key))
     sent = []
     // Writer counts clicks across a trip to the host (e.g. Details). The browser starts over at one.
-    // Space those presses like other replayed single clicks. Only a real multiple click shares an answer.
-    const separate = e.detail <= 1 && (outstanding || (lastDown.blurred && now() - lastDown.at < DOUBLE_CLICK_MS &&
-      Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) <= DOUBLE_CLICK_PX))
+    // On the same canvas even a double click can arrive as two singles. Keep those together only
+    // while focus stayed here and the presses are close in both space and time.
+    const near = (outstanding || lastDown.blurred) && now() - lastDown.at < DOUBLE_CLICK_MS &&
+      Math.hypot(e.clientX - lastDown.x, e.clientY - lastDown.y) <= DOUBLE_CLICK_PX
+    const separate = e.detail <= 1 && (near ? lastDown.blurred : outstanding)
     if (!late.length && firstLate < 0 && !running && !queue.length && !holds && !separate) { reached = Math.max(reached, e.timeStamp); pressStarts(e); return }
     const plain = e.detail <= 1 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
     // before the press takes its place: an open composition is committed here, and it was typed first
