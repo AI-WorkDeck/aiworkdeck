@@ -444,7 +444,7 @@ await session(served(), async page => {
   await check('第一行有合并的表插入列：位置和列数报对', async () => {
     for (const [position, at] of [['A', 'A'], ['C', 'C'], [undefined, 'D']]) {
       await load(TABLES.表头合并)
-      const r = await ok('table_add_col', { tableIndex: 0, ...(position ? { position } : {}), __agent: true })
+      const r = await ok('table_add_col', { tableIndex: 0, ...(position ? { position, row: 2 } : {}), __agent: true })
       assert.deepEqual([r.insertedAt, r.cols], [at, 4])
       assert.equal(show((await save()).rows)[1], ['A2', 'B2', 'C2'].toSpliced(COLS.indexOf(at), 0, '').join(' | '))
     }
@@ -524,7 +524,10 @@ await session(served(src => {
   const at = src.indexOf('function changeTable('), cut = "undoStep(um, 'undo', function () { um.undo(); });"
   const i = at < 0 ? -1 : src.indexOf(cut, at)
   // and the merge is not noticed beforehand
-  return i < 0 ? src : (src.slice(0, i) + src.slice(i + cut.length)).replace('const expected = edges && gridWithoutColumns(before, edges, c, count);', 'const expected = before.grid.map(function (l) { return l.slice(1); });')
+  if (i < 0) return src
+  const line = /const expected = edges .*gridWithoutColumns\(.*;/
+  assert.match(src, line)
+  return (src.slice(0, i) + src.slice(i + cut.length)).replace(line, 'const expected = before.grid.map(function (l) { return l.slice(1); });')
 }), async page => {
   const { call, load, save } = tools(page)
   for (const agent of [true, false]) await check(`放不回原样，${agent ? 'AI' : '用户'}：如实说少了什么`, async () => {
