@@ -655,4 +655,209 @@ class LawSourceDownPolicyTest {
             assertNull(down.finalAnswerReminder(s), "法源不可用时纯转述合同/诉状不应误标：" + s);
         }
     }
+
+    private static final String ARG_1082 = "{\"title\":\"中华人民共和国民法典\",\"number\":\"1082\"}";
+    private static final String ARG_585 = "{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}";
+    private static final String TEXT_585 = "《中华人民共和国民法典》第五百八十五条 约定的违约金过分高于造成的损失的，"
+            + "人民法院或者仲裁机构可以根据当事人的请求予以适当减少。";
+    private static final String QUOTA = "900001 积分不足，请前往 mcp.pkulaw.com/console 充值";
+
+    /** 有的查到、有的没查成的几种经过；每种都真查到了第1082条，违约金那条没查成。 */
+    private static java.util.Map<String, LawSourceDownPolicy> partlyFailed() throws Exception {
+        String found1082 = recordedPkulawText("get_article.raw");
+        String notFound = recordedPkulawText("get_article_notfound.raw");
+        var out = new java.util.LinkedHashMap<String, LawSourceDownPolicy>();
+        LawSourceDownPolicy p = new LawSourceDownPolicy();
+        p.noteResult("get_law_article", ARG_1082, true, found1082);
+        p.noteResult("get_law_article", ARG_585, true, QUOTA);
+        out.put("查到后积分用完", p);
+        p = new LawSourceDownPolicy();
+        p.noteResult("get_law_article", ARG_1082, true, found1082);
+        p.noteResult("get_law_article", ARG_585, false, DOWN);
+        out.put("查到后法源不可用", p);
+        p = new LawSourceDownPolicy();
+        p.noteResult("get_law_article", "{\"title\":\"中华人民共和国民法典\",\"number\":\"9999\"}", true, notFound);
+        p.noteResult("get_law_article", ARG_1082, true, found1082);
+        out.put("先查无后查到", p);
+        p = new LawSourceDownPolicy();
+        p.noteResult("law_search", "{\"query\":\"离婚限制\"}", true, recordedPkulawText("search_article.raw"));
+        p.noteResult("get_law_article", ARG_585, false, DOWN);
+        out.put("检索查到、单条失败", p);
+        p = new LawSourceDownPolicy();
+        p.noteResult("get_law_article", ARG_1082, true, found1082);
+        p.noteResult("law_search", "{\"query\":\"违约金\"}", false, DOWN);
+        out.put("单条查到、检索失败", p);
+        p = new LawSourceDownPolicy();
+        p.noteResult("get_law_article", ARG_1082, true, found1082);
+        p.noteResult("law_search", "{\"query\":\"违约金\"}", true, "未找到相关法条");
+        out.put("单条查到、检索查无", p);
+        p = new LawSourceDownPolicy();
+        p.noteOfferedTools(LegalTools.pkulawToolNames());
+        p.noteResult("get_law_article", ARG_1082, true, found1082);
+        p.noteUnavailable("get_law_article", ARG_585);
+        out.put("手机端单条异常", p);
+        return out;
+    }
+
+    /** dev-board#3050 在本分支的漏标 1：一条查到、另一条没查成，不带条号写「经核实」也要标；补标不听时由服务端兜底。 */
+    @Test
+    void oneFoundOneFailedClaimWithoutArticleIsMarked() throws Exception {
+        java.util.List<String> missed = new java.util.ArrayList<>();
+        for (String claim : java.util.List.of(
+                "经核实，违约金过高的，可以请求法院酌减。",
+                "已查证，违约金过高的，法院一般会调低。",
+                "经核实，可以支持。",
+                "违约金过高的，可以请求法院酌减。以上均已核实。",
+                "《民法典》第1082条规定，女方怀孕期间男方不得提出离婚。经核实，违约金过高的，可以请求法院酌减。",
+                "根据法宝检索结果，违约金过高可以酌减。",
+                "Verified: under Chinese law, excessive liquidated damages may be reduced by a court.",
+                "Excessive liquidated damages may be reduced by the court. Verified.")) {
+            for (var state : partlyFailed().entrySet()) {
+                LawSourceDownPolicy p = state.getValue();
+                if (p.finalAnswerReminder(claim) == null) {
+                    missed.add(state.getKey() + "：" + claim);
+                    continue;
+                }
+                String fallback = p.finalNotice("以上供参考。");
+                boolean en = claim.codePoints().noneMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+                if (fallback == null || !(en ? fallback.contains("Unverified") : fallback.contains("未核实"))) {
+                    missed.add("兜底 " + state.getKey() + "：" + claim);
+                }
+            }
+        }
+        assertEquals(java.util.List.of(), missed, "有一条没查成时，不带条号的核实说法不应漏标");
+    }
+
+    /** 有一条没查成时说的话要属实：查到过，就不能写「没有成功完成任何法规检索」或「以上涉及的法条都未核实」。 */
+    @Test
+    void oneFoundOneFailedNoticeDoesNotDenyTheArticleThatWasFound() throws Exception {
+        for (String claim : java.util.List.of("经核实，违约金过高的，可以请求法院酌减。",
+                "Verified: under Chinese law, excessive liquidated damages may be reduced by a court.")) {
+            for (var state : partlyFailed().entrySet()) {
+                String reminder = state.getValue().finalAnswerReminder(claim);
+                assertNotNull(reminder, state.getKey());
+                String fallback = state.getValue().finalNotice("以上供参考。");
+                assertNotNull(fallback, state.getKey());
+                for (String said : java.util.List.of(reminder, fallback, state.getValue().mobileClaimFallbackNotice(claim))) {
+                    for (String untrue : java.util.List.of("没有成功完成任何", "本轮未成功完成法规检索", "以上涉及的法条",
+                            "No statute lookup succeeded", "no statute lookup succeeded", "the cited statute provisions")) {
+                        assertFalse(said.contains(untrue), state.getKey() + "：" + said);
+                    }
+                }
+            }
+        }
+    }
+
+    /** 有一条没查成，但回答说的是已查到的那条、用户材料，或如实说了没查到：不标。 */
+    @Test
+    void oneFoundOneFailedLeavesFoundArticleMaterialsAndHonestWordingAlone() throws Exception {
+        java.util.List<String> falseFlagged = new java.util.ArrayList<>();
+        for (String ok : java.util.List.of(
+                "经核实，按《民法典》第1082条，男方在此期间不得提出离婚。",
+                "经核实，女方怀孕期间男方不得提出离婚。依据：《民法典》第1082条。",
+                "经核实，结论如下：\n《民法典》第1082条规定，女方怀孕期间男方不得提出离婚。",
+                "《民法典》第1082条规定，女方怀孕期间男方不得提出离婚。以上已核实。",
+                "根据法宝检索结果：\n《民法典》第1082条规定，女方怀孕期间男方不得提出离婚。",
+                "Verified: under Article 1082 of the Civil Code, the husband may not file for divorce during pregnancy.",
+                "经查询，第585条这次没有查到，请自行核对原文。",
+                "违约金能否调低，这次没有查成，未核实。",
+                "经核实合同第三条，付款期限为30日。",
+                "经核实，双方约定由北京仲裁委员会仲裁。",
+                "经核实，合同约定本协议自签字之日起对双方具有法律约束力。",
+                "已核对付款凭证，三笔款项均已到账。")) {
+            for (var state : partlyFailed().entrySet()) {
+                if (state.getValue().finalAnswerReminder(ok) != null || state.getValue().finalNotice(ok) != null) {
+                    falseFlagged.add(state.getKey() + "：" + ok);
+                }
+            }
+        }
+        assertEquals(java.util.List.of(), falseFlagged);
+    }
+
+    /** 两条都真查到、有原文的，怎么说「核实过」都不标。含先失败后重查成功、先搜不到后查到、失败后在官网查到原文。 */
+    @Test
+    void bothArticlesFoundAreNeverMarkedWhateverTheWording() throws Exception {
+        String found1082 = recordedPkulawText("get_article.raw");
+        java.util.List<java.util.function.Consumer<LawSourceDownPolicy>> histories = java.util.List.of(
+                p -> { },
+                p -> p.noteResult("get_law_article", ARG_585, false, DOWN),
+                p -> p.noteResult("get_law_article", ARG_585, true, "未找到相关法条"),
+                p -> p.noteResult("law_search", "{\"query\":\"违约金 酌减 2026\"}", true, "未找到相关法条"));
+        java.util.List<String> falseFlagged = new java.util.ArrayList<>();
+        for (String ok : java.util.List.of(
+                "经核实，《民法典》第585条允许酌减过高的违约金，第1082条限制男方在女方孕期提出离婚。",
+                "经核实，违约金过高的，可以请求法院酌减；女方怀孕期间男方不得提出离婚。",
+                "已查证，违约金过高的，法院一般会调低。",
+                "经查询，约定的违约金过高可以请求减少。",
+                "这两条我都查证过了，违约金过高可以酌减，孕期内男方不得起诉离婚。",
+                "根据法宝检索结果，违约金过高可以酌减。",
+                "已向法宝确认，可以支持。",
+                "以上法律依据核对无误。",
+                "《民法典》第585条：违约金过高可以请求酌减。\n《民法典》第1082条：孕期内男方不得提出离婚。\n以上两条均已核实原文。",
+                "按第585条可以请求酌减，按第1082条男方不得提出离婚，均已核实。",
+                "经核实，现行法律规定违约金过分高于损失的，当事人可以请求适当减少。",
+                "Verified: under Article 585 of the Civil Code, excessive liquidated damages may be reduced.",
+                "Verified: under Chinese law, excessive liquidated damages may be reduced by a court.",
+                "I have checked both articles: the court may reduce excessive liquidated damages.",
+                "According to PKULaw, excessive liquidated damages may be reduced.",
+                "Excessive liquidated damages may be reduced by the court. Verified.")) {
+            for (int i = 0; i < histories.size(); i++) {
+                LawSourceDownPolicy p = new LawSourceDownPolicy();
+                histories.get(i).accept(p);
+                p.noteResult("get_law_article", ARG_1082, true, found1082);
+                p.noteResult("get_law_article", ARG_585, true, TEXT_585);
+                if (p.finalAnswerReminder(ok) != null || p.finalNotice(ok) != null) falseFlagged.add(i + "：" + ok);
+            }
+            LawSourceDownPolicy official = new LawSourceDownPolicy();
+            official.noteResult("get_law_article", ARG_1082, true, found1082);
+            official.noteResult("get_law_article", ARG_585, false, DOWN);
+            official.noteOfficialPageRead(TEXT_585);
+            if (official.finalAnswerReminder(ok) != null || official.finalNotice(ok) != null) falseFlagged.add("官网：" + ok);
+        }
+        assertEquals(java.util.List.of(), falseFlagged, "两条都查到原文时不应误标");
+    }
+
+    /** dev-board#3050 在本分支的漏标 2：讲的是「约定有没有法律效力」，不能因为带「约定 / 合同」就当成在说用户材料。 */
+    @Test
+    void generalStatementsAboutAgreementsBeingBindingAreMarked() {
+        java.util.List<String> missed = new java.util.ArrayList<>();
+        for (String claim : java.util.List.of(
+                "经查询，一般情形下口头约定也具有法律约束力。",
+                "经核实，口头协议同样有效。",
+                "已查证，口头合同也算数。",
+                "经查询，电子合同与书面合同具有同等法律效力。",
+                "经核实，意向书一般不具有法律约束力，合同另有约定的除外。",
+                "We have confirmed after checking that oral agreements are generally enforceable.",
+                "Verified: an oral agreement is legally binding.",
+                "I have checked: oral contracts are valid.")) {
+            LawSourceDownPolicy offered = new LawSourceDownPolicy();
+            if (offered.finalAnswerReminder(claim) == null) missed.add("没去查：" + claim);
+            LawSourceDownPolicy notSignedIn = new LawSourceDownPolicy();
+            notSignedIn.noteToolsNotOfferedNotSignedIn();
+            if (notSignedIn.finalAnswerReminder(claim) == null) missed.add("未登录：" + claim);
+            LawSourceDownPolicy down = new LawSourceDownPolicy();
+            down.noteResult(DOWN);
+            if (down.finalAnswerReminder(claim) == null) missed.add("法源不可用：" + claim);
+        }
+        assertEquals(java.util.List.of(), missed);
+
+        java.util.List<String> falseFlagged = new java.util.ArrayList<>();
+        for (String material : java.util.List.of(
+                "经核实，合同约定本协议自签字之日起对双方具有法律约束力。",
+                "经核实，双方约定本备忘录不具有法律约束力。",
+                "经核对，补充协议写明附件与正文具有同等法律效力。",
+                "已核对合同，有效期至2027年12月31日。",
+                "经核实，聊天记录里双方提到过口头约定，没有写明金额。",
+                "Verified: the agreement states that it is legally binding on both parties.",
+                "I have checked the contract; it is valid until December 31, 2027.",
+                "已改好，并已核对全部12处，没有遗漏。",
+                "已核对修订，12处都已写入文档。")) {
+            LawSourceDownPolicy offered = new LawSourceDownPolicy();
+            if (offered.finalAnswerReminder(material) != null) falseFlagged.add("没去查：" + material);
+            LawSourceDownPolicy notSignedIn = new LawSourceDownPolicy();
+            notSignedIn.noteToolsNotOfferedNotSignedIn();
+            if (notSignedIn.finalAnswerReminder(material) != null) falseFlagged.add("未登录：" + material);
+        }
+        assertEquals(java.util.List.of(), falseFlagged, "只在说用户材料、改稿情况的不应误标");
+    }
 }
