@@ -105,10 +105,25 @@ export function outgrown(now, before) {
     before.largest > 0 && now.largest > 2 * before.largest && now.largest > 1.2 * (Math.max(now.page, before.page) || PAGE * TWIP)
 }
 
-/** The part with the usual measure given to shapes whose outline is in it, but whose type, which would say so, is not in the file. */
+// The old callout as Word writes its type. Files of other programs may name it without holding it.
+const CALLOUT_TYPE = '<v:shapetype id="_x0000_t180" coordsize="21600,21600" o:spt="180" adj="-1800,24300,-1800,4050" path="m@0@1l@2@3nfem,l21600,r,21600l,21600xe"><v:stroke joinstyle="miter"/>' +
+  '<v:formulas><v:f eqn="val #0"/><v:f eqn="val #1"/><v:f eqn="val #2"/><v:f eqn="val #3"/></v:formulas><v:path arrowok="t" o:extrusionok="f" gradientshapeok="t" o:connecttype="custom" textboxrect="0,0,21600,21600"/></v:shapetype>'
+
+/**
+ * The part with the measure given to shapes whose outline is in it, but whose type, which would say so, is not in the
+ * file. A callout named that way is opened as the callout it is, or the engine would leave out its leader.
+ */
 export function measureOutlines(xml) {
   if (!/<v:shape\s/.test(xml) || !xml.includes('21600')) return xml
   const types = typesOf(xml)
-  return xml.replace(new RegExp(FALLBACK + '<v:(shape)(\\s' + ATTRIBUTES + '>)', 'g'), (tag, name, rest) =>
-    !name || !attr(tag, 'type') || typeOf(types, tag) || attr(tag, 'coordsize') !== undefined || !/(?<!\d)21600(?!\d)/.test(attr(tag, 'path') || '') ? tag : `<v:shape coordsize="21600,21600"${rest}`)
+  let held = types.has('_x0000_t180')
+  return xml.replace(new RegExp(FALLBACK + '<v:(shape)(\\s' + ATTRIBUTES + '>)', 'g'), (tag, name, rest) => {
+    const type = name && attr(tag, 'type')
+    if (!type || typeOf(types, tag) || attr(tag, 'coordsize') !== undefined || !/(?<!\d)21600(?!\d)/.test(attr(tag, 'path') || '')) return tag
+    if (type !== '#shapetype_180') return `<v:shape coordsize="21600,21600"${rest}`
+    const callout = tag.replace(/\s(?:type|path|o:spt)\s*=\s*(?:"[^"]*"|'[^']*')/g, '').replace('<v:shape', '<v:shape type="#_x0000_t180"')
+    const added = held ? '' : CALLOUT_TYPE
+    held = true
+    return added + callout
+  })
 }

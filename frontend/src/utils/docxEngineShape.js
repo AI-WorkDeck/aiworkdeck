@@ -43,7 +43,7 @@
 //              wrong place. The width is written out before opening, the leader put right in the export
 //              (utils/docxShapeLines.js).
 //   sizes      Some old shapes come out many times their size, up to one Word cannot take. A shape that only lacks the
-//              measure of its outline is opened with it. The rest is not put right: an export whose drawings have outgrown
+//              measure or the type of its outline is opened with it. The rest is not put right: an export whose drawings have outgrown
 //              those of the file is refused with a copy.
 //   marks      Notes with a sign of their own: see docxNoteSign.js.
 //   shapes     The engine puts text boxes behind pictures, turns gradients round and makes plain text of WordArt. Negative
@@ -785,11 +785,12 @@ export async function shapeForEngine(source) {
     let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
     const beside = noneBeside()
     let weights
-    const lined = async (part, kind) => {
+    const lined = async (source, kind) => {
+      const part = measureOutlines(source)
       leadersOf(part, leaders)
       if (/<w:(?:pict|object|drawing)[\s>]/.test(part)) sizes = sizesOf(part, sizes || undefined)
       if (part.includes('<v:')) weights ??= (await settingsOf(bytes))[1] || ''
-      return widenLines(measureOutlines(part), usualWeight(weights, kind))
+      return widenLines(part, usualWeight(weights, kind))
     }
     const count = part => {
       for (const p of floatingPictures(part)) { if (p.tracked) pictures++; if (p.left >= 0 || p.right >= 0) known = true }

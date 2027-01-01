@@ -138,8 +138,17 @@ test('sizes of usual growth, those of the file itself and a larger page are no r
 
 test('a shape whose outline names its measure nowhere is opened with the usual one', async () => {
   const shape = (type, more, path = 'm,l21600,r,21600l,21600xe') => `<v:shape id="S" type="#${type}" strokeweight="1pt" style="width:9pt;height:9pt" path="${path}"${more}/>`
-  assert.match(await (await relayOf(old(shape('shapetype_180', ' adj="1,2"')))).part(), /<v:shape coordsize="21600,21600" id="S"/)
+  assert.match(await (await relayOf(old(shape('shapetype_202', ' adj="1,2"')))).part(), /<v:shape coordsize="21600,21600" id="S"/)
   for (const shapes of [
-    TYPE + shape('_x0000_t180', ''), shape('shapetype_180', ' coordsize="1000,1000"'), shape('shapetype_180', '', 'm,l900,,900,900xe'), shape('shapetype_180', '').replace(' type="#shapetype_180"', ''),
+    TYPE + shape('_x0000_t180', ''), shape('shapetype_202', ' coordsize="1000,1000"'), shape('shapetype_202', '', 'm,l900,,900,900xe'), shape('shapetype_202', '').replace(' type="#shapetype_202"', ''),
   ]) assert.equal((await relayOf(old(shapes))).seen.same, true, shapes)
+})
+
+test('an old callout whose type the file names but does not hold is opened with that type, and keeps its leader', async () => {
+  const shape = '<v:shape id="S" type="#shapetype_180" o:spt="100" adj="-8280,24300,-1800,4050" path="m,l21600,r,21600l,21600xem@1@0l@3@2nfe" strokeweight="1pt" style="width:99pt;height:34pt"/>'
+  const { part, save } = await relayOf(old(shape + shape), () => written([-8280, 24300, -1800, 4050]))
+  const given = await part()
+  assert.equal(given.match(/<v:shapetype id="_x0000_t180"/g).length, 1)
+  assert.equal(given.match(/<v:shape type="#_x0000_t180" id="S" adj="-8280,24300,-1800,4050" strokeweight="1pt" style="width:99pt;height:34pt"\/>/g).length, 2)
+  assert.deepEqual(leader(await body((await save()).bytes)), [[1, 112500], [2, -38333], [3, 18750], [4, -8333]])
 })
