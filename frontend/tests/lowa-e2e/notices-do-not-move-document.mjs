@@ -285,7 +285,7 @@ try {
     }
 
     // the click itself: pressed while a notice comes, changes, goes
-    for (const name of ['not-applied', 'loss', 'recovery', 'engine', 'restart-tasks', 'all-together']) {
+    for (const name of ['not-applied', 'loss', 'recovery', 'engine', 'engine silent', 'restart-tasks', 'all-together']) {
       const last = name === 'all-together' ? [0, -1] : [0, 1, -1]
       for (const i of last) {
         const r = await clickWhile(page, frame, () => page.evaluate((n, at) => window.__qa.step(n, at), name, i))
@@ -300,7 +300,7 @@ try {
         window.__qa.quiet(); Object.assign(window.__ed, { engineSilent: true, engineSilentLong: true }); await new Promise(r => setTimeout(r, 150))
         const start = window.__qa.place(), last = () => { const el = document.querySelector('.libre-engine-silent'), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let node, n; while ((n = walk.nextNode())) if (n.data.trim()) node = n
           const range = document.createRange(); range.setStart(node, node.data.length - 2); range.setEnd(node, node.data.length - 1); const r = range.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }
-        const closed = last(), more = document.querySelector('.enr-more'); if (!closed) more?.click(); await new Promise(r => setTimeout(r, 150))
+        const closed = last(), more = document.querySelector('.enr-toggle'); if (!closed) more?.click(); await new Promise(r => setTimeout(r, 150))
         const open = last(); if (!closed) more?.click(); return { closed, open, moved: window.__qa.place() !== start }
       })
       check(read.open && !read.moved && (width < 1280 || read.closed), `${kind} at ${width}: a minute without an answer, the end of the notice can be read ${JSON.stringify(read)}`)
@@ -329,6 +329,15 @@ try {
       const orders = seen.on.map(x => +x.order).sort((a, b) => a - b), want = width === 1280 ? [-4, -3] : [-4]
       check(String(orders) === String(want) && seen.on.every(x => x.width >= Math.min(259, seen.row - 1)), `${kind} at ${width}: every notice up, the line shows ${JSON.stringify(seen)}`)
       await page.screenshot({ path: path.join(out, `${kind}-silent-and-all-${width}.png`) })
+      if (width === 520) {
+        const told = await page.evaluate(async () => {
+          const label = document.querySelector('.libre-save-label'); window.__ed.engineWaiting = true; await new Promise(r => setTimeout(r, 100))
+          const range = document.createRange(), node = document.createTreeWalker(label, NodeFilter.SHOW_TEXT).nextNode(); range.setStart(node, 0); range.setEnd(node, 7)
+          const read = range.toString(), fits = range.getBoundingClientRect().right <= label.getBoundingClientRect().right + 1; window.__ed.engineWaiting = false
+          return { read, fits }
+        })
+        check(told.read === '编辑器没有反应' && told.fits, `${kind} at ${width}: beside the edit that was not applied the state says it is not responding, without opening the details ${JSON.stringify(told)}`)
+      }
     }
     await page.evaluate(() => window.__qa.quiet()); await page.setViewport({ width: 1280, height: 800 }); await wait(150)
 
