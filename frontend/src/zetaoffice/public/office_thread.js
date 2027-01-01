@@ -6199,8 +6199,8 @@ const CALC_EDIT_END_KEYS = new Set(['RETURN', 'TAB', 'ESCAPE']);
 // Called with the keys about to be posted, before they are applied.
 function trackCalcEditKeys(keys) {
   if (!isCalcDoc()) return;
-  let text; // undefined: no cell being edited
-  if (calcEditInput && calcEditInput.model === xModel) text = calcEditInput.text;
+  let text, bare = false; // text undefined: no cell being edited
+  if (calcEditInput && calcEditInput.model === xModel) { text = calcEditInput.text; bare = calcEditInput.bare; }
   else if (keys.some(function (k) { return !k.key || k.key === 'BACKSPACE'; })) text = calcCellEditState() === false ? undefined : null;
   else return; // keys that do not open an edit, none followed: nothing to follow
   for (let i = 0; i < keys.length; i++) {
@@ -6209,10 +6209,10 @@ function trackCalcEditKeys(keys) {
     // on a selected cell Backspace clears it and opens the edit; in an edit it removes the last character typed
     else if (k.key === 'BACKSPACE') { if (text === undefined) text = ''; else if (text) text = Array.from(text).slice(0, -1).join(''); }
     else if (k.key === 'DELETE') { /* at the end of what was typed it removes nothing; outside an edit opens none */ }
-    else if (CALC_EDIT_END_KEYS.has(k.key)) text = undefined;
+    else if (CALC_EDIT_END_KEYS.has(k.key)) { text = undefined; bare = false; }
     else if (text !== undefined) text = null; // an arrow, Home, F2...: the caret moved, or the edit ended
   }
-  calcEditInput = text === undefined ? null : { model: xModel, text: text, bare: !!(calcEditInput && calcEditInput.model === xModel && calcEditInput.bare) };
+  calcEditInput = text === undefined ? null : { model: xModel, text: text, bare: !!bare };
 }
 // LibreOffice takes input starting with = as a formula, and + or - too unless it is a plain number.
 function calcFormulaLike(text) {

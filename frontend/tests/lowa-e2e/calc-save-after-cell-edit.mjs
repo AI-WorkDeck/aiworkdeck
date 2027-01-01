@@ -73,6 +73,13 @@ function cellValue(bytes, ref) {
     .map(x => [...x[1].matchAll(/<t[^>]*>([^<]*)<\/t>/g)].map(t => t[1]).join(''))
   return shared[Number(v)] || ''
 }
+// Does the saved file show the cell as a percentage? 50 in such a cell reads 5000%.
+function shownAsPercent(bytes, ref) {
+  const style = (zipPart(bytes, 'xl/worksheets/sheet1.xml').match(new RegExp('<c r="' + ref + '"[^>]* s="(\\d+)"')) || [])[1]
+  const styles = zipPart(bytes, 'xl/styles.xml'), xf = [...styles.match(/<cellXfs[\s\S]*?<\/cellXfs>/)[0].matchAll(/<xf ([^>]*)>/g)][Number(style || 0)][1]
+  const id = xf.match(/numFmtId="(\d+)"/)[1], own = styles.match(new RegExp('<numFmt numFmtId="' + id + '" formatCode="([^"]*)"'))
+  return id === '9' || id === '10' || !!own && own[1].includes('%')
+}
 
 try {
   const page = await openEditor(browser, { viewport: { width: 1280, height: 900 } })
@@ -316,7 +323,10 @@ try {
       await fresh(); await type('5%'); await retry(); await type('0'); await retry(); await type('7'); await leave(); check('retry 5%, then 0, retry, then 7', want)
       await fresh(); await type('12.5%%'); await leave(); const two = cellValue(disk, 'B3')
       await fresh(); await type('12.5%'); await retry(); await type('%'); await leave(); check('retry 12.5%, then %', two)
-      for (const again of [false, true]) { await fresh(); await type('50%'); if (again) await retry(); await back(); await leave(); console.log('     50%' + (again ? ', retry' : '') + ', Backspace: B3 on disk=' + JSON.stringify(cellValue(disk, 'B3'))) }
+      for (const [text, n, rest] of [['50%', 1, ''], ['50%', 1, '5'], ['50%', 2, '']]) {
+        const run = async again => { await fresh(); await type(text); if (again) await retry(); for (let i = 0; i < n; i++) await back(); await type(rest); await leave(); return cellValue(disk, 'B3') + (shownAsPercent(disk, 'B3') ? ' shown as %' : '') }
+        same(text + ', retry, ' + n + ' Backspace' + (rest && ', ' + rest) + ': as without the retry', await run(true), await run(false))
+      }
     },
     // nothing typed after the retry: the cell stays as Enter would leave it, closed, nothing new to save, also after Esc
     'retry-then-nothing': async () => {
