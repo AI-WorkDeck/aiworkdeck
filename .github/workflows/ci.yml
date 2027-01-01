@@ -389,7 +389,7 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-table-row-delete
-      - name: Deleting rows or columns that meet a merged cell changes nothing and says so; the others are deleted as asked
+      - name: Deleting or inserting rows and columns in a table with merged cells changes only those rows and columns, or nothing
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-table-merged-cells

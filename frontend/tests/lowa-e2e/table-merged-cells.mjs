@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// 有合并单元格的表格删行删列：要删的行列碰到合并单元格，就一格都不动，并说「这张表有合并单元格，没有删除，请手动处理」；
-// 没碰到的照常删，别的格子一个字不变。工具栏上自己删的，不丢字的仍照删。
+// 有合并单元格的表格，删行删列、插行插列：要么只少（只多）要求的那几行几列，别的格子一个字不变；要么一格都不动，并说清楚。
+// 竖着合并的格子只被删掉第一行时，里面的字（连同格式）留到下面那一行；横着合并的格子伸到要删的列外面时不删。
 // 改之前：删一列会把横着合并的格子盖住的列全删掉，还报「没生效」；删一行会把竖着合并的格子里的字一起删掉，还报成功。
 // 期望值由本文件自己按表格的真实网格算，不用编辑器里的算法；结果一律从存出来的文件里读。
 import assert from 'node:assert/strict'
@@ -163,19 +163,7 @@ const COLS = 'ABCDEFGH', REFUSED = '这张表有合并单元格，没有删除�
 
 await session(served(), async page => {
   const { call, ok, load, save } = tools(page)
-  // Does the deletion meet a merged cell, and would text go that nobody asked to delete?
-  function meets(rows, axis, at, n) {
-    const all = cells(rows), end = at + n
-    if (axis === 'row') return {
-      touches: all.slice(at, end).some(row => row.some(c => c.s > 1 || c.v)),
-      loses: !!(all[end] && all.slice(at, end).some((row, i) => row.some((c, k) => {
-        if (c.v !== 'restart') return false
-        for (let r = at + i + 1; r <= end; r++) if (all[r][starts(all[r]).indexOf(starts(row)[k])]?.v !== 'cont') return false
-        return true
-      }))),
-    }
-    return { touches: all.some(row => starts(row).some((g, i) => g < end && g + row[i].s > at && (row[i].s > 1 || row[i].v))), loses: false }
-  }
+  const met = (rows, at, n) => cells(rows).some(row => starts(row).some((g, i) => g < at + n && g + row[i].s > at && row[i].s > 1))
   // One deletion from the table as loaded: the saved file, then undo once.
   async function deletion(rows, before, axis, at, n, agent) {
     const cut = axis === 'row' ? { rows: withoutRows(rows, at, n) } : withoutCols(rows, at, n), expected = tidy(cut.rows)
@@ -183,10 +171,10 @@ await session(served(), async page => {
     const r = await call('table_delete_' + axis, { tableIndex: 0, position: axis === 'row' ? at + 1 : COLS[at], count: n, ...(agent ? { __agent: true } : {}) })
     const after = await save(), problems = []
     const same = (a, b, name) => { if (JSON.stringify(a) !== JSON.stringify(b)) problems.push(`${name}：要 ${JSON.stringify(b)}，是 ${JSON.stringify(a)}`) }
-    const { touches, loses } = meets(rows, axis, at, n), hidden = cells(rows).every((row, i, all) => row.length === all[0].length) && cells(rows).some(row => row.some(c => c.s > 1))
-    // hidden: a whole row goes as asked (nothing else is lost); a column is refused also when the user deletes it
-    const refuse = hidden && (axis === 'col' || !rows.slice(at, at + n).some(row => row.some(c => c.v))) ? axis === 'col' && touches : agent ? touches : loses
-    if (!refuse && (r.success || !cut.mayRefuse)) {
+    // hidden: every row has the same number of cells, so the widest one does not show all columns; one that meets a merged cell is refused
+    const hidden = cells(rows).every((row, i, all) => row.length === all[0].length) && met(rows, 0, gridCols(rows))
+    const refuse = axis === 'col' && (hidden ? met(rows, at, n) : cut.mayRefuse)
+    if (!refuse) {
       if (r.success !== true) problems.push('报没成：' + (r.error || JSON.stringify(r)))
       same(show(after.rows), show(expected), '文件里的表格')
       same(r[axis === 'row' ? 'removedRows' : 'removedCols'], n, '报的数量')
@@ -218,11 +206,35 @@ await session(served(), async page => {
         assert.equal(problems.join('\n'), '')
       })
     }
+    await check(`${name}：每个位置都插一行、插一列`, async () => {
+      await load(rows)
+      const before = await save(), problems = [], texts = rs => rs.map(r => r.map(c => c.t).filter(Boolean))
+      const widest = Math.max(...rows.map(r => r.length))   // the columns as the editor counts them
+      for (const [axis, total] of [['row', rows.length], ['col', widest]]) for (let at = 0; at <= total; at++) {
+        const what = `在第 ${at + 1} ${axis === 'row' ? '行' : '列'}前插：`
+        const r = await call('table_add_' + axis, { tableIndex: 0, ...(at < total ? { position: axis === 'row' ? at + 1 : COLS[at] } : {}), __agent: true })
+        const after = await save()
+        if (r.success !== true) {
+          // the engine counts columns by the first row: a place inside one of its merged cells cannot be reached
+          const head = cells(rows)[0], g = starts(head), inside = axis === 'col' && head.some((c, i) => g[i] < at && at < g[i] + c.s)
+          if (!inside || !/没有插入.*没有改动/.test(r.error)) problems.push(what + JSON.stringify(r))
+          if (after.xml === before.xml) continue
+          problems.push(what + '说没改，文件却变了 ' + JSON.stringify(show(after.rows)))
+        }
+        const want = texts(cells(rows)); if (axis === 'row') want.splice(at, 0, [])
+        if (JSON.stringify(texts(after.rows)) !== JSON.stringify(want)) problems.push(what + '原来的字变了 ' + JSON.stringify(show(after.rows)))
+        if (axis === 'col' && !after.rows.every((row, i) => cells(rows)[i].length < widest || (row.length === widest + 1 && row[at].t === ''))) problems.push(what + '插错了地方 ' + JSON.stringify(show(after.rows)))
+        if (r[axis + 's'] !== total + 1) problems.push(what + '报的数量是 ' + r[axis + 's'])
+        await call('undo', { __agent: true })
+        if ((await save()).xml !== before.xml) { problems.push(what + '撤销一次没有回到原样'); await load(rows) }
+      }
+      assert.equal(problems.join('\n'), '')
+    })
   }
   console.log('  ' + JSON.stringify(counted))
 
   for (const mode of ['all', 'final', 'balloons']) for (const recording of [true, false]) for (const agent of [true, false]) {
-    await check(`${mode} 视图，修订${recording ? '开' : '关'}，${agent ? 'AI' : '用户'}：碰到合并的一格不动，没碰到的和无合并的照删`, async () => {
+    await check(`${mode} 视图，修订${recording ? '开' : '关'}，${agent ? 'AI' : '用户'}：竖并首行删掉字还在，横并的列不动，没碰到的和无合并的照删`, async () => {
       const problems = []
       for (const [name, axis, at] of [['竖着合并', 'row', 2], ['竖着合并', 'row', 1], ['横着合并', 'col', 1], ['横着合并', 'col', 2], ['每行格数相同但错开', 'col', 0], ['无合并', 'row', 1], ['无合并', 'col', 1]]) {
         await load(TABLES[name], { mode, recording })
@@ -234,13 +246,63 @@ await session(served(), async page => {
     })
   }
 
-  await check('存盘再打开：没叫删的都在', async () => {
+  await check('存盘再打开：字还在，再读一遍对得上', async () => {
     await load(TABLES.竖着合并)
-    assert.equal((await call('table_delete_row', { tableIndex: 0, position: 3, __agent: true })).code, 'TABLE_MERGED_CELLS')
-    await ok('table_delete_row', { tableIndex: 0, position: 2, __agent: true })
+    await ok('table_delete_row', { tableIndex: 0, position: 3, __agent: true })
     const saved = await save()
     await load({ bytes: saved.bytes })
-    assert.deepEqual(show((await save()).rows), ['物品 | 数量 | 金额', 'v:会议设备 | 1 | 4,200', '^ | 2 | 1,200', '文件柜 | 6 | 5,400'])
+    const r = await ok('table_read', { tableIndex: 0 })
+    assert.deepEqual(r.cells, [['物品', '数量', '金额'], ['办公桌', '10', '8,000'], ['会议设备', '2', '1,200'], ['文件柜', '6', '5,400']])
+    assert.deepEqual(show((await save()).rows), show(saved.rows))
+  })
+
+  const RICH = '<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FF0000"/></w:rPr><w:t>会议设备</w:t></w:r><w:r><w:t xml:space="preserve">（含投影）</w:t></w:r></w:p><w:p><w:r><w:rPr><w:i/><w:sz w:val="18"/></w:rPr><w:t>详见附件</w:t></w:r></w:p>'
+  const withCell = xml => [['A1', 'B1'], [{ t: '', s: 1, v: 'restart', xml }, 'B2'], [C(), 'B3'], [C(), 'B4']]
+  const parasOf = (saved, r) => tcsOf(saved.xml.match(/<w:tr[ >].*?<\/w:tr>/gs)[r])[0].replace(/.*?<\/w:tcPr>/s, '')
+  await check('竖并格里的字连同段落和格式一起留下', async () => {
+    await load(withCell(RICH))
+    const before = await save()
+    await ok('table_delete_row', { tableIndex: 0, position: 2, __agent: true })
+    const after = await save()
+    assert.equal(parasOf(after, 1), parasOf(before, 1))
+    await ok('undo'); assert.equal((await save()).xml, before.xml)
+  })
+  await check('AI 刚在竖并格里查找过，照样能删', async () => {
+    await load(TABLES.竖着合并)
+    await ok('find_text_locations', { keyword: '会议设备', __agent: true })
+    await ok('table_delete_row', { tableIndex: 0, position: 3, __agent: true })
+    assert.equal((await save()).rows[2][0].t, '会议设备')
+  })
+  const BOOKMARK = para(`<w:bookmarkStart w:id="7" w:name="Equipment"/>${run('会议设备')}<w:bookmarkEnd w:id="7"/>`)
+  await check('竖并格里有书签：跟着字走，或者一格都不动', async () => {
+    await load(withCell(BOOKMARK))
+    const before = await save(), r = await call('table_delete_row', { tableIndex: 0, position: 2, __agent: true }), after = await save()
+    if (r.success) assert.equal(parasOf(after, 1), parasOf(before, 1)); else { assert.equal(r.code, 'TABLE_MERGED_CELLS'); assert.equal(after.xml, before.xml) }
+    console.log('  ' + (r.success ? '书签跟着走' : '没有删'))
+  })
+  for (const [what, xml] of Object.entries({
+    批注: para(`<w:commentRangeStart w:id="1"/>${run('会议设备')}<w:commentRangeEnd w:id="1"/><w:r><w:commentReference w:id="1"/></w:r>`),
+    新增修订: para(`${run('会议')}<w:ins w:id="92" ${MARK}>${run('设备')}</w:ins>`),
+    删除修订: para(`${run('会议设备')}<w:del w:id="93" ${MARK}><w:r><w:delText>两套</w:delText></w:r></w:del>`),
+    域: para(`${run('第 ')}<w:fldSimple w:instr=" PAGE ">${run('1')}</w:fldSimple>${run(' 页')}`),
+    嵌套表: `${para(run('会议设备'))}<w:tbl><w:tblPr><w:tblW w:w="1000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="1000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="1000" w:type="dxa"/></w:tcPr>${para(run('内'))}</w:tc></w:tr></w:tbl>${para('')}`,
+  })) for (const mode of ['all', 'final', 'balloons']) await check(`${mode}：竖并格里有${what}，搬不完整就一格都不动`, async () => {
+    await load(withCell(xml), { mode })
+    const tableIndex = what === '嵌套表' ? 1 : 0   // the inner table counts first
+    const before = await save(), r = await call('table_delete_row', { tableIndex, position: 2, __agent: true })
+    assert.deepEqual([r.success, r.code], [false, 'TABLE_MERGED_CELLS'], JSON.stringify(r))
+    assert.match(r.error, /没有改动/)
+    assert.equal((await save()).xml, before.xml)
+    await ok('table_delete_row', { tableIndex, position: 3, __agent: true })   // the middle row takes nothing along
+  })
+
+  await check('第一列很窄，和旁边合并过：不当成边线不齐，删旁边那列一格不动', async () => {
+    for (const [widths, position] of [[[300, 2000, 2500], 'B'], [[2000, 300, 2500], 'A']]) for (const agent of [true, false]) {
+      await load(TABLES.横着合并, { widths })
+      const before = await save(), r = await call('table_delete_col', { tableIndex: 0, position, ...(agent ? { __agent: true } : {}) })
+      assert.deepEqual([r.success, r.code], [false, 'TABLE_MERGED_CELLS'], JSON.stringify(r))
+      assert.equal((await save()).xml, before.xml)
+    }
   })
   await check('边线被手拖得略有不齐、没有合并的表：照删', async () => {
     const rows = [[H('A1', 2), H('B1', 2), 'C1'], [H('A2', 3), 'B2', 'C2'], ['A3', H('B3', 3), 'C3']]
@@ -331,18 +393,12 @@ await session(served(), async page => {
     assert.equal((await save()).xml, before.xml)
     await ok('table_set_cell', { tableIndex: 0, cell: 'A3', text: '会议用品', __agent: true })
   })
-  await check('第一行有合并的表，AI 插入列：认不准位置就不插；插到最左、最右照做，位置报对', async () => {
-    for (const position of ['B', 'C', 'D']) {
-      await load(TABLES.表头合并)
-      const before = await save(), r = await call('table_add_col', { tableIndex: 0, position, __agent: true })
-      assert.equal(r.success, false, JSON.stringify(r)); assert.match(r.error, /没有插入，请手动处理/)
-      assert.equal((await save()).xml, before.xml)
-    }
-    for (const [position, at, cols] of [['A', 'A', 4], [undefined, 'D', 4]]) {
+  await check('第一行有合并的表插入列：位置和列数报对', async () => {
+    for (const [position, at] of [['A', 'A'], ['C', 'C'], [undefined, 'D']]) {
       await load(TABLES.表头合并)
       const r = await ok('table_add_col', { tableIndex: 0, ...(position ? { position } : {}), __agent: true })
-      assert.deepEqual([r.insertedAt, r.cols], [at, cols])
-      assert.deepEqual(show((await save()).rows)[1], position ? ' | A2 | B2 | C2' : 'A2 | B2 | C2 | ')
+      assert.deepEqual([r.insertedAt, r.cols], [at, 4])
+      assert.equal(show((await save()).rows)[1], ['A2', 'B2', 'C2'].toSpliced(COLS.indexOf(at), 0, '').join(' | '))
     }
   })
   await check('六十列的表：第 27 列往后读写的是同一列', async () => {
@@ -388,29 +444,30 @@ await session(served(), async page => {
   }))
   const wideTitle = { ...sheetCells, A1: '设备清单', B1: undefined, C1: undefined }
   delete wideTitle.B1; delete wideTitle.C1
-  for (const [what, merge, data, axis, at, n, left] of [   // left: the merged cells afterwards, null = refused
-    ['没有合并', [], sheetCells, 'row', 2, 1, []],
-    ['竖着合并两行，删第一行', ['A3:A4'], sheetCells, 'row', 2, 1, null],
-    ['竖着合并三行，删第一行', ['A3:A5'], sheetCells, 'row', 2, 1, null],
-    ['竖着合并三行，删中间一行', ['A3:A5'], sheetCells, 'row', 3, 1, ['A3:A4']],
-    ['竖着合并三行，连上一行一起删两行', ['A3:A5'], sheetCells, 'row', 1, 2, null],
-    ['删合并格上面的一行', ['A3:A4'], sheetCells, 'row', 1, 1, ['A2:A3']],
-    ['整块合并都在删的行里', ['A3:A4'], sheetCells, 'row', 2, 2, []],
-    ['横着合并，删第一列', ['A1:C1'], wideTitle, 'col', 0, 1, null],
-    ['横着合并，删第二列', ['A1:C1'], wideTitle, 'col', 1, 1, ['A1:B1']],
-  ]) await check('Excel：' + what + (left ? '，照删' : '，一格不动'), async () => {
+  for (const [what, merge, data, axis, at, n, kept, left] of [
+    ['没有合并', [], sheetCells, 'row', 2, 1, {}, []],
+    ['竖着合并两行，删第一行', ['A3:A4'], sheetCells, 'row', 2, 1, { A3: '会议设备' }, []],
+    ['竖着合并三行，删第一行', ['A3:A5'], sheetCells, 'row', 2, 1, { A3: '会议设备' }, ['A3:A4']],
+    ['竖着合并三行，删中间一行', ['A3:A5'], sheetCells, 'row', 3, 1, {}, ['A3:A4']],
+    ['竖着合并三行，连上一行一起删两行', ['A3:A5'], sheetCells, 'row', 1, 2, { A2: '会议设备' }, ['A2:A3']],
+    ['删合并格上面的一行', ['A3:A4'], sheetCells, 'row', 1, 1, {}, ['A2:A3']],
+    ['整块合并都在删的行里', ['A3:A4'], sheetCells, 'row', 2, 2, {}, []],
+    ['横着合并，删第一列', ['A1:C1'], wideTitle, 'col', 0, 1, { A1: '设备清单' }, ['A1:B1']],
+    ['横着合并，删第二列', ['A1:C1'], wideTitle, 'col', 1, 1, {}, ['A1:B1']],
+  ]) await check('Excel：' + what, async () => {
     await ok('load_document', { name: 's.xlsx', bytes: await xlsx(merge, data), authorName: '用户甲' })
     const before = await saveSheet()
     const r = await call('sheet_edit_rows_cols', { op: axis === 'row' ? 'delete_rows' : 'delete_cols', start: axis === 'row' ? at + 1 : COLS[at], count: n, __agent: true })
-    if (!left) {
-      assert.deepEqual([r.success, r.code], [false, 'TABLE_MERGED_CELLS'], JSON.stringify(r))
-      assert.ok(r.error.includes(REFUSED), r.error)
-      assert.deepEqual(await saveSheet(), before)
-      return
-    }
     assert.equal(r.success, true, JSON.stringify(r))
-    assert.deepEqual(await saveSheet(), { cells: shift(data, axis, at, n), merged: left })
+    assert.deepEqual(await saveSheet(), { cells: { ...shift(data, axis, at, n), ...kept }, merged: left })
     await ok('undo'); assert.deepEqual(await saveSheet(), before)
+  })
+  await check('Excel：要搬去的那一格被合并盖住、里面还藏着字：一格不动', async () => {
+    await ok('load_document', { name: 's.xlsx', bytes: await xlsx(['A3:A4'], { ...sheetCells, A4: '藏着的字' }), authorName: '用户甲' })
+    const before = await saveSheet(), r = await call('sheet_edit_rows_cols', { op: 'delete_rows', start: 3, count: 1, __agent: true })
+    if (!Object.values(before.cells).includes('藏着的字')) return console.log('  打开时就没有了')
+    assert.deepEqual([r.success, r.code], [false, 'TABLE_MERGED_CELLS'], JSON.stringify(r))
+    assert.deepEqual(await saveSheet(), before)
   })
 })
 
@@ -419,7 +476,7 @@ await session(served(src => {
   const at = src.indexOf('function changeTable('), cut = "undoStep(um, 'undo', function () { um.undo(); });"
   const i = at < 0 ? -1 : src.indexOf(cut, at)
   // and the merge is not noticed beforehand
-  return i < 0 ? src : (src.slice(0, i) + src.slice(i + cut.length)).replace('if (!edges || !columnsLineUp(edges, before, c, count)) return', 'if (false) return')
+  return i < 0 ? src : (src.slice(0, i) + src.slice(i + cut.length)).replace('const expected = edges && gridWithoutColumns(before, edges, c, count);', 'const expected = before.grid.map(function (l) { return l.slice(1); });')
 }), async page => {
   const { call, load, save } = tools(page)
   for (const agent of [true, false]) await check(`放不回原样，${agent ? 'AI' : '用户'}：如实说少了什么`, async () => {
