@@ -4,7 +4,7 @@
 // log here; tests/lowa-e2e/click-then-type.mjs runs the same on the real engine.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createInputOrder, isOrderedInput } from '../../src/composables/zetaOfficeInputOrder.js'
+import { createInputOrder, isOrderedInput, movesCaret } from '../../src/composables/zetaOfficeInputOrder.js'
 import { clickAndMenu } from '../../src/composables/zetaOfficeEngineMenu.js'
 
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms))
@@ -388,6 +388,27 @@ test('a search asked for before the user went back to the document is not made; 
   const w = setup(); find(w, 0, new Promise(() => {})); assert.equal(await w.order.emptyBy(Date.now()), true, 'saving does not wait for a search')
 })
 
+test('"Replace all" is always done, and a press made meanwhile waits for its end', async () => {
+  assert.ok(movesCaret('find_replace', {}) && movesCaret('goto_bookmark', {}))
+  assert.ok(!movesCaret('find_replace', { __agent: true }) && !movesCaret('get_ui_state', {}))
+  const t = setup(); let end
+  t.click(3); await tick(5)
+  const done = t.order.moveCaret(async () => { t.log.push('replace'); await new Promise(r => { end = r }); t.log.push('selected'); return { success: true } })
+  t.click(70); const typed = t.type('n'); await tick(5)
+  assert.deepEqual(t.log, ['down@3', 'up@3', 'replace'])
+  assert.equal(await t.order.emptyBy(Date.now()), false, 'saving waits for the letter')
+  end(); assert.equal((await done).success, true); await typed
+  assert.deepEqual(t.log, ['down@3', 'up@3', 'replace', 'selected', 'down@70', 'up@70', 'n'])
+})
+
+test('a command that moves the caret and timed out is still in front: the press waits until the engine answers', async () => {
+  let back; const answers = new Promise(r => { back = r })
+  const t = setup({ seen: async count => { if (!count) await answers; return { success: true, count, selected: false } } })
+  const done = t.order.moveCaret(async () => ({ success: false, outcomeUnknown: true }))
+  t.click(70); await tick(5); assert.deepEqual(t.log, [])
+  back(); await done; await tick(5); assert.deepEqual(t.log, ['down@70', 'up@70'])
+})
+
 // ---- the engine's own right-button menu: drawn in the canvas, and it takes the click that closes it ----
 // A page 80 by 60 squares; a menu at columns 20-45, rows 10-40, white with a frame and two lines of text.
 function picture({ menu = false, caret = false, selected = false } = {}) {
@@ -419,6 +440,20 @@ function withMenu(x, taken = 1) {
   s.mouse('mousedown', 210, { button: 2, buttons: 2 }); shown = true
   return { ...s, press: (o) => { s.mouse('mousedown', x, { clientY: 250, ...o }); s.mouse('mouseup', x, { clientY: 250, ...o }) }, arrives: () => { taken = 0 } }
 }
+// Both presses were made before the letter and handed over after it. The second one may come in while the letter is being
+// taken back, and may take the place of the first.
+for (const [what, x, detail] of [['the second of a double click', 7, 2], ['a click elsewhere', 90, 1]]) for (const slow of [0, 40]) for (const gap of [0, 10, 100]) {
+  test(`a letter ahead of two clicks, ${what}, ${gap} ms apart, taken back in ${slow} ms: behind both, once`, async () => {
+    const t = setup({ takeBack: async () => { if (slow) await tick(slow); return { success: true } } })
+    t.type('z', 400); await tick(2); t.log.length = 0
+    t.mouse('mousedown', 7, { timeStamp: 100 }); t.mouse('mouseup', 7, { timeStamp: 105 }); if (gap) await tick(gap)
+    t.mouse('mousedown', x, { timeStamp: 250, detail }); t.mouse('mouseup', x, { timeStamp: 255, detail })
+    t.type('j', 500); await tick(900)
+    assert.match(t.log.join(' '), new RegExp(`up@${x}${detail > 1 ? 'x2' : ''} z j$`))
+    t.order.destroy()
+  })
+}
+
 test('next to the engine\'s menu: the click is made again, and what was typed is behind it', async () => {
   const s = withMenu(600)
   s.press()

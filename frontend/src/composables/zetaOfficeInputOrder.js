@@ -28,6 +28,8 @@
 //   - The search box looks while the user types in it, and every result moves the caret. Once the document has been
 //     pressed or typed in, a search asked for before that is not made (search), and "Replace" does not take the selection
 //     for what was found (movedSince). A press during a search waits for its end.
+//   - "Replace all", a click in the outline and the like also end with something selected (movesCaret). They are always
+//     done, and a press made meanwhile waits for their end, so that the document is left where the user clicked last.
 //   - Saving and closing wait for what is held here (emptyBy), or hear that it is not in the document yet.
 //   - A click that can no longer be replayed where it was made (the page changed size, the page goes away) is dropped
 //     and the user is told.
@@ -41,6 +43,12 @@ export function isOrderedInput(action, params) {
   if (params && params.__agent) return false
   return ORDERED_ACTIONS.has(action) || (action === 'get_selection' && !!(params && params.clipboard))
 }
+
+/** Commands from the page around that end with something else selected. Not ordered: they do not depend on the caret. */
+const CARET_MOVERS = new Set(['find_replace', 'goto_bookmark', 'goto_comment', 'goto_revision', 'goto_review_range', 'select_paragraph',
+  'set_selection', 'office_activate_item', 'slide_goto', 'sheet_select_range', 'resolve_revision', 'resolve_revisions',
+  'resolve_revision_at_cursor', 'reply_comment', 'insert_image', 'insert_link_with_bookmark', 'set_selection_hyperlink', 'var_insert'])
+export const movesCaret = (action, params) => CARET_MOVERS.has(action) && !(params && params.__agent)
 
 const SLOW_CLICK_MS = 1000   // an unseen click after a quick answer was on a scrollbar or ruler, not lost
 const LOST_CLICK_MS = 2000   // the engine answers, the click on the text is still missing: it is not coming
@@ -222,7 +230,10 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     const again = await takeBackKeys(late)
     if (disposed) return
     if (!again) { if (typeof onTypedEarly === 'function') onTypedEarly(late.map(k => k.text).join('')); return }
-    queue.splice(queue.findIndex(q => q.mouse === group) + 1, 0, ...again)
+    // behind every press made before them: more may have come in meanwhile, and a plain one takes the place of this one
+    let place = 0
+    queue.forEach((q, i) => { if (q.mouse && (q.mouse === group || q.mouse.events[0].timeStamp < late[0].at)) place = i + 1 })
+    queue.splice(place, 0, ...again)
     armWait()
   }
   // Undone, and ready to run again; null: it could not be undone and stays.
@@ -502,6 +513,8 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
   return {
     run,
     hold,
+    /** A command that moves the caret, given before any press that comes now. */
+    moveCaret: command => send(command),
     search,
     movedSince,
     hostKey,

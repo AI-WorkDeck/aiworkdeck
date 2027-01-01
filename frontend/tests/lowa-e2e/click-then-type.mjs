@@ -301,9 +301,9 @@ try {
     await exec('debug_same', { on: false }); await click(foxtrot); await page.keyboard.type('zjaz', { delay: 8 }); await settle(); await word4(at, /foxt[a-z]*zjaz/)
   })
   // The browser takes the time of a mouse event from here, as it does from the system.
-  const stamped = async (at, before) => {
+  const stamped = async (at, before, clickCount = 1) => {
     const timestamp = Date.now() / 1000 - before / 1000
-    for (const [type, buttons] of [['mousePressed', 1], ['mouseReleased', 0]]) await cdp.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', buttons, clickCount: 1, timestamp })
+    for (const [type, buttons] of [['mousePressed', 1], ['mouseReleased', 0]]) await cdp.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', buttons, clickCount, timestamp })
   }
   const order = () => page.evaluate(() => { const o = window.__order || []; window.__order = []; return o })
   const swapped = async () => { const o = await order(), down = o.findIndex(e => e[0] === 'mousedown'); assert.ok(down > 0 && o.slice(0, down).every(e => e[1] > o[down][1]), 'made first, handed over last: ' + JSON.stringify(o)) }
@@ -311,6 +311,17 @@ try {
     const at = await mark(); await order()
     await page.keyboard.type(keys); await stamped(foxtrot, 400); await swapped(); await page.keyboard.type('zjaz'.slice(keys.length)); await settle()
     await word4(at, /foxt[a-z]*zjaz/)
+  })
+  await check('two clicks handed over after the first letter: a double click still replaces the word, two places still means the second', async () => {
+    for (const [double, gap] of [[true, 0], [true, 40], [false, 0], [false, 40]]) {
+      const at = await mark(), on = { x: at.x - 8, y: at.y }; await click(foxtrot); await settle(); await pause(700); await told(); await order()
+      await page.keyboard.type('z'); await stamped(on, double ? 400 : 900); if (gap) await pause(gap)
+      await stamped(double ? on : foxtrot, double ? 250 : 200, double ? 2 : 1); await swapped(); await page.keyboard.type('jaz', { delay: 8 }); await settle()
+      const now = await body(), why = JSON.stringify({ double, gap, now })
+      if (double) assert.equal(now, marked.replace('yjay', 'zjaz'), why)
+      else { assert.equal(now.replace('zjaz', ''), marked, why); assert.match(now, /foxt[a-z]*zjaz/, why) }
+      assert.deepEqual(await told(), [], why); await undoTo(body, text)
+    }
   })
   await check('the same with nothing selected, and with tracked changes on', async () => {
     for (const on of [false, true]) {
@@ -329,6 +340,13 @@ try {
       const now = await body()
       assert.equal(now.replace('q', ''), marked.replace('yjay', 'z'), now); assert.match(now, /foxt[a-z]*q/); assert.deepEqual(await told(), []); await undoTo(body, text)
     }
+  })
+  await check('one change undone: the word it replaced is selected again, and typing replaces it', async () => {
+    await mark(); await told()
+    await page.keyboard.type('q'); await settle(); assert.equal(await body(), marked.replace('yjay', 'q'))
+    await exec('undo'); await settle(); assert.equal(await body(), marked); assert.equal((await state()).text, 'yjay', 'selected again')
+    await page.keyboard.type('zjaz', { delay: 8 }); await settle()
+    assert.equal(await body(), marked.replace('yjay', 'zjaz')); assert.deepEqual(await told(), []); await undoTo(body, text)
   })
   await check('a real double click, then typing: the word is replaced as always, and nothing is said', async () => {
     for (const [selected, gap, ms] of [[false, 120, 0], [false, 380, 0], [true, 120, 0], [false, 120, 1500]]) {

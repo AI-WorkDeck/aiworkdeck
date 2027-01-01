@@ -8237,6 +8237,18 @@ function paintNow() {
   paintWaiting = null; clearTimeout(w.timer);
   try { w.model.unlockControllers(); } catch (e) {}
 }
+// Undoing "Replace all" leaves every place it had changed selected at once, and no later click ends that, so nothing typed
+// was written any more. One caret instead, where the engine has its own (dev-board#3203).
+function dropManySelected() {
+  if (!isWriterDoc()) return;
+  let sel = null, at = null;
+  try {
+    sel = ctrl.getSelection();
+    if (!sel || typeof sel.getCount !== 'function' || sel.getCount() < 2) return;
+    at = ctrl.getViewCursor().getStart();
+    ctrl.select(at);
+  } catch (e) {} finally { releaseUno(sel, at); }
+}
 // One undo or redo step through `run` (the UndoManager, or Writer's own command).
 function undoStep(um, kind, run) {
   noteRedlinesMayHaveBeenRemoved();
@@ -8245,7 +8257,7 @@ function undoStep(um, kind, run) {
   // brings back each redline it touched), and each write calls back into the JS modify listener.
   // Take it off for the step and report one `modified` afterwards (resumeModifyListener), as the
   // batch commands do. Measured on tracked-1000 in Final view: undo 1.8 s -> 90 ms, heap +29 -> +14 MB.
-  const step = function () { suspendModifyListener(); try { run(); } finally { resumeModifyListener(); } };
+  const step = function () { suspendModifyListener(); try { run(); } finally { resumeModifyListener(); dropManySelected(); } };
   if (!detour) { step(); return; }
   const before = revisionViewState().mode, release = holdPainting();
   inlineDetour++;
@@ -9632,7 +9644,7 @@ function unlockModel() {
 // 这里只会收到「中段就是唯一差异」的替换。返回 {n} 或 null（= 走回退路径）。
 function regexEscape(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function replaceEscape(s) { return String(s).replace(/\\/g, '\\\\').replace(/&/g, '\\&').replace(/\$/g, '\\$'); }
-function nativeTrackedReplaceAll(findText, replaceText, matchCase) {
+function nativeTrackedReplaceAll(findText, replaceText, matchCase, stay) {
   if (!findText || findText === replaceText) return null;
   if (/[\r\n]/.test(findText) || /[\r\n]/.test(replaceText)) return null;
   const oLen = findText.length, nLen = replaceText.length;
@@ -9661,7 +9673,7 @@ function nativeTrackedReplaceAll(findText, replaceText, matchCase) {
     const n = xModel.replaceAll(rd);
     // 拟人：结束时视图停在第一处改动（新中段非空时按新文本找；删除型改动找不到
     // 就不动视图）
-    if (nMid) {
+    if (nMid && !stay) {
       try {
         const sd = xModel.createSearchDescriptor();
         sd.setPropertyValue('SearchRegularExpression', true);
@@ -10971,6 +10983,7 @@ const EXEC = {
         maxReplacements: (p && p.replaceAll === false) ? 1 : undefined,
         sheet: p && p.sheet,
         range: p && p.range,
+        stay: p && p.stay,
       });
       if (r && r.success) r.total = r.replaced || 0;
       return r;
@@ -10997,7 +11010,7 @@ const EXEC = {
       // 这种改走下面的逐命中路径，每处 applyMinimalRedline 按字符落修订。
       // final-text view: the per-hit path, which keeps another reviewer's hidden deletions (writeRangeTracked)
       const fast = !finalViewTracked() && replaceAllIsSingleBlock(p.findText, replaceText)
-        ? nativeTrackedReplaceAll(String(p.findText || ''), replaceText, !!p.matchCase)
+        ? nativeTrackedReplaceAll(String(p.findText || ''), replaceText, !!p.matchCase, p.stay)
         : null;
       if (fast) {
         noteMark(marks, model, fast.n);
@@ -11037,7 +11050,7 @@ const EXEC = {
       }
     } finally { unlockModel(); if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
     if (batched && !cancelled) postProgress(p, n, total); // 取消时批间那帧已报过同一个 done
-    if (hits[0]) selectVisibly(hits[0]); // 拟人：结束时视图停在第一处改动
+    if (hits[0] && !p.stay) selectVisibly(hits[0]); // 拟人：结束时视图停在第一处改动；stay＝用户已点到别处，选区归用户
     invalidateParaIndex();
     const r = Object.assign({ success: true, replaced: n, total: total }, marksReceipt(marks, model));
     if (cancelled) { r.cancelled = true; r.done = n; }
@@ -17450,7 +17463,7 @@ const EXEC = {
       }
     }
     // 拟人：把视图停在第一处改动上，用户看得见 AI 动了哪儿
-    if (firstChanged) { try { ctrl.select(sheet.getCellRangeByName(firstChanged)); } catch (e) {} }
+    if (firstChanged && !p.stay) { try { ctrl.select(sheet.getCellRangeByName(firstChanged)); } catch (e) {} }
 
     const res = {
       success: true, sheet: sheet.getName(), range: sheetRangeName(addr),
