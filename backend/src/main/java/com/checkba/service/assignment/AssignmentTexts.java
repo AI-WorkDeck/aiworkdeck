@@ -370,6 +370,16 @@ public final class AssignmentTexts {
     }
 
     /**
+     * 法条出处没能核对完（案件文件没查完、出处记录满了或丢了、核对出错）时，代替上面那一句。不点条号：查到过的也可能没记下来，
+     * 不能说成没核实。同样只进回报与对话，**绝不写进草稿文件或修订建议的改动**。
+     */
+    public static String legalCheckUnfinishedNotice(String text) {
+        return inTextLanguage(text == null ? "" : text, "这次没能核对完法条出处，引用前请自行核实。",
+                "這次沒能核對完法條出處，引用前請自行核實。",
+                "The sources of the cited legal provisions could not be fully checked this time. Please verify them yourself before relying on them.");
+    }
+
+    /**
      * 本轮查到的条文原文与 AI 回答里的直接引用原话或数字/期限不一致时，给律师的提示（dev-board#3072）。
      * 用律师看得懂的话点明哪一条、哪里不一样；只进对话/回报，不改模型原文、不进草稿，也不写成「已核对」。
      */

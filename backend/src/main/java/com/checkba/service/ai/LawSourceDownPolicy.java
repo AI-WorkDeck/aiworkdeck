@@ -427,6 +427,13 @@ public final class LawSourceDownPolicy {
         return failedBareNumbers.contains(item.article());
     }
 
+    /** 出处提醒用：这一条本轮已经查到原文（没有法名的看裸条号）。 */
+    synchronized boolean isLookedUp(LegalSourceCheck.Item item) {
+        if (item == null || item.article() == null || isExplicitlyFailed(item)) return false;
+        if (item.law() == null) return verifiedBareNumbers.contains(item.article());
+        return verifiedArticles.stream().anyMatch(v -> v.number().equals(item.article()) && LegalSourceCheck.sameLaw(v.law(), item.law()));
+    }
+
     synchronized boolean hasFailedArticles() {
         return !failedArticles.isEmpty();
     }
@@ -966,8 +973,8 @@ public final class LawSourceDownPolicy {
     }
 
     /**
-     * 交给出处提醒的带条号引用里，出处提醒没有拿定的那几条（没找完、账记满了、交办运行不出出处提醒）：在正文补「未核实」。
-     * decided：出处提醒已经拿定的引用（点了名的、在文件里找到出处的），这些不再说。没有要补的就是 null；取一次即清空。
+     * 交给出处提醒的带条号引用里，出处提醒没有看过的那几条（没有案件文件服务）：在正文补「未核实」。
+     * decided：出处提醒已经说过的引用（点了名的、找到出处的、说了没核对完的），这些不再说。没有要补的就是 null；取一次即清空。
      */
     public synchronized String deferredNotice(Collection<LegalSourceCheck.Item> decided) {
         List<CitedArticle> left = deferredCited.stream().filter(c -> decided == null || decided.stream().noneMatch(i ->

@@ -2006,7 +2006,7 @@ class AssignmentEngineTest {
         assertEquals(NOTICE + "（指：2,265元）\n列出欠租。", did(LIST, "zh-CN", "k-draft", "违约金合计2,265元。"));
     }
 
-    /** dev-board#2969：法条、利率没有出处的，提醒在回报最前面，草稿里没有；文件里有、账本丢了、文件没查完都不说。 */
+    /** dev-board#2969：法条、利率没有出处的，提醒在回报最前面，草稿里没有；文件里有的不说；账本丢了（运行中途重启、记满了）、文件没查完的，说没核对完，不点名。 */
     @Test
     void anArticleWithoutASourceIsPointedOutInTheReportAndNeverInTheDraft() throws Exception {
         String law = "未核实：下列法条或利率在能读到的文件和法律数据库结果里没有找到出处，引用前请核对。", body = "按《民法典》第585条可以调低，上限约年利率24%。";
@@ -2021,12 +2021,22 @@ class AssignmentEngineTest {
         assertEquals("列出欠租。", did(LIST, "zh-CN", "k-law-file", body));
         matterFiles(Map.of("合同.txt", CONTRACT));
         runner.legal = null;
-        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-law-lost", body), "nobody knows what the run was given");
+        String unfinishedZh = "这次没能核对完法条出处，引用前请自行核实。";
+        assertEquals(unfinishedZh + "\n列出欠租。", did(LIST, "zh-CN", "k-law-lost", body), "restarted: nobody knows what the run was given");
+        assertFalse(AssignmentOutputs.buildDraftMarkdown("t", saved).contains("没能核对完"));
+        assertEquals("The sources of the cited legal provisions could not be fully checked this time. Please verify them yourself before relying on them.\n列出欠租。",
+                did("List the rent", "en-US", "k-law-lost-en", "Under Article 585 of the Civil Code it can be reduced."));
+        assertFalse(AssignmentOutputs.buildDraftMarkdown("t", saved).contains("could not be fully checked"));
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-law-lost-rate", "上限约年利率24%。"), "no article cited");
+        assertEquals(NOTICE + "（指：2,265元）\n" + unfinishedZh + "\n列出欠租。", did(LIST, "zh-CN", "k-law-lost-both", "违约金合计2,265元。《民法典》第585条允许酌减。"));
         runner.legal = new com.checkba.service.ai.LegalSourceCheck.Basis(List.of());
         MatterAmounts unfinished = mock(MatterAmounts.class);
         when(unfinished.of(any(), any(), anyBoolean(), anyBoolean())).thenReturn(new MatterAmounts.Found(new java.util.TreeSet<>(), false));
         engine.setMatterAmounts(unfinished);
-        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-law-unfinished", body));
+        assertEquals(unfinishedZh + "\n列出欠租。", did(LIST, "zh-CN", "k-law-unfinished", body));
+        assertFalse(AssignmentOutputs.buildDraftMarkdown("t", saved).contains("没能核对完"));
+        runner.legal = new com.checkba.service.ai.LegalSourceCheck.Basis(List.of(com.checkba.service.ai.LegalSourceCheck.collect("《民法典》第五百八十五条，年利率24%", false)));
+        assertEquals("列出欠租。", did(LIST, "zh-CN", "k-law-unfinished-given", body), "the run was given this article");
     }
 
     @Test
