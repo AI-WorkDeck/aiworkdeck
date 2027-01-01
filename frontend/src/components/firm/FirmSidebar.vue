@@ -6,9 +6,9 @@
     <div class="firm-top">
       <label class="firm-search">
         <FirmGlyph name="search" />
-        <component :is="'input'" ref="searchInput" :value="query" type="text" class="firm-search-input" :placeholder="$t('common.search')" :aria-label="$t('workbench.firm.search')" @input="query = $event.target.value" @keydown.esc="query = ''" />
+        <component :is="'input'" ref="searchInput" :value="query" type="text" class="firm-search-input" :placeholder="$t('common.search')" :aria-label="$t('workbench.firm.search')" @input="query = $event.target.value" @keydown.esc="query = ''" @keydown.enter="openFirst" />
       </label>
-      <component :is="'button'" type="button" class="firm-icon" :title="$t('workbench.chatMode.newChat')" :aria-label="$t('workbench.chatMode.newChat')" @click="$emit('new-chat', null)"><FirmGlyph name="pencil" /></component>
+      <component :is="'button'" type="button" class="firm-icon" :title="$t('workbench.chatMode.newChat') + ' ' + keyHints.new" :aria-label="$t('workbench.chatMode.newChat')" @click="$emit('new-chat', null)"><FirmGlyph name="pencil" /></component>
     </div>
     <section v-if="assistantsShown" class="firm-section firm-assistants" :class="{ 'is-shut': !assistantsOpen }" :style="assistantStyle">
       <header class="firm-head">
@@ -16,7 +16,7 @@
           <span>{{ $t('assistants.title') }}</span><FirmGlyph name="chevronRight" class="firm-chevron" :class="{ open: assistantsOpen }" />
         </component>
         <component :is="'button'" type="button" class="firm-icon firm-hover" :class="{ 'is-on': menuFor === 'assistants' }" aria-haspopup="menu" :title="$t('workbench.firm.assistantOptions')" :aria-label="$t('workbench.firm.assistantOptions')" @click="openAssistantOptions"><FirmGlyph name="sort" /></component>
-        <component :is="'button'" type="button" class="firm-icon" :title="$t('common.search')" :aria-label="$t('workbench.firm.search')" @click="focusSearch"><FirmGlyph name="search" /></component>
+        <component :is="'button'" type="button" class="firm-icon" :title="$t('common.search') + ' ' + keyHints.search" :aria-label="$t('workbench.firm.search')" @click="focusSearch"><FirmGlyph name="search" /></component>
         <component :is="'button'" type="button" class="firm-icon" :title="$t('assistants.create')" :aria-label="$t('assistants.create')" @click="creating = true"><FirmGlyph name="plus" /></component>
       </header>
       <div v-show="assistantsOpen" ref="assistantList" class="firm-scroll">
@@ -150,6 +150,7 @@ import {
   FIRST_CONVERSATIONS, SEEN_KEY, OPEN_MATTERS_KEY, ASSISTANT_HEIGHT_KEY, AI_ENTRY_HIDDEN_KEY, ASSISTANT_ORDER_KEY, MATTER_ORDER_KEY,
   agoOf, assistantState, matterAvatar, onlyRows, sortAssistants, sortMatters, searchRows, clampAssistantHeight, conversationState, conversationTitle, firmMatters, isMatterOpen, matterState, mergeRecent, sortConversations, visibleConversations,
 } from './firmModel.js'
+import { keyHint } from '@/pages/project-overview/firmKeys.js'
 
 const REFRESH_MS = 5000
 // 正在看的和还在跑的每拍都取；其余案件隔这么多拍一起取一次
@@ -188,6 +189,7 @@ export default {
     menuFor: null, renaming: null, assistantOrder: '', matterOrder: '', only: '', openAssistants: {},
   }),
   computed: {
+    keyHints: () => ({ new: keyHint('N'), search: keyHint('K') }),
     matters() { return firmMatters(this.projects) },
     matterRows() {
       const rows = this.matters.map(project => {
@@ -278,7 +280,36 @@ export default {
       this.$emit('open-assistant', item.id, chat ? { conversationId: chat.conversationId } : { page: 'decisions' })
     },
     toggleAssistant(item) { this.openAssistants = { ...this.openAssistants, [item.id]: !item.open } },
-    focusSearch() { const input = this.$refs.searchInput; (input?.$el || input)?.focus() },
+    focusSearch() {
+      const input = this.$refs.searchInput?.$el || this.$refs.searchInput
+      input?.focus()
+      input?.select?.()
+    },
+    /** 左栏现在露着的助理和对话，按所见次序连成一串 */
+    stops() {
+      const assistants = this.assistantsShown && this.assistantsOpen ? this.assistantRows : []
+      const chats = this.mattersOpen ? this.shownRows.filter(row => row.open).flatMap(row => row.shown.map(chat => ({ row, chat }))) : []
+      return [
+        ...assistants.map(item => ({ current: this.same(item.id, this.activeAssistantId), mark: `[data-assistant="${item.id}"]`, open: () => this.$emit('open-assistant', item.id) })),
+        ...chats.map(({ row, chat }) => ({ current: this.isCurrent(chat), mark: `[data-chat="${chat.conversationId}"]`, open: () => this.$emit('select-conversation', { projectId: row.id, conversationId: chat.conversationId }) })),
+      ]
+    },
+    goTo(stop) {
+      stop.open()
+      this.$nextTick(() => this.$refs.root?.querySelector(stop.mark)?.scrollIntoView({ block: 'nearest' }))
+    },
+    /** 上一条、下一条；正在看的没列出来时从头或从尾开始，到头了绕回去 */
+    step(delta) {
+      const stops = this.stops()
+      const at = stops.findIndex(stop => stop.current)
+      const next = stops.at(at < 0 ? (delta > 0 ? 0 : -1) : (at + delta) % stops.length)
+      if (next && !next.current) this.goTo(next)
+    },
+    /** 搜索时回车打开第一条；输入法选字的回车不算 */
+    openFirst(event) {
+      const first = !event.isComposing && this.searching && this.stops()[0]
+      if (first) this.goTo(first)
+    },
     async loadMatters() {
       try {
         const res = await getMyProjects()

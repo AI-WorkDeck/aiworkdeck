@@ -382,7 +382,7 @@
           @sign-out="onAvatarMenuSignOut"
         />
         <view v-if="isFirmMode" class="top-bar-btn firm-files-toggle" :class="{ 'is-off': !hasProject || firmAssistantShown, active: chatCanvasVisible }" role="button" :tabindex="!hasProject || firmAssistantShown ? -1 : 0"
-          :aria-expanded="chatCanvasVisible ? 'true' : 'false'" :title="$t(chatCanvasVisible ? 'workbench.firm.hideFiles' : 'workbench.firm.showFiles')" :aria-label="$t(chatCanvasVisible ? 'workbench.firm.hideFiles' : 'workbench.firm.showFiles')"
+          :aria-expanded="chatCanvasVisible ? 'true' : 'false'" :title="$t(chatCanvasVisible ? 'workbench.firm.hideFiles' : 'workbench.firm.showFiles') + ' ' + firmFilesKey" :aria-label="$t(chatCanvasVisible ? 'workbench.firm.hideFiles' : 'workbench.firm.showFiles')"
           @tap="toggleChatCanvas" @keydown.enter.prevent="toggleChatCanvas" @keydown.space.prevent="toggleChatCanvas">
           <svg class="tool-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path v-for="(d, gi) in GLYPHS.panelRight" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
         </view>
@@ -3172,6 +3172,7 @@ import FirmStart from '@/components/firm/FirmStart.vue'
 import FirmChatPane from '@/components/firm/FirmChatPane.vue'
 import FirmFiles from '@/components/firm/FirmFiles.vue'
 import { firmWidthComputed, firmWidthData, firmWidthMethods } from './firmWidths.js'
+import { firmKeyOf, keyHint, typingKeeps } from './firmKeys.js'
 import { firmLayoutComputed, firmLayoutData, firmLayoutMethods } from './firmLayout.js'
 import { firmMatterFilesComputed, firmMatterFilesData, firmMatterFilesMethods } from './firmMatterFiles.js'
 import { chatOpeningData, chatOpeningMethods } from './chatOpening.js'
@@ -4264,6 +4265,7 @@ export default {
       return this.viewMode === 'firm'
     },
     /** 事务所里点了助理：中间整片是它的页面，案件对话先让开（不卸载，进行中的一轮照跑） */
+    firmFilesKey: () => keyHint('L'),
     firmAssistantShown() {
       return this.isFirmMode && this.chatCanvasVisible && this.assistantVisible
     },
@@ -5468,6 +5470,8 @@ export default {
       this._ideKeymapHandler = (e) => {
         if (!this.isActiveOverviewInstance()) return
         if ((e.metaKey || e.ctrlKey) && e.altKey) return this.onFirmTrailKey(e)
+        const firmKey = this.isFirmMode && firmKeyOf(e)
+        if (firmKey) return typingKeeps(firmKey, e.target, { assistant: this.firmAssistantShown }) || this.onFirmKey(firmKey, e)
         if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return
         const k = (e.key || '').toLowerCase()
         if (k === 'p') {

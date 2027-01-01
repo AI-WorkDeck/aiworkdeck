@@ -442,6 +442,21 @@ export const firmLayoutMethods = {
     event.stopPropagation()
     this.stepFirmTrail((event.key === 'ArrowLeft') === (document.documentElement.dir === 'rtl') ? 1 : -1)
   },
+  onFirmKey(key, event) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.repeat) return
+    if (key === 'search') {
+      this.firmSidePane = ''
+      if (this.chatSidebarCollapsed) this.toggleFirmSidebar()
+      this.$nextTick(() => this.$refs.firmSidebar?.focusSearch())
+    } else if (key === 'new') {
+      this.startFirmChat(this.firmFrontPane?.matter?.id ?? null)
+      this.$nextTick(() => (this.firmFrontPane ? this.firmPaneChat(this.firmFrontPane) : this.$refs.chatInterface)?.focusComposer?.())
+    } else if (key === 'files') {
+      if (this.hasProject && !this.firmAssistantShown) this.toggleChatCanvas()
+    } else this.$refs.firmSidebar?.step(key === 'down' ? 1 : -1)
+  },
   openMatterInWorkbench(projectId) {
     if (String(projectId) === String(this.projectId)) return this.switchViewMode('ide')
     return this.leaveWorkbench(`/pages/project-overview/project-overview?id=${projectId}&mode=ide`)

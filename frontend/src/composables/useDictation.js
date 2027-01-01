@@ -22,7 +22,7 @@ async function toBase64(blob) {
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform || '')
 export const DICTATION_KEYS = MAC ? '⌘E' : 'Ctrl+E'
 /** 是不是语音输入那组键；选字途中不算。 */
-export const isDictationKey = (e, mac = MAC) => e.key?.toLowerCase() === 'e' && !e.altKey && !e.shiftKey && !e.isComposing && !e.repeat
+export const isDictationKey = (e, mac = MAC) => (/^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === 'e' : e.code === 'KeyE') && !e.altKey && !e.shiftKey && !e.isComposing && !e.repeat
   && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
 
 // 中日韩、泰文词与词之间不空格，其余文字接着写要空一格

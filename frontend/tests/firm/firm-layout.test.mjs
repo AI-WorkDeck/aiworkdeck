@@ -3,6 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { firmKeyOf, keyHint, typingKeeps } from '../../src/pages/project-overview/firmKeys.js'
 import { resolveInitialViewMode, resolveLayoutDefault } from '../../src/pages/project-overview/chatMode.js'
 
 const source = readFileSync(new URL('../../src/pages/project-overview/firmLayout.js', import.meta.url), 'utf8')
@@ -448,4 +449,73 @@ test('左栏点一条在某一格标签里、眼下没开着的：换到那一�
   page.openFirmBeside({ conversationId: 'a', projectId: null, title: 'a' })
   assert.equal(pane.conversationId, 'a')
   assert.equal(page.firmPanes.length, 1)
+})
+
+test('事务所快捷键：Mac 用 ⌘、其余用 Ctrl；别的组合、选字途中都不算；俄文键盘按键位认', () => {
+  const press = (key, extra = {}, mac = true) => firmKeyOf({ key, metaKey: mac, ctrlKey: !mac, ...extra }, mac)
+  assert.deepEqual(['k', 'n', 'l'].map(key => press(key)), ['search', 'new', 'files'])
+  assert.deepEqual(['k', 'n', 'l'].map(key => press(key, {}, false)), ['search', 'new', 'files'])
+  assert.deepEqual(['ArrowUp', 'ArrowDown'].map(key => press(key, { shiftKey: true })), ['up', 'down'])
+  assert.equal(press('л', { code: 'KeyK' }), 'search')
+  // ⌘⇧N 是菜单里的「新建项目」，⌘↑ 归系统，Mac 上的 Ctrl+K 归输入框
+  for (const [key, extra] of [['n', { shiftKey: true }], ['ArrowUp', {}], ['k', { metaKey: false, ctrlKey: true }], ['k', { altKey: true }], ['k', { isComposing: true }], ['j', {}]]) assert.equal(press(key, extra), '', key)
+  assert.equal(keyHint('K', true) + keyHint('K', false), '⌘KCtrl+K')
+})
+
+test('快捷键让位：右侧文件里打字、弹窗开着都不接；写了字的框留着选到开头结尾，空框照样换', () => {
+  const before = globalThis.document
+  const dialogs = []
+  globalThis.document = { querySelectorAll: () => dialogs }
+  const field = (value, inFiles = false) => ({ value, closest(what) { return what.startsWith('input') ? this : inFiles ? {} : null } })
+  try {
+    assert.equal(typingKeeps('search', field('', true)), true)
+    assert.equal(typingKeeps('search', field('', true), { assistant: true }), false)
+    assert.equal(typingKeeps('search', field('写到一半')), false)
+    assert.equal(typingKeeps('down', field('写到一半')), true)
+    assert.equal(typingKeeps('down', field('')), false)
+    assert.equal(typingKeeps('down', { closest: () => null }), false)
+    dialogs.push({ getClientRects: () => [] }) // 留在页面里但没露着的不算
+    assert.equal(typingKeeps('new', { closest: () => null }), false)
+    dialogs.push({ getClientRects: () => [{}] })
+    assert.equal(typingKeeps('new', { closest: () => null }), true)
+  } finally { globalThis.document = before }
+})
+
+test('快捷键各做各的：搜索先把左栏放出来，新对话进当前那一格的案件，没有案件时不开右侧，按住不连跳', () => {
+  const done = []
+  const event = { preventDefault() {}, stopPropagation() {} }
+  const page = pageOf({ hasProject: true, chatSidebarCollapsed: true, firmSidePane: 'market', $refs: { firmSidebar: { focusSearch: () => done.push('focus'), step: delta => done.push(delta) } },
+    startFirmChat: id => done.push(['new', id]), toggleChatCanvas: () => done.push('files') })
+  page.onFirmKey('search', event)
+  assert.deepEqual([page.chatSidebarCollapsed, page.firmSidePane], [false, ''])
+  page.onFirmKey('new', event)
+  page.firmPanes = [{ key: 'p1', matter: { id: '9' } }]
+  page.firmFrontKey = 'p1'
+  page.onFirmKey('new', event)
+  page.onFirmKey('files', event)
+  page.hasProject = false
+  page.onFirmKey('files', event)
+  page.onFirmKey('down', event)
+  page.onFirmKey('down', { ...event, repeat: true })
+  page.onFirmKey('up', event)
+  assert.deepEqual(done, ['focus', ['new', null], ['new', '9'], 'files', 1, -1])
+})
+
+test('上一条、下一条按左栏所见次序走：助理在前，收着的案件跳过，到头绕回，没在看的从头或从尾起', () => {
+  const { methods } = sidebar()({})
+  const sent = []
+  const vm = { assistantsShown: true, assistantsOpen: true, mattersOpen: true, searching: false, activeAssistantId: null, shownConversationId: 'b', assistantRows: [{ id: 1 }, { id: 2 }],
+    shownRows: [{ id: 5, open: true, shown: [{ conversationId: 'a' }, { conversationId: 'b' }] }, { id: 6, open: false, shown: [{ conversationId: 'x' }] }, { id: 7, open: true, shown: [{ conversationId: 'c' }] }],
+    $refs: {}, $nextTick() {}, $emit: (name, value) => sent.push(value.conversationId || value), ...methods }
+  vm.step(1); vm.step(-1)
+  vm.shownConversationId = 'c'; vm.step(1)
+  vm.shownConversationId = ''; vm.activeAssistantId = 1; vm.step(-1); vm.step(1)
+  vm.activeAssistantId = null; vm.step(1); vm.step(-1)
+  assert.deepEqual(sent, ['c', 'a', 1, 'c', 2, 1, 'c'])
+  // 搜索时回车打开第一条；没在搜、选字途中不动
+  vm.openFirst({}); vm.searching = true; vm.openFirst({ isComposing: true }); vm.openFirst({})
+  assert.equal(sent.length, 8)
+  Object.assign(vm, { assistantsShown: false, mattersOpen: false })
+  vm.step(1); vm.openFirst({})
+  assert.equal(sent.length, 8)
 })
