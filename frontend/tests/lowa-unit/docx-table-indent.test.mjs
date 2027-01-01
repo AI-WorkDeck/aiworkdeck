@@ -95,6 +95,27 @@ test('the file is known again with its words edited, a table copied or one remov
   assert.deepEqual(await through(x => x.replace(/<w:tbl>.*?<\/w:tbl>/, one => one + one)), [ind(200), ind(200), ind(7)])
   assert.deepEqual(await through(x => x.replace(/<w:tbl>.*?<\/w:tbl>/, '')), [ind(7)])
 })
+test('the headers and footers are saved in another order and under other names: no table gets the indent of another', () => {
+  const parts = (...all) => new Map(all.map((xml, i) => [`word/header${i + 1}.xml`, xml]))
+  const through = (was, learned, now = learned) => {
+    const held = indentsOf(parts(...was), '')
+    learnIndents(held, parts(...learned))
+    const saved = parts(...now)
+    return [...new Map([...saved, ...keepIndents(held, saved)]).values()].map(xml => where(xml).join())
+  }
+  const at = (w, text = '同', side = 'left') => table(ind(w) + jc(side), text)
+  assert.deepEqual(through([at(0), at(600)], [at(600), at(0)]), ['600', '0'], 'default and even, the same words')
+  assert.deepEqual(through([at(0), at(600), at(90)], [at(90), at(0), at(600)]), ['90', '0', '600'], 'and the first page')
+  assert.deepEqual(through([at(0), at(600)], [at(600), at(0)], [at(600, '改'), at(0)]), ['600', '0'], 'the words of one edited')
+  // Still put back: what is known by its words, what is the same everywhere, and the order within one part.
+  assert.deepEqual(through([at(5, '甲', 'center'), at(6, '丙', 'center')], [at(0, '丙', 'center'), at(0, '甲', 'center')]), ['6', '5'])
+  assert.deepEqual(through([at(5, '同', 'center'), at(5, '同', 'center')], [at(0, '同', 'center'), at(0, '同', 'center')]), ['5', '5'])
+  assert.deepEqual(through([at(5), at(5), at(5)], [at(118), at(5), at(113)]), ['5', '5', '5'], 'whatever Writer made of each')
+  assert.deepEqual(through([at(5), at(5)], [at(118), at(113)], [at(118), at(720)]), ['5', '720'], 'one of them moved')
+  assert.deepEqual(through([at(5, '第1页'), at(5, '第2页')], [at(118, '第3页'), at(113, '第4页')]), ['5', '5'], 'a page number in them')
+  assert.deepEqual(through([at(1, '别'), at(5, '同', 'center') + at(6, '同', 'center')], [at(0, '同', 'center') + at(0, '同', 'center'), at(1, '别')]), ['5,6', '1'])
+  assert.deepEqual(through([at(1, '别'), at(5, '同', 'center')], [at(0, '同', 'center'), at(1, '别')], [at(0, '改过', 'center'), at(1, '别')]), ['5', '1'])
+})
 test('the mode goes only where words would be lost by it, and never out of the save', async () => {
   for (const [text, kept] of [['甲方', true], [BLANK, false]]) {
     const { held, bytes } = await saved(await docx(table(margin(), text) + p(), { mode: 12 }))
@@ -111,8 +132,8 @@ test('without a baseline a file with an older mode still does not move', async (
 })
 test('which paragraphs end in a blank', () => {
   const run = inner => `<w:r>${inner}</w:r>`, one = inner => `<w:tbl><w:tr><w:tc><w:p>${inner}</w:p></w:tc></w:tr></w:tbl>`, say = (text, tag = 't') => run(`<w:${tag} xml:space="preserve">${text}</w:${tag}>`)
-  for (const inner of [say('甲 '), say('甲\u00a0'), say('甲&#160;'), say('甲&#xA0;'), say('甲') + run('<w:tab/>'), say('甲 ') + '<w:bookmarkEnd w:id="1"/>', say('甲 ', 'delText'), say('　')]) assert.equal(endsInBlank(one(inner)), true, inner)
-  for (const inner of [say('甲 乙'), say(' ') + say('乙'), run('<w:tab/>') + say('乙'), '<w:pPr><w:tabs><w:tab w:val="left" w:pos="420"/></w:tabs></w:pPr>' + say('甲'), '']) assert.equal(endsInBlank(one(inner)), false, inner)
+  for (const inner of [say('甲 '), say('甲\u00a0'), say('甲&#160;'), say('甲&#xA0;'), say('甲') + run('<w:tab/>'), say('甲 ') + '<w:bookmarkEnd w:id="1"/>', say('甲 ', 'delText'), say('　'), say('甲&#12288;'), say('甲&#x3000;'), say('甲&#8195;')]) assert.equal(endsInBlank(one(inner)), true, inner)
+  for (const inner of [say('甲 乙'), say('甲&#20057;'), say('甲&#x4e59;'), say(' ') + say('乙'), run('<w:tab/>') + say('乙'), '<w:pPr><w:tabs><w:tab w:val="left" w:pos="420"/></w:tabs></w:pPr>' + say('甲'), '']) assert.equal(endsInBlank(one(inner)), false, inner)
   assert.equal(endsInBlank('<w:p><w:r><w:t>甲 </w:t></w:r></w:p>' + one(say('乙'))), false, 'outside a table')
   const box = `<w:r><w:txbxContent><w:p>${say('框')}</w:p></w:txbxContent></w:r>`
   assert.equal(endsInBlank(one(say('甲 ') + box)), true, 'a box does not hide what its paragraph ends with')

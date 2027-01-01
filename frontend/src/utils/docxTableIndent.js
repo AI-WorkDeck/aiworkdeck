@@ -28,7 +28,7 @@ export function endsInBlank(xml) {
     if (tag === '<w:tbl>') tables++
     else if (tag === '</w:tbl>') tables--
     else if (tag === '<w:p') open.push('')
-    else if (tag === '</w:p>') { if (/(?:\s|&#(?:x0*(?:20|9|a0)|0*(?:32|9|160));)$/i.test(open.pop()) && tables) return true }
+    else if (tag === '</w:p>') { if (/\s$/.test(open.pop().replace(/&#(x[\da-f]+|\d+);$/i, (_, code) => String.fromCharCode('0' + code))) && tables) return true }
     else if (open.length && !(run && !text) && !/<w:tab [^>]*w:val=/.test(tag)) open[open.length - 1] = run ? text : '\t'
   }
   return false
@@ -112,9 +112,17 @@ function groups(parts, styles) {
   return all
 }
 const keyOf = ({ words, cells }) => cells + ' ' + words.replace(/[\s\u200b\u2062-\u2064]+/g, '')
-const alike = all => all.every(one => one.tag === all[0].tag && one.out === all[0].out && one.to === all[0].to)
-// [opened, saved] for the tables with the same cells and words, as many as before or all alike; of the others, edited
-// since, only if there are as many as before, each with as many cells.
+// Writer saves the headers and footers in an order and under names of its own: no order between tables of several parts.
+const apart = all => all.some(one => one.part !== all[0].part)
+const says = (was, { value, side }) => was.saved?.some(([w, to]) => w === value && to === side)
+// [opened, saved] in order, as many on both sides and each side in one part; else only where the file says the same of
+// all of them, so that it does not matter which is which: with one that was saved like this.
+function match(old, those) {
+  if (old.length === those.length && !apart(old) && !apart(those)) return those.map((one, i) => [old[i], one])
+  return old.every(one => one.tag === old[0].tag) ? those.map(one => [old.find(was => says(was, one)) || old[0], one]) : []
+}
+// First the tables with the same cells and words; of the others, edited since, only if there are as many as before, each
+// with as many cells.
 function pairs(was, now) {
   const kinds = new Map(), found = [], rest = [[], []]
   for (const [side, tables] of [was, now].entries()) for (const table of tables) {
@@ -124,33 +132,34 @@ function pairs(was, now) {
   }
   const sure = new Set()
   for (const [old, those] of kinds.values()) {
-    if (!old.length || !those.length || old.length !== those.length && !alike(old)) continue
-    those.forEach((one, i) => { found.push([old[i] || old[0], one]); sure.add(one) })
-    for (const one of old) sure.add(one)
+    const list = old.length && those.length ? match(old, those) : []
+    if (!list.length) continue
+    found.push(...list)
+    for (const one of [...old, ...those]) sure.add(one)
   }
   for (const [side, tables] of [was, now].entries()) rest[side] = tables.filter(one => !sure.has(one))
-  if (rest[0].length === rest[1].length && rest[0].every((one, i) => one.cells === rest[1][i].cells)) rest[0].forEach((one, i) => found.push([one, rest[1][i]]))
+  if (rest[0].length === rest[1].length && rest[0].length && rest[0].every((one, i) => one.cells === rest[1][i].cells)) found.push(...match(...rest))
   return found
 }
 
 /** What the tables of the opened file say; `parts`: name -> text. null without any. */
 export function indentsOf(parts, stylesXml) {
-  const found = groups(parts, stylesOf(stylesXml)).map(tables => tables.map(one => ({ key: keyOf(one), cells: one.cells, tag: one.tag, value: one.value })))
+  const found = groups(parts, stylesOf(stylesXml)).map(tables => tables.map(one => ({ key: keyOf(one), part: one.part, cells: one.cells, tag: one.tag, value: one.value })))
   return found.some(tables => tables.length) ? found : null
 }
 /** Keeps with them what a save of the untouched file says. */
 export function learnIndents(indents, parts) {
   groups(parts, new Map()).forEach((now, i) => {
-    for (const [was, one] of pairs(indents[i], now)) if (one.own && one.value !== was.value) Object.assign(was, { out: one.value, to: one.side })
+    for (const [was, one] of pairs(indents[i], now)) if (one.own && one.value !== was.value && !says(was, one)) (was.saved ??= []).push([one.value, one.side])
   })
-  indents.learned = indents.some(tables => tables.some(one => one.out !== undefined))
+  indents.learned = indents.some(tables => tables.some(one => one.saved))
 }
 /** The parts of a save that get an indent back, as name -> text. */
 export function keepIndents(indents, parts) {
   const edits = new Map()
   groups(parts, new Map()).forEach((now, i) => {
     for (const [was, one] of pairs(indents[i], now)) {
-      if (was.out === undefined || !one.own || one.value !== was.out || one.side !== was.to) continue
+      if (!one.own || !says(was, one)) continue
       if (!edits.has(one.part)) edits.set(one.part, [])
       edits.get(one.part).push([one.place[0], one.place[1], was.tag])
     }
