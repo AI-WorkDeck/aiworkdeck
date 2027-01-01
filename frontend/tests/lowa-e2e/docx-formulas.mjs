@@ -35,7 +35,7 @@ const source = await docx(
   + p(own(t('sum=x'), t('MAJ=y')))
   + p(r('红色') + math(t('=sum of A', BOLD) + over('A', 'to', `<m:fPr><m:ctrlPr>${FONT}</m:ctrlPr></m:fPr>`)))
   + p(r('下标') + math(`<m:sSub><m:e>${t('P')}</m:e><m:sub>${t('|abs|')}</m:sub></m:sSub>`))
-  + p(r('重复声明') + math(within('[[', t('0;') + t('+', '<m:rPr><m:lit /><m:nor /></m:rPr>') + t('∞', FONT.replace('>', ' xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">')))))
+  + p(r('重复声明') + math(within('[[', t('0;') + t('+', '<m:rPr><m:lit /><m:nor /></m:rPr>') + t('∞', FONT.replace('<w:rPr>', '<w:rPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">')))))
   + p(['[[', '[)', '][', '(', ' )', '{', '||'].map(b => r('括号') + math(within(b, t('0;+∞') + within('[(', t('=1'))))).join(''))
   + p(r('增') + tracked('ins', math(t('=P in RMB'))) + r('删') + tracked('del', math(t('=Q in USD'))) + r('。'))
   + p(r('格') + math(t('=A') + over('B', 'C', `<m:fPr><m:ctrlPr><w:rPr>${tracked('ins', '').replace('></w:ins>', '/>')}</w:rPr></m:ctrlPr></m:fPr>`)))
@@ -162,7 +162,7 @@ try {
     const saved = await run('export_document', { name: 'a.docx' }), after = await formulas(saved.bytes)
     assert.equal(saved.formulasLost, undefined, 'this one opened whole')
     const i = after.document.findIndex(f => f.includes('PPI'))   // it is there twice, in a line and on its own
-    assert.equal(after.document[i]?.replace(/<[^>]*>/g, ''), '调整后价格=P×(1+PPI)')
+    assert.equal([...(after.document[i] || '').matchAll(/<m:t(?:\s[^>]*)?>([^<]*)/g)].map(m => m[1]).join(''), '调整后价格=P×(1+PPI)')
     assert.match(given.document[i], /CPI/)
     assert.deepEqual({ ...after, document: after.document.toSpliced(i, 1) }, without(i))
     await run('test_edit_formula', { from: 'over', to: 'plus' })
