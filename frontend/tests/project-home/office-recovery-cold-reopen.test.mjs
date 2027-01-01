@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRenderer, h, nextTick, reactive } from '@vue/runtime-core'
+import { pageUrl } from '../../../shared/page-url.mjs'
 import { localContentUrl } from '../../src/utils/localContentProtocol.js'
 import { restore } from '../../src/pages/project-overview/tabSnapshot.js'
 
@@ -33,8 +34,8 @@ function mount(file, { status, hold, active = false } = {}) {
     const data = [{ sessionId: 's', entryId: 'e', revision: 1, text: disk[headers['X-AWD-File-Uid']], active }]
     return { status: 200, bytes: new TextEncoder().encode(JSON.stringify({ data })) }
   }
-  const officeInputStore = new Function('getFileBytesUrl', 'getCurrentUser', 'getAuthHeaders', 'localContentUrl', 'requestContent', 'browserInputStore', 'withInputPresence', 'getLocalIdentityStatus', service)(
-    id => `http://127.0.0.1:5269/api/files/${id}/download`, () => null, () => ({}), localContentUrl, send,
+  const officeInputStore = new Function('pageUrl', 'getFileBytesUrl', 'getCurrentUser', 'getAuthHeaders', 'localContentUrl', 'requestContent', 'browserInputStore', 'withInputPresence', 'getLocalIdentityStatus', service)(
+    pageUrl, id => `http://127.0.0.1:5269/api/files/${id}/download`, () => null, () => ({}), localContentUrl, send,
     () => { throw Error('unused') }, store => store, async () => ({ localMode: true, userId: 1 }))
   const answer = async (projectId, fileId) => ({ data: { original: null, currentSha256: 'now', fileUid: fileId === 185 ? 'uid-a' : 'uid-b' } })
   globalThis.uni = { $on() {}, $off() {} }
