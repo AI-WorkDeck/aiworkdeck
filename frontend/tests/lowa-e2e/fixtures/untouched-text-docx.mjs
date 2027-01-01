@@ -344,8 +344,7 @@ export const cases = async () => [
   ['added and moved away by someone else', await moved(tracked('moveFrom', tracked('ins', r('加了又挪')), '李四')), true],
   ['moved here and deleted, the deletion outside', await moved(tracked('del', tracked('moveTo', d('移来又删')), '李四')), true],
   ['moved here and moved away again', await moved(tracked('moveFrom', tracked('moveTo', r('移来又挪')), '李四')), true],
-  // The engine writes the same name with &gt;.
-  ['added and moved away, a > in the name', await moved(tracked('moveFrom', tracked('ins', r('加了又挪'), '张>三'), '李四')), true, [], await moved(tracked('moveFrom', tracked('ins', r('加了又挪'), '张&gt;三'), '李四'))],
+  ['added and moved away, a > in the name', await moved(tracked('moveFrom', tracked('ins', r('加了又挪'), '张>三'), '李四')), true],
   ['added at the end of one paragraph, and moved away at the start of the next', await one(p(r('前文') + tracked('ins', r('段尾加的'))) + p(tracked('moveFrom', tracked('ins', r('加了又挪'))) + r('后文')) + p(tracked('moveTo', r('加了又挪'))) + p(r('最后一段'))), true],
   ['added and moved away in a cell and a footnote', await one(p(r('前文') + cite(1)) + table([[p(tracked('moveFrom', tracked('ins', r('格里加了又挪')), '李四') + r('留下')), p(r('乙'))]]) + sentence(tracked('moveTo', r('格里加了又挪'), '李四')) + p(r('最后一段')), { footnotes: { 1: p(FOOT + r('注') + tracked('moveFrom', tracked('ins', r('注里加了又挪')), '李四')) } }), true],
   // With the move marked between the two insertions: the end of the first paragraph must not count as added.
@@ -470,7 +469,7 @@ export async function story(bytes) {
     const ends = []
     let out = '', kind = ''
     const say = (words, next = within.at(-1) || '') => { if (kind !== next) out += (kind && '}') + (next && next + '{'); kind = next; out += words }
-    const within = [], who = tag => attr(tag, 'w:author') + ' ' + attr(tag, 'w:date')
+    const within = [], who = tag => attr(tag, 'w:author').replaceAll('&gt;', '>') + ' ' + attr(tag, 'w:date')
     let rowOf = ''
     let mark = ''
     const read = xml.replace(/<w:pPrChange [^>]*(?:\/>|>(?:<w:pPr>[^]*?<\/w:pPr>|<w:pPr\/>)?<\/w:pPrChange>)/g, '').replace(/<mc:Fallback>[^]*?<\/mc:Fallback>|<w:pPr>[^]*?<\/w:pPr>|<w:rPr>[^]*?<\/w:rPr>|<w:sectPr[ >][^]*?<\/w:sectPr>/g, part => part.startsWith('<w:pPr') ? (part.match(/<w:framePr [^>]*>/)?.[0].replace('w:framePr', 'w:framed') || '') + (part.match(/<w:(?:ins|del|moveFrom|moveTo) [^>]*>/g) || []).join('').replace(/w:(?:ins|moveTo) /g, 'w:markOf w:kind="ins" ').replace(/w:(?:del|moveFrom) /g, 'w:markOf w:kind="del" ') + (part.includes('<w:sectPr') ? '<w:lastOfSection/>' : '') : '')
