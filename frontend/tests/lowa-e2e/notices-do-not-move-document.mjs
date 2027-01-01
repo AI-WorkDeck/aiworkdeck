@@ -15,7 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import { spawn } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { baseParse } from '@vue/compiler-dom'
 import { parse as parseSfc } from '@vue/compiler-sfc'
 import { CHROME, loadPuppeteer } from './_boot.mjs'
@@ -117,8 +117,7 @@ export default {
 .qa-pane { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .qa-pane > .libre-editor-wrapper { flex: 1; min-height: 0; }
 </style>`)
-  write(path.join(ws, 'vite.config.mjs'), `import uni from '@dcloudio/vite-plugin-uni';import brand from ${JSON.stringify(path.join(frontend, '../brand/tools/vite-plugin-brand.mjs'))};
-export default {root:${JSON.stringify(ws)},base:'./',resolve:{alias:{'punycode.js':'punycode'}},plugins:[brand({assets:{'static/iconmark_v2.png':'logo.mark','static/logo_full_v2.png':'logo.lockup'}}),uni.default?uni.default():uni()],build:{outDir:${JSON.stringify(dist)},emptyOutDir:true,minify:false}}`)
+  write(path.join(ws, 'vite.config.mjs'), `import uni from '@dcloudio/vite-plugin-uni';const at=${JSON.stringify(pathToFileURL(path.resolve(code, '../brand/tools/vite-plugin-brand.mjs')).href)};const brand=(await import(at)).default;export default {root:${JSON.stringify(ws)},base:'./',plugins:[brand(),uni.default?uni.default():uni()],build:{outDir:${JSON.stringify(dist)},emptyOutDir:true,minify:false}}`)
   const log = []
   const run = spawn(process.execPath, [path.join(frontend, 'node_modules/@dcloudio/vite-plugin-uni/bin/uni.js'), 'build', '-p', 'h5', '--config', path.join(ws, 'vite.config.mjs')],
     { cwd: ws, env: { ...process.env, VITE_API_BASE_URL: ORIGIN, UNI_INPUT_DIR: src, UNI_OUTPUT_DIR: dist, UNI_PLATFORM: 'h5' }, stdio: ['ignore', 'pipe', 'pipe'] })
