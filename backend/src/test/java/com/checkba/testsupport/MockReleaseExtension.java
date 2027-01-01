@@ -20,6 +20,7 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * 测试类跑完后，放掉它自己建的 mock。
@@ -29,8 +30,9 @@ import java.util.List;
  * Spring 测试类只算测试方法开始以后建的：之前建的可能是缓存上下文里的 bean，后面的类还要用，
  * 由 {@link ClosedContextReleaseListener} 在上下文关闭后放。
  *
- * 非 Spring 测试类常把装着 mock 的服务注册进 {@link AuthController} 的静态指针。mock 放掉以后再碰它会报错，
- * 所以这类测试跑完，把指针放回它开始前的值；Spring 测试由 {@link StaticAuthPointerResetListener} 管。
+ * 测试类常把 mock 或装着 mock 的服务留在 {@link AuthController} 的静态指针里（包括在测试方法里 new AuthController 的
+ * Spring 测试类）。mock 放掉以后再碰它会报错，所以每个类跑完，都把指针放回它开始前的值。这期间上下文已经关闭的不放回，见
+ * {@link #forget}；Spring 测试方法开始前由 {@link StaticAuthPointerResetListener} 另外钉到当前上下文。
  *
  * 由 junit-platform.properties 和 META-INF/services 自动挂到所有测试类。
  */
@@ -43,20 +45,20 @@ public class MockReleaseExtension implements BeforeAllCallback, BeforeEachCallba
         }
     };
 
-    /** 当前非 Spring 测试类开始前的 AuthController 静态指针；顺序同 {@link StaticAuthPointerResetListener#POINTERS}。 */
+    /** 当前测试类开始前的 AuthController 静态指针；顺序同 {@link StaticAuthPointerResetListener#POINTERS}。 */
     private static Object[] pointersBefore;
 
     @Override
     public void beforeAll(ExtensionContext context) {
-        if (!isOuter(context) || usesSpring(outer(context))) return;
+        if (!isOuter(context)) return;
         pointersBefore = Arrays.stream(StaticAuthPointerResetListener.POINTERS)
                 .map(pointer -> ReflectionTestUtils.getField(AuthController.class, pointer)).toArray();
-        Mockito.framework().addListener(LISTENER);
+        if (!usesSpring(outer(context))) listen();
     }
 
     @Override
     public void beforeEach(ExtensionContext context) {
-        if (usesSpring(outer(context))) Mockito.framework().addListener(LISTENER);
+        if (usesSpring(outer(context))) listen();
     }
 
     @Override
@@ -75,6 +77,20 @@ public class MockReleaseExtension implements BeforeAllCallback, BeforeEachCallba
             pointersBefore = null;
         }
         release();
+    }
+
+    /** 同一个监听登记两次 Mockito 会报 RedundantListenerException，所以先移掉。 */
+    private static void listen() {
+        Mockito.framework().removeListener(LISTENER);
+        Mockito.framework().addListener(LISTENER);
+    }
+
+    /** 上下文关闭时调用：它的服务不再放回静态指针。 */
+    static void forget(Predicate<Object> closed) {
+        if (pointersBefore == null) return;
+        for (int i = 0; i < pointersBefore.length; i++) {
+            if (pointersBefore[i] != null && closed.test(pointersBefore[i])) pointersBefore[i] = null;
+        }
     }
 
     private static boolean isOuter(ExtensionContext context) {
