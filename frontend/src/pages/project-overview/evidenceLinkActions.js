@@ -196,7 +196,7 @@ export const evidenceLinkMethods = {
         if (existing) {
           const saved = await this.flushTabBeforePaneMove(existing.id, preview.sourceSide)
           if (!this.isDocumentLinkPreviewCurrent(preview)) return
-          if (!saved) throw new Error(this.$t('editor.moveTabSaveFailed'))
+          if (!saved) throw new Error(this.$t(this.savedToCopyOnly(existing.id, preview.sourceSide) ? 'editor.copyOnlyLeave' : 'editor.moveTabSaveFailed'))
         }
         this.closeDocumentLinkPreview()
         this.splitMode = true

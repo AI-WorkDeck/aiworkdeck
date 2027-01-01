@@ -29,6 +29,8 @@
 //   mode       A file in an older Word's compatibility mode (11-14) loses the spaces and tabs that end a paragraph in
 //              a table cell, such as an underlined blank to sign on. Opened without the mode, which the engine treats
 //              the same but for that; the export gets its own mode back.
+//   bookmarks  Files saved before office_thread.js settled the bookmarks the engine copies (settleCopiedBookmarks) can hold
+//              thousands of copies of Word's own _GoBack, which make every view switch slow. Opened with one.
 //   frames     Once it has read a paragraph's frame position (framePr) the engine registers no tracked change until it
 //              has made a frame of it: those in the frame and in the paragraph after it are opened as plain text. In a
 //              table cell or for a dropped capital it never makes one, and the rest of the file loses them all; in a
@@ -82,6 +84,39 @@ function applied(xml, edits) {
     at = to
   }
   return out + xml.slice(at)
+}
+
+// ---- bookmarks
+
+/** Only the engine makes such a name: Word keeps _GoBack for itself, and lets nobody type a name that starts with "_". */
+const COPIED = /^_GoBack(?:[ _](?:Copy|副本)[ _]\d+)+$/
+/** The engine cuts a name off at 40 characters, and puts a number in base 36 over the end where two are then the same. */
+const CUT_OFF = /^_GoBack(?:[ _](?:Copy|副本)[ _]\d+){3,}[ _]?(?:Copy|Cop|Co|C|副本|副)?[ _]?[0-9a-z]*$/
+const isCopied = name => COPIED.test(name) || (name.length === 40 && CUT_OFF.test(name))
+/**
+ * One _GoBack for all the copies of it: the original, or the first copy under its name where the original is gone. Every
+ * other bookmark stays, as does a copy that something points to or whose start and end are not one clear pair.
+ */
+function dropCopiedGoBacks(xml) {
+  if (!/"_GoBack[ _](?:Copy|副本)[ _]\d/.test(xml)) return xml
+  const pairs = new Map()
+  let kept = false
+  for (const m of xml.matchAll(/<w:bookmark(Start|End)\s[^>]*>/g)) {
+    const id = attr(m[0], 'w:id'), pair = pairs.get(id) || { Start: [], End: [] }
+    pair[m[1]].push([m.index, m.index + m[0].length, ''])
+    pairs.set(id, pair)
+    if (m[1] === 'Start') { pair.name = attr(m[0], 'w:name') || ''; kept ||= pair.name === '_GoBack' }
+  }
+  if (/_GoBack[ _](?:Copy|副本)/.test(xml.replace(/<w:bookmarkStart\s[^>]*>/g, ''))) return xml
+  const edits = []
+  for (const { Start, End, name } of pairs.values()) {
+    if (Start.length !== 1 || End.length !== 1 || !isCopied(name)) continue
+    const [from, to] = Start[0], tag = xml.slice(from, to)
+    if (!tag.endsWith('/>') || !xml.slice(End[0][0], End[0][1]).endsWith('/>')) continue
+    if (kept) edits.push(Start[0], End[0])
+    else { kept = true; edits.push([from, to, tag.replace(name, '_GoBack')]) }
+  }
+  return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }
 
 // ---- sections
@@ -168,25 +203,46 @@ function shapeSections(xml, headerText, token) {
   return applied(xml, edits)
 }
 
+/**
+ * This opening's bookmarks in an export, as [position, name], and the edits that remove them. `pattern`: their names.
+ * A copied paragraph brings a second one, its name ending in a number: removed, but it says nothing. The engine also
+ * renames one in deleted text, in the language of the program ("…_副本_1"), each time the revision view is switched, as an
+ * AI read does: that one is still ours when no other has its name, or another change of it, elsewhere.
+ */
+function marksIn(xml, pattern) {
+  const edits = [], found = new Map()
+  for (const m of xml.matchAll(new RegExp('<w:bookmarkStart\\s[^>]*w:name="(' + pattern + ')([^"]*)"[^>]*/>', 'g'))) {
+    edits.push([m.index, m.index + m[0].length, ''])
+    const close = xml.slice(m.index).match(new RegExp('<w:bookmarkEnd\\s[^>]*w:id="' + attr(m[0], 'w:id') + '"[^>]*/>'))
+    if (close) edits.push([m.index + close.index, m.index + close.index + close[0].length, ''])
+    if (/^\d/.test(m[2])) continue
+    const { own, renamed } = found.get(m[1]) || found.set(m[1], { own: [], renamed: [] }).get(m[1])
+    ;(m[2] ? renamed : own).push(m.index)
+  }
+  const marks = [...found].flatMap(([name, { own, renamed }]) => {
+    if (own.length) return own.map(at => [at, name])
+    return new Set(renamed.map(at => xml.indexOf('</w:p>', at))).size === 1 ? [[renamed[0], name, true]] : []
+  })
+  return { marks: marks.sort((a, b) => a[0] - b[0]), edits }
+}
+/** The same for bookmarks something was kept under: [position, what was kept]. */
+function keptMarks(xml, prefix, taken) {
+  const kept = new Map(taken), { marks, edits } = marksIn(xml, prefix + '(?:' + [...new Set(taken.map(([name]) => name.slice(prefix.length).split('_')[0]))].join('|') + ')_\\d+_is')
+  return { marks: marks.filter(([, name]) => kept.has(name)).map(([at, name, renamed]) => [at, kept.get(name), renamed]), edits }
+}
+
+const sectionMarks = (xml, tokens) => marksIn(xml, MARK + '(?:' + tokens.join('|') + ')_\\d+_(?:odd|even|cont)')
 function restoreSections(xml, tokens) {
-  // A copied paragraph brings a second mark, its name ending in a number: removed, but it says nothing.
-  const all = [...xml.matchAll(new RegExp('<w:bookmarkStart\\s[^>]*w:name="' + MARK + '(?:' + tokens.join('|') + ')_\\d+_(odd|even|cont)(\\d*)"[^>]*/>', 'g'))]
-  const marks = all.filter(m => !m[2])
-  if (!all.length) return xml
-  const edits = []
+  const { marks, edits } = sectionMarks(xml, tokens)
+  if (!edits.length) return xml
   let from = 0, unplaced = marks
   for (const { start, end } of sectionsOf(xml)) {
     // A paragraph carrying the section's properties holds its bookmark after them.
     const paragraphEnd = xml.slice(end).match(/^\s*<\/w:pPr>/) ? xml.indexOf('</w:p>', end) : end
-    const mark = unplaced.find(m => m.index >= from && m.index < paragraphEnd)
-    if (mark) edits.push([start, end, withType(xml.slice(start, end), TYPES[mark[1]])])
-    unplaced = unplaced.filter(m => m.index >= paragraphEnd)
+    const mark = unplaced.find(([at]) => at >= from && at < paragraphEnd)
+    if (mark) edits.push([start, end, withType(xml.slice(start, end), TYPES[mark[1].split('_').at(-1)])])
+    unplaced = unplaced.filter(([at]) => at >= paragraphEnd)
     from = paragraphEnd
-  }
-  for (const m of all) {
-    edits.push([m.index, m.index + m[0].length, ''])
-    const close = xml.match(new RegExp('<w:bookmarkEnd\\s[^>]*w:id="' + attr(m[0], 'w:id') + '"[^>]*/>'))
-    if (close) edits.push([close.index, close.index + close[0].length, ''])
   }
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }
@@ -238,20 +294,16 @@ function shapeFrames(xml, elsewhere, token, taken) {
 }
 
 function restoreFrames(xml, taken) {
-  const kept = new Map(taken), edits = []
-  for (const m of xml.matchAll(new RegExp('<w:bookmarkStart\\s[^>]*w:name="(' + FRAME + '\\w+?_is)(\\d*)"[^>]*/>', 'g'))) {
-    if (!kept.has(m[1])) continue
-    edits.push([m.index, m.index + m[0].length, ''])
-    const close = xml.slice(m.index).match(new RegExp('<w:bookmarkEnd\\s[^>]*w:id="' + attr(m[0], 'w:id') + '"[^>]*/>'))
-    if (close) edits.push([m.index + close.index, m.index + close.index + close[0].length, ''])
-    const start = lastStart(xml, m.index, 'w:p'), inside = tagEnd(xml, start), end = propertiesEnd(xml, start, 'w:pPr')
-    // A copy, or a paragraph since joined to the end of another one, is not the one that had the position.
-    if (m[2] || start < 0 || end > m.index || /<w:r[ >]/.test(xml.slice(end, m.index))) continue
+  const { marks, edits } = keptMarks(xml, FRAME, taken)
+  for (const [mark, position] of marks) {
+    const start = lastStart(xml, mark, 'w:p'), inside = tagEnd(xml, start), end = propertiesEnd(xml, start, 'w:pPr')
+    // A paragraph since joined to the end of another one is not the one that had the position.
+    if (start < 0 || end > mark || /<w:r[ >]/.test(xml.slice(end, mark))) continue
     const properties = end > inside ? xml.slice(inside, end) : '<w:pPr/>'
     const [head] = properties.match(/^<w:pPr>(?:\s*<w:(?:pStyle|keepNext|keepLines|pageBreakBefore)(?: [^>]*)?\/>)*/) || ['']
     // A paragraph given a position of its own since then keeps that one.
-    if (!head) edits.push([inside, end, '<w:pPr>' + kept.get(m[1]) + '</w:pPr>'])
-    else if (!properties.startsWith('<w:framePr', head.length)) edits.push([inside + head.length, inside + head.length, kept.get(m[1])])
+    if (!head) edits.push([inside, end, '<w:pPr>' + position + '</w:pPr>'])
+    else if (!properties.startsWith('<w:framePr', head.length)) edits.push([inside + head.length, inside + head.length, position])
   }
   return applied(xml, edits.sort((a, b) => a[0] - b[0]))
 }
@@ -307,18 +359,23 @@ function markEnds(xml, token, taken) {
 /** The changes in the text itself, those at paragraph ends left out. */
 const changesIn = xml => new Set([...xml.replace(/<w:rPr>(?:(?!<\/w:rPr>)[^])*<\/w:rPr>/g, '').matchAll(TRACKED_TAG)].filter(([tag]) => tag[1] !== '/').map(([tag]) => sameChange(tag)))
 
+/**
+ * The end of the paragraph a paragraph end's bookmark stands for. One the engine renamed when the revision view was switched
+ * (an AI read) can have slid over a deleted paragraph end to the start of the next paragraph: it stands for the one before.
+ */
+function endOfMark(xml, at, renamed) {
+  const end = xml.indexOf('</w:p>', at)
+  if (!renamed) return end
+  const start = lastStart(xml, at, 'w:p'), before = start < 0 ? null : xml.slice(0, start).match(/<\/w:p>\s*$/)
+  if (!before || !OPENING.test(xml.slice(propertiesEnd(xml, start, 'w:pPr'), at))) return end
+  return start - before[0].length
+}
+/** Nothing but tags without content: the start of a change, the edge of a bookmark, comment or move range, a proofing mark. */
+const OPENING = /^(?:\s|<\/?w:(?:ins|del|moveFrom|moveTo)(?:\s[^>]*[^/])?>|<w:(?:bookmark|commentRange|moveFromRange|moveToRange)(?:Start|End)\s[^>]*\/>|<w:proofErr\s[^>]*\/>)*$/
 /** `changes`: those the opened file had in its text. With none of them left, all have been accepted or rejected. */
 function restoreEnds(xml, taken, changes) {
-  const kept = new Map(taken), edits = [], ends = new Map()
+  const { marks, edits } = keptMarks(xml, END, taken), ends = new Map(marks.map(([at, said, renamed]) => [endOfMark(xml, at, renamed), said]))
   let id = REVISION_ID + 9000000
-  for (const m of xml.matchAll(new RegExp('<w:bookmarkStart\\s[^>]*w:name="(' + END + '\\w+?_is)(\\d*)"[^>]*/>', 'g'))) {
-    if (!kept.has(m[1])) continue
-    edits.push([m.index, m.index + m[0].length, ''])
-    const close = xml.slice(m.index).match(new RegExp('<w:bookmarkEnd\\s[^>]*w:id="' + attr(m[0], 'w:id') + '"[^>]*/>'))
-    if (close) edits.push([m.index + close.index, m.index + close.index + close[0].length, ''])
-    // The name of a copy ends in a number.
-    if (!m[2]) ends.set(xml.indexOf('</w:p>', m.index), kept.get(m[1]))
-  }
   if (!ends.size) return applied(xml, edits)
   const left = changesIn(xml), open = !changes.size || [...changes].some(change => left.has(change))
   for (const [start, end, table] of paragraphs(xml)) {
@@ -360,7 +417,11 @@ function fillEnds(xml) {
       const last = paragraphs.pop()?.last || [], deletion = last.findLast(change => kindOf(change) === 'del')
       if (!deletion || last.every(change => kindOf(change) === 'del')) continue
       const name = deletion.slice(1, deletion.indexOf(' '))
-      edits.push([m.index, m.index, deletion.replace(/ w:id="[^"]*"/, () => ' w:id="' + id++ + '"') + '<w:r><w:delText>' + FILL + '</w:delText></w:r></' + name + '>'])
+      // After it, a paragraph end's bookmark (markEnds) stays outside the deletion: inside one it is lost when the
+      // revision view is switched, as an AI read does.
+      const mark = xml.slice(0, m.index).match(new RegExp('<w:bookmarkStart w:id="\\d+" w:name="' + END + '[^"]*"/><w:bookmarkEnd w:id="\\d+"/>$'))
+      const at = mark ? m.index - mark[0].length : m.index
+      edits.push([at, at, deletion.replace(/ w:id="[^"]*"/, () => ' w:id="' + id++ + '"') + '<w:r><w:delText>' + FILL + '</w:delText></w:r></' + name + '>'])
     } else if (new RegExp('^</?w:' + TRACKED + '[ >]').test(tag)) { if (tag[1] === '/') open.pop(); else open.push(tag) }
     else if (paragraphs.length) paragraphs.at(-1).last = open.slice(paragraphs.at(-1).from)
   }
@@ -720,13 +781,13 @@ export async function shapeForEngine(source) {
           count(part)
           elsewhere ||= TRACKS.test(part)
           tables ||= part.includes('</w:tbl>')
-          bytes = await rewritten(bytes, name, part, x => named(closeFloatingTable(x)))
+          bytes = await rewritten(bytes, name, part, x => named(closeFloatingTable(dropCopiedGoBacks(x))))
         }
       }
       text.set(id, done.get(name))
     }
     const formatted = xml.includes('<w:pPrChange')
-    let next = xml
+    let next = dropCopiedGoBacks(xml)
     if (/<w:(?:footnote|endnote)Reference\s/.test(next)) {
       next = splitNoteRuns(next)
       for (const name of ['word/footnotes.xml', 'word/endnotes.xml']) {
@@ -736,7 +797,7 @@ export async function shapeForEngine(source) {
         numbers ||= freed !== notes
         besideOf(freed, beside)
         elsewhere ||= TRACKS.test(notes)
-        bytes = await rewritten(bytes, name, notes, () => named(plainNoteControls(freed)))
+        bytes = await rewritten(bytes, name, notes, () => named(plainNoteControls(dropCopiedGoBacks(freed))))
       }
     }
     if (/<w:delText[\s>]/.test(next)) next = gatherDeletedText(next)
@@ -828,6 +889,20 @@ export function withEngineShape({ executeCommand, dispose }) {
     const send = marked => executeCommand(action, marked ? { ...params, revisionMarks: true } : params, callOpts)
     let result = await send(action === 'export_document' && exporting.formatted)
     if (opened && result?.success === false && !result.outcomeUnknown && state === opened) state = previous
+    // The open-time baseline (dev-board#2775) is an export of the document just opened: put back what this load reworded.
+    // A baseline that cannot be put back or rechecked is dropped, and the file still opens.
+    if (action === 'load_document' && result?.success && result.baselineBytes) {
+      const { baselineRevisionMarks, baselineBytes, ...rest } = result
+      try {
+        const changed = new Set()
+        const restored = await restoreFromEngine(baselineBytes, opened || state, baselineRevisionMarks || [], changed)
+        const refusal = changed.size && await (await import('./docxSaveGuard.js')).recheckRewritten({ success: true, bytes: baselineBytes }, restored, changed)
+        return refusal ? { ...rest, baselineError: refusal.code || 'baseline check failed' } : { ...rest, baselineBytes: restored }
+      } catch (error) {
+        console.warn('[docx-shape] baseline not restored:', error)
+        return { ...rest, baselineError: 'baseline check unavailable' }
+      }
+    }
     if (action !== 'export_document' || !result?.success || !result.bytes) return result
     // Paragraph formatting tracked since the file was opened: known from the first export that holds it, asked for again.
     if (!exporting.formatted && await hasParagraphChanges(result.bytes)) {
