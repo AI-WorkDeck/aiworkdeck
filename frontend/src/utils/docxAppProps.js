@@ -20,7 +20,7 @@
  * 即带 data descriptor + UTF-8 名），要改 app.xml 的文字就得先解压。解压走浏览器/Node
  * 自带的 `DecompressionStream('deflate-raw')`（Chrome 103+ / Node 20+），是异步流 API；
  * 不引 jszip 之类的库——那会把整包重新压一遍，大文档在保存路径上不可接受。
- * 新写回的 app.xml 用 STORED（不压缩），省掉一次压缩、也省掉压缩参数的不确定性。
+ * 改写的条目先用 STORED（不压缩）写回，同一次存盘里可能要改好几遍；原来压缩着的由 packParts 在最后压一次。
  *
  * 红线：**保存链路是数据安全红线**。这个函数宁可不打标，也绝不许弄坏用户的文件——
  * 任何一步不如预期（不是 zip、找不到 EOCD、ZIP64、没有 app.xml、解析抛异常、
@@ -165,11 +165,11 @@ function rewriteAppXml(text, application) {
  * `<w:revisionView w:insDel="0" .../>`: Word would open it with every revision hidden. Takes that element out.
  * Same contract as stampApplication: anything unexpected returns the input bytes themselves.
  */
-export function showRevisionsInWord(bytes) {
-  return rewriteEntry(bytes, 'word/settings.xml', (text) => {
+export async function showRevisionsInWord(bytes) {
+  return packParts(await rewriteEntry(bytes, 'word/settings.xml', (text) => {
     const out = text.replace(/<w:revisionView\b[^>]*\/>/g, '')
     return out === text ? null : out
-  })
+  }))
 }
 
 // The engine links docProps/core.xml with a relationship type of its own; Word then finds no title, author or subject,
@@ -199,8 +199,11 @@ export async function repairCoreLink(raw) {
  */
 export async function stampApplication(bytes, application) {
   if (typeof application !== 'string' || !application.trim()) return bytes
-  return rewriteEntry(bytes, APP_XML, (text) => rewriteAppXml(text, application))
+  return packParts(await rewriteEntry(bytes, APP_XML, (text) => rewriteAppXml(text, application)))
 }
+
+// 产出的字节 -> 其中原来压缩着、改写后暂时没压缩的条目名，packParts 用。
+const unpacked = new WeakMap()
 
 /** 换掉一个条目的文字（rewrite 返回 null = 放弃），其余条目逐字节原样保留；任何一步不满足就返回原样的入参。 */
 export async function rewriteEntry(bytes, entryName, rewrite) {
@@ -221,113 +224,161 @@ export async function rewriteEntry(bytes, entryName, rewrite) {
     const newText = rewrite(appText)
     if (newText == null) return bytes
     const newData = new TextEncoder().encode(newText)
-    const nameBytes = new TextEncoder().encode(entryName)
-    const newCrc = crc32(newData)
-
-    // ---- 拼新文件：本地条目按原文件顺序，app.xml 换成自造的 STORED 条目
-    const parts = []
-    let offset = 0
-    const newOffsets = new Map()
-    for (const e of regions) {
-      newOffsets.set(e.name, offset)
-      if (e.name === entryName) {
-        const lh = new Uint8Array(30 + nameBytes.length)
-        putU32(lh, 0, LOCAL_SIG)
-        putU16(lh, 4, 20)          // version needed
-        putU16(lh, 6, 0)           // flags：清掉 data descriptor / UTF-8 位（名字是纯 ASCII）
-        putU16(lh, 8, 0)           // method = stored
-        putU16(lh, 10, u16(bytes, e.localOffset + 10)) // mod time 沿用原值
-        putU16(lh, 12, u16(bytes, e.localOffset + 12)) // mod date 沿用原值
-        putU32(lh, 14, newCrc)
-        putU32(lh, 18, newData.length)
-        putU32(lh, 22, newData.length)
-        putU16(lh, 26, nameBytes.length)
-        putU16(lh, 28, 0)          // extra len
-        lh.set(nameBytes, 30)
-        parts.push(lh, newData)
-        offset += lh.length + newData.length
-      } else {
-        const region = bytes.subarray(e.start, e.end)
-        parts.push(region)
-        offset += region.length
-      }
-    }
-
-    // ---- 中央目录：原序、原字节，只改偏移；app.xml 那条重建
-    const newCdOffset = offset
-    for (const e of cd.entries) {
-      const newOff = newOffsets.get(e.name)
-      if (newOff === undefined) return bytes
-      if (e.name === entryName) {
-        const ch = new Uint8Array(46 + nameBytes.length)
-        const src = e.centralAt
-        putU32(ch, 0, CENTRAL_SIG)
-        putU16(ch, 4, u16(bytes, src + 4))   // version made by
-        putU16(ch, 6, 20)                    // version needed
-        putU16(ch, 8, 0)                     // flags
-        putU16(ch, 10, 0)                    // method = stored
-        putU16(ch, 12, u16(bytes, src + 12)) // mod time
-        putU16(ch, 14, u16(bytes, src + 14)) // mod date
-        putU32(ch, 16, newCrc)
-        putU32(ch, 20, newData.length)
-        putU32(ch, 24, newData.length)
-        putU16(ch, 28, nameBytes.length)
-        putU16(ch, 30, 0)                    // extra len
-        putU16(ch, 32, 0)                    // comment len
-        putU16(ch, 34, 0)                    // disk start
-        putU16(ch, 36, u16(bytes, src + 36)) // internal attrs
-        putU32(ch, 38, u32(bytes, src + 38)) // external attrs
-        putU32(ch, 42, newOff)
-        ch.set(nameBytes, 46)
-        parts.push(ch)
-        offset += ch.length
-      } else {
-        const ch = new Uint8Array(bytes.subarray(e.centralAt, e.centralAt + e.centralLen))
-        putU32(ch, 42, newOff)
-        parts.push(ch)
-        offset += ch.length
-      }
-    }
-    const newCdSize = offset - newCdOffset
-
-    const eocd = new Uint8Array(22 + cd.comment.length)
-    putU32(eocd, 0, EOCD_SIG)
-    putU16(eocd, 8, cd.entries.length)
-    putU16(eocd, 10, cd.entries.length)
-    putU32(eocd, 12, newCdSize)
-    putU32(eocd, 16, newCdOffset)
-    putU16(eocd, 20, cd.comment.length)
-    eocd.set(cd.comment, 22)
-    parts.push(eocd)
-    offset += eocd.length
-    if (offset > U32_MAX) return bytes
-
-    const out = new Uint8Array(offset)
-    let at = 0
-    for (const part of parts) { out.set(part, at); at += part.length }
-
-    // ---- 自检：把自己的产物再解析一遍，任何一条对不上就退回原件
-    const verify = readCentral(out)
-    if (!verify) return bytes
-    if (verify.entries.length !== cd.entries.length) return bytes
-    if (verify.entries.map((e) => e.name).join('\n') !== cd.entries.map((e) => e.name).join('\n')) return bytes
-    if (!regionsOf(verify.entries, verify.cdOffset, out)) return bytes
-    const back = verify.entries.find((e) => e.name === entryName)
-    if (!back || back.method !== 0) return bytes
-    if ((await readEntryText(out, back)) !== newText) return bytes
-    // 未改动的条目：数据区必须与原件逐字节相等
-    for (const e of cd.entries) {
-      if (e.name === entryName) continue
-      const b2 = verify.entries.find((x) => x.name === e.name)
-      const src = regions.find((x) => x.name === e.name)
-      if (!b2 || !src) return bytes
-      const len = src.end - src.start
-      if (!sameBytes(bytes, src.start, out, b2.localOffset, len)) return bytes
-    }
+    const out = withEntry(bytes, cd, regions, entryName, { method: 0, crc: crc32(newData), size: newData.length, data: newData })
+    const back = out && readCentral(out).entries.find((e) => e.name === entryName)
+    if (!back || (await readEntryText(out, back)) !== newText) return bytes
+    const names = new Set(unpacked.get(bytes))
+    if (target.method === 8) names.add(entryName)
+    if (names.size) unpacked.set(out, names)
     return out
   } catch (e) {
     return bytes
   }
+}
+
+/**
+ * The parts rewriteEntry left uncompressed, compressed again as they were: a contract with a rewritten document.xml is
+ * up to 20 times as large without (dev-board#2775). Called once, when a save is otherwise finished. What cannot be
+ * compressed, or does not come out right, stays as it is.
+ */
+export async function packParts(bytes) {
+  for (const name of unpacked.get(bytes) || []) {
+    try {
+      const cd = readCentral(bytes), regions = regionsOf(cd.entries, cd.cdOffset, bytes)
+      const entry = cd.entries.find((e) => e.name === name), plain = rawDataOf(bytes, entry)
+      const data = await throughStream(plain, new CompressionStream('deflate-raw'))
+      if (data.length >= plain.length) continue
+      const back = await throughStream(data, new DecompressionStream('deflate-raw'))
+      if (back.length !== plain.length || !sameBytes(back, 0, plain, 0, plain.length)) continue
+      bytes = withEntry(bytes, cd, regions, name, { method: 8, crc: u32(bytes, entry.centralAt + 16), size: plain.length, data }) || bytes
+    } catch (e) { /* stays uncompressed */ }
+  }
+  return bytes
+}
+
+/** An executor whose saved files, and the copies that come with a refused save, have their parts compressed. */
+export function withPackedParts({ executeCommand, dispose }) {
+  let closed = false
+  return {
+    dispose(...args) { closed = true; return dispose(...args) },
+    executeCommand(action, params, callOpts) {
+      const sent = executeCommand(action, params, callOpts)
+      if (action !== 'export_document') return sent
+      return Promise.resolve(sent).then(async result => {
+        const key = result?.bytes ? 'bytes' : 'copy', given = result?.[key]
+        if (!unpacked.has(given)) return result
+        const bytes = await packParts(given)
+        if (closed) return executeCommand(action)
+        return { ...result, [key]: bytes, ...(key === 'bytes' && result.size != null && { size: bytes.length }) }
+      })
+    },
+  }
+}
+
+/** 换掉一个条目的数据（其余条目逐字节原样），返回自检过的新文件；任何一条对不上返回 null。 */
+function withEntry(bytes, cd, regions, entryName, { method, crc, size, data }) {
+  const nameBytes = new TextEncoder().encode(entryName)
+
+  // ---- 拼新文件：本地条目按原文件顺序，entryName 换成自造的条目
+  const parts = []
+  let offset = 0
+  const newOffsets = new Map()
+  for (const e of regions) {
+    newOffsets.set(e.name, offset)
+    if (e.name === entryName) {
+      const lh = new Uint8Array(30 + nameBytes.length)
+      putU32(lh, 0, LOCAL_SIG)
+      putU16(lh, 4, 20)          // version needed
+      putU16(lh, 6, 0)           // flags：清掉 data descriptor / UTF-8 位（名字是纯 ASCII）
+      putU16(lh, 8, method)
+      putU16(lh, 10, u16(bytes, e.localOffset + 10)) // mod time 沿用原值
+      putU16(lh, 12, u16(bytes, e.localOffset + 12)) // mod date 沿用原值
+      putU32(lh, 14, crc)
+      putU32(lh, 18, data.length)
+      putU32(lh, 22, size)
+      putU16(lh, 26, nameBytes.length)
+      putU16(lh, 28, 0)          // extra len
+      lh.set(nameBytes, 30)
+      parts.push(lh, data)
+      offset += lh.length + data.length
+    } else {
+      const region = bytes.subarray(e.start, e.end)
+      parts.push(region)
+      offset += region.length
+    }
+  }
+
+  // ---- 中央目录：原序、原字节，只改偏移；换掉的那条重建
+  const newCdOffset = offset
+  for (const e of cd.entries) {
+    const newOff = newOffsets.get(e.name)
+    if (newOff === undefined) return null
+    if (e.name === entryName) {
+      const ch = new Uint8Array(46 + nameBytes.length)
+      const src = e.centralAt
+      putU32(ch, 0, CENTRAL_SIG)
+      putU16(ch, 4, u16(bytes, src + 4))   // version made by
+      putU16(ch, 6, 20)                    // version needed
+      putU16(ch, 8, 0)                     // flags
+      putU16(ch, 10, method)
+      putU16(ch, 12, u16(bytes, src + 12)) // mod time
+      putU16(ch, 14, u16(bytes, src + 14)) // mod date
+      putU32(ch, 16, crc)
+      putU32(ch, 20, data.length)
+      putU32(ch, 24, size)
+      putU16(ch, 28, nameBytes.length)
+      putU16(ch, 30, 0)                    // extra len
+      putU16(ch, 32, 0)                    // comment len
+      putU16(ch, 34, 0)                    // disk start
+      putU16(ch, 36, u16(bytes, src + 36)) // internal attrs
+      putU32(ch, 38, u32(bytes, src + 38)) // external attrs
+      putU32(ch, 42, newOff)
+      ch.set(nameBytes, 46)
+      parts.push(ch)
+      offset += ch.length
+    } else {
+      const ch = new Uint8Array(bytes.subarray(e.centralAt, e.centralAt + e.centralLen))
+      putU32(ch, 42, newOff)
+      parts.push(ch)
+      offset += ch.length
+    }
+  }
+  const newCdSize = offset - newCdOffset
+
+  const eocd = new Uint8Array(22 + cd.comment.length)
+  putU32(eocd, 0, EOCD_SIG)
+  putU16(eocd, 8, cd.entries.length)
+  putU16(eocd, 10, cd.entries.length)
+  putU32(eocd, 12, newCdSize)
+  putU32(eocd, 16, newCdOffset)
+  putU16(eocd, 20, cd.comment.length)
+  eocd.set(cd.comment, 22)
+  parts.push(eocd)
+  offset += eocd.length
+  if (offset > U32_MAX) return null
+
+  const out = new Uint8Array(offset)
+  let at = 0
+  for (const part of parts) { out.set(part, at); at += part.length }
+
+  // ---- 自检：把自己的产物再解析一遍，任何一条对不上就退回原件
+  const verify = readCentral(out)
+  if (!verify) return null
+  if (verify.entries.length !== cd.entries.length) return null
+  if (verify.entries.map((e) => e.name).join('\n') !== cd.entries.map((e) => e.name).join('\n')) return null
+  if (!regionsOf(verify.entries, verify.cdOffset, out)) return null
+  const back = verify.entries.find((e) => e.name === entryName)
+  if (!back || back.method !== method) return null
+  // 未改动的条目：数据区必须与原件逐字节相等
+  for (const e of cd.entries) {
+    if (e.name === entryName) continue
+    const b2 = verify.entries.find((x) => x.name === e.name)
+    const src = regions.find((x) => x.name === e.name)
+    if (!b2 || !src) return null
+    const len = src.end - src.start
+    if (!sameBytes(bytes, src.start, out, b2.localOffset, len)) return null
+  }
+  return out
 }
 
 /** 条目的原始数据区（本地头之后、compSize 长）；越界返回 null。 */
@@ -349,14 +400,13 @@ async function readEntryText(b, entry) {
   if (entry.method !== 8) return null
   if (typeof DecompressionStream !== 'function') return null
   try {
-    const ds = new DecompressionStream('deflate-raw')
-    const stream = new Blob([raw]).stream().pipeThrough(ds)
-    const buf = new Uint8Array(await new Response(stream).arrayBuffer())
-    return new TextDecoder('utf-8').decode(buf)
+    return new TextDecoder('utf-8').decode(await throughStream(raw, new DecompressionStream('deflate-raw')))
   } catch (e) {
     return null
   }
 }
+
+const throughStream = async (data, through) => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(through)).arrayBuffer())
 
 function sameBytes(a, aOff, b, bOff, len) {
   if (aOff + len > a.length || bOff + len > b.length) return false
