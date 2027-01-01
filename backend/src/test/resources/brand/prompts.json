@@ -31,7 +31,7 @@
   "skill text-to-speech" : "6c6be41b2617889f50532578e426eb73e69f5cfa56be327f51e38a3271819f08",
   "system prompt en" : "e93196077cc9af1dd7d9d71d82e1136d8bfa65f2ba4555d62f6e653f19db5cbe",
   "system prompt zh" : "43ee65be1856411b76c9f32aa3b9fe45248f0c33779e995e8143f482069d7d99",
-  "tools DocumentEditTools" : "c761a7acf91437dbe7a55921964c318ff52722725cbc8b162c3ea36f22c5e323",
+  "tools DocumentEditTools" : "d27027249e14a6e24716d4651f6932720842ce33d96c6e17faf3ca769a12ae44",
   "tools PdfTools" : "c8a819d3f2d13e4c4c1fa65458344be55ca4fdf27b6c68208db356a61e8e25fd",
   "tools ReferenceTools" : "f936aebd3d8c771fbba4d60305bac99322a5ca11018d69f64b5155abacece5fa"
 }
