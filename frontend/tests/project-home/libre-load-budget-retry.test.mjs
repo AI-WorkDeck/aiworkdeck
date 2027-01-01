@@ -358,7 +358,7 @@ function copyScene(ext) {
     dirty: true, $t: (k) => k, $emit() {}, appendLog() {}, stampGeneratorMetadata: async (u8) => u8, uploadFails: 0,
     executor: { executeCommand: async () => ({ success: true, bytes: new Uint8Array([1, 2, 3]) }) },
     uploadBytes: async (url) => { if (vm.uploadFails) throw answer(vm.uploadFails); uploads.push(url) } }
-  for (const name of ['saveProtectedCopy', 'createCopyFile']) if (METHODS[name]) vm[name] = METHODS[name].bind(vm)
+  for (const name of ['saveProtectedCopy', 'toSaveBytes', 'createCopyFile']) if (METHODS[name]) vm[name] = METHODS[name].bind(vm)
   return { vm, folder, creates, replies, uploads, list, save: () => vm.saveProtectedCopy() }
 }
 
