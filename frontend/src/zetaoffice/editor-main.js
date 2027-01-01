@@ -410,6 +410,12 @@ function relayModified(d) {
   try { hostTransport.send({ __lo: 'lo-relay', type: 'modified' }) } catch (e) { /* ignore */ }
 }
 
+// A key that landed on the page around the document (dev-board#3203). Its time came from another process.
+let takeHostKey = (msg) => refuseTyped(msg.text)
+function refuseTyped(text) {
+  try { hostTransport.send({ __lo: 'lo-relay', type: 'input-error', code: 'INPUT_NOT_TAKEN', refused: true, text }) } catch (_) { /* ignore */ }
+}
+
 // Only real input resets the save idle window; toolbar reads and thumbnails do not.
 let lastInteractionRelay = 0
 for (const event of ['keydown', 'pointerdown', 'wheel']) {
@@ -417,7 +423,9 @@ for (const event of ['keydown', 'pointerdown', 'wheel']) {
     if (!e.isTrusted || (typeof editorActive !== 'undefined' && !editorActive)) return
     // moved: the caret may be somewhere else now, so the place noted for a crash is out of date
     const moved = event === 'pointerdown' || (event === 'keydown' && (e.ctrlKey || e.metaKey || /^(Arrow|Home$|End$|Page|Enter$|Tab$|Backspace$|Delete$)/.test(e.key || '')))
-    try { hostTransport.send({ __lo: 'lo-relay', type: 'user-input', ...(event === 'keydown' && keyMayChangeText(e) ? { edit: true } : {}), moved }) } catch (_) {}
+    // text: the character, when it was typed for the document and not into a card or a box of this page
+    const text = event === 'keydown' && keyMayChangeText(e) && !e.isComposing && !e.ctrlKey && !e.metaKey && Array.from(e.key || '').length === 1 && !hasGuestSubControlFocus(activeOverlay?.element) ? e.key : ''
+    try { hostTransport.send({ __lo: 'lo-relay', type: 'user-input', ...(event === 'keydown' && keyMayChangeText(e) ? { edit: true } : {}), ...(text ? { text } : {}), moved }) } catch (_) {}
     if (Date.now() - lastInteractionRelay < 100) return
     lastInteractionRelay = Date.now()
     try { hostTransport.send({ __lo: 'lo-relay', type: 'interaction' }) } catch (_) {}
@@ -501,6 +509,7 @@ try {
     if (!msg || msg.__lo !== 'lo-relay') return
     if (msg.type === 'set-theme') { applyTheme(msg.theme); applySkinTokens(msg.tokens); return }
     if (msg.type === 'cover-right') { setCoverRight(msg.px); return }
+    if (msg.type === 'host-key') { takeHostKey(msg); return }
     if (msg.type === 'set-active') {
       const nextActive = msg.active !== false
       const incomingEpoch = Number(msg.epoch) || 0
@@ -731,14 +740,28 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
   // Keys and clicks reach the engine on two queues; this keeps them in the order the user made them.
   const inputOrder = createInputOrder({
     canvas: document.getElementById('qtcanvas'),
-    clickSeen: (count) => executeWithReview('get_click_seen', { count }),
+    clickSeen: (count, points) => executeWithReview('get_click_seen', { count, points }),
     onPressHeld: () => {
       if (overlay?.isComposing?.()) overlay.element.blur() // the open composition was typed before this click
-      overlay?.focus()
+      const take = () => { window.focus(); overlay?.focus() }
+      if (focusGuard) focusGuard.allow(take) // the user pressed in the document: the keyboard belongs here
+      else take()
     },
+    onWaiting: (waiting) => hostTransport.send({ __lo: 'lo-relay', type: 'input-waiting', ...waiting }),
+    onClickLost: () => hostTransport.send({ __lo: 'lo-relay', type: 'click-lost' }),
+    takeBack: items => executeWithReview('take_back_typing', { items }),
+    onTypedEarly: text => hostTransport.send({ __lo: 'lo-relay', type: 'typed-early', text }),
+    onRefused: refuseTyped,
   })
+  const HOST_KEYS = { Enter: ['insert_paragraph', { replaceSelection: true }], Backspace: ['delete_backward', {}], Delete: ['delete_forward', {}] }
+  takeHostKey = ({ key, text, at, press }) => {
+    const here = wall => performance.now() - (Date.now() - wall)
+    const [action, params] = text ? ['insert_at_cursor', { text, replaceSelection: true }] : HOST_KEYS[key]
+    inputOrder.hostKey({ action, text, at: here(at), press: press ? here(press) : -Infinity,
+      run: id => runCommand(action, { ...params, ...(id ? { __typed: id } : {}) }) })
+  }
   endpoint.executor.executeCommand = (action, params, callOpts) => isOrderedInput(action, params)
-    ? inputOrder.run(() => runCommand(action, params, callOpts)) : runCommand(action, params, callOpts)
+    ? inputOrder.run(id => runCommand(action, id ? { ...params, __typed: id } : params, callOpts), { action, text: params?.text }) : runCommand(action, params, callOpts)
   const runCommand = async (action, params, callOpts) => {
     if (action === 'load_document' && params?.bytes !== undefined) inputRecoveryContext = params.inputRecoveryContext || null
     if (['capture_writing_context', 'accept_writing_suggestion'].includes(action) && semanticWriting?.isComposing())
@@ -759,6 +782,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
     commentShading.suspend(action)
     try {
       const res = await executeWithReview(action, params, callOpts)
+      if (['load_document', 'set_selection', 'select_paragraph', 'find_navigate'].includes(action) && !params?.__agent && res?.success !== false) inputOrder.caretPlaced()
       if (action === 'set_selection' || action === 'select_paragraph' || action === 'find_navigate') {
         selectionDrag?.refreshSelection(20)
       }
@@ -777,6 +801,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
     canvas: document.getElementById('qtcanvas'),
     execute: (action, params) => endpoint.executor.executeCommand(action, params),
     whenIdle: () => endpoint.executor.whenIdle(),
+    hold: (move) => inputOrder.hold(move),
     onAfterDrop: () => {
       overlay?.focus()
       overlay?.reposition()

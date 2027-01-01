@@ -133,7 +133,7 @@ export async function launchBrowser(puppeteer, { headed = false, args } = {}) {
 export const BOOT_LIMIT_MS = Number(process.env.LOWA_BOOT_LIMIT_MS || 240000)
 
 /** 打开 editor.html?verify=1 并等引擎就绪（window.__loExecutor）。超过 BOOT_LIMIT_MS 抛错，并打出页面最后的控制台输出。 */
-export async function openEditor(browser, { clipboard = true, viewport, query = '' } = {}) {
+export async function openEditor(browser, { clipboard = true, viewport, query = '', beforeLoad } = {}) {
   if (clipboard) {
     await browser.defaultBrowserContext().overridePermissions(ORIGIN, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write'])
   }
@@ -143,6 +143,7 @@ export async function openEditor(browser, { clipboard = true, viewport, query = 
   page.on('console', (m) => keep('[' + m.type() + '] ' + m.text()))
   page.on('pageerror', (e) => keep('[pageerror] ' + (e && e.message)))
   if (viewport) await page.setViewport(viewport)
+  if (beforeLoad) await page.evaluateOnNewDocument(beforeLoad)
   const t0 = Date.now()
   await page.goto(ORIGIN + '/editor.html?verify=1&lowa=/lowa/' + (query ? '&' + query : ''), { waitUntil: 'domcontentloaded' })
   console.log('booting engine (~90s)...')

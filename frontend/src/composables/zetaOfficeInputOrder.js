@@ -11,8 +11,16 @@
 //   - A press made while an earlier key command is unanswered waits here and is replayed on the canvas afterwards.
 //   - Every release on the canvas is followed at once by get_click_seen, which answers when Writer has handled it.
 //     Commands behind the click wait for that answer (it is normally back before the next key).
-//   - When the engine was slow, the click never arrived and typing would replace a selection, the keys are refused with
-//     INPUT_NOT_TAKEN (the host names the characters) instead of being written over the selected text.
+//   - A click on the text that Writer never handled leaves the caret where it was. Keys are then refused with
+//     INPUT_NOT_TAKEN (the host names the characters) until a click arrives; they are never written at the old place.
+//   - From the press to the engine's answer about the release is one thing: what is typed in between waits, for
+//     PRESS_HOLD_MS at most while the button stays down, then it is refused. It never goes over the old selection.
+//   - The browser can hand over a key before a click that was made first. The press then carries the older time stamp:
+//     it waits here, the engine takes back what those keys did (take_back_typing), and they run again behind the click.
+//   - A key can land on the page around the document although the document was clicked before it. The host sends it here
+//     with its time (hostKey). It is written only when the click before it is known, and in its place among the others.
+//   - A click that can no longer be replayed where it was made (the page changed size, the page goes away) is dropped
+//     and the user is told.
 
 /** Commands the user's own keyboard, clipboard and toolbar send. Reads and AI commands (`__agent`) are never held. */
 const ORDERED_ACTIONS = new Set(['insert_at_cursor', 'insert_paragraph', 'replace_selection', 'delete_selection',
@@ -23,35 +31,63 @@ export function isOrderedInput(action, params) {
 }
 
 const SLOW_CLICK_MS = 1000   // an unseen click after a quick answer was on a scrollbar or ruler, not lost
+const LOST_CLICK_MS = 2000   // the engine answers, the click on the text is still missing: it is not coming
 const MAX_WAIT_MS = 30000    // the ordinary command budget: after that the keys are refused, never written late
+const PRESS_HOLD_MS = 5000   // typed while the button is held down: refused after this
 const DOUBLE_CLICK_MS = 600  // two separate single clicks replayed closer than this would select a word
 const DOUBLE_CLICK_PX = 16
+const SENT_MAX = 200
+const HOST_PRESS_MS = 1000  // how long a key from the page around waits for the click made before it
+const HOST_CLOCK_MS = 5      // two processes: times closer than this do not say which was first
 const REFUSED = { success: false, refused: true, code: 'INPUT_NOT_TAKEN', error: '文字没有写进文档：编辑器没有确认刚才的点击。请点一下要输入的位置再试。' }
 
 /**
  * @param {object} o
  * @param {HTMLCanvasElement} o.canvas
- * @param {(count:number)=>Promise<{success:boolean,seen?:boolean,count?:number,selected?:boolean}>} o.clickSeen
- *        asks the worker whether `count` left-button releases have been handled; resolves once the engine answers
+ * @param {(count:number, points:{x:number,y:number,h:number}[])=>Promise<{success:boolean,count?:number,selected?:boolean,missing?:number,pressed?:boolean}>} o.clickSeen
+ *        asks the worker whether `count` left-button releases have been handled; resolves once the engine answers.
+ *        points: where the last of them were pressed, in canvas widths (h: canvas height). missing: how many of those
+ *        were on the text and have not arrived (a scrollbar or ruler never reports one); pressed: only a release is missing.
  * @param {()=>void} [o.onPressHeld] a press waits here: the keyboard must already belong to the document
+ * @param {(s:{keys:boolean,click:boolean})=>void} [o.onWaiting] what is waiting here now, told on every change
+ * @param {(why:string)=>void} [o.onClickLost] a waiting click was dropped
+ * @param {(items:{id:number,action:string,text:string}[])=>Promise<{success:boolean}>} [o.takeBack] undoes what these
+ *        commands did, all of them or none
+ * @param {(text:string)=>void} [o.onTypedEarly] those characters stay where the click had not been yet
+ * @param {(text:string)=>void} [o.onRefused] not written, and nobody waits for the answer: typed again behind a click, or from hostKey
  */
-export function createInputOrder({ canvas, clickSeen, onPressHeld, now = () => Date.now() }) {
+export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, onClickLost, takeBack, onTypedEarly, onRefused, now = () => Date.now() }) {
   const doc = canvas.ownerDocument || document
   const win = doc.defaultView || window
-  const queue = []            // { run, resolve, at } | { mouse: { events, open, plain } }
+  const queue = []            // { run, resolve, at, key } | { mouse: { events, plain, box, late } }
   const replayed = new WeakSet()
   let running = 0             // key commands sent and not answered
   let seen = 0, outstanding = 0, askId = 0
   let pressed = false         // the engine has a press without its release
+  let pressing = ''           // the user's own press, not held here: 'down', then 'up' until its release has been dealt with
+  let pressId = 0, pressedAt = 0, refusing = false
+  let lastMove = null         // where the pointer was last seen with the button down
+  let typedAt = null          // { at, ime }: the key the next command comes from
+  let keyId = 0
+  let sent = []               // commands from keys since the last press, oldest first: { id, action, text, at, run }
+  let reached = -Infinity     // when the last press the engine has was made
+  let elsewhere = -Infinity   // and the last one on something else of this page
+  let hostTimer = 0
   let holding = null          // the press being collected
   let lastDown = { at: -Infinity, x: 0, y: 0 }
+  let points = []             // where the outstanding clicks were pressed
+  let lost = null             // { count, points, gone }: the last click on the text did not reach Writer
+  let holds = 0               // something else is moving text or the caret (a dragged selection)
+  let waiting = ''
   let waitTimer = 0, spaceTimer = 0
   let disposed = false
 
-  async function send(run) {
+  async function send(run, key) {
     running++
+    if (key) { sent.push(key); if (sent.length > SENT_MAX) sent.shift() }
     try {
-      const result = await run()
+      const result = await run(key ? key.id : 0)
+      if (key && result && result.success === false && !result.outcomeUnknown) sent = sent.filter(k => k !== key)
       // Timed out means "not answered", not "not coming": the command is still in the port ahead of anything sent now.
       if (result && result.outcomeUnknown) await engineAnswers()
       return result
@@ -67,13 +103,50 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, now = () => D
     return null
   }
 
-  function run(command) {
-    if (disposed || (!queue.length && !outstanding)) return send(command)
+  /** command(id): id is not 0 when a key of the user caused it; what: { action, text } for take_back_typing */
+  function run(command, what = {}) {
+    const key = typedAt ? { id: ++keyId, action: what.action || '', text: what.text || '', at: typedAt.at, run: command } : null
+    typedAt = null
+    if (disposed || (!queue.length && !outstanding && !holds && !lost && !pressing)) return send(command, key)
+    if (refusing) return Promise.resolve({ ...REFUSED })
     return new Promise((resolve, reject) => {
-      queue.push({ run: command, resolve, reject, at: now() })
+      queue.push({ run: command, resolve, reject, at: now(), key })
       armWait()
       pump()
     })
+  }
+  function hold(until) {
+    holds++
+    const done = () => { holds--; pump() }
+    Promise.resolve(until).then(done, done)
+  }
+  // only what was typed for this click: commands behind a later click have that one to go by
+  function refuseHead() {
+    while (queue.length && queue[0].run) queue.shift().resolve({ ...REFUSED })
+    armWait()
+  }
+  function tellWaiting() {
+    const keys = queue.some(q => q.run), click = queue.some(q => q.mouse), next = keys + ' ' + click
+    if (next === waiting || (!waiting && !keys && !click)) return
+    waiting = next
+    if (typeof onWaiting === 'function') onWaiting({ keys, click })
+  }
+  function dropped(why) { if (typeof onClickLost === 'function') onClickLost(why) }
+  const box = () => { const r = canvas.getBoundingClientRect?.(); return r ? [r.left, r.top, r.width, r.height] : [] }
+  // Typed after a click that did not arrive: it may have by now. If not, these keys are refused as well.
+  async function recheck() {
+    const mine = lost
+    if (mine.checking) return
+    mine.checking = true
+    let r = null
+    if (!mine.gone) { try { r = await clickSeen(mine.count, mine.points) } catch (e) { r = null } }
+    mine.checking = false
+    if (disposed) return
+    if (lost === mine && !outstanding) {
+      if (r && r.success && !notArrived(r)) { lost = null; if (Number.isFinite(r.count)) seen = r.count }
+      else refuseHead()
+    }
+    pump()
   }
   function refuseCommands() {
     for (let i = queue.length - 1; i >= 0; i--) if (queue[i].run) queue.splice(i, 1)[0].resolve({ ...REFUSED })
@@ -82,31 +155,114 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, now = () => D
     clearTimeout(waitTimer)
     const first = queue.find(q => q.run)
     if (!first) return
-    waitTimer = setTimeout(() => { refuseCommands(); pump() }, Math.max(0, first.at + MAX_WAIT_MS - now()))
+    const until = pressing ? Math.max(first.at, pressedAt) + PRESS_HOLD_MS : first.at + MAX_WAIT_MS
+    waitTimer = setTimeout(() => { refusing = !!pressing; refuseCommands(); pump() }, Math.max(0, until - now()))
+  }
+  function pressStarts(e) { pressId++; pressing = 'down'; pressedAt = now(); refusing = false; lastMove = e; armWait() }
+  // after every listener of this release, so that the click it makes (or the move of a dragged selection) is counted
+  function pressEnds() {
+    const mine = ++pressId
+    pressing = 'up'
+    setTimeout(() => {
+      if (mine !== pressId || disposed) return
+      pressing = ''; refusing = false
+      armWait(); pump()
+    }, 0)
+  }
+  // The button went up where this page could not see it: the engine gets the release it never had.
+  function releaseMissed() {
+    const at = lastMove
+    const up = new win.MouseEvent('mouseup', { bubbles: true, cancelable: true, view: win, clientX: at.clientX, clientY: at.clientY,
+      screenX: at.screenX, screenY: at.screenY, button: 0, buttons: 0, detail: at.detail || 1 })
+    up.awdMissed = true
+    replayed.add(up)
+    canvas.dispatchEvent(up)
+    pressEnds()
+  }
+  // These commands ran before a click that was made first. All of them go behind it, or none.
+  async function takeBackLate(group) {
+    const late = group.late
+    group.late = null
+    const again = await takeBackKeys(late)
+    if (disposed) return
+    if (!again) { if (typeof onTypedEarly === 'function') onTypedEarly(late.map(k => k.text).join('')); return }
+    queue.splice(queue.findIndex(q => q.mouse === group) + 1, 0, ...again)
+    armWait()
+  }
+  // Undone, and ready to run again; null: it could not be undone and stays.
+  async function takeBackKeys(late) {
+    let r = null
+    try { r = typeof takeBack === 'function' ? await takeBack(late.map(k => ({ id: k.id, action: k.action, text: k.text }))) : null } catch (e) { r = null }
+    return r && r.success ? late.map(unanswered) : null
+  }
+  const refusedText = text => { if (typeof onRefused === 'function') onRefused(text) }
+  function unanswered(key) {
+    return { run: key.run, key, at: now(), resolve: r => { if (r && r.success === false) refusedText(key.text) }, reject: () => refusedText(key.text) }
+  }
+  /** A key that landed on the page around the document. at, press: when it and the last press over there were made, in
+   *  this page's event time. Written only if the press before it was on the document, in its place among the keys here. */
+  function hostKey({ action, text, at, press, run: command }) {
+    const key = { id: ++keyId, action, text: text || '', at, run: command, host: true }
+    const item = Object.assign(unanswered(key), { needs: press, until: now() + HOST_PRESS_MS })
+    const time = q => q.key ? q.key.at : q.mouse ? q.mouse.events[0].timeStamp : -Infinity
+    const near = t => Math.abs(t - at) <= HOST_CLOCK_MS
+    const late = sent.filter(k => k.at > at)
+    if (disposed || refusing || near(reached) || sent.some(k => !k.host && near(k.at)) || queue.some(q => !(q.key && q.key.host) && near(time(q)))
+      || (late.length && queue.some(q => q.mouse))) { refusedText(key.text); return }
+    if (late.length) {
+      sent = sent.filter(k => !late.includes(k))
+      hold(takeBackKeys(late).then(again => {
+        if (disposed) return
+        if (again) queue.unshift(item, ...again)
+        else refusedText(key.text) // what was typed after it stays as it is
+        armWait()
+      }))
+      return
+    }
+    const place = queue.findIndex(q => time(q) > at)
+    queue.splice(place < 0 ? queue.length : place, 0, item)
+    armWait(); pump()
   }
 
-  function pump() {
+  function pump() { advance(); tellWaiting() }
+  function advance() {
     while (queue.length && !disposed) {
       const head = queue[0]
+      if (holds) return
       if (head.run) {
-        if (outstanding) return
+        if (outstanding || pressing) return
+        if (lost) { recheck(); return }
+        if (head.needs !== undefined) {
+          const onDocument = reached > Math.max(head.needs, elsewhere < head.key.at ? elsewhere : -Infinity)
+          if (!onDocument && now() < head.until) { clearTimeout(hostTimer); hostTimer = setTimeout(pump, head.until - now()); return }
+          if (!onDocument || reached > head.key.at - HOST_CLOCK_MS) { queue.shift(); armWait(); head.resolve({ ...REFUSED }); continue }
+        }
         queue.shift(); armWait()
-        send(head.run).then(head.resolve, head.reject)
+        send(head.run, head.key).then(head.resolve, head.reject)
         continue
       }
       if (running || outstanding) return
+      if (head.mouse.late) { hold(takeBackLate(head.mouse)); return }
       const down = head.mouse.events[0]
       const wait = down.detail > 1 || Math.hypot(down.clientX - lastDown.x, down.clientY - lastDown.y) > DOUBLE_CLICK_PX
         ? 0 : lastDown.at + DOUBLE_CLICK_MS - now()
       if (wait > 0) { clearTimeout(spaceTimer); spaceTimer = setTimeout(pump, wait); return }
       queue.shift()
+      if (head.mouse.box.join() !== box().join()) { // the text under the pointer is another one now
+        if (holding === head.mouse) holding = null
+        lost = { gone: true }
+        refuseHead()
+        dropped('moved')
+        continue
+      }
       replay(head.mouse)
       // the second press of a double click belongs right behind the first
       while (queue.length && queue[0].mouse && queue[0].mouse.events[0].detail > 1) replay(queue.shift().mouse)
     }
   }
   function replay(group) {
-    if (holding === group) holding = null   // still held down: the rest of the drag goes straight through
+    reached = Math.max(reached, group.events[0].timeStamp)
+    if (holding === group) { holding = null; pressStarts(group.events[group.events.length - 1]) }   // still held down: the rest of the drag goes straight through
     for (const e of group.events) {
       const copy = new win.MouseEvent(e.type, { bubbles: true, cancelable: true, view: win, clientX: e.clientX, clientY: e.clientY,
         screenX: e.screenX, screenY: e.screenY, button: e.button, buttons: e.buttons, detail: e.detail,
@@ -121,6 +277,8 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, now = () => D
   function onMouse(e) {
     if (disposed) return
     if (!e.isTrusted || replayed.has(e)) return
+    // The button went up where this page could not see it.
+    if (holding && ((e.type === 'mousedown' && e.button === 0) || (e.type === 'mousemove' && (e.buttons & 1) === 0))) { letGo(); pump() }
     if (holding) {
       if (e.type === 'mousemove') {
         const last = holding.events[holding.events.length - 1]
@@ -134,20 +292,39 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, now = () => D
       swallow(e)
       return
     }
-    if (e.type !== 'mousedown' || e.button !== 0 || e.target !== canvas) return
-    if (!running && !queue.length && !(outstanding && e.detail <= 1 && now() - lastDown.at > DOUBLE_CLICK_MS)) return
+    if (pressing === 'down') {
+      if (e.type === 'mousemove' && (e.buttons & 1)) { lastMove = e; return }
+      if (e.type === 'mousemove' || (e.type === 'mousedown' && e.button === 0)) releaseMissed()
+      else if (e.type === 'mouseup' && e.button === 0) { pressEnds(); return }
+    }
+    if (e.type !== 'mousedown' || e.button !== 0) return
+    if (e.target !== canvas) { elsewhere = e.timeStamp; return }
+    const after = key => key && key.at > e.timeStamp   // typed after this press was made
+    const late = sent.filter(after)
+    const firstLate = queue.findIndex(q => after(q.key))
+    sent = []
+    if (!late.length && firstLate < 0 && !running && !queue.length && !holds && !(outstanding && e.detail <= 1 && now() - lastDown.at > DOUBLE_CLICK_MS)) { reached = Math.max(reached, e.timeStamp); pressStarts(e); return }
     const plain = e.detail <= 1 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
     // before the press takes its place: an open composition is committed here, and it was typed first
-    if (typeof onPressHeld === 'function') { try { onPressHeld() } catch (_) { /* the click still counts */ } }
-    const before = queue[queue.length - 1]
+    takeKeyboard()
+    // The press itself is what brings the keyboard back to this page when something else had it. Cancelling it would
+    // leave the keyboard there, and every key after it would be lost without a word.
+    const away = typeof doc.hasFocus === 'function' && !doc.hasFocus()
+    if (away) setTimeout(takeKeyboard, 0)
+    const place = firstLate < 0 ? queue.length : firstLate
+    const before = queue[place - 1]
     // A plain click leaves nothing of a plain click right before it.
-    if (plain && before && before.mouse && before.mouse.plain && before.mouse !== holding) queue.pop()
-    holding = { events: [e], plain }
-    queue.push({ mouse: holding })
-    swallow(e)
+    if (plain && before && before.mouse && before.mouse.plain && before.mouse !== holding && !before.mouse.late) queue.splice(place - 1, 1, { mouse: holding = { events: [e], plain, box: box(), late: null } })
+    else queue.splice(place, 0, { mouse: holding = { events: [e], plain, box: box(), late: late.length ? late : null } })
+    if (away) e.stopImmediatePropagation()
+    else swallow(e)
     pump()
   }
   function swallow(e) { e.preventDefault(); e.stopImmediatePropagation() }
+  function takeKeyboard() {
+    if (disposed || typeof onPressHeld !== 'function') return
+    try { onPressHeld() } catch (_) { /* the click still counts */ }
+  }
 
   function onCanvasDown(e) {
     if (e.button !== 0) return
@@ -159,26 +336,44 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, now = () => D
     pressed = false
     // after this event has reached Qt, whose own listener is on the canvas
     outstanding++
+    const [left, top, width, height] = box()
+    points.push(width ? { x: (lastDown.x - left) / width, y: (lastDown.y - top) / width, h: height / width } : { x: -1, y: -1, h: 0 })
+    if (lost) refuseHead() // typed for the click before this one
     Promise.resolve().then(ask)
   }
+  // The caret is where the click put it, or will never be.
+  const notArrived = r => r.missing > 0 && !(r.pressed && !r.selected)
+  // With text selected, "cannot tell whether that click was on the text" is not a yes.
+  const unsure = (r, count) => r.missing === undefined && !(r.count >= count) && r.selected
   async function ask() {
-    const id = ++askId, at = now(), count = seen + outstanding
-    let r = null
-    try { r = await clickSeen(count) } catch (e) { r = null }
-    if (id !== askId || disposed) return
-    if (r && r.outcomeUnknown) r = await engineAnswers()
-    if (id !== askId || disposed) return
-    outstanding = 0
-    if (r && Number.isFinite(r.count)) seen = r.count
-    if (!r || !r.success || (seen < count && r.selected && now() - at > SLOW_CLICK_MS)) {
-      // only what was typed for this click: commands behind a later click have that one to go by
-      while (queue.length && queue[0].run) queue.shift().resolve({ ...REFUSED })
-      armWait()
+    const id = ++askId, at = now(), before = seen, count = seen + outstanding, where = points.slice()
+    let r = null, answeredAt = null
+    for (;;) {
+      try { r = await clickSeen(count, where) } catch (e) { r = null }
+      if (id !== askId || disposed) return
+      if (r && r.outcomeUnknown) {
+        r = await engineAnswers()
+        if (id !== askId || disposed) return
+        if (r) continue
+      }
+      if (!r || !r.success || !(r.missing > 0 || unsure(r, count))) break
+      if (answeredAt === null) answeredAt = now()
+      if (now() - answeredAt >= LOST_CLICK_MS) break
     }
+    outstanding = 0
+    points = []
+    if (r && Number.isFinite(r.count)) seen = r.count
+    if (r && r.success && notArrived(r)) lost = { count, points: where }
+    else if (seen > before) lost = null
+    if (!r || !r.success || unsure(r, count) || (seen < count && r.selected && now() - at > SLOW_CLICK_MS)) refuseHead()
     pump()
   }
-  function onBlur() {
-    pressed = false
+  function onKey(e) {
+    if (!e.isTrusted || /^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) return
+    const ime = e.isComposing || e.keyCode === 229
+    if (!(ime && typedAt && typedAt.ime)) typedAt = { at: e.timeStamp, ime } // a composition counts from its first key
+  }
+  function letGo() {
     if (!holding) return
     const last = holding.events[holding.events.length - 1]
     holding.events.push({ type: 'mouseup', clientX: last.clientX, clientY: last.clientY, screenX: last.screenX, screenY: last.screenY, button: 0, buttons: 0, detail: last.detail || 1 })
@@ -188,18 +383,23 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, now = () => D
   for (const type of ['mousedown', 'mousemove', 'mouseup']) win.addEventListener(type, onMouse, true)
   canvas.addEventListener('mousedown', onCanvasDown)
   win.addEventListener('mouseup', onRelease)
-  win.addEventListener('blur', onBlur)
+  win.addEventListener('keydown', onKey, true)
 
   return {
     run,
+    hold,
+    hostKey,
+    /** The caret was put somewhere on purpose (a file was loaded, a search result selected): no click to wait for. */
+    caretPlaced() { lost = null },
     destroy() {
+      if (queue.some(q => q.mouse)) dropped('closed')
       disposed = true
-      clearTimeout(waitTimer); clearTimeout(spaceTimer)
+      clearTimeout(waitTimer); clearTimeout(spaceTimer); clearTimeout(hostTimer)
       refuseCommands()
       for (const type of ['mousedown', 'mousemove', 'mouseup']) win.removeEventListener(type, onMouse, true)
       canvas.removeEventListener('mousedown', onCanvasDown)
       win.removeEventListener('mouseup', onRelease)
-      win.removeEventListener('blur', onBlur)
+      win.removeEventListener('keydown', onKey, true)
     },
   }
 }

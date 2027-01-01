@@ -72,8 +72,14 @@ IME 光标定位优先用 `XController.getViewData()` 的实时分号数据与 V
 
 - **病因**：键盘命令走消息通道，鼠标事件由 Qt 代理进引擎线程自己的事件队列，两路互不排序。引擎忙时点击会越过还没执行的「Shift＋方向键」，从点中的格重新拉开选区，第一个字经 `replaceSelection` 把整片格子清空。
 - **排队**在 `zetaOfficeInputOrder.js`（`editor-main.js` 把 `isOrderedInput` 的命令交给它）：没有未答复的键盘命令时，点击与命令都直达，不多等一步；有未答复的，就在 window 捕获阶段扣住主键按下的整组事件，等前面的命令答复后用合成事件（`awdReplayed`）重放。每次画布松开后问一次 `get_click_seen{count}`，引擎处理过这一下，后面的字才执行。30 s 等不到就不写，回 `INPUT_NOT_TAKEN`，宿主说明是哪些字。
+- **引擎没收到点击和「点在滚动条上」要分清**：`get_click_seen` 带上点击坐标，worker 的 `clicksOnDocument` 逐层找坐标下的子窗口，回 `missing`（落在正文、格子、幻灯片上却还没收到的次数）。`missing` 为 0 直接放行；大于 0 就接着问，引擎能答话之后满 2 s 仍没到，就拒收后面的字，直到有一次点击真的到了。别改回「答得快就当滚动条」：真应用里点击晚几百毫秒进引擎，后打的字把选中的词盖掉，状态栏还写「已保存」。判断不了（回 null）才走旧规则（超过 1 s 且有选区就拒收）。
+- **扣住按下时不能吞掉聚焦**：键盘不在本页时只拦事件传播、不 `preventDefault`，再经 `focusGuard.allow` 取回键盘，否则后面的键全部无声丢失。在窗口外松开的，下一次按下或没按键的移动就当作已松开。扣住期间画布位置、尺寸变了就不按旧坐标重放，报 `click-lost`。拖动选中的文字期间打的字用 `hold()` 等它落好。
+- **收到却没写进文件必须有提示**：编辑页把排队状态报给宿主（`input-waiting{keys,click}`）；`user-input` 带上打给正文的字符，停手 1 s 后 `probeTyping` 若得到「引擎已处理完、文档没变」，宿主就点名这些字（`editor.notApplied.inputNotTaken`）。还在排队或引擎没答话时（`typingUnsure`）状态栏不写「已保存」。点击落在编辑区的宿主页上，同样提示并还焦点。宿主页和编辑页都没收到的键无从提示。
+- **一次点击＝从按下到引擎答复松开**：这中间打的字一律排在它后面；按住不放超过 5 s 就拒收并点名。Writer 报了松开、选中却和按下前一模一样时，`get_click_seen` 仍回 `missing`（`pressSelection`），不放字进去盖掉它。
+- **先点后打、字却先到**：只凭事件自带的 `timeStamp` 认定。按下的时间早于已执行的键，就用 `take_back_typing{items}` 把这些键做的事整组撤回，再排到点击后面重做；中间有别的编辑、撤不干净、PPT，一律不动文字，报 `typed-early`（`editor.notApplied.typedEarly`）。先打字替换选中、再点别处的，时间对得上，替换保留。盖过选区的键在撤销标题里带零宽标记，靠它找回自己那一步。
+- **字落在宿主页上**：宿主用 `host-key{key,text,at,press}` 转给编辑页（时间换成系统时钟），编辑页按时间插队；等 1 s 仍没有在宿主最后一次按下之后点过画布，或时间相差不到 5 ms 分不清，就拒收并点名。
 - 重放保留双击、三击、拖选、Shift＋点；分开的两次单击重放时至少隔 600 ms，否则引擎算成双击。扣住点击前先提交正在组的字（`onPressHeld`）。
 - **崩后光标**：`get_view_position` 另带 `place`（段落或单元格连同前后文字），`restore_view_position{crashed,hold}` 只在文字对得上时放回。放不回，worker 就拒收编辑类命令（`inputHeldRefuses`），直到用户点一下正文；滚动条、工具栏不算。宿主显示 `editor.engineClickToType`。PPT 崩后一律先点一下。还没点就就地重载（AI 改文件、退回版本），拒收跟到新文档上（`retarget`；换成空白或只读文档就解除）。
 - **载入期间存下的按键**：平常打开、切换照旧补写；只有崩后重装（`_engineLostKeys`）不补写，字列在恢复提示里。两者别合并。
 - **第一次打开时引擎就没了**（存基准把引擎弄坏后自动重开，或页面没了）仍算平常打开：以 `_documentOpened`（文档真正显示过才置真）为界，之前 `remountEditor` 走 `keepHandoffForFirstOpen` 留住已打的字，不要求先点。别用 `ready` 判断，打开失败时它也是真。守卫：`tab-switch-input-isolation.test.mjs`；真引擎走查 `LOAD_HANG_ONLY=E node tests/lowa-e2e/load-hang.mjs`。
-- 回归：`npm run test:lowa-click-then-type`（真引擎）、`tests/lowa-unit/input-order.test.mjs`、`tests/lowa-unit/evict-handoff-interaction.test.mjs`。PDF 不走本引擎的输入路径。
+- 回归：`npm run test:lowa-click-then-type`（真引擎）、`tests/lowa-unit/input-order.test.mjs`、`tests/lowa-unit/input-not-lost-silently.test.mjs`、`tests/lowa-unit/evict-handoff-interaction.test.mjs`。PDF 不走本引擎的输入路径。

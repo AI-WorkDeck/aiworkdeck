@@ -14,6 +14,7 @@
 //    have focus stolen or keys buffered; shortcuts are never buffered for delayed replay.
 // 6. Dual-visible split panes stay unlocked for direct clicks while only the focused pane
 //    arms host-level handoff buffering.
+import { createTypingLedger } from '../../src/utils/unsavedTyping.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -529,7 +530,7 @@ function createPairedHostGuestHarness() {
       nextInputSwitchEpoch: () => (++ep),
       nowWallMs: () => performance.timeOrigin + performance.now(),
       isExternalInteractiveFocus: (a, b, o = {}) => isInteractiveFocusOutsideEditor(a, b, { ...o, document: doc, window: hw, checkModal: false }),
-      createTabInputHandoff,
+      createTabInputHandoff, createTypingLedger,
       document: doc, window: hw,
     }
     const opts = new Function(...Object.keys(env), body)(...Object.values(env))
@@ -618,6 +619,7 @@ function createPairedHostGuestHarness() {
         dead = true
         clearTimeout(stallTimer)
         clearTimeout(vm._handoffWaitTimer)
+        clearTimeout(vm._typingProbeTimer)
         vm._backendHealthDisposed = true
         guest.overlay.destroy()
         clearTimeout(vm._activeAckTimer)

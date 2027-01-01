@@ -24,21 +24,42 @@ const DEBUG = `
     try { const a = EXEC.sheet_get_active_cell(); if (a.success) s.active = a.address; } catch (e) {}
     try { s.body = xModel.getText().getString(); } catch (e) {}
     return s;
-  },`
+  },
+  debug_same(p) { self.__same = p.on ? holdSelection() : null; return { success: !p.on || !!self.__same }; },`
 const server = await startServer({ patchServed(url, body) {
-  if (url === '/office_thread.js') return Buffer.from(body.toString('utf8').replace('const EXEC = {', 'const EXEC = {' + DEBUG))
-  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(body.toString('utf8').replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_busy","debug_state"'))
+  if (url === '/office_thread.js') return Buffer.from(body.toString('utf8').replace('const EXEC = {', 'const EXEC = {' + DEBUG)
+    .replace('async get_click_seen(p) {', m => m + ' if (self.__same) goToPlace(self.__same);')) // Writer reports the click and keeps the selection
+  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(body.toString('utf8').replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_busy","debug_state","debug_same"'))
   return body
 } })
 const browser = await launchBrowser(await loadPuppeteer())
 const results = []
+let restore = async () => {} // after a failed case, so that the next one starts from the same document
 async function check(name, run) {
   if (only && !only.test(name)) return
   try { await run(); results.push(true); console.log('PASS ' + name) }
-  catch (e) { results.push(false); console.log('FAIL ' + name + '\n  ' + String(e && e.message || e).slice(0, 700)) }
+  catch (e) {
+    await restore().catch(x => console.log('  not put back: ' + x.message))
+    results.push(false); console.log('FAIL ' + name + '\n  ' + String(e && e.message || e).slice(0, 700)) }
+}
+// window.__toQt: presses and releases reach the engine's own listeners this many ms late, or not at all.
+function lateMouse() {
+  window.__toQt = { late: 0, drop: false, listeners: 0 }
+  // ahead of the editor's own listeners: a press it holds back goes no further
+  for (const t of ['keydown', 'mousedown']) window.addEventListener(t, e => { if (e.isTrusted) (window.__order ||= []).push([t, e.timeStamp]) }, true)
+  const add = EventTarget.prototype.addEventListener
+  EventTarget.prototype.addEventListener = function (type, fn, o) {
+    if (!/^mouse(down|up)$/.test(type) || this.id !== 'qtcanvas' || !/soffice/.test(new Error().stack)) return add.call(this, type, fn, o)
+    window.__toQt.listeners++
+    return add.call(this, type, function (e) {
+      if (window.__toQt.drop) return
+      if (window.__toQt.late) setTimeout(() => fn.call(this, e), window.__toQt.late)
+      else return fn.call(this, e)
+    }, o)
+  }
 }
 try {
-  const page = await openEditor(browser, { viewport: { width: 1200, height: 850 } })
+  const page = await openEditor(browser, { viewport: { width: 1200, height: 850 }, beforeLoad: lateMouse })
   const exec = (a, p = {}) => page.evaluate((a, p) => window.__loExecutor.executeCommand(a, p), a, p)
   const state = () => exec('debug_state')
   const settle = async () => { await page.evaluate(() => window.__loExecutor.whenIdle()); await pause(900); await page.evaluate(() => window.__loExecutor.whenIdle()) }
@@ -181,6 +202,157 @@ try {
     })
   }
 
+  // ---- the click reaches the engine late, or never, while a word is selected
+  const toQt = o => page.evaluate(o => Object.assign(window.__toQt, { late: 0, drop: false }, o), o)
+  const mark = async () => { // 'yjay' at the end of the line, selected with the keyboard; returns a point on it
+    await click(word); await settle(); await exec('ui_command', { name: 'line_end' })
+    await page.keyboard.type(' yjay', { delay: 60 }); await settle()
+    const at = await locate('yjay')
+    await exec('ui_command', { name: 'line_end' })
+    await page.keyboard.down('Shift'); for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft'); await page.keyboard.up('Shift'); await settle()
+    assert.equal((await state()).text, 'yjay', 'the word is selected')
+    return at
+  }
+  const marked = text.replace(LINES[1], LINES[1] + ' yjay')
+  const release = () => page.mouse.up().catch(() => {})
+  restore = async () => { await toQt({}); await track(false); await exec('debug_same', { on: false }); await release(); await settle(); await click(foxtrot); await settle(); await undoTo(body, text) }
+  await check('the test holds the mouse back in front of the engine', async () => {
+    assert.ok((await toQt({})).listeners >= 2)
+  })
+  for (const late of [300, 600, 1500]) for (const onWord of [true, false]) {
+    await check(`a click that arrives ${late} ms late, ${onWord ? 'on the selected word' : 'elsewhere'}: typing waits for it`, async () => {
+      const at = await mark(); await settle()
+      assert.equal((await state()).text, 'yjay')
+      await toQt({ late }); await click(onWord ? at : foxtrot); await page.keyboard.type('zjaz', { delay: 20 }); await pause(late + 300); await toQt({}); await settle()
+      const now = await body()
+      assert.equal(now.replace('zjaz', ''), marked, now); assert.match(now, onWord ? /yj?a?y?zjaz/ : /foxt[a-z]*zjaz/)
+      await undoTo(body, text)
+    })
+  }
+  await check('a click on the selected word that waited behind keys clears the selection', async () => {
+    const at = await mark(); await settle(); await page.keyboard.press('ArrowRight'); await settle()
+    await busy(2500)
+    await page.keyboard.down('Shift'); for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft'); await page.keyboard.up('Shift')
+    await click(at); await page.keyboard.type('zjaz', { delay: 20 }); await settle()
+    const now = await body()
+    assert.equal(now.replace('zjaz', ''), marked, now); await undoTo(body, text)
+  })
+  await check('a click that never arrives: nothing is written and the command says so; the next click works', async () => {
+    const at = await mark(); await settle()
+    await toQt({ drop: true }); await click(at); await page.keyboard.type('zjaz', { delay: 20 })
+    const r = await exec('insert_at_cursor', { text: 'q' })
+    assert.equal(r.code, 'INPUT_NOT_TAKEN'); await settle(); assert.equal(await body(), marked)
+    await page.keyboard.type('zz', { delay: 20 }); await settle(); assert.equal(await body(), marked, 'still nothing')
+    await toQt({}); await click(foxtrot); await page.keyboard.type('zjaz', { delay: 20 }); await settle()
+    const now = await body()
+    assert.equal(now.replace('zjaz', ''), marked); assert.match(now, /foxt[a-z]*zjaz/); await undoTo(body, text)
+  })
+  await check('button released outside the window while the press waits: the next click and typing work', async () => {
+    await click(foxtrot); await settle(); await busy(1500); await page.keyboard.press('ArrowLeft')
+    const mouse = (type, at, buttons) => cdp.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 })
+    await mouse('mousePressed', start, 1); await mouse('mouseMoved', { x: start.x + 30, y: start.y }, 1)
+    await mouse('mouseMoved', { x: start.x + 60, y: start.y + 60 }, 0); await settle()
+    await click(word); await page.keyboard.type('zjaz', { delay: 20 }); await settle()
+    const now = await body()
+    assert.equal(now.replace('zjaz', ''), text, now); assert.match(now, /cha?r?l?i?e?[a-z]*zjaz/); await undoTo(body, text)
+  })
+  // ---- typed between press and release, or handed over before a click that was made first (dev-board#3203)
+  const told = () => page.evaluate(() => {
+    if (!window.__told) { window.__told = []; window.addEventListener('message', e => { if (/^(input-error|typed-early|click-lost)$/.test(e.data?.type)) window.__told.push(e.data.type + ':' + (e.data.text || '')) }) }
+    return window.__told.splice(0)
+  })
+  await told()
+  const word4 = async (at, where) => { const now = await body(); assert.equal(now.replace('zjaz', ''), marked, now); assert.match(now, where); await undoTo(body, text) }
+  for (const ms of [0, 1500]) await check('pressed, typed, released 300 ms later: nothing selected is overwritten' + (ms ? ', the press waited behind a key' : ''), async () => {
+    const at = await mark()
+    if (ms) { await page.keyboard.press('ArrowRight'); await settle(); await busy(ms); await page.keyboard.down('Shift'); for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft'); await page.keyboard.up('Shift') }
+    await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.keyboard.type('zj', { delay: 8 }); await pause(ms + 300)
+    await page.keyboard.type('a', { delay: 8 }); await page.mouse.up(); await page.keyboard.type('z'); await settle()
+    await word4(at, /y?j?a?y?zjaz/)
+  })
+  await check('the button stays down while typing: refused and named after the limit, the selection stays', async () => {
+    const at = await mark(); await told()
+    await page.mouse.move(foxtrot.x, foxtrot.y); await page.mouse.down(); await page.keyboard.type('zj', { delay: 8 }); await pause(5600)
+    const said = await told(); await page.mouse.up(); await settle()
+    assert.equal(await body(), marked); assert.match(said.join(), /input-error/)
+    await click(foxtrot); await page.keyboard.type('zjaz', { delay: 8 }); await settle(); await word4(at, /foxt[a-z]*zjaz/)
+  })
+  await check('Writer reports the click and the selection is the same as before: the keys are refused, not written over it', async () => {
+    const at = await mark(); assert.equal((await exec('debug_same', { on: true })).success, true); await told()
+    await click(at); await page.keyboard.type('z'); await pause(2800)
+    const said = await told(); await settle(); assert.equal(await body(), marked); assert.match(said.join(), /input-error/)
+    await exec('debug_same', { on: false }); await click(foxtrot); await page.keyboard.type('zjaz', { delay: 8 }); await settle(); await word4(at, /foxt[a-z]*zjaz/)
+  })
+  // The browser takes the time of a mouse event from here, as it does from the system.
+  const stamped = async (at, before) => {
+    const timestamp = Date.now() / 1000 - before / 1000
+    for (const [type, buttons] of [['mousePressed', 1], ['mouseReleased', 0]]) await cdp.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', buttons, clickCount: 1, timestamp })
+  }
+  const order = () => page.evaluate(() => { const o = window.__order || []; window.__order = []; return o })
+  const swapped = async () => { const o = await order(), down = o.findIndex(e => e[0] === 'mousedown'); assert.ok(down > 0 && o.slice(0, down).every(e => e[1] > o[down][1]), 'made first, handed over last: ' + JSON.stringify(o)) }
+  for (const keys of ['z', 'zja']) await check(`clicked first, but "${keys}" is handed over before the click: it goes behind the click`, async () => {
+    const at = await mark(); await order()
+    await page.keyboard.type(keys); await stamped(foxtrot, 400); await swapped(); await page.keyboard.type('zjaz'.slice(keys.length)); await settle()
+    await word4(at, /foxt[a-z]*zjaz/)
+  })
+  await check('the same with nothing selected, and with tracked changes on', async () => {
+    for (const on of [false, true]) {
+      if (on) { await mark(); await track(true) } else { await click(word); await settle(); await exec('ui_command', { name: 'line_end' }); await settle() }
+      const was = await body(); await order()
+      await page.keyboard.type('zj'); await stamped(foxtrot, 400); await swapped(); await page.keyboard.type('az'); await settle()
+      const now = await body(); await track(false)
+      assert.equal(now.replace('zjaz', ''), was, now); assert.match(now, /foxt[a-z]*zjaz/); await undoTo(body, text)
+    }
+  })
+  await check('typed first over the selected word, then clicked elsewhere: the replacement stays', async () => {
+    for (const ms of [0, 1500]) {
+      await mark(); await order(); await told(); if (ms) await busy(ms)
+      await page.keyboard.type('z'); await pause(30); await click(foxtrot); await page.keyboard.type('q'); await settle()
+      const o = await order(); assert.ok(o[0][0] === 'keydown' && o[0][1] < o[1][1], JSON.stringify(o))
+      const now = await body()
+      assert.equal(now.replace('q', ''), marked.replace('yjay', 'z'), now); assert.match(now, /foxt[a-z]*q/); assert.deepEqual(await told(), []); await undoTo(body, text)
+    }
+  })
+  await check('six cells marked, clicked, and the letters handed over first: every cell keeps its text', async () => {
+    const was = await cellTexts()
+    for (const on of [false, true]) for (const before of [400, 0]) {
+      await place(outside); await page.keyboard.down('Shift'); await page.keyboard.press('ArrowUp'); await pause(80); await page.keyboard.press('ArrowUp'); await pause(80); await page.keyboard.press('ArrowLeft'); await page.keyboard.up('Shift'); await settle()
+      const range = (await state()).range || ''; assert.match(range, /^(A2:B4|B4:A2)$/, 'six cells: ' + range)
+      await track(on); await order()
+      if (before) { await page.keyboard.type('zj'); await stamped(first, before); await swapped(); await page.keyboard.type('az') }
+      else { await page.mouse.move(first.x, first.y); await page.mouse.down(); await page.keyboard.type('zj', { delay: 8 }); await page.mouse.up(); await page.keyboard.type('az') }
+      await settle(); await track(false)
+      const after = await cellTexts(); assert.equal(after.replace('zjaz', ''), was, after); assert.match(after, /a[a1]*zjaz[a1]*/); await undoTo(cellTexts, was)
+    }
+  })
+  // The host page hands over a letter that landed beside the document, with the wall clock time of the key and of its own last press.
+  await check('the first letter landed on the page around the document: in its place, or named, never over the selection', async () => {
+    const letter = (text, ago, press) => page.evaluate((text, ago, press) => window.postMessage({ __lo: 'lo-relay', type: 'host-key', key: text, text, at: Date.now() - ago, press: press ? Date.now() - press : 0 }, location.origin), text, ago, press)
+    const at = await mark(); await letter('z', 20, 300) // the click is on its way
+    await pause(60); assert.equal(await body(), marked, 'waits for the click')
+    await stamped(foxtrot, 150); await page.keyboard.type('jaz', { delay: 8 }); await settle(); await word4(at, /foxt[a-z]*zjaz/)
+    const again = await mark(); await stamped(foxtrot, 200); await page.keyboard.type('jaz'); await letter('z', 120, 400); await settle(); await word4(again, /foxt[a-z]*zjaz/)
+    await mark(); await told(); await letter('z', 20, 100); await pause(1500); await settle()
+    assert.equal(await body(), marked); assert.match((await told()).join(), /input-error:z/); await click(foxtrot); await settle(); await undoTo(body, text)
+  })
+  // The engine says which points it reports clicks for. Wrongly saying yes would refuse typing after a click there.
+  const hits = async (points, sure) => {
+    const c = await page.evaluate(() => { const r = document.getElementById('qtcanvas').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height } })
+    const out = []
+    for (const [fx, fy] of points) {
+      const n = (await state()).releases, p = { x: fx, y: fy * c.h / c.w, h: c.h / c.w }
+      const r = await exec('get_click_seen', { count: n + 1, points: [p] })
+      await page.mouse.click(c.x + c.w * fx, c.y + c.h * fy); await pause(250); await page.evaluate(() => window.__loExecutor.whenIdle())
+      const came = (await state()).releases - n
+      out.push({ at: fx + ',' + fy, says: r.missing, came })
+    }
+    console.log('  hits ' + out.map(o => `${o.at}:${o.says}/${o.came}`).join(' '))
+    assert.deepEqual(out.filter(o => o.says > 0 && !o.came), [], 'says it reports, but did not')
+    for (const at of sure) assert.equal(out.find(o => o.at === at).says, 1, 'not recognised: ' + at)
+  }
+  const GRID = [0.01, 0.1, 0.3, 0.5, 0.7, 0.9, 0.995].flatMap(x => [0.01, 0.2, 0.5, 0.8, 0.99].map(y => [x, y]))
+  await check('Word: the engine knows which clicks it reports', async () => { await hits(GRID, ['0.5,0.2', '0.5,0.5']); await exec('ui_command', { name: 'page_up' }); await settle() })
+
   // ---- how long from the click to the caret at the new place, engine idle
   await check('time from click to caret', async () => {
     const ms = []
@@ -256,6 +428,7 @@ try {
 
   const E = fileURLToPath(new URL('../../../scripts/eval/fixtures/', import.meta.url))
   // ---- Excel
+  restore = async () => { await toQt({}); await track(false); await release(); await settle() }
   const range = async a => JSON.stringify((await exec('sheet_read_range', { range: a })))
   await load('case-ledger.xlsx', fs.readFileSync(E + 'case-ledger.xlsx')); await settle()
   const canvas = await page.evaluate(() => { const c = document.getElementById('qtcanvas').getBoundingClientRect(); return { x: c.left, y: c.top, w: c.width, h: c.height } })
@@ -270,6 +443,31 @@ try {
     assert.match(JSON.stringify(r), /77/, 'typed in the clicked cell ' + to)
     await undoTo(() => range('A1:J40'), was)
   })
+  await check('Excel: a click that arrives late or never, several cells selected', async () => {
+    await click(p2); await settle(); const to = (await state()).active
+    const was = await range('A1:J40')
+    for (const late of [600, 0]) {
+      await click(p1); await settle(); await shiftUp(2); await settle()
+      await toQt(late ? { late } : { drop: true }); await click(p2); await page.keyboard.type('77', { delay: 20 }); await page.keyboard.press('Enter')
+      await pause(late + 300); await toQt({}); await settle()
+      if (!late) { assert.equal(await range('A1:J40'), was, 'nothing written'); continue }
+      assert.match(JSON.stringify(await exec('sheet_read_range', { range: to })), /77/, 'typed in the clicked cell ' + to)
+      await undoTo(() => range('A1:J40'), was)
+    }
+    await click(p2); await settle()
+  })
+  await check('Excel: clicked first, the digits handed over first: they go in the clicked cell', async () => {
+    await click(p2); await settle(); const to = (await state()).active, was = await range('A1:J40')
+    for (const before of [400, 0]) {
+      await click(p1); await settle(); await shiftUp(2); await settle(); await order()
+      if (before) { await page.keyboard.type('77'); await stamped(p2, before); await swapped(); await page.keyboard.type('8') }
+      else { await page.mouse.move(p2.x, p2.y); await page.mouse.down(); await page.keyboard.type('77', { delay: 8 }); await page.mouse.up(); await page.keyboard.type('8') }
+      await page.keyboard.press('Enter'); await settle()
+      assert.match(JSON.stringify(await exec('sheet_read_range', { range: to })), /778/, 'typed in the clicked cell ' + to)
+      await undoTo(() => range('A1:J40'), was)
+    }
+  })
+  await check('Excel: the engine knows which clicks it reports', async () => { await hits(GRID, ['0.5,0.5']); await click(p1); await settle() })
   await check('Excel: after a crash the cell is selected again; not known: a click first', async () => {
     await click(p1); await settle(); const cell = (await state()).active
     assert.equal((await reopen('d.xlsx')).restored, true); await settle()
@@ -293,6 +491,7 @@ try {
     await click(p1, { count: 2, delay: 30 }); await settle()
     assert.equal((await state()).releases, n + 3)
   })
+  await check('PPT: the engine knows which clicks it reports', async () => { await hits(GRID, []) })
 } finally { await browser.close(); server.close() }
 console.log(`${results.filter(Boolean).length}/${results.length} passed`)
 process.exit(!results.length || results.includes(false) ? 1 : 0)
