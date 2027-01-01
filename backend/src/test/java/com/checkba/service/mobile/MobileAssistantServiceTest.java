@@ -262,6 +262,49 @@ class MobileAssistantServiceTest {
         assertTrue(claimOut.contains("未核实"), "手机端没查却写经核实+法律结论也应标未核实：" + claimOut);
     }
 
+    /** dev-board#3050（手机端）：一条查到、另一条没查成，不带条号写「经核实」要标；两条都查到的不标。 */
+    @Test void mobileClaimWithoutArticleMarkedWhenOnlyOneOfTwoLookupsSucceeded() throws Exception {
+        enable();
+        var spec = ToolSpecification.builder().name("get_law_article").description("Synthetic").build();
+        when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, spec, null, false)));
+        var call584 = ToolExecutionRequest.builder().id("one584").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"584\"}").build();
+        var call585 = ToolExecutionRequest.builder().id("one585").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build();
+        for (boolean bothFound : new boolean[]{false, true}) {
+            when(tools.execute(eq("get_law_article"), anyString(), any())).thenAnswer(inv ->
+                    inv.getArgument(1, String.class).contains("584") ? new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十四条 损失赔偿额应当相当于因违约所造成的损失。", null, true)
+                            : bothFound ? new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十五条 约定的违约金过分高于造成的损失的，可以适当减少。", null, true)
+                            : new ToolRegistry.ToolResult("Error: [pkulaw_unavailable] 积分不足", null, false));
+            for (String answer : List.of("经核实，违约金过高的，可以请求法院酌减。",
+                    "Verified: under Chinese law, excessive liquidated damages may be reduced by a court.")) {
+                when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(List.of(call584, call585))), Response.from(AiMessage.from(answer)));
+                String out = service.chat(user, chat("查584和585")).get("answer").toString();
+                if (bothFound) assertEquals(answer, out, "两条都查到不应误标");
+                else assertTrue(out.contains("未核实") || out.contains("Unverified"), "有一条没查成应标未核实：" + out);
+            }
+        }
+    }
+
+    /** dev-board#3050（手机端）：回答太长放不下提醒时先截短回答，提醒不能丢；不用提醒的长回答不动。 */
+    @Test void mobileLongAnswerIsCutSoTheUnverifiedNoteStillFits() throws Exception {
+        enable();
+        for (String claim : List.of("按《民法典》第585条，违约金过高的，可以请求法院酌减。",
+                "Under Article 585 of the Civil Code, excessive liquidated damages may be reduced by a court.")) {
+            boolean en = claim.startsWith("Under");
+            String answer = claim + (en ? " Keep the delivery records." : "请保留送货记录。").repeat(4_000);
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(answer.substring(0, 23_995))));
+            String out = service.chat(user, chat("违约金过高怎么办")).get("answer").toString();
+            assertTrue(out.length() <= 24_000, "" + out.length());
+            assertTrue(out.startsWith(claim), out.substring(0, 80));
+            String tail = out.substring(out.length() - 400);
+            assertTrue(tail.contains(en ? "Not verified" : "未核实") && tail.contains("585"), tail);
+        }
+        String plain = "请保留送货记录。".repeat(2_990);
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(plain)));
+        assertEquals(plain, service.chat(user, chat("送货记录怎么留")).get("answer"));
+    }
+
     /** 正式复核必改 3 + 必改 2 + 小问题 4/6（手机端）：无条号「经核实」在未登录/余额用完/查无时全标（中英文），用户材料全不误标。 */
     @Test void mobileClaimWithoutArticleMarkedWhenNotSignedInNoCreditsOrNotFoundAndMaterialsUnmarked() throws Exception {
         enable();

@@ -172,8 +172,8 @@ public final class LawSourceDownPolicy {
                     + "|(?i)\\b(?:statutes?|statutory|statute\\s+database|legal\\s+database|(?<!governed\\s+by\\s|subject\\s+to\\s|applies\\s|applying\\s|chooses\\s|specifies\\s|states\\s)(?:prc|chinese)\\s+law|under\\s+law|by\\s+law|legal\\s+(?:basis|provisions?|rules?|authority|requirements?|standards?|effect|validity|obligation|remedy)|regulations?|judicial\\s+interpretations?|civil\\s+code|criminal\\s+law|company\\s+law|labor\\s+law|labour\\s+law|contract\\s+law|pkulaw|authoritative\\s+source)\\b");
     /** 法律结论（优先于合同/协议/约定/文件等一般材料词；仅在转述判决书/裁定书/裁决书/调解书所载时让位）。 */
     private static final Pattern LEGAL_CONCLUSION = Pattern.compile(
-            "法院(?:一般|通常|往往)|竞业限制(?:期限)?(?:最长|最多|不得|不能|超过)|没有效力|不受保护|法院(?:会|将|可|可以|应当|应|有权|不予|不会|予以|支持|驳回|认定|判令|判决|裁定|酌减|调整)|(?:请求|诉请)(?:人民)?法院|最高法|最高院|可以请求|有权请求|可请求|有权解除|可以解除|有权主张|可主张|有权要求|可以要求|可以调低|可调低|会调低|酌减|适当减少|调低|调整违约金|违约金过高|自始无效|无效|可撤销|效力待定|不发生效力|不具有法律效力|具有法律效力|法律约束力|构成违约|构成侵权|构成犯罪|构成欺诈|承担(?:法律|违约|侵权|赔偿|连带|补充|民事|刑事|行政)?责任|赔偿损失|赔偿金|返还财产|诉讼时效|除斥期间|上诉期|举证期限|强制执行|专属管辖|无管辖权|有管辖权|依法|不予支持|应当支持|予以支持|支持诉请|驳回诉请|不得超过|受法律保护|不受法律保护|强制性规定|连带责任|善意取得|表见代理|无权代理|不安抗辩|同时履行抗辩|代位权|撤销权|缔约过失|不当得利|无因管理|举证责任|经济补偿金|违法解除|二倍工资|双倍工资|工伤认定|保证期间"
-                    + "|(?i)\\b(?:(?:courts?|tribunals?)\\s+(?:may|will|can|would|shall|generally|typically|usually)|may\\s+(?:request|claim|seek|demand|terminate|rescind|reduce|adjust|be\\s+(?:reduced|adjusted|voided|rescinded|terminated))|can\\s+(?:be\\s+)?(?:reduced|adjusted|voided|rescinded|terminated)|will\\s+(?:reduce|adjust|uphold|dismiss|void|be\\s+(?:reduced|voided))|entitled\\s+to|legally\\s+binding|excessive|invalid|void|voidable|unenforceable|enforceable|null\\s+and\\s+void|breach\\s+of\\s+(?:contract|duty|fiduciary)|tort|liable|liability|claim\\s+damages|indemnif\\w+|statute\\s+of\\s+limitations?|limitation\\s+period|exclusive\\s+jurisdiction|mandatory\\s+(?:rule|provision|requirement)|joint\\s+and\\s+several|severance|wrongful\\s+termination|burden\\s+of\\s+proof|upheld|uphold|dismiss\\s+the\\s+claim|statutory\\s+cap|interest\\s+cap)\\b");
+            "法院(?:一般|通常|往往)|竞业限制(?:期限)?(?:最长|最多|不得|不能|超过)|没有效力|不受保护|法院(?:会|将|可|可以|应当|应|有权|不予|不会|予以|支持|驳回|认定|判令|判决|裁定|酌减|调整)|(?:请求|诉请)(?:人民)?法院|最高法|最高院|可以请求|有权请求|可请求|有权解除|可以解除|有权主张|可主张|有权要求|可以要求|可以调低|可调低|会调低|酌减|适当减少|调低|调整违约金|违约金过高|自始无效|无效|可撤销|效力待定|不发生效力|不具有法律效力|具有(?:同等)?法律效力|法律约束力|口头(?:约定|协议|合同|承诺)[^，,；;]{0,8}?(?:有效(?!期)|算数|有约束力)|构成违约|构成侵权|构成犯罪|构成欺诈|承担(?:法律|违约|侵权|赔偿|连带|补充|民事|刑事|行政)?责任|赔偿损失|赔偿金|返还财产|诉讼时效|除斥期间|上诉期|举证期限|强制执行|专属管辖|无管辖权|有管辖权|依法|不予支持|应当支持|予以支持|支持诉请|驳回诉请|不得超过|受法律保护|不受法律保护|强制性规定|连带责任|善意取得|表见代理|无权代理|不安抗辩|同时履行抗辩|代位权|撤销权|缔约过失|不当得利|无因管理|举证责任|经济补偿金|违法解除|二倍工资|双倍工资|工伤认定|保证期间"
+                    + "|(?i)\\b(?:(?:courts?|tribunals?)\\s+(?:may|will|can|would|shall|generally|typically|usually)|may\\s+(?:request|claim|seek|demand|terminate|rescind|reduce|adjust|be\\s+(?:reduced|adjusted|voided|rescinded|terminated))|can\\s+(?:be\\s+)?(?:reduced|adjusted|voided|rescinded|terminated)|will\\s+(?:reduce|adjust|uphold|dismiss|void|be\\s+(?:reduced|voided))|entitled\\s+to|legally\\s+binding|oral\\s+(?:agreements?|contracts?|promises?)\\s+(?:\\w+\\s+){0,3}(?:binding|valid)|excessive|invalid|void|voidable|unenforceable|enforceable|null\\s+and\\s+void|breach\\s+of\\s+(?:contract|duty|fiduciary)|tort|liable|liability|claim\\s+damages|indemnif\\w+|statute\\s+of\\s+limitations?|limitation\\s+period|exclusive\\s+jurisdiction|mandatory\\s+(?:rule|provision|requirement)|joint\\s+and\\s+several|severance|wrongful\\s+termination|burden\\s+of\\s+proof|upheld|uphold|dismiss\\s+the\\s+claim|statutory\\s+cap|interest\\s+cap)\\b");
     private static final Pattern SENTENCE_SPLIT = Pattern.compile(
             "[。！？!?\\n]+|(?<!\\b(?:Art|Sec|No|Mr|Ms|Dr|vs|Inc|Ltd|Co|p\\.a))\\.(?=\\s|$|<)");
     private static final Pattern SENTENCE_END = Pattern.compile(
@@ -230,6 +230,8 @@ public final class LawSourceDownPolicy {
     private List<CitedArticle> pendingUnverifiedCited = List.of();
     private String pendingLanguageSample = "";
     private boolean articleAttempted;
+    /** 不是按条号查的那些法规查询（law_search 等）失败或查无，之后也没再查成：同样算「有没查成的」（dev-board#3050）。 */
+    private boolean statuteSearchUnresolved;
 
     private final Set<ArticleKey> verifiedArticles = new HashSet<>();
     private final Set<String> verifiedBareNumbers = new HashSet<>();
@@ -324,6 +326,7 @@ public final class LawSourceDownPolicy {
             if (dbDoc != null && queried != null && headedWithAnotherArticle(output, queried.number())) dbDoc = null;
             if (dbDoc != null) {
                 lawLookupSucceeded = true;
+                statuteSearchUnresolved = false;
                 if (queried != null) {
                     failedArticles.removeIf(k -> k.sameAs(queried));
                     capSkipped.removeIf(k -> k.sameAs(queried));
@@ -338,10 +341,13 @@ public final class LawSourceDownPolicy {
                 if (cap) capSkipped.add(queried);
                 failedBareNumbers.add(queried.number());
                 verifiedBareNumbers.remove(queried.number());
+            } else {
+                statuteSearchUnresolved = true;
             }
             return;
         }
 
+        if (toolName.startsWith("law_search")) statuteSearchUnresolved = dbDoc == null;
         if (dbDoc != null) {
             lawLookupSucceeded = true;
             recordVerifiedFromDoc(dbDoc, false);   // fromDatabase 已只留带条文正文的条号（#3050 第六轮 B1）
@@ -370,6 +376,7 @@ public final class LawSourceDownPolicy {
     /** 成功读取国家法律法规数据库等官方法律网页：记为查成功并收录其中的法条（不覆盖显式单条查询失败除非网页确实载有该条）。 */
     synchronized void noteOfficialPageRead(String output) {
         lawLookupSucceeded = true;
+        statuteSearchUnresolved = false;
         if (output == null || output.isBlank()) return;
         recordVerifiedFromDoc(LegalSourceCheck.fromOfficialPage(output), true);   // 只列条号的网页不算（#3050 第六轮 B1）
     }
@@ -418,6 +425,13 @@ public final class LawSourceDownPolicy {
             return failedArticles.stream().anyMatch(f -> f.number().equals(item.article()) && LegalSourceCheck.sameLaw(f.law(), item.law()));
         }
         return failedBareNumbers.contains(item.article());
+    }
+
+    /** 出处提醒用：这一条本轮已经查到原文（没有法名的看裸条号）。 */
+    synchronized boolean isLookedUp(LegalSourceCheck.Item item) {
+        if (item == null || item.article() == null || isExplicitlyFailed(item)) return false;
+        if (item.law() == null) return verifiedBareNumbers.contains(item.article());
+        return verifiedArticles.stream().anyMatch(v -> v.number().equals(item.article()) && LegalSourceCheck.sameLaw(v.law(), item.law()));
     }
 
     synchronized boolean hasFailedArticles() {
@@ -472,6 +486,7 @@ public final class LawSourceDownPolicy {
         down = true;
         if (toolName != null && LegalSourceCheck.isLegalDatabase(toolName)) {
             lawLookupAttempted = true;
+            if (toolName.startsWith("law_search")) statuteSearchUnresolved = true;
             if ("get_law_article".equals(toolName)) {
                 ArticleKey queried = parseGetLawArticleKey(argsJson);
                 if (queried != null) {
@@ -636,6 +651,38 @@ public final class LawSourceDownPolicy {
         return false;
     }
 
+    /** 本轮有的法规查到了、有的没查成。 */
+    private boolean partlyLookedUp() {
+        return lawLookupSucceeded && (!failedArticles.isEmpty() || statuteSearchUnresolved);
+    }
+
+    /**
+     * 没点条号却写了「经核实」的说法，这一轮该不该标未核实（桌面与手机端同一口径，dev-board#3050）：
+     * 一次没查成的按 {@link #hasUnverifiedLegalClaim}；查成一部分的见 {@link #hasPartialClaim}；全部查成的不标。
+     */
+    public synchronized boolean hasUnverifiedClaim(String answer) {
+        if (!lawLookupSucceeded) return hasUnverifiedLegalClaim(answer, isStrictAmbiguous());
+        return partlyLookedUp() && hasPartialClaim(answer);
+    }
+
+    /**
+     * 查成一部分时：整篇没点条号的，从严；点了条号的，只看哪一句写了「经核实」、自己下了法律结论，本句和下一句都没点条号，
+     * 说的又不是点了条号的那几句已经说过的结论（那是在复述查到的条文）。
+     */
+    private static boolean hasPartialClaim(String answer) {
+        if (!citesStatute(answer)) return hasUnverifiedLegalClaim(answer, true);
+        List<String> sentences = java.util.Arrays.stream(SENTENCE_SPLIT.split(answer)).filter(t -> !t.isBlank()).toList();
+        String cited = String.join("\n", sentences.stream().filter(LawSourceDownPolicy::citesStatute).toList());
+        for (int i = 0; i < sentences.size(); i++) {
+            String sentence = sentences.get(i);
+            if (citesStatute(sentence) || i + 1 < sentences.size() && citesStatute(sentences.get(i + 1))) continue;
+            if (UNVERIFIED_MARK.matcher(sentence).find() || !hasUnverifiedLegalClaim(sentence, false)) continue;
+            List<String> conclusions = LEGAL_CONCLUSION.matcher(sentence).results().map(java.util.regex.MatchResult::group).toList();
+            if (!conclusions.isEmpty() && conclusions.stream().noneMatch(cited::contains)) return true;
+        }
+        return false;
+    }
+
     /**
      * 网页查询准入。返回 null = 放行（并计数）；非 null = 不执行，把返回文本当作工具结果回给模型。
      * 未进入不可用态或不是网页查询工具时恒放行、不计数。
@@ -796,9 +843,9 @@ public final class LawSourceDownPolicy {
                                 + "and explicitly correct any earlier claim of verification.");
             }
         }
-        // 查到了一部分、另一部分查询失败或查无，回答又没点出条号却写了「经核实」：也要更正（dev-board#3050）
-        boolean partial = lawLookupSucceeded && !failedArticles.isEmpty() && !citesStatute(answer);
-        if ((!lawLookupSucceeded || partial) && hasUnverifiedLegalClaim(answer, isStrictAmbiguous())) {
+        // 查到了一部分、另一部分查询失败或查无，回答没点条号却写了「经核实」：也要更正（dev-board#3050）
+        if (hasUnverifiedClaim(answer)) {
+            boolean partial = partlyLookedUp();
             finalReminded = true;
             pendingCorrection = true;
             pendingClaimOnly = true;
@@ -883,7 +930,8 @@ public final class LawSourceDownPolicy {
             pendingCapDisplays = List.of();
             pendingNeverCalled = false;
             boolean marked = UNVERIFIED_MARK.matcher(answer).find();
-            boolean stillClaims = claimOnly ? hasUnverifiedLegalClaim(answer, true) : claimsVerified(answer);
+            boolean stillClaims = partial ? hasPartialClaim(answer)
+                    : claimOnly ? hasUnverifiedLegalClaim(answer, true) : claimsVerified(answer);
             boolean hasLoginReason = down || !notOfferedNotSignedIn || NOT_SIGNED_IN_REASON.matcher(answer).find();
             // 逐条看：别处有一个「未核实」不替仍未标的那一条作保（dev-board#3050）
             List<String> stillUnmarked = marked ? stillUnmarked(answer, unverifiedCited) : unverified;
@@ -925,8 +973,8 @@ public final class LawSourceDownPolicy {
     }
 
     /**
-     * 交给出处提醒的带条号引用里，出处提醒没有拿定的那几条（没找完、账记满了、交办运行不出出处提醒）：在正文补「未核实」。
-     * decided：出处提醒已经拿定的引用（点了名的、在文件里找到出处的），这些不再说。没有要补的就是 null；取一次即清空。
+     * 交给出处提醒的带条号引用里，出处提醒没有看过的那几条（没有案件文件服务）：在正文补「未核实」。
+     * decided：出处提醒已经说过的引用（点了名的、找到出处的、说了没核对完的），这些不再说。没有要补的就是 null；取一次即清空。
      */
     public synchronized String deferredNotice(Collection<LegalSourceCheck.Item> decided) {
         List<CitedArticle> left = deferredCited.stream().filter(c -> decided == null || decided.stream().noneMatch(i ->
@@ -943,8 +991,9 @@ public final class LawSourceDownPolicy {
                 : fallbackNotice(sample, !down && notOfferedNotSignedIn, !down && !notOfferedNotSignedIn, named);
     }
 
-    /** 手机端无具体条号但写了核实宣称时的末段提醒（按本轮未下发工具 / 法源不可用 / 未查成区分文案）。 */
+    /** 手机端无具体条号但写了核实宣称时的末段提醒（按本轮只查成一部分 / 未下发工具 / 法源不可用 / 未查成区分文案）。 */
     public synchronized String mobileClaimFallbackNotice(String languageSample) {
+        if (partlyLookedUp()) return partialFailureNotice(languageSample).stripLeading();
         return fallbackNotice(languageSample, !down && notOfferedNotSignedIn, !down && !notOfferedNotSignedIn, List.of()).stripLeading();
     }
 
