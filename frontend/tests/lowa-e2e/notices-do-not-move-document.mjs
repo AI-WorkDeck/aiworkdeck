@@ -157,7 +157,7 @@ function installNotices() {
   const ed = window.__ed, host = window.__host, writer = ed.file.fileType === 'docx', long = '这一句很长，窄的地方放不下，要换行或省略。'.repeat(8)
   const settle = ms => new Promise(r => setTimeout(r, ms))
   const quiet = { ready: true, chromeInitialized: true, docLoadFailed: false, dirty: false, saving: false, savedThisSession: false, statusKey: 'ready', localSaveReason: '',
-    officeLossWaiting: false, officeLossFindings: [], authorPromptNeeded: false, engineNotice: '', engineSilent: false, engineWordsMissing: false, openNotice: null, openNoticeClosed: false, revisionsNotShown: false, inputError: '', diskConflictCopyName: '', textLossCopyName: '', staleItems: [] }
+    officeLossWaiting: false, officeLossFindings: [], authorPromptNeeded: false, engineNotice: '', engineSilent: false, engineSilentLong: false, engineWordsMissing: false, openNotice: null, openNoticeClosed: false, revisionsNotShown: false, inputError: '', diskConflictCopyName: '', textLossCopyName: '', staleItems: [] }
   const set = patch => Object.assign(ed, patch)
   const kept = async (original, drafts) => { document.cookie = `kept=original=${original}&drafts=${drafts}`; await ed.$refs.officeRecoveryBar.refresh() }
   const revision = id => ({ id, fileId: 1, source: 'mcp', createdAt: '2027-01-01T02:00:00Z', edits: [{ find: '三十日', replace: '十五日' }] })
@@ -180,7 +180,7 @@ function installNotices() {
       ['assignment-draft', '.adb', [() => draft({ entry: { id: 5 } }), () => draft({ actionError: long }), () => draft({ entry: null, actionError: '', settled: { decision: 'IGNORED', entry: { id: 5 } } }), () => draft({ entry: null })]],
       ['author-prompt', '.libre-author-prompt', [() => set({ authorPromptNeeded: true }), () => set({ authorPromptError: long }), () => set({ authorPromptNeeded: false, authorPromptError: '' })]],
     ] : []),
-    ['engine silent', '.libre-engine-silent', [() => set({ engineSilent: true }), () => set({ engineWordsMissing: true }), () => set({ engineSilent: false, engineWordsMissing: false })]],
+    ['engine silent', '.libre-engine-silent', [() => set({ engineSilent: true }), () => set({ engineSilentLong: true }), () => set({ engineWordsMissing: true }), () => set({ engineSilent: false, engineSilentLong: false, engineWordsMissing: false })]],
     ['engine', '.libre-engine-notice', [() => set({ engineNotice: '编辑器已重新打开' }), () => set({ engineNotice: long }), () => set({ engineNotice: '' })]],
     ['open-notice', '.libre-open-notice', [() => set({ openNotice: { kinds: ['comment'] } }), () => set({ openNotice: { kinds: ['text', 'revision', 'comment', 'link', 'picture', 'toc'], savedBefore: true } }), () => set({ openNotice: null })]],
     ['restart-tasks', '.restart-recovery, .status-bar .status-item', [() => { host.restartPendingTasks = [{ conversationId: 'a' }] }, () => { host.restartPendingTasks = 'abcdefghijklmnopq'.split('').map(conversationId => ({ conversationId })) }, () => { host.restartPendingTasks = [] }]],
@@ -275,6 +275,20 @@ try {
         const r = await clickWhile(page, frame, () => page.evaluate((n, at) => window.__qa.step(n, at), name, i))
         check(!r.selected && !r.lost, `${kind} ${name} ${['appears', 'changes'][i] || 'goes'} under a plain click: nothing selected, nothing replaced` + (r.selected ? `, selected ${JSON.stringify(r.selected.slice(0, 30))}, ${r.lost} letters lost` : ''))
       }
+    }
+
+    // a minute without an answer: that the file can be closed and opened again can be read, whole or after "details"
+    for (const width of [1280, 760, 520]) {
+      await page.setViewport({ width, height: 800 })
+      const read = await page.evaluate(async () => {
+        window.__qa.quiet(); Object.assign(window.__ed, { engineSilent: true, engineSilentLong: true }); await new Promise(r => setTimeout(r, 150))
+        const start = window.__qa.place(), last = () => { const el = document.querySelector('.libre-engine-silent'), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let node, n; while ((n = walk.nextNode())) if (n.data.trim()) node = n
+          const range = document.createRange(); range.setStart(node, node.data.length - 2); range.setEnd(node, node.data.length - 1); const r = range.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }
+        const closed = last(), more = document.querySelector('.enr-more'); if (!closed) more?.click(); await new Promise(r => setTimeout(r, 150))
+        const open = last(); if (!closed) more?.click(); return { closed, open, moved: window.__qa.place() !== start }
+      })
+      check(read.open && !read.moved && (width < 1280 || read.closed), `${kind} at ${width}: a minute without an answer, the end of the notice can be read ${JSON.stringify(read)}`)
+      await page.screenshot({ path: path.join(out, `${kind}-silent-minute-${width}.png`) })
     }
 
     // the editor is not responding, and one more: both are on the line, each readable

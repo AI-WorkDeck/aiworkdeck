@@ -127,6 +127,7 @@ export default {
   "engineUnsavedLost": "Änderungen nach dem letzten Speichern konnten nicht wiederhergestellt werden – bitte prüfen und erneut vornehmen.",
   "engineWordsUnsure": "Was Sie in den letzten Sekunden eingegeben haben, wurde möglicherweise nicht gespeichert – bitte prüfen.",
   "engineSilent": "Der Editor reagiert nicht. Bitte halten Sie kurz inne. Was Sie gerade eingegeben haben, wurde möglicherweise nicht gespeichert.",
+  "engineSilentClose": "Wenn er weiterhin nicht reagiert, können Sie diese Datei schließen und erneut öffnen. Noch nicht gespeicherter Text geht dabei verloren.",
   "engineWordsCheck": "Der Editor reagiert wieder, aber ein Teil Ihrer letzten Eingaben wurde nicht gespeichert. Bitte prüfen Sie den zuletzt eingegebenen Abschnitt.",
   "engineWordsLostCount": "Zuletzt eingegebene, nicht gespeicherte Zeichen: {count}. Bitte prüfen und erneut eingeben.",
   "engineWordsLost": "Was Sie eingegeben haben, während der Editor nicht reagierte, wurde nicht gespeichert. Bitte prüfen und ergänzen Sie den zuletzt eingegebenen Abschnitt.",

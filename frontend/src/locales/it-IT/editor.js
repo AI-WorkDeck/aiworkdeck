@@ -127,6 +127,7 @@ export default {
   "engineUnsavedLost": "Le modifiche successive all’ultimo salvataggio non sono state recuperate: verificale e ripetile.",
   "engineWordsUnsure": "Il testo digitato negli ultimi secondi potrebbe non essere stato salvato. Verificare.",
   "engineSilent": "L’editor non risponde. Si prega di fermarsi un momento. Il testo appena digitato potrebbe non essere stato salvato.",
+  "engineSilentClose": "Se continua a non rispondere, può chiudere questo file e riaprirlo. Il testo non ancora salvato andrà perso.",
   "engineWordsCheck": "L’editor risponde di nuovo, ma parte del testo appena digitato non è stata salvata. Controllare l’ultimo passaggio digitato.",
   "engineWordsLostCount": "Ultimi caratteri digitati non salvati: {count}. Controllare e digitarli di nuovo.",
   "engineWordsLost": "Il testo digitato mentre l’editor non rispondeva non è stato salvato. Controllare l’ultimo passaggio digitato e completare ciò che manca.",

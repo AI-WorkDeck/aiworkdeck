@@ -128,6 +128,7 @@ export default {
   engineUnsavedLost: 'Changes made after the last save could not be recovered — please check and redo them.',
   engineWordsUnsure: 'The last few seconds of typing may not have been saved — please check.',
   engineSilent: 'The editor is not responding. Please stop typing for a moment. What you just typed may not have been saved.',
+  engineSilentClose: 'If it still does not respond, you can close this file and open it again. Text not saved yet will be lost.',
   engineWordsCheck: 'The editor is responding again, but some of what you just typed was not saved. Please check the last passage you typed.',
   engineWordsLostCount: 'The last {count} character you typed was not saved. Please check and type it again. | The last {count} characters you typed were not saved. Please check and type them again.',
   engineWordsLost: 'What you typed while the editor was not responding was not saved. Please check the last passage you typed and add what is missing.',

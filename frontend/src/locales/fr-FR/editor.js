@@ -127,6 +127,7 @@ export default {
   "engineUnsavedLost": "Les modifications effectuées après le dernier enregistrement n’ont pas pu être récupérées : vérifiez et refaites-les.",
   "engineWordsUnsure": "Le texte saisi au cours des dernières secondes n’a peut-être pas été enregistré. Veuillez vérifier.",
   "engineSilent": "L’éditeur ne répond pas. Veuillez patienter un instant. Ce que vous venez de saisir n’a peut-être pas été enregistré.",
+  "engineSilentClose": "S’il ne répond toujours pas, vous pouvez fermer ce fichier puis le rouvrir. Le texte non encore enregistré sera perdu.",
   "engineWordsCheck": "L’éditeur répond à nouveau, mais une partie de votre dernière saisie n’a pas été enregistrée. Veuillez vérifier le dernier passage saisi.",
   "engineWordsLostCount": "Derniers caractères saisis non enregistrés : {count}. Veuillez vérifier et les saisir à nouveau.",
   "engineWordsLost": "Ce que vous avez saisi pendant que l’éditeur ne répondait pas n’a pas été enregistré. Veuillez vérifier le dernier passage saisi et le compléter.",

@@ -29,7 +29,7 @@ const scope = { ...barriers, ...loadFailure, ...watch, createEngineWatch: () => 
   uni: { $emit() {}, showToast() {} }, host: { zetaoffice: { getEditor: async () => { if (scope.failMount) throw new Error('no page'); return {} } } } }
 const options = new Function(...Object.keys(scope), body)(...Object.values(scope))
 
-const settle = () => new Promise(r => setTimeout(r, 5))
+const settle = (ms = 5) => new Promise(r => setTimeout(r, ms))
 function editor(answer = () => ({ success: true }), extra = {}) {
   const vm = { ready: true, file: { id: 7, name: 'a.docx', fileType: 'docx', fileSize: 9 }, projectId: 1, active: true, canWrite: true, docKind: 'writer', statusKey: 'ready',
     dirty: false, saving: false, engineNotice: '', chromeInitialized: true, engineLoss: null, stuck: false, bootPct: 0, bootCap: 0, bootStageKey: '', dlLoaded: 0,
@@ -39,6 +39,7 @@ function editor(answer = () => ({ success: true }), extra = {}) {
   const subs = new Set()
   const transport = { subscribe: fn => { subs.add(fn); return () => subs.delete(fn) },
     send: msg => { if (msg.type !== 'exec') return; vm.asked.push(msg.action); const r = answer(msg, vm); if (r !== undefined) setTimeout(() => vm.say({ type: 'result', reqId: msg.reqId, result: r }), 0) } }
+  vm.transport = transport
   vm.say = m => { for (const s of [...subs]) s({ __lo: 'lo-relay', ...m }) }
   Object.assign(vm, { log: [], appendLog(m) { vm.log.push(m) }, scheduleAutoSave() {}, announceDocActivity() {}, probeTyping: async () => {} }, extra)
   mounted.push(vm)
@@ -51,15 +52,15 @@ function editor(answer = () => ({ success: true }), extra = {}) {
 }
 // lets s seconds pass the way they do in the app: a look every second
 async function pass(vm, s, each = () => {}) {
-  for (let i = 0; i < s; i++) { clock += 1000; vm.watchEngine(); await settle(); await each(i) }
+  for (let i = 0; i < s; i++) { clock += 1000; vm.watchEngine(); await settle(1); await each(i) }
 }
 const key = vm => vm.say({ type: 'user-input', edit: true })
 const guestTimedOut = { success: false, code: 'EDITOR_RESULT_TIMEOUT', outcomeUnknown: true }
 
-test('a key is typed and the engine never answers again: noticed once, after a minute, not before', async () => {
+test('a key is typed and the engine never answers again: noticed once, after five minutes, not before', async () => {
   const vm = editor(() => undefined)
   key(vm)
-  await pass(vm, 55)
+  await pass(vm, 295)
   assert.deepEqual(vm.gone, [])
   await pass(vm, 60)
   assert.equal(vm.gone.length, 1)
@@ -68,7 +69,7 @@ test('a key is typed and the engine never answers again: noticed once, after a m
 test('the page saying "timed out" is not the engine answering', async () => {
   const vm = editor(() => guestTimedOut)
   key(vm)
-  await pass(vm, 70)
+  await pass(vm, 310)
   assert.equal(vm.gone.length, 1)
 })
 
@@ -77,19 +78,20 @@ test('the page saying "timed out" late is not a sign of life either', async () =
   const vm = editor(() => undefined, { _fileWorkMs: 2000 })
   key(vm)
   vm.executor.executeCommand('export_document', {})
-  await pass(vm, 70, async i => {
+  await pass(vm, 310, async i => {
     vm.late('get_ui_state', guestTimedOut)
   })
   assert.equal(vm.gone.length, 1)
 })
 
+// What a command in hand buys shows in the question before closing; the five minutes are longer than nearly all of them.
 test('a small question on a stopped engine does not buy it three minutes', async () => {
   for (const action of ['get_selection', 'get_cursor_context', 'get_formatting']) {
     const vm = editor(() => undefined, { _fileWorkMs: 2000 })
     key(vm)
     vm.executor.executeCommand(action, {})
-    await pass(vm, 65)
-    assert.equal(vm.gone.length, 1, action)
+    await pass(vm, 25)
+    assert.equal(vm.engineSilentForClose(), true, action)
   }
 })
 
@@ -97,15 +99,15 @@ test('reading the whole text: the full time at first, then by how long it took o
   let stopped = true
   const first = editor(() => undefined)
   first.executor.executeCommand('get_document_text', {})
-  await pass(first, 175)
-  assert.deepEqual(first.gone, [])
+  await pass(first, 115)
+  assert.equal(first.engineSilentForClose(), false)
   const vm = editor(() => stopped ? undefined : { success: true, text: 'a' }, { _fileWorkMs: 2000 })
   stopped = false
   await vm.executor.executeCommand('get_document_text', {})
   stopped = true
   vm.executor.executeCommand('get_document_text', {})
-  await pass(vm, 65)
-  assert.equal(vm.gone.length, 1)
+  await pass(vm, 25)
+  assert.equal(vm.engineSilentForClose(), true)
 })
 
 test('a long command that was answered leaves no long wait to what was asked after it', async () => {
@@ -113,8 +115,8 @@ test('a long command that was answered leaves no long wait to what was asked aft
   const done = vm.executor.executeCommand('sheet_sort_range', {})
   key(vm)
   await done
-  await pass(vm, 65)
-  assert.equal(vm.gone.length, 1)
+  await pass(vm, 25)
+  assert.equal(vm.engineSilentForClose(), true)
 })
 
 test('an engine that answers is left alone, and an idle one is not even asked', async () => {
@@ -139,7 +141,7 @@ test('a key typed after a command was sent is not covered by its answer', async 
   const vm = editor((msg, v) => { if (msg.action !== 'list_styles') return undefined; reply = () => v.say({ type: 'result', reqId: msg.reqId, result: { success: true } }) })
   vm.executor.executeCommand('list_styles', {})
   key(vm); reply()
-  await pass(vm, 70)
+  await pass(vm, 310)
   assert.equal(vm.gone.length, 1)
 })
 
@@ -147,14 +149,14 @@ test('working signs keep it alive: progress, reported changes', async () => {
   for (const sign of [{ type: 'progress', reqId: 'x', done: 1, total: 9 }, { type: 'modified' }]) {
     const vm = editor(() => undefined)
     key(vm)
-    await pass(vm, 300, () => vm.say(sign))
+    await pass(vm, 400, () => vm.say(sign))
     assert.deepEqual(vm.gone, [], sign.type)
   }
 })
 
 test('keys pressed on a stopped engine: the page still reports the caret, and that hides nothing', async () => {
   const vm = editor(() => undefined)
-  await pass(vm, 70, () => { key(vm); vm.say({ type: 'selection' }) })
+  await pass(vm, 310, () => { key(vm); vm.say({ type: 'selection' }) })
   assert.equal(vm.gone.length, 1)
 })
 
@@ -167,8 +169,8 @@ test('the question before closing says when the file on disk was saved, and that
 
 test('a long command may use its whole budget and more; then it counts as stopped', async () => {
   const vm = editor(() => undefined)
-  vm.executor.executeCommand('sheet_sort_range', {})
-  await pass(vm, 175)
+  vm.executor.executeCommand('compare_docx_files', {})
+  await pass(vm, 355)
   assert.deepEqual(vm.gone, [])
   await pass(vm, 10)
   assert.equal(vm.gone.length, 1)
@@ -176,9 +178,9 @@ test('a long command may use its whole budget and more; then it counts as stoppe
 
 test('a file that is slow to open or export is given in proportion', async () => {
   {
-    const vm = editor(() => undefined, { _fileWorkMs: 40000 })
+    const vm = editor(() => undefined, { _fileWorkMs: 80000 })
     key(vm)
-    await pass(vm, 155)
+    await pass(vm, 315)
     assert.deepEqual(vm.gone, [])
     await pass(vm, 10)
     assert.equal(vm.gone.length, 1)
@@ -191,13 +193,13 @@ test('once silent for a while and then answering: from then on this file is give
   let up = false
   const vm = editor(() => (up ? { success: true } : undefined))
   key(vm)
-  await pass(vm, 50) // asked after two, so 48 seconds without an answer
+  await pass(vm, 100) // asked after two, so 98 seconds without an answer
   up = true
   vm.say({ type: 'modified' }); vm._engineAsked = false
   await vm.executor.executeCommand('get_ui_state', {}, { background: true })
   up = false
   key(vm)
-  await pass(vm, 185)
+  await pass(vm, 385)
   assert.deepEqual(vm.gone, [])
   await pass(vm, 10)
   assert.equal(vm.gone.length, 1)
@@ -249,7 +251,9 @@ test('a key pressed just before the look is not a second of silence', async () =
 test('autosave waiting on a stopped engine does not hide it once an export was timed', async () => {
   const vm = editor(() => undefined, { _fileWorkMs: 900 })
   vm.executor.executeCommand('export_document', {})
-  await pass(vm, 65)
+  await pass(vm, 25)
+  assert.equal(vm.engineSilentForClose(), true)
+  await pass(vm, 285)
   assert.equal(vm.gone.length, 1)
 })
 
@@ -287,7 +291,7 @@ test('not watched while the file is still opening, failed to open, or runs in th
   for (const o of [{ ready: false }, { docLoadFailed: true }, { _nativeSurface: {} }]) {
     const vm = editor(() => undefined, o)
     key(vm)
-    await pass(vm, 200)
+    await pass(vm, 310)
     assert.deepEqual(vm.gone, [], JSON.stringify(o))
   }
 })
@@ -295,7 +299,7 @@ test('not watched while the file is still opening, failed to open, or runs in th
 test('noticed: same as a crash, and says the last words may be missing', async () => {
   const vm = editor(() => undefined, { realRecovery: true, remountEditor: async () => { vm.remounts++; vm.ready = false } })
   key(vm)
-  await pass(vm, 70)
+  await pass(vm, 310)
   assert.equal(vm.remounts, 1)
   assert.equal(vm.engineLoss.unsure, true)
 })
@@ -457,6 +461,53 @@ test('the engine stops: "saved" goes after three seconds, after ten the user is 
   vm.saving = false; vm._typing.confirm(seq); await pass(vm, 1)
   assert.equal(vm.engineSilent, false); assert.equal(bar(vm), 'saved')
 })
+// Measured on a 150-page contract with 4200 changes: three minutes without an answer, then everything arrived. Opening it
+// again at one minute lost the words (0.99.0 had no such rule).
+test('three minutes without an answer, then it comes back: not opened again, the words are saved, and both sentences go together', async () => {
+  let up = false
+  const vm = typist(() => (up ? { success: true } : undefined), { realRecovery: true, remountEditor: async () => { vm.remounts++; vm.ready = false } })
+  const told = () => options.computed.engineSilentText.call(vm)
+  vm.type('abcde')
+  await pass(vm, 58); assert.equal(vm.engineSilent, true); assert.equal(told(), 'editor.engineSilent')
+  await pass(vm, 3); assert.equal(told(), 'editor.engineSilent editor.engineSilentClose')
+  await pass(vm, 119); assert.equal(vm.remounts, 0); assert.equal(bar(vm), 'notResponding')
+  up = true
+  const seq = vm._typing.seq()
+  vm.say({ type: 'modified' }); vm._engineAsked = false; vm.dirty = true
+  await pass(vm, 3); assert.equal(told(), 'editor.engineSilent editor.engineSilentClose', 'not saved yet')
+  vm.dirty = false; vm._typing.confirm(seq); await pass(vm, 1)
+  assert.equal(vm.engineSilent, false); assert.equal(vm.engineSilentLong, false); assert.equal(bar(vm), 'saved')
+  assert.equal(vm.remounts, 0); assert.equal(vm.engineNotice, '')
+  // from then on this file is known to be slow; the user is still told within a minute, not after twice three minutes
+  up = false; vm._engineAsked = false; vm.type('f'); await pass(vm, 61)
+  assert.equal(vm.engineSilent, true)
+})
+test('it never comes back: opened again at five minutes, and what may be missing is said', async () => {
+  const vm = typist(() => undefined, { realRecovery: true, saving: true, remountEditor: async () => { vm.remounts++; vm.ready = false } })
+  vm.type('abc') // a save was on its way: nobody can say whether the words are in it
+  await pass(vm, 298); assert.equal(vm.remounts, 0)
+  await pass(vm, 4); assert.equal(vm.remounts, 1); assert.equal(vm.engineSilentLong, false)
+  vm.saving = false; vm.ready = true; vm.statusKey = 'ready'
+  await vm.afterEngineRenewed()
+  assert.match(vm.engineNotice, /editor\.engineWordsUnsure/)
+})
+test('the engine process is gone: opened again at once, no matter how long silence is waited for', async () => {
+  for (const crash of ['page', 'engine']) {
+    const on = {}
+    const vm = typist(() => undefined, { realRecovery: true, _endpointUp: true, remountEditor: async () => { vm.remounts++; vm.ready = false } })
+    vm.type('abc'); await pass(vm, 1)
+    const before = clock
+    if (crash === 'engine') vm.say({ type: 'engine-failed' })
+    else {
+      const wv = { addEventListener: (name, fn) => { on[name] = fn }, setAttribute() {}, style: {} }
+      Object.assign(globalThis, { document: { createElement: () => wv }, webviewTransport: () => vm.transport })
+      try { vm.createWebview({}) } finally { delete globalThis.document; delete globalThis.webviewTransport }
+      vm.webviewEl = wv
+      on['render-process-gone']({ details: { reason: 'crashed' } })
+    }
+    assert.equal(vm.remounts, 1, crash); assert.equal(clock, before, 'in the same moment')
+  }
+})
 test('it answers again and what was typed is not in the text: the notice stays and says to check, nothing says saved', async () => {
   let up = false
   const vm = typist(msg => (!up ? undefined : msg.action === 'get_doc_kind' ? { success: true, settled: true, changed: false } : { success: true }))
@@ -473,7 +524,7 @@ test('opened again by itself: the notice starts with how many characters are mis
     [vm => { vm.type('z', 0); vm.type('mnopq') }, 'engineWordsLostCount{"count":5}'], // the undo it stopped on
     [vm => { vm.type('mn'); vm.type('\b', null); vm.type('q') }, 'engineWordsLost']]) {
     const vm = typist(() => undefined, { realRecovery: true, remountEditor: async () => { vm.remounts++; vm.ready = false } })
-    keys(vm); await pass(vm, 61)
+    keys(vm); await pass(vm, 301)
     assert.equal(vm.remounts, 1)
     vm.ready = true; vm.statusKey = 'ready'
     assert.equal(bar(vm), 'wordsNotSaved', 'open again, the notice is not up yet')
@@ -487,7 +538,7 @@ test('it stops during the export of a save: nothing was sent yet, so the words a
   for (const [exporting, want] of [[{ changes: true }, true], [null, false]]) { // null: the upload was on its way
     const vm = typist(() => undefined, { realRecovery: true, remountEditor: async () => { vm.remounts++; vm.ready = false } })
     vm.type('abc'); vm.saving = true; vm._exporting = exporting
-    await pass(vm, 61)
+    await pass(vm, 301)
     assert.equal(vm.remounts, 1)
     vm.saving = false; vm.ready = true; vm.statusKey = 'ready'
     await vm.afterEngineRenewed()

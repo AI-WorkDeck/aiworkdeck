@@ -16,8 +16,15 @@ export const STALL_DOUBT_MS = 3000
 export const STALL_TELL_MS = 10000
 /** Telling asks for less than giving up does: it goes away by itself when the engine was only slow. */
 export const STALL_TELL_FACTOR = 2
-/** Nothing is taken for stopped earlier than this. Measured: see ref/doc-editor/engine-heap.md. */
-export const STALL_MIN_MS = 60000
+/** Still nothing: the notice adds that the user can close the file and open it again. */
+export const STALL_CLOSE_MS = 60000
+/**
+ * Only silence is taken for a stop, and not earlier than this: opening again loses what was not saved, and a long file
+ * can be silent for three minutes and come back. A crash is reported, and opened again at once.
+ */
+export const STALL_MIN_MS = 300000
+/** Opening again after a stop or a crash, and nothing moves: there is nothing typed to lose, so once more sooner. */
+export const REOPEN_MIN_MS = 60000
 /** The engine answers nothing while it opens or exports the file; other work on the same file is of that order. */
 export const STALL_WORK_FACTOR = 4
 /** Closing asks sooner: the answer is the user's, and staying loses nothing. */

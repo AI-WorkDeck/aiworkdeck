@@ -127,6 +127,7 @@ export default {
   "engineUnsavedLost": "最近一次儲存之後的變更未能儲存，請核對後補上。",
   "engineWordsUnsure": "最後幾秒輸入的文字可能沒有存進去，請核對。",
   "engineSilent": "編輯器沒有反應，請先停一下。剛才輸入的文字可能沒有儲存。",
+  "engineSilentClose": "如果一直沒有反應，可以關閉這個檔案再開啟，還沒儲存的文字會遺失。",
   "engineWordsCheck": "編輯器已恢復，但剛才輸入的文字有些沒有儲存，請核對最後輸入的那一段。",
   "engineWordsLostCount": "剛才輸入的 {count} 個字沒有儲存，請核對後補上。",
   "engineWordsLost": "編輯器停住期間輸入的文字沒有儲存，請核對最後輸入的那一段並補上。",

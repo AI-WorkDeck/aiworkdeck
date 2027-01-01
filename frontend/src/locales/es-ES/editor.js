@@ -127,6 +127,7 @@ export default {
   "engineUnsavedLost": "Los cambios posteriores al último guardado no se pudieron recuperar; revíselos y vuelva a hacerlos.",
   "engineWordsUnsure": "Es posible que lo escrito en los últimos segundos no se haya guardado. Compruébelo.",
   "engineSilent": "El editor no responde. Deténgase un momento. Es posible que lo que acaba de escribir no se haya guardado.",
+  "engineSilentClose": "Si sigue sin responder, puede cerrar este archivo y volver a abrirlo. El texto que aún no se haya guardado se perderá.",
   "engineWordsCheck": "El editor vuelve a responder, pero parte de lo que acaba de escribir no se guardó. Revise el último fragmento que escribió.",
   "engineWordsLostCount": "Últimos caracteres escritos sin guardar: {count}. Revíselos y vuelva a escribirlos.",
   "engineWordsLost": "Lo que escribió mientras el editor no respondía no se guardó. Revise el último fragmento que escribió y complete lo que falte.",

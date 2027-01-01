@@ -127,6 +127,7 @@ export default {
   "engineUnsavedLost": "Các thay đổi sau lần lưu gần nhất không thể khôi phục — vui lòng kiểm tra và thực hiện lại.",
   "engineWordsUnsure": "Những gì bạn gõ trong vài giây cuối có thể chưa được lưu. Vui lòng kiểm tra.",
   "engineSilent": "Trình soạn thảo không phản hồi. Vui lòng dừng lại một chút. Những gì bạn vừa gõ có thể chưa được lưu.",
+  "engineSilentClose": "Nếu vẫn không phản hồi, bạn có thể đóng tệp này rồi mở lại. Nội dung chưa được lưu sẽ bị mất.",
   "engineWordsCheck": "Trình soạn thảo đã phản hồi trở lại, nhưng một phần nội dung bạn vừa gõ chưa được lưu. Vui lòng kiểm tra đoạn cuối bạn đã gõ.",
   "engineWordsLostCount": "{count} ký tự bạn vừa gõ chưa được lưu. Vui lòng kiểm tra và gõ lại.",
   "engineWordsLost": "Nội dung bạn gõ trong khi trình soạn thảo không phản hồi chưa được lưu. Vui lòng kiểm tra đoạn cuối bạn đã gõ và bổ sung phần còn thiếu.",

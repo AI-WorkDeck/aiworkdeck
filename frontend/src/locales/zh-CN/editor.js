@@ -128,6 +128,7 @@ export default {
   engineUnsavedLost: '最近一次保存之后的改动未能保存，请核对后补上。',
   engineWordsUnsure: '最后几秒打的字可能没存进去，请核对。',
   engineSilent: '编辑器没有反应，请先停一下。刚才打的字可能没有存上。',
+  engineSilentClose: '如果一直没有反应，可以关掉这个文件再打开，还没存上的字会丢。',
   engineWordsCheck: '编辑器已恢复，但刚才打的字有没存上的，请核对最后打的那一段。',
   engineWordsLostCount: '刚才打的 {count} 个字没有存上，请核对后补上。',
   engineWordsLost: '编辑器卡住期间打的字没有存上，请核对最后打的那一段并补上。',

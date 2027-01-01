@@ -127,6 +127,7 @@ export default {
   "engineUnsavedLost": "Wijzigingen na de laatste keer opslaan konden niet worden hersteld. Controleer ze en voer ze opnieuw uit.",
   "engineWordsUnsure": "Wat u de laatste seconden hebt getypt, is mogelijk niet opgeslagen. Controleer dit.",
   "engineSilent": "De editor reageert niet. Wacht even met typen. Wat u zojuist hebt getypt, is mogelijk niet opgeslagen.",
+  "engineSilentClose": "Als de editor niet blijft reageren, kunt u dit bestand sluiten en opnieuw openen. Tekst die nog niet is opgeslagen, gaat verloren.",
   "engineWordsCheck": "De editor reageert weer, maar een deel van wat u zojuist hebt getypt, is niet opgeslagen. Controleer de laatste passage die u hebt getypt.",
   "engineWordsLostCount": "Laatst getypte tekens die niet zijn opgeslagen: {count}. Controleer dit en typ ze opnieuw.",
   "engineWordsLost": "Wat u hebt getypt terwijl de editor niet reageerde, is niet opgeslagen. Controleer de laatste passage die u hebt getypt en vul aan wat ontbreekt.",

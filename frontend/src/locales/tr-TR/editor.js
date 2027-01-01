@@ -127,6 +127,7 @@ export default {
   "engineUnsavedLost": "Son kaydetmeden sonraki değişiklikler kurtarılamadı; lütfen kontrol edip yeniden yapın.",
   "engineWordsUnsure": "Son birkaç saniyede yazdıklarınız kaydedilmemiş olabilir. Lütfen kontrol edin.",
   "engineSilent": "Düzenleyici yanıt vermiyor. Lütfen bir an durun. Az önce yazdıklarınız kaydedilmemiş olabilir.",
+  "engineSilentClose": "Yanıt vermemeye devam ederse bu dosyayı kapatıp yeniden açabilirsiniz. Henüz kaydedilmemiş metin kaybolur.",
   "engineWordsCheck": "Düzenleyici yeniden yanıt veriyor, ancak az önce yazdıklarınızın bir kısmı kaydedilmedi. Lütfen en son yazdığınız bölümü kontrol edin.",
   "engineWordsLostCount": "Yazdığınız son {count} karakter kaydedilmedi. Lütfen kontrol edip yeniden yazın.",
   "engineWordsLost": "Düzenleyici yanıt vermezken yazdıklarınız kaydedilmedi. Lütfen en son yazdığınız bölümü kontrol edip eksikleri tamamlayın.",

@@ -127,6 +127,7 @@ export default {
   "engineUnsavedLost": "Perubahan setelah penyimpanan terakhir tidak dapat dipulihkan — periksa dan ulangi perubahan tersebut.",
   "engineWordsUnsure": "Teks yang diketik dalam beberapa detik terakhir mungkin belum tersimpan. Harap periksa.",
   "engineSilent": "Editor tidak merespons. Harap berhenti sejenak. Teks yang baru Anda ketik mungkin belum tersimpan.",
+  "engineSilentClose": "Jika tetap tidak merespons, Anda dapat menutup file ini lalu membukanya lagi. Teks yang belum tersimpan akan hilang.",
   "engineWordsCheck": "Editor sudah merespons lagi, tetapi sebagian teks yang baru Anda ketik tidak tersimpan. Harap periksa bagian terakhir yang Anda ketik.",
   "engineWordsLostCount": "{count} karakter terakhir yang Anda ketik tidak tersimpan. Harap periksa dan ketik ulang.",
   "engineWordsLost": "Teks yang Anda ketik saat editor tidak merespons tidak tersimpan. Harap periksa bagian terakhir yang Anda ketik dan lengkapi yang kurang.",

@@ -127,6 +127,7 @@ export default {
   "engineUnsavedLost": "As alterações feitas após o último salvamento não puderam ser recuperadas — verifique e refaça-as.",
   "engineWordsUnsure": "O que foi digitado nos últimos segundos pode não ter sido salvo. Verifique.",
   "engineSilent": "O editor não está respondendo. Pare um momento. O que você acabou de digitar pode não ter sido salvo.",
+  "engineSilentClose": "Se continuar sem responder, você pode fechar este arquivo e abri-lo novamente. O texto ainda não salvo será perdido.",
   "engineWordsCheck": "O editor voltou a responder, mas parte do que você acabou de digitar não foi salva. Verifique o último trecho digitado.",
   "engineWordsLostCount": "Últimos caracteres digitados que não foram salvos: {count}. Verifique e digite-os novamente.",
   "engineWordsLost": "O que você digitou enquanto o editor não respondia não foi salvo. Verifique o último trecho digitado e complete o que falta.",

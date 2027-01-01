@@ -127,6 +127,7 @@ export default {
   "engineUnsavedLost": "Perubahan selepas simpanan terakhir tidak dapat dipulihkan — sila semak dan buat semula.",
   "engineWordsUnsure": "Teks yang ditaip dalam beberapa saat terakhir mungkin belum disimpan. Sila semak.",
   "engineSilent": "Editor tidak memberi respons. Sila berhenti sebentar. Teks yang baru anda taip mungkin belum disimpan.",
+  "engineSilentClose": "Jika masih tiada respons, anda boleh menutup fail ini dan membukanya semula. Teks yang belum disimpan akan hilang.",
   "engineWordsCheck": "Editor sudah memberi respons semula, tetapi sebahagian teks yang baru anda taip tidak disimpan. Sila semak bahagian terakhir yang anda taip.",
   "engineWordsLostCount": "{count} aksara terakhir yang anda taip tidak disimpan. Sila semak dan taip semula.",
   "engineWordsLost": "Teks yang anda taip semasa editor tidak memberi respons tidak disimpan. Sila semak bahagian terakhir yang anda taip dan tambah yang tertinggal.",

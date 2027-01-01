@@ -186,8 +186,8 @@
       @draft-state="onAssignmentDraftState"
     />
     <view v-if="engineSilent" class="libre-input-error libre-engine-notice libre-engine-silent" role="alert">
-      <text user-select>{{ $t(engineWordsMissing ? 'editor.engineWordsCheck' : 'editor.engineSilent') }}</text>
-      <button v-if="engineWordsMissing" :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="engineSilent = engineWordsMissing = false">×</button>
+      <text user-select>{{ engineSilentText }}</text>
+      <button v-if="engineWordsMissing" :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="engineSilent = engineSilentLong = engineWordsMissing = false">×</button>
     </view>
     <view v-if="engineNotice" class="libre-input-error libre-engine-notice" role="alert">
       <text user-select>{{ engineNotice }}</text>
@@ -385,7 +385,7 @@ import { localContentUrl, localContentCapability, observeLocalContentBackend, do
 import { resolveDocumentSaveOperation } from '@/utils/checkpointSaveBarrier.js'
 import { runCommandById } from '@/utils/appMenuBridge.js'
 import { createTypingLedger } from '@/utils/unsavedTyping.js'
-import { createEngineWatch, commandAllowanceMs, isWholeRead, WATCH_TICK_MS, STALL_ASK_MS, STALL_DOUBT_MS, STALL_TELL_MS, STALL_TELL_FACTOR, STALL_MIN_MS, STALL_WORK_FACTOR, CLOSE_MIN_MS } from '@/utils/engineWatch.js'
+import { createEngineWatch, commandAllowanceMs, isWholeRead, WATCH_TICK_MS, STALL_ASK_MS, STALL_DOUBT_MS, STALL_TELL_MS, STALL_TELL_FACTOR, STALL_CLOSE_MS, STALL_MIN_MS, REOPEN_MIN_MS, STALL_WORK_FACTOR, CLOSE_MIN_MS } from '@/utils/engineWatch.js'
 
 let seq = 0
 
@@ -592,6 +592,7 @@ export default {
       engineNotice: '',
       engineWaiting: false, // the engine was given something and has not answered for STALL_DOUBT_MS (tellEngineSilence)
       engineSilent: false, // told that it does not answer; stays until what was typed is in the file
+      engineSilentLong: false, // for a minute by now: closing the file and opening it again is named too
       engineWordsMissing: false, // it answers again, and keys typed meanwhile changed nothing
       noticeWordsGone: false, // engineNotice is about words that are certainly not in the file
       noticeWordsLost: false, // that notice says words may be missing
@@ -780,6 +781,11 @@ export default {
     // 不用浮动胶囊提示保存，固定细栏在防抖等待期间也明确显示未落盘状态。
     officeLossDescription() {
       return this.officeSaveQuestion(this.officeLossFindings)
+    },
+    engineSilentText() {
+      if (this.engineWordsMissing) return this.$t('editor.engineWordsCheck')
+      const told = this.$t('editor.engineSilent')
+      return this.engineSilentLong ? told + (/[。！？]$/.test(told) ? '' : ' ') + this.$t('editor.engineSilentClose') : told
     },
     saveStateText() {
       if (this.officeRecoveryError) return this.$t('editor.officeRecovery.' + this.officeRecoveryError)
@@ -3455,7 +3461,7 @@ export default {
       // How many, when each key was a character.
       const gone = silent && (!this.saving || exporting) && !this.saveUnconfirmed ? this._typing?.missingAfter(0) || 0 : 0
       const wordsGone = prev?.wordsGone ? (gone ? -1 : prev.wordsGone) : gone
-      this.engineWaiting = this.engineSilent = this.engineWordsMissing = false
+      this.engineWaiting = this.engineSilent = this.engineSilentLong = this.engineWordsMissing = false
       this._engineRenewal = { kind: 'crashed', unsaved, unsure, wordsGone, copyName, lastSavedAt: this._savedContentAt || this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
         position: last && this.file && last.fileId === this.file.id ? last.position : null }
       this.engineLoss = { unsaved, unsure, wordsGone, copyName, at: this._engineRenewal.lastSavedAt, since: Date.now(), slow: false }
@@ -3523,14 +3529,15 @@ export default {
     tellEngineSilence(watch) {
       if (!watch || !this.ready || !this.file || this.docLoadFailed || this._nativeSurface || !this.executor
         || this.canWrite === false || this.formatReadOnly || this.legacyProtected) {
-        this.engineWaiting = this.engineSilent = this.engineWordsMissing = false
+        this.engineWaiting = this.engineSilent = this.engineSilentLong = this.engineWordsMissing = false
         return
       }
       const silent = watch.silentMs()
       this.engineWaiting = silent >= STALL_DOUBT_MS
       if (this.engineWaiting) {
-        if (silent >= Math.max(STALL_TELL_MS, STALL_TELL_FACTOR * (this._fileWorkMs || 0), watch.inHandMs()) && watch.waitedMs() >= STALL_DOUBT_MS) {
+        if (silent >= Math.max(STALL_TELL_MS, Math.min(STALL_CLOSE_MS, STALL_TELL_FACTOR * (this._fileWorkMs || 0)), watch.inHandMs()) && watch.waitedMs() >= STALL_DOUBT_MS) {
           this.engineSilent = true
+          if (silent >= STALL_CLOSE_MS) this.engineSilentLong = true
           this.engineWordsMissing = this._changedSinceTold = false
         }
         return
@@ -3538,7 +3545,7 @@ export default {
       if (this.dirty || this.saving) this._changedSinceTold = true
       if (!this.engineSilent || this.engineWordsMissing || watch.owes() || this.dirty || this.saving || this._imeComposing) return
       if (this._typing?.unsure()) this.probeTyping()
-      else this.engineSilent = false
+      else this.engineSilent = this.engineSilentLong = false
     },
     /** Closing and quitting ask the user sooner than the engine is given up. */
     engineSilentForClose() {
@@ -3576,7 +3583,7 @@ export default {
       if (this._loadInFlight || this.isError) return
       const seen = this.dlLoaded + ':' + this._stageChangedAt
       if (this._reopenSeen !== seen) { this._reopenSeen = seen; this._reopenMovedAt = Date.now(); return }
-      if (Date.now() - this._reopenMovedAt >= Math.max(STALL_MIN_MS, STALL_WORK_FACTOR * (this._fileWorkMs || 0))) this.reopenOnceMore('no progress')
+      if (Date.now() - this._reopenMovedAt >= Math.max(REOPEN_MIN_MS, STALL_WORK_FACTOR * (this._fileWorkMs || 0))) this.reopenOnceMore('no progress')
     },
     /** True when it was started again: once per stop, then the panel with what is on disk and the retry. */
     reopenOnceMore(why) {
