@@ -256,6 +256,7 @@
 | `<实例>-dbpool` | Hikari 有线程在排队取连接 | 3 |
 | `<标签>-disk` | 可用 <10% 或 <5GB | 2 |
 | `<站点>-ai`（可选，`AWD_HC_AI_SITES`） | 官网 AI 网关 15 分钟内被拒 ≥3 条且 0 条成功 | 1（窗口自带去抖） |
+| `AI 网关检查设置`（同上，启用后才有） | `AWD_HC_AI_SITES` 写错格式 | 2 |
 | `zdr-<模型>` | `AWD_HC_ZDR_MODELS` 里的模型在 OpenRouter 上没有 ZDR 供应商，或清单拉取失败（默认不启用；每 24 小时查一次，故障时每天提醒一次） | 1 |
 | `AWD_HC_HEARTBEATS` 里写的名称 | 别的机器上的每日任务超过 26 小时没往 OSS 报到，或读不到（默认不启用；用于备份的站外核对，见 `deploy/backup/offsite-verify/README.md`） | 30 |
 | `报到检查设置`（同上，启用后才有） | `AWD_HC_HEARTBEATS` 或 `AWD_HC_HEARTBEAT_HOURS` 写错格式 | 30 |
