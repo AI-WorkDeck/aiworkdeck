@@ -144,6 +144,7 @@ const server = http.createServer((req, res) => {
   res.setHeader('Cache-Control', 'no-store')
   if (/\/files\/1\/original$/.test(url)) return json({ original: kept.get('original') ? { id: 'o', keptAt: '2027-01-01T02:00:00Z' } : null, currentSha256: 'now', fileUid: 'uid-1' })
   if (/\/files\/1\/office-drafts$/.test(url)) return json(Array.from({ length: Number(kept.get('drafts')) }, (_, i) => ({ id: 'd' + i, sourceSha256: 'now', savedAt: '2027-01-01T03:00:00Z', context: {} })))
+  if (url.endsWith('/content/input-recovery')) return json([])
   if (url.startsWith('/zetaoffice/')) { res.writeHead(200, { 'Content-Type': MIME['.html'] }); return res.end(ENGINE) }
   if (url.startsWith('/api/')) return json(null)
   const file = path.join(dist, url === '/' ? 'index.html' : path.normalize(url))
@@ -186,8 +187,9 @@ function installNotices() {
     ['assistant', '.afb', [() => { host.assistants = [{ id: 'a', name: '合同助理' }] }, () => { host.activeFileLeft.savedToMatter = { fileId: 2, projectId: 2, projectName: '示例案件' } }, () => { host.assistants = []; host.activeFileLeft.savedToMatter = null }]],
   ]
   // two or more at a time, as on the day text was lost: a failed save brings the loss bar and the kept-copy bar together
-  const open = async () => { for (const [, , steps] of notices) await steps[0]() }
-  const close = async () => { for (const [, , steps] of notices) await steps.at(-1)() }
+  const each = [...notices] // without all-together, whose own steps are these two
+  const open = async () => { for (const [, , steps] of each) await steps[0]() }
+  const close = async () => { for (const [, , steps] of each) await steps.at(-1)() }
   notices.push(['all-together', '.libre-engine-notice', [open, close]])
 
   const place = () => { const r = document.querySelector('.libre-body').getBoundingClientRect(); return [r.top, r.height].join() }
