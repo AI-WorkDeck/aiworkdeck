@@ -38,8 +38,7 @@ const THEME = '<w:rFonts w:asciiTheme="majorHAnsi" w:eastAsiaTheme="majorEastAsi
 
 /** What Word shows of the boxes. */
 async function looks(bytes) {
-  const zip = await JSZip.loadAsync(bytes), part = async name => ((await zip.file(`word/${name}.xml`)?.async('string')) || '').replace(/<mc:Fallback>(?:(?!<\/mc:Fallback>)[^])*<\/mc:Fallback>/g, '')
-  const xml = await part('document')
+  const whole = await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string'), xml = whole.replace(/<mc:Fallback>(?:(?!<\/mc:Fallback>)[^])*<\/mc:Fallback>/g, '')
   return {
     boxes: [...xml.matchAll(/<wps:wsp>((?:(?!<\/wps:wsp>)[^])*)/g)].map(([, box]) => {
       const tag = box.match(/<wps:bodyPr[^>]*>/)[0], of = name => tag.match(new RegExp('\\s' + name + '="([^"]*)"'))?.[1]
@@ -50,7 +49,7 @@ async function looks(bytes) {
     colors: [...xml.matchAll(/<w:color [^>]*w:themeColor="(\w+)"/g)].map(m => m[1]).join(),
     room: [...xml.matchAll(/<wp:effectExtent ([^>]*)\/>/g)].map(m => m[1].replace(/[^\d ]/g, '')).join(),
     names: [...xml.matchAll(/<wps:cNvPr [^>]*name="([^"]*)"/g)].map(m => m[1]).join(),
-    ours: xml.match(/_awd\w*/g),
+    ours: whole.match(/_awd\w*/g),
   }
 }
 
@@ -62,6 +61,7 @@ const CASES = {
   'a box with the usual margins': [single('vert', { margins: false }), { boxes: [['vert', ...DEFAULTS]] }],
   'a turned box': [single('vert270', { rot: 5400000 }), boxes('vert270')],
   'a turned box, downwards': [single('vert', { rot: 16200000 }), boxes('vert')],
+  'a turned box beside words like our marks': [single('vert270', { rot: 5400000 }) + p(r('见 _awdvert_note')), { ...boxes('vert270'), ours: ['_awdvert_note'] }],
   'a horizontal box': [single('horz'), boxes('horz')],
   'an old box': [oldBox(DOWN), boxes('eaVert')],
   'an old box, upwards, with the usual margins': [oldBox(UP, ''), { boxes: [['vert270', ...DEFAULTS]] }],
@@ -82,6 +82,7 @@ const SHAPES = `const all = [], add = s => { if (s.getCount) for (let i = 0; i <
 /** The sample, what the user does to it, and what it then looks like. */
 const EDITS = {
   'the user sets the left margin of a vertical box': [single('vert'), SHAPES + `all[0].setPropertyValue('TextLeftDistance', 1000)`, { boxes: [['vert', 360000, ...MARGINS.slice(1)]] }],
+  'the user turns a turned box back': [single('vert270', { rot: 5400000 }), SHAPES + `all[0].setPropertyValue('RotateAngle', 0)`, { boxes: [['horz', ...MARGINS]] }],
   'the user sets the left margin of a box in an old group': [oldGroup(DOWN, p(r('竖字ab'))), SHAPES + `all[0].setPropertyValue('TextLeftDistance', 1000)`, { boxes: [['vert', 360000, ...MARGINS.slice(1)]] }],
   'the user gives letters in an old group another color': [oldGroup(DOWN, p(r('ab', '<w:color w:val="575F6D" w:themeColor="text2"/>'))), SHAPES + `const c = all[0].createTextCursor(); c.gotoEnd(true); c.setPropertyValue('CharColor', 0xff0000)`, { ...boxes('vert'), colors: '' }],
   'the user gives letters in an old group another font': [oldGroup(DOWN, p(r('ab', THEME + '<w:caps/>'))), SHAPES + `const c = all[0].createTextCursor(); c.gotoEnd(true); c.setPropertyValue('CharFontName', 'Arial')`, { letters: [['ab|Arial|w:caps']] }],

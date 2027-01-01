@@ -975,7 +975,8 @@ export function withEngineShape({ executeCommand, dispose }) {
     if (action === 'load_document' && result?.success && result.baselineBytes) {
       const { baselineBytes, baselineRevisionMarks, ...rest } = result, changed = new Set()
       try {
-        let bytes = await restoreFromEngine(baselineBytes, opened || state, baselineRevisionMarks || [], changed)
+        const found = await lookThrough(baselineBytes)
+        let bytes = await restoreFromEngine(baselineBytes, { ...(opened || state), looks: found.looks || found.formatted }, baselineRevisionMarks || [], changed)
         if (state.shapes) {
           await noteTurned(state.shapes, bytes)
           bytes = await putShapesRight(asBytes(bytes), state.shapes, changed)

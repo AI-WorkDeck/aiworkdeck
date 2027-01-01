@@ -6,7 +6,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import JSZip from 'jszip'
-import { looksOf, nameDirections, restoreDirections, restoreLetters, restoreMargins, restorePlace } from '../../src/utils/docxBoxLook.js'
+import { looksOf, nameDirections, restoreDirections, restoreLetters, restoreMargins, restorePlace, withoutDirections } from '../../src/utils/docxBoxLook.js'
+import { dropDoubled, dropMarks, marksOf, restoreSigns } from '../../src/utils/docxNoteSign.js'
 import { refusedWithCopy } from '../../src/utils/docxSaveGuard.js'
 import { docx } from '../lowa-e2e/fixtures/untouched-text-docx.mjs'
 
@@ -40,6 +41,56 @@ test('a turned box alone carries it too, one that is not turned passes as it is'
   const named = nameDirections(box(' rot="5400000"'))
   assert.match(named, /name="箭头_awdvert_vert270"/)
   assert.equal(restoreDirections(named.replace(' vert="vert270"', '')), box(' rot="5400000"'))
+})
+
+const turnedBox = (rot, name = '箭头') => `<w:drawing><wp:docPr id="1" name="${name}"/><wps:wsp><a:xfrm${rot}></a:xfrm>${wsp(' vert="vert270"').slice(9)}</w:drawing>`
+
+test('a box the user has turned back is not written vertical again', () => {
+  const named = nameDirections(turnedBox(' rot="5400000"')).replace(' vert="vert270"', '')
+  for (const rot of ['', ' rot="0"']) assert.equal(restoreDirections(named.replace(' rot="5400000"', rot)), turnedBox(rot).replace(' vert="vert270"', ''))
+})
+
+test('the same letters outside the name of a shape are the user\'s, and boxes beside them keep their direction', async () => {
+  const words = '<w:p><w:r><w:t>见 _awdvert_note 与 _awdvert_vert</w:t></w:r></w:p>', boxes = group(wsp(' vert="vert"', '_awdvert_vert270', '甲 _awdvert_note > 乙'))
+  const xml = words + boxes + turnedBox(' rot="5400000"'), named = nameDirections(xml)
+  assert.equal(named.match(/_awdvert_vert(?:270)?"/g).length, 2)
+  assert.equal(restoreDirections(named.replace(/ vert="\w+"/g, '')), xml)
+  const shape = '<v:rect id="x_awdvert_vert" ID="框_awdvert_vert270">'
+  assert.equal(withoutDirections(words + shape), words + '<v:rect id="x" ID="框">')
+  const { copy } = await refusedWithCopy({ bytes: await docx(words + `<w:p><w:r>${nameDirections(boxes)}</w:r></w:p>`) }, { checked: true })
+  const kept = await (await JSZip.loadAsync(copy)).file('word/document.xml').async('string')
+  assert.ok(kept.includes(words) && kept.includes(boxes), kept)
+})
+
+test('a box without a name in its properties gets its direction back', () => {
+  const xml = group(wsp(' vert="vert"').replace('<wps:txbx>', '<wps:cNvPr id="9"/><wps:txbx>')), named = nameDirections(xml)
+  assert.match(named, /<wps:cNvPr id="9" name="_awdvert_vert"\/>/)
+  assert.match(restoreDirections(named.replace(' vert="vert"', '')), /<wps:cNvPr id="9" name=""\/>.*vert="vert"/)
+})
+
+// Broken or odd parts must not hold up opening or saving: four times the length may take about four times as long, not sixteen.
+test('long stretches of spaces and tags left open take time in proportion', () => {
+  const own = 'w:customMarkFollows="1"', reference = `<w:footnoteReference ${own} w:id="2"/>`, old = inner => `<v:group id="g"><w:txbxContent>${inner}`
+  const looks = new Map([['p:字', [[1, '', '<w:caps/>', '']]], ['box:字', 'vert']]), signs = [restoreSigns, dropDoubled, xml => marksOf(xml, 'footnote'), xml => dropMarks('', xml, 'footnote')]
+  const box = [looksOf, nameDirections, withoutDirections, restoreMargins, xml => restoreDirections(xml, looks), xml => restoreLetters(xml, looks), xml => restorePlace(xml, looks)]
+  for (const [what, text, all] of [
+    ['spaces in a run', n => own + '<w:r>' + ' '.repeat(n * 10) + 'X', signs],
+    ['spaces in a paragraph', n => old('<w:p><w:t>字</w:t><w:r>' + ' '.repeat(n * 10) + 'X'), box],
+    ['open marks', n => ('<w:r>' + reference).repeat(n), signs],
+    ['open runs', n => own + '<w:r><w:rPr>'.repeat(n), signs],
+    ['open runs in a group', n => old('<w:p><w:t>字</w:t>' + '<w:r><w:rPr>'.repeat(n)), box],
+    ['open references', n => own + '<w:r><w:footnoteReference '.repeat(n), signs],
+    ['open copies', n => '<v:group>' + '<mc:Fallback>'.repeat(n) + '</v:group>', box],
+    ['open groups', n => '<v:group '.repeat(n), box],
+    ['open names', n => ' vert="<w:drawing><wpg:wgp>' + '<wp:docPr '.repeat(n) + '<wps:cNvPr '.repeat(n) + '_awdvert_vert', box],
+    ['open properties', n => ' vert="_awdvert_<w:drawing>' + '<wps:bodyPr '.repeat(n) + '<a:xfrm '.repeat(n), box],
+    ['open boxes', n => ' vert="_awdvert_' + '<w:drawing><wps:wsp>'.repeat(n), box],
+  ]) for (const [i, work] of all.entries()) {
+    // The best of several, so that a busy machine does not count.
+    const time = xml => Math.min(...Array.from({ length: 5 }, () => { const from = performance.now(); work(xml); return performance.now() - from }))
+    const [short, long] = [time(text(4000)), time(text(16000))]
+    assert.ok(long < Math.max(short, 0.5) * 6, `${what}, ${i}: ${short.toFixed(1)} ms, then ${long.toFixed(1)} ms`)
+  }
 })
 
 const run = (inner, properties = '') => `<w:r>${properties && `<w:rPr>${properties}</w:rPr>`}${inner}</w:r>`
