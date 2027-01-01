@@ -46,7 +46,7 @@ async function check(name, run) {
 function lateMouse() {
   window.__toQt = { late: 0, drop: false, listeners: 0 }
   // ahead of the editor's own listeners: a press it holds back goes no further
-  for (const t of ['keydown', 'mousedown']) window.addEventListener(t, e => { if (e.isTrusted) (window.__order ||= []).push([t, e.timeStamp]) }, true)
+  for (const t of ['keydown', 'mousedown', 'mouseup']) window.addEventListener(t, e => { if (e.isTrusted) (window.__order ||= []).push([t, e.timeStamp]) }, true)
   const add = EventTarget.prototype.addEventListener
   EventTarget.prototype.addEventListener = function (type, fn, o) {
     if (!/^mouse(down|up)$/.test(type) || this.id !== 'qtcanvas' || !/soffice/.test(new Error().stack)) return add.call(this, type, fn, o)
@@ -60,7 +60,7 @@ function lateMouse() {
 }
 try {
   const page = await openEditor(browser, { viewport: { width: 1200, height: 850 }, beforeLoad: lateMouse })
-  await page.addStyleTag({ content: '#vlog { pointer-events: none }' }) // the log of ?verify grows over the document
+  await page.addStyleTag({ content: '#verify, #vlog { pointer-events: none }' }) // the bar and the log of ?verify lie over the document
   const exec = (a, p = {}) => page.evaluate((a, p) => window.__loExecutor.executeCommand(a, p), a, p)
   const state = () => exec('debug_state')
   const settle = async () => { await page.evaluate(() => window.__loExecutor.whenIdle()); await pause(900); await page.evaluate(() => window.__loExecutor.whenIdle()) }
@@ -270,6 +270,16 @@ try {
     await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.keyboard.type('zj', { delay: 8 }); await pause(ms + 300)
     await page.keyboard.type('a', { delay: 8 }); await page.mouse.up(); await page.keyboard.type('z'); await settle()
     await word4(at, /y?j?a?y?zjaz/)
+  })
+  await check('an ordinary click with the first letter between its press and its release: nothing selected is overwritten', async () => {
+    for (let i = 0; i < 6; i++) { // on the selected word Writer lets go of the selection only at the release
+      const word = await mark(), at = i % 2 ? foxtrot : word; await page.mouse.move(at.x, at.y); await page.evaluate(() => { window.__order = [] })
+      await Promise.all([page.mouse.down(), page.keyboard.down('z'), page.mouse.up(), page.keyboard.up('z')])
+      await page.keyboard.type('jaz', { delay: 8 }); await settle()
+      const o = (await page.evaluate(() => window.__order)).slice(0, 3)
+      assert.deepEqual(o.map(e => e[0]), ['mousedown', 'keydown', 'mouseup'], JSON.stringify(o)); assert.ok(o[2][1] - o[0][1] < 100, JSON.stringify(o))
+      await word4(word, i % 2 ? /foxt[a-z]*zjaz/ : /y?j?a?y?zjaz/)
+    }
   })
   await check('the button stays down while typing: refused and named after the limit, the selection stays', async () => {
     const at = await mark(); await told()

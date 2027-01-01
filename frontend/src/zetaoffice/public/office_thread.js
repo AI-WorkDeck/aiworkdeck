@@ -9155,6 +9155,7 @@ function clicksOnDocument(points) {
     text = caretWindowCache.path[caretWindowCache.path.length - 1].getPosSize();
   }
   const inch = component.convertPointToPixel({ X: 2540, Y: 2540 }, css.util.MeasureUnit.MM_100TH).X;
+  const large = function (r) { return r.Width > inch * 0.85 && r.Height > inch * 0.85; };
   const same = function (r) { return r.X === text.X && r.Y === text.Y && r.Width === text.Width && r.Height === text.Height; };
   return points.filter(function (p) {
     let x = p.x * outer.Width, y = p.y * outer.Width - Math.max(0, p.h * outer.Width - outer.Height);
@@ -9170,7 +9171,7 @@ function clicksOnDocument(points) {
         try { shown = children[i].isVisible(); } catch (e) {}
         if (shown && x >= c.X && y >= c.Y && x < c.X + c.Width && y < c.Y + c.Height) next = { at: children[i], r: c };
       }
-      if (!next) return text ? same(r) : r.Width > inch * 0.85 && r.Height > inch * 0.85;
+      if (!next) return text ? same(r) : large(r) && !children.some(function (w) { return large(w.getPosSize()); }); // not the corner between the scrollbars
       at = next.at; r = next.r;
     }
     return false;
