@@ -187,7 +187,7 @@ function installNotices() {
     ['assistant', '.afb', [() => { host.assistants = [{ id: 'a', name: '合同助理' }] }, () => { host.activeFileLeft.savedToMatter = { fileId: 2, projectId: 2, projectName: '示例案件' } }, () => { host.assistants = []; host.activeFileLeft.savedToMatter = null }]],
   ]
   // two or more at a time, as on the day text was lost: a failed save brings the loss bar and the kept-copy bar together
-  const each = [...notices] // without all-together, whose own steps are these two
+  const each = [...notices]
   const open = async () => { for (const [, , steps] of each) await steps[0]() }
   const close = async () => { for (const [, , steps] of each) await steps.at(-1)() }
   notices.push(['all-together', '.libre-engine-notice', [open, close]])
