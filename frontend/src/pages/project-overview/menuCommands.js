@@ -22,7 +22,7 @@ export const menuCommandsMethods = {
     const refs = this._libreRefs || {}
     if (this.splitMode && this.activeFileIdRight) {
       const r = refs['right:' + this.activeFileIdRight]
-      if (r) return r
+      if (r && !r.resting) return r
     }
     return refs['left:' + this.activeFileIdLeft] || null
   },

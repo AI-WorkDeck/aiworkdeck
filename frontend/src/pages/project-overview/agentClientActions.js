@@ -677,6 +677,7 @@ export const agentClientActionMethods = {
      * 用户这期间切走别的标签，指针就指向别的文档了。
      */
     async applyStyleProfileWhenReady(fileId, profile) {
+        this.wakeRestingLibre?.(fileId)
         for (let i = 0; i < 180; i++) {
             const map = this.getLibreExecutorMap()
             const exec = map['left:' + fileId] || map['right:' + fileId] || null
@@ -862,6 +863,7 @@ export const agentClientActionMethods = {
             const current = this.agentEditorRunCurrent(action) && this._agentOpenTargets.get(action.conversationId) === entry &&
                 this._latestAgentOpen === entry && this.agentOpenSelection() === entry.selection
             if (!current || entry.status === 'failed' || entry.isPdf) break
+            if (entry.status === 'opened') this.wakeRestingLibre?.(entry.fileId)
             const actual = this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor)
             if (entry.status === 'opened' && this.libreOfficeActive && actual != null &&
                 String(actual) === String(entry.fileId)) return true
@@ -1075,6 +1077,13 @@ export const agentClientActionMethods = {
         const { fileId, restoreId, phase } = params
         if (action.claim && !await action.claim()) return
         if (phase === 'prepare') {
+            // 内存不够时收起的那份没有引擎可暂停：先恢复、等它就绪。
+            const resting = checkpointEditorInstances(this._libreRefs, {}, fileId).filter(inst => inst.resting)
+            if (resting.length) {
+                const until = Date.now() + this.editorBootWaitCapMs(action.action)
+                await this.wakeRestingLibre?.(fileId)
+                while (resting.some(inst => !inst.ready && !inst.docLoadFailed) && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 500))
+            }
             // 暂停编辑器会丢掉它没存的内容：先存一次，撤销万一没成功，用户刚打的字还在文件里。存不成不拦撤销。
             for (const inst of checkpointEditorInstances(this._libreRefs, {}, fileId)) {
                 if (inst.dirty || inst.saving || inst.calcCellEditing) {
@@ -1264,6 +1273,7 @@ export const agentClientActionMethods = {
             // 就等它就绪，而不是立刻回「未就绪」让模型瞎重试（dev-board#1018）。等满该
             // 实例的装载预算仍未就绪，回结构化的 EDITOR_BOOTING——与后端约定的契约，
             // error / code / retryable 三个字段与字面量不许改。
+            this.wakeRestingLibre?.() // 内存不够时收起的那份，AI 要改就恢复，按「正在启动」等它
             const booting = typeof this.libreBootingInstances === 'function' ? this.libreBootingInstances() : []
             if (!booting.length) {
                 console.error('[ProjectOverview] No embedded editor available')

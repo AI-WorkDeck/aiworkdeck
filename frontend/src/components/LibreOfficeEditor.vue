@@ -5,13 +5,17 @@
     <!-- 文件保存状态保持固定位置；加载与其它错误仍走原有浮层。 -->
     <!-- 加载进度面板：引擎启动 + 文档下载/打开是感知最慢的一段（尤其大文档），
          把过程阶段化展示出来（用户反馈：不能更快，也要看得见进展）。 -->
-    <view v-if="loadingOverlayVisible" class="libre-loading">
+    <view v-if="loadingOverlayVisible" class="libre-loading" :class="{ 'is-resting': resting }" @click="resting && wake({ focus: true })">
       <!-- 只读预览接力：文档字节一到就先用 docx-preview 本地渲出可读内容，
            引擎继续后台 boot；就绪后 overlay 整体消失、无缝换入可编辑视图。
            渲染失败/非 Word/空文档保持原进度卡片。 -->
       <view v-show="previewReady" class="libre-preview-strip" :class="{ 'libre-strip-no-webgl': noWebGL }">
         <!-- 没有 WebGL（dev-board#2491）：引擎不会启动，只留一行说明，没有进度条 -->
         <text v-if="noWebGL" class="libre-strip-text" role="status">{{ $t('editor.status.noWebGLFailed') }}</text>
+        <!-- 内存不够、先收起来的这份：点画面任何一处都接着编辑 -->
+        <view v-else-if="resting" class="libre-rest-open" role="button" tabindex="0" @keydown.enter.prevent="wake({ focus: true })" @keydown.space.prevent="wake({ focus: true })">
+          <text class="libre-strip-text">{{ restText }}</text>
+        </view>
         <template v-else>
           <view class="libre-strip-track"><view class="libre-strip-fill" :style="{ width: bootPct + '%' }"></view></view>
           <text v-if="openFailed" class="libre-strip-text libre-strip-error">{{ $t('editor.openFailed.previewNotice', { code: openFailCode }) }}</text>
@@ -58,6 +62,10 @@
         <text class="libre-loading-name">{{ loadingTitle }}</text>
         <text class="libre-no-webgl-text" role="status">{{ $t('editor.status.noWebGLFailed') }}</text>
       </view>
+      <view v-if="resting && restPainted && !previewReady" class="libre-loading-card libre-rest-open" role="button" tabindex="0" @keydown.enter.prevent="wake({ focus: true })" @keydown.space.prevent="wake({ focus: true })">
+        <text class="libre-loading-name">{{ loadingTitle }}</text>
+        <text class="libre-rest-text">{{ restText }}</text>
+      </view>
       <view v-if="readFailed && !openFailed" class="libre-loading-card libre-open-failed" role="alert">
         <text class="libre-loading-name">{{ loadingTitle }}</text>
         <text class="libre-loading-error">{{ $t('editor.status.' + statusKey) }}</text>
@@ -66,7 +74,7 @@
           <text>{{ $t('editor.readFailed.retry') }}</text>
         </view>
       </view>
-      <view v-if="(!previewReady || chromeInitFailed) && !openFailed && !readFailed && !noWebGLCardVisible" class="libre-loading-card">
+      <view v-if="(!previewReady || chromeInitFailed) && !openFailed && !readFailed && !noWebGLCardVisible && !resting" class="libre-loading-card">
         <view class="libre-doc-icon">
           <view class="doc-fold"></view>
           <view class="doc-line l1"></view>
@@ -592,6 +600,10 @@ export default {
       // overlay 从进度卡片切换为可滚动阅读的文档 + 顶部细进度条。
       previewReady: false,
       previewFailed: false,
+      // 内存不够时先收起：引擎已关，只读画面留着（见 rest / wake）
+      resting: false,
+      restPainted: false,
+      restWaiting: false, // AI 要改这份，正等另一边改完
       // 同一 bootStageKey 停留超过约 30s（下载挂起等场景）时置位，露出重试按钮。
       stuck: false,
       // 「文档无法打开」终态的诊断码（DOC_REJECTED / EDITOR_LOAD_TIMEOUT，见 editorLoadFailure.js）
@@ -763,8 +775,11 @@ export default {
     noWebGLCardVisible() {
       return this.noWebGL && !this.previewReady && (this.noWebGLPreviewDone || !this.file)
     },
+    restText() {
+      return this.$t(this.restWaiting ? 'editor.restWaiting' : 'editor.resting')
+    },
     loadingOverlayVisible() {
-      if (this.noWebGL) return true
+      if (this.noWebGL || this.resting) return true
       // Model readiness precedes native menu hiding. Keep the guest covered
       // until its own layout receipt confirms the initial chrome is hidden.
       if (this.ready && !this.chromeInitialized && !this.docLoadFailed) return true
@@ -793,7 +808,10 @@ export default {
     // 可能已空白就绪（_endpointUp），也可能仍在 boot——后者只预取字节，
     // onEndpointReady 会照常装载。file→file 换文档不支持（池按实例=文档）。
     loadingOverlayVisible(visible, prev) {
-      if (prev && !visible && this.active !== false && this.ready && !this.docLoadFailed) {
+      // 收起的这份是 AI 要改才恢复的：不抢律师手上的键盘
+      const quiet = this._wakeQuiet
+      if (!visible) this._wakeQuiet = false
+      if (!quiet && prev && !visible && this.active !== false && this.ready && !this.docLoadFailed) {
         this.$nextTick(() => this.focusEditorIfSafe())
       }
     },
@@ -1878,13 +1896,31 @@ export default {
     // 引擎重启：拆掉 boot 失败的那个 webview/iframe，重新走一遍 mounted 里的
     // 建元素流程。文档字节的预取结果仍然有效（失败的是引擎不是下载），留着。
     async remountEditor() {
+      this.appendLog('用户点击重试（重启引擎）/ retry requested (engine remount)')
+      const nativeClosed = this.teardownEngine()
+      this.statusKey = 'booting'
+      this.bootPct = 3
+      this.bootCap = 12
+      this.bootStageKey = 'engineStarting'
+      this._stageChangedAt = Date.now()
+      this.startBootTrickle()
+      try {
+        await nativeClosed
+        const info = await host.zetaoffice.getEditor({ name: this.file?.name || this.file?.fileName, size: this.file?.fileSize, readOnly: !this.canWrite, empty: !this.file?.fileSize })
+        await this.mountEditor(info)
+      } catch (e) {
+        this.statusKey = 'initFailed'
+        this.appendLog('init failed: ' + (e && e.message ? e.message : e))
+      }
+    },
+    // 只拆引擎、不起新的：重启引擎（remountEditor）与收起（rest）共用。
+    teardownEngine() {
       const native = this._nativeSurface
       this._nativeSurface = null
       const nativeClosed = native?.dispose()
       if (this._writingHost) { this._writingHost.destroy(); this._writingHost = null }
       if (this._inlineReviewHost) { this._inlineReviewHost.destroy(); this._inlineReviewHost = null }
       this.inlineReviewState = null
-      this.appendLog('用户点击重试（重启引擎）/ retry requested (engine remount)')
       // 让在途的装载链路作废（dev-board#1018）：旧 executor 被 dispose 后，它那条
       // load_document 会立即以已释放结果结束——若世代号还对得上，它会在新引擎
       // boot 期间把状态落成失败、把 ready 连同一个已经不存在的 executor 发出去。
@@ -1912,20 +1948,7 @@ export default {
       this.ready = false
       this.chromeInitialized = false
       this.chromeInitFailed = false
-      this.statusKey = 'booting'
-      this.bootPct = 3
-      this.bootCap = 12
-      this.bootStageKey = 'engineStarting'
-      this._stageChangedAt = Date.now()
-      this.startBootTrickle()
-      try {
-        await nativeClosed
-        const info = await host.zetaoffice.getEditor({ name: this.file?.name || this.file?.fileName, size: this.file?.fileSize, readOnly: !this.canWrite, empty: !this.file?.fileSize })
-        await this.mountEditor(info)
-      } catch (e) {
-        this.statusKey = 'initFailed'
-        this.appendLog('init failed: ' + (e && e.message ? e.message : e))
-      }
+      return nativeClosed
     },
     // 注意：这里匹配的是引擎 boot-log 的原始消息（含中文），是引擎侧判据，
     // 不随界面语言变化——匹配串一个字都不能动。
@@ -2555,6 +2578,64 @@ export default {
       this._loadSelfHealed = false
       await this.remountEditor()
     },
+    // 内存不够时收起（librePool 决定收哪份）：内容存好后只拆引擎，标签和组件都留着，原位换成只读画面。
+    // 存不上、有人在用、AI 正在改，都不收；带打开密码的文件与原生引擎画不出只读画面，也不收。
+    restBlocked() {
+      return this.resting || !this.ready || !this.executor || !this.file || !!this._nativeSurface || !!this._docCrypto ||
+        this.docLoadFailed || this.memoryRenewing || this._imeComposing || this.calcCellEditing || this._cmdBusy > 0 ||
+        this._reloading || !!this._pendingReload || !!this._checkpointRestoreId || !!this._saveDiscarded || !!this._checkpointInvalidated
+    },
+    aiBusy() {
+      return this._cmdBusy > 0 || Date.now() - (this._lastCmdAt || 0) < 8000
+    },
+    async rest({ timeoutMs = 10000 } = {}) {
+      if (this.restBlocked() || this.aiBusy() || Date.now() - (this._lastInteractionAt || 0) < 60000) return false
+      const executor = this.executor, fileId = this.file.id, touched = this._lastInteractionAt, asked = this._lastCmdAt
+      const undisturbed = () => !this.restBlocked() && this.executor === executor && this.file.id === fileId &&
+        this._lastInteractionAt === touched && this._lastCmdAt === asked
+      if ((await this.flushSave({ timeoutMs, final: true, allowQuestion: false })) !== true || !undisturbed()) return false
+      let position = null, bytes = null
+      try { position = await executor.executeCommand('get_view_position', {}, { background: true }) } catch (e) { position = null }
+      try { bytes = await this.fetchDocumentBytes(getFileBytesUrl(fileId)) } catch (e) { bytes = null }
+      if (!bytes || !undisturbed() || this.dirty || this.saving) return false
+      clearTimeout(this._renewTimer)
+      this._renewTimer = null
+      this._engineRenewDue = false
+      this._engineRenewal = { kind: 'rest', position: position && position.success ? position : null, revisionView: this.currentRevisionView() }
+      this.previewReady = false
+      this.previewFailed = false
+      this.restPainted = false
+      this.resting = true
+      this.appendLog('engine rest: memory is tight → saved, engine closed, read-only view stays')
+      this.$emit('close', executor)
+      this.teardownEngine()
+      await this.paintResting(bytes)
+      return true
+    },
+    async paintResting(bytes) {
+      await this.$nextTick()
+      try { await this.tryDocxPreview(bytes, true) } catch (e) { /* 画不出来就只写文件名和那句话 */ }
+      this.restPainted = true
+      await this.$nextTick()
+      // 停在收起前光标所在的那一段、那一页，不回到开头
+      const at = this._engineRenewal && this._engineRenewal.position, host = this.$refs.docxPreviewHost
+      const box = host && (host.$el || host)
+      if (!at || !box || !box.querySelectorAll) return
+      const spot = at.slide >= 1 ? box.querySelectorAll('.awd-slide-preview-card')[at.slide - 1]
+        : Number.isInteger(at.paragraph) ? box.querySelectorAll('article > p')[at.paragraph] : null
+      if (spot) spot.scrollIntoView({ block: 'center' })
+    },
+    async wake({ focus = false } = {}) {
+      if (!this.resting) return
+      this._wakeQuiet = !focus
+      this.resting = false
+      this.restWaiting = false
+      this._bytesPromise = null // 装收起时存好的那一版，不是打开时预取的字节
+      this.dlLoaded = 0
+      this.dlTotal = 0
+      this._loadSelfHealed = false
+      await this.remountEditor()
+    },
     async afterEngineRenewed() {
       const renewal = this._engineRenewal
       this._engineRenewal = null
@@ -2576,6 +2657,7 @@ export default {
         this.appendLog('  view position restored: ' + JSON.stringify(r))
         restored = !!(r && r.success)
       }
+      if (renewal.kind === 'rest') return
       if (renewal.kind === 'renew') {
         if (renewal.ceiling) await this.finishCeilingRenew(restored && this.docKind === 'writer')
         uni.showToast({ title: this.$t('editor.engineRenewed'), icon: 'none', duration: 4000 })
@@ -3193,6 +3275,7 @@ export default {
     // Checkpoint restore pauses saves BEFORE the backend overwrites storage. Waiting
     // only after that overwrite cannot stop an already-uploading old document.
     async prepareCheckpointRestore(restoreId) {
+      if (this.resting) return true // 引擎已关、内容已存：没有东西会盖掉退回的那一版
       if (!this.file || !this.executor || !this.ready || this.docLoadFailed || this._reloading || this._pendingReload || this._loadInFlight) return false
       const fileId = this.file.id, executor = this.executor
       this._checkpointRestoreId = restoreId
@@ -3217,6 +3300,7 @@ export default {
       return true
     },
     failCheckpointRestore(restoreId) {
+      if (this.resting) return // 恢复时本来就重新取盘上的内容
       if (restoreId && this._checkpointRestoreId && this._checkpointRestoreId !== restoreId) return
       this._checkpointRestoreId = null
       this._docLoadSeq = (this._docLoadSeq || 0) + 1
@@ -3232,6 +3316,17 @@ export default {
       this.dirty = false
     },
     async reloadFromBackend(checkpointRestoreId) {
+      if (this.resting) {
+        // 没有引擎也没有未存的改动：把只读画面换成新内容，恢复时本来就会重新取
+        let bytes = null
+        try { bytes = await this.fetchDocumentBytes(getFileBytesUrl(this.file.id)) } catch (e) { bytes = null }
+        if (this.resting) {
+          this.previewReady = false
+          this._docLoadSeq = (this._docLoadSeq || 0) + 1
+          await this.paintResting(bytes)
+        }
+        return true
+      }
       const restoreOwner = checkpointRestoreId || null
       const ownsReload = () => (this._checkpointRestoreId || null) === restoreOwner
       if (!ownsReload()) return false
@@ -3829,6 +3924,7 @@ export default {
     // commitCell (Cmd+S, the retry link; final implies it): an Excel cell still being typed into is committed before the
     // save (dev-board#2825). Other ordinary flushes (page hidden, AI prep, eviction) leave the user's cell alone.
     async flushSave({ timeoutMs, final = false, commitCell = false, allowQuestion = final } = {}) {
+      if (this.resting) return true // 收起前已存好，之后没有地方可改
       if (this._pendingReload) return false
       clearTimeout(this._saveTimer)
       // the commit and the flush chaining it needs are for Excel only: Word and PPT flushes chain exactly as before
@@ -4887,6 +4983,8 @@ export default {
 .libre-strip-fill { height: 100%; background: var(--awd-mint); border-radius: 999px; transition: width 0.5s ease; }
 .libre-strip-text { font-size: 11px; color: var(--awd-text-2); }
 .libre-strip-error { color: var(--awd-danger); }
+.libre-loading.is-resting, .libre-rest-open { cursor: pointer; }
+.libre-rest-text { font-size: 12px; color: var(--awd-text-2); text-align: center; }
 .libre-strip-reload { align-self: flex-start; margin-top: 2px; padding: 3px 12px; font-size: 11px; }
 /* 没有 WebGL：说明行占住进度条那一条的高度（预览区从 34px 起），换下进度条时预览不跳 */
 .libre-strip-no-webgl { box-sizing: border-box; height: 34px; justify-content: center; padding-block: 0; }

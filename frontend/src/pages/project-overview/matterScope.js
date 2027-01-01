@@ -75,6 +75,7 @@ export function createMatterScope(page, matter, methods) {
     editorHoldsAssistantFile: () => false,
     agentOpenSelection: () => JSON.stringify([id, own.focusedPane, own.activeFileIdLeft, own.activeFileIdRight]),
     libreBootingInstances: () => page.libreBootingInstances(id),
+    wakeRestingLibre: (fileId = null) => page.wakeRestingLibre?.(fileId, id),
     chatPaneFor: conversationId => page.firmPaneChat(page.firmPaneOf(conversationId)),
     openChats: () => page.firmPanes.filter(pane => String(pane.matter?.id) === id).map(pane => page.firmPaneChat(pane)).filter(Boolean),
     // AI 开的文件不抢律师正用着的那一侧

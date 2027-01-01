@@ -143,7 +143,7 @@ test('a dead warm spare restores the cold-boot preview from its one cached downl
   let downloads = 0
   Object.assign(vm, {
     prefetchBytes: options.methods.prefetchBytes, adoptAndLoad: options.methods.adoptAndLoad,
-    remountEditor: options.methods.remountEditor, probeGuestAlive: async () => false,
+    remountEditor: options.methods.remountEditor, teardownEngine: options.methods.teardownEngine, probeGuestAlive: async () => false,
     startBootTrickle() {}, mountEditor() {}, fetchArrayBuffer: async () => { downloads++; return new ArrayBuffer(16) },
   })
   vm.prefetchBytes()
@@ -162,7 +162,7 @@ test('cold fallback does not replay a preview invalidated by a newer load', asyn
   const module = deferred(), { vm, events, options } = previewVm({ endpointUp: true, module })
   Object.assign(vm, {
     prefetchBytes: options.methods.prefetchBytes, adoptAndLoad: options.methods.adoptAndLoad,
-    remountEditor: options.methods.remountEditor, probeGuestAlive: async () => false,
+    remountEditor: options.methods.remountEditor, teardownEngine: options.methods.teardownEngine, probeGuestAlive: async () => false,
     startBootTrickle() {}, mountEditor() {}, fetchArrayBuffer: async () => new ArrayBuffer(16),
   })
   vm.prefetchBytes()
@@ -180,7 +180,7 @@ test('a download still pending when the spare dies starts only one cold preview'
   const download = deferred(), { vm, events, options } = previewVm({ endpointUp: true })
   Object.assign(vm, {
     prefetchBytes: options.methods.prefetchBytes, adoptAndLoad: options.methods.adoptAndLoad,
-    remountEditor: options.methods.remountEditor, probeGuestAlive: async () => false,
+    remountEditor: options.methods.remountEditor, teardownEngine: options.methods.teardownEngine, probeGuestAlive: async () => false,
     startBootTrickle() {}, mountEditor() {}, fetchArrayBuffer: () => download.promise,
   })
   vm.prefetchBytes()

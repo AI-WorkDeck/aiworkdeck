@@ -94,6 +94,8 @@ export default {
   restoredFromBin: '已从回收站还原',
   restoreFromBinFailed: '还原失败：{reason}',
   engineRenewed: '为保持编辑流畅，已刷新文档引擎；撤销记录已重置，内容均已保存。',
+  resting: '电脑内存不够，先收起了这份。点一下接着编辑',
+  restWaiting: '等另一边改完',
   engineRecoveredAt: '文档引擎意外停止，已自动恢复到 {time} 保存的内容。',
   engineRecoveredDisk: '文档引擎意外停止，已重新打开磁盘上的最新版本。',
   engineUnsavedLost: '最近一次保存之后的改动未能保存，请核对后补上。',
