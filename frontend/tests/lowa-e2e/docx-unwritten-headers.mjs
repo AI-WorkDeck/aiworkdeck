@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // A page without a header or footer in the file has none after saving either (dev-board#3235). Through the host's own
 // relay, in the real engine: saved as it is, typed in and saved twice, opened again and saved. What the user puts into
-// the header of the even pages stays. The page colour Word needs for the line of an empty header stays too.
+// the headers and footers of the even and the first pages stays. The page colour Word needs for the line of an empty
+// header stays too.
 //   node tests/lowa-e2e/docx-unwritten-headers.mjs
 // Env: LOWA_DIST_DIR, LOWA_ENGINE_DIR, LOWA_E2E_PORT, PUPPETEER_EXECUTABLE_PATH (see _boot.mjs); LOWA_E2E_OUT keeps the files.
 import assert from 'node:assert/strict'
@@ -57,26 +58,33 @@ async function shown(bytes) {
   return { background: xml.match(/<w:background[^>]*>/)?.[0] || '', sections }
 }
 
-const HEAD = { 'header default': '某某合同', 'footer default': '第一页' }
-/** [name, file, what the user puts into the header of the even pages] */
+const ONE = { 'header default': '某某合同' }, HEAD = { ...ONE, 'footer default': '第一页' }
+/** [name, file, what the user puts where: [kind, words]] */
 const cases = [
   ['even pages without a header', await file([HEAD], { evenAndOdd: true })],
   ['even pages with a footer only', await file([{ ...HEAD, 'footer even': '偶数页' }], { evenAndOdd: true })],
   ['first page without a header', await file([{ ...HEAD, titlePg: true }])],
-  ['sections: the later ones show those before them', await file([{ ...HEAD, 'header first': '封面', titlePg: true }, { titlePg: true }, { 'header default': '附件', titlePg: true }])],
-  ['sections: the first page of a later one has its own', await file([{ ...HEAD, titlePg: true }, { 'header first': '附件封面', titlePg: true }])],
+  ['sections: the later ones show those before them', await file([{ ...ONE, 'header first': '封面', titlePg: true }, { titlePg: true }, { 'header default': '附件', titlePg: true }])],
+  ['sections: the first page of a later one has its own', await file([{ ...ONE, titlePg: true }, { 'header first': '附件封面', titlePg: true }])],
   ['sections: even pages of a later one have their own', await file([HEAD, { 'header even': '附件偶数页' }, {}], { evenAndOdd: true })],
   ['no header at all, and a page colour', await file([{}], { background: '<w:background w:color="FFFFFF"/>' })],
-  ['the user writes on the even pages', await file([HEAD], { evenAndOdd: true }), '用户写的'],
+  ['the user writes on the even pages', await file([HEAD], { evenAndOdd: true }), ['header even', '用户写的']],
+  ['the user writes the usual header on the even pages', await file([HEAD], { evenAndOdd: true }), ['header even', HEAD['header default']]],
+  ['the user writes the usual footer on the even pages', await file([HEAD], { evenAndOdd: true }), ['footer even', HEAD['footer default']]],
+  ['the user writes the usual header on the first page', await file([{ ...HEAD, titlePg: true }]), ['header first', HEAD['header default']]],
+  ['the user writes the usual footer on the first page', await file([{ ...HEAD, titlePg: true }]), ['footer first', HEAD['footer default']]],
 ]
 
 const DEBUG = `
-  debug_even_header(p) { // what the user types on an even page
+  debug_write(p) { // what the user types into the header or footer of an even or a first page, without tracking: no mark tells it apart
+    const tracked = xModel.getPropertyValue('RecordChanges');
+    xModel.setPropertyValue('RecordChanges', false);
     const styles = xModel.getStyleFamilies().getByName('PageStyles');
     for (const name of styles.getElementNames()) {
       const one = styles.getByName(name);
-      if (one.getPropertyValue('HeaderIsOn')) one.getPropertyValue('HeaderTextLeft').setString(p.text);
+      if (one.getPropertyValue(p.part + 'IsOn')) one.getPropertyValue(p.part + 'Text' + p.of).setString(p.text);
     }
+    xModel.setPropertyValue('RecordChanges', tracked);
     return { success: true };
   },
 `
@@ -86,7 +94,7 @@ function patchServed(urlPath, content) {
     assert.ok(s.includes('const EXEC = {'), 'office_thread.js: anchor missing')
     return Buffer.from(s.replace('const EXEC = {', 'const EXEC = {\n' + DEBUG), 'utf8')
   }
-  if (/^\/assets\/editor-.*\.js$/.test(urlPath)) return Buffer.from(content.toString('utf8').replace(/(["'])get_hyperlink_at_cursor\1/, '$&,"debug_even_header"'), 'utf8')
+  if (/^\/assets\/editor-.*\.js$/.test(urlPath)) return Buffer.from(content.toString('utf8').replace(/(["'])get_hyperlink_at_cursor\1/, '$&,"debug_write"'), 'utf8')
   return content
 }
 
@@ -115,7 +123,7 @@ try {
     assert.equal(result.success, true, action + ': ' + JSON.stringify(result).slice(0, 300))
     return result
   }
-  for (const [name, source, words] of cases) {
+  for (const [name, source, written] of cases) {
     try {
       const expected = await shown(source)
       const check = async step => {
@@ -126,9 +134,10 @@ try {
       }
       await run('load_document', { name: 'a.docx', bytes: source })
       await check('untouched')
-      if (words) {
-        await run('debug_even_header', { text: words })
-        for (const one of expected.sections) one['header even'] = words
+      if (written) {
+        const [kind, text] = written, [part, of] = kind.split(' ')
+        await run('debug_write', { part: part === 'header' ? 'Header' : 'Footer', of: of === 'even' ? 'Left' : 'First', text })
+        for (const one of expected.sections) one[kind] = text
       }
       await run('insert_at_cursor', { text: TYPED })
       await check('saved')

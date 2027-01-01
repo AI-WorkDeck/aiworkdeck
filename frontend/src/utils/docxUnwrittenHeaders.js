@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Headers and footers the opened file does not have (dev-board#3235). Writer has all three kinds (default, first page,
-// even pages) for every page style and writes them into each save: as an empty paragraph, or as a copy of the default
-// one. Word shows nothing where a file has none, so a save added a line to every even page (the "header" style of WPS
-// has one) or a whole header to a first page. Here the references to those Writer made go out of word/document.xml
-// again; the parts stay in the file without one. What somebody put there since stays.
+// even pages) for every page style and writes them into each save, as an empty paragraph. Word shows nothing where a file
+// has none, so a save added a line to every even page (the "header" style of WPS has one). Here the references to those
+// Writer made go out of word/document.xml again; the parts stay in the file without one. What somebody put there since
+// stays, the words of the default one too. Some first pages Writer opens with a copy of the default one: those get an
+// empty one before they are opened (docxEngineShape.js), as nothing tells that copy from one somebody made.
 // The other way round: the page colour of a file whose settings do not show it. Writer does not read it and writes none,
 // and with it Word draws the line of the "header" style on pages without a header, and keeps the room for it.
 import { readZipEntryText, rewriteEntry } from './docxAppProps.js'
@@ -24,7 +25,7 @@ const known = new WeakMap()
 export async function watchUnwritten(baseline, zip, sections) {
   const current = {}
   const shown = (sections.length ? sections : [{ refs: {} }]).map(({ refs, titlePg }) => {
-    for (const [kind, id] of Object.entries(refs)) current[kind] = id?.startsWith(GIVEN) ? 'given' : 'own'
+    for (const [kind, id] of Object.entries(refs)) current[kind] = id?.startsWith(GIVEN) ? undefined : 'own'
     return { titlePg: !!titlePg, ...current }
   })
   const settings = await zip.file('word/settings.xml')?.async('string')
@@ -101,20 +102,6 @@ function isBlank(part, styles) {
   return Object.entries(set).every(([name, xml]) => xml === like[name]?.xml ||
     /^<[^>]*\/>$/.test(xml) && (like[name] || PLAIN[name]) && Object.entries(valuesOf(xml)).every(([key, value]) => value === like[name]?.values[key] || like[name]?.values[key] === undefined && PLAIN[name]?.includes(value)))
 }
-/** A header or footer without what differs between two that are the same: ids, and the numbers its fields show. */
-function plain(part, rels) {
-  const targets = new Map([...(rels || '').matchAll(/<Relationship\s[^>]*>/g)].map(([tag]) => [attribute(tag, 'Id'), attribute(tag, 'Target')]))
-  let field = 0
-  return inner(part)
-    .replace(/<v:shapetype\s[\s\S]*?<\/v:shapetype>/g, '').replace(/<w:ins\s[^>]*><\/w:ins>/g, '') // only the first of two has them
-    .replace(/<w:fldChar\s[^>]*w:fldCharType="(\w+)"|(<w:t(?=[\s>])[^>]*>)[^<]*/g, (all, type, text) => {
-      if (type) field += type === 'begin' ? 1 : type === 'end' ? -1 : 0
-      return text && field > 0 ? text : all
-    })
-    .replace(/\s(r:\w+)="([^"]*)"/g, (all, name, id) => ` ${name}="${targets.get(id)}"`)
-    .replace(/\s(?:w:id|id|name|w:name|relativeHeight|o:spid|w14:\w+|wp14:\w+)="[^"]*"/g, '')
-}
-
 /** A checked save without the headers and footers only Writer knows of, and with the page colour it does not; the same bytes if it has none, or if that is not certain. */
 export async function withoutUnwritten(bytes, opened) {
   if (!known.has(opened)) return bytes
@@ -123,10 +110,7 @@ export async function withoutUnwritten(bytes, opened) {
     const xml = await read(DOCUMENT), sections = sectionsOf(xml), aligned = sections.length === was.sections.length
     const names = new Map([...(await read('word/_rels/document.xml.rels')).matchAll(/<Relationship\s[^>]*>/g)].map(([tag]) => [attribute(tag, 'Id'), ('word/' + attribute(tag, 'Target')).replace(/^word\/\//, '')]))
     const settings = await read('word/settings.xml'), styles = await read('word/styles.xml')
-    const parts = new Map(), defaults = {}, stays = new Set(), early = {}, out = []
-    const text = async name => parts.get(name) ?? parts.set(name, await read(name)).get(name)
-    const compared = async name => plain(await text(name), await read(name.replace(/^word\//, 'word/_rels/') + '.rels'))
-    const same = async (one, other) => one && other && await text(one) && await compared(one) === await compared(other)
+    const stays = new Set(), early = {}, out = []
     const body = xml.indexOf('<w:body>')
     if (was.background && body > 0 && !/<w:background[\s/>]/.test(xml.slice(0, body))) out.push([body, body, was.background])
     // Even pages of their own since: what they show is what the user saw there.
@@ -136,15 +120,15 @@ export async function withoutUnwritten(bytes, opened) {
       const before = aligned ? [was.sections[i]] : was.sections
       // A first page of its own since, too. Writer gives one to a section that only goes on after one that has it.
       if (section.titlePg && !before.some(one => one.titlePg) && !(section.continuous && was.sections[i - 1]?.titlePg)) stays.add('header first').add('footer first')
-      for (const { kind, id } of section.refs) if (kind.endsWith('default')) defaults[kind.slice(0, 6)] = names.get(id)
       // Writer also writes the empty one of a later section a section too early: there it goes back in.
       for (const kind of KINDS) if (aligned && section.at && early[kind] && before[0][kind] === 'own' && !section.refs.some(one => one.kind === kind)) { out.push([section.at, section.at, early[kind]]); delete early[kind] }
       for (const { kind, id, at, to } of section.refs) {
         delete early[kind]
         // Once one stays, so do those after it: without its own a section would show that one.
         if (stays.has(kind) || before.some(one => one[kind] === 'own')) continue
-        const name = names.get(id), copied = !kind.endsWith('default') && !before.some(one => one[kind] === 'given')
-        if (name && (isBlank(await text(name), styles) || copied && await same(name, defaults[kind.slice(0, 6)]))) { out.push([at, to, '']); early[kind] = xml.slice(at, to) }
+        // Where no first page is different, Writer repeats the default one in the first-page one; no page shows it.
+        const name = names.get(id), unseen = kind.endsWith('first') && !section.titlePg && !before.some(one => one.titlePg)
+        if (unseen || name && isBlank(await read(name), styles)) { out.push([at, to, '']); early[kind] = xml.slice(at, to) }
         else stays.add(kind)
       }
     }

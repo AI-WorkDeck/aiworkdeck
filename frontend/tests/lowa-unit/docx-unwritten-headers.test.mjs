@@ -24,14 +24,13 @@ const PAGE = n => `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:ins
 const change = n => `<w:sectPrChange w:id="${n}" w:author="甲"><w:sectPr><w:titlePg/></w:sectPr></w:sectPrChange>`
 
 // A file: one object for each section, { 'header even': content, …, titlePg, extra }; content written twice is one part.
-async function docx(sections, { alternating = false, rels = {}, prefix = 'x', background = '', shown = false, styles = STYLES } = {}) {
+async function docx(sections, { alternating = false, prefix = 'x', background = '', shown = false, styles = STYLES } = {}) {
   const zip = new JSZip(), ids = []
   const all = sections.map(({ titlePg, type, extra = '', ...refs }) => '<w:sectPr>' + Object.entries(refs).map(([kind, content]) => {
     const [part, of] = kind.split(' '), name = part + (ids.length + 1), tag = part === 'header' ? 'hdr' : 'ftr'
     const given = content === 'GIVEN', id = (given ? 'awdBlank_' : prefix) + name
     ids.push([id, name])
     zip.file(`word/${name}.xml`, `<w:${tag} ${NS}>${given ? '<w:p/>' : content}</w:${tag}>`)
-    if (rels[content]) zip.file(`word/_rels/${name}.xml.rels`, `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels[content]}</Relationships>`)
     return `<w:${part}Reference w:type="${of}" r:id="${id}"/>`
   }).join('') + (type ? `<w:type w:val="${type}"/>` : '') + (titlePg ? '<w:titlePg/>' : '') + extra + '</w:sectPr>')
   zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>')
@@ -59,18 +58,28 @@ test('even pages without a header of their own stay without one, also where the 
   const own = { 'header default': HEAD, 'footer even': FOOT, 'footer default': FOOT }
   assert.deepEqual(await save(await docx([own], { alternating: true }), await docx([{ 'header even': BLANK.header, ...own }], { alternating: true })), ['footer even, footer default'.replace(/^/, 'header default, ')])
 })
-test('a first page without a header does not get a copy of the other one', async () => {
+test('a first page without a header or footer of its own stays without one', async () => {
   const all = { 'header default': HEAD, 'footer default': PAGE(2), titlePg: true }
-  assert.deepEqual(await save(await docx([all]), await docx([{ ...all, 'header first': HEAD, 'footer first': PAGE(1) }])), ['header default, footer default'])
+  assert.deepEqual(await save(await docx([all]), await docx([{ ...all, 'header first': BLANK.header, 'footer first': BLANK.footer }])), ['header default, footer default'])
 })
-test('a copy counts as one whatever its ids are, and with the shape type only the first one has', async () => {
-  const box = (id, type) => `<w:p><w:r><w:pict>${type}<v:shape id="${id}" o:spid="_x0000_s${id}"><v:imagedata r:id="rId${id}"/></v:shape></w:pict></w:r><w:ins w:id="${id}" w:author="甲"></w:ins></w:p>`.replace(/<w:ins .*?<\/w:ins>/, type ? '$&' : '').replaceAll(' o:spid', ' name')
-  const a = box(1, '<v:shapetype id="t75"><v:path/></v:shapetype>'), b = box(2, ''), c = box(3, '')
-  const rel = (id, target) => `<Relationship Id="rId${id}" Type="image" Target="${target}"/>`
-  const rels = { [a]: rel(1, 'media/a.png'), [b]: rel(2, 'media/a.png'), [c]: rel(3, 'media/b.png') }
-  const opened = await docx([{ 'header default': a, titlePg: true }], { rels })
-  assert.deepEqual(await save(opened, await docx([{ 'header first': a, 'header default': b, titlePg: true }], { rels })), ['header default'])
-  assert.deepEqual(await save(opened, await docx([{ 'header first': a, 'header default': c, titlePg: true }], { rels })), ['header first, header default'], 'another picture is no copy')
+test('pages that somebody gave the words of the other ones keep them', async () => {
+  const own = { 'header default': HEAD, 'footer default': FOOT, titlePg: true }, alternating = { alternating: true }
+  for (const [kind, content] of [['header even', HEAD], ['footer even', FOOT], ['header first', HEAD], ['footer first', FOOT]]) {
+    const exported = await docx([{ [kind]: content, ...own }, {}], alternating), all = [kind + ', header default, footer default', '']
+    let bytes = await docx([own, {}], alternating)
+    const opened = await readDocxBaseline(bytes)
+    for (const step of ['saved', 'again']) {
+      bytes = (await guard(exported, opened)).bytes
+      assert.deepEqual(await kindsOf(bytes), all, kind + ' ' + step)
+    }
+    assert.deepEqual(await save(bytes, exported), all, kind + ' opened again')
+  }
+})
+test('the copy of the usual one Writer keeps where no first page is different goes, so the sections after it need none', async () => {
+  const one = { 'header default': HEAD }, two = { ...one, titlePg: true }, blank = { ...two, 'header first': BLANK.header }
+  assert.deepEqual(await save(await docx([one, two, two]), await docx([{ ...one, 'header first': HEAD }, blank, blank])), ['header default', 'header default', 'header default'])
+  // One that is used is somebody's.
+  assert.deepEqual(await save(await docx([one, two, two]), await docx([{ ...two, 'header first': HEAD }, blank, blank])), Array(3).fill('header default, header first'))
 })
 test('no header at all: the empty ones go, the usual one too', async () => {
   const blank = { 'header even': BLANK.header, 'header default': BLANK.header, 'footer even': BLANK.footer, 'footer first': '<w:p/>' }
@@ -96,7 +105,7 @@ test('each section goes on with what the one before shows', async () => {
   // The second section shows the first page header of the first one. One written there is somebody's.
   assert.deepEqual(await save(await docx([one, two]), await docx([one, { ...two, 'header first': BLANK.header }])), ['header default, header first', 'header default, header first'])
   // Here only the second one has it: the first stays without, the third goes on with that of the second.
-  assert.deepEqual(await save(await docx([two, one, two]), await docx([{ ...two, 'header first': words('正文') }, one, two])), ['header default', 'header default, header first', 'header default'])
+  assert.deepEqual(await save(await docx([two, one, two]), await docx([{ ...two, 'header first': BLANK.header }, one, two])), ['header default', 'header default, header first', 'header default'])
 })
 test('an empty one that Writer wrote a section too early goes back to the section that has it', async () => {
   const one = { 'header default': HEAD }, two = { 'header default': words('正文'), 'header even': BLANK.header }, early = { ...one, 'header even': BLANK.header }, late = { 'header default': words('正文') }
@@ -118,8 +127,8 @@ test('pages that have become different since keep what they show', async () => {
 })
 test('a section that only goes on after one with a first page of its own did not get one from somebody', async () => {
   const opened = [{ 'header default': HEAD, titlePg: true }, { type: 'continuous' }]
-  const saved = [{ 'header default': HEAD, 'header first': HEAD, titlePg: true }, { 'header default': HEAD, 'header first': HEAD, type: 'continuous', titlePg: true }]
-  assert.deepEqual(await save(await docx(opened), await docx(saved)), ['header default', 'header default'].map((x, i) => i ? 'header default' : x))
+  const saved = [{ 'header default': HEAD, 'header first': BLANK.header, titlePg: true }, { 'header default': HEAD, 'header first': BLANK.header, type: 'continuous', titlePg: true }]
+  assert.deepEqual(await save(await docx(opened), await docx(saved)), ['header default', 'header default'])
 })
 test('a first page that got an empty header for the engine loses only an empty one', async () => {
   const own = { 'header default': HEAD, titlePg: true }, opened = await docx([{ ...own, 'header first': 'GIVEN' }])
