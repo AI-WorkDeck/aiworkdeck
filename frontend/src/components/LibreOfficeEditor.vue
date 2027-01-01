@@ -2248,7 +2248,7 @@ export default {
       if (!event || event.defaultPrevented) return
       if (this.isEditorInputActive() && this.paneFocused !== false && this._inputHandoff && !this.isEditorOpenFailed()) {
         let target = event.target || (typeof document !== 'undefined' ? document.activeElement : null)
-        // A toolbar button was just clicked and the page has been too busy to give the keyboard back yet (dev-board#3109).
+        // A button of the toolbar or of the notices was just clicked and the page has been too busy to give the keyboard back yet (dev-board#3109).
         const fromToolbar = !!(this.$refs?.toolbar?.isReturningFocus?.() || this.$refs?.noticeRow?.isReturningFocus?.())
         if (fromToolbar) {
           this.blurToolbarButton()
