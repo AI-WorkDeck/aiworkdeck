@@ -229,6 +229,8 @@ export function withShapeTypes({ executeCommand, dispose }) {
       return copy?.changed.size ? { ...result, copy: copy.bytes } : result
     }
     try {
+      const bytesIn = asBytes(result.bytes)
+      if (bytesIn[0] !== 0x50 || bytesIn[1] !== 0x4b || !(await JSZip.loadAsync(bytesIn).catch(() => null))?.file('word/document.xml')) return result
       const { bytes, changed, unsure } = await complete(result.bytes, held, sizes)
       if (!changed.size && !unsure) return result
       const own = { ...result, bytes, ...(result.size !== undefined && { size: bytes.length }) }
