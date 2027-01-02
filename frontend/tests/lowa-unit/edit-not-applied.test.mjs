@@ -51,10 +51,12 @@ test('a table that was changed and could not be put back says what is missing, n
     for (const v of ['{before}', '{after}', '{lost}']) assert.ok(text.includes(v), l + ' ' + v)
   }
 })
-test('the notice floats over the canvas, "Saved" steps back, and a later edit clears it', () => {
+test('the notice is in the row above the document, first of all, "Saved" steps back, and a later edit clears it', () => {
   const vue = read('src/components/LibreOfficeEditor.vue')
-  assert.ok(vue.indexOf('class="libre-canvas-wrap"') < vue.indexOf('class="libre-not-applied"'), 'inside the canvas')
-  assert.match(vue, /\.libre-not-applied \{ position: absolute;/)
+  const row = vue.slice(vue.indexOf('<EditorNoticeRow'), vue.indexOf('</EditorNoticeRow>'))
+  assert.equal(row.match(/class="libre-not-applied[ "]/g).length, 3, 'in the row: it neither pushes nor covers the document')
+  const orders = [...read('src/components/EditorNoticeRow.vue').matchAll(/:deep\(\.([\w-]+)\) \{ order: (-?\d+)/g)].map(m => [m[1], +m[2]])
+  assert.deepEqual(orders.filter(([, o]) => o <= -4), [['libre-not-applied', -4]], 'nothing comes before it')
   assert.match(vue, /if \(this\.inputError\) return this\.\$t\('editor\.notApplied\.earlierSaved'\)\n\s+return this\.\$t\('editor\.status\.'/)
   assert.match(vue, /@changed="inputError = ''; onDocModified\(\)"\n\s+@not-applied="showEditNotApplied"/)
 })

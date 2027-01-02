@@ -84,7 +84,7 @@ test('typing on and saving below that notice: still no "saved" beside it until t
     const uploads = vm.uploads
     await typedAndSaved(vm)
     assert.equal(vm.uploads, uploads + 1)
-    assert.match(vm.saveStateText, /status\.noPendingChanges/)
+    assert.match(vm.saveStateText, LOST.test(vm.engineNotice) ? /status\.wordsNotSaved/ : /status\.noPendingChanges/)
     vm.engineNotice = ''
     assert.match(vm.saveStateText, /status\.saved/)
   }
@@ -138,6 +138,22 @@ test('typed while the save was on its way: that save does not vouch for it', asy
   await vm.onGuestProcessGone('crashed')
   await vm.reopened()
   assert.equal(said(vm), true)
+})
+
+test('the engine stops while it exports for a save: those changes are not in the file, and the notice says so', async () => {
+  for (const at of ['export', 'upload']) {
+    let hang = false
+    const vm = ready(msg => (hang && at === 'export' && msg.action === 'export_document' ? undefined : engine()(msg)),
+      { uploadBytes: () => (hang ? new Promise(() => {}) : undefined) })
+    await typedAndSaved(vm)
+    hang = true
+    key(vm); vm.say({ type: 'modified' }); void vm.autoSaveNow()
+    await wait(50)
+    assert.equal(vm.dirty, false); assert.equal(vm.saving, true)
+    await vm.onGuestProcessGone('crashed')
+    await vm.reopened()
+    assert.match(vm.engineNotice, at === 'export' ? LOST : MAYBE, at)
+  }
 })
 
 test('a phrase still being composed, or a cell still being typed into: may be missing', async () => {
@@ -357,7 +373,7 @@ test('which keys may change the text', () => {
 
 test('the editor page marks those keys, and only keys', () => {
   const page = readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
-  assert.match(page, /type: 'user-input', \.\.\.\(event === 'keydown' && keyMayChangeText\(e\) \? \{ edit: true \} : \{\}\)/)
+  assert.match(page, /type: 'user-input', \.\.\.\(event === 'keydown' && keyMayChangeText\(e\) \? \{ edit: true, characters: charactersOf\(e\) \} : \{\}\)/)
 })
 
 // dev-board#2775 + #3196: the last save went to a copy, the file itself was not written
