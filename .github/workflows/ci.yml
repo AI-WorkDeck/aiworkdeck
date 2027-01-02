@@ -307,9 +307,15 @@ jobs:
       - name: Tables without cell margins are saved without them
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-cell-margins.mjs
+      - name: Blanks underlined in the automatic color are not saved in white
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-auto-underlines.mjs
       - name: A tall wrapped picture in the page header does not stop the save (every PR, dev-board#3164)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-header-wrap.mjs
+      - name: Pages without a header or footer in the file have none after saving (every PR, dev-board#3235)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-unwritten-headers.mjs
       - name: Revision round trip on the real engine
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
