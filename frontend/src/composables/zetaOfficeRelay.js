@@ -25,6 +25,7 @@
 // first. (Transfer stays a possible later optimization — see #47 notes.)
 
 import { withEngineShape } from '../utils/docxEngineShape.js'
+import { withParagraphLayout } from '../utils/docxParagraphLayout.js'
 import { withAutoUnderlines } from '../utils/docxUnderlines.js'
 import { withWordSettings } from '../utils/docxWordSettings.js'
 
@@ -331,7 +332,7 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
     pending.clear()
     tombstones.clear()
   }
-  return withAutoUnderlines(withWordSettings(withEngineShape({ executeCommand, dispose })))
+  return withParagraphLayout(withAutoUnderlines(withWordSettings(withEngineShape({ executeCommand, dispose }))))
 }
 
 /**
