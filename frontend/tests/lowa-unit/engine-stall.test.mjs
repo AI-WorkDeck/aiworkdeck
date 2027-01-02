@@ -447,7 +447,7 @@ test('the engine stops: "saved" goes after three seconds, after ten the user is 
   const vm = typist(() => (up ? { success: true } : undefined))
   assert.equal(bar(vm), 'saved')
   vm.type('a')
-  await pass(vm, 2); assert.equal(bar(vm), 'saved')
+  await pass(vm, 2); assert.equal(bar(vm), 'pendingSave')
   await pass(vm, 1); assert.equal(bar(vm), 'processing'); assert.equal(!!vm.engineSilent, false)
   await pass(vm, 6); assert.equal(bar(vm), 'processing'); assert.equal(!!vm.engineSilent, false)
   await pass(vm, 1); assert.equal(bar(vm), 'notResponding'); assert.equal(vm.engineSilent, true)
@@ -458,7 +458,7 @@ test('the engine stops: "saved" goes after three seconds, after ten the user is 
   assert.equal(vm.engineSilent, true, 'applied, not saved yet'); assert.equal(bar(vm), 'pendingSave')
   vm.dirty = false; vm.saving = true; await pass(vm, 1)
   assert.equal(vm.engineSilent, true); assert.equal(bar(vm), 'saving')
-  vm.saving = false; vm._typing.confirm(seq); await pass(vm, 1)
+  vm.saving = false; vm._typing.confirm(seq); vm.noteTypedNotSaved(); await pass(vm, 1)
   assert.equal(vm.engineSilent, false); assert.equal(bar(vm), 'saved')
 })
 // Measured on a 150-page contract with 4200 changes: three minutes without an answer, then everything arrived. Opening it
@@ -475,7 +475,7 @@ test('three minutes without an answer, then it comes back: not opened again, the
   const seq = vm._typing.seq()
   vm.say({ type: 'modified' }); vm._engineAsked = false; vm.dirty = true
   await pass(vm, 3); assert.equal(told(), 'editor.engineSilent editor.engineSilentClose', 'not saved yet')
-  vm.dirty = false; vm._typing.confirm(seq); await pass(vm, 1)
+  vm.dirty = false; vm._typing.confirm(seq); vm.noteTypedNotSaved(); await pass(vm, 1)
   assert.equal(vm.engineSilent, false); assert.equal(vm.engineSilentLong, false); assert.equal(bar(vm), 'saved')
   assert.equal(vm.remounts, 0); assert.equal(vm.engineNotice, '')
   // from then on this file is known to be slow; the user is still told within a minute, not after twice three minutes
@@ -616,7 +616,7 @@ test('the page goes on: its keys come in and are saved, the notice goes; they ne
     await pass(vm, 5); assert.equal(vm.engineSilent, true)
     assert.equal(bar(vm), arrive ? 'pendingSave' : 'wordsNotSaved')
     if (!arrive) continue
-    vm.dirty = false; vm._typing.confirm(vm._typing.seq()); await pass(vm, 1)
+    vm.dirty = false; vm._typing.confirm(vm._typing.seq()); vm.noteTypedNotSaved(); await pass(vm, 1)
     assert.equal(vm.engineSilent, false); assert.equal(bar(vm), 'saved')
   }
 })

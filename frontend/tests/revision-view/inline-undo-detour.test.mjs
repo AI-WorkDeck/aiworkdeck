@@ -69,13 +69,15 @@ function rig({ writer = true, mode = 'balloons', undo = [], redo = [], selection
     getAllUndoActionTitles: () => [...titles.undo], getAllRedoActionTitles: () => [...titles.redo],
     enterUndoContext(t) { assert.equal(state.group, null, 'no nested group in these fixtures'); state.group = t; log.push('group{'); fire('enteredContext') },
     leaveUndoContext() { push(state.group); state.group = null; log.push('}group'); fire('leftContext') },
-    getCurrentUndoActionTitle: () => titles.undo[0], addUndoManagerListener: l => listeners.add(l), removeUndoManagerListener: l => listeners.delete(l),
+    getCurrentUndoActionTitle: () => { if (!titles.undo.length) throw new Error('empty'); return titles.undo[0] },
+    getCurrentRedoActionTitle: () => { if (!titles.redo.length) throw new Error('empty'); return titles.redo[0] },
+    addUndoManagerListener: l => listeners.add(l), removeUndoManagerListener: l => listeners.delete(l),
   }
   const listeners = new Set(), posted = [], fire = (name, title) => listeners.forEach(l => l[name]({ UndoActionTitle: title }))
   const push = t => { titles.undo.unshift(t); titles.undo.length = Math.min(100, titles.undo.length); if (titles.redo.length) { titles.redo = []; fire('redoActionsCleared') } }
   // what Writer's own command does, one action or a group of them
   const add = (t, { grouped = false } = {}) => { if (grouped) { fire('enteredContext'); fire('undoActionAdded', t) } push(t); fire(grouped ? 'leftContext' : 'undoActionAdded', t) }
-  const makeModel = () => ({ getUndoManager: () => um, lockControllers() { failing('lock'); state.locks++; log.push('lock') }, unlockControllers() { state.locks--; log.push('paint') } })
+  const makeModel = () => ({ getUndoManager: () => um, lockControllers() { failing('lock'); state.locks++; log.push('lock') }, unlockControllers() { state.locks--; log.push('paint') }, isModified: () => state.modified !== false, setModified(on) { state.modified = on; log.push('modified') } })
   let timer = 0
   const range = { getStart: () => 's', getEnd: () => 'e', isCollapsed: () => false }
   const vc = {
@@ -138,6 +140,18 @@ test('an empty stack, the inline view and other document kinds stay where they a
   const empty = rig()
   assert.throws(() => empty.undoStep(empty.um, 'undo', () => { throw new Error('nothing to undo') }), /nothing to undo/)
   assert.deepEqual(empty.settled(), REST)
+})
+
+// Writer takes the modified flag off when a step ends where it was last cleared (a save, or a program's read).
+test('a step back to where the modified flag was cleared still counts as a change, before the listener is back', () => {
+  for (const kind of ['undo', 'redo']) {
+    const r = rig({ mode: 'all', [kind]: ['输入'] })
+    r.undoStep(r.um, kind, () => { r.state.modified = false })
+    assert.equal(r.state.modified, true, kind)
+  }
+  const empty = rig({ mode: 'all' })
+  empty.undoStep(empty.um, 'undo', () => { empty.state.modified = false })
+  assert.equal(empty.state.modified, false, 'nothing to undo: nothing changed')
 })
 
 // dev-board#2212, #3184: where each unmarked entry was recorded decides where it is undone and redone. Undone elsewhere it

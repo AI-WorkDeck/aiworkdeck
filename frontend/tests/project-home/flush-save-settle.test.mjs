@@ -11,7 +11,7 @@ import { saveWithin } from '../../src/utils/engineWatch.js'
 const barriers = { ...checkpointBarriers, saveWithin }
 import { observeLocalContentBackend } from '../../src/utils/localContentProtocol.js'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { confirmOfficeDraft } from '../../src/utils/officeLossDecision.js'
@@ -24,6 +24,10 @@ const source = readFileSync(process.env.LIBRE_EDITOR_SOURCE || new URL('../../sr
 const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
   .replace(/^import OfficeNavigation .*$/m, 'const OfficeNavigation = {}')
   .replace(/^import .*$/gm, '').replace(/export default \{/, 'return {')
+
+// no component here is ever unmounted, so the repeated "did that key change anything" question is ended by hand
+const vms = []
+after(() => { for (const vm of vms) { vm._typing = null; clearTimeout(vm._typingProbeTimer) } })
 
 // guest(msg, emit): the fake editor page; emit(m) delivers a lo-relay message to the host asynchronously, in order.
 function makeVm(guest, extra = {}) {
@@ -47,6 +51,7 @@ function makeVm(guest, extra = {}) {
   Object.assign(vm, { appendLog() {}, scheduleAnchorCheck() {}, uploadBytes: async () => {}, noteViewPosition() {}, scheduleAutoSave() {} }, extra)
   vm.executor = createRelayExecutor(transport)
   vm.subscribeHostEvents(transport)
+  vms.push(vm)
   vm.__emit = emit // a guest message not tied to a command (an IME event)
   return vm
 }
@@ -432,7 +437,7 @@ test('finding 7: a composition whose end was lost long ago does not block settle
     { _imeComposing: true, _imeComposingAt: Date.now() - 60000 })
   assert.equal(await vm.flushSave(), true)
   assert.deepEqual(calls, ['get_doc_kind'])
-  assert.equal(vm._imeComposing, false, 'the lost end is recovered')
+  assert.equal(vm._imeComposing, true, 'asking ends nothing: the phrase may still be open, and the flag keeps the engine under it')
   vm.dirty = true; vm._imeComposing = true; vm._imeComposingAt = Date.now() - 60000
   assert.equal(await vm.flushSave(), true)
   assert.equal(!!vm.latestUnsaved, false)

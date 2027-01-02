@@ -8236,6 +8236,10 @@ function undoPlace(um, kind) {
   if (!t || t.undone !== unmarkedCount(undone) || t.list.length - t.undone < unmarkedCount(done)) return UNKNOWN_PLACE;
   return t.list[t.list.length - t.undone - (undoing ? 1 : 0)] || 'all';
 }
+function hasUndoEntry(um, kind) {
+  try { if (kind === 'undo') um.getCurrentUndoActionTitle(); else um.getCurrentRedoActionTitle(); return true; }
+  catch (e) { return false; }   // an empty stack
+}
 // A command's own undo group, for the commands recordInline must not wrap (SELF_GROUPED). Returns the title it opened.
 function enterUndoGroup(um, title) {
   const t = inlineRecording > 0 ? inlineUndoTitle(title) : title;
@@ -8282,7 +8286,15 @@ function undoStep(um, kind, run) {
   // brings back each redline it touched), and each write calls back into the JS modify listener.
   // Take it off for the step and report one `modified` afterwards (resumeModifyListener), as the
   // batch commands do. Measured on tracked-1000 in Final view: undo 1.8 s -> 90 ms, heap +29 -> +14 MB.
-  const step = function () { suspendModifyListener(); try { run(); } finally { resumeModifyListener(); } };
+  // A step back to where the modified flag was last cleared clears it again; the step is a change all the same.
+  const step = function () {
+    suspendModifyListener();
+    try {
+      const moves = isWriterDoc() && hasUndoEntry(um, kind);
+      run();
+      if (moves && !xModel.isModified()) xModel.setModified(true);
+    } finally { resumeModifyListener(); }
+  };
   const inMargin = readShowChangesInMargin() === true;
   if (!place || isMarginView(place) === inMargin) { step(); return true; }
   // Into the view it was recorded in and back. To a margin view: recorded there by Writer's own command, and the user has left
@@ -9361,6 +9373,16 @@ let modifySuspended = 0;
 function suspendModifyListener() {
   if (modifySuspended++ > 0 || !modifyListener) return;
   try { xModel.removeModifyListener(modifyListener); } catch (e) {}
+}
+// Writer's modified flag means "changed since the host was last told", as it does after a save (export_document); the
+// host keeps its own account of what is unsaved. Cleared after a program has read the document, it tells the layout that
+// read leaves behind from an edit: the layout broadcasts without setting the flag and is not reported, every edit sets
+// it first. Every write has been reported by then, except in a batch that has the listener off, which reports at its end.
+function clearReportedModified() {
+  if (modifySuspended > 0 || exportInFlight) return;
+  viewChangeInFlight++;
+  // the host may not have that report yet (relay throttle): the settle before a close must still answer "changed" (#2657)
+  try { if (xModel.isModified()) { inputSinceExport = true; xModel.setModified(false); } } catch (e) {} finally { viewChangeInFlight--; }
 }
 function resumeModifyListener() {
   if (modifySuspended <= 0) { modifySuspended = 0; return; }
@@ -12591,6 +12613,9 @@ const EXEC = {
     const retarget = (loaded) => {
       const previous = xModel;
       xModel = loaded;
+      // The listener still held is the previous model's. The baseline below exports, which takes the listener off and puts
+      // it back: on this model it would answer for the closed one, and every layout would count as an edit (dev-board#3141).
+      modifyListener = null;
       formatReadOnlyReason = blank ? '' : readOnlyReason;
       formatReadOnlyModel = formatReadOnlyReason ? loaded : null;
       ctrl = loaded.getCurrentController();
@@ -19059,19 +19084,29 @@ function runAgentCommandInMarginView(action, fn) {
   // 文档重排，这条守卫在默认内联视图下是 35ms/180ms 节拍的常态路径，一读两排。
   // 导出那条路（withInlineMarkupForExport）仍然必须 refresh——那里消费的是版面，
   // 不是文本，别把这两处当同一回事。
+  // A reader must leave nothing behind that says "changed" (dev-board#3141). With whole paragraphs deleted the hidden
+  // text lays out on other pages: Writer lays them out again at the next getString, and once more when it is idle, and
+  // broadcasts each as a change; in the margin views a read does so without any switch. The switched read is under the
+  // guard; for the rest, and for what comes later, see clearReportedModified. (Locking the controllers also stops the layout, but the
+  // unlock pulls the page back to the caret, dev-board#604.)
+  const reading = FINAL_TEXT_READ_ACTIONS.has(action);
+  const quietly = reading && before === 'all' ? withViewOnlyChange : function (run) { return run(); };
+  if (reading) clearReportedModified();
   if (before === 'all') withViewOnlyChange(function () {
     if (applyRevisionView('final').mode === 'all') applyRevisionView('margin');
   });
   const restore = function () {
-    if (before !== 'all' || model !== xModel) return;
+    if (model !== xModel) return;
+    if (before !== 'all') { if (reading) clearReportedModified(); return; }
     withViewOnlyChange(function () { applyRevisionView(before); });
-    if (hasParagraphSpanningDeletion()) inlineReflowOwed = xModel;
+    quietly(function () { if (hasParagraphSpanningDeletion()) inlineReflowOwed = xModel; });
     // Writer 把光标的屏幕坐标缓存着，只在下一次**读正文**时按当时的视图几何重算。
     // 这条命令最后一次读正文发生在最终文本视图里，所以不在这儿补一次读，光标就
     // 一直画在「删除文字被藏起来」的位置上——IME 输入框、系统候选窗和闪烁的光标
     // 全都左移一个删除段的宽度，直到用户再敲一个字才弹回去。用户报的「光标经常
     // 左右横跳」就是这一左一右（真机实测 ±2142 twip / 每次读，dev-board#725）。
-    try { paragraphTextOf(ctrl.getViewCursor()); } catch (e) {}
+    quietly(function () { try { paragraphTextOf(ctrl.getViewCursor()); } catch (e) {} });
+    if (reading) clearReportedModified();
   };
   // Neither view switch is guaranteed to succeed. Do not search or edit a body
   // that may still contain deleted revision text, including a first AI write.
@@ -19080,7 +19115,7 @@ function runAgentCommandInMarginView(action, fn) {
     return tableFail('无法排除删除修订，未执行文档操作。请重新打开文档后再定位目标。');
   }
   let out;
-  try { out = fn(); }
+  try { out = quietly(fn); }
   catch (e) { restore(); throw e; }
   if (out && typeof out.then === 'function') {
     const pending = out.then(function (r) { restore(); return r; }, function (e) { restore(); throw e; })

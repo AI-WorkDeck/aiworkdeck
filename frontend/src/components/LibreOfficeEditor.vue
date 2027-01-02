@@ -646,6 +646,9 @@ export default {
       // dev-board#2775: this copy holds everything now in the editor; '' = it does not. The document stays dirty (its
       // own file was not written), so closing, switching and quitting still ask.
       savedCopyName: '',
+      // a key that may have changed the text was pressed and is not known to be in a save yet: the engine reports it
+      // later, and until then nothing says "saved", to the file or to the copy
+      typedNotSaved: false,
       diskConflictNotKept: false, // refused and no copy could be made: the edits are only in the editor
       inputErrorTitle: '',
       navigationContentKey: 0,
@@ -822,11 +825,12 @@ export default {
       if (this.statusKey === 'saveFailed' && this.saveUnconfirmed) return this.$t('editor.status.saveUnconfirmed')
       if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed' || this.statusKey === 'binnedSaveFailed') return this.$t('editor.status.' + this.statusKey)
       if (this.statusKey !== 'ready') return ''
-      if (this.dirty && this.savedCopyName && !this.engineWaiting && !this.engineSilent) return this.$t('editor.status.savedToCopy', { name: this.savedCopyName })
+      if (this.dirty && this.savedCopyName && !this.typedNotSaved && !this.engineWaiting && !this.engineSilent) return this.$t('editor.status.savedToCopy', { name: this.savedCopyName })
       if (this.dirty) return this.$t('editor.status.pendingSave')
       // Not "saved" while the engine has something in hand, or while words typed meanwhile may not be in the file (dev-board#3178)
       if (this.engineWordsMissing || (this.engineNotice && this.noticeWordsGone) || this.engineLoss?.unsaved || this.engineLoss?.wordsGone) return this.$t('editor.status.wordsNotSaved')
       if (this.engineWaiting || this.engineSilent || this.engineLoss) return this.$t('editor.status.processing')
+      if (this.typedNotSaved) return this.$t('editor.status.pendingSave')
       // beside the notice that words may be missing, "saved" would read as those words (dev-board#3196)
       if (this.engineNotice && this.noticeWordsLost && !this.inputError) return this.$t('editor.status.noPendingChanges')
       // 提示「修改未生效」时，这里说的是之前的内容，不能让人读成刚才那处改动已保存（V01）
@@ -1170,6 +1174,7 @@ export default {
     clearTimeout(this._heapWatchTimer)
     clearTimeout(this._ceilingGuardTimer)
     clearTimeout(this._typingProbeTimer)
+    this._typing = null // a question still on its way does not start the timer again
     clearInterval(this._engineWatchTimer)
     this._editorKeyUnsubscribe?.()
     this._provSeq = (this._provSeq || 0) + 1
@@ -3256,7 +3261,7 @@ export default {
         this._heapWatchTimer = null
         if (this._backendHealthDisposed) return
         const quiet = Math.max(this._lastInteractionAt || 0, this._lastCmdAt || 0) <= (this._heapCheckedAt || 0)
-        if (quiet || this.saving || this._imeComposing || this.memoryRenewing) this.watchEngineHeap(delayMs)
+        if (quiet || this.saving || this.imeComposingNow() || this.memoryRenewing) this.watchEngineHeap(delayMs)
         else this.checkEngineHeap()
       }, delayMs)
     },
@@ -3440,8 +3445,8 @@ export default {
       if (!this.ready || !this.file || this.docLoadFailed || this.canWrite === false || this.formatReadOnly) return
       if (!this._typing) this._typing = createTypingLedger()
       this._typing.typed(characters)
-      clearTimeout(this._typingProbeTimer)
-      this._typingProbeTimer = setTimeout(() => this.probeTyping(), 1000)
+      this._typingAsked = 0
+      this.noteTypedNotSaved()
     },
     // dev-board#3178: the desktop shell saw a key go to an editor page. A page that runs reports the key itself and
     // knows what it was; a page whose process has stopped reports nothing, and this is all there is to go by.
@@ -3452,19 +3457,34 @@ export default {
       this._keysUnseen = true
       this._engineWatch?.gave()
     },
-    // Only asks; it never marks the document unsaved. A change that is there is reported by the engine as before.
+    // The status text follows the ledger. A key not accounted for is looked at again: after 1 s, and the engine is asked
+    // less often each time it has no answer.
+    noteTypedNotSaved() {
+      this.typedNotSaved = !!this._typing?.unsure()
+      clearTimeout(this._typingProbeTimer)
+      if (this.typedNotSaved) this._typingProbeTimer = setTimeout(() => this.probeTyping(), Math.min(30000, 1000 * 2 ** (this._typingAsked || 0)))
+    },
+    // Asks what the keys did. A change is reported by the engine itself; only a Word file that says "changed" twice
+    // without such a report is marked unsaved here, as closing it would, so the status cannot wait for a save nobody starts.
     async probeTyping() {
       const typing = this._typing, executor = this.executor
-      if (!typing?.unsure() || !executor || this._typingProbed === executor || this.dirty || this.saving || this._imeComposing || this._calcCellEditLive) return
-      const seq = typing.seq()
+      // a document kept in a copy stays dirty: with the copy up to date it is asked about like a clean one
+      const unsaved = () => this.saving || (this.dirty && !this.savedCopyName)
+      if (!typing?.unsure() || this._typingProbed === executor) return
+      if (!executor || unsaved() || this.imeComposingNow() || this._calcCellEditLive) return this.noteTypedNotSaved()
+      const seq = typing.seq(), again = this._typingAsked > 0
+      this._typingAsked = (this._typingAsked || 0) + 1
       this._typingProbed = executor // one at a time
       let r = null
       try { r = await executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: false }, { background: true, timeoutMs: 5000 }) } catch (e) { /* stays unsure */ }
       if (this._typingProbed === executor) this._typingProbed = null
-      if (r?.success === true && r.settled === true && r.changed === false && !this.dirty && !this.saving && this.executor === executor) {
-        typing.confirm(seq)
-        if (this.engineSilent && !this._changedSinceTold) this.engineWordsMissing = true // typed while it did not answer, and the text is as before
+      if (r?.success === true && r.settled === true && !unsaved() && this.executor === executor) {
+        if (r.changed === false) {
+          typing.confirm(seq)
+          if (this.engineSilent && !this._changedSinceTold) this.engineWordsMissing = true // typed while it did not answer, and the text is as before
+        } else if (r.changed === true && again && this.docKind === 'writer' && typing.seq() === seq) this.onDocModified()
       }
+      if (this._typing === typing) this.noteTypedNotSaved()
     },
     // webview 的渲染进程没了（被系统回收 / OOM / 崩溃）。引擎连同文档一起消失，
     // 界面上却什么都看不出来——不重启的话下一条命令要等到 relay 超时才报错。
@@ -3496,6 +3516,8 @@ export default {
       if (unsaved || unsure) this._lossToTell = true
       if (unsaved || unsure) this.savedThisSession = false // nothing says "saved" over words that may be missing
       this._typing = null
+      this.typedNotSaved = false
+      clearTimeout(this._typingProbeTimer)
       this._keysUnseen = false
       // 崩溃风暴防抖：起不来的引擎会连着 gone 好几次，别陷进重启循环。停在可重试的面板上，不留一块不会动的画面。
       if (this._guestGoneAt && Date.now() - this._guestGoneAt < 10000) {
@@ -3850,7 +3872,8 @@ export default {
       this._writingHost.start()
       this._inlineReviewHost = createInlineReviewHost({
         projectId: Number(this.projectId), fileId: this.file.id, userId: (getCurrentUser() || {}).id || 'local',
-        execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
+        // the check only reads: its pages are not editing, and a save that is due does not wait for them (dev-board#3141)
+        execute: (action, params) => this.executor.executeCommand(action, params, { background: true }), send: this._transportSend,
         writable: this.canWrite && !this.formatReadOnly, review: (pid, data, meta) => reviewDocInsight(pid, data, meta && meta.auto ? { accountPrompt: false } : {}), active: this.active !== false,
         ballSuppressed: this.shouldSuppressInlineReviewBall(),
         storage: { get: (key) => uni.getStorageSync(key), set: (key, value) => uni.setStorageSync(key, value) },
@@ -4419,6 +4442,7 @@ export default {
         this._savedContentAt = 0
         this._lastSavedAt = 0
         this._typing = null
+        this.typedNotSaved = false
         clearTimeout(this._typingProbeTimer)
         // 它还把 LO 原生那套 chrome（菜单栏 / 工具栏 / 状态栏 / 标尺）重新拉了出来，
         // 而自建工具栏的 bootstrap 只在 executor 变化时跑——正常打开那条路藏过一次，
@@ -4917,15 +4941,13 @@ export default {
       while (this.imeComposingNow() && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
       return !this.imeComposingNow()
     },
-    // Composing, unless its end was lost: no IME event for IME_LOST_END_MS (finding 7) ends it here. Every save and
-    // settle asks through waitImeCommitted, so the first one after the loss also unblocks the engine renew checks.
+    // Composing, unless its end may be lost: no IME event for IME_LOST_END_MS (finding 7), so a save no longer waits for
+    // it. By time only, the flag stays: the phrase may still be open, and the flag is what keeps the engine from being
+    // exchanged under it (engineRenewBlocked) until an end arrives.
     imeComposingNow() {
       if (!this._imeComposing) return false
       if (!this._imeComposingAt) this._imeComposingAt = Date.now()
-      if (Date.now() - this._imeComposingAt < IME_LOST_END_MS) return true
-      this._imeComposing = false
-      this.appendLog('IME: no composition event for ' + Math.round((Date.now() - this._imeComposingAt) / 1000) + ' s; its end was lost, taken as ended')
-      return false
+      return Date.now() - this._imeComposingAt < IME_LOST_END_MS
     },
     // #2657 R3: the latest input could not be confirmed saved (the engine did not answer the settle, or a composition
     // did not commit). Never left showing "saved": the bar says the latest
@@ -5546,6 +5568,7 @@ export default {
             return false
           }
           typing?.confirm(typedSeq) // what was typed before this export is in the copy, which the recovery notice names
+          if (typing) this.noteTypedNotSaved()
           this._savePaused = false
           this._saveRetryAttempt = 0
           this._keptInCopy = true
@@ -5560,6 +5583,7 @@ export default {
         this.countOfficeBaseline(officeCounted ? null : edit)
         inputRecorder?.saved(inputRevision, check)
         if (check === 'ok' || check === 'none') typing?.confirm(typedSeq)
+        if (typing) this.noteTypedNotSaved()
         this._savedContentAt = contentAt
         this._noticeLoss = null // the words typed below that notice are saved: a later stop does not say it again
         this._savedOnce = true

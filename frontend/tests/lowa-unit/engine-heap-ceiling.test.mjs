@@ -25,7 +25,8 @@ function moduleSlice(from, to) {
 const timer = (fn, ms) => { const t = setTimeout(fn, ms); if (ms >= 10000) t.unref(); return t }
 const ctx = vm.createContext({ setTimeout: timer, clearTimeout, Promise, Date, JSON, Math, Number, globalThis: {} })
 vm.runInContext(moduleSlice('const ENGINE_HEAP_HARD_AT', '\n}\n'), ctx)
-const methods = vm.runInContext('({' + ['engineHeapPolicy', 'scheduleEngineHeapCheck', 'checkEngineHeap', 'watchEngineHeap', 'engineRenewBlocked',
+if (!vm.runInContext('typeof IME_LOST_END_MS !== "undefined"', ctx)) vm.runInContext(moduleSlice('const IME_LOST_END_MS', '\n'), ctx)
+const methods = vm.runInContext('({' + ['engineHeapPolicy', 'scheduleEngineHeapCheck', 'checkEngineHeap', 'watchEngineHeap', 'engineRenewBlocked', 'imeComposingNow',
   'renewAtCeiling', 'finishCeilingRenew', 'afterEngineRenewed', 'lostWordsSentences', 'currentRevisionView', 'noteViewPosition', 'onGuestProcessGone',
   'forgetTextLossCopy', 'dropSaveStateOfLostEngine', 'dropBaselineVerdict'].map(body).join(',\n') + '})', ctx)
 ctx.uni = { showToast() {} }
@@ -96,6 +97,7 @@ test('the watch probes only when something happened since the last probe, and ne
     assert.equal(run({ _lastCmdAt: 2000 }), 1, 'command since: probe')
     assert.equal(run({ _lastInteractionAt: 2000, saving: true }), 0)
     assert.equal(run({ _lastInteractionAt: 2000, _imeComposing: true }), 0)
+    assert.equal(run({ _lastInteractionAt: 2000, _imeComposing: true, _imeComposingAt: Date.now() - 20000 }), 1, 'no IME event for 15 s, its end may be lost: the heap is measured again')
     assert.equal(run({ _lastInteractionAt: 2000, memoryRenewing: true }), 0)
   } finally { ctx.setTimeout = realSetTimeout }
 })
