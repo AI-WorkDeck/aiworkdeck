@@ -5,6 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import * as handoffModule from '../../src/utils/editorInputHandoff.js'
 
 const source = fs.readFileSync(process.env.FOCUS_EDITOR_SOURCE || new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
 const script = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
@@ -13,7 +14,9 @@ const names = [...script.matchAll(/^import\s+([\s\S]*?)\s+from\s+'[^']+'\s*;?\s*
   const name = clause.replace(/\{[\s\S]*?\}/, '').replace(/,/g, '').trim()
   return name ? [...named, name] : named
 })
-const options = new Function(...names, script.replace(/^import\s[\s\S]*?from\s+'[^']+'\s*;?\s*$/gm, '').replace('export default', 'return'))(...names.map(() => () => {}))
+// 0.99.x：编辑器靠 editorInputHandoff 的激活纪元、active-ack 与外部焦点判定交接键盘，这几个导入用真实现，其余打桩。
+const real = { ...handoffModule, isExternalInteractiveFocus: handoffModule.isInteractiveFocusOutsideEditor }
+const options = new Function(...names, script.replace(/^import\s[\s\S]*?from\s+'[^']+'\s*;?\s*$/gm, '').replace('export default', 'return'))(...names.map(n => real[n] || (() => {})))
 
 const body = { tagName: 'BODY' }
 const doc = { body, documentElement: { tagName: 'HTML' }, activeElement: body }
@@ -27,15 +30,25 @@ function element(tagName, extra = {}) {
     closest(sel) { return extra.className && String(sel).includes('.' + extra.className) ? el : null } }
   return el
 }
+let fileSeq = 0
 function editor(name) {
   const relay = []
-  const vm = { ...options.methods, name, active: true, ready: true, docLoadFailed: false, loadingOverlayVisible: false,
-    webviewEl: element('WEBVIEW'), _nativeSurface: null,
-    _transportSend(msg) { relay.push(msg.type) },
+  let hostEvent = null
+  const vm = { ...options.methods, name, file: { id: ++fileSeq, name }, active: true, ready: true, docLoadFailed: false, loadingOverlayVisible: false,
+    canWrite: true, docKind: 'writer', webviewEl: element('WEBVIEW'), _nativeSurface: null, _activeEpoch: 0,
+    $t: key => key,
     $nextTick(fn) { return Promise.resolve().then(fn) } }
+  // 客体页收到 set-active(true) 后回 active-ack，键盘在这之后才交过去。
+  const send = (msg) => {
+    relay.push(msg.type)
+    if (msg.type === 'set-active' && msg.active) Promise.resolve().then(() => hostEvent?.({ __lo: 'lo-relay', type: 'active-ack', active: true, epoch: msg.epoch }))
+  }
+  vm._transportSend = send
+  if (handoffModule.createTabInputHandoff) vm._inputHandoff = handoffModule.createTabInputHandoff({ onDropped() {} })
+  vm.subscribeHostEvents?.({ subscribe(fn) { hostEvent = fn; return () => {} }, send })
   return { vm, relay }
 }
-const flush = () => new Promise(resolve => setImmediate(resolve))
+const flush = async () => { for (let i = 0; i < 3; i++) await new Promise(resolve => setImmediate(resolve)) }
 // 宿主切标签：两个实例的 active 同一次更新里翻转，watch 的先后不定，两种顺序都要对。
 async function switchTo(from, to, order) {
   from.vm.active = false; from.vm.webviewEl.hidden = true
@@ -65,12 +78,14 @@ for (const order of ['off-first', 'on-first']) {
 test('hiding an editor that holds the keyboard gives the keyboard up', () => {
   const a = editor('A')
   a.vm.webviewEl.focus()
+  // Vue 先改 active 再跑 watch。
+  a.vm.active = false; a.vm.webviewEl.hidden = true
   options.watch.active.call(a.vm, false)
   assert.notEqual(doc.activeElement, a.vm.webviewEl)
 })
 
 test('showing an editor does not take the keyboard from the file tree or an input', async () => {
-  for (const owner of [element('UNI-VIEW', { tabIndex: 0 }), element('INPUT')]) {
+  for (const owner of [element('UNI-VIEW', { tabIndex: 0, className: 'file-tree' }), element('INPUT')]) {
     const b = editor('B')
     owner.focus()
     options.watch.active.call(b.vm, true)
@@ -158,4 +173,19 @@ test('a preview (PDF) opened from the file list leaves the keyboard on the list'
   wb.handleFileTreeSelect({ id: 3, fileType: 'pdf', isFolder: false })
   await flush()
   assert.equal(doc.activeElement, tree)
+})
+
+// 同一份文档在左右两个窗格都开着：从文件树点它，键盘交给当前聚焦窗格里那一份。
+test('the same document open in both panes: the file list hands the keyboard to the focused pane', async () => {
+  const left = editor('L'), right = editor('R')
+  left.vm.paneFocused = false; right.vm.paneFocused = true
+  left.vm.file = right.vm.file
+  const tree = element('UNI-VIEW', { tabIndex: 0, className: 'file-tree' })
+  const wb = { ...treeMethods, useLibreEditor: (file) => file.fileType !== 'pdf', quickLookFile: null, closeQuickLook() {}, openFile() {},
+    _libreRefs: { ['left:' + left.vm.file.id]: left.vm, ['right:' + right.vm.file.id]: right.vm },
+    $nextTick(fn) { return Promise.resolve().then(fn) } }
+  tree.focus()
+  wb.handleFileTreeSelect({ id: right.vm.file.id, isFolder: false })
+  await flush()
+  assert.equal(doc.activeElement, right.vm.webviewEl, 'typing must go to the focused pane')
 })

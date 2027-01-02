@@ -39,11 +39,19 @@ function engine(kind, opts = {}) {
       getCurrentController() { return ctrl }, close() { m.closed = true } }
     return m
   }
-  const ctrl = { getFrame: () => ({ getComponentWindow: () => ({}) }) }
+  // An engine window that never had the focus throws typed keys away (dev-board#3089); a dialog of the engine in front
+  // is the active top window instead.
+  st.windowActive = opts.windowActive !== false
+  st.dialog = opts.dialog || null
+  st.fronted = 0
+  const container = { isActive: () => st.windowActive, toFront() { st.fronted++; st.windowActive = true } }
+  const ctrl = { getFrame: () => ({ getComponentWindow: () => ({}), getContainerWindow: () => container }) }
   st.model = model(kind)
   st.newModel = (k) => { st.cellEditing = false; return model(k) }
   const apply = (k) => {
+    if (!st.windowActive) return
     st.applied.push(k.key || k.ch)
+    if (!k.key && opts.refuses) return
     if (st.kind === 'calc') {
       if (!k.key) { st.cellEditing = true; return } // typed text stays in the cell edit until committed
       if (k.key === 'RETURN' || k.key === 'TAB') { if (st.cellEditing) { st.cellEditing = false; st.model.modified = true } return }
@@ -52,11 +60,12 @@ function engine(kind, opts = {}) {
       return
     }
     // impress: while text is edited the typed text lives in the edit view (the model is not marked)
+    if (!k.key) st.textEditing = true
     if (k.key === 'ESCAPE') { st.textEditing = false; return }
     if (k.key === 'RETURN' && !st.textEditing) { st.textEditing = true; return } // Return on a selected shape enters its text
     // Tab with no text being edited selects the next object
   }
-  const toolkit = { keyPress(ev) { st.posted.push(ev) }, keyRelease() {},
+  const toolkit = { getActiveTopWindow: () => st.dialog || (st.windowActive ? container : null), keyPress(ev) { st.posted.push(ev) }, keyRelease() {},
     processEventsToIdle() { for (const ev of st.posted.splice(0)) apply(ev.k) } }
   return { st, ctrl, toolkit }
 }
@@ -79,8 +88,8 @@ function worker(kind, opts = {}) {
     isCalcDoc: () => st.model.kind === 'calc', isImpressDoc: () => st.model.kind === 'impress', isWriterDoc: () => false,
     nativeKeyDoc: () => st.model.kind === 'calc' || st.model.kind === 'impress',
     docKindOf: () => st.model.kind,
-    unoCommandStatus: (name) => { assert.equal(name, '.uno:InsertSoftHyphen'); return { enabled: st.model.kind === 'calc' ? st.cellEditing : st.textEditing } },
-    noteImpressTyping() {}, noteCalcTyping() {}, scheduleNativeKeySelectionRefresh() {},
+    unoCommandStatus: (name) => { assert.equal(name, '.uno:InsertSoftHyphen'); return opts.noStatus ? null : { enabled: st.model.kind === 'calc' ? st.cellEditing : st.textEditing } },
+    noteImpressTyping() { st.noted = (st.noted || 0) + 1 }, noteCalcTyping() { st.noted = (st.noted || 0) + 1 }, scheduleNativeKeySelectionRefresh() {},
     officeFileExtension: (name) => ((String(name || '').match(/\.([A-Za-z0-9]+)$/) || [])[1] || 'docx').toLowerCase(),
     embeddedOfficeReadOnlyReason: () => '',
     loadOfficeComponent: () => { const r = loads.shift(); return r ? st.newModel(r) : null },
@@ -171,6 +180,59 @@ test('Impress with no text being edited: Tab to the next object and Return on a 
   w.postNativeKeys([{ key: 'RETURN', ch: '\r' }])
   assert.equal(st.textEditing, true, 'Return entered the shape text')
   assert.equal(settle().changed, false)
+})
+
+for (const kind of ['calc', 'impress']) {
+  test(`${kind}: typing into an engine window that never had the focus activates it first, the key goes in`, () => {
+    const { st, w } = worker(kind, { windowActive: false })
+    assert.equal(w.postNativeKeys([{ ch: 'a' }]).success, true)
+    assert.equal(w.postNativeKeys([{ ch: 'b' }]).success, true)
+    assert.deepEqual(st.applied, ['a', 'b'])
+    assert.equal(st.fronted, 1, 'only once, not for every key')
+  })
+  test(`${kind}: characters the engine did not take are answered as not written`, () => {
+    const { st, w } = worker(kind, { refuses: true })
+    const r = w.postNativeKeys([{ ch: 'a' }])
+    assert.equal(r.success, false)
+    assert.equal(r.code, 'INPUT_NOT_TAKEN')
+    assert.equal(w.postNativeKeys([{ key: 'LEFT' }]).success, true, 'navigation keys are not judged')
+    assert.ok(st.applied.includes('LEFT'))
+  })
+  test(`${kind}: an unknown edit state is not reported as lost`, () => {
+    const { w } = worker(kind, { refuses: true, noStatus: true })
+    assert.equal(w.postNativeKeys([{ ch: 'a' }]).success, true)
+  })
+  test(`${kind}: a dialog of the engine in front is not pushed behind the document`, () => {
+    const { st, w } = worker(kind, { windowActive: false, dialog: {} })
+    assert.equal(w.postNativeKeys([{ ch: 'a' }]).code, 'INPUT_NOT_TAKEN')
+    assert.equal(st.fronted, 0)
+  })
+}
+
+for (const kind of ['calc', 'impress']) {
+  test(`${kind}: refused characters neither mark the file as changed nor move the place typed into last`, () => {
+    const { st, w, settle } = worker(kind, { refuses: true })
+    assert.equal(w.postNativeKeys([{ ch: 'a' }]).code, 'INPUT_NOT_TAKEN')
+    assert.equal(st.noted, undefined)
+    assert.equal(settle().changed, false)
+
+    const earlier = worker(kind, { refuses: true, input: true }) // unsaved input from before stays unsaved
+    earlier.w.postNativeKeys([{ ch: 'a' }])
+    assert.equal(earlier.settle().changed, true)
+
+    const taken = worker(kind)
+    taken.w.postNativeKeys([{ ch: 'a' }])
+    assert.equal(taken.st.noted, 1)
+    assert.equal(taken.settle().changed, true)
+  })
+}
+
+test('Impress: several refused lines are answered as not written too; written ones and a lone Return are not', () => {
+  const lines = [{ ch: 'a' }, { key: 'RETURN', ch: '\r' }, { ch: 'b' }]
+  assert.equal(worker('impress', { refuses: true }).w.postNativeKeys([{ ch: 'a' }, { key: 'TAB', ch: '\t' }]).code, 'INPUT_NOT_TAKEN')
+  assert.equal(worker('impress').w.postNativeKeys(lines).success, true)
+  assert.equal(worker('impress').w.postNativeKeys([{ key: 'TAB', ch: '\t' }]).success, true)
+  assert.equal(worker('calc').w.postNativeKeys([...lines, { key: 'RETURN', ch: '\r' }]).success, true, 'Calc: a Return ends the cell edit')
 })
 
 test('a model swap (load_document retarget) after earlier input: changed:false', () => {

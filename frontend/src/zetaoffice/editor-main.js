@@ -93,6 +93,82 @@ function pickTransport() {
 // Runtime-configurable asset locations (query string), so the same bundle works
 // against the CDN LOWA in dev and a self-hosted bundle in the packaged app.
 const q = new URLSearchParams(location.search)
+// Tab-switch activation gate (dev-board#3089): background keep-alive tabs and
+// pre-warmed spares start inactive (or receive set-active:false) and must never
+// accept keyboard input or steal focus until activated by the host.
+let editorActive = q.get('active') !== '0'
+let editorActiveEpoch = 0
+let editorMaxEpoch = 0
+let editorActivatedAtWallMs = 0
+let editorDeactivatedAtWallMs = 0
+const guestHasFocus = () => (typeof document.hasFocus === 'function' ? !!document.hasFocus() : true)
+const isGuestControlVisible = (el) => {
+  if (!el || el.isConnected === false || el.hidden === true) return false
+  if (typeof el.closest === 'function' && el.closest('[hidden], [aria-hidden="true"]')) return false
+  try {
+    const style = typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null
+    if (style && (style.display === 'none' || style.visibility === 'hidden')) return false
+  } catch (_) {}
+  return true
+}
+const hasGuestSubControlFocus = (overlayInput) => {
+  const a = document.activeElement
+  if (!a || a === document.body || a === document.documentElement) return false
+  if (overlayInput && a === overlayInput) return false
+  if (!isGuestControlVisible(a)) return false
+  const tag = String(a.tagName || '').toUpperCase()
+  if (tag === 'CANVAS') return false
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION' || a.isContentEditable) return true
+  const role = typeof a.getAttribute === 'function' ? String(a.getAttribute('role') || '').toLowerCase() : ''
+  if (role === 'textbox' || role === 'searchbox' || role === 'combobox' || role === 'spinbutton') return true
+  if (typeof a.closest === 'function' && a.closest('.awd-rb-card, .awd-rb-editor, .awd-rb-list')) return true
+  return false
+}
+const guestEventWallMs = (e) => {
+  const ts = Number(e?.timeStamp)
+  if (!Number.isFinite(ts) || ts <= 0) return null
+  const cur = (typeof performance !== 'undefined' && Number.isFinite(performance.timeOrigin) && performance.timeOrigin > 1e12)
+    ? performance.timeOrigin + performance.now()
+    : Date.now()
+  if (ts > 1e12) return Math.abs(ts - cur) <= 60000 ? ts : null
+  const origin = (typeof performance !== 'undefined' && Number.isFinite(performance.timeOrigin) && performance.timeOrigin > 1e12)
+    ? performance.timeOrigin
+    : 0
+  if (!origin) return null
+  const wall = origin + ts
+  return Math.abs(wall - cur) <= 60000 ? wall : null
+}
+for (const evName of ['keydown', 'keypress', 'keyup', 'beforeinput', 'compositionstart', 'compositionupdate', 'compositionend']) {
+  window.addEventListener(evName, (e) => {
+    if (editorActive) return
+    if (editorDeactivatedAtWallMs) {
+      const wall = guestEventWallMs(e)
+      if (wall != null && wall <= editorDeactivatedAtWallMs + 5) return
+    }
+    // Typed after this file was left, but the keyboard was still here: name the character instead of dropping it silently.
+    if (e.type === 'keydown' && !e.ctrlKey && !e.metaKey && !e.altKey && typeof e.key === 'string' && Array.from(e.key).length === 1) {
+      try { hostTransport.send({ __lo: 'lo-relay', type: 'stale-input', text: e.key, late: true }) } catch (_) {}
+    }
+    e.preventDefault()
+    e.stopPropagation()
+    if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation()
+  }, true)
+}
+window.addEventListener('pointerdown', (e) => {
+  if (editorActive || !e.isTrusted) return
+  editorActive = true
+  editorDeactivatedAtWallMs = 0
+  // A stalled page handles the click late: keys typed after the click itself belong to this document (dev-board#3089).
+  editorActivatedAtWallMs = guestEventWallMs(e) || 0
+  try { activeOverlay?.setActive?.(true, { epoch: editorActiveEpoch, focus: false, activatedAtWallMs: editorActivatedAtWallMs }) } catch (_) {}
+  try { hostTransport.send({ __lo: 'lo-relay', type: 'active-recovered', epoch: editorActiveEpoch }) } catch (_) {}
+}, true)
+const notifyHostGuestFocused = () => {
+  if (!editorActive) return
+  try { hostTransport.send({ __lo: 'lo-relay', type: 'guest-focused', epoch: editorActiveEpoch }) } catch (_) {}
+}
+window.addEventListener('focus', notifyHostGuestFocused)
+document.addEventListener('focusin', notifyHostGuestFocused, true)
 // The app locale's editor dictionary for self-drawn panels; resolves long before the engine boots and they attach.
 let guestEditorDictionary = null
 if (q.get('applang')) loadGuestEditorDictionary(q.get('applang')).then(d => { guestEditorDictionary = d })
@@ -274,9 +350,15 @@ function relayModified(d) {
     try { hostTransport.send({ __lo: 'lo-relay', type: 'structure-changed', documentSeq: d.documentSeq }) } catch (e) { /* ignore */ }
     return
   }
+  if (d.cmd === 'doc-loaded') {
+    if (relayModified._timer) { clearTimeout(relayModified._timer); relayModified._timer = 0 }
+    lastModifiedRelay = 0
+    return
+  }
   if (d.cmd === 'save-snapshot') {
     // The first edit after this export must reach the host even if the previous
     // edit was within the ordinary 500 ms throttle window.
+    if (relayModified._timer) { clearTimeout(relayModified._timer); relayModified._timer = 0 }
     lastModifiedRelay = 0
     try { hostTransport.send({ __lo: 'lo-relay', type: 'save-snapshot', saveSnapshotId: d.saveSnapshotId }) } catch (e) { /* ignore */ }
     return
@@ -304,7 +386,19 @@ function relayModified(d) {
   commentShading?.documentChanged()
   inlineReview?.documentChanged()
   const now = Date.now()
-  if (now - lastModifiedRelay < 500) return
+  const since = now - lastModifiedRelay
+  if (since < 500) {
+    // Trailing send: never silently drop a cell commit / edit that falls inside the 500 ms window (dev-board#3081).
+    if (!relayModified._timer) {
+      relayModified._timer = setTimeout(() => {
+        relayModified._timer = 0
+        lastModifiedRelay = Date.now()
+        try { hostTransport.send({ __lo: 'lo-relay', type: 'modified' }) } catch (e) { /* ignore */ }
+      }, 500 - since)
+    }
+    return
+  }
+  if (relayModified._timer) { clearTimeout(relayModified._timer); relayModified._timer = 0 }
   lastModifiedRelay = now
   try { hostTransport.send({ __lo: 'lo-relay', type: 'modified' }) } catch (e) { /* ignore */ }
 }
@@ -313,7 +407,7 @@ function relayModified(d) {
 let lastInteractionRelay = 0
 for (const event of ['keydown', 'pointerdown', 'wheel']) {
   document.addEventListener(event, e => {
-    if (!e.isTrusted) return
+    if (!e.isTrusted || (typeof editorActive !== 'undefined' && !editorActive)) return
     try { hostTransport.send({ __lo: 'lo-relay', type: 'user-input' }) } catch (_) {}
     if (Date.now() - lastInteractionRelay < 100) return
     lastInteractionRelay = Date.now()
@@ -398,10 +492,99 @@ try {
     if (!msg || msg.__lo !== 'lo-relay') return
     if (msg.type === 'set-theme') { applyTheme(msg.theme); applySkinTokens(msg.tokens); return }
     if (msg.type === 'cover-right') { setCoverRight(msg.px); return }
+    if (msg.type === 'set-active') {
+      const nextActive = msg.active !== false
+      const incomingEpoch = Number(msg.epoch) || 0
+      if (nextActive && incomingEpoch > 0 && incomingEpoch < editorMaxEpoch) {
+        try {
+          hostTransport.send({
+            __lo: 'lo-relay',
+            type: 'active-ack',
+            epoch: incomingEpoch,
+            active: editorActive,
+            focused: false,
+            stale: true,
+          })
+        } catch (_) {}
+        return
+      }
+      const wasActive = editorActive
+      editorActive = nextActive
+      editorActiveEpoch = nextActive ? incomingEpoch : 0
+      if (nextActive && incomingEpoch > editorMaxEpoch) editorMaxEpoch = incomingEpoch
+      if (editorActive) {
+        // Never back in time: a click may have activated this page after the switch this message is about.
+        editorActivatedAtWallMs = Math.max(wasActive ? editorActivatedAtWallMs : 0, Number.isFinite(msg.activatedAtWallMs) ? msg.activatedAtWallMs : 0)
+        editorDeactivatedAtWallMs = 0
+      } else {
+        editorDeactivatedAtWallMs = Number.isFinite(msg.deactivatedAtWallMs) ? msg.deactivatedAtWallMs : Date.now()
+      }
+      const subFocused = editorActive && hasGuestSubControlFocus(activeOverlay && activeOverlay.element)
+      const shouldFocus = editorActive && msg.focus !== false && !subFocused
+      const applyActive = () => {
+        try {
+          activeOverlay?.setActive?.(editorActive, {
+            epoch: editorActiveEpoch,
+            focus: shouldFocus,
+            activatedAtWallMs: editorActivatedAtWallMs,
+            deactivatedAtWallMs: editorDeactivatedAtWallMs,
+          })
+        } catch (_) {}
+        if (shouldFocus) {
+          try { window.focus() } catch (_) {}
+          try { activeOverlay?.focus?.() } catch (_) {}
+        }
+      }
+      if (shouldFocus && typeof focusGuard !== 'undefined' && focusGuard) focusGuard.allow(applyActive)
+      else applyActive()
+      if (!editorActive) {
+        try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur() } catch (_) {}
+      }
+      try {
+        hostTransport.send({
+          __lo: 'lo-relay',
+          type: 'active-ack',
+          epoch: editorActiveEpoch,
+          active: editorActive,
+          focused: editorActive && !!(activeOverlay && document.activeElement === activeOverlay.element) && guestHasFocus(),
+          subControlFocused: subFocused,
+        })
+      } catch (_) {}
+      return
+    }
     if (msg.type === 'focus-editor') {
-      try { window.focus() } catch (_) {}
-      const take = () => activeOverlay?.focus?.()
-      try { focusGuard ? focusGuard.allow(take) : take() } catch (_) {}
+      const hasEpoch = msg.epoch != null && Number(msg.epoch) > 0
+      const epoch = hasEpoch ? Number(msg.epoch) : editorActiveEpoch
+      const epochStale = hasEpoch && ((editorActiveEpoch > 0 && epoch !== editorActiveEpoch) || epoch < editorMaxEpoch)
+      if (!editorActive || epochStale) {
+        try {
+          hostTransport.send({
+            __lo: 'lo-relay',
+            type: 'focus-ack',
+            epoch,
+            active: editorActive,
+            focused: false,
+            stale: epochStale,
+          })
+        } catch (_) {}
+        return
+      }
+      const subFocused = hasGuestSubControlFocus(activeOverlay && activeOverlay.element)
+      if (!subFocused) {
+        try { window.focus() } catch (_) {}
+        const take = () => activeOverlay?.focus?.()
+        try { typeof focusGuard !== 'undefined' && focusGuard ? focusGuard.allow(take) : take() } catch (_) {}
+      }
+      try {
+        hostTransport.send({
+          __lo: 'lo-relay',
+          type: 'focus-ack',
+          epoch,
+          active: editorActive,
+          focused: editorActive && !!(activeOverlay && document.activeElement === activeOverlay.element) && guestHasFocus(),
+          subControlFocused: subFocused,
+        })
+      } catch (_) {}
       return
     }
     if (msg.type === 'paint-sync') {
@@ -613,17 +796,36 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       sendCommand: (action, params) => endpoint.executor.executeCommand(action, params),
       // 覆盖层每做完一个移动光标的动作就报一声，宿主据此刷新工具栏激活态
       onCursorMoved: (event) => { relaySelection(); writingAssistance?.cursorMoved(event); semanticWriting?.cursorMoved(event); inlineReview?.cursorMoved() },
-      onCommitted: (text) => { if (text) hostTransport.send({ __lo: 'lo-relay', type: 'input-committed' }); writingAssistance?.committed(text); semanticWriting?.committed(text); inlineReview?.committed(text) },
+      onInputCommitted: (text) => { if (text) hostTransport.send({ __lo: 'lo-relay', type: 'input-committed' }) },
+      onCommitted: (text) => { writingAssistance?.committed(text); semanticWriting?.committed(text); inlineReview?.committed(text) },
       onAssistanceKey: (event) => writingAssistance?.keydown(event) || false,
       onCommentRequested: () => relayCommentRequest(),
       onSaveRequested: () => hostTransport.send({ __lo: 'lo-relay', type: 'save-request' }),
       onTabCycleRequested: (step) => hostTransport.send({ __lo: 'lo-relay', type: 'tab-cycle', step }),
       getRecoveryContext: () => inputRecoveryContext,
       onRecovery: event => hostTransport.send({ __lo: 'lo-relay', type: 'input-recovery', event }),
-      onError: (message, code, refused) => hostTransport.send({ __lo: 'lo-relay', type: 'input-error', message, code, refused }),
+      onError: (message, code, refused, text) => hostTransport.send({ __lo: 'lo-relay', type: 'input-error', message, code, refused, text }),
+      initialActive: editorActive,
+      onStaleInput: (info) => {
+        try { hostTransport.send({ __lo: 'lo-relay', type: 'stale-input', ...(info || {}), epoch: editorActiveEpoch }) } catch (_) {}
+      },
+      onCompositionAborted: (info) => {
+        try { hostTransport.send({ __lo: 'lo-relay', type: 'composition-aborted', ...(info || {}), epoch: editorActiveEpoch }) } catch (_) {}
+      },
+      onActiveRecovered: () => {
+        editorActive = true
+        editorDeactivatedAtWallMs = 0
+        try { hostTransport.send({ __lo: 'lo-relay', type: 'active-recovered', epoch: editorActiveEpoch }) } catch (_) {}
+      },
       onLog: (m) => { console.log('[zeta-editor]', m); if (VERIFY) vlog(m) },
     })
     activeOverlay = overlay
+    activeOverlay.setActive(editorActive, {
+      epoch: editorActiveEpoch,
+      focus: false,
+      activatedAtWallMs: editorActivatedAtWallMs,
+      deactivatedAtWallMs: editorDeactivatedAtWallMs,
+    })
     // 宿主只在输入法组字之外给引擎换新（R-086）：组字开合报给宿主，别把候选窗里的字连引擎一起丢了。
     overlay.element.addEventListener('compositionstart', () => hostTransport.send({ __lo: 'lo-relay', type: 'ime-composing', composing: true }))
     // each update says the composition is still open (#2657 finding 7: the host takes one silent for 15 s as ended)

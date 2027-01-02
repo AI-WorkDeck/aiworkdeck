@@ -1182,6 +1182,7 @@
               >
                 <LibreOfficeEditor
                   :file="sp.file"
+                  :active="false"
                   @ready="onLibreSpareReady(sp, $event)"
                   @engine-failed="releaseLibreHiddenInstance(sp)"
                   :project-id="tabProjectId(sp.file)"
@@ -1297,6 +1298,7 @@
                       @locator-consumed="onLocatorConsumed"
                       :insight-subscribed="insightSubscribedFor(file)"
                       :active="!!(activeFileLeft && activeFileLeft.id === file.id)"
+                      :pane-focused="!splitMode || focusedPane === 'left'"
                       @cursor-context="onEditorCursorContext"
                       @restore-original="restoreOfficeOriginal($event)"
                             @open-history="openCommitHistoryTab({ focusSha: $event && $event.sha })"
@@ -1327,6 +1329,7 @@
                       @locator-consumed="onLocatorConsumed"
                       :insight-subscribed="insightSubscribedFor(sp.file)"
                       :active="!!(sp.file && activeFileLeft && activeFileLeft.id === sp.file.id)"
+                      :pane-focused="!splitMode || focusedPane === 'left'"
                       @cursor-context="onEditorCursorContext"
                       @restore-original="restoreOfficeOriginal($event)"
                             @open-history="openCommitHistoryTab({ focusSha: $event && $event.sha })"
@@ -1652,6 +1655,7 @@
                       @locator-consumed="onLocatorConsumed"
                       :insight-subscribed="insightSubscribedFor(file)"
                       :active="!!(activeFileRight && activeFileRight.id === file.id)"
+                      :pane-focused="splitMode && focusedPane === 'right'"
                       @cursor-context="onEditorCursorContext"
                       @restore-original="restoreOfficeOriginal($event)"
                             @open-history="openCommitHistoryTab({ focusSha: $event && $event.sha })"

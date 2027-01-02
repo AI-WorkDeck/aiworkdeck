@@ -26,7 +26,7 @@ function worker(opts) {
   const { status = [false], escEnds = true, drainFails = [], nativeDoc = true, typed = false } = opts
   const answer = () => status[Math.min(st.calls++, status.length - 1)]
   const env = {
-    st, nativeKeyDoc: () => nativeDoc, isImpressDoc: () => true, isCalcDoc: () => false, context: {},
+    st, xModel: { isModified: () => false }, nativeKeyDoc: () => nativeDoc, isImpressDoc: () => true, isCalcDoc: () => false, context: {},
     css: { awt: { Toolkit: { create: () => ({ processEventsToIdle() {
       st.drains++
       if (drainFails.includes(st.drains)) throw new Error('drain failed')
@@ -150,8 +150,8 @@ function typedAfter(keys) {
   const env = {
     css: { awt: { Toolkit: { create: () => ({ keyPress() {}, keyRelease() {} }) }, Key: new Proxy({}, { get: () => 1 }), KeyModifier: { SHIFT: 1 },
       KeyEvent: function () {} } },
-    context: {}, ctrl: { getFrame: () => ({ getComponentWindow: () => ({}) }) }, isImpressDoc: () => true, isCalcDoc: () => false,
-    xModel: { isModified: () => false, setModified() {} }, impressTextEditState: () => true,
+    context: {}, ctrl: { getFrame: () => ({ getComponentWindow: () => ({}), getContainerWindow: () => ({ isActive: () => true }) }) }, isImpressDoc: () => true, isCalcDoc: () => false,
+    slideShowViewState: null, xModel: { isModified: () => false, setModified() {} }, impressTextEditState: () => true,
     noteImpressTyping() {}, noteCalcTyping() {}, drainNativeKeys() {}, scheduleNativeKeySelectionRefresh() {}, Module: { resumeMainLoop() {} },
   }
   return new Function(...Object.keys(env), 'let keyRobot = null, nativeKeysPending = false, inputSinceExport = false, impressEditTyped = false, impressQuietKeys = 0;\n' + navSrc + '\n' + postSrc +

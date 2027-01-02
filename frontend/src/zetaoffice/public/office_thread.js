@@ -6381,6 +6381,7 @@ let impressQuietKeys = 0;
 // modified while applying them (Return committing an edit does).
 function postNativeKeys(keys) {
   if (!keyRobot) keyRobot = css.awt.Toolkit.create(context);
+  activateKeyWindow();
   if (isCalcDoc()) { try { trackCalcEditKeys(keys); } catch (e) { calcEditInput = null; } }
   let quiet = false;
   if (isImpressDoc() && !impressEditTyped && keys.every(function (k) { return k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key); })) {
@@ -6401,12 +6402,22 @@ function postNativeKeys(keys) {
     keyRobot.keyRelease(ev);
   }
   nativeKeysPending = true;
-  if (textInput || (navInput && editingText)) inputSinceExport = true;
-  if (isImpressDoc()) {
-    if (textInput || (navInput && editingText)) impressEditTyped = true;
-    noteImpressTyping();
-  }
-  else if (isCalcDoc()) noteCalcTyping(); // the cell being typed into, before the keys move the cursor
+  const note = function () {
+    if (textInput || (navInput && editingText)) inputSinceExport = true;
+    if (isImpressDoc()) {
+      if (textInput || (navInput && editingText)) impressEditTyped = true;
+      noteImpressTyping();
+    }
+    else if (isCalcDoc()) noteCalcTyping();
+  };
+  // Characters the engine may refuse are noted only once it took them: refused ones change neither the file nor the
+  // place typed into last. All other keys are noted first, before they move the cursor.
+  // Calc: characters only, a Return ends the cell edit. In a PPT text box Return and Tab keep the text edit open.
+  const calc = isCalcDoc();
+  const judged = (calc || isImpressDoc()) && keys.some(function (k) { return !k.key && k.ch; })
+    && keys.every(function (k) { return k.key ? !calc && /^(RETURN|TAB)$/.test(k.key) : !!k.ch; });
+  let notTaken = false;
+  if (!judged) note();
   // Apply them now, inside this command (#2657): left to Qt's next turn, a click that ends the edit (outside the PPT
   // text box, another cell) or a command right behind could be handled first and the last key went nowhere
   // (headless r16: "HelloNo" saved for "HelloNow"). Measured about 2-5 ms a key.
@@ -6414,13 +6425,39 @@ function postNativeKeys(keys) {
   try {
     drainNativeKeys();
     if (quiet) { try { if (xModel.isModified()) xModel.setModified(false); } catch (e) {} }
-  } finally { if (quiet) impressQuietKeys--; }
+  } finally {
+    if (quiet) impressQuietKeys--;
+    if (judged) { notTaken = typedTextNotTaken(); if (!notTaken) note(); }
+  }
   if (navInput && !editingText && !wasModified) { try { if (xModel.isModified()) inputSinceExport = true; } catch (e) {} }
   scheduleNativeKeySelectionRefresh();
   // Wake Qt's idle queue so Impress and Calc paint the posted input promptly
   // (office-tier1 O8: Calc bursts painted only after the last key, 0.9-1.8 s late).
   if (isImpressDoc() || isCalcDoc()) Module.resumeMainLoop();
+  if (notTaken) {
+    calcEditInput = null;
+    return { success: false, code: 'INPUT_NOT_TAKEN', error: '文字没有写进文档：当前位置不能输入。请点一下要输入的位置再试。' };
+  }
   return { success: true, native: true, keys: keys.length };
+}
+// The engine drops posted keys while its document window is inactive, and it stays inactive until the page has had the
+// focus or a click once (dev-board#3089: a sheet opened by a script, typed into at once). Bring it to the front, about
+// 10 ms, one time. Not over a dialog of the engine, not during a slide show (its own window is in front).
+function activateKeyWindow() {
+  if (slideShowViewState) return;
+  try {
+    const win = ctrl.getFrame().getContainerWindow();
+    if (win.isActive() || keyRobot.getActiveTopWindow()) return;
+    win.toFront();
+    keyRobot.processEventsToIdle();
+  } catch (e) { log('activateKeyWindow: ' + errStr(e)); }
+}
+// Typed characters open a cell edit or a text edit. If the engine says neither is open right after they were applied,
+// they went nowhere (a click beside the PPT text boxes, a protected cell). Unknown is not reported as lost.
+function typedTextNotTaken() {
+  if (nativeKeysPending || slideShowViewState) return false;
+  if (isCalcDoc()) return calcCellEditState() === false;
+  return isImpressDoc() && impressTextEditState() === false;
 }
 // 全屏标志在引擎处理完投递的 Esc 之后才翻（异步，时点不定），所以 1.5 秒内每
 // 100ms 看一眼，翻了就补回（Calc 实测只翻标志、帧尺寸不变，补标志即复原）。
@@ -12441,6 +12478,9 @@ const EXEC = {
       // 宿主若恰好已就绪就标脏、自动保存，把只是打开的原件按新格式写回磁盘。
       // The listener is per-model — the freshly-loaded component needs its own.
       try { installModifyListener(xModel); } catch (e) { log('XModifyListener 安装失败 / install failed: ' + errStr(e)); }
+      // Reset the guest's 500 ms modified throttle and drop any pending trailing timer from the previous model (#3081).
+      // Best-effort notification: a post failure must never turn a successful document open into DOC_REJECTED.
+      try { if (typeof post === 'function') post('doc-loaded'); } catch (e) { log('doc-loaded notify failed: ' + errStr(e)); }
       // _default keeps modified components alive. Close only after successful
       // replacement: 33 retained models exhausted LOWA's 1 GiB heap (#1121).
       paintViewFrame(); // 新文档的视图窗口是新建的，深色要重新上一次
@@ -18671,8 +18711,12 @@ const EXEC = {
   get_doc_kind(p) {
     if (p && p.settle) {
       const r = settleInput(!!p.endTextEdit, !!p.commitCell);
-      if (r.code) return { success: true, kind: docKindOf(), settled: false, code: r.code, committedCell: r.committedCell, changed: inputSinceExport };
-      return { success: true, kind: docKindOf(), settled: true, committedCell: r.committedCell, changed: inputSinceExport };
+      let modelModified = null;
+      try { if (xModel && typeof xModel.isModified === 'function') modelModified = !!xModel.isModified(); } catch (e) { modelModified = null; }
+      const code = r.code || (modelModified === null ? 'MODIFIED_UNKNOWN' : null);
+      const changed = inputSinceExport || modelModified === true;
+      if (code) return { success: true, kind: docKindOf(), settled: false, code: code, committedCell: r.committedCell, changed: changed };
+      return { success: true, kind: docKindOf(), settled: true, committedCell: r.committedCell, changed: changed };
     }
     return { success: true, kind: docKindOf() };
   },
