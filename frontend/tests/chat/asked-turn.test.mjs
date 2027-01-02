@@ -55,7 +55,7 @@ test('sent again it is the same question; rolled back it is gone', () => {
 
 test('the chat panel reports a question that came or went, and keeps its identity when it is sent again', () => {
   const vue = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
-  assert.match(vue, /watch\(\[isStreaming, currentModeId, runningTasks, \(\) => lastAsked\(bubbles\.value\)\?\.id\], \(\) => emit\('menu-state'\)\)/)
+  assert.match(vue, /watch\(\[isStreaming, currentModeId, runningTasks, \(\) => props\.conversationOpening, \(\) => lastAsked\(bubbles\.value\)\?\.id\], \(\) => emit\('menu-state'\)\)/)
   assert.match(vue, /askedAs: askedId\(source\)/)
   const stream = readFileSync(new URL('../../src/composables/useAgentStream.js', import.meta.url), 'utf8')
   assert.match(stream, /userBubble\.askedAs = askedAs/)

@@ -128,6 +128,52 @@ test('自动重发成功时不留待继续', async () => {
   assert.equal(h.pendingContinue(), null)
 })
 
+// ---------- 装的途中换了对话：甲的话不进乙 ----------
+
+for (const [name, over] of [
+  ['卡片一直开着', { alive: true, backgrounded: false, streaming: false, userCountAtGate: 1, userCountNow: 1 }],
+  ['已转后台', { alive: true, backgrounded: true, streaming: false, userCountAtGate: 1, userCountNow: 1 }],
+  ['换过去的那条正在回答', { alive: true, backgrounded: false, streaming: true, userCountAtGate: 1, userCountNow: 1 }],
+]) {
+  test(`装的途中换了对话（${name}）：不重发，也不留「继续」，只提示可以重试`, async () => {
+    let open = '甲'
+    const notices = []
+    const d = deps({
+      conversation: () => open,
+      shouldResend: () => shouldAutoResend(over),
+      readyNotice: (item, opts) => notices.push([item.packId, opts]),
+    })
+    d.installOne = async (item) => { d.calls.push('install:' + item.packId); open = '乙'; return true }
+    const h = createComponentRequiredHandler(d)
+    assert.deepEqual(await h.onAction(payload), { installed: true, resent: false })
+    assert.deepEqual(d.calls, ['install:pptx-runtime'])
+    assert.equal(h.pendingContinue(), null)
+    assert.deepEqual(notices, [['pptx-runtime', undefined]])
+  })
+}
+
+test('装的途中换走又换回来：只重发一次，沿用拦下那一刻记住的文件', async () => {
+  let open = '甲'
+  const files = []
+  const d = deps({ conversation: () => open, mark: () => ({ openFileId: 101 }), shouldResend: () => true })
+  const resend = d.resend
+  d.resend = async (text, item, mark) => { files.push(mark.openFileId); await resend(text) }
+  d.installOne = async (item) => { d.calls.push('install:' + item.packId); open = '乙'; open = '甲'; return true }
+  assert.deepEqual(await createComponentRequiredHandler(d).onAction(payload), { installed: true, resent: true })
+  assert.deepEqual([d.calls, files], [['install:pptx-runtime', 'resend:帮我做一份关于并购尽调的 PPT'], [101]])
+})
+
+test('查体积的途中换了对话：不再弹出甲的卡', async () => {
+  let open = '甲'
+  const d = deps({
+    conversation: () => open,
+    fillSizes: async () => { open = '乙' },
+    confirm: async () => { d.calls.push('confirm'); return true },
+  })
+  assert.deepEqual(await createComponentRequiredHandler(d).onAction(payload), { installed: false, resent: false })
+  assert.deepEqual(d.calls, [])
+})
+
 const chatSrc = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
 
 test('component_required 在 ChatInterface 就地拦下，不往下透到编辑器执行器', () => {
@@ -145,13 +191,13 @@ test('component_required 在 ChatInterface 就地拦下，不往下透到编辑�
 test('ChatInterface 接了待继续：readyNotice canContinue、继续条、四处 dismiss', () => {
   const src = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
   assert.match(src, /opts && opts\.canContinue[\s\S]{0,120}componentRequiredHandler\.pendingContinue\(\)/)
-  assert.match(src, /v-if="componentReadyContinue"/)
+  assert.match(src, /v-if="componentReadyContinue && !conversationOpening"/)
   assert.match(src, /:class="\{ disabled: isStreaming \}"/)
   assert.match(src, /continuePending\(\{ streaming: isStreaming\.value \}\)/)
   for (const fn of ['const startNewChat = () => {', "const handleSubmit = async (requestedMode = 'steer') => {", 'const loadMessages = (conversationId, loaded) => {']) {
     const i = src.indexOf(fn)
     assert.ok(i > 0, fn)
-    assert.match(src.slice(i, i + 200), /dropComponentPending\(\)/, fn)
+    assert.match(src.slice(i, i + 480), /dropComponentPending\(\)/, fn)
   }
   assert.match(src, /watch\(\(\) => props\.projectId, \(\) => \{[^}]*dropComponentPending\(\)/)
 })

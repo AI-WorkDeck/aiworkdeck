@@ -6,7 +6,9 @@
 // only takes "clean" from a successful answer. Real component methods, the real relay executor (zetaOfficeRelay) and
 // the component's real host-event subscription; only the guest page is faked: it answers like editor-main.js does,
 // 'modified' first and the command result after it, on the same channel.
-import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
+import * as checkpointBarriers from '../../src/utils/checkpointSaveBarrier.js'
+import { saveWithin } from '../../src/utils/engineWatch.js'
+const barriers = { ...checkpointBarriers, saveWithin }
 import { observeLocalContentBackend } from '../../src/utils/localContentProtocol.js'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 import { test } from 'node:test'
@@ -14,6 +16,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { confirmOfficeDraft } from '../../src/utils/officeLossDecision.js'
 import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
+import { createTypingLedger, keyMayChangeText, charactersOf } from '../../src/utils/unsavedTyping.js'
 import { createInputRecorder } from '../../src/utils/officeInputRecovery.js'
 import { storedZip } from '../_lib/stored-zip.mjs'
 
@@ -25,8 +28,8 @@ const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</scri
 // guest(msg, emit): the fake editor page; emit(m) delivers a lo-relay message to the host asynchronously, in order.
 function makeVm(guest, extra = {}) {
   const options = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'getFileWriteUrl',
-    'stampApplication', 'documentStampApplication', 'observeLocalContentBackend', 'uni', 'setTimeout', 'exportHasLatestInput', 'confirmOfficeDraft', body)(...Object.values(barriers),
-    null, null, null, id => '/upload/' + id, async (bytes) => bytes, async () => null, observeLocalContentBackend, { $emit() {} }, setTimeout, exportHasLatestInput, confirmOfficeDraft)
+    'stampApplication', 'documentStampApplication', 'observeLocalContentBackend', 'uni', 'setTimeout', 'exportHasLatestInput', 'confirmOfficeDraft', 'createTypingLedger', body)(...Object.values(barriers),
+    null, null, null, id => '/upload/' + id, async (bytes) => bytes, async () => null, observeLocalContentBackend, { $emit() {} }, setTimeout, exportHasLatestInput, confirmOfficeDraft, createTypingLedger)
   const subscribers = new Set()
   const queue = []
   let draining = false
@@ -605,7 +608,7 @@ function attachEditorMainInput(vm) {
   const listeners = {}
   const document = { addEventListener: (type, fn) => { listeners[type] = fn } }
   const hostTransport = { send: msg => vm.__emit(msg) }
-  new Function('document', 'hostTransport', 'Date', main.slice(start, end))(document, hostTransport, { now: () => 1000 })
+  new Function('document', 'hostTransport', 'Date', 'keyMayChangeText', 'charactersOf', main.slice(start, end))(document, hostTransport, { now: () => 1000 }, keyMayChangeText, charactersOf)
   return listeners
 }
 
@@ -824,7 +827,20 @@ test('2825 r2: Cmd+S from the editor page (save-request) commits the open cell a
 test('2825 r2: the retry link commits the open cell (the template calls retrySave with commitCell)', () => {
   const link = source.match(/<text[^>]*class="libre-save-retry"[^>]*>/)
   assert.ok(link, 'the retry link is in the template')
-  assert.match(link[0], /@tap="retrySave\(\{ commitCell: true \}\)"/)
+  assert.match(link[0], /@tap="retrySave\(\{ commitCell: true, keepTyping: true \}\)"/)
+})
+
+test('the retry link asks the engine to go on with the committed cell when the user types on; Cmd+S and closing do not', async () => {
+  for (const [save, keep] of [[vm => vm.retrySave({ commitCell: true, keepTyping: true }), true], [vm => vm.retrySave({ commitCell: true }), false], [vm => vm.flushSave({ final: true }), false]]) {
+    const guest = cellCommit()
+    assert.equal(await save(makeVm(guest, { docKind: 'calc', savedThisSession: true })), true)
+    const [asked] = settleParams(guest)
+    assert.equal(asked.commitCell, true)
+    assert.equal(asked.keepTyping, keep ? true : undefined)
+  }
+  const guest = cellCommit()
+  await makeVm(guest, { docKind: 'impress', savedThisSession: true }).retrySave({ commitCell: true, keepTyping: true })
+  assert.ok(settleParams(guest).every(p => !('keepTyping' in p)), 'Word and PPT are asked as before')
 })
 
 test('2825 r2: Excel: Cmd+S during an ordinary flush (no commit) runs its own committing flush after it', async () => {
@@ -1066,7 +1082,7 @@ test('2825 review: real editor-main throttling still counts a second input withi
   let now = 1000
   const sent = []
   const hostTransport = { send: msg => { sent.push(msg); vm.__emit(msg) } }
-  new Function('document', 'hostTransport', 'Date', main.slice(start, end))(document, hostTransport, { now: () => now })
+  new Function('document', 'hostTransport', 'Date', 'keyMayChangeText', 'charactersOf', main.slice(start, end))(document, hostTransport, { now: () => now }, keyMayChangeText, charactersOf)
   assert.equal(typeof listeners.keydown, 'function')
   listeners.keydown({ isTrusted: true })
   await new Promise(r => setTimeout(r, 10))

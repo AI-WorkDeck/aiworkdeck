@@ -56,7 +56,9 @@ test('真实保存栏模板只渲染本文件保存状态，版本信息不再�
   // 用 SFC 解析取模板块：模板里有嵌套的 <template v-else>，按第一个 </template> 截会截断。
   const template = parseSfc(source).descriptor.template.content
   const wrapper = baseParse(template).children.find(node => node.type === 1)
-  const bar = wrapper.children.find(node => node.type === 1 && node.props.some(prop =>
+  // the bar sits inside EditorNoticeRow, the fixed-height row between the toolbar and the document
+  const nodes = node => [node, ...(node.children || []).flatMap(nodes)]
+  const bar = nodes(wrapper).find(node => node.type === 1 && node.props.some(prop =>
     prop.name === 'class' && /libre-(save|prov)-bar/.test(prop.value?.content || '')))
   assert.ok(bar, '文件保存状态有固定入口')
   const render = new Function('Vue', compile(bar.loc.source, { mode: 'function', prefixIdentifiers: true, isCustomElement: () => true }).code)(Vue)
