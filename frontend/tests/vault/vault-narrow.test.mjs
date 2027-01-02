@@ -16,7 +16,7 @@ test('每一档都给正文留出至少 320 像素', () => {
 })
 
 test('还没量到宽度时不收清单；选了笔记就把清单收回去', () => {
-  const script = sfc.match(/<script>([\s\S]*)<\/script>/)[1]
+  const script = sfc.slice(sfc.indexOf('<script>') + 8, sfc.lastIndexOf('</script>'))
   const narrow = script.match(/narrow\(\) \{\s*return ([^\n]+)/)[1]
   const isNarrow = new Function('LIST_BELOW', `return ${narrow}`)
   assert.equal(isNarrow.call({ width: 0 }, 600), false)

@@ -169,3 +169,162 @@ test('事项 735 预留接口：AiAccountSwitch 暴露按对话选择/切换自�
   const chatSrc = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
   assert.match(chatSrc, /<AiAccountSwitch[^>]*:conversation-id="currentConversationId"/)
 })
+
+test('跨案件防泄密（B2）：handleAiDrop 严拒副栏案件 B 生成文件卡片或标签拖入主栏案件 A', () => {
+  const src = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  const start = src.indexOf('    handleAiDrop(e, target) {')
+  const end = src.indexOf('    /** 把一份项目文件挂进 AI 上下文', start)
+  assert.ok(start > 0 && end > start, '应能定位 handleAiDrop 方法')
+  const body = src.slice(start, end)
+  const fn = new Function(
+    'nativeDataTransfer',
+    'consumePluginImDrag',
+    'isContextEligibleTab',
+    'captureDroppedFiles',
+    'isExternalFileDrag',
+    'host',
+    'errorText',
+    `return { ${body} }.handleAiDrop`,
+  )
+  const handleAiDrop = fn(
+    e => e?.dataTransfer || null,
+    () => ({ handled: false }),
+    () => true,
+    () => [],
+    () => false,
+    { fs: {} },
+    e => String(e),
+  )
+
+  const added = []
+  const toasts = []
+  globalThis.uni = { showToast: payload => toasts.push(payload) }
+  try {
+    const page = {
+      projectId: '10',
+      projectName: '主案件A',
+      dragOverAiPanel: true,
+      draggingRailKey: null,
+      draggingPanelKey: null,
+      draggingTab: null,
+      $refs: { chatInterface: { id: 'chat-A' } },
+      $t: (key, params) => `${key}:${params?.name || ''}`,
+      finishInternalFileDragOnAiDrop() {},
+      onTabDragEnd() { this.draggingTab = null },
+      findOpenTab: id => ({ id, name: 'B保密.docx', workspaceProjectId: '20', matterName: '案件B' }),
+      addDraggedFileToAiContext: file => added.push(file),
+    }
+
+    // 1. 从副栏案件 B 拖入生成的文件卡片（projectId=20）→ 必须拦截
+    handleAiDrop.call(page, {
+      preventDefault() {},
+      dataTransfer: {
+        getData: type => type === 'application/x-checkba-file'
+          ? JSON.stringify({ fileId: 205, projectId: 20, name: '案件B保密备忘录.docx', source: 'chat-generated' })
+          : '',
+      },
+    })
+    assert.equal(added.length, 0)
+    assert.equal(toasts.length, 1)
+    assert.match(toasts[0].title, /workbench\.firm\.dropOtherMatter:主案件A/)
+
+    // 2. 拖入案件 B 已打开的文件标签 → 必须拦截
+    page.draggingTab = { fileId: 205 }
+    handleAiDrop.call(page, { preventDefault() {} })
+    assert.equal(added.length, 0)
+    assert.equal(toasts.length, 2)
+
+    // 3. 拖入本案 A 的文件（projectId=10）→ 正常放行
+    handleAiDrop.call(page, {
+      preventDefault() {},
+      dataTransfer: {
+        getData: type => type === 'application/x-checkba-file'
+          ? JSON.stringify({ fileId: 101, projectId: 10, name: '案件A合同.docx' })
+          : '',
+      },
+    })
+    assert.equal(added.length, 1)
+    assert.equal(added[0].id, 101)
+  } finally {
+    delete globalThis.uni
+  }
+})
+
+test('跨案件副栏宿主能力隔离（B3）：openFileCheckTab 带 matter 隔离，openWorkflowEditorTab 与 openTabularCell 严禁串改主案', () => {
+  const paneSfc = readFileSync(new URL('../../src/components/firm/FirmChatPane.vue', import.meta.url), 'utf8')
+  const paneScript = paneSfc.slice(paneSfc.indexOf('<script>') + 8, paneSfc.lastIndexOf('</script>'))
+    .replace(/^import .*$/gm, '')
+    .replace('export default', 'return')
+  const paneDef = new Function(
+    'ChatInterface', 'FirmChatTabs', 'AwdLoadingBlock', 'getAiHistory', 'withinOpeningLimit', 'putDraftBack',
+    paneScript,
+  )()
+
+  const hostCalls = []
+  const toasts = []
+  globalThis.uni = { showToast: payload => toasts.push(payload) }
+  try {
+    const crossVm = {
+      projectId: '20',
+      matter: { id: '20', name: '案件B' },
+      otherMatter: '案件B',
+      hostOpenFileCheckTab: (table, matter) => hostCalls.push(['fileCheck', table, matter]),
+      hostOpenWorkflowEditorTab: req => hostCalls.push(['workflow', req]),
+      hostOpenTabularCell: payload => hostCalls.push(['tabular', payload]),
+      $t: (key, params) => `${key}:${params?.name || ''}`,
+    }
+    const provided = paneDef.provide.call(crossVm)
+    provided.openFileCheckTab({ hits: [] })
+    provided.openWorkflowEditorTab({ focusSection: 'contract_review' })
+    provided.openTabularCell({ tableId: 't1', fileId: '205', colId: 'c1' })
+
+    assert.deepEqual(hostCalls, [['fileCheck', { hits: [] }, { id: '20', name: '案件B' }]])
+    assert.equal(toasts.length, 2)
+    assert.match(toasts[0].title, /workbench\.firm\.openMatterFirst:案件B/)
+    assert.match(toasts[1].title, /workbench\.firm\.openMatterFirst:案件B/)
+
+    // 同案副栏（otherMatter 为空）照常透传
+    const sameVm = { ...crossVm, matter: null, otherMatter: '' }
+    const sameProvided = paneDef.provide.call(sameVm)
+    sameProvided.openWorkflowEditorTab({ focusSection: 'contract_review' })
+    sameProvided.openTabularCell({ tableId: 't1', fileId: '101', colId: 'c1' })
+    assert.equal(hostCalls.length, 3)
+  } finally {
+    delete globalThis.uni
+  }
+
+  // fileCheckTabMethods 对跨案件核查表独立建 id、带 matterName 与 workspaceProjectId、不覆盖主案左屏
+  const checkSrc = readFileSync(new URL('../../src/pages/project-overview/fileCheckTab.js', import.meta.url), 'utf8')
+  const { fileCheckTabMethods } = new Function(
+    'fileCheckTabId',
+    checkSrc.replace(/^import .*$/gm, '').replace('export const', 'const') + '\nreturn { fileCheckTabMethods }',
+  )(() => 'fc-1')
+  const page = {
+    leftFiles: [{ id: 101, name: '主案合同.docx' }],
+    rightFiles: [],
+    activeFileIdLeft: 101,
+    activeFileIdRight: null,
+    splitMode: false,
+    focusedPane: 'left',
+    isChatMode: true,
+    chatCanvasOpen: false,
+    $t: () => '文件核查表',
+    $nextTick: () => {},
+    triggerWorkbenchResize: () => {},
+    filePane: tab => paneForFile({ splitMode: false, focusedPane: 'left', left: { id: 101 }, right: null }, tab),
+  }
+  fileCheckTabMethods.openFileCheckTab.call(page, { hits: [{ fileId: 205, name: '补充协议.docx' }] }, { id: '20', name: '案件B' })
+  assert.equal(page.leftFiles.length, 1)
+  assert.equal(page.rightFiles.length, 1)
+  assert.equal(page.rightFiles[0].id, 'fc-1:20')
+  assert.equal(page.rightFiles[0].workspaceProjectId, '20')
+  assert.equal(page.rightFiles[0].matterName, '案件B')
+  assert.deepEqual(page.rightFiles[0].matter, { id: '20', name: '案件B' })
+  assert.equal(page.chatCanvasOpen, true)
+
+  // FileCheckGrid 模板按 tab.matter 路由到 openMatterFile
+  const hostSrc = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  assert.match(hostSrc, /activeFileLeft\.matter \? openMatterFile\(activeFileLeft\.matter/)
+  assert.match(hostSrc, /activeFileRight\.matter \? openMatterFile\(activeFileRight\.matter/)
+})
+

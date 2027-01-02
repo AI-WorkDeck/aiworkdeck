@@ -569,8 +569,15 @@ const fileEditNote = file => {
   return made ? ' · ' + t('chat.fileEdits', { n: made.n }, made.n) : ''
 }
 const hasError = entry => entry.type === 'execution' && (missedIn(entry).length > 0 || hasUnrecoveredError(entry.procs))
-const RUN_KEYS = { read: 'chat.runRead', edited: 'chat.runEdited', created: 'chat.runCreated', reviewed: 'chat.runReviewed', lookedUp: 'chat.runLookedUp', other: 'chat.runOther' }
-const runText = procs => runCounts(procs, startFile.value).map(({ kind, n }) => t(RUN_KEYS[kind], { n }, n)).join(t('chat.runJoin'))
+const RUN_TEXT = {
+  read: n => t('chat.runRead', { n }, n),
+  edited: n => t('chat.runEdited', { n }, n),
+  created: n => t('chat.runCreated', { n }, n),
+  reviewed: n => t('chat.runReviewed', { n }, n),
+  lookedUp: n => t('chat.runLookedUp', { n }, n),
+  other: n => t('chat.runOther', { n }, n),
+}
+const runText = procs => runCounts(procs, startFile.value).map(({ kind, n }) => RUN_TEXT[kind](n)).join(t('chat.runJoin'))
 const activityLabel = (entry, index) => {
   if (entry.type === 'plan') return t('chat.timelinePlan', { done: entry.data.filter(todo => todo.status === 'completed').length, total: entry.data.length })
   const count = entry.procs.reduce((n, proc) => n + (proc.items || []).filter(item => item.type === 'tool').length, 0) || entry.procs.length
@@ -719,6 +726,7 @@ function isApprovalPending(art) {
 .turn-edit { display: block; width: 100%; padding: var(--awd-space-1) var(--awd-space-2); border-radius: var(--awd-radius-sm); font-size: var(--awd-panel-fs); line-height: 1.6; text-align: start; overflow-wrap: anywhere; }
 .turn-edit del { text-decoration-thickness: 1px; }
 .turn-edit-new { color: var(--awd-text); }
+.turn-edit-step { color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); font-variant-numeric: tabular-nums; }
 .turn-edit > * + * { margin-inline-start: var(--awd-space-2); }
 
 .root-bubble-wrapper {

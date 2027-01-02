@@ -596,6 +596,7 @@ export default {
 .firm-assistant:has(.firm-count) .firm-line-row:first-child { padding-inline-end: 32px; }
 /* 一直露着：只在悬停时出现，就看不出这一行能点开 */
 .firm-assistant-fold { position: absolute; inset-inline-end: 5px; bottom: 3px; width: 22px; height: 22px; }
+.firm-assistant-group { display: block; }
 .firm-assistant.has-chats .firm-line-row:nth-child(2) { padding-inline-end: 22px; }
 .firm-chat.is-assistant { padding-inline-start: 32px; }
 

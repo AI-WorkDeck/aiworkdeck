@@ -547,7 +547,7 @@ export default {
     editorDegradedBody: "데모가 읽기 전용 미리 보기 모드로 시작되었습니다. 검증되지 않은 편집기 파일은 불러오지 않습니다.",
   },
   firm: {
-    mode: "로펌",
+    mode: "사무소",
     modeTitle: "왼쪽은 어시스턴트와 사건, 가운데는 대화",
     nudge: "새 레이아웃 “{name}”: 왼쪽은 어시스턴트와 사건, 가운데는 대화입니다.",
     nudgeTry: "사용해 보기",

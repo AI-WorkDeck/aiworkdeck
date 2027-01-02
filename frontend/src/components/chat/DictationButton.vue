@@ -39,6 +39,7 @@ export default {
 .dictation-btn:hover { background: var(--awd-surface-2); color: var(--awd-text); }
 .dictation-btn:focus-visible { outline: var(--awd-focus-width) solid var(--awd-accent-text); outline-offset: 1px; }
 .dictation-btn.is-recording { background: var(--awd-accent-soft); color: var(--awd-accent-text); }
+.dictation-arcs { opacity: 0.9; }
 .dictation-btn[aria-disabled='true'] { background: transparent; color: var(--awd-text-2); cursor: default; }
 .dictation-btn svg { width: 16px; height: 16px; overflow: visible; }
 .dictation-spin { transform-origin: 12px 12px; animation: dictation-spin 0.9s linear infinite; }

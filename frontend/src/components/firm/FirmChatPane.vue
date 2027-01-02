@@ -39,11 +39,41 @@ export default {
     projectId: { type: String, required: true },
     conversationId: { type: String, default: null },
     title: { type: String, default: '' },
+    matter: { type: Object, default: null },
     otherMatter: { type: String, default: '' },
     tabs: { type: Array, default: () => [] },
     aside: { type: Boolean, default: false }, // 当前格是另一格
     // 换案件时带过来的、没发出去的话；放回输入框后报 draft-back
     draft: { type: Object, default: null },
+  },
+  inject: {
+    hostOpenFileCheckTab: { from: 'openFileCheckTab', default: null },
+    hostOpenWorkflowEditorTab: { from: 'openWorkflowEditorTab', default: null },
+    hostOpenTabularCell: { from: 'openTabularCell', default: null },
+  },
+  provide() {
+    // 跨案件副栏宿主能力隔离：绝不把案件 B 的核查表、审阅规则或单元格引用落到主栏案件 A
+    return {
+      openFileCheckTab: (table) => {
+        if (typeof this.hostOpenFileCheckTab !== 'function') return
+        const scope = this.otherMatter ? (this.matter || { id: this.projectId, name: this.otherMatter }) : null
+        return this.hostOpenFileCheckTab(table, scope)
+      },
+      openWorkflowEditorTab: (request) => {
+        if (this.otherMatter) {
+          uni.showToast({ title: this.$t('workbench.firm.openMatterFirst', { name: this.otherMatter }), icon: 'none' })
+          return
+        }
+        return this.hostOpenWorkflowEditorTab?.(request)
+      },
+      openTabularCell: (payload) => {
+        if (this.otherMatter) {
+          uni.showToast({ title: this.$t('workbench.firm.openMatterFirst', { name: this.otherMatter }), icon: 'none' })
+          return
+        }
+        return this.hostOpenTabularCell?.(payload)
+      },
+    }
   },
   emits: ['conversation', 'draft-back', 'select-tab', 'close-tab', 'drag-tab'],
   // 里面的 ChatInterface 一建好就会报一次「没有对话」；要恢复的这条先占住，别被它冲掉
@@ -104,7 +134,7 @@ export default {
 .firm-pane { position: relative; display: flex; flex-direction: column; min-width: 0; height: 100%; overflow: hidden; }
 .firm-pane-loading { flex: 1; }
 .firm-pane-matter { flex: 0 1 auto; max-width: 35%; margin-inline: 4px 6px; overflow: hidden; color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); text-overflow: ellipsis; white-space: nowrap; }
-.firm-pane-failed { flex: 1; display: flex; flex-wrap: wrap; align-content: center; align-items: center; justify-content: center; gap: 12px; padding: 16px; color: var(--awd-text-secondary); font-size: 13px; }
+.firm-pane-failed { flex: 1; display: flex; flex-wrap: wrap; align-content: center; align-items: center; justify-content: center; gap: 12px; padding: 16px; color: var(--awd-text-2); font-size: 13px; }
 .firm-pane-failed-title { position: absolute; inset-inline: 0; top: 0; padding: 10px 12px; overflow: hidden; color: var(--awd-text); font-size: var(--awd-font-size-body); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .firm-pane-failed text { flex: 0 0 100%; text-align: center; }
 </style>

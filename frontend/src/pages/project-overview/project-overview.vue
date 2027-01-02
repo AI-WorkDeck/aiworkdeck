@@ -1580,7 +1580,7 @@
                       v-else-if="activeFileLeft.tabType === 'file-check'"
                       :key="activeFileLeft.id"
                       :table="activeFileLeft.fileCheck"
-                      @open-file="handleOpenFileFromChat({ name: $event.name, fileId: $event.fileId })"
+                      @open-file="activeFileLeft.matter ? openMatterFile(activeFileLeft.matter, { name: $event.name, fileId: $event.fileId }) : handleOpenFileFromChat({ name: $event.name, fileId: $event.fileId })"
                     />
                     <!-- 实体详情标签（dev-board#541）：浮窗上「在新标签页打开」的落点。
                          照 market-detail 那套 tab 形制（单例 id、直接 push 进列表）。 -->
@@ -1895,7 +1895,7 @@
                       v-else-if="activeFileRight.tabType === 'file-check'"
                       :key="activeFileRight.id"
                       :table="activeFileRight.fileCheck"
-                      @open-file="handleOpenFileFromChat({ name: $event.name, fileId: $event.fileId })"
+                      @open-file="activeFileRight.matter ? openMatterFile(activeFileRight.matter, { name: $event.name, fileId: $event.fileId }) : handleOpenFileFromChat({ name: $event.name, fileId: $event.fileId })"
                     />
                     <!-- 实体详情标签（dev-board#541）：浮窗上「在新标签页打开」的落点。
                          照 market-detail 那套 tab 形制（单例 id、直接 push 进列表）。 -->
@@ -2365,6 +2365,7 @@
             <FirmChatPane
               :ref="(el) => setFirmPane(pane.key, el)"
               :project-id="pane.matter ? pane.matter.id : String(projectId)"
+              :matter="pane.matter || null"
               :other-matter="pane.matter ? pane.matter.name || $t('workbench.firm.otherMatter') : ''"
               :more-links="firmPaneLinks(pane)"
               :conversation-id="pane.conversationId"
@@ -3283,8 +3284,8 @@ export default {
       borrowHiddenEngine: (opts) => this.borrowLibreRecheckEngine(opts),
       returnHiddenEngine: (handle) => this.returnLibreRecheckEngine(handle),
       openLegalReferenceTab: (reference) => this.openLegalReferenceTab(reference),
-      // AI 面板核查表的「在标签页中打开」（dev-board#2460）
-      openFileCheckTab: (table) => this.openFileCheckTab(table),
+      // AI 面板核查表的「在标签页中打开」（dev-board#2460）；跨案件副栏会传入所属 matter 防止串案
+      openFileCheckTab: (table, matter = null) => this.openFileCheckTab(table, matter),
       // AI 回答里的团队知识库引用 [[笔记名]]（A3，dev-board#1998）：点开就在知识库标签里打开那篇笔记
       openVaultNote: (target) => this.openVaultLinkFromChat(target, resolveVaultLink),
       // AI 回答里的表格审阅格级引用 [[cell:tableId:fileId:colId|...]]（dev-board#2557）：打开表格审阅并定位到精确行列与出处栏
@@ -5725,7 +5726,8 @@ export default {
     activeFileIdLeft() { this.firmFilesOpen = false },
     activeFileIdRight() { this.firmFilesOpen = false },
     firmPlace: { immediate: true, handler(place) { this.noteFirmPlace(place) } },
-    viewMode() { this.firmNudge = false; this.$nextTick(() => this.fitHeader()) },
+    quickstartSampleProject: { immediate: true, handler() { this.maybeRevealQuickstartFiles() } },
+    viewMode() { this.firmNudge = false; this.maybeRevealQuickstartFiles(); this.$nextTick(() => this.fitHeader()) },
     chatSidebarCollapsed() { this.$nextTick(() => this.fitHeader()) },
     activeDynamicPlugin(p) {
       if (p && p.sidebarView) this.sidePluginLru = touchSidePool(this.sidePluginLru, p.key)
@@ -9484,6 +9486,11 @@ export default {
         if (this.draggingTab) {
              const dragged = this.findOpenTab(this.draggingTab.fileId)
              this.onTabDragEnd()
+             // 跨案件并排防泄密：绝不允许把别的案件的文件标签拖入当前案件对话上下文
+             if (dragged && (dragged.matterName != null || (dragged.workspaceProjectId != null && String(dragged.workspaceProjectId) !== String(this.projectId)))) {
+                  uni.showToast({ title: this.$t('workbench.firm.dropOtherMatter', { name: this.projectName || '' }), icon: 'none' })
+                  return
+             }
              // 非文件标签（浏览器 / 设置 / 广场详情 / 依据实体 / 版本对比 / AI 计划…）
              // 不是能交给模型的文档，静默忽略（同 dev-board#220 的口径，不弹错误提示）
              if (dragged && isContextEligibleTab(dragged)) {
@@ -9524,6 +9531,12 @@ export default {
 
         if (fileData) {
              this.finishInternalFileDragOnAiDrop()
+             // 跨案件并排防泄密（双向对称拦截）：副栏案件 B 生成的文件卡片严禁拖入主栏案件 A 对话上下文
+             const sourcePid = fileData.projectId ?? fileData.workspaceProjectId ?? null
+             if (sourcePid != null && String(sourcePid) !== '' && this.projectId != null && String(sourcePid) !== String(this.projectId)) {
+                  uni.showToast({ title: this.$t('workbench.firm.dropOtherMatter', { name: this.projectName || '' }), icon: 'none' })
+                  return
+             }
              this.addDraggedFileToAiContext({
                  id: fileData.fileId || fileData.id,
                  name: fileData.name || fileData.fileName,

@@ -373,6 +373,14 @@ export const firmLayoutMethods = {
     this.openFile(file)
     this.giveKeyboardToShownEditor?.(file)
   },
+  /** Quickstart 示例案卷在「事务所」首次打开时自动展开右侧文件栏，方便一眼看到示例案卷 */
+  maybeRevealQuickstartFiles() {
+    if (!this.isFirmMode || !this.quickstartSampleProject || this._quickstartFilesRevealed || this.chatHasCanvasTabs) return
+    this._quickstartFilesRevealed = true
+    this.chatCanvasOpen = true
+    this.firmFilesOpen = true
+    this.$nextTick(() => this.triggerWorkbenchResize())
+  },
   async addFirmFiles() {
     await this.onOverviewChooseFiles()
     await this.loadChatWorkspaceFiles().catch(() => {})

@@ -179,7 +179,7 @@ test('有没发的话时先问再关', async () => {
 
 test('并排打开一条已有对话：里面刚建好时报的「没有对话」不会把它冲掉', () => {
   const sfc = readFileSync(new URL('../../src/components/firm/FirmChatPane.vue', import.meta.url), 'utf8')
-  const script = sfc.match(/<script>([\s\S]*)<\/script>/)[1].replace(/^import .*$/gm, '').replace('export default', 'return')
+  const script = sfc.slice(sfc.indexOf('<script>') + 8, sfc.lastIndexOf('</script>')).replace(/^import .*$/gm, '').replace('export default', 'return')
   const pane = new Function('ChatInterface', 'FirmChatTabs', 'AwdLoadingBlock', 'getAiHistory', 'errorText', script)()
   const opened = id => { const sent = [], vm = { conversationId: id, $emit: (name, value) => sent.push([name, value]) }; Object.assign(vm, pane.data.call(vm)); return { vm, sent } }
   const old = opened('c1'); pane.methods.changed.call(old.vm, null)
@@ -227,7 +227,7 @@ test('左栏改名、置顶、删除走工作台原有的那一套，做完按�
 
 const sidebar = () => {
   const sfc = readFileSync(new URL('../../src/components/firm/FirmSidebar.vue', import.meta.url), 'utf8')
-  const script = sfc.match(/<script>([\s\S]*)<\/script>/)[1].replace(/^import [\s\S]*? from .*$/gm, '').replace('export default', 'return')
+  const script = sfc.slice(sfc.indexOf('<script>') + 8, sfc.lastIndexOf('</script>')).replace(/^import [\s\S]*? from .*$/gm, '').replace('export default', 'return')
   const names = ['h', 'ICONS', 'FIRST_CONVERSATIONS', 'AwdFold', 'AiAccountSwitch', 'AwdLoadingBlock', 'AwdInlineError', 'AssistantAvatar', 'AssistantCreateDialog', 'TabContextMenu', 'matterAvatar', 'getAiConversations', 'getRecentAiConversations', 'mergeRecent', 'SHUT_SECTIONS_KEY', 'getCurrentUser']
   return deps => new Function(...names, script)(...names.map(name => deps[name]))
 }
