@@ -180,6 +180,7 @@ test('IPC enforces main window, rejects save/clear for plan providers, and expos
     'checkba:own-ai-plan-sign-in',
     'checkba:own-ai-plan-cancel-sign-in',
     'checkba:own-ai-plan-sign-out',
+    'checkba:own-ai-plan-switch-profile',
     'checkba:own-ai-plan-recheck',
     'checkba:own-ai-plan-usage',
   ]) {

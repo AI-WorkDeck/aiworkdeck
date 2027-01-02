@@ -260,6 +260,8 @@ export function buildOwnAiRows({
           programPath: plan.programPath ? String(plan.programPath) : '',
           signedIn,
           signingIn,
+          profileNumber: Array.isArray(plan.profiles) ? plan.profiles.find(item => item.selected)?.number : undefined,
+          profiles: Array.isArray(plan.profiles) ? plan.profiles.filter(item => !item.selected) : [],
           email: signedIn && plan.email ? String(plan.email) : '',
           planName: signedIn && plan.planName ? String(plan.planName) : '',
           lastError: plan.lastError ? String(plan.lastError) : '',

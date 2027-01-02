@@ -172,6 +172,7 @@ rl.on('line', (line) => {
 
   const expectedHome = path.join(dataDir, 'ai-plans', 'codex')
   const mgr = createPlanSignInManager({
+    onStateChange: () => true,
     dataDir,
     probeOptions: { homePath: emptyHome, pathEnv: binDir, systemDirs: [], codexAppDirs: [] },
     env: { PATH: binDir },
@@ -319,9 +320,15 @@ setInterval(() => {}, 1000);
   assert.strictEqual(isPidAlive(probePid), false, 'hanging --version probe must be dead after dispose')
 })
 
-// ---- Review #4: Unknown auth status preserves prior signedIn state and does NOT notify backend ----
+// ---- Review #4: Unknown auth status preserves prior signedIn state and pauses the route ----
 
-test('R1-4: auth status timeout or crash is treated as unknown, preserves signedIn, and does not notify backend', async (t) => {
+function seedLogin(dataDir, cli, email) {
+  const home = path.join(dataDir, 'ai-plans', cli)
+  fs.mkdirSync(home, { recursive: true })
+  require('../main/own-ai/plan-profiles').planProfiles(home).confirm(undefined, email)
+}
+
+test('R1-4: auth status timeout or crash is treated as unknown, preserves signedIn, and withdraws the route', async (t) => {
   const root = makeTempDir(t)
   const binDir = path.join(root, 'bin')
   const dataDir = path.join(root, 'data')
@@ -345,6 +352,7 @@ process.exit(2);
   )
 
   const notifications = []
+  seedLogin(dataDir, 'claude', 'a@b.example')
   const mgr = createPlanSignInManager({
     dataDir,
     probeOptions: { homePath: emptyHome, pathEnv: binDir, systemDirs: [], codexAppDirs: [] },
@@ -363,7 +371,8 @@ process.exit(2);
   assert.strictEqual(s2['claude-plan'].signedIn, true, 'must keep previous signedIn state on unknown check')
   assert.strictEqual(s2['claude-plan'].email, 'a@b.example', 'must keep previous email on unknown check')
   assert.strictEqual(s2['claude-plan'].lastError, 'status_check_failed', 'must report status_check_failed to UI')
-  assert.strictEqual(notifications.length, countBefore, 'must NOT notify backend when status is unknown')
+  assert.strictEqual(notifications.length, countBefore + 1, 'must pause the old route')
+  assert.strictEqual(mgr.getBackendPayload().plans['claude-plan'].state, 'signed_out')
 })
 
 // ---- Review #5: Re-sign-in when already signedIn ALWAYS notifies backend (even when payload identical) ----
@@ -394,6 +403,7 @@ rl.on('line', (line) => {
   )
 
   const puts = []
+  seedLogin(dataDir, 'codex', 'u@firm.example')
   const bridge = createOwnAiPlansBridge({
     dataDir,
     control: async (method, route, body) => {
@@ -578,7 +588,13 @@ if (process.argv[2] === 'auth' && process.argv[3] === 'logout') {
 `
   )
 
+  const reasons = []
+  seedLogin(dataDir, 'claude', 'a@b.example')
   const mgr = createPlanSignInManager({
+    onStateChange: (_, { reason }) => {
+      reasons.push(reason)
+      return true
+    },
     dataDir,
     probeOptions: { homePath: emptyHome, pathEnv: binDir, systemDirs: [], codexAppDirs: [] },
     env: { PATH: binDir },
@@ -605,6 +621,9 @@ if (process.argv[2] === 'auth' && process.argv[3] === 'logout') {
   assert.strictEqual(mgr.getPlansStatus()['claude-plan'].program, 'outdated')
   assert.strictEqual(mgr.getPlansStatus()['claude-plan'].programPath, claudePath)
 
+  await assert.rejects(mgr.signIn('claude-plan'), { code: 'outdated' })
+  assert.ok(!reasons.includes('suspend'))
+  assert.strictEqual(mgr.getPlansStatus()['claude-plan'].lastError, undefined)
   await mgr.signOut('claude-plan')
   assert.strictEqual(fs.readFileSync(logoutMarker, 'utf8'), 'outdated-logout')
 
@@ -686,7 +705,9 @@ rl.on('line', (line) => {
 });
 `
   )
+  seedLogin(dataDir, 'codex', '张三@firm.example')
   const mgr = createPlanSignInManager({
+    onStateChange: () => true,
     dataDir,
     probeOptions: { homePath: emptyHome, pathEnv: binDir, systemDirs: [], codexAppDirs: [] },
     env: { PATH: binDir },

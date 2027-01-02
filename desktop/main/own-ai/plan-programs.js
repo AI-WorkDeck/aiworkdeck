@@ -1232,7 +1232,7 @@ async function probePlanProgram(provider, options = {}) {
 
   const platform = options.platform ?? process.platform
   const dataDir = options.dataDir ?? ''
-  const home = dataDir ? getPlanHomeDir(dataDir, provider, platform) : ''
+  const home = options.profileHome || (dataDir ? getPlanHomeDir(dataDir, provider, platform) : '')
   const resolved = await resolvePlanExecutable(provider, options)
 
   if (!resolved.foundPath) {

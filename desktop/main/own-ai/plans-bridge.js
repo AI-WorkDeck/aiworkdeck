@@ -3,8 +3,8 @@
 // plans-bridge.js — coordinates ChatGPT / Claude plan CLI status, sign-in, and delivery to the owned backend (dev-board#2863).
 //
 // Emails and plan names stay inside the desktop process and settings UI; PUT /api/desktop/own-ai/plans carries only
-// `{ command, env, batch, home, version, state }` per plan, plus optional `restart` (plans that were just signed in to)
-// and `rechecked` (plans whose explicit user recheck succeeded), and never any email, token, or user content.
+// `{ command, env, batch, home, version, state, loginGeneration }` per plan, plus optional `restart` (plans that were just signed in to)
+// `otherProfiles` (verified non-selected directories), and `rechecked` (plans whose explicit user recheck succeeded), and never any email, token, or user content.
 const fsp = require('node:fs/promises')
 const { PLAN_PROVIDERS, getPlanHomeDir, isPlanProvider } = require('./plan-programs')
 const { createPlanSignInManager } = require('./plan-sign-in')
@@ -53,6 +53,11 @@ function createOwnAiPlansBridge({
     ...signInOptions,
     onStateChange: async (provider, { reason } = {}) => {
       dirty = true
+      if (reason === 'profile_switch' || manager.getBackendPayload().plans[provider].state !== 'ok') {
+        restart.delete(provider)
+        rechecked.delete(provider)
+      }
+      if (reason === 'suspend') return deliverPlans().catch(() => false)
       if (reason === 'sign_in') restart.set(provider, {})
       if (reason !== 'recheck') {
         checked.add(provider)
@@ -69,7 +74,7 @@ function createOwnAiPlansBridge({
     if (!dataDir) return
     const plan = manager.getPlansStatus()[provider]
     try {
-      if (plan.signedIn) await fsp.writeFile(markerPath(provider), '', { mode: 0o600 })
+      if (plan.signedIn || plan.profiles?.length > 1) await fsp.writeFile(markerPath(provider), '', { mode: 0o600 })
       else if (reason === 'sign_out' || (plan.program === 'ok' && plan.authStatus !== 'unknown')) {
         await fsp.rm(markerPath(provider), { force: true })
       }
@@ -124,7 +129,7 @@ function createOwnAiPlansBridge({
         checked.add(provider)
         await rememberSignIn(provider, 'recheck')
         const plan = manager.getPlansStatus()[provider]
-        succeeded = Boolean(plan && plan.authStatus !== 'unknown' && plan.lastError !== 'status_check_failed')
+        succeeded = Boolean(plan && plan.authStatus !== 'unknown' && plan.lastError !== 'status_check_failed' && plan.lastError !== 'signed_out')
       } finally {
         checks.delete(provider)
       }
@@ -167,7 +172,7 @@ function createOwnAiPlansBridge({
       await deliverIfNeeded()
       return snapshot()
     },
-    async planSignIn(provider) {
+    async planSignIn(provider, add) {
       if (!isPlanProvider(provider)) throw fail('unknown-provider')
       const waiting = waitingSignIns.get(provider)
       if (waiting && !waiting.cancelled) throw fail('busy')
@@ -178,7 +183,20 @@ function createOwnAiPlansBridge({
       } finally {
         if (waitingSignIns.get(provider) === ticket) waitingSignIns.delete(provider)
       }
-      if (!ticket.cancelled) await manager.signIn(provider)
+      if (!ticket.cancelled) {
+        const plan = manager.getPlansStatus()[provider]
+        // A delayed click from a stale settings page cannot replace a login that just completed.
+        if (add === false && (plan.signedIn || plan.authStatus === 'unknown')) throw fail('busy')
+        await manager.signIn(provider, { add: add === true })
+      }
+      return snapshot()
+    },
+    async planSwitchProfile(provider, id) {
+      if (!isPlanProvider(provider)) throw fail('unknown-provider')
+      if (waitingSignIns.has(provider)) throw fail('busy')
+      await checks.get(provider)?.catch(() => {})
+      await manager.switchProfile(provider, id)
+      await deliverIfNeeded()
       return snapshot()
     },
     async planCancelSignIn(provider) {
@@ -207,11 +225,10 @@ function createOwnAiPlansBridge({
     /** Every new backend child starts without plan paths. Only plans this user signed in to are looked at here. */
     async backendReady() {
       delivered = false
-      restart.clear()
       holding++
       try {
         await Promise.all(PLAN_PROVIDERS.map(async (provider) => {
-          if (!checked.has(provider) && await wasSignedIn(provider)) await check(provider).catch(() => {})
+          if (await wasSignedIn(provider)) await check(provider).catch(() => {})
         }))
         await checksSettled()
       } finally {

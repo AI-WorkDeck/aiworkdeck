@@ -62,6 +62,7 @@
             @plan-sign-in="onPlanSignIn"
             @plan-cancel-sign-in="onPlanCancelSignIn"
             @plan-recheck="onPlanRecheck"
+            @plan-switch-profile="onPlanRecheck"
             @open-install-url="onOpenInstallUrl"
           />
         </view>
@@ -395,7 +396,7 @@ export default {
       if (!row || row.isOfficial) return false
       if (this.openProvider !== row.provider) return false
       if (row.isPlan) {
-        return row.program === 'ok' && !row.signedIn && !row.signingIn
+        return row.program === 'ok' && !row.signingIn
       }
       return true
     },
@@ -437,7 +438,8 @@ export default {
           const wasSigningIn = Boolean(prevPlans && prevPlans[p]?.signingIn)
           const nowSignedIn = Boolean(deskRes.plans[p]?.signedIn)
           const nowSigningIn = Boolean(deskRes.plans[p]?.signingIn)
-          if (wasSigningIn && !nowSigningIn && nowSignedIn) {
+          const added = (deskRes.plans[p]?.profiles?.length || 0) > (prevPlans?.[p]?.profiles?.length || 0)
+          if (wasSigningIn && !nowSigningIn && nowSignedIn && (!prevPlans[p].signedIn || added)) {
             if (this.openProvider === p) this.openProvider = null
             uni.showToast({ title: this.$t('admin.ownAi.planSignedInToast'), icon: 'none' })
           }
@@ -673,7 +675,7 @@ export default {
         }
       } catch (_) { /* ignore */ }
     },
-    async onPlanSignIn(provider) {
+    async onPlanSignIn(provider, add) {
       if (!isPlanProvider(provider) || this.busyProvider || this.modelSaving) return
       if (!host.ownAi || typeof host.ownAi.planSignIn !== 'function') return
       this.beginWrite()
@@ -681,7 +683,7 @@ export default {
       this.rowError = ''
       this.sectionError = ''
       try {
-        const res = await host.ownAi.planSignIn(provider)
+        const res = await host.ownAi.planSignIn(provider, add)
         if (this._disposed) return
         if (!res || !res.ok) {
           this.rowError = this.$t(desktopCodeToErrorKey(res && res.code))
@@ -723,20 +725,24 @@ export default {
         if (!this._disposed) this.busyProvider = ''
       }
     },
-    async onPlanRecheck(provider) {
+    async onPlanRecheck(provider, profileId) {
       if (!isPlanProvider(provider) || this.busyProvider || this.modelSaving) return
-      if (!host.ownAi || typeof host.ownAi.planRecheck !== 'function') return
+      const action = profileId ? 'planSwitchProfile' : 'planRecheck'
+      if (typeof host.ownAi?.[action] !== 'function') return
       this.beginWrite()
       this.busyProvider = provider
       this.sectionError = ''
       try {
-        const res = await host.ownAi.planRecheck(provider)
+        const res = profileId
+          ? await host.ownAi.planSwitchProfile(provider, profileId)
+          : await host.ownAi.planRecheck(provider)
         if (this._disposed) return
         if (!res || !res.ok) {
           this.sectionError = this.$t(desktopCodeToErrorKey(res && res.code))
           return
         }
         this.applyDesktopSnapshot(res)
+        if (profileId) uni.$emit?.('awd:ai-config-changed')
         try {
           const fresh = await getOwnAiAccount()
           if (!this._disposed) this.applyBackendSnapshot(fresh)

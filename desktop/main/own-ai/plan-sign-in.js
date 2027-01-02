@@ -39,6 +39,7 @@
 // Official-CLI sign-in, cancel, sign-out and status checks for ChatGPT and Claude plans (dev-board#2863).
 // Never reads auth.json / .credentials.json or touches ~/.codex / ~/.claude; always queries official CLIs
 // inside isolated directories under <dataDir>/ai-plans/{codex,claude}.
+const { planProfiles } = require('./plan-profiles')
 const { spawn } = require('node:child_process')
 const { brand, brandText } = require('../brand')
 const {
@@ -120,7 +121,7 @@ function parseCodexRateLimits(reply) {
  * Claude subscription check: parses `claude auth status --json`.
  * Rejects API-key or third-party cloud (`apiProvider !== 'firstParty'`) auth so billing stays on subscription.
  * Exact subscription `authMethod` value will be tightened once confirmed by real sign-in before release.
- * Invalid / missing JSON returns `unknown` so transient failures never overwrite a signed-in state.
+ * Invalid / missing JSON returns `unknown`. An unverified login is withheld from the backend.
  */
 function parseClaudeStatusOutput(stdout, _code) {
   const trimmed = String(stdout || '').trim()
@@ -183,21 +184,22 @@ function createPlanSignInManager({
   let usageRead = null // { controller, promise } while the official program is asked about plan use
   let disposed = false
 
+  const profiles = Object.fromEntries(PLAN_PROVIDERS.map(provider =>
+    [provider, planProfiles(dataDir ? getPlanHomeDir(dataDir, provider, platform) : '')]))
   const states = Object.fromEntries(
     PLAN_PROVIDERS.map((provider) => [
       provider,
       {
-        program: 'not_installed',
+        program: profiles[provider] ? 'not_installed' : 'broken',
         version: undefined,
         minVersion: PLAN_SPECS[provider].minVersion,
         foundPath: undefined,
         command: [],
         envPatch: {},
         isBatchWrapper: false,
-        home: dataDir ? getPlanHomeDir(dataDir, provider, platform) : '',
+        home: profiles[provider]?.current() || '',
         signedIn: false,
         authStatus: 'signed_out', // 'signed_in' | 'signed_out' | 'unknown'
-        authKnown: false, // true once the usable program has given a clear answer
         signingIn: false,
         email: undefined,
         planName: undefined,
@@ -209,16 +211,16 @@ function createPlanSignInManager({
 
   function requireProvider(provider) {
     if (!isPlanProvider(provider)) throw fail('unknown-provider')
+    if (!profiles[provider]) throw fail('broken')
     return states[provider]
   }
 
   function backendStateOf(state) {
     if (state.program !== 'ok') return state.program
-    // Not known yet is not "signed out": let the backend try, the program reports it if it really is.
-    return state.signedIn || !state.authKnown ? 'ok' : 'signed_out'
+    return state.signedIn && state.authStatus === 'signed_in' ? 'ok' : 'signed_out'
   }
 
-  function backendSignatureOf(state) {
+  function backendSignatureOf(provider, state) {
     return JSON.stringify([
       state.program,
       state.version || '',
@@ -227,16 +229,19 @@ function createPlanSignInManager({
       Boolean(state.isBatchWrapper),
       state.home,
       backendStateOf(state),
+      profiles[provider]?.generation(),
+      profiles[provider]?.revision(undefined, backendStateOf(state)),
+      state.otherProfiles,
     ])
   }
 
   // What the listener last heard about each provider, so a change found on the way (e.g. by a sign-in the user then
   // cancelled) is still reported by the next check.
-  const notified = Object.fromEntries(PLAN_PROVIDERS.map((p) => [p, backendSignatureOf(states[p])]))
+  const notified = Object.fromEntries(PLAN_PROVIDERS.map((p) => [p, backendSignatureOf(p, states[p])]))
 
   async function notifyStateChange(provider, state, meta) {
-    notified[provider] = backendSignatureOf(state)
-    try { await onStateChange(provider, meta) } catch { /* the listener reports its own failures */ }
+    notified[provider] = backendSignatureOf(provider, state)
+    try { return await onStateChange(provider, meta) } catch { /* the listener reports its own failures */ }
   }
 
   function uiSnapshotOf(state) {
@@ -256,12 +261,18 @@ function createPlanSignInManager({
   }
 
   function getPlansStatus() {
-    return Object.fromEntries(PLAN_PROVIDERS.map((p) => [p, uiSnapshotOf(states[p])]))
+    return Object.fromEntries(PLAN_PROVIDERS.map((p) => {
+      const snapshot = uiSnapshotOf(states[p])
+      const accounts = profiles[p]?.list() || []
+      if (accounts.length > 1) snapshot.profiles = accounts
+      return [p, snapshot]
+    }))
   }
 
   /** Payload for PUT /api/desktop/own-ai/plans. Never includes email, planName, or tokens. */
   function getBackendPayload() {
     const plans = {}
+    const otherProfiles = {}
     for (const provider of PLAN_PROVIDERS) {
       const s = states[provider]
       const usable = s.program === 'ok'
@@ -273,8 +284,26 @@ function createPlanSignInManager({
         version: s.version || '',
         state: backendStateOf(s),
       }
+      const slots = profiles[provider]
+      if (!slots?.unchanged()) {
+        if (usable) plans[provider].state = 'signed_out'
+        continue
+      }
+      const generation = slots.generation()
+      if (generation) plans[provider].loginGeneration = generation
+      const revision = slots.revision(undefined, plans[provider].state)
+      if (generation && revision) {
+        plans[provider].stateRevision = revision
+      } else if (usable) {
+        plans[provider].state = 'signed_out'
+      }
+      if (s.otherProfiles?.length) {
+        otherProfiles[provider] = s.otherProfiles
+          .filter(item => usable || item.state !== 'ok')
+          .map(item => ({ ...plans[provider], ...item }))
+      }
     }
-    return { plans }
+    return Object.keys(otherProfiles).length ? { plans, otherProfiles } : { plans }
   }
 
   function buildProviderEnv(provider, state) {
@@ -602,7 +631,7 @@ function createPlanSignInManager({
   async function usage() {
     const state = states['chatgpt-plan']
     if (usageRead) return usageRead.promise
-    if (disposed || state.program !== 'ok' || !state.signedIn || state.signingIn || busyOps.has('chatgpt-plan')) return {}
+    if (disposed || backendStateOf(state) !== 'ok' || state.signingIn || busyOps.has('chatgpt-plan')) return {}
     const controller = new AbortController()
     const read = { controller }
     read.promise = runCodexRpcSession(state, { timeoutMs: statusTimeoutMs, signal: controller.signal }, async (rpc) =>
@@ -630,7 +659,7 @@ function createPlanSignInManager({
     state.command = Array.isArray(probe.command) ? [...probe.command] : []
     state.envPatch = probe.envPatch ? { ...probe.envPatch } : {}
     state.isBatchWrapper = Boolean(probe.isBatchWrapper)
-    if (probe.home) state.home = probe.home
+    if (!state.home && probe.home) state.home = probe.home
     state.probed = true
   }
 
@@ -638,6 +667,9 @@ function createPlanSignInManager({
     return probeProgram(provider, {
       ...probeOptions,
       dataDir,
+      // The version probe creates its working directory. Never recreate a missing bound home.
+      profileHome: profiles[provider].hasIdentity() && !profiles[provider].available()
+        ? states[provider].home + '.probe' : states[provider].home,
       env: typeof env === 'function' ? env() : env,
       platform,
       signal: linkSignals(signal, disposeController.signal),
@@ -647,6 +679,60 @@ function createPlanSignInManager({
 
   function sameCommand(a, b) {
     return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((part, i) => part === b[i])
+  }
+
+  function blockIdentity(state) {
+    state.authStatus = 'signed_out'
+    state.signedIn = false
+    state.email = undefined
+    state.planName = undefined
+    state.lastError = 'signed_out'
+  }
+
+  // Query the official status command separately for every indexed directory.
+  // A missing directory must not be recreated by launching a CLI in it.
+  async function checkProfiles(provider, state, target, skipSelected = false) {
+    let requested
+    const slots = profiles[provider]
+    slots.clearVerified()
+    for (const { id, selected } of slots.list()) {
+      if (selected && skipSelected) continue
+      const home = selected ? state.home : slots.other(id)
+      const auth = slots.available(id) ? await queryAuthStatus(provider, { ...state, home }) : null
+      if (disposed) return
+      const matches = slots.verify(id, auth?.signedIn && auth.email)
+      if (matches && id === target) requested = auth
+      if (!selected) continue
+      if (auth?.status === 'unknown') {
+        state.authStatus = 'unknown'
+        state.lastError = 'status_check_failed'
+      } else if (!matches) {
+        blockIdentity(state)
+        if (auth?.status === 'signed_out') state.lastError = undefined
+      } else {
+        Object.assign(state, { signedIn: true, authStatus: 'signed_in',
+          email: auth.email, planName: auth.planName, lastError: undefined })
+      }
+    }
+    state.otherProfiles = slots.verifiedOthers()
+    return requested
+  }
+
+  function pauseAll(provider, state) {
+    const slots = profiles[provider]
+    for (const { id } of slots.list()) {
+      if (!slots.pause(id, backendStateOf(state)) && slots.generation(id)) state.lastError = 'status_check_failed'
+    }
+    state.otherProfiles = slots.verifiedOthers()
+  }
+
+  async function suspend(provider, state, signal) {
+    blockIdentity(state)
+    const slots = profiles[provider]
+    const ticket = slots.beginSuspension(provider, backendStateOf(state))
+    const receipt = await notifyStateChange(provider, state, { reason: 'suspend', ticket })
+    if (signal?.aborted) throw fail('cancelled')
+    if (disposed || !slots.acknowledgeSuspension(ticket, receipt)) throw fail('status_check_failed')
   }
 
   async function recheck(provider, { checkAuth = true } = {}) {
@@ -666,42 +752,36 @@ function createPlanSignInManager({
         && probe.foundPath === state.foundPath
         && (!probe.resolvedCommand || sameCommand(probe.resolvedCommand, state.command))
       )
+      if (disposed) return getPlansStatus()
       if (sameKnownOkTimedOut) {
-        // Version probe timed out on the same already-known working executable: keep everything known
-        // before and report status_check_failed / authStatus unknown without sending a backend update.
+        if (!profiles[provider].pause()) blockIdentity(state)
         state.authStatus = 'unknown'
         state.lastError = 'status_check_failed'
+        if (checkAuth && state.otherProfiles?.length) await checkProfiles(provider, state, undefined, true)
       } else {
         applyProgramResult(state, probe)
         if (state.program === 'ok' && checkAuth) {
-          const auth = await queryAuthStatus(provider, state)
-          if (auth.status === 'unknown') {
-            // INTERFACE-PLANS §2: keep previous signedIn/email/planName and do not tell backend signed_out.
-            state.authStatus = 'unknown'
-            state.lastError = 'status_check_failed'
-          } else {
-            state.authStatus = auth.status
-            state.authKnown = true
-            state.signedIn = auth.signedIn
-            state.email = auth.signedIn ? auth.email : undefined
-            state.planName = auth.signedIn ? auth.planName : undefined
-            state.lastError = undefined
-          }
+          await checkProfiles(provider, state)
         } else if (state.program !== 'ok') {
           state.signedIn = false
-          state.authKnown = false
           state.authStatus = 'signed_out'
           state.email = undefined
           state.planName = undefined
           state.lastError = undefined
+          pauseAll(provider, state)
         } else {
-          state.lastError = undefined
+          blockIdentity(state)
+          if (!profiles[provider].pause()) state.lastError = 'status_check_failed'
         }
       }
+    } catch {
+      if (disposed) return getPlansStatus()
+      blockIdentity(state)
+      pauseAll(provider, state)
     } finally {
       busyOps.delete(provider)
     }
-    if (backendSignatureOf(state) !== notified[provider]) {
+    if (backendSignatureOf(provider, state) !== notified[provider]) {
       await notifyStateChange(provider, state, { forceDeliver: false, reason: 'recheck' })
     }
     return getPlansStatus()
@@ -709,7 +789,7 @@ function createPlanSignInManager({
 
   async function recheckAll({ checkAuth = true } = {}) {
     for (const provider of PLAN_PROVIDERS) {
-      if (disposed || states[provider].signingIn || busyOps.has(provider)) continue
+      if (disposed || !profiles[provider] || states[provider].signingIn || busyOps.has(provider)) continue
       // eslint-disable-next-line no-await-in-loop
       await recheck(provider, { checkAuth })
     }
@@ -721,15 +801,22 @@ function createPlanSignInManager({
    * new account: the backend must be told even if the status question afterwards failed or the user pressed cancel.
    */
   async function settleSignIn(provider, state, { confirmed, auth, cancelled, error }) {
+    if (disposed) return
     const known = Boolean(auth) && auth.status !== 'unknown'
     if (confirmed) {
-      state.signedIn = known ? auth.signedIn : true
+      state.signedIn = known && auth.signedIn
       state.authStatus = known ? auth.status : 'unknown'
-      state.authKnown = true
       state.email = known && auth.signedIn ? auth.email : undefined
       state.planName = known && auth.signedIn ? auth.planName : undefined
-      if (!known) state.lastError = 'status_check_failed'
-      else state.lastError = auth.signedIn ? undefined : 'sign_in_failed'
+      try {
+        if (!state.signedIn || !profiles[provider].confirm(state.profileId, state.email)) {
+          blockIdentity(state)
+          if (!known) state.authStatus = 'unknown'
+          state.lastError = known && !auth.signedIn ? 'sign_in_failed' : 'status_check_failed'
+        } else state.lastError = undefined
+      } catch {
+        blockIdentity(state)
+      }
     } else if (cancelled || error?.code === 'cancelled') {
       state.lastError = undefined
     } else {
@@ -737,8 +824,22 @@ function createPlanSignInManager({
     }
     activeCancels.delete(provider)
     state.signingIn = false
-    // INTERFACE-PLANS §4: ALWAYS deliver after a sign-in, even if the payload matches the previous one.
-    if (confirmed) await notifyStateChange(provider, state, { forceDeliver: true, reason: 'sign_in' })
+    if (state !== states[provider]) {
+      // Adding a login must never change the account used by an existing conversation.
+      const active = states[provider]
+      active.lastError = state.lastError
+      if (confirmed && state.signedIn) {
+        await checkProfiles(provider, active)
+        active.signingIn = false
+        await notifyStateChange(provider, active, { forceDeliver: true, reason: 'profile_added' })
+      } else {
+        active.signingIn = false
+      }
+      return
+    }
+    if (confirmed) await notifyStateChange(provider, state, {
+      forceDeliver: true, reason: state.signedIn ? 'sign_in' : 'recheck',
+    })
   }
 
   async function runCodexSignInBackground(state, controller) {
@@ -840,7 +941,7 @@ function createPlanSignInManager({
   }
 
   /** Start sign-in asynchronously and return immediately so the UI can poll status() every second. */
-  async function signIn(provider) {
+  async function signIn(provider, { add = false } = {}) {
     const state = requireProvider(provider)
     if (disposed) throw fail('sign_in_failed')
     if (state.signingIn || busyOps.has(provider)) throw fail('busy')
@@ -874,6 +975,11 @@ function createPlanSignInManager({
         activeCancels.delete(provider)
         throw fail(state.program)
       }
+      if (!add && !profiles[provider].canLogin()) throw fail('status_check_failed')
+      if (!add && profiles[provider].hasIdentity()) {
+        // Withdraw the old route before the CLI can change its login in place.
+        await suspend(provider, state, controller.signal)
+      }
     } catch (err) {
       state.signingIn = false
       activeCancels.delete(provider)
@@ -883,10 +989,17 @@ function createPlanSignInManager({
       throw err
     }
 
+    if (controller.signal.aborted || disposed) {
+      state.signingIn = false
+      activeCancels.delete(provider)
+      return getPlansStatus()
+    }
+    const next = add ? profiles[provider].candidate() : null
+    const target = next ? { ...state, home: next.home, profileId: next.id, signedIn: false, email: undefined, planName: undefined } : state
     const runner =
       provider === 'chatgpt-plan'
-        ? runCodexSignInBackground(state, controller)
-        : runClaudeSignInBackground(state, controller)
+        ? runCodexSignInBackground(target, controller)
+        : runClaudeSignInBackground(target, controller)
 
     const tracked = runner.finally(() => {
       if (activeSignInPromises.get(provider) === tracked) {
@@ -895,6 +1008,29 @@ function createPlanSignInManager({
     })
     activeSignInPromises.set(provider, tracked)
     return getPlansStatus()
+  }
+
+  async function switchProfile(provider, id) {
+    const state = requireProvider(provider)
+    const home = profiles[provider].other(id)
+    if (!home || disposed || state.program !== 'ok') throw fail('status_check_failed')
+    if (state.signingIn || busyOps.has(provider)) throw fail('busy')
+    busyOps.add(provider)
+    try {
+      await stopUsageRead(provider)
+      const auth = await checkProfiles(provider, state, id)
+      if (disposed || !auth) {
+        await notifyStateChange(provider, state, { forceDeliver: true, reason: 'recheck' })
+        throw fail('status_check_failed')
+      }
+      profiles[provider].select(id)
+      state.otherProfiles = profiles[provider].verifiedOthers()
+      Object.assign(state, { home, signedIn: true, authStatus: auth.status,
+        email: auth.email, planName: auth.planName, lastError: undefined })
+      await notifyStateChange(provider, state, { forceDeliver: true, reason: 'profile_switch' })
+    } finally {
+      busyOps.delete(provider)
+    }
   }
 
   async function cancelSignIn(provider) {
@@ -921,6 +1057,9 @@ function createPlanSignInManager({
       if (state.program === 'not_installed') throw fail('not_installed')
       if (state.program === 'broken' || !state.command.length) throw fail('broken')
 
+      if (profiles[provider].hasIdentity()) {
+        await suspend(provider, state)
+      }
       // Run official logout for both 'ok' and 'outdated' CLIs; never silently fake logout.
       if (provider === 'chatgpt-plan') {
         await runCodexRpcSession(state, { timeoutMs: logoutTimeoutMs }, async (rpc) => {
@@ -935,7 +1074,6 @@ function createPlanSignInManager({
       }
 
       state.signedIn = false
-      state.authKnown = true
       state.authStatus = 'signed_out'
       state.email = undefined
       state.planName = undefined
@@ -972,6 +1110,7 @@ function createPlanSignInManager({
     recheck,
     recheckAll,
     signIn,
+    switchProfile,
     cancelSignIn,
     signOut,
     waitForSignIn,

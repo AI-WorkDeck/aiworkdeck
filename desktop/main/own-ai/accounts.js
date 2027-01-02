@@ -178,8 +178,12 @@ function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000, p
       await deliver()
       return status()
     }),
-    planSignIn: async (provider) => {
-      await requirePlans().planSignIn(provider)
+    planSignIn: async (provider, add) => {
+      await requirePlans().planSignIn(provider, add === true)
+      return exclusive(status)
+    },
+    planSwitchProfile: async (provider, id) => {
+      await requirePlans().planSwitchProfile(provider, id)
       return exclusive(status)
     },
     planCancelSignIn: async (provider) => {
@@ -236,8 +240,9 @@ function registerOwnAiIpc(ipcMain, getAccounts, isMainWindow) {
   handle('checkba:own-ai-status', () => getAccounts().status())
   handle('checkba:own-ai-save', ({ provider, apiKey, baseUrl }) => getAccounts().save(provider, { apiKey, baseUrl }))
   handle('checkba:own-ai-clear', ({ provider }) => getAccounts().clear(provider))
-  handle('checkba:own-ai-plan-sign-in', ({ provider }) => getAccounts().planSignIn(provider))
+  handle('checkba:own-ai-plan-sign-in', ({ provider, add }) => getAccounts().planSignIn(provider, add))
   handle('checkba:own-ai-plan-cancel-sign-in', ({ provider }) => getAccounts().planCancelSignIn(provider))
+  handle('checkba:own-ai-plan-switch-profile', ({ provider, id }) => getAccounts().planSwitchProfile(provider, id))
   handle('checkba:own-ai-plan-sign-out', ({ provider }) => getAccounts().planSignOut(provider))
   handle('checkba:own-ai-plan-recheck', ({ provider }) => getAccounts().planRecheck(provider))
   handle('checkba:own-ai-plan-usage', () => getAccounts().planUsage())

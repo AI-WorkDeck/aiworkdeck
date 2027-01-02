@@ -83,6 +83,13 @@ function setup(t, modes = {}) {
   return { dir, bin, dataDir: path.join(dir, 'data'), setModes, starts, options }
 }
 
+function seedCodex(s) {
+  fs.mkdirSync(path.join(s.dataDir, 'ai-plans', 'codex'), { recursive: true })
+  const slots = require('../main/own-ai/plan-profiles').planProfiles(path.join(s.dataDir, 'ai-plans', 'codex'))
+  slots.confirm(undefined, 'u@f.example')
+  return slots
+}
+
 function makeManager(t, s, extra = {}) {
   const notified = []
   const opened = []
@@ -123,17 +130,17 @@ for (const [name, provider, modes] of [
   ['ChatGPT', 'chatgpt-plan', { codex: { read: 'crash' } }],
   ['Claude', 'claude-plan', { claude: { status: 'crash' } }],
 ]) {
-  test(`R2-a: ${name} sign-in confirmed, status unknown -> signed in, reported, handed over`, async (t) => {
+  test(`R2-a: ${name} sign-in confirmed, status unknown -> no success or active route`, async (t) => {
     const s = setup(t, modes)
     const { mgr, notified } = makeManager(t, s)
     await mgr.signIn(provider)
     const plan = (await mgr.waitForSignIn(provider))[provider]
-    assert.strictEqual(plan.signedIn, true)
+    assert.strictEqual(plan.signedIn, false)
     assert.strictEqual(plan.email, undefined)
     assert.strictEqual(plan.authStatus, 'unknown')
     assert.strictEqual(plan.lastError, 'status_check_failed')
-    assert.deepStrictEqual(notified, [[provider, 'sign_in']])
-    assert.strictEqual(mgr.getBackendPayload().plans[provider].state, 'ok')
+    assert.deepStrictEqual(notified, [[provider, 'recheck']])
+    assert.strictEqual(mgr.getBackendPayload().plans[provider].state, 'signed_out')
   })
 }
 
@@ -147,17 +154,17 @@ test('R2-a: a sign-in that ends on a non-plan account replaces the old one and i
   const plan = (await mgr.waitForSignIn('claude-plan'))['claude-plan']
   assert.strictEqual(plan.signedIn, false)
   assert.strictEqual(plan.lastError, 'sign_in_failed')
-  assert.deepStrictEqual(notified, [['claude-plan', 'sign_in']])
+  assert.deepStrictEqual(notified, [['claude-plan', 'recheck']])
 })
 
-test('R2-a: cancelling after the sign-in was already confirmed still hands the new account over', async (t) => {
+test('R2-a: cancelling during the status query never activates an unknown account', async (t) => {
   const s = setup(t, { codex: { read: 'hang' } })
   const { mgr, notified } = makeManager(t, s)
   await mgr.signIn('chatgpt-plan')
   await sleep(500)
   await mgr.cancelSignIn('chatgpt-plan')
-  assert.deepStrictEqual(notified, [['chatgpt-plan', 'sign_in']])
-  assert.strictEqual(mgr.getPlansStatus()['chatgpt-plan'].signedIn, true)
+  assert.deepStrictEqual(notified, [['chatgpt-plan', 'recheck']])
+  assert.strictEqual(mgr.getPlansStatus()['chatgpt-plan'].signedIn, false)
 })
 
 // ---- b. The program is gone but something it started still holds its output open ----
@@ -177,13 +184,13 @@ test('R2-b: a leftover helper does not make a finished program look like it is s
 
 // ---- c + d. What the backend is told when the sign-in state is not known ----
 
-test('R2-c: a first check that cannot tell is not reported to the backend as signed out', async (t) => {
+test('R2-c: a first check that cannot tell cannot activate a route', async (t) => {
   const s = setup(t, { codex: { read: 'odd' }, claude: { status: 'crash' } })
   const { mgr, notified } = makeManager(t, s)
   await mgr.recheckAll()
   const { plans } = mgr.getBackendPayload()
-  assert.strictEqual(plans['chatgpt-plan'].state, 'ok')
-  assert.strictEqual(plans['claude-plan'].state, 'ok')
+  assert.strictEqual(plans['chatgpt-plan'].state, 'signed_out')
+  assert.strictEqual(plans['claude-plan'].state, 'signed_out')
   assert.strictEqual(mgr.getPlansStatus()['claude-plan'].signedIn, false, 'the screen never claims a sign-in nobody confirmed')
   // d. The program went from missing to usable: the backend must hear it although the status is unknown.
   assert.deepStrictEqual(notified, [['chatgpt-plan', 'recheck'], ['claude-plan', 'recheck']])
@@ -220,6 +227,7 @@ test('R2-e: cancel during the first check means the browser never opens', async 
 
 test('R2-f: status returns early with checking:true, and saving a key does not wait for the programs', async (t) => {
   const s = setup(t, { codex: { versionDelay: 1500, read: 'in' }, claude: { status: 'out' } })
+  seedCodex(s)
   const { bridge, puts, control } = makeBridge(t, s, { statusWaitMs: 200 })
   const accounts = createOwnAiAccounts({
     dir: path.join(s.dir, 'credentials'),
@@ -343,10 +351,14 @@ test('R2-j: Windows does not taskkill a number whose program has already ended',
   assert.strictEqual(calls.length, 1)
 })
 
-// ---- Version probe timeout on known-ok plan preserves state and skips backend PUT ----
+// ---- Version probe timeout on known-ok plan preserves history and withdraws the previous route ----
 
-test('version probe timeout on known-ok plan keeps state, sets status_check_failed/unknown, sends no PUT/rechecked, and clears on recovery', async (t) => {
+test('version probe timeout on known-ok plan keeps state, sets status_check_failed/unknown, withdraws without rechecked, and clears on recovery', async (t) => {
   const s = setup(t, { codex: { read: 'in' }, claude: { status: 'out' } })
+  const slots = seedCodex(s)
+  const other = slots.candidate()
+  fs.mkdirSync(other.home)
+  slots.confirm(other.id, 'u@f.example')
   const { bridge, puts } = makeBridge(t, s, {
     signInOptions: {
       ...s.options,
@@ -364,7 +376,7 @@ test('version probe timeout on known-ok plan keeps state, sets status_check_fail
   assert.strictEqual(puts.length, 1)
   assert.strictEqual(puts[0].plans['chatgpt-plan'].state, 'ok')
 
-  // 2. Fake program hangs on --version -> same executable timed out -> keep state, no PUT, no rechecked
+  // 2. Fake program hangs on --version -> same executable timed out -> keep history, withdraw route, no rechecked
   s.setModes({ codex: { read: 'in', versionHang: true }, claude: { status: 'out' } })
   const duringHang = await bridge.planRecheck('chatgpt-plan')
   const gpt = duringHang.plans['chatgpt-plan']
@@ -374,8 +386,11 @@ test('version probe timeout on known-ok plan keeps state, sets status_check_fail
   assert.strictEqual(gpt.email, 'u@f.example', 'email must be preserved')
   assert.strictEqual(gpt.lastError, 'status_check_failed', 'must report status_check_failed')
   assert.strictEqual(gpt.authStatus, 'unknown', 'must mark authStatus unknown')
-  assert.strictEqual(puts.length, 1, 'timeout on known-ok plan must NOT send PUT to backend')
-  assert.strictEqual(puts[0].rechecked, undefined, 'timeout must NOT count as rechecked')
+  assert.strictEqual(puts.length, 2)
+  assert.strictEqual(puts[1].plans['chatgpt-plan'].state, 'signed_out')
+  assert.strictEqual(puts[1].otherProfiles['chatgpt-plan'][0].home, other.home)
+  assert.deepStrictEqual(puts[1].otherProfiles, puts[0].otherProfiles)
+  assert.strictEqual(puts[1].rechecked, undefined, 'timeout must NOT count as rechecked')
 
   // 3. Third recheck after program answers again -> clears lastError & unknown and delivers rechecked
   s.setModes({ codex: { read: 'in' }, claude: { status: 'out' } })
@@ -384,9 +399,11 @@ test('version probe timeout on known-ok plan keeps state, sets status_check_fail
   assert.strictEqual(recovered.plans['chatgpt-plan'].signedIn, true)
   assert.strictEqual(recovered.plans['chatgpt-plan'].lastError, undefined, 'recovery recheck must clear lastError')
   assert.strictEqual(recovered.plans['chatgpt-plan'].authStatus, undefined, 'recovery recheck must clear unknown authStatus')
-  assert.strictEqual(puts.length, 2, 'recovery recheck must deliver PUT with rechecked')
-  assert.deepStrictEqual(puts[1].rechecked, ['chatgpt-plan'])
-  assert.strictEqual(puts[1].restart, undefined)
+  assert.strictEqual(puts.length, 3, 'recovery recheck must deliver PUT with rechecked')
+  assert.deepStrictEqual(puts[2].rechecked, ['chatgpt-plan'])
+  assert.strictEqual(puts[2].restart, undefined)
+  assert.strictEqual(puts[2].plans['chatgpt-plan'].state, 'ok')
+  assert.strictEqual(puts[2].plans['chatgpt-plan'].loginGeneration, 1)
 })
 
 test('version probe timeout without an earlier ok still reports broken and delivers broken to backend', async (t) => {
@@ -407,6 +424,7 @@ test('version probe timeout without an earlier ok still reports broken and deliv
 
 test('non-zero exit on --version after earlier ok still reports broken and delivers broken to backend', async (t) => {
   const s = setup(t, { codex: { read: 'in' }, claude: { status: 'out' } })
+  seedCodex(s)
   const { bridge, puts } = makeBridge(t, s, {
     signInOptions: {
       ...s.options,

@@ -412,8 +412,9 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
     status: () => ipcRenderer.invoke('checkba:own-ai-status'),
     save: (provider, { apiKey, baseUrl } = {}) => ipcRenderer.invoke('checkba:own-ai-save', { provider, apiKey, baseUrl }),
     clear: (provider) => ipcRenderer.invoke('checkba:own-ai-clear', { provider }),
-    planSignIn: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-sign-in', { provider }),
+    planSignIn: (provider, add = false) => ipcRenderer.invoke('checkba:own-ai-plan-sign-in', { provider, add }),
     planCancelSignIn: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-cancel-sign-in', { provider }),
+    planSwitchProfile: (provider, id) => ipcRenderer.invoke('checkba:own-ai-plan-switch-profile', { provider, id }),
     planSignOut: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-sign-out', { provider }),
     planRecheck: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-recheck', { provider }),
     planUsage: () => ipcRenderer.invoke('checkba:own-ai-plan-usage')

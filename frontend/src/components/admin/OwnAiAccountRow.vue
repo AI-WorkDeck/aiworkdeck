@@ -35,6 +35,7 @@
           <text class="own-ai-status" :class="{ 'is-warn': row.usageLimited }">
             {{ row.usageLimited ? planUsageLimitText : $t('admin.ownAi.planSignedIn') }}
           </text>
+          <text v-if="row.profileNumber" class="own-ai-plan-pill">{{ $t('admin.accountTitle') }} {{ row.profileNumber }}</text>
           <text v-if="row.email" class="own-ai-status-email" dir="ltr">{{ row.email }}</text>
           <text v-if="formattedPlanName" class="own-ai-plan-pill" dir="ltr">{{ formattedPlanName }}</text>
         </view>
@@ -118,6 +119,9 @@
             </component>
           </template>
           <template v-else>
+            <component :is="'button'" type="button" class="own-ai-btn-quiet"
+              :disabled="busy" data-own-ai-action="plan-add" @tap="openEditor"
+            >{{ $t('admin.ownAi.add') }}</component>
             <component :is="'button'"
               type="button"
               class="own-ai-btn-quiet own-ai-btn-remove"
@@ -177,6 +181,17 @@
             </component>
           </template>
         </template>
+      </view>
+    </view>
+
+    <view v-if="row.isPlan && row.profiles?.length && !expanded && !row.signingIn && row.program === 'ok'" class="own-ai-plan-guide">
+      <view v-for="profile in row.profiles" :key="profile.id" class="own-ai-editor-actions">
+        <text class="own-ai-plan-pill">{{ $t('admin.accountTitle') }} {{ profile.number }}</text>
+        <text v-if="profile.email" class="own-ai-status-email" dir="ltr">{{ profile.email }}</text>
+        <component :is="'button'" type="button" class="own-ai-btn-quiet"
+          :disabled="busy || !ready" data-own-ai-action="plan-switch-profile"
+          @tap="$emit('plan-switch-profile', row.provider, profile.id)"
+        >{{ $t('admin.ownAi.switchToIt') }}</component>
       </view>
     </view>
 
@@ -530,6 +545,7 @@ export default {
     'switch',
     'remove',
     'plan-sign-in',
+    'plan-switch-profile',
     'plan-cancel-sign-in',
     'plan-recheck',
     'open-install-url',
@@ -737,7 +753,7 @@ export default {
       this.$emit('switch', this.row.provider)
     },
     emitPlanSignIn() {
-      this.$emit('plan-sign-in', this.row.provider)
+      this.$emit('plan-sign-in', this.row.provider, this.row.signedIn)
     },
     emitPlanCancelSignIn() {
       this.$emit('plan-cancel-sign-in', this.row.provider)

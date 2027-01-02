@@ -34,6 +34,10 @@ if (args.includes('--version')) {
   process.stdout.write('codex-cli 0.177.4\\n');
   process.exit(0);
 }
+if (args.includes('--fake-route')) {
+  process.stdout.write(fs.realpathSync(process.env.CODEX_HOME));
+  process.exit(0);
+}
 if (!args.includes('app-server')) {
   process.exit(2);
 }
@@ -79,7 +83,7 @@ rl.on('line', (line) => {
     send({
       id: msg.id,
       result: {
-        account: st.signedIn ? { type: 'chatgpt', email: st.email || 'lawyer@firm.example', planType: st.planType || 'pro' } : null,
+        account: st.signedIn ? { type: 'chatgpt', email: st.email ?? 'lawyer@firm.example', planType: st.planType || 'pro' } : null,
       },
     });
     return;
@@ -106,7 +110,7 @@ rl.on('line', (line) => {
     send({ id: msg.id, result: { loginId, authUrl } });
     if (mode === 'succeed') {
       setTimeout(() => {
-        writeState({ signedIn: true, email: 'lawyer@firm.example', planType: 'pro' });
+        writeState({ signedIn: true, email: path.basename(home) === 'codex' ? 'lawyer@firm.example' : (fs.existsSync(path.join(home, 'replacement')) ? 'new@example.test' : 'second@firm.example'), planType: 'pro' });
         send({ method: 'account/login/completed', params: { loginId, success: true } });
       }, 40);
     } else if (mode === 'fail') {
@@ -142,6 +146,10 @@ if (args.includes('--version')) {
   process.stdout.write('2.1.355 (Claude Code)\\n');
   process.exit(0);
 }
+if (args.includes('--fake-route')) {
+  process.stdout.write(fs.realpathSync(process.env.CLAUDE_CONFIG_DIR));
+  process.exit(0);
+}
 const home = process.env.CLAUDE_CONFIG_DIR || '';
 const stateFile = path.join(home, 'fake-claude-state.json');
 const logFile = path.join(home, 'fake-claude-events.log');
@@ -162,7 +170,7 @@ if (args[0] === 'auth' && args[1] === 'status') {
   if (st.signedIn) {
     process.stdout.write(JSON.stringify({
       loggedIn: true,
-      email: st.email || 'counsel@firm.example',
+      email: st.email ?? 'counsel@firm.example',
       subscriptionType: st.planName || 'max',
     }) + '\\n');
     process.exit(0);
@@ -201,7 +209,7 @@ if (args[0] === 'auth' && args[1] === 'login') {
         record({ event: 'stdin-closed-early' });
         process.exit(3);
       }
-      writeState({ signedIn: true, email: 'counsel@firm.example', planName: 'max' });
+      writeState({ signedIn: true, email: path.basename(home) === 'claude' ? 'counsel@firm.example' : (fs.existsSync(path.join(home, 'replacement')) ? 'new@example.test' : 'second@firm.example'), planName: 'max' });
       process.exit(0);
     }, 50);
   }
@@ -236,7 +244,7 @@ function createHarness(t, opts = {}) {
       CLAUDE_CODE_USE_BEDROCK: '1',
     },
     openExternal: (url) => { openedUrls.push(url) },
-    onStateChange: (provider) => { stateChanges.push(provider) },
+    onStateChange: (provider) => { stateChanges.push(provider); return true },
     ...opts,
   })
   t.after(() => manager.dispose())
@@ -351,6 +359,8 @@ test('plan use is asked only while signed in, never changes the sign-in, and is 
   assert.deepStrictEqual(await manager.usage(), {})
   assert.strictEqual(asked(), 0)
 
+  await manager.signIn('chatgpt-plan')
+  await manager.waitForSignIn('chatgpt-plan')
   const rateLimits = { primary: { usedPercent: 81, windowDurationMins: 300, resetsAt: 1798700000 } }
   fs.writeFileSync(stateFile, JSON.stringify({ signedIn: true, rateLimits }))
   await manager.recheck('chatgpt-plan')
@@ -374,6 +384,8 @@ test('signing out while plan use is being asked stops the question first and is 
   const { dataDir, manager } = createHarness(t)
   const home = path.join(dataDir, 'ai-plans', 'codex')
   fs.mkdirSync(home, { recursive: true })
+  await manager.signIn('chatgpt-plan')
+  await manager.waitForSignIn('chatgpt-plan')
   fs.writeFileSync(path.join(home, 'fake-codex-state.json'), JSON.stringify({ signedIn: true, usageMode: 'hang' }))
   await manager.recheck('chatgpt-plan')
   const reading = manager.usage()
@@ -541,4 +553,399 @@ test('dispose() terminates all running login processes and process groups on app
   assert.strictEqual(isPidAlive(codexPid), false, 'fake codex must be stopped on quit')
   assert.strictEqual(isPidAlive(claudePid), false, 'fake claude must be stopped on quit')
   assert.strictEqual(isPidAlive(grandchildPid), false, 'fake claude process group must be stopped on quit')
+})
+
+for (const provider of ['chatgpt-plan', 'claude-plan']) {
+  test(`multiple profiles: ${provider} keeps both logins isolated and switches only by request`, async (t) => {
+    const { manager, dataDir, stateChanges } = createHarness(t)
+    const login = async (add = false) => {
+      await manager.signIn(provider, { add })
+      await manager.waitForSignIn(provider)
+    }
+    const home = () => manager.getBackendPayload().plans[provider].home
+    await login()
+    const first = home()
+    await login(true)
+    assert.strictEqual(home(), first)
+    assert.deepStrictEqual(stateChanges, [provider, provider]) // new directory delivered without a restart
+    const accounts = manager.getPlansStatus()[provider].profiles
+    assert.deepStrictEqual(accounts.map(item => item.selected), [true, false])
+    assert.ok(!JSON.stringify(manager.getBackendPayload()).includes('@'))
+    assert.ok(!fs.readFileSync(first + '.profiles.json', 'utf8').includes('@'))
+    await assert.rejects(manager.switchProfile(provider, 'missing'), { code: 'status_check_failed' })
+    await manager.switchProfile(provider, accounts[1].id)
+    const second = home()
+    assert.notStrictEqual(first, second)
+    await manager.recheck(provider)
+    assert.strictEqual(home(), second)
+    assert.strictEqual(manager.getPlansStatus()[provider].signedIn, true)
+    assert.strictEqual(manager.getPlansStatus()[provider].profiles.find(item => item.selected).id, accounts[1].id)
+    const reopened = createPlanSignInManager({ dataDir })
+    assert.strictEqual(reopened.getBackendPayload().plans[provider].home, second)
+    await reopened.dispose()
+    await manager.signOut(provider)
+    await manager.switchProfile(provider, accounts[0].id)
+    assert.strictEqual(home(), first)
+    assert.ok(manager.getPlansStatus()[provider].signedIn)
+    await assert.rejects(manager.switchProfile(provider, accounts[1].id), { code: 'status_check_failed' })
+    assert.strictEqual(home(), first)
+  })
+}
+
+test('a damaged profile index disables only that provider and never selects its first account', async (t) => {
+  const dir = makeTempDir(t)
+  fs.mkdirSync(path.join(dir, 'ai-plans'))
+  fs.writeFileSync(path.join(dir, 'ai-plans', 'codex.profiles.json'), '{')
+  const manager = createPlanSignInManager({ dataDir: dir })
+  t.after(() => manager.dispose())
+  const plans = manager.getBackendPayload().plans
+  assert.strictEqual(plans['chatgpt-plan'].home, '')
+  assert.strictEqual(plans['chatgpt-plan'].state, 'broken')
+  assert.strictEqual(plans['claude-plan'].home, path.join(dir, 'ai-plans', 'claude'))
+  await assert.rejects(manager.signIn('chatgpt-plan'), { code: 'broken' })
+})
+
+for (const [provider, cli] of [['chatgpt-plan', 'codex'], ['claude-plan', 'claude']]) {
+  test(`routing CLI dispatch: ${provider} two conversations, restart, explicit rebind and lost identity`, async (t) => {
+    const { createOwnAiPlansBridge } = require('../main/own-ai/plans-bridge')
+    const root = makeTempDir(t, 'plan-routing-')
+    const bin = path.join(root, 'bin')
+    const dataDir = path.join(root, 'data')
+    const homePath = path.join(root, 'empty')
+    fs.mkdirSync(homePath)
+    writeFakeProgram(path.join(bin, cli), cli === 'codex' ? makeFakeCodexScript() : makeFakeClaudeScript())
+    const deliveries = []
+    const open = () => createOwnAiPlansBridge({
+      dataDir, openExternal: () => {},
+      signInOptions: { env: { PATH: bin }, probeOptions: { homePath, pathEnv: bin, systemDirs: [], codexAppDirs: [] } },
+      control: async (method, route, payload) => {
+        deliveries.push(payload)
+        return { status: 204 }
+      },
+    })
+    let bridge = open()
+    t.after(() => bridge.dispose())
+    const login = async (add) => {
+      await bridge.planSignIn(provider, add)
+      await bridge.waitForSignIn(provider)
+    }
+    const current = () => deliveries.at(-1).plans[provider]
+    const others = () => deliveries.at(-1).otherProfiles?.[provider] || []
+    await login(false)
+    const a = current().home
+    await login(true)
+    const b = others()[0].home
+    assert.notStrictEqual(a, b)
+    assert.strictEqual(current().home, a)
+    assert.equal(deliveries.at(-1).restart, undefined)
+    const slots = bridge.snapshot().plans[provider].profiles
+    await bridge.planSwitchProfile(provider, slots[1].id)
+    assert.strictEqual(current().home, b)
+    assert.deepStrictEqual(others().map(p => p.home), [a])
+    assert.equal(deliveries.at(-1).restart, undefined)
+    assert.ok(!JSON.stringify(deliveries).includes('@'))
+    assert.ok(!fs.readFileSync(a + '.profiles.json', 'utf8').includes('@'))
+
+    // Stand-in for the receiver: only directories in the latest full snapshot are usable.
+    assert.deepStrictEqual([current().loginGeneration, others()[0].loginGeneration], [1, 1])
+    assert.deepStrictEqual([current().stateRevision, others()[0].stateRevision], [1, 1])
+    const bindings = new Map([['甲', current()], ['乙', others()[0]]])
+    const lookup = async chat => {
+      const item = [current(), ...others()].find(p => p.state === 'ok' && p.home === bindings.get(chat).home
+        && p.loginGeneration === bindings.get(chat).loginGeneration)
+      if (!item) throw new Error('unavailable')
+      if (process.platform === 'win32') return fs.promises.realpath(item.home)
+      const [file, ...args] = item.command
+      assert.strictEqual(file, path.join(bin, cli))
+      const exec = require('node:util').promisify(require('node:child_process').execFile)
+      const variable = cli === 'codex' ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'
+      const result = await exec(file, [...args, '--fake-route'], {
+        cwd: item.home, timeout: 2000, env: { HOME: item.home, [variable]: item.home },
+      })
+      return result.stdout
+    }
+    const both = () => Promise.all(['甲', '乙'].map(lookup))
+    const expected = [fs.realpathSync(b), fs.realpathSync(a)]
+    assert.deepStrictEqual(await both(), expected)
+    await bridge.dispose()
+    bridge = open()
+    await bridge.backendReady()
+    assert.deepStrictEqual(await both(), expected)
+    bindings.set('甲', others()[0])
+    assert.deepStrictEqual(await both(), [expected[1], expected[1]])
+    bindings.set('甲', current())
+
+    await bridge.planSignOut(provider)
+    await assert.rejects(lookup('甲'), /unavailable/)
+    assert.strictEqual(await lookup('乙'), expected[1])
+    fs.writeFileSync(path.join(b, 'replacement'), 'new@example.test')
+    await login(false)
+    assert.strictEqual(bridge.snapshot().plans[provider].email, 'new@example.test')
+    assert.strictEqual(current().loginGeneration, 2)
+    await bridge.dispose()
+    bridge = open()
+    await bridge.backendReady()
+    await bridge.backendReady()
+    assert.strictEqual(current().loginGeneration, 2)
+    await assert.rejects(lookup('甲'), /unavailable/)
+    assert.strictEqual(await lookup('乙'), expected[1])
+    bindings.set('甲', current())
+    assert.deepStrictEqual(await both(), expected)
+
+    fs.renameSync(b, b + '-missing')
+    await bridge.backendReady()
+    assert.ok(!fs.existsSync(b))
+    assert.deepStrictEqual([current().stateRevision, others()[0].stateRevision], [2, 1])
+    await assert.rejects(lookup('甲'), /unavailable/)
+    assert.strictEqual(await lookup('乙'), expected[1])
+    fs.renameSync(b + '-missing', b)
+    await bridge.planRecheck(provider)
+    assert.deepStrictEqual(await both(), expected)
+
+    assert.deepStrictEqual([current().stateRevision, others()[0].stateRevision], [3, 1])
+    const stateFile = home => path.join(home, 'fake-' + cli + '-state.json')
+    fs.writeFileSync(stateFile(a), JSON.stringify({ signedIn: true, email: 'changed@example.test' }))
+    await bridge.planRecheck(provider)
+    await assert.rejects(lookup('乙'), /unavailable/)
+    assert.strictEqual(await lookup('甲'), expected[0])
+    assert.deepStrictEqual([others()[0].state, others()[0].stateRevision], ['signed_out', 2])
+    await assert.rejects(bridge.planSwitchProfile(provider, slots[0].id), { code: 'status_check_failed' })
+    fs.renameSync(a, a + '-missing')
+    await bridge.backendReady()
+    assert.ok(!fs.existsSync(a))
+    await assert.rejects(lookup('乙'), /unavailable/)
+
+    for (const email of ['', 'different@example.test']) {
+      fs.writeFileSync(stateFile(b), JSON.stringify({ signedIn: true, email }))
+      await bridge.planRecheck(provider)
+      assert.strictEqual(current().state, 'signed_out')
+      assert.strictEqual(bridge.snapshot().plans[provider].lastError, 'signed_out')
+      await assert.rejects(lookup('甲'), /unavailable/)
+    }
+    await login(false)
+    assert.strictEqual(current().home, b)
+    assert.strictEqual(current().state, 'ok')
+    assert.strictEqual(current().loginGeneration, 3)
+    await assert.rejects(lookup('甲'), /unavailable/)
+    assert.deepStrictEqual(deliveries.at(-1).restart, [provider])
+    await assert.rejects(lookup('乙'), /unavailable/)
+  })
+}
+
+test('routing guard: repeated in-place login must wait for acknowledged withdrawal', async t => {
+  let suspensions = 0
+  const { manager, openedUrls } = createHarness(t, {
+    onStateChange: (_provider, { reason }) => {
+      if (reason === 'suspend') { suspensions++; return false }
+    },
+  })
+  const provider = 'chatgpt-plan'
+  await manager.signIn(provider)
+  await manager.waitForSignIn(provider)
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(manager.signIn(provider), { code: 'status_check_failed' })
+    assert.strictEqual(manager.getBackendPayload().plans[provider].state, 'signed_out')
+  }
+  assert.strictEqual(suspensions, 2)
+  assert.strictEqual(openedUrls.length, 1)
+})
+
+test('routing guard: an unbound legacy directory needs an explicit login', async t => {
+  const { manager, dataDir } = createHarness(t)
+  const home = path.join(dataDir, 'ai-plans', 'claude')
+  fs.mkdirSync(home, { recursive: true })
+  fs.writeFileSync(path.join(home, 'fake-claude-state.json'), JSON.stringify({ signedIn: true, email: 'unknown@example.test' }))
+  await manager.recheck('claude-plan')
+  assert.strictEqual(manager.getBackendPayload().plans['claude-plan'].state, 'signed_out')
+  assert.strictEqual(manager.getPlansStatus()['claude-plan'].lastError, 'signed_out')
+  assert.ok(!fs.existsSync(home + '.profiles.json'))
+})
+
+test('routing guard: cancelling while withdrawal is pending never starts a second login', async t => {
+  const paused = Promise.withResolvers()
+  const ack = Promise.withResolvers()
+  const { manager, openedUrls } = createHarness(t, {
+    onStateChange: (_, { reason }) => {
+      if (reason !== 'suspend') return true
+      paused.resolve()
+      return ack.promise
+    },
+  })
+  const provider = 'chatgpt-plan'
+  await manager.signIn(provider)
+  await manager.waitForSignIn(provider)
+  const pending = manager.signIn(provider)
+  await paused.promise
+  assert.strictEqual(manager.getBackendPayload().plans[provider].state, 'signed_out')
+  await assert.rejects(manager.recheck(provider), { code: 'busy' })
+  await manager.cancelSignIn(provider)
+  ack.resolve(true)
+  await pending
+  assert.strictEqual(openedUrls.length, 1)
+  await manager.recheck(provider)
+  assert.strictEqual(manager.getBackendPayload().plans[provider].loginGeneration, 1)
+  assert.strictEqual(manager.getBackendPayload().plans[provider].state, 'ok')
+})
+
+test('routing guard: invalid or rolled-back counters never verify, other profiles stay available', t => {
+  const { planProfiles } = require('../main/own-ai/plan-profiles')
+  const base = path.join(makeTempDir(t), 'plan')
+  const slots = planProfiles(base)
+  const other = slots.candidate()
+  slots.confirm(undefined, 'a@example.test')
+  slots.confirm(other.id, 'b@example.test')
+  slots.confirm(undefined, 'a@example.test')
+  const file = base + '.profiles.json'
+  const data = JSON.parse(fs.readFileSync(file))
+  for (const value of [undefined, null, 0, -1, 1, '2', 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    data.generations.default = value
+    fs.writeFileSync(file, JSON.stringify(data))
+    const reopened = planProfiles(base)
+    assert.strictEqual(reopened.verify(undefined, 'a@example.test'), false)
+    assert.strictEqual(reopened.verify(other.id, 'b@example.test'), true)
+    assert.strictEqual(reopened.verifiedOthers()[0].loginGeneration, 1)
+  }
+  data.generations.default = Number.MAX_SAFE_INTEGER
+  fs.writeFileSync(file, JSON.stringify(data))
+  assert.strictEqual(planProfiles(base).confirm(undefined, 'c@example.test'), false)
+})
+
+test('state revision: stale status cannot overwrite a later pause or a new login', t => {
+  const { planProfiles } = require('../main/own-ai/plan-profiles')
+  const base = path.join(makeTempDir(t), 'plan')
+  const slots = planProfiles(base)
+  const other = slots.candidate()
+  slots.confirm(undefined, 'a@example.test')
+  slots.confirm(other.id, 'b@example.test')
+  const stale = planProfiles(base)
+  assert.ok(slots.pause())
+  assert.ok(slots.pause())
+  assert.strictEqual(stale.verify(undefined, 'a@example.test'), false)
+  const reopened = planProfiles(base)
+  assert.strictEqual(reopened.revision(undefined, 'signed_out'), 2)
+  assert.ok(reopened.verify(undefined, 'a@example.test'))
+  assert.ok(reopened.verify(undefined, 'a@example.test'))
+  assert.strictEqual(reopened.revision(), 3)
+  assert.strictEqual(reopened.revision(other.id), 1)
+  reopened.confirm(undefined, 'new@example.test')
+  assert.strictEqual(slots.verify(undefined, 'a@example.test'), false)
+  assert.strictEqual(planProfiles(base).generation(), 2)
+  assert.strictEqual(planProfiles(base).revision(), 1)
+})
+
+test('state revision: missing, malformed or exhausted sequence never authorizes recovery', t => {
+  const { planProfiles } = require('../main/own-ai/plan-profiles')
+  const base = path.join(makeTempDir(t), 'plan')
+  const slots = planProfiles(base)
+  slots.confirm(undefined, 'a@example.test')
+  const file = base + '.profiles.json'
+  const data = JSON.parse(fs.readFileSync(file))
+  for (const value of [undefined, null, 0, -1, 1.5, '2', Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1]) {
+    data.revisions.default = { value, state: 'signed_out' }
+    fs.writeFileSync(file, JSON.stringify(data))
+    assert.strictEqual(planProfiles(base).verify(undefined, 'a@example.test'), false)
+  }
+})
+
+for (const provider of ['chatgpt-plan', 'claude-plan']) {
+  for (const scenario of ['cancel', 'write failure', 'sign-out write failure', 'outdated', 'broken', 'not_installed', 'exception']) {
+    test(`handover regression: ${provider} ${scenario} with two profiles`, async t => {
+      const { probePlanProgram } = require('../main/own-ai/plan-programs')
+      const sent = []
+      const paused = Promise.withResolvers()
+      const ack = Promise.withResolvers()
+      let inject = false
+      const { manager } = createHarness(t, {
+        probeProgram: async (...args) => {
+          if (inject && scenario === 'exception') throw new Error('probe failed')
+          const result = await probePlanProgram(...args)
+          return inject ? { ...result, program: scenario } : result
+        },
+        onStateChange: (_, { reason }) => {
+          const { plans, otherProfiles } = manager.getBackendPayload()
+          sent.push([plans[provider], otherProfiles?.[provider]?.[0]])
+          if (reason === 'suspend' && scenario === 'cancel') {
+            paused.resolve()
+            return ack.promise
+          }
+          return true
+        },
+      })
+      for (const add of [false, true]) {
+        await manager.signIn(provider, { add })
+        await manager.waitForSignIn(provider)
+      }
+      const index = sent.at(-1)[0].home + '.profiles.json'
+      const states = () => sent.at(-1).map(item => [item?.state, item?.stateRevision])
+      if (scenario === 'cancel') {
+        const pending = manager.signIn(provider)
+        await paused.promise
+        await manager.cancelSignIn(provider)
+        ack.resolve(true)
+        await pending
+        assert.deepStrictEqual(states(), [['signed_out', 2], ['ok', 1]])
+        await manager.recheck(provider)
+        assert.deepStrictEqual(states(), [['ok', 3], ['ok', 1]])
+        const count = sent.length
+        await manager.recheck(provider)
+        assert.strictEqual(sent.length, count)
+      } else if (scenario.endsWith('write failure')) {
+        const rename = fs.renameSync
+        let failed = false
+        t.mock.method(fs, 'renameSync', (src, dest) => {
+          if (!failed && dest === index) {
+            failed = true
+            throw new Error('disk full')
+          }
+          return rename(src, dest)
+        })
+        const action = scenario === 'write failure' ? manager.signIn(provider) : manager.signOut(provider)
+        await assert.rejects(action, { code: 'status_check_failed' })
+        assert.deepStrictEqual(states(), [['signed_out', undefined], ['ok', 1]])
+        assert.strictEqual(JSON.parse(fs.readFileSync(index)).generations.default, 1)
+        await manager.recheck(provider)
+        assert.deepStrictEqual(states(), [['ok', 3], ['ok', 1]])
+      } else {
+        inject = true
+        await manager.recheck(provider)
+        const state = scenario === 'exception' ? 'signed_out' : scenario
+        assert.deepStrictEqual(states(), [[state, 2], [state, 2]])
+        if (scenario === 'outdated') {
+          await manager.signOut(provider)
+          assert.deepStrictEqual(states(), [[state, 2], [state, 2]])
+        }
+      }
+      const disk = JSON.parse(fs.readFileSync(index))
+      sent.at(-1).forEach((item, i) => assert.deepStrictEqual(disk.revisions[disk.ids[i]],
+        { state: item.state, value: item.stateRevision }))
+    })
+  }
+}
+
+test('interrupted pause: a failed replacement blocks only that login across restarts', t => {
+  const { planProfiles } = require('../main/own-ai/plan-profiles')
+  const base = path.join(makeTempDir(t), 'plan')
+  const slots = planProfiles(base)
+  const other = slots.candidate()
+  slots.confirm(undefined, 'a@example.test')
+  slots.confirm(other.id, 'b@example.test')
+  const rename = fs.renameSync
+  t.mock.method(fs, 'renameSync', (src, dest) => {
+    if (dest === base + '.profiles.json') throw new Error('disk full')
+    return rename(src, dest)
+  })
+  assert.strictEqual(slots.pause(), false)
+  t.mock.restoreAll()
+  for (let i = 0; i < 2; i++) {
+    const cold = planProfiles(base)
+    assert.strictEqual(cold.verify(undefined, 'a@example.test'), false)
+    assert.strictEqual(cold.revision(undefined, 'signed_out'), 2)
+    assert.ok(cold.verify(other.id, 'b@example.test'))
+    assert.strictEqual(cold.revision(other.id), 1)
+  }
+  assert.ok(planProfiles(base).confirm(undefined, 'new@example.test'))
+  const fresh = planProfiles(base)
+  assert.ok(fresh.verify(undefined, 'new@example.test'))
+  assert.strictEqual(fresh.generation(), 2)
+  assert.strictEqual(fresh.revision(), 1)
 })

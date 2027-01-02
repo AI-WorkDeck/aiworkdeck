@@ -257,6 +257,57 @@ test('isPlanProvider, ownAiPlanMeta, and desktopCodeToErrorKey cover all plan st
 
 // ---- 2. Settings UI: all plan states, plain copy, sign-in polling, no auto-switch, active sign-out ----
 
+test('Settings keeps the original plan on add and sends the chosen profile only after a separate click', async () => {
+  const calls = []
+  const toasts = []
+  globalThis.uni = { showToast: item => toasts.push(item.title), $emit: () => {} }
+  const provider = 'chatgpt-plan'
+  const plan = { program: 'ok', signedIn: true, email: 'first@example.test' }
+  const snapshot = () => ({ ok: true, delivered: true, plans: { [provider]: structuredClone(plan) } })
+  const m = mountPlansSection({
+    host: { ownAi: {
+      status: async () => snapshot(),
+      planSignIn: async (p, add) => {
+        calls.push([p, add])
+        plan.signingIn = true
+        return snapshot()
+      },
+      planRecheck: async () => assert.fail('unexpected recheck'),
+      planSwitchProfile: async (p, id) => {
+        calls.push([p, id])
+        plan.email = 'second@example.test'
+        plan.profiles.forEach(profile => { profile.selected = profile.id === id })
+        return snapshot()
+      },
+    } },
+    getOwnAiAccount: async () => ({ active: null, ready: true, accounts: {} }),
+  })
+  const tap = async action => {
+    m.root.querySelector(`[data-own-ai-provider="chatgpt-plan"] [data-own-ai-action="${action}"]`)
+      .dispatchEvent(new sharedDom.window.Event('tap', { bubbles: true }))
+    await tick(15)
+  }
+  try {
+    await tick(15)
+    await tap('plan-add')
+    assert.equal(calls.length, 0)
+    await tap('plan-start-signin')
+    plan.signingIn = false
+    m.sec.applyDesktopSnapshot(snapshot())
+    assert.equal(toasts.length, 0, 'cancelling an addition is not a successful sign-in')
+    plan.profiles = [{ id: 'default', selected: true, number: 1 }, { id: 'next', number: 2, email: 'second@example.test' }]
+    m.sec.applyDesktopSnapshot(snapshot())
+    await Vue.nextTick()
+    assert.deepEqual(calls, [[provider, true]])
+    await tap('plan-switch-profile')
+    assert.deepEqual(calls, [[provider, true], [provider, 'next']])
+    assert.equal(m.sec.desktopPlans[provider].email, 'second@example.test')
+  } finally {
+    m.cleanup()
+    delete globalThis.uni
+  }
+})
+
 test('Plan rows render plain zh-CN copy with zero banned jargon across not_installed, outdated, broken, signingIn, signedIn, usageLimited', async () => {
   const openedUrls = []
   let recheckCalls = 0
