@@ -24,6 +24,7 @@
 // isolated<->non-isolated boundary, which would need on-device validation
 // first. (Transfer stays a possible later optimization — see #47 notes.)
 
+import { withPackedParts } from '../utils/docxAppProps.js'
 import { withEngineShape } from '../utils/docxEngineShape.js'
 import { withParagraphLayout } from '../utils/docxParagraphLayout.js'
 import { withShapeTypes } from '../utils/docxShapeTypes.js'
@@ -337,7 +338,7 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
     pending.clear()
     tombstones.clear()
   }
-  return withShapeTypes(withParagraphLayout(withAutoUnderlines(withWordSettings(withEngineShape({ executeCommand, dispose })))))
+  return withPackedParts(withShapeTypes(withParagraphLayout(withAutoUnderlines(withWordSettings(withEngineShape({ executeCommand, dispose }))))))
 }
 
 /**

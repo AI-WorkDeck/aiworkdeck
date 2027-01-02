@@ -49,7 +49,7 @@ const opened = await file({ document: text('合同'), header1: pict(ART, shape('
 const written = await file({ document: text('合同'), header1: pict(ART, shape('草稿')), header2: pict(shape('草稿')), header3: pict(shape('草稿')) })
 
 test('the relay goes through it', () => {
-  assert.match(readFileSync(new URL('../../src/composables/zetaOfficeRelay.js', import.meta.url), 'utf8'), /return withShapeTypes\(/)
+  assert.match(readFileSync(new URL('../../src/composables/zetaOfficeRelay.js', import.meta.url), 'utf8'), /return [^\n]*withShapeTypes\(/)
 })
 
 test('every header gets the definition its watermark is drawn with', async () => {
