@@ -736,3 +736,30 @@ test('each slide key needs its own ordered answer without a burst delay or waiti
   assert.deepEqual(waiting, [])
   t.order.destroy()
 })
+
+test('after a mask ate a press only a verified new press releases typing, including while held', async () => {
+  const t = setup({ seen: async (count, points) => {
+    assert.equal(points.at(-1).verify, true)
+    return { success: true, count, matched: true }
+  } })
+  t.order.requirePress()
+  t.order.caretPlaced()
+  assert.equal((await t.type('old')).refused, true)
+  t.mouse('mousedown', 7)
+  const a = t.type('z')
+  assert.deepEqual(t.log, ['down@7'])
+  t.mouse('mouseup', 7)
+  await a
+  await t.type('w')
+  assert.deepEqual(t.log, ['down@7', 'up@7', 'z', 'w'])
+})
+
+test('a queued host key refused on switch reports the initiating document', async () => {
+  const errors = []
+  const t = setup({ onRefused: (...args) => errors.push(args) })
+  t.order.hostKey({ action: 'insert_at_cursor', text: 'k', at: 90, press: 70, documentGeneration: 'a', run: () => assert.fail() })
+  t.order.cancelChecks()
+  t.order.loaded()
+  await tick()
+  assert.deepEqual(errors, [['k', 'a']])
+})

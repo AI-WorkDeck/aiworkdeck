@@ -1123,6 +1123,25 @@ export default {
       this._hostPressWatch = createHostPressWatch(window, el => !!el && el === this.webviewEl, el => this.ownNotice(el))
       this._onDocumentPage = {
         frame: () => this.webviewEl,
+        protect: () => {
+          const executor = this.executor, epoch = this._activeEpoch
+          const generation = this._documentGeneration || this._inputRecoveryContext
+          if (!executor || !generation || !this.canWrite || this.formatReadOnly) return null
+          const current = () => epoch === this._activeEpoch && executor === this.executor && generation === (this._documentGeneration || this._inputRecoveryContext) && this.isEditorInputActive()
+          return {
+            generation, current,
+            restore: released => {
+              if (!current()) return
+              const owner = this._returnToDocument = { generation, released }
+              released.then(ok => {
+                if (this._returnToDocument !== owner) return
+                if (ok) owner.released = null
+                if (ok && current() && document.activeElement === document.body) this.focusEditorIfSafe()
+              })
+            },
+            send: request => executor.executeCommand('editor_mask', request, { timeoutMs: 1500 }),
+          }
+        },
         root: () => this.$el,
         usable: () => this.isEditorInputActive() && this.ready && !this.loadingOverlayVisible && !this.isEditorOpenFailed() && !this.presenting && !this._nativeSurface && !!this.webviewEl && !this.webviewEl.inert,
         focus: () => this.focusEditor(),
@@ -1869,6 +1888,7 @@ export default {
       this._guestActiveSentCount = 0
       this._handoffCompletedEpoch = 0
       const switchedAtWallMs = nowWallMs()
+      this._returnToDocument = null
       if (!nextActive || !this.file) {
         this._activeEpoch = 0
         this._inputHandoff?.clearEditorFocused?.(this.webviewEl)
@@ -2292,6 +2312,27 @@ export default {
         const queuedBefore = Date.now() - (this._toolbarReturnAt || 0) < 1000 && !!this.webviewEl && document.activeElement === this.webviewEl
         if ((fromToolbar || queuedBefore) && !external) this.armAfterToolbar()
         const editorReady = !!(this.ready && !this.loadingOverlayVisible && !this.docLoadFailed)
+        // A dismissed dialog or notice hands back the same live document.
+        // Let the guest order this key behind the press, even on slides where
+        // activation replay would discard it for lack of a Writer bookmark.
+        if (event.key === 'Tab') this._returnToDocument = null
+        if (editorReady && !external && this._returnToDocument?.generation && !this._awaitingActiveAck &&
+            this._returnToDocument.generation === (this._documentGeneration || this._inputRecoveryContext) &&
+            !this._inputHandoff.isReplaying() && this.strayCharacter(event, target)) {
+          event.preventDefault()
+          event.stopPropagation()
+          const owner = this._returnToDocument
+          if (owner.released) {
+            owner.released.then(ok => {
+              if (ok && this._returnToDocument === owner && owner.generation === (this._documentGeneration || this._inputRecoveryContext)) this.passStrayKey(event)
+              else this.notifyDroppedHandoffInput({ reason: 'notTaken', text: event.key })
+            })
+          } else {
+            this.passStrayKey(event)
+            this.focusEditorIfSafe()
+          }
+          return
+        }
         const cap = this._inputHandoff.captureKeyEvent(event, { isExternalFocus: external, editorReady })
         if (cap.handled) {
           event.preventDefault()
@@ -2337,7 +2378,7 @@ export default {
       if (text) this._strayAt = Date.now()
       this.handedOver(text)
       this.noteTyping(charactersOf(event), text)
-      try { this._transportSend({ __lo: 'lo-relay', type: 'host-key', key: event.key, text, at: eventWall(event), press: this._noticePressed && !this._missedPress ? undefined : this._hostPressAt || 0 }) }
+      try { this._transportSend({ __lo: 'lo-relay', type: 'host-key', documentGeneration: this._documentGeneration || this._inputRecoveryContext, key: event.key, text, at: eventWall(event), press: (this._returnToDocument || this._noticePressed) && !this._missedPress ? undefined : this._hostPressAt || 0 }) }
       catch (e) { this.notifyDroppedHandoffInput({ reason: 'notTaken', text }) }
     },
     // The key landed on something here that takes keys (the file list, a button, a box), perhaps because a click on the
@@ -2347,7 +2388,7 @@ export default {
     askWhoseKey(event) {
       if (!this._hostPressWatch || !keyMayChangeText(event) || !this.isEditorInputActive() || this.isEditorOpenFailed()) return
       if (!this.ready || this.loadingOverlayVisible || this.docLoadFailed || !this.canWrite || this.formatReadOnly || this.presenting || this._nativeSurface) return
-      const message = { __lo: 'lo-relay', type: 'host-key', ask: this._askSeq = (this._askSeq || 0) + 1, at: eventWall(event), ...this._hostPressWatch.times() }
+      const message = { __lo: 'lo-relay', type: 'host-key', documentGeneration: this._documentGeneration || this._inputRecoveryContext, ask: this._askSeq = (this._askSeq || 0) + 1, at: eventWall(event), ...this._hostPressWatch.times() }
       const plain = !event.isComposing && event.keyCode !== 229 && !event.ctrlKey && !event.metaKey && !event.altKey
       const text = plain && Array.from(event.key).length === 1 ? event.key : ''
       const asked = this._askedKeys ||= new Map()
@@ -2405,7 +2446,7 @@ export default {
       if (pressMissedDocument(event, this._onDocumentPage)) this._missedPress = event.target
       else if (this._missedPress && this.isControl(event.target)) this._missedPress = null
       else return
-      try { this._transportSend?.({ __lo: 'lo-relay', type: 'press-missed', at: this._missedPress ? this._hostPressAt : 0 }) } catch (e) { /* the frame is gone */ }
+      try { this._transportSend?.({ __lo: 'lo-relay', type: 'press-missed', documentGeneration: this._documentGeneration || this._inputRecoveryContext, at: this._missedPress ? this._hostPressAt : 0 }) } catch (e) { /* the frame is gone */ }
     },
     ownNotice(el) { return onNotice(el) && !!this.$el?.contains?.(el) },
     isControl(el) {
@@ -2413,7 +2454,13 @@ export default {
     },
     // The document's frame covers its box, so a press that lands on the box itself went past the document.
     handleHostPagePointerDown(event) {
-      if (event && event.button === 0 && !(this._noticePressed = this.ownNotice(event.target))) { this._hostPressAt = eventWall(event); this.noteMissedPress(event) }
+      // Keep both letters on the guest input queue when dismissing the
+      // message with the pointer. A keyboard-activated button still gets focus.
+      const notice = event?.button === 0 && this.ownNotice(event.target)
+      if (notice && this.webviewEl && document.activeElement === this.webviewEl &&
+          event.target.closest?.('.libre-not-applied button, .libre-not-applied uni-button')) event.preventDefault()
+      this._returnToDocument = notice ? { generation: this._documentGeneration || this._inputRecoveryContext } : null
+      if (event && event.button === 0 && !(this._noticePressed = notice)) { this._hostPressAt = eventWall(event); this.noteMissedPress(event) }
       if (!event || event.button !== 0 || this._nativeSurface || !this.isEditorInputActive()) return
       if (!this.ready || this.loadingOverlayVisible || this.docLoadFailed || !this.webviewEl) return
       const box = this.webviewEl.parentElement
@@ -3137,12 +3184,15 @@ export default {
             uni.$emit('awd:doc-interaction', { fileId: this.file && this.file.id })
           }
         } else if (msg.type === 'pointer') {
-          if (msg.down) { this._pointerDownAt = Date.now(); this._missedPress = null; documentPressed(this._onDocumentPage) }
+          if (msg.down) { this._returnToDocument = null; this._pointerDownAt = Date.now(); this._missedPress = null; documentPressed(this._onDocumentPage) }
           else this._pointerUpAt = Date.now()
         } else if (msg.type === 'input-held') {
           this.clickToType = msg.held === true
         } else if (msg.type === 'check-press') {
-          this._transportSend({ __lo: 'lo-relay', type: 'press-checked', ask: msg.ask, at: this._missedPress ? this._hostPressAt : 0 })
+          // Announce the pre-armed mask protocol, never attest to an unseen pointer event.
+          const generation = this._documentGeneration || this._inputRecoveryContext
+          if (generation && msg.documentGeneration === generation && this._onDocumentPage?.protect)
+            this._transportSend({ __lo: 'lo-relay', type: 'mask-managed', documentGeneration: generation, ask: msg.ask, keyAt: msg.keyAt })
         } else if (msg.type === 'host-key-owner') {
           this.onKeyOwner(msg)
         } else if (msg.type === 'input-waiting') {

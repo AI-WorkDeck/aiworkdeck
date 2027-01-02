@@ -19,6 +19,8 @@
 // - Otherwise, on unmount, focus goes back to the trigger only when nothing else took it (same rule as
 //   AwdDialog.vue), so a dialog that opens the next dialog keeps its focus.
 
+import { documentMask } from './outsidePress.js'
+
 const stack = []
 let listening = false
 
@@ -59,8 +61,13 @@ function restoreFocus(trigger) {
 }
 
 export const vAwdModal = {
+  beforeMount: documentMask.beforeMount,
   mounted(el, binding) {
     if (binding.value === false) return
+    el.addEventListener?.('awd-mask-failed', () => {
+      if (typeof el.__awdModal?.onEscape === 'function') el.__awdModal.onEscape()
+    }, { once: true })
+    documentMask.mounted(el)
     let trigger = null
     try { trigger = document.activeElement } catch (e) { /* ignore */ }
     const entry = { el, onEscape: binding.value, trigger }
@@ -72,13 +79,15 @@ export const vAwdModal = {
     if (el.__awdModal) el.__awdModal.onEscape = binding.value
   },
   beforeUnmount(el) {
+    const returning = documentMask.restores(el)
+    documentMask.beforeUnmount(el)
     const entry = el.__awdModal
     if (!entry) return
     const i = stack.indexOf(entry)
     if (i >= 0) stack.splice(i, 1)
     delete el.__awdModal
     if (!stack.length && listening) listen(false)
-    if (pressedMask !== el) restoreFocus(entry.trigger)
+    if (!returning && pressedMask !== el) restoreFocus(entry.trigger)
   },
 }
 

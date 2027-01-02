@@ -162,3 +162,71 @@ export function pressMissedDocument(e, doc) {
   const r = rectOf(frame)
   return e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom && covers(rectOf(el), r)
 }
+
+// A modal can take a press before its host even dispatches pointerdown. Keep
+// it out of hit testing until every intersecting editor has closed its gate.
+const coversInFlight = new WeakMap()
+let maskSequence = 0
+export const documentMask = {
+  beforeMount(el, binding) {
+    if (binding?.value === false || ![...documents].some(d => d.protect && shownFrame(d))) return
+    const state = { visibility: el.style.visibility, inert: !!el.inert, locks: [] }
+    el.inert = true
+    el.style.visibility = 'hidden'
+    coversInFlight.set(el, state)
+  },
+  mounted(el) {
+    const state = coversInFlight.get(el)
+    if (!state) return
+    const r = rectOf(el)
+    const reveal = () => {
+      if (coversInFlight.get(el) !== state) return
+      el.inert = state.inert
+      el.style.visibility = state.visibility
+      el.dispatchEvent(new Event('awd-mask-ready'))
+    }
+    for (const doc of documents) {
+      const frame = doc.protect && shownFrame(doc)
+      if (!frame) continue
+      const f = rectOf(frame)
+      if (Math.max(r.left, f.left) >= Math.min(r.right, f.right) || Math.max(r.top, f.top) >= Math.min(r.bottom, f.bottom)) continue
+      const owner = doc.protect()
+      if (!owner) continue
+      const request = { id: crypto.randomUUID(), sequence: ++maskSequence, documentGeneration: owner.generation }
+      const lock = { owner, request, missed: false, restore: document.activeElement === frame }
+      state.locks.push(lock)
+      el.addEventListener('pointerdown', e => {
+        if (e.target !== el || e.button !== 0) return
+        const box = rectOf(frame)
+        if (e.clientX >= box.left && e.clientX < box.right && e.clientY >= box.top && e.clientY < box.bottom) lock.missed = true
+      }, true)
+    }
+    if (!state.locks.length) { reveal(); return }
+    Promise.all(state.locks.map(async ({ owner, request }) => {
+      const reply = await owner.send({ ...request, open: true })
+      if (owner.current?.() === false || !reply?.success || reply.id !== request.id || reply.documentGeneration !== request.documentGeneration) throw Error('mask not armed')
+    })).then(reveal, () => {
+      if (coversInFlight.get(el) !== state) return
+      documentMask.beforeUnmount(el)
+      el.dispatchEvent(new Event('awd-mask-failed'))
+    })
+  },
+  restores(el) {
+    return coversInFlight.get(el)?.locks.some(lock => lock.restore)
+  },
+  beforeUnmount(el) {
+    const state = coversInFlight.get(el)
+    if (!state) return
+    coversInFlight.delete(el)
+    for (const { owner, request, missed, restore } of state.locks) {
+      const close = async () => owner.send({ ...request, open: false, missed })
+      const released = close().catch(close).then(reply => !!reply?.success && reply.id === request.id &&
+        reply.documentGeneration === request.documentGeneration, () => false)
+      // Vue removes the focused button after beforeUnmount. Give the keyboard
+      // back before the next host keydown, but never steal it from another box.
+      if (restore && !missed) queueMicrotask(() => {
+        if (document.activeElement === document.body) owner.restore?.(released)
+      })
+    }
+  },
+}

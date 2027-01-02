@@ -11,7 +11,7 @@
 -->
 <template>
   <div>
-    <div v-if="showMask" class="awd-toast-mask" aria-hidden="true"></div>
+    <div v-if="showMask" v-document-mask class="awd-toast-mask" aria-hidden="true"></div>
     <transition-group tag="div" name="awd-toast" class="awd-toast-stack" role="status" aria-live="polite">
       <div
         v-for="item in state.items"
@@ -64,9 +64,11 @@
 </template>
 
 <script>
+import { documentMask } from '@/utils/outsidePress.js'
 import { toastSemantic } from '@/utils/toastCore.js'
 
 export default {
+  directives: { documentMask },
   name: 'AwdToastHost',
   props: {
     // utils/toast.js 的 reactive({ items: [], loading: null })

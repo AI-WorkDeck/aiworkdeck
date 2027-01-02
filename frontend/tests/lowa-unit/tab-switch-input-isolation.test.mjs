@@ -2165,3 +2165,78 @@ test('a press receipt belongs to one guest key, one successful load and one acti
   guest.receive({ ...sent.at(-2), type: 'press-checked', ordered: true, at: 0 })
   assert.ok((await first).ordered && (await second).ordered)
 })
+
+test('late rejection and composition abort carry the initiating document, not the new load', async () => {
+  let generation = 'old'
+  const errors = [], rejects = []
+  const env = mountOverlayInDom({
+    getDocumentGeneration: () => generation,
+    commit: () => new Promise((_, reject) => rejects.push(reject)),
+    onError: (...args) => errors.push(args),
+  })
+  try {
+    const input = env.overlay.element
+    dispatchInput(env.window, input, 'a')
+    input.dispatchEvent(new env.window.Event('compositionstart'))
+    input.value = 'zhong'
+    generation = 'new'
+    env.overlay.setActive(false, { epoch: 2 })
+    env.overlay.setActive(true, { epoch: 3 })
+    dispatchInput(env.window, input, 'b')
+    rejects[1](Error('current'))
+    rejects[0](Error('late'))
+    await new Promise(r => setTimeout(r, 5))
+    assert.deepEqual(errors.map(a => a.slice(3)), [['b', 'new'], ['a', 'old']])
+    assert.equal(env.abortedCompositions[0].documentGeneration, 'old')
+  } finally { env.cleanup() }
+})
+
+test('reload flushes only keys actually observed by the previous overlay and preserves missing origin', () => {
+  let generation = 'old'
+  const env = mountOverlayInDom({ getDocumentGeneration: () => generation })
+  try {
+    const input = env.overlay.element
+    dispatchKey(env.window, input, 'k')
+    env.overlay.documentChanged()
+    assert.equal(env.staleEvents[0].documentGeneration, 'old')
+    assert.equal(env.staleEvents[0].text, 'k')
+    dispatchInput(env.window, input, 'k')
+    assert.deepEqual(env.commits, [])
+    input.dispatchEvent(new env.window.Event('compositionstart'))
+    input.value = 'zhong'
+    env.overlay.documentChanged()
+    generation = 'new'
+    input.dispatchEvent(new env.window.CompositionEvent('compositionend', { data: '中' }))
+    assert.deepEqual(env.commits, [])
+    assert.equal(env.abortedCompositions[0].documentGeneration, 'old')
+    env.overlay.setActive(true, { epoch: 4, activatedAtWallMs: performance.timeOrigin + performance.now() })
+    dispatchKey(env.window, input, 'Q', { timeStamp: Math.max(1, performance.now() - 120) })
+    assert.equal(env.staleEvents.at(-1).text, 'Q')
+    assert.equal(env.staleEvents.at(-1).documentGeneration, undefined)
+  } finally { env.cleanup() }
+})
+
+test('mask cancellation fences delayed opens and old documents cannot unlock nested masks', () => {
+  const handler = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf("if (action === 'editor_mask')"), EDITOR_MAIN.indexOf('// A name-only author update'))
+  let misses = 0
+  const guest = new Function('inputOrder', PRESS_CANCELLATION + `
+    documentGeneration = 'a'
+    let editorActive = true
+    return { activeMasks, send(params) { const action = 'editor_mask'; ${handler} } }
+  `)({ requirePress() { misses++ } })
+  const a = { id: 'a1', sequence: 1, documentGeneration: 'a' }
+  const b = { ...a, id: 'a2', sequence: 2 }
+  const c = { ...a, id: 'a3', sequence: 3 }
+  guest.send({ ...a, open: false })
+  assert.equal(guest.send({ ...a, open: true }).success, false)
+  for (const m of [b, c]) assert.equal(guest.send({ ...m, open: true }).success, true)
+  assert.equal(guest.activeMasks.size, 2)
+  assert.equal(guest.send({ ...b, open: false, missed: true, documentGeneration: 'old' }).success, false)
+  assert.equal(guest.activeMasks.size, 2)
+  guest.send({ ...c, open: false })
+  assert.equal(guest.activeMasks.size, 1)
+  assert.equal(misses, 0)
+  guest.send({ ...b, open: false, missed: true })
+  assert.equal(guest.activeMasks.size, 0)
+  assert.equal(misses, 1)
+})

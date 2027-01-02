@@ -892,7 +892,7 @@
 
 
     <!-- 重命名对话框 -->
-    <view v-if="showRenameDialog" class="dialog-overlay awd-scrim" @tap="showRenameDialog = false">
+    <view v-awd-modal="() => (showRenameDialog = false)" v-if="showRenameDialog" class="dialog-overlay awd-scrim" @tap="showRenameDialog = false">
       <view class="dialog-content" @tap.stop>
         <view class="dialog-header">
           <text class="dialog-title">{{ $t('fileTree.rename') }}</text>

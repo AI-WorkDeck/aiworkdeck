@@ -17,16 +17,21 @@
 // Env:    LOWA_DIST_DIR, LOWA_ENGINE_DIR, PUPPETEER_EXECUTABLE_PATH as in _boot.mjs; H5_DIST_DIR; LIST_CLICK_ROUNDS (6);
 //         LIST_CLICK_OUT folder for pictures of failed rounds; LIST_CLICK_ONLY=owner: only whose key it is,
 //         =details: two clicks across the Details button in a tracked Word table;
+//         =masks: real dialogs over Impress, including export and disk reopen
+//         =delayed-masks: delay only the old host press notification during a real modal dismissal
 //         =menus: only clicks that also close a menu or a dialog (dev-board#3203)
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import JSZip from 'jszip'
+import { tmpdir } from 'node:os'
 import { here, distDir, engineDir, preflight, loadPuppeteer, findSafeFile, launchBrowser, BOOT_LIMIT_MS } from './_boot.mjs'
 
 const searchPlugin = path.resolve(here, '../../../official-plugins/search')
 const h5 = process.env.H5_DIST_DIR || path.resolve(here, '../../dist/build/h5')
+const delayedMasks = process.env.LIST_CLICK_ONLY === 'delayed-masks'
+const masksOnly = delayedMasks || process.env.LIST_CLICK_ONLY === 'masks'
 const ROUNDS = Number(process.env.LIST_CLICK_ROUNDS || 6)
 const OUT = process.env.LIST_CLICK_OUT || ''
 if (OUT) fs.mkdirSync(OUT, { recursive: true })
@@ -61,6 +66,7 @@ const PROJECT = { id: 42, name: 'Made-up matter', userId: 7, myRole: 'OWNER', pr
 function api(req, res, url) {
   const p = url.pathname
   const send = (body, type = 'application/json') => { res.writeHead(200, { 'Content-Type': type, 'Cross-Origin-Resource-Policy': 'same-origin' }); res.end(type === 'application/json' ? JSON.stringify(body) : body) }
+  if (masksOnly && p === '/api/plugins/contributed/templates') return send({ templates: [{ name: 'Synthetic' }] })
   const one = p.match(/^\/api\/files\/(\d+)\/(download|upload|text)$/)
   if (one?.[2] === 'download') return send(BYTES[one[1]], 'application/octet-stream')
   if (one?.[2] === 'upload') { const parts = []; req.on('data', (d) => parts.push(d)); req.on('end', () => { uploaded[one[1]] = Buffer.concat(parts); uploads[one[1]] = (uploads[one[1]] || 0) + 1; send({ code: 0, data: {} }) }); return }
@@ -242,8 +248,8 @@ try {
     }
   }
   // ---------- a file opened for the first time from the list, typing without a click on the page ----------
-  console.log('opening two Word files (two engine boots)...')
-  for (const name of [A, B]) {
+  if (!masksOnly) console.log('opening two Word files (two engine boots)...')
+  for (const name of masksOnly ? [] : [A, B]) {
     await clickRow(name)
     await opened(name)
     await sleep(1500)
@@ -497,6 +503,7 @@ try {
     await check('the menu bar is there', () => assert.ok(bar.length >= 4, bar.join()))
     bar.forEach((label, i) => { MENUS[`menu bar, ${label}`] = ['.amb-mask', async () => { const r = await page.$$eval('.amb-top', (els, n) => { const b = els[n].getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }, i); await page.mouse.click(r.x, r.y) }] })
     for (const [name, kind] of Object.entries(KINDS)) {
+      if (masksOnly && name !== 'slides.pptx') continue
       await clickRow(name); await until(name, async () => await shown() === name); await opened(name); await sleep(1500)
       const place = () => inEditor(name, (ed) => { const r = ed.webviewEl.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } })
       const frame = await place()
@@ -517,11 +524,140 @@ try {
       // the caret in the same place twice over, so that the click that follows starts no double click
       const settled = async () => { await click(first); await sleep(900); await click(first); await sleep(900) }
       await settled(); if (OUT) await page.screenshot({ path: path.join(OUT, name + '.png') })
+      if (masksOnly) await page.evaluate(() => {
+        const sample = window.firstKeySample = { waits: 0 }
+        window.addEventListener('message', function measure({ data: m }) {
+          if (m?.type === 'input-waiting' && m.keys) sample.waits++
+          if (m?.type === 'user-input' && m.text && !sample.start) sample.start = performance.now()
+          if (m?.type === 'input-committed' && sample.start) {
+            sample.ms = performance.now() - sample.start
+            window.removeEventListener('message', measure)
+          }
+        })
+      })
       await write('zwaz'); const THERE = await kind.read(); await reset()
+      if (masksOnly) console.log('first user-input to input-committed', await page.evaluate(() => window.firstKeySample))
       await settled(); await click(target); await write('zwaz'); const WANTED = await kind.read(); await reset()
       const different = WANTED !== START && THERE !== START && WANTED !== THERE
       await check(`${name}: two places to tell apart`, () => assert.ok(different, JSON.stringify({ THERE, WANTED }).slice(0, 600)))
       if (!different) continue
+      if (masksOnly) {
+        // Export the real model and give the bytes read back from disk to a new engine.
+        const disk = async expected => {
+          await inEditor(name, ed => ed.executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: true }))
+          const bytes = await inEditor(name, async ed => Array.from((await ed.executor.executeCommand('export_document', { name: 'check.pptx' })).bytes))
+          const dir = fs.mkdtempSync(path.join(tmpdir(), 'mask-'))
+          const file = path.join(dir, name), fresh = await browser.newPage()
+          try {
+            fs.writeFileSync(file, Uint8Array.from(bytes))
+            await fresh.goto(base + '/zetaoffice/editor.html?verify=1', { waitUntil: 'domcontentloaded' })
+            await fresh.waitForFunction(() => !!window.__loExecutor, { timeout: BOOT_LIMIT_MS })
+            const got = await fresh.evaluate(async bytes => {
+              const exec = (a, p) => window.__loExecutor.executeCommand(a, p)
+              const loaded = await exec('load_document', { name: 'check.pptx', bytes })
+              if (!loaded.success) throw Error(loaded.message)
+              return JSON.stringify((await exec('slide_get_page', { slideNumber: 1 })).shapes.map(s => s.text))
+            }, Array.from(fs.readFileSync(file)))
+            assert.equal(got, expected)
+            console.log('disk reopen', bytes.length, got)
+          } finally { await fresh.close(); await page.bringToFront(); fs.rmSync(dir, { recursive: true, force: true }) }
+        }
+        const sheet = () => vm(v => { v.$refs.fileTree.handleCreateWord() })
+        const dialogs = {
+          tags: ['.awd-dialog-mask', () => vm(v => { v.$refs.fileTree.showTagManager = true })],
+          rename: ['.dialog-overlay', () => vm(v => { v.$refs.fileTree.showRenameDialog = true })],
+          sheet: ['.awd-dlg-mask', sheet],
+          loading: ['.awd-toast-mask', () => inEditor(name, ed => {
+            // Hold only the save so the real loading mask stays on screen.
+            const flush = ed.flushSave
+            ed.flushSave = () => new Promise(resolve => { window.endLoading = () => { ed.flushSave = flush; resolve(false) } })
+            ed.resumeOfficeRecovery({ projectId: ed.projectId, fileId: ed.file.id })
+          })],
+        }
+        const shownMask = selector => page.waitForFunction(q => {
+          const el = document.querySelector(q)
+          return el && !el.inert && getComputedStyle(el).visibility !== 'hidden'
+        }, { timeout: 5000 }, selector)
+        if (delayedMasks) {
+          for (const [prefix, delay] of [['', 178], ['', 185], ['', 217], ['abcd', 100], ['abcd', 186], ['abcd', 250]]) {
+            await check('late press notification ' + delay + ' ms after ' + (prefix || 'start'), async () => {
+              await settled()
+              try {
+                if (prefix) await write(prefix)
+                const original = await kind.read()
+                assert.equal(original, prefix ? THERE.replace('zwaz', prefix) : START)
+                await inEditor(name, (ed, ms) => {
+                  const send = ed._transportSend
+                  window.restoreRelay = () => { ed._transportSend = send }
+                  window.pressDelay = null
+                  ed._transportSend = (msg, ...args) => {
+                    if (msg.type !== 'press-missed' || !msg.at) return send(msg, ...args)
+                    const start = performance.now()
+                    setTimeout(() => { window.pressDelay = performance.now() - start; send(msg, ...args) }, ms)
+                  }
+                }, delay)
+                await dialogs.tags[1]()
+                await shownMask(dialogs.tags[0])
+                await click({ x: frame.x + 40, y: frame.y + frame.h - 40 })
+                await page.keyboard.type('qwer', { delay: 20 })
+                await sleep(1500)
+                const elapsed = await page.evaluate(() => window.pressDelay)
+                console.log('notification ms', elapsed)
+                assert.ok(elapsed >= delay - 1)
+                assert.match((await said()).notice, /qwer/)
+                assert.equal(await kind.read(), original)
+                await disk(original)
+              } finally {
+                await page.evaluate(() => window.restoreRelay?.())
+                await reset()
+              }
+            })
+          }
+          continue
+        }
+        for (const how of ['Escape', 'button', 'notice']) await check('normal input after ' + how, async () => {
+          await settled()
+          try {
+            if (how === 'notice') {
+              await inEditor(name, ed => { ed.inputError = 'test' }); await sleep(150)
+              await pressNotice(name, '.libre-not-applied uni-button, .libre-not-applied button')
+            } else {
+              await sheet(); await shownMask('.awd-dlg-mask')
+              if (how === 'Escape') await page.keyboard.press('Escape')
+              else await page.click('.awd-dlg__cancel')
+            }
+            await write('zwaz')
+            assert.equal(await settledAt(THERE), THERE, JSON.stringify(await said()))
+          } finally { await reset() }
+        })
+        for (const [dialog, gap] of [['tags', 0], ['tags', 0], ['rename', 0], ['tags', 30], ['sheet', 0], ['loading', 0]]) await check('masked ' + dialog + ' gap ' + gap, async () => {
+          const [selector, open] = dialogs[dialog]
+          await settled()
+          try {
+            await open(); await shownMask(selector)
+            await click({ x: frame.x + 40, y: frame.y + frame.h - 40 })
+            if (dialog === 'loading') await page.evaluate(() => window.endLoading())
+            if (gap) await sleep(gap)
+            await page.keyboard.type('zwaz', { delay: 25 })
+            await sleep(1500)
+            assert.ok(!await visible(selector))
+            const s = await said()
+            assert.equal(await kind.read(), START, JSON.stringify(s))
+            assert.match(s.notice, /zwaz/)
+            assert.doesNotMatch(s.state, /^Saved$/)
+            await disk(START)
+            const y = target.y + (await place()).y - frame.y
+            await page.mouse.move(target.x, y); await page.mouse.down()
+            await page.keyboard.press('z'); await page.mouse.up()
+            await pressNotice(name, '.libre-not-applied uni-button, .libre-not-applied button')
+            await write('waz')
+            assert.equal((await said()).notice, '', 'the close button still dismisses the notice')
+            assert.equal(await settledAt(WANTED), WANTED, JSON.stringify(await said()))
+            await disk(WANTED)
+          } finally { await reset() }
+        })
+        continue
+      }
 
       for (const [menu, [mask, open]] of process.env.LIST_CLICK_FIND ? [] : Object.entries(MENUS)) await check(`${name}, menu open (${menu}), document clicked: typed there, every letter`, async () => {
         await settled()
@@ -716,8 +852,8 @@ try {
     })
     await browser.close(); process.exit(failures.length ? 1 : 0)
   }
-  if (/^(owner|menus)$/.test(process.env.LIST_CLICK_ONLY || '')) {
-    await (process.env.LIST_CLICK_ONLY === 'menus' ? menus() : whoseKey())
+  if (/^(owner|menus|masks|delayed-masks)$/.test(process.env.LIST_CLICK_ONLY || '')) {
+    await (masksOnly || process.env.LIST_CLICK_ONLY === 'menus' ? menus() : whoseKey())
     console.log(failures.length ? `${failures.length} FAILED: ${failures.join(' | ')}` : 'PASS' + (notFixed.length ? `, ${notFixed.length} known and not fixed` : ''))
     await browser.close(); process.exit(failures.length ? 1 : 0)
   }

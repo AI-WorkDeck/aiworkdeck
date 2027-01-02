@@ -199,3 +199,66 @@ test('every mask in the workbench lets the press through (v-awd-outside) or is a
   }
   assert.deepEqual(open, []); assert.ok(masks >= 20, String(masks)); assert.deepEqual(Object.keys(other).filter(n => !used.has(n)), [], 'the list above has no leftovers')
 })
+
+test('a modal cannot cover a document before the guest has locked that location', async t => {
+  let answer
+  const sent = []
+  doc.protect = () => ({ generation: 'a', send: p => {
+    sent.push(p)
+    return new Promise(resolve => { answer = () => resolve({ success: true, ...p }) })
+  } })
+  const view = mount(t, { template: '<div v-awd-modal class="cover"></div>' })
+  const mask = document.querySelector('.cover')
+  assert.equal(mask.inert, true)
+  assert.equal(sent.length, 1)
+  answer()
+  await wait()
+  assert.equal(mask.inert, false)
+  mask.dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, clientX: 400, clientY: 300 }))
+  view.end()
+  assert.equal(sent.at(-1).missed, true)
+  assert.equal(sent.at(-1).id, sent[0].id)
+})
+
+test('non-overlap does not arm, and an old reply cannot reveal a reopened modal', async t => {
+  const sent = [], replies = []
+  doc.protect = () => ({ generation: 'a', send: p => {
+    sent.push(p)
+    if (!p.open) return { ...p, success: true }
+    return new Promise(resolve => replies.push(() => resolve({ success: true, ...p })))
+  } })
+  const local = mount(t, { template: '<div v-awd-modal data-box="0,0,50,50"></div>' })
+  assert.equal(sent.length, 0)
+  local.end()
+  const show = () => mount(t, { template: '<div v-awd-modal class="cover"></div>' })
+  const first = show()
+  first.end()
+  const second = show()
+  assert.notEqual(sent[0].id, sent[2].id)
+  replies[0]()
+  await wait()
+  assert.equal(document.querySelector('.cover').inert, true)
+  replies[1]()
+  await wait()
+  assert.equal(document.querySelector('.cover').inert, false)
+  second.end()
+  assert.deepEqual(sent.map(p => p.open), [true, false, true, false])
+})
+
+test('a timeout, wrong identity or deactivation cancels only this modal', async t => {
+  for (const mode of ['timeout', 'id', 'generation', 'inactive']) {
+    let cancelled = 0
+    const sent = []
+    doc.protect = () => ({ generation: 'a', current: () => mode !== 'inactive', send: async p => {
+      sent.push(p)
+      if (p.open && mode === 'timeout') throw Error('timeout')
+      return { success: true, ...p, id: mode === 'id' ? 'old' : p.id, documentGeneration: mode === 'generation' ? 'old' : 'a' }
+    } })
+    const view = mount(t, { template: '<div v-awd-modal="cancel" class="cover"></div>', methods: { cancel() { cancelled++ } } })
+    await wait()
+    assert.equal(cancelled, 1)
+    assert.equal(document.querySelector('.cover').inert, true)
+    assert.deepEqual(sent.map(p => p.open), [true, false])
+    view.end()
+  }
+})
