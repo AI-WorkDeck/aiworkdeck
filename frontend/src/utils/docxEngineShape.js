@@ -66,6 +66,7 @@
 //   looks      Vertical text boxes and letters in old groups: see docxBoxLook.js.
 //   gaps       A table row that starts or ends short of the table's edge gets real empty cells there. Not put right: a save
 //              that still holds such a row is refused with a copy (utils/docxGridGaps.js).
+//   charIndents An indent switched off in characters is not written back (docxIndents.js).
 //   signs      Notes with a sign of their own: see docxNoteSign.js.
 //   shapes     The engine puts text boxes behind pictures, turns gradients round and makes plain text of WordArt. Negative
 //              gradient angles are opened as the positive ones that mean the same. The opened file is compared with the
@@ -77,6 +78,7 @@
 // Anything not recognised is left alone, and a file without these forms passes as the very same bytes, both ways.
 import { addZipPart, MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
 import { looksOf as boxLettersOf, looksOtherwise, nameDirections, restoreDirections, restoreLetters, restoreMargins, restorePlace } from './docxBoxLook.js'
+import { markIndents, noIndents, noteStyleIndents, restoreIndents, restoreStyleIndents } from './docxIndents.js'
 import { boxesOf, worthWatching, turnedBoxes, stillTurned, positiveGradients, liftBoxes, bendsOf, bendAgain, withoutComments } from './docxShapeLook.js'
 import { dropDoubled, dropMarks, hasOwnMarks, marksOf as signsOf, restoreMarks as restoreNoteSigns, restoreSigns } from './docxNoteSign.js'
 import { markGaps, gapLost } from './docxGridGaps.js'
@@ -85,7 +87,7 @@ import { formulaStore, markFormulas, restoreFormulas } from './docxFormulas.js'
 import { insertsOutside } from './docxMovedInserts.js'
 import { noteMoves, pairMoves } from './docxMoveRanges.js'
 
-const DOCUMENT = 'word/document.xml'
+const DOCUMENT = 'word/document.xml', STYLES = 'word/styles.xml'
 const MARK = '_awdsec_', MARK_ID = 990000000, REVISION_ID = 980000000
 const STARTS = { oddPage: 'odd', evenPage: 'even', continuous: 'cont', nextColumn: 'col' }
 const ZWSP = '\u200b', GONE = '\u0001'   // no XML file can hold this one
@@ -1530,7 +1532,7 @@ export async function shapeForEngine(source, { formulas = true } = {}) {
     const store = formulaStore(), numbered = part => formulas ? markFormulas(insertsOutside(part), store) : insertsOutside(part)
     let joined = false
     let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
-    const beside = noneBeside(), letters = new Map(), moves = []
+    const beside = noneBeside(), letters = new Map(), moves = [], charIndents = noIndents(Math.random().toString(36).slice(2, 10))
     const count = part => {
       for (const [text, look] of boxLettersOf(part)) letters.set(text, look)
       for (const p of floatingPictures(part)) { if (p.tracked) pictures++; if (p.left >= 0 || p.right >= 0) known = true }
@@ -1546,12 +1548,12 @@ export async function shapeForEngine(source, { formulas = true } = {}) {
     }
     // With the signs written as change writes them: a sign is no word, its letter would be one.
     noteMarks(restoreSigns(xml), DOCUMENT)
-    const named = part => {
+    const named = (part, main) => {
       const next = part.includes(OTHER_AUTHOR) ? part : nameCloseTimes(nameNestedAuthors(nameNeighbourAuthors(part)))
       if (next !== part) nested = true
       const full = fillEnds(next, true)
       if (full !== next) filled = true
-      return nameDirections(full)
+      return markIndents(nameDirections(full), charIndents, main)
     }
     for (const [id, name] of headers) {
       if (!done.has(name)) {
@@ -1598,24 +1600,26 @@ export async function shapeForEngine(source, { formulas = true } = {}) {
     next = shapeGaps(next, gapToken, gaps)
     if (next.includes('<w:sectPr')) next = shapeSections(next, text, Math.random().toString(36).slice(2, 10), sections)
     count(next)
-    next = restoreSigns(named(next))
+    next = restoreSigns(named(next, true))
+    const stylesXml = await readZipEntryText(bytes, STYLES)
+    if (editable(stylesXml)) noteStyleIndents(stylesXml, charIndents)
     bytes = await rewritten(bytes, DOCUMENT, xml, () => next)
     if (next.includes(BLANK)) bytes = await addBlanks(bytes, next)
     const [name, settings] = await settingsOf(bytes), mirror = !!name && on(settings, MIRROR)
-    const parts = tables ? await partsOf(bytes) : new Map(), look = tables && await readZipEntryText(bytes, STYLES), styles = typeof look === 'string' ? look : '', indents = indentsOf(parts, styles)
+    const parts = tables ? await partsOf(bytes) : new Map(), styles = typeof stylesXml === 'string' ? stylesXml : '', indents = indentsOf(parts, styles)
     if (tables && name && (mode = olderMode(settings)) && ![...parts.values()].some(endsInBlank)) mode = ''
     if (mode) {
       bytes = await rewritten(bytes, name, settings, s => s.replace(MODE, ''))
       for (const [part, text] of parts) bytes = await rewritten(bytes, part, text, x => outdent(x, styles))
     }
-    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || marks.length || joined || gaps.length || pictures || formatted || mode || mirror || nested || numbers || filled || signs || beside.outside.size || letters.size || shapes || indents || moves.length || store.kept.size ? { formulas: store.kept.size ? [store] : [], sections, frames, marks, joined, gaps, pictures, known, formatted, mode, mirror: mirror && {}, nested, numbers, filled, signs, beside, letters, shapes, indents, moves } : null }
+    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || marks.length || joined || gaps.length || pictures || formatted || mode || mirror || nested || numbers || filled || signs || beside.outside.size || letters.size || shapes || indents || charIndents.kept.size || charIndents.styles.size || moves.length || store.kept.size ? { formulas: store.kept.size ? [store] : [], sections, frames, marks, joined, gaps, pictures, known, formatted, mode, mirror: mirror && {}, nested, numbers, filled, signs, beside, letters, shapes, indents, charIndents: [charIndents], moves } : null }
   } catch (error) {
     console.warn('[docx-shape] opened as is:', error)
     return { bytes: source, state: null }
   }
 }
 
-const STYLES = 'word/styles.xml', STORIES = /\/(?:header|footer|footnotes|endnotes)$/
+const STORIES = /\/(?:header|footer|footnotes|endnotes)$/
 const storiesOf = async (bytes, type) => [DOCUMENT, ...new Set((await targetsOf(bytes, DOCUMENT, type)).values())]
 /** The text of each part with words that can be reworded, by name. */
 async function partsOf(bytes) {
@@ -1668,7 +1672,8 @@ const placeOldFormats = xml => xml.replace(RECORDED, (all, own, change, style = 
  */
 export async function restoreFromEngine(exported, state, revisions = [], changed = new Set(), tell = () => {}, opening = false) {
   if (state) state.gapLost = state.moveLost = false
-  const all = revisions.length || state?.gaps.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size || state?.letters.size || state?.formatted || state?.looks || state?.moves.length || state?.formulas.length || state?.joined || state?.marks.some(one => one.part !== 'document')
+  const charIndents = state?.charIndents || [], styled = charIndents.filter(one => one.styles.size)
+  const all = charIndents.some(one => one.elsewhere) || revisions.length || state?.gaps.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size || state?.letters.size || state?.formatted || state?.looks || state?.moves.length || state?.formulas.length || state?.joined || state?.marks.some(one => one.part !== 'document')
   const headers = (state?.marks || []).filter(one => one.part === 'header')
   const settled = new Map()
   let missed = 0
@@ -1683,7 +1688,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
   }
   // With nothing to put back a part that cannot be read stays as the engine wrote it. What is kept of the sections and the
   // mirrored margins is in the document alone.
-  const plain = !all && !state?.frames.length && !state?.marks.length && !state?.joined && !state?.mode && !state?.signs, own = !plain || laidOut || !!mirror
+  const plain = !all && !state?.frames.length && !state?.marks.length && !state?.joined && !state?.mode && !state?.signs && !styled.length && !charIndents.some(one => one.kept.size), own = !plain || laidOut || !!mirror
   if (own) for (const name of [DOCUMENT, 'word/_rels/document.xml.rels']) await read(name)
   const change = (xml, name) => {
     let next = revisions.length ? restoreRevisions(xml, revisions) : xml
@@ -1696,6 +1701,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     next = placeOldFormats(next)
     if (state?.signs) next = restoreSigns(dropDoubled(next))
     if (state?.frames.length) next = restoreFrames(next, state.frames)
+    for (const one of charIndents) next = restoreIndents(next, one, opening)
     if (state?.gaps.length) next = dropGapMarks(next, state)
     return laidOut ? restoreSections(next, state.sections, opening && name === DOCUMENT) : next
   }
@@ -1734,6 +1740,9 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
   const [name, settings] = state?.mode || mirror ? await settingsOf(bytes, read) : []
   if (mirror && opening) mirror.lost = !!name && !on(settings, MIRROR)
   if (name) bytes = await rewritten(bytes, name, settings, s => { s = state.mode ? restoreMode(s, state.mode) : s; return mirror ? withMirror(s) : s }, changed)
+  // Two files may each have a style of this name: only that of a single one is known.
+  const styles = styled.length === 1 && await read(STYLES)
+  if (editable(styles)) bytes = await rewritten(bytes, STYLES, styles, xml => restoreStyleIndents(xml, styled[0], opening), changed)
   return bytes
 }
 
@@ -1786,7 +1795,7 @@ async function showsTurned({ turned, opened } = {}, bytes) {
 const FILES = { load_document: ['bytes'], compare_document: ['baseBytes'],
   build_comparison_document: ['baseBytes', 'revisedBytes'], build_merge_draft: ['baseBytes', 'otherBytes', 'mainBytes'] }
 
-const NOTHING = () => ({ own: false, formulas: [], sections: [], frames: [], marks: [], joined: false, gaps: [], pictures: 0, known: false, formatted: false, mode: '', mirror: false, nested: false, numbers: false, filled: false, signs: false, beside: noneBeside(), letters: new Map(), looks: false, shapes: null, indents: null, moves: [] })
+const NOTHING = () => ({ own: false, formulas: [], sections: [], frames: [], marks: [], joined: false, gaps: [], pictures: 0, known: false, formatted: false, mode: '', mirror: false, nested: false, numbers: false, filled: false, signs: false, beside: noneBeside(), letters: new Map(), looks: false, shapes: null, indents: null, charIndents: [], moves: [] })
 
 /** The host's executor with both directions applied. Commands sent while a file is being reworded go after it, in order. */
 export function withEngineShape({ executeCommand, dispose }) {
@@ -1874,6 +1883,7 @@ export function withEngineShape({ executeCommand, dispose }) {
           nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), signs: states.some(s => s.signs), beside: noneBeside(states.map(s => s.beside)), letters: new Map(states.flatMap(s => [...s.letters])), moves: states.flatMap(s => s.moves),
           ...(action === 'compare_document' ? { mode: state.mode, mirror: state.mirror } : { mode: states[0]?.mode || '', mirror: states[0]?.mirror || false }),
           indents: action === 'compare_document' ? state.indents : action === 'load_document' ? states[0]?.indents || null : null,
+          charIndents: states.flatMap(s => s.charIndents || []),
           shapes: action === 'compare_document' ? state.shapes : action === 'load_document' ? states[0]?.shapes || null : null,
         } : blank)
       })

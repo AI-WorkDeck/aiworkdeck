@@ -7,6 +7,8 @@ import { nameMarkAt, readableSequence, releaseNames, hasNameMark, entryNames, re
 import { holdComments, releaseComments } from './docxListComments.js'
 import { isContents } from './docxContents.js'
 import { isHeaderPart, restoreHeaderWraps } from './docxHeaderWraps.js'
+import { REVISED, joinRevisions } from './docxFieldRevisions.js'
+import { packCode, plainPart, splitParagraphs, readPictures, placePictures, hasPictures, nestedFields } from './docxFieldCode.js'
 import { holdBindings, releaseBindings } from './docxCustomData.js'
 
 // Word fields the user has not touched keep the words of the file, on screen and
@@ -24,6 +26,8 @@ import { holdBindings, releaseBindings } from './docxCustomData.js'
 //                     and others Writer would drop; they are not shown meanwhile
 //   ADDIN awdq DATA   an EQ or SYMBOL without a result, with one we made (docxFieldShown.js);
 //                     also what would be awdw, inside an insertion or deletion
+// DATA may bring pictures and paragraph ends along (docxFieldCode.js), and says when the field is
+// inside an insertion or deletion of the file (docxFieldRevisions.js).
 // A locked field (w:fldLock), which Word must not update, has an l after awd, as Writer
 // drops the lock: awdl CODE, awdlx DATA, awdlw, awdlq. F9 does not touch those either.
 // On F9 the editor works out new words for awd fields (office_thread.js, updateHeldFields).
@@ -41,6 +45,7 @@ const PARTS = /^word\/(?:document|footnotes|endnotes|comments|header\d*|footer\d
 const encode = text => btoa(Array.from(new TextEncoder().encode(text), byte => String.fromCharCode(byte)).join(''))
 const decode = data => new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(data), c => c.charCodeAt(0)))
 
+const lastStart = (xml, before) => Math.max(xml.lastIndexOf('<w:p>', before), xml.lastIndexOf('<w:p ', before))
 const LOCK = /\sw:fldLock="(?:1|true|on)"/
 
 /** The format of the run that has `at` in it. */
@@ -62,13 +67,21 @@ function portable(xml) {
 const typeOf = code => (code.trim().match(/^(?:=|[^\s\\"=]+)/)?.[0] || '').toUpperCase()
 const lostWithoutResult = code => isEquation(code) || isSymbol(code) || UNREAD.has(typeOf(code))
 
-/** `sequences`, when given, receives the code of every numbering (SEQ). */
-export function holdFieldText(xml, name, sequences) {
+/**
+ * `sequences`, when given, receives the code of every numbering (SEQ). `carried.pictures` are the files that can travel in
+ * a code, `carried.wanted` gets the relations of others it needs, `carried.left` the fields with others in their code
+ * that are not held whole.
+ */
+export function holdFieldText(xml, name, sequences, carried = {}) {
+  const { pictures = new Map(), wanted = new Set(), left = [] } = carried
   if (!/<w:(?:fldChar|fldSimple)\b/.test(xml)) return xml
   const comment = name === COMMENTS, open = [], edits = [], original = xml
-  if (!comment) xml = spelledOut(xml, code => lostWithoutResult(code) || SILENT.has(typeOf(code)))
+  if (!comment) xml = joinRevisions(spelledOut(xml, code => lostWithoutResult(code) || SILENT.has(typeOf(code))), field => field.inner || !field.shown)
+  let joined = -1 // the last paragraph that is part of the one before it
   // Text between `from` and `to` is a field's result; `where` is just inside its first code element with more than spaces.
+  let whole = false // is the field just decided carried
   const decide = ({ code, where, start, inner, separate, pieces, locked, tags }, end) => {
+    whole = false
     if (where < 0) return
     const type = typeOf(code)
     if (type === 'SEQ') sequences?.push(code)
@@ -77,22 +90,28 @@ export function holdFieldText(xml, name, sequences) {
     if (type === 'SEQ' && separate >= 0 && !inner && open.some(outer => outer.separate >= 0 && isContents(outer.code)) && tags.every(([from, to]) => /^<w:(?:fldChar\b[^>]*\/>|instrText\b[^>]*>[^<]*<\/w:instrText>)$/.test(xml.slice(from, to)))) return edits.push(...tags.map(([from, to]) => [from, to, '']))
     const deleted = xml.startsWith('<w:delInstrText', start.at)
     const lock = locked ? 'l' : ''
+    const depthAt = () => revisionsAt(xml, start.at).length
     const carry = (to, kind, result = '') => {
-      const data = xml.slice(start.at, to)
-      if (portable(data)) edits.push([start.at, to, `<w:${deleted ? 'delI' : 'i'}nstrText xml:space="preserve"> ADDIN awd${lock}${kind} ${encode(data)} </w:${deleted ? 'delI' : 'i'}nstrText>${result}`])
+      const packed = packCode(xml, start.at, to, { pictures, wanted })
+      // One paragraph can be put together from others only once.
+      if (!packed || !portable(plainPart(packed.data)) || (packed.edit && packed.start <= joined)) return
+      if (packed.edit) { edits.push(packed.edit); joined = lastStart(xml, to) }
+      edits.push([start.at, to, `<w:${deleted ? 'delI' : 'i'}nstrText xml:space="preserve"> ADDIN awd${lock}${kind} ${encode((!comment && kind !== 'w' && depthAt() > (inner ? 0 : 1) ? REVISED : '') + packed.data)} </w:${deleted ? 'delI' : 'i'}nstrText>${result}`])
+      whole = true
     }
     // Alone Writer would let such a field out of its insertion or deletion.
-    const unseen = () => comment || start.at === undefined || revisionsAt(xml, start.at).length !== 1 ? carry(end, 'w') : carry(end, 'q', resultFor({ text: UNSEEN }, '', deleted))
+    const unseen = () => comment || start.at === undefined || !depthAt() || (depthAt() > 1 && !inner) ? carry(end, 'w') : carry(end, 'q', resultFor({ text: UNSEEN }, '', deleted))
     if (SILENT.has(type)) return unseen()
     // Writer keeps no field in a comment, only words: ours would stay there.
     if (!comment && start.at !== undefined) {
       const empty = separate < 0 || !/<w:(?!(?:r|rPr|fldChar|bookmarkStart|bookmarkEnd|proofErr)[\s/>])/.test(xml.slice(separate, end).replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, ''))
-      // Writer has no field in both, and would write our words as never deleted.
-      if (empty && lostWithoutResult(code) && revisionsAt(xml, start.at).length > 1) return
+      // Writer has no field in both, and would write our words as never deleted. One with others inside is put back by its mark.
+      if (empty && !inner && lostWithoutResult(code) && depthAt() > 1) return
       if (empty && !inner && isContents(code)) return unseen() // Writer has no empty list
       const shown = empty && !inner && shownByCode(code)
       if (shown) return carry(end, 'q', resultFor(shown, formatAt(xml, start.at), deleted))
-      if (separate < 0 ? lostWithoutResult(code) : empty && isSymbol(code)) return unseen()
+      // Writer finishes one with others in its code in its own way: what is inside it comes out as text.
+      if (separate < 0 ? lostWithoutResult(code) || (inner && !LIVE.has(type)) : empty && (isSymbol(code) || (inner && !LIVE.has(type) && depthAt()))) return unseen()
     }
     if (!type || separate < 0) return
     const result = xml.slice(separate, end)
@@ -112,7 +131,7 @@ export function holdFieldText(xml, name, sequences) {
       if (empty) continue
       const simple = attributes !== undefined
       // A field inside another one's code belongs to that code.
-      open.push({ code: simple ? instruction.replaceAll('&quot;', '"') : '', where: simple ? m.index + '<w:fldSimple'.length + attributes.length : -1, start: {}, tags: [[m.index, tokens.lastIndex]], pieces: simple ? [{ at: m.index + '<w:fldSimple'.length + attributes.length, text: instruction }] : [], inner: false, locked: LOCK.test(token), separate: simple ? tokens.lastIndex : -1, within: field ? field.within || field.separate < 0 : false })
+      open.push({ from: m.index, code: simple ? instruction.replaceAll('&quot;', '"') : '', where: simple ? m.index + '<w:fldSimple'.length + attributes.length : -1, start: {}, tags: [[m.index, tokens.lastIndex]], pieces: simple ? [{ at: m.index + '<w:fldSimple'.length + attributes.length, text: instruction }] : [], inner: false, locked: LOCK.test(token), separate: simple ? tokens.lastIndex : -1, within: field ? field.within || field.separate < 0 : false })
     } else if (code !== undefined) {
       if (!field || field.separate >= 0) continue
       field.tags.push([m.index, xml.indexOf('>', tokens.lastIndex) + 1])
@@ -122,7 +141,7 @@ export function holdFieldText(xml, name, sequences) {
       field.pieces.push({ at: m.index + token.indexOf('>') + 1, text: code })
     } else if (kind === 'separate') { if (field) { field.separate = m.index; field.tags.push([m.index, tokens.lastIndex]) } }
     else if (kind === 'end' || token === '</w:fldSimple>') {
-      if (field) { open.pop(); field.tags.push([m.index, tokens.lastIndex]); if (!field.within) decide(field, m.index) }
+      if (field) { open.pop(); field.tags.push([m.index, tokens.lastIndex]); if (!field.within) { decide(field, m.index); if (field.inner && !whole) left.push(xml.slice(field.from, tokens.lastIndex)) } }
     }
   }
   if (!edits.length) return original
@@ -136,6 +155,10 @@ export function holdFieldText(xml, name, sequences) {
   return out + xml.slice(at)
 }
 
+/** How many codes in an export of the engine bring words or pictures along that stood in the code of the opened file. */
+export const carriedWords = xml => [...xml.matchAll(/ADDIN\s+awdl?([wxq])\s+([^<\s]*)/g)].filter(([, kind, data]) => kind === 'w' || hasPictures(data, encode)).length
+
+const OURS = /^\s*ADDIN awd[xwq] /
 const CODES = /(<w:(?:instrText|delInstrText)\b[^>]*>)([^<]*)|(<w:fldSimple\b[^>]*?\sw:instr=")([^"]*)/g
 // The lock goes back on the begin mark of the field the code belongs to: the innermost open
 // one, or the first of several with no code between them, as Writer writes the field that
@@ -169,7 +192,7 @@ function restoreLocks(xml) {
 /** A carried code as elements again, `element` being the kind of code text it was found in. */
 function ownElements(data, element) {
   const deleted = element === 'delInstrText'
-  return decode(data.trim())
+  return decode(data.trim()).replace(REVISED, '')
     .replace(/(<\/?w:)(?:t|delText)(?=[\s/>])/g, deleted ? '$1delText' : '$1t')
     .replace(/(<\/?w:)(?:instrText|delInstrText)(?=[\s/>])/g, deleted ? '$1delInstrText' : '$1instrText')
     // Writer has numbered its bookmarks anew: keep clear of those.
@@ -188,14 +211,14 @@ const releaseShown = (xml, unreadable) => !xml.includes('ADDIN awdq') ? xml : xm
 /** `unreadable` gets a code that cannot be read back, its kind and the error, and returns what to write; without it that throws. */
 export function releaseFieldText(xml, unreadable = (code, kind, error) => { throw error }) {
   if (hasNameMark(xml)) xml = xml.replace(CODES, (all, tag = '', code = '', simple = '', instruction = '') => tag + simple + releaseNames(code + instruction))
-  xml = releaseShown(gathered(restoreLocks(xml)), unreadable)
-  return xml.replace(/(<w:fldSimple\b[^>]*?\sw:instr="\s*)ADDIN awd /g, '$1').replace(/<w:(instrText|delInstrText)\b([^>]*)>(\s*)ADDIN awd([xw]?) ([^<]*)<\/w:\1>((?:(?!<w:(?:fldChar|instrText|delInstrText)\b)[\s\S])*?<w:fldChar\b[^>]*?w:fldCharType="separate"[^>]*?(?:\/>|><\/w:fldChar>))?/g, (all, element, attributes, space, kind, data, rest = '') => {
+  xml = releaseShown(joinRevisions(gathered(restoreLocks(xml)), field => OURS.test(field.code), code => / awd[xq] /.test(code) && code.includes(' ' + encode(REVISED))), unreadable)
+  return splitParagraphs(xml.replace(/(<w:fldSimple\b[^>]*?\sw:instr="\s*)ADDIN awd /g, '$1').replace(/<w:(instrText|delInstrText)\b([^>]*)>(\s*)ADDIN awd([xw]?) ([^<]*)<\/w:\1>((?:(?!<w:(?:fldChar|instrText|delInstrText)\b)[\s\S])*?<w:fldChar\b[^>]*?w:fldCharType="separate"[^>]*?(?:\/>|><\/w:fldChar>))?/g, (all, element, attributes, space, kind, data, rest = '') => {
     if (!kind) return `<w:${element}${attributes}>${space}${data}</w:${element}>${rest}`
     let own
     try { own = ownElements(data, element) } catch (error) { return `<w:${element}${attributes}>${space}${unreadable(data, kind, error)}</w:${element}>${rest}` }
     // Writer gives every field a result part; one carried whole has its own.
     return own + (kind === 'w' ? rest.replace(/<w:fldChar\b[^>]*>(?:<\/w:fldChar>)?$/, '') : rest)
-  })
+  }))
 }
 
 /** For a copy when releaseFields fails: a code that cannot be read back is left out, and the words the field shows stay. Throws when words were in the code. */
@@ -208,7 +231,7 @@ async function rewriteParts(zip, bytes, rewrite, names) {
   let changed = false
   for (const entry of Object.values(zip.files)) {
     if (!PARTS.test(entry.name)) continue
-    const xml = await entry.async('string'), next = rewrite(xml, entry.name)
+    const xml = await entry.async('string'), next = await rewrite(xml, entry.name)
     if (next === xml) continue
     zip.file(entry.name, next)
     names?.add(entry.name)
@@ -216,6 +239,26 @@ async function rewriteParts(zip, bytes, rewrite, names) {
   }
   return changed ? zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }) : bytes
 }
+
+async function holdPart(zip, xml, name, sequences, left) {
+  const wanted = new Set(), first = [], unheld = []
+  let held = holdFieldText(xml, name, first, { wanted, left: unheld })
+  if (wanted.size) {
+    unheld.length = 0
+    held = holdFieldText(xml, name, [], { pictures: await readPictures(zip, name, wanted), left: unheld })
+  }
+  sequences?.push(...first)
+  left?.push(...unheld)
+  return held
+}
+
+/** The names, for the baseline, of the fields with others in their code that go to the engine as they are; `parts` are those that have such fields at all. */
+export async function unheldFields(zip, parts) {
+  const left = []
+  for (const name of parts) await holdPart(zip, await zip.file(name).async('string'), name, null, left)
+  return left.length ? nestedFields(left, await allParts(zip)) : []
+}
+export const allParts = zip => Promise.all(Object.values(zip.files).filter(entry => PARTS.test(entry.name)).map(entry => entry.async('string')))
 
 /** The bytes for the editor. The very same bytes when there is nothing to hold, or the file is not a docx. `opening.fixedNumbers` gets the names of the numberings F9 must leave alone. */
 export async function holdFields(bytes, opening = {}) {
@@ -225,7 +268,7 @@ export async function holdFields(bytes, opening = {}) {
     const zip = await JSZip.loadAsync(bytes)
     if (!zip.file('word/document.xml')) return bytes
     const sequences = [], comments = zip.file(COMMENTS) && await zip.file('word/document.xml').async('string')
-    const held = await rewriteParts(zip, bytes, (xml, name) => holdFieldText(holdBindings(comments && name === COMMENTS ? holdComments(xml, comments) : xml), name, sequences))
+    const held = await rewriteParts(zip, bytes, (xml, name) => holdPart(zip, holdBindings(comments && name === COMMENTS ? holdComments(xml, comments) : xml), name, sequences))
     opening.fixedNumbers = uncountedNames(sequences)
     return held
   } catch (error) {
@@ -237,10 +280,10 @@ export async function holdFields(bytes, opening = {}) {
 /** The exported bytes without our marks, `opened` being what readDocxBaseline knows of the opened file; `zip` is their opened package and is brought along, `rewritten` gets the names of the parts that changed. Throws when a code cannot be read back or a mark is left. */
 export async function releaseFields(zip, bytes, opened, rewritten) {
   const main = zip.file(COMMENTS) && await zip.file('word/document.xml')?.async('string') || ''
-  return rewriteParts(zip, bytes, (raw, name) => {
-    const xml = releaseBindings(raw), fields = restoreNumberings(restoreEntries(releaseFieldText(isHeaderPart(name) ? restoreHeaderWraps(xml, opened) : xml), name, opened), name, opened), own = name === COMMENTS ? releaseComments(fields, opened, main) : fields
+  return rewriteParts(zip, bytes, async (raw, name) => {
+    const xml = releaseBindings(raw), fields = await placePictures(zip, name, restoreNumberings(restoreEntries(releaseFieldText(isHeaderPart(name) ? restoreHeaderWraps(xml, opened) : xml), name, opened), name, opened)), own = name === COMMENTS ? releaseComments(fields, opened, main) : fields
     if (hasNameMark(own) && [...own.matchAll(CODES)].some(([code]) => hasNameMark(code))) throw Error('A name mark is left')
-    if (/<w:(?:instrText|delInstrText)\b[^>]*>[^<]*ADDIN\s+awd|\sw:instr="[^"]*ADDIN\s+awd/.test(own)) throw Error('A field mark is left')
+    if (/<w:(?:instrText|delInstrText)\b[^>]*>[^<]*ADDIN\s+awd|\sw:instr="[^"]*ADDIN\s+awd|<awd:/.test(own)) throw Error('A field mark is left')
     return own
   }, rewritten)
 }
@@ -346,7 +389,7 @@ const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 const CONTENT = new Set(['t', 'delText', 'sym', 'cr', 'noBreakHyphen', 'softHyphen', 'ptab', 'drawing', 'pict', 'object', 'footnoteReference', 'endnoteReference', 'commentReference'])
 export function fieldCodeCheck() {
   const entries = []
-  let numbered = false, contents = false // is there a SEQ, a table of contents
+  let numbered = false, contents = false, nested = false // is there a SEQ, a table of contents, or a field in the code of another
   let open = [], reading = '', link = false // link: nothing but its tag has been read
   const lost = new Set()
   const lose = (field, what) => { if (what) field.lost += '<' + what + '>'; lost.add(field) }
@@ -354,6 +397,7 @@ export function fieldCodeCheck() {
     // Index and contents entries, by their codes, for restoreEntries.
     entries: part => entryNames(part, entries),
     numbered: () => numbered,
+    nested: () => nested,
     contents: () => contents,
     found() {
       const seen = new Map()
@@ -379,15 +423,19 @@ export function fieldCodeCheck() {
       }
       const name = tag.local
       if (name === 'hyperlink') link = true
-      if (name === 'fldSimple') for (const { local, value } of Object.values(tag.attributes)) if (local === 'instr') {
-        if (isNumbering(value)) numbered = true
-        if (isContents(value)) contents = true
+      if (name === 'fldSimple') {
+        if (field?.state) nested = true
+        for (const { local, value } of Object.values(tag.attributes)) if (local === 'instr') {
+          if (isNumbering(value)) numbered = true
+          if (isContents(value)) contents = true
+        }
       }
       if (name === 'fldChar') {
         const kind = Object.values(tag.attributes).find(a => a.local === 'fldCharType')?.value
         if (kind === 'begin') {
           if (field?.state === 'new' && field.link) lose(field, 'field')
           if (field) field.outer = true
+          if (field?.state) nested = true
           open.push({ state: 'new', code: '', lost: '', link })
           link = false
         } else if (kind === 'separate' && field) field.state = ''

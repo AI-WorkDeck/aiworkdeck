@@ -95,7 +95,7 @@ test('a held field that was deleted with tracked changes comes back in deletion 
 })
 
 test('codes that cannot be carried as one piece are left as they are', () => {
-  const xml = part(mark('begin') + code(' IF ') + '</w:p><w:p>' + field(' DATE ', '1') + mark('separate') + text('字') + mark('end'))
+  const xml = part(mark('begin') + code(' IF ') + '</w:p></w:tc><w:tc><w:p>' + field(' DATE ', '1') + mark('separate') + text('字') + mark('end'))
   assert.equal(holdFieldText(xml, 'word/document.xml'), xml)
   const picture = part(field(' INCLUDEPICTURE &quot;a.png&quot; ', run('<w:drawing/>')))
   assert.equal(holdFieldText(picture, 'word/document.xml'), picture)
