@@ -216,7 +216,8 @@ public final class SaveConflictGuard {
      * be written. Only a .docx on disk is checked. CLEAN writes without a compare while the file on disk is the one
      * the baseline was checked on or one this editor saved since (base, these bytes, its last save); otherwise it
      * is NONE. LOSSY: every save goes to a copy. NONE: the save is compared with the file on disk, and any
-     * difference sends it to a copy. UNCHECKED: written as before. saved is read lazily, only for a compare.
+     * difference, in the words or the sections, sends it to a copy. UNCHECKED: written as before. saved is read
+     * lazily, only for a compare; staged is the file it is read from.
      */
     TextLoss checkText(ProjectFile file, Expected expected, String stagedSha, String session,
                        java.util.function.Supplier<DocxTextGuard.Snapshot> saved, Path staged, Function<String, Path> resolve) {
@@ -234,6 +235,7 @@ public final class SaveConflictGuard {
         if (savedText == null) return null;
         List<DocxTextGuard.Loss> losses = DocxTextGuard.compare(onDisk, savedText, DocxTextGuard.SessionEdits.NONE, MAX_DIFFERENCES);
         if (losses.isEmpty()) losses = DocxFormulaGuard.compare(resolve.apply(file.getFilePath()), staged, MAX_DIFFERENCES);
+        if (losses.isEmpty() && !DocxSectionGuard.changes(resolve.apply(file.getFilePath()), staged).isEmpty()) losses = List.of(OPEN_LOSS);
         return losses.isEmpty() ? null : new TextLoss(file, losses);
     }
 
@@ -252,6 +254,11 @@ public final class SaveConflictGuard {
         }
         List<DocxTextGuard.Loss> all = new java.util.ArrayList<>(DocxTextGuard.compare(before, after, DocxTextGuard.SessionEdits.NONE, 200));
         all.addAll(DocxFormulaGuard.compare(original, reopened, MAX_DIFFERENCES));
+        List<String> sections = DocxSectionGuard.changes(original, reopened);
+        if (!sections.isEmpty()) {
+            log.info("Editor cannot keep the sections of fileId={}: {}", file.getId(), sections);
+            all.add(new DocxTextGuard.Loss(DocxSectionGuard.KIND, "", "", DocxSectionGuard.KIND));
+        }
         boolean titles = DocxTextGuard.wrongCoreLink(reopened);
         if (all.isEmpty() && !titles) return new Baseline("clean", List.of(), List.of(), copyName);
         java.util.Set<String> kinds = new java.util.LinkedHashSet<>();

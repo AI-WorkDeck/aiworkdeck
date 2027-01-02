@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { confirmOfficeDraft } from '../../src/utils/officeLossDecision.js'
 import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
-import { createTypingLedger, keyMayChangeText } from '../../src/utils/unsavedTyping.js'
+import { createTypingLedger, keyMayChangeText, charactersOf } from '../../src/utils/unsavedTyping.js'
 import { createInputRecorder } from '../../src/utils/officeInputRecovery.js'
 import { storedZip } from '../_lib/stored-zip.mjs'
 
@@ -608,7 +608,7 @@ function attachEditorMainInput(vm) {
   const listeners = {}
   const document = { addEventListener: (type, fn) => { listeners[type] = fn } }
   const hostTransport = { send: msg => vm.__emit(msg) }
-  new Function('document', 'hostTransport', 'Date', 'keyMayChangeText', main.slice(start, end))(document, hostTransport, { now: () => 1000 }, keyMayChangeText)
+  new Function('document', 'hostTransport', 'Date', 'keyMayChangeText', 'charactersOf', main.slice(start, end))(document, hostTransport, { now: () => 1000 }, keyMayChangeText, charactersOf)
   return listeners
 }
 
@@ -827,7 +827,20 @@ test('2825 r2: Cmd+S from the editor page (save-request) commits the open cell a
 test('2825 r2: the retry link commits the open cell (the template calls retrySave with commitCell)', () => {
   const link = source.match(/<text[^>]*class="libre-save-retry"[^>]*>/)
   assert.ok(link, 'the retry link is in the template')
-  assert.match(link[0], /@tap="retrySave\(\{ commitCell: true \}\)"/)
+  assert.match(link[0], /@tap="retrySave\(\{ commitCell: true, keepTyping: true \}\)"/)
+})
+
+test('the retry link asks the engine to go on with the committed cell when the user types on; Cmd+S and closing do not', async () => {
+  for (const [save, keep] of [[vm => vm.retrySave({ commitCell: true, keepTyping: true }), true], [vm => vm.retrySave({ commitCell: true }), false], [vm => vm.flushSave({ final: true }), false]]) {
+    const guest = cellCommit()
+    assert.equal(await save(makeVm(guest, { docKind: 'calc', savedThisSession: true })), true)
+    const [asked] = settleParams(guest)
+    assert.equal(asked.commitCell, true)
+    assert.equal(asked.keepTyping, keep ? true : undefined)
+  }
+  const guest = cellCommit()
+  await makeVm(guest, { docKind: 'impress', savedThisSession: true }).retrySave({ commitCell: true, keepTyping: true })
+  assert.ok(settleParams(guest).every(p => !('keepTyping' in p)), 'Word and PPT are asked as before')
 })
 
 test('2825 r2: Excel: Cmd+S during an ordinary flush (no commit) runs its own committing flush after it', async () => {
@@ -1069,7 +1082,7 @@ test('2825 review: real editor-main throttling still counts a second input withi
   let now = 1000
   const sent = []
   const hostTransport = { send: msg => { sent.push(msg); vm.__emit(msg) } }
-  new Function('document', 'hostTransport', 'Date', 'keyMayChangeText', main.slice(start, end))(document, hostTransport, { now: () => now }, keyMayChangeText)
+  new Function('document', 'hostTransport', 'Date', 'keyMayChangeText', 'charactersOf', main.slice(start, end))(document, hostTransport, { now: () => now }, keyMayChangeText, charactersOf)
   assert.equal(typeof listeners.keydown, 'function')
   listeners.keydown({ isTrusted: true })
   await new Promise(r => setTimeout(r, 10))

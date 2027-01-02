@@ -706,18 +706,24 @@ public class MobileAssistantService {
         var basis=new LegalSourceCheck.Basis(given);
         cited.removeIf(c -> !policy.isExplicitlyFailed(c) && LegalSourceCheck.known(c,basis,Map.of()));
         var notes=new ArrayList<String>();
-        if(!cited.isEmpty()) {
-            notes.add(com.checkba.service.assignment.AssignmentTexts.legalSourceNotice(answer,LegalSourceCheck.named(cited),List.of()));
-        } else if(!policy.hasLawLookupSucceeded() && com.checkba.service.ai.LawSourceDownPolicy.hasUnverifiedLegalClaim(answer,policy.isStrictAmbiguous())) {
+        var named=new ArrayList<>(LegalSourceCheck.named(cited));
+        named.addAll(policy.unretrievedRegulations(answer));
+        if(!named.isEmpty()) {
+            notes.add(com.checkba.service.assignment.AssignmentTexts.legalSourceNotice(answer,named,List.of()));
+        } else if(policy.hasUnverifiedClaim(answer)) {
             notes.add(policy.mobileClaimFallbackNotice(answer));
         }
+        String neverRetrieved=policy.neverRetrievedNotice(answer,cited);
+        if(!neverRetrieved.isEmpty()) notes.add(neverRetrieved);
         if(content!=null) {
             String mismatch=content.notice(answer);
             if(!mismatch.isEmpty()) notes.add(mismatch);
         }
         if(notes.isEmpty()) return answer;
-        String all=answer.stripTrailing()+"\n\n"+String.join("\n",notes);
-        return all.length()>24000 ? answer : all;   // 回答那一列最多 24000 字
+        // 回答那一列最多 24000 字：放不下时先截短回答，提醒不能丢
+        String suffix="\n\n"+String.join("\n",notes),kept=answer.stripTrailing();
+        if(kept.length()+suffix.length()>24000) kept=kept.substring(0,Math.max(0,24000-suffix.length())).stripTrailing();
+        return kept+suffix;
     }
     /** The existing calendar read path: calendar consent, read entitlement and account directory filter all apply. */
     private Map<String,Object> calendarState(Long user) {

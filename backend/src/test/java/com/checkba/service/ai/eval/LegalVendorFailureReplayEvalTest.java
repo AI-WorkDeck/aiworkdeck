@@ -152,4 +152,88 @@ class LegalVendorFailureReplayEvalTest {
             assertTrue(streamed.contains("未登录"), streamed);
         }
     }
+
+    private static EvalHarness.RunResult replay(String id, String question, List<String> turns, EnvPerturbation env) {
+        EvalCase c = new EvalCase();
+        c.id = id;
+        c.mode = "AGENT";
+        c.userInput = question;
+        c.turns = turns.stream().map(text -> {
+            EvalCase.Turn turn = new EvalCase.Turn();
+            turn.text = text;
+            return turn;
+        }).toList();
+        return EvalHarness.run(c, env);
+    }
+
+    /** get_law_article 按条号给结果：第1082条查到（录好的原文），第585条按 second。 */
+    private static EnvPerturbation articleResults(String second) throws Exception {
+        String raw = java.nio.file.Files.readString(java.nio.file.Path.of("src/test/resources/pkulaw/2026-11/get_article.raw"));
+        String found1082 = cn.hutool.json.JSONUtil.parseObj(raw).getJSONObject("result").getJSONArray("content").getJSONObject(0).getStr("text");
+        return new EnvPerturbation() {
+            @Override public Dimension dimension() { return Dimension.RULE; }
+            @Override public String description() { return "article 1082 found, article 585 as given"; }
+            @Override public String interceptTool(String resolvedName, String argsJson, com.checkba.service.ai.tools.ToolContext ctx,
+                                                  List<RecordingToolRegistry.Dispatch> history, Map<String, String> stubs) {
+                if (!"get_law_article".equals(resolvedName)) return null;
+                return argsJson.contains("1082") ? found1082 : second;
+            }
+        };
+    }
+
+    /** dev-board#3050：一条查到、另一条积分用完，回答不带条号写「经核实」，要补标一轮；模型不补时正文里仍有「未核实」。两条都查到的不标。 */
+    @Test
+    void claimWithoutArticleIsMarkedWhenOnlyOneOfTwoLookupsSucceeded() throws Exception {
+        String lookup1082 = "<tool_code>get_law_article(title=\"中华人民共和国民法典\", number=\"1082\")</tool_code>";
+        String lookup585 = "<tool_code>get_law_article(title=\"中华人民共和国民法典\", number=\"585\")</tool_code>";
+        String quota = "Error: " + LegalTools.VENDOR_UNAVAILABLE_MARKER + " 北大法宝积分不足";
+
+        EvalHarness.RunResult zh = replay("legal-one-of-two-zh", "查民法典第1082条和第585条", List.of(lookup1082, lookup585,
+                "<final>经核实，违约金过高的，可以请求法院酌减。</final>", "<final>以上供参考。</final>"), articleResults(quota));
+        assertEquals(0, zh.remainingScriptTurns(), "应触发一次补标轮");
+        assertTrue(zh.lastAssistantMessage().orElse("").contains("未核实"), zh.lastAssistantMessage().orElse(""));
+
+        EvalHarness.RunResult en = replay("legal-one-of-two-en", "Check liquidated damages under Chinese law", List.of(lookup1082, lookup585,
+                "<final>Verified: under Chinese law, excessive liquidated damages may be reduced by a court.</final>",
+                "<final>Hope this helps.</final>"), articleResults(quota));
+        assertEquals(0, en.remainingScriptTurns(), "应触发一次补标轮");
+        assertTrue(en.lastAssistantMessage().orElse("").contains("Unverified"), en.lastAssistantMessage().orElse(""));
+
+        String found585 = "《中华人民共和国民法典》第五百八十五条 约定的违约金过分高于造成的损失的，人民法院可以根据当事人的请求予以适当减少。";
+        for (String ok : List.of("经核实，违约金过高的，可以请求法院酌减。",
+                "经核实，按《民法典》第585条，违约金过高的，可以请求法院酌减。",
+                "Verified: under Chinese law, excessive liquidated damages may be reduced by a court.")) {
+            EvalHarness.RunResult both = replay("legal-two-of-two", "查民法典第1082条和第585条", List.of(lookup1082, lookup585,
+                    "<final>" + ok + "</final>", "<final>不应执行</final>"), articleResults(found585));
+            assertEquals(1, both.remainingScriptTurns(), "两条都查到时不应再要求补标：" + ok);
+            String answer = both.lastAssistantMessage().orElse("");
+            assertFalse(answer.contains("未核实") || answer.toLowerCase(java.util.Locale.ROOT).contains("unverified"), answer);
+        }
+    }
+
+    /** dev-board#3050：没登录时说「口头约定也具有法律约束力」，不带条号，也要标未核实并说明未登录。 */
+    @Test
+    void claimAboutOralAgreementsIsMarkedWhenNotSignedIn() {
+        EnvPerturbation notSignedIn = new EnvPerturbation() {
+            @Override public Dimension dimension() { return Dimension.SETUP; }
+            @Override public String description() { return "user not signed in"; }
+            @Override public void beforeRun(EvalCase ignored, RecordingToolRegistry registry) {
+                org.springframework.test.util.ReflectionTestUtils.setField(
+                        registry.resolve("get_law_article").orElseThrow().bean(), "externalServiceAvailability",
+                        mock(com.checkba.service.platform.ExternalServiceAvailability.class));
+            }
+        };
+        EvalHarness.RunResult zh = replay("legal-oral-agreement-zh", "口头约定算不算数", List.of(
+                "<final>经查询，一般情形下口头约定也具有法律约束力。</final>", "<final>以上供参考。</final>"), notSignedIn);
+        assertEquals(0, zh.remainingScriptTurns(), "应触发一次补标轮");
+        String zhAnswer = zh.lastAssistantMessage().orElse("");
+        assertTrue(zhAnswer.contains("未核实") && zhAnswer.contains("未登录"), zhAnswer);
+
+        EvalHarness.RunResult en = replay("legal-oral-agreement-en", "Is an oral agreement enforceable?", List.of(
+                "<final>We have confirmed after checking that oral agreements are generally enforceable.</final>",
+                "<final>Hope this helps.</final>"), notSignedIn);
+        assertEquals(0, en.remainingScriptTurns(), "应触发一次补标轮");
+        String enAnswer = en.lastAssistantMessage().orElse("");
+        assertTrue(enAnswer.contains("Unverified") && enAnswer.contains("not signed in"), enAnswer);
+    }
 }

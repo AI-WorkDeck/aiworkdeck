@@ -288,6 +288,9 @@ jobs:
       - name: Formulas written in Word nobody edited are saved letter for letter (every PR, dev-board#3197)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-formulas.mjs
+      - name: Marks that go with an accepted or rejected change are counted alike on both sides (every PR, dev-board#3141)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-settled-changes.mjs
       - name: Reading leaves pictures and deleted notes alone (every PR, dev-board#3162)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-read-keeps-content.mjs
@@ -307,9 +310,15 @@ jobs:
       - name: Punctuation at the ends of lines and the size of the paper are saved as the file has them (every PR, dev-board#2775)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-paragraph-layout.mjs
+      - name: Blanks underlined in the automatic color are not saved in white
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-auto-underlines.mjs
       - name: A tall wrapped picture in the page header does not stop the save (every PR, dev-board#3164)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-header-wrap.mjs
+      - name: Pages without a header or footer in the file have none after saving (every PR, dev-board#3235)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-unwritten-headers.mjs
       - name: Revision round trip on the real engine
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
@@ -509,6 +518,20 @@ jobs:
       - name: Text typed after a click in the file list reaches the document on screen (dev-board#3089)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-list-click
+      - name: Notices above a Word, Excel or PowerPoint file never move it under the mouse
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        env:
+          NOTICES_OUT: ${{ runner.temp }}/notices
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-notices
+      - name: Keep the pictures of the notices
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: notices-${{ github.sha }}
+          path: ${{ runner.temp }}/notices/*.png
+          if-no-files-found: warn
+          retention-days: 14
 
   frontend:
     name: Frontend (build:h5)
