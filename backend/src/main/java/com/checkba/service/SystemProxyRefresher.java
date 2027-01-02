@@ -7,6 +7,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.lang.management.ManagementFactory;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
@@ -33,7 +35,8 @@ import java.util.concurrent.TimeUnit;
  * <p><b>启用条件刻意收窄</b>（只治真正会漂的那一种，见 {@link #resolveEnabled}）：
  * 只在 macOS、且 JVM 启动时继承到的代理指向**回环地址**时才工作。回环 = 本机代理软件，
  * 端口本来就会随重启/改配置而变；非回环的企业代理端口是稳定的，去动它只有风险没有收益。
- * 条件不满足时本类**永久停工**，不产生任何开销。
+ * 条件不满足时本类**永久停工**，不产生任何开销。启动参数里点名了代理
+ * （{@code -Dhttps.proxyHost} / {@code -Dhttp.proxyHost}）也停工：那是启动的人定的，不是继承来的。
  *
  * <p><b>刻意不覆盖的场景</b>：JVM 启动时系统压根没开代理 → 本类停工，之后用户再打开代理也不会被接管
  * （流量继续直连）。这不是遗漏：那种情况下 JVM 本来就没有被冻住的旧端口，不存在要治的病；
@@ -76,7 +79,7 @@ public class SystemProxyRefresher {
     private boolean isEnabled() {
         Boolean e = enabled;
         if (e == null) {
-            e = resolveEnabled(System.getProperty("os.name"), currentJvmProxy());
+            e = resolveEnabled(System.getProperty("os.name"), currentJvmProxy()) && !proxyNamedIn(jvmArguments());
             enabled = e;
             if (e) {
                 log.info("本地代理端口自愈已启用（JVM 启动时继承到 {}）", currentJvmProxy());
@@ -92,6 +95,17 @@ public class SystemProxyRefresher {
     static boolean resolveEnabled(String osName, Endpoint jvmProxy) {
         if (osName == null || !osName.toLowerCase(Locale.ROOT).contains("mac")) return false;
         return jvmProxy.present() && isLoopback(jvmProxy.host());
+    }
+
+    /** 启动参数里有没有点名代理。系统属性分不出「点名的」和「继承来的」，只能看参数。 */
+    static boolean proxyNamedIn(List<String> jvmArgs) {
+        return jvmArgs.stream().anyMatch(a ->
+                a.startsWith("-Dhttps.proxyHost=") || a.startsWith("-Dhttp.proxyHost="));
+    }
+
+    /** 可被测试覆盖；含 {@code JAVA_TOOL_OPTIONS} 带进来的参数。 */
+    List<String> jvmArguments() {
+        return ManagementFactory.getRuntimeMXBean().getInputArguments();
     }
 
     private static boolean isLoopback(String host) {
