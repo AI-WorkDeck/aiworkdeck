@@ -450,6 +450,7 @@ export default {
   "evStop": "रोकें",
   "evPreparedSegments": "{done} / {total} खंड तैयार",
   "evReadingSegment": "पढ़ा जा रहा है {current} / {total}",
+  "evPreparingFirst": "ऑडियो तैयार हो रहा है…",
   "evPreparingAudio": "अगला खंड तैयार हो रहा है…",
   "evPaused": "रुका हुआ",
   "evReadComplete": "पूरा हुआ — पुनः चलाने के लिए तैयार",

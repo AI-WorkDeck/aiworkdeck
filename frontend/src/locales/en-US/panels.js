@@ -471,6 +471,7 @@ export default {
   evStop: 'Stop',
   evPreparedSegments: '{done} / {total} segments ready',
   evReadingSegment: 'Reading {current} / {total}',
+  evPreparingFirst: 'Preparing audio…',
   evPreparingAudio: 'Preparing the next segment…',
   evPaused: 'Paused',
   evReadComplete: 'Finished — ready to replay',

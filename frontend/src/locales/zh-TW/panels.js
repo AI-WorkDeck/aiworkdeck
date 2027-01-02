@@ -450,6 +450,7 @@ export default {
   "evStop": "停止",
   "evPreparedSegments": "已準備 {done} / {total} 段",
   "evReadingSegment": "正在朗讀 {current} / {total} 段",
+  "evPreparingFirst": "正在準備朗讀音訊…",
   "evPreparingAudio": "正在準備下一段音訊…",
   "evPaused": "已暫停",
   "evReadComplete": "朗讀完成，可再次播放",

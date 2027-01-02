@@ -415,6 +415,7 @@ export default {
   "evStop": "Stoppen",
   "evPreparedSegments": "{done} / {total} Segmente bereit",
   "evReadingSegment": "Liest {current} / {total}",
+  "evPreparingFirst": "Audio wird vorbereitet…",
   "evPreparingAudio": "Nächstes Segment wird vorbereitet…",
   "evPaused": "Pausiert",
   "evReadComplete": "Abgeschlossen — bereit zur Wiedergabe",
