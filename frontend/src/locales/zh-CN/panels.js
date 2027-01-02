@@ -473,6 +473,7 @@ export default {
   evStop: '停止',
   evPreparedSegments: '已准备 {done} / {total} 段',
   evReadingSegment: '正在朗读 {current} / {total} 段',
+  evPreparingFirst: '正在准备朗读音频…',
   evPreparingAudio: '正在准备下一段音频…',
   evPaused: '已暂停',
   evReadComplete: '朗读完成，可再次播放',

@@ -450,6 +450,7 @@ export default {
   "evStop": "Durdur",
   "evPreparedSegments": "{done} / {total} bölüm hazır",
   "evReadingSegment": "Okunuyor {current} / {total}",
+  "evPreparingFirst": "Ses hazırlanıyor…",
   "evPreparingAudio": "Sonraki bölüm hazırlanıyor…",
   "evPaused": "Duraklatıldı",
   "evReadComplete": "Tamamlandı — yeniden oynatmaya hazır",

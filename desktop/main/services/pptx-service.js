@@ -4,7 +4,7 @@ const path = require('path')
 const fs = require('fs')
 const { spawn } = require('child_process')
 const { findFreePort } = require('./service-manager')
-const { resolveServiceRoot, libDirFor, appDirFor } = require('./pysvc-runtime')
+const { resolveServiceRoot, libDirFor, appDirFor, guardedPythonEnv } = require('./pysvc-runtime')
 const { isServiceExcluded } = require('./build-profile')
 
 function pyBin(ctx) {
@@ -34,7 +34,7 @@ function spawnEnv(ctx) {
     ...process.env,
     // 包内 Python 不写 .pyc：往已签名 .app 里落 __pycache__ 会破坏签名封印（问题 91）
     PYTHONDONTWRITEBYTECODE: '1',
-    PYTHONPATH: libDir(ctx),
+    ...guardedPythonEnv(ctx, libDir(ctx)),
     PPTX_DATA_DIR: dataDir(ctx),
     // banana-slides 0.4.0 起监听端口读 BACKEND_PORT（0.1 读 PORT）——两个都传，升降级均可用
     PORT: String(ctx.ports['pptx-service']),
