@@ -42,7 +42,7 @@ test('an ordinary contract opens without an error when the web page and its API 
     const { instance } = vm({ openStore, drafts: async () => ({ data: [] }),
       status: async () => ({ data: { original: null, currentSha256: 'source', fileUid: 'stable' } }) })
     await instance.refresh()
-    assert.equal(instance.error, '')
+    assert.equal(instance.error + instance.inputError, '')
     assert.deepEqual(JSON.parse(scope), ['https://office.example', '3', '9', 'stable'])
   } finally { delete globalThis.location }
 })

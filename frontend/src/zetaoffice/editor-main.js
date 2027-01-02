@@ -37,7 +37,7 @@ import { attachInlineReview } from '../composables/zetaOfficeInlineReview.js'
 // 光标邻域半径的单一出处：宿主侧 matchEntityAt 用同一个默认值做窗口截取，
 // 两边不一致会让「实体名明明就在光标上却匹配不到」（纯数据模块，不带 Vue/uni）。
 import { CURSOR_RADIUS } from '../utils/insightMatch.js'
-import { keyMayChangeText } from '../utils/unsavedTyping.js'
+import { keyMayChangeText, charactersOf } from '../utils/unsavedTyping.js'
 
 // Electron renderer require is a runtime property access (NOT a static import),
 // so the bundler leaves it alone and the browser fallback path stays clean.
@@ -369,6 +369,11 @@ function relayModified(d) {
     try { hostTransport.send({ __lo: 'lo-relay', type: 'changes-withdrawn' }) } catch (e) { /* ignore */ }
     return
   }
+  // it is not known in which revision view the step was recorded, so it was not undone (office_thread.js undoPlace)
+  if (d.cmd === 'undo-refused') {
+    try { hostTransport.send({ __lo: 'lo-relay', type: 'undo-refused' }) } catch (e) { /* ignore */ }
+    return
+  }
   // a Calc cell holds typed input the model does not have yet, or no longer does (dev-board#2825)
   if (d.cmd === 'cell-edit') {
     try { hostTransport.send({ __lo: 'lo-relay', type: 'cell-edit', editing: d.editing === true, documentSeq: d.documentSeq }) } catch (e) { /* ignore */ }
@@ -409,7 +414,7 @@ let lastInteractionRelay = 0
 for (const event of ['keydown', 'pointerdown', 'wheel']) {
   document.addEventListener(event, e => {
     if (!e.isTrusted || (typeof editorActive !== 'undefined' && !editorActive)) return
-    try { hostTransport.send({ __lo: 'lo-relay', type: 'user-input', ...(event === 'keydown' && keyMayChangeText(e) ? { edit: true } : {}) }) } catch (_) {}
+    try { hostTransport.send({ __lo: 'lo-relay', type: 'user-input', ...(event === 'keydown' && keyMayChangeText(e) ? { edit: true, characters: charactersOf(e) } : {}) }) } catch (_) {}
     if (Date.now() - lastInteractionRelay < 100) return
     lastInteractionRelay = Date.now()
     try { hostTransport.send({ __lo: 'lo-relay', type: 'interaction' }) } catch (_) {}

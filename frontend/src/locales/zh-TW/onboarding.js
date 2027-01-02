@@ -128,6 +128,10 @@ export default {
     "databaseUnreadable": "無法開啟本機資料庫。軟體沒有清空，也沒有換掉原始檔案。",
     "databaseFile": "資料庫的位置：",
     "databaseBackups": "備份的位置：",
-    "databaseNoBackup": "還沒有備份。"
+    "databaseNoBackup": "還沒有備份。",
+    "databaseCopying": "正在備份資料，請不要關閉",
+    "databaseNoSpace": "開啟之前要先備份一份資料，磁碟空間不足，還差 {size}。騰出空間後重新開啟軟體即可。您的資料沒有變動。",
+    "databaseCopyFailed": "開啟之前要先備份一份資料，這次備份沒有成功。您的資料沒有變動，可以重試。",
+    "databaseFolder": "開啟之前要先備份一份資料，但備份資料夾無法使用。請把下面這個位置的資料夾或檔案改名或移走，再重新開啟軟體，軟體會新建一個。您的資料沒有變動。"
   }
 }

@@ -16,25 +16,32 @@ const vms = []
 afterEach(() => { for (const vm of vms.splice(0)) for (const t of ['_saveTimer', '_saveRetryTimer', '_slowSaveTimer', '_officeCountTimer']) clearTimeout(vm[t]) })
 
 let nextId = 3142000
-// model: what the editor holds; lose: revisions the export drops although the model has them
-function setup({ revisions = 5, comments = 0, kind = 'writer' } = {}) {
-  const w = { model: { revisions, comments }, disk: { revisions, comments }, lose: 0, gen: 1, log: [], asked: [], sent: [], onCount: null }
+// model: what the editor holds; lose: revisions the export drops although the model has them. `ins` of them are insertions,
+// the rest deletions. table: marks of paragraph ends before a table and of rows, which the model does not hold and the
+// export puts back; settled: those of them that went with their change.
+function setup({ revisions = 5, comments = 0, ins = 0, table = 0, kind = 'writer' } = {}) {
+  const w = { model: { revisions, comments, ins }, disk: { ins, del: revisions - ins + table, comments }, settled: 0, lose: 0, gen: 1, log: [], asked: [], sent: [], onCount: null }
+  w.features = () => {
+    const { ins, ...counts } = w.model
+    return kind === 'writer' ? { ...counts, ins, del: counts.revisions - ins } : counts
+  }
   const edit = change => { Object.assign(w.model, change); w.gen++; w.vm.dirty = true }
   const executor = { executeCommand: async (action, p) => {
     w.log.push(action)
     if (action === 'get_office_features') {
       const at = w.gen
       if (p.editSession && p.editGen !== at) return { success: false, code: 'REVIEW_READ_SUPERSEDED' }
-      const officeFeatures = w.unknown ? null : { ...w.model }
+      const officeFeatures = w.unknown ? null : w.features()
       const stop = w.onCount && await w.onCount(p)
       if (stop) return { success: false, code: 'REVIEW_READ_SUPERSEDED' }
       return { success: true, officeFeatures, editSession: 's', editGen: at }
     }
     if (action !== 'export_document') return { success: true }
     const res = { success: true, bytes: [1], editSession: 's', editGen: w.gen }
-    w.exported = { revisions: Math.max(0, w.model.revisions - w.lose), comments: w.model.comments }
+    w.exported = { ins: w.model.ins, del: Math.max(0, w.model.revisions - w.model.ins + table - w.settled - w.lose), comments: w.model.comments }
+    if (w.settled) res.settledRevisions = w.settled
     const c = p.officeCountedAt
-    if (kind !== 'writer' || (c && c.editGen !== w.gen)) { res.officeFeatures = { ...w.model }; if (c) w.log.push('counted in export') }
+    if (kind !== 'writer' || (c && c.editGen !== w.gen)) { res.officeFeatures = w.features(); if (c) w.log.push('counted in export') }
     if (p.saveSnapshotId) w.vm.onSaveSnapshot({ saveSnapshotId: p.saveSnapshotId })
     return res
   } }
@@ -51,26 +58,27 @@ function setup({ revisions = 5, comments = 0, kind = 'writer' } = {}) {
     uploadBytes: async (_url, _u8, _name, intent) => {
       w.sent.push(intent)
       if (w.consent) { w.disk = w.exported; return }
-      const findings = ['revisions', 'comments'].map(k => ({ kind: k, count: w.disk[k] - w.exported[k] - (intent[k] || 0) })).filter(f => f.count > 0)
+      const less = k => Math.max(0, w.disk[k] - w.exported[k])
+      const findings = [['revisions', less('ins') + less('del')], ['comments', less('comments')]].map(([kind, n]) => ({ kind, count: n - (intent[kind] || 0) })).filter(f => f.count > 0)
       if (findings.length) throw Object.assign(new Error('HTTP 422'), { status: 422, saveNotPublished: true, officeDraft: { id: 'd', findings } })
       w.disk = w.exported
     } })
   vms.push(vm)
   // what the idle timer after opening or saving does
   const idle = async () => { while (timers.length) { timers.shift()(); await new Promise(r => setImmediate(r)) } }
-  const opened = async () => { vm.countOfficeBaseline({ editSession: 's', editGen: w.gen }); await idle(); w.log.length = 0 }
+  const opened = async () => { vm._officeSettled = 0; vm.countOfficeBaseline({ editSession: 's', editGen: w.gen }); await idle(); w.log.length = 0 }
   return Object.assign(w, { edit, idle, opened })
 }
 const counts = w => w.log.filter(a => a === 'get_office_features').length
 
 test('an ordinary save does not count; the count follows when the editor is idle', async () => {
   const w = setup(); await w.opened()
-  assert.deepEqual(w.vm._officeModelBaseline, { revisions: 5, comments: 0 })
+  assert.deepEqual(w.vm._officeModelBaseline, { revisions: 5, comments: 0, ins: 0, del: 5 })
   w.edit({ revisions: 6 })
   assert.equal(await w.vm.flushSave(), true)
   assert.deepEqual(w.log.filter(a => /count|feature|export/.test(a)), ['export_document'])
   await w.idle()
-  assert.equal(counts(w), 1); assert.deepEqual(w.vm._officeModelBaseline, { revisions: 6, comments: 0 })
+  assert.equal(counts(w), 1); assert.deepEqual(w.vm._officeModelBaseline, { revisions: 6, comments: 0, ins: 0, del: 6 })
 })
 
 for (const [what, before, after, intent] of [
@@ -84,7 +92,7 @@ for (const [what, before, after, intent] of [
     assert.deepEqual(w.sent, [{}, intent]); assert.deepEqual(w.asked, [])
     assert.equal(counts(w), 1); assert.equal(w.vm.dirty, false)
     assert.ok(!w.log.includes('counted in export'), 'the sliced count is used, the export does not count again')
-    assert.deepEqual(w.disk, w.model); assert.deepEqual(w.vm._officeModelBaseline, w.model)
+    assert.deepEqual(w.disk, w.exported); assert.deepEqual(w.vm._officeModelBaseline, w.features())
   })
 }
 
@@ -96,8 +104,37 @@ test('revisions the export lost are still stopped, also when the user removed ot
     assert.equal(counts(w), 1, 'the editor was asked what it holds')
     assert.equal(w.sent.length, uploads); assert.equal(w.asked.length, 1)
     assert.equal(w.asked[0][0].count, left, 'only what the user removed is allowed for')
-    assert.equal(w.disk.revisions, 5); assert.equal(w.vm.dirty, true)
+    assert.equal(w.disk.del, 5); assert.equal(w.vm.dirty, true)
   }
+})
+
+test('a whole paragraph settled is not taken for a loss, in the text and right before a table', async () => {
+  // its words and its end; before a table only the words are in the model, and the export tells of the end
+  for (const [change, settled] of [[{ revisions: 3 }, 0], [{ revisions: 4 }, 1], [{ revisions: 5 }, 1]]) {
+    const w = setup({ table: 1 }); await w.opened()
+    w.edit(change); w.settled = settled
+    assert.equal(await w.vm.flushSave(), true)
+    assert.deepEqual(w.sent, [{}, { revisions: 5 - change.revisions + settled }]); assert.deepEqual(w.asked, [])
+    await w.idle()
+    // The same mark is allowed for once: the export goes on telling of it, compared with the opened file.
+    w.edit({}); w.lose = 1
+    assert.equal(await w.vm.flushSave(), false)
+    assert.equal(w.asked[0][0].count, 1)
+  }
+})
+
+test('a paragraph end the export lost is stopped, also when another paragraph was settled at the same time', async () => {
+  const w = setup({ table: 2 }); await w.opened()
+  w.edit({ revisions: 4 }); w.settled = 1; w.lose = 1
+  assert.equal(await w.vm.flushSave(), false)
+  assert.deepEqual(w.sent[1], { revisions: 2 }); assert.equal(w.asked[0][0].count, 1)
+})
+
+test('words typed as a change do not hide that a deletion was settled', async () => {
+  const w = setup(); await w.opened()
+  w.edit({ revisions: 5, ins: 2 }) // two deletions fewer, two insertions more
+  assert.equal(await w.vm.flushSave(), true)
+  assert.deepEqual(w.sent, [{}, { revisions: 2 }]); assert.deepEqual(w.asked, [])
 })
 
 test('edited before the count after opening finished: the baseline is unknown, a refusal asks', async () => {
@@ -139,7 +176,7 @@ test('after the user saved a loss anyway the old number does not let the next on
   assert.equal(await w.vm.retrySave(), true)
   assert.equal(w.vm._officeModelBaseline, null)
   await w.idle()
-  assert.deepEqual(w.vm._officeModelBaseline, w.model)
+  assert.deepEqual(w.vm._officeModelBaseline, w.features())
 })
 
 test('a repeat that is stopped leaves the document unsaved', async () => {

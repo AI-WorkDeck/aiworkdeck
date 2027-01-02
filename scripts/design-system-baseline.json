@@ -267,7 +267,6 @@
  "frontend/src/pages/project-overview/project-overview.vue: border-radius: 4px",
  "frontend/src/pages/project-overview/project-overview.vue: font-size: 13px",
  "frontend/src/pages/project-overview/project-overview.vue: font-size: 12px",
- "frontend/src/pages/project-overview/project-overview.vue: border-radius: var(--awd-radius-sm, 4px)",
  "frontend/src/pages/project-overview/project-overview.vue: border-radius: 8px",
  "frontend/src/pages/project-overview/project-overview.vue: box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12)",
  "frontend/src/pages/project-overview/project-overview.vue: font-size: 13px",

@@ -6,6 +6,7 @@ import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import JSZip from 'jszip'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
+import '../../src/utils/docxFieldText.js' // the relay loads it on first use; a slow disk must not use up the turns waited below
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 async function docx() {
