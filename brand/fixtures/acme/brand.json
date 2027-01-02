@@ -280,6 +280,7 @@
     "donations": false,
     "openSourceCards": false,
     "marketingContent": "none",
+    "cnPlanAccounts": true,
     "mobileAssistantUpsell": true,
     "baoqingtianRechargeHint": false,
     "baoqingtianPointsBilling": false

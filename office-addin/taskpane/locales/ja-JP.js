@@ -597,5 +597,13 @@ export default {
   "consentCardOutdated": "AI アカウントまたはモデル一覧が変わったため、今回は実行していません。必要な場合はもう一度操作してください。",
   "consentCheckFailed": "現在の AI アカウントとモデル一覧を確認できなかったため、今回は実行していません。もう一度押してください。",
   "modelConsentOnce": "確認は一度だけです。アカウントメニューで撤回できます。",
-  "consentWithdraw": "同意を撤回"
+  "consentWithdraw": "同意を撤回",
+  "ownAiProviderChatgptPlan": "ChatGPT プラン",
+  "ownAiProviderClaudePlan": "Claude プラン",
+  "ownAiPlanSignedOut": "{provider}のログインが失効しました。[[brand]] デスクトップ版で再ログインするか、アカウントを切り替えてください。",
+  "ownAiPlanUsageLimit": "{provider}の利用上限に達しました。公式 AI へ自動で切り替わることはありません。しばらく待つかアカウントを切り替えてください。",
+  "ownAiPlanUsageLimitUntil": "{provider}の利用上限に達しました（{resetAt}頃に回復予定）。公式 AI へ自動で切り替わることはありません。しばらく待つかアカウントを切り替えてください。",
+  "ownAiPlanNotInstalled": "{provider}に必要な公式 {program} プログラムが見つかりません。公式インストールページから導入してください：{installUrl}",
+  "ownAiPlanOutdated": "このパソコンの {program} はバージョンが古く、{provider}を利用できません。公式ページから更新してください：{installUrl}",
+  "ownAiPlanBroken": "公式 {program} プログラムを起動できないため（Node 実行環境の不足など）、{provider}を利用できません。公式インストールページを確認してください：{installUrl}",
 }

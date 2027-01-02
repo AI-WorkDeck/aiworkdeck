@@ -597,5 +597,13 @@ export default {
   "consentCardOutdated": "AI 계정 또는 모델 목록이 바뀌어 이번에는 실행하지 않았습니다. 필요하면 다시 시도해 주세요.",
   "consentCheckFailed": "현재 AI 계정과 모델 목록을 확인하지 못해 이번에는 실행하지 않았습니다. 다시 눌러 주세요.",
   "modelConsentOnce": "한 번만 묻습니다. 계정 메뉴에서 철회할 수 있습니다.",
-  "consentWithdraw": "동의 철회"
+  "consentWithdraw": "동의 철회",
+  "ownAiProviderChatgptPlan": "ChatGPT 요금제",
+  "ownAiProviderClaudePlan": "Claude 요금제",
+  "ownAiPlanSignedOut": "{provider} 로그인이 만료되었습니다. [[brand]] 데스크톱에서 다시 로그인하거나 계정을 전환하세요.",
+  "ownAiPlanUsageLimit": "{provider} 한도를 모두 사용했습니다. 공식 AI로 자동 전환되지 않으므로 잠시 후 다시 시도하거나 계정을 전환하세요.",
+  "ownAiPlanUsageLimitUntil": "{provider} 한도를 모두 사용했으며 {resetAt}경 복구될 예정입니다. 공식 AI로 자동 전환되지 않으므로 잠시 후 다시 시도하거나 계정을 전환하세요.",
+  "ownAiPlanNotInstalled": "{provider}에 필요한 공식 {program} 프로그램을 찾을 수 없습니다. 공식 설치 페이지에서 설치하세요: {installUrl}",
+  "ownAiPlanOutdated": "이 컴퓨터의 {program} 버전이 오래되어 {provider}을(를) 사용할 수 없습니다. 공식 페이지에서 업데이트하세요: {installUrl}",
+  "ownAiPlanBroken": "공식 {program} 프로그램을 실행할 수 없어(Node 실행 환경 누락 등) {provider}을(를) 사용할 수 없습니다. 공식 설치 페이지를 확인하세요: {installUrl}",
 }

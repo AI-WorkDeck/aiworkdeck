@@ -35,6 +35,8 @@ export const planName = (site, locale) => {
 }
 /** The line about the original project, which every other brand shows with its own copyright; '' in our own product. */
 export const UPSTREAM_NOTICE = isDefault ? '' : upstreamNotice
+/** false: the Chinese site does not offer ChatGPT and Claude plans as an account of one's own. */
+export const CN_PLAN_ACCOUNTS = features.cnPlanAccounts !== false
 /** Member levels and growth points of the wallet. */
 export const MEMBERSHIP_TIERS = !!features.membershipTiers
 

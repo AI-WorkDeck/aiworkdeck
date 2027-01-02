@@ -597,5 +597,13 @@ export default {
   "consentCardOutdated": "Uw AI-account of de modellijst is gewijzigd, dus er is niets uitgevoerd. Probeer het opnieuw als u dit nog nodig hebt.",
   "consentCheckFailed": "Uw huidige AI-account en de modellijst konden niet worden gecontroleerd, dus er is niets uitgevoerd. Klik nogmaals.",
   "modelConsentOnce": "Wordt maar één keer gevraagd. Intrekken kan via het accountmenu.",
-  "consentWithdraw": "Toestemming intrekken"
+  "consentWithdraw": "Toestemming intrekken",
+  "ownAiProviderChatgptPlan": "ChatGPT-abonnement",
+  "ownAiProviderClaudePlan": "Claude-abonnement",
+  "ownAiPlanSignedOut": "De aanmelding bij {provider} is verlopen. Open [[brand]] op de desktop om opnieuw in te loggen of wissel van account.",
+  "ownAiPlanUsageLimit": "De gebruikslimiet van {provider} is bereikt. De officiële AI neemt niet automatisch over; probeer het later opnieuw of wissel van account.",
+  "ownAiPlanUsageLimitUntil": "De gebruikslimiet van {provider} is bereikt en wordt naar verwachting rond {resetAt} hersteld. De officiële AI neemt niet automatisch over; probeer het later opnieuw of wissel van account.",
+  "ownAiPlanNotInstalled": "Het officiële programma {program} voor {provider} is niet gevonden. Installeer het via de officiële pagina: {installUrl}",
+  "ownAiPlanOutdated": "De versie van {program} op deze computer is te oud voor {provider}. Werk bij via de officiële pagina: {installUrl}",
+  "ownAiPlanBroken": "Het officiële programma {program} kon niet starten (vaak ontbreekt Node), waardoor {provider} niet kan worden gebruikt. Zie de officiële pagina: {installUrl}",
 }

@@ -73,6 +73,9 @@ public class ChatModelFactory {
     /** Id of the selected own account; also for one this version does not know. */
     public String ownAccountProviderId() { return ownAiRouting.activeProviderId(); }
 
+    /** 用的是用户自己的包月套餐（没有单价），不是按量计费的密钥 */
+    public boolean ownAccountIsPlan() { return usesOwnAccount() && ownAiRouting.isActivePlan(); }
+
     public String ownAccountDisplayName() {
         return ownAiRouting.activeProvider().map(com.checkba.service.ai.own.OwnAiProvider::displayName).orElse("");
     }

@@ -104,11 +104,11 @@
     "4b84ecb0ec16c7a758b037d0212daded3105746b5026ee41b2239c1bf86c48bc  frontend/src/utils/errorToast.js",
     "6d955cb5d227902fa9d07922eb6fb2504f7de0cbd3fb42a3150c06b5130ac685  frontend/src/utils/modalEscape.js",
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
-    "f688b0da649687ab6ca10914b8dff651f4f79587d6baeeb59024d20d106cfe78  frontend/src/utils/ownAiAccounts.js",
+    "b4e0c90c814686279c2d9828a4b5549bc91f5f0f7a6130a910249de844115344  frontend/src/utils/ownAiAccounts.js",
     "29898d7c8b1f9625782057a22d2fa28a431fa6486e6cf2b0459fa2f8fb9414b9  frontend/src/utils/packFailureText.js",
     "a58524034ccf5230bcc584e60c264c069d4716e5163d666efb3667a17cfe38d4  frontend/src/utils/requireAccountCore.js",
     "89a6cb65b64f6d20c2099edf437dc6db187278580f9a2e9420211d6840190e8e  frontend/src/utils/toolDisplayNames.js",
-    "1cd36c9db332b7eac5dbf6e22cf6eeeafe2923faceecb5992496ef41a215274d  frontend/src/utils/userMessage.js",
+    "e8d79f59ca4c5239e48603f3c1807a5f92e73dde5a7dc9a5f010bd11bc3aa97e  frontend/src/utils/userMessage.js",
     "368824b7464f092dec46e71e5e704effd0135aa999191eab8817fc9499753eae  frontend/vite.business-plugins.config.js",
     "e0fb272850466140ee5974ee2532978496ff0047274d9d0ba6127e097e58a79a  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
@@ -126,11 +126,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "c516fceb0a01a9ad5c89d8a2373a5d294661cf432ad4efbe49ba46e478e81ccc  official-plugins/litigation-visual/web/assets/index-CLeOTtRP.js",
+    "f90276ddb93a58f2498b18386ace3196b4472eff32ae5251980575874fa5eac9  official-plugins/litigation-visual/web/assets/index-BNAMv-UC.js",
     "7285136bd12d7f424bc43f48383836260e8196e60359191f03044982c83d38c5  official-plugins/litigation-visual/web/assets/index-D85nzRdr.css",
-    "eba339811077ceadf193cf380125e1c7dd5d16e1aa14b7bf000c479aa0d23320  official-plugins/litigation-visual/web/assets/pages-panel.CWgyRxpE.js",
+    "58b6da57bcc7c643e1f8efc3228092b786144a0fece469c0f792c1138ff3af88  official-plugins/litigation-visual/web/assets/pages-panel.CuBXUdwi.js",
     "9d08c2bf111502588a20ee7b1765feafd2734acd92b84439e75ae0936b0b208c  official-plugins/litigation-visual/web/assets/panel-AvbKI9XI.css",
     "e2209341f39bc535dbc514cc44aa31d8cff5507df6ee8c127e048cf98db4d170  official-plugins/litigation-visual/web/assets/uni.9c374c3b.css",
-    "f6fb964cbb96a0d0efdb1d37810834c2e7aea515629f9f02a4843fc3d1867309  official-plugins/litigation-visual/web/index.html"
+    "2c2ef12dc80b6d2d78d515952155f8d4d9b20077e81778105c6ead381568d5e5  official-plugins/litigation-visual/web/index.html"
   ]
 }

@@ -597,5 +597,13 @@ export default {
   "consentCardOutdated": "تغيّر حساب الذكاء الاصطناعي أو قائمة النماذج، لذلك لم يُنفَّذ شيء. يُرجى المحاولة مرة أخرى إذا كنت لا تزال بحاجة إلى ذلك.",
   "consentCheckFailed": "تعذّر التحقق من حساب الذكاء الاصطناعي الحالي وقائمة النماذج، لذلك لم يُنفَّذ شيء. يُرجى النقر مرة أخرى.",
   "modelConsentOnce": "يُطرح السؤال مرة واحدة فقط. يمكنك سحب الموافقة من قائمة الحساب.",
-  "consentWithdraw": "سحب الموافقة"
+  "consentWithdraw": "سحب الموافقة",
+  "ownAiProviderChatgptPlan": "باقة ChatGPT",
+  "ownAiProviderClaudePlan": "باقة Claude",
+  "ownAiPlanSignedOut": "انتهت صلاحية تسجيل الدخول في {provider}. افتح [[brand]] على سطح المكتب لتسجيل الدخول مجددًا أو بدّل الحساب.",
+  "ownAiPlanUsageLimit": "انتهى حد استخدام {provider}. لن يتولى الذكاء الاصطناعي الرسمي المهمة تلقائيًا؛ حاول لاحقًا أو بدّل الحساب.",
+  "ownAiPlanUsageLimitUntil": "انتهى حد استخدام {provider}، ويُتوقع تجديده نحو {resetAt}. لن يتولى الذكاء الاصطناعي الرسمي المهمة تلقائيًا؛ حاول لاحقًا أو بدّل الحساب.",
+  "ownAiPlanNotInstalled": "لم يُعثر على برنامج {program} الرسمي اللازم لـ {provider}. ثبّته من الصفحة الرسمية: {installUrl}",
+  "ownAiPlanOutdated": "إصدار {program} على هذا الجهاز قديم جدًا لـ {provider}. حدّثه من الصفحة الرسمية: {installUrl}",
+  "ownAiPlanBroken": "تعذّر تشغيل برنامج {program} الرسمي (غالبًا لغياب بيئة Node)، لذا لا يمكن استخدام {provider}. راجع صفحة التثبيت الرسمية: {installUrl}",
 }

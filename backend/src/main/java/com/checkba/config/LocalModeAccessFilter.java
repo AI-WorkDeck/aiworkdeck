@@ -68,6 +68,7 @@ public class LocalModeAccessFilter implements Filter, Ordered {
     private final byte[] accessToken;
     private volatile java.util.function.Predicate<String> deviceVerifier = token -> false;
     private volatile java.util.function.Predicate<String> mcpVerifier = token -> false;
+    private volatile java.util.function.Predicate<String> planVerifier = token -> false;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setMcpTokens(com.checkba.service.mcpserver.LocalMcpServerSettings settings) {
@@ -82,6 +83,25 @@ public class LocalModeAccessFilter implements Filter, Ordered {
         String auth = request.getHeader("Authorization");
         return auth != null && auth.regionMatches(true, 0, "Bearer ", 0, 7)
                 && mcpVerifier.test(auth.substring(7).trim());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPlanTokens(com.checkba.service.ai.own.plan.PlanMcpRegistry registry) {
+        setPlanVerifier(registry::verifyToken);
+    }
+
+    void setPlanVerifier(java.util.function.Predicate<String> verifier) { this.planVerifier = verifier; }
+
+    /**
+     * 用户套餐的官方程序取工具用的临时令牌：只对这一个路径有效，一轮对话结束就作废。
+     * GET、DELETE 也放到端点去，由它回 405；官方程序会先试 GET，收到 403 会当成没有权限。
+     */
+    private boolean hasPlanToken(HttpServletRequest request) {
+        if (!com.checkba.service.ai.own.plan.PlanMcpEndpoint.PATH.equals(request.getRequestURI())
+                || request.getHeader("Origin") != null) return false;
+        String auth = request.getHeader("Authorization");
+        return auth != null && auth.regionMatches(true, 0, "Bearer ", 0, 7)
+                && planVerifier.test(auth.substring(7).trim());
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -206,7 +226,8 @@ public class LocalModeAccessFilter implements Filter, Ordered {
             return "ORIGIN_REJECTED";
         }
         if (!"OPTIONS".equals(method) && !oauthCallback
-                && !hasLaunchToken(request) && !hasDeviceToken(request) && !hasMcpToken(request)) {
+                && !hasLaunchToken(request) && !hasDeviceToken(request) && !hasMcpToken(request)
+                && !hasPlanToken(request)) {
             return "LOCAL_CREDENTIAL_REQUIRED";
         }
         return null;

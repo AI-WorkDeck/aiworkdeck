@@ -324,6 +324,27 @@ class AiModelCatalogControllerTest {
     }
 
 
+    /** A monthly plan has no unit price; the channel stays "byok", which released clients use to tell it from official AI. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void anOwnAccountSaysWhetherItIsAMonthlyPlan() {
+        for (boolean plan : new boolean[]{true, false}) {
+            ChatModelFactory factory = mock(ChatModelFactory.class);
+            when(factory.usesOwnAccount()).thenReturn(true);
+            when(factory.ownAccountIsPlan()).thenReturn(plan);
+            when(factory.ownAccountModels()).thenReturn(List.of());
+            try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+                auth.when(() -> AuthController.getUserIdFromSession("session-ok")).thenReturn(1L);
+                Map<String, Object> body = (Map<String, Object>) new AiModelCatalogController(
+                        mock(NetworkRegionService.class), factory, mock(ModelPriceDisplayService.class))
+                        .listModels("session-ok").getBody();
+                Map<String, Object> price = (Map<String, Object>) body.get("priceDisplay");
+                assertEquals(plan, price.get("plan"));
+                assertEquals("byok", price.get("channel"));
+            }
+        }
+    }
+
     /**
      * dev-board#2027: the China-site catalogue is priced in CNY by the vendor; the footnote said
      * "vendor USD list price × exchange rate 1.00". The endpoint now says what the list currency is.

@@ -41,10 +41,10 @@ export default {
   // The brand sells no top-up on this site: same words as backend/src/main/resources/i18n/no-top-up.json
   "noTopUp": { "creditsUsedUp": "帳戶餘額已用完。請聯絡本服務的營運方。", "balanceTooLowForRequest": "AI 餘額不夠這次請求，這次沒有扣費。請聯絡本服務的營運方。", "turnStopped": "帳戶餘額已用完，已在此停止。餘額不夠的這一步沒有扣費，之前完成的步驟計入本輪費用。請聯絡本服務的營運方。" },
   "ownAiNoKey": "還沒有儲存 {provider} 的 API 金鑰，這一輪沒有發出去。請先去設定新增，或換一個帳戶。",
-  "ownAiNotReady": "{provider} 帳戶剛啟動還沒準備好，請稍等幾秒後重試。",
+  "ownAiNotReady": "{provider}帳戶剛啟動還沒準備好，請稍等幾秒後重試。",
   "ownAiKeyInvalid": "{provider} 拒絕了目前的 API 金鑰，這一輪沒有發出去。請核對或更換金鑰，或換一個帳戶。",
-  "ownAiNoAccess": "{provider} 帳戶沒有使用該服務的權限，這一輪沒有繼續。請檢查帳戶權限，或換一個帳戶。",
-  "ownAiRegionBlocked": "{provider} 不支援目前所在地區，這一輪沒有發出去。請檢查網路環境，或換一個帳戶。",
+  "ownAiNoAccess": "{provider}帳戶沒有使用該服務的權限，這一輪沒有繼續。請檢查帳戶權限，或換一個帳戶。",
+  "ownAiRegionBlocked": "{provider}不支援目前所在地區，這一輪沒有發出去。請換一個帳戶。",
   "ownAiBalanceLow": "{provider} 帳戶餘額不足，這一輪沒有繼續。請前往 {provider} 儲值，或換一個帳戶。",
   "ownAiRateLimited": "{provider} 目前請求過於頻繁，暫時限流。請稍後再試，或換一個帳戶。",
   "ownAiBusy": "{provider} 服務目前繁忙，暫時無法回應。請稍後重試，或換一個帳戶。",
@@ -54,6 +54,12 @@ export default {
   "ownAiModelUnavailable": "{provider} 暫時無法使用目前所選模型。請換一個模型再試。",
   "ownAiRefused": "{provider} 拒絕了這次回答。可以調整問題後重試，或換一個帳戶。",
   "ownAiOther": "{provider} 暫時沒有完成這次回答。請重試，或換一個帳戶。",
+  "ownAiPlanSignedOut": "{provider}登入已失效，請重新登入。",
+  "ownAiPlanUsageLimit": "{provider}用量已達上限。官方 AI 不會自動接手，請稍後再試或更換帳戶。",
+  "ownAiPlanUsageLimitUntil": "{provider}用量已達上限，預計 {resetAt} 恢復。官方 AI 不會自動接手，請稍後再試或更換帳戶。",
+  "ownAiPlanNotInstalled": "找不到 {program} 官方程式，無法使用 {provider}。請先透過官方安裝頁安裝：{installUrl}",
+  "ownAiPlanOutdated": "本機的 {program} 版本過舊，無法使用 {provider}。請先透過官方安裝頁更新：{installUrl}",
+  "ownAiPlanBroken": "本機的 {program} 官方程式暫時無法啟動（常見原因為缺少 Node 執行環境），無法使用 {provider}。請參考官方安裝頁檢查：{installUrl}",
   "actions": {
     "retry": "重試",
     "details": "詳情",
@@ -68,5 +74,6 @@ export default {
     "openAiSettings": "去設定",
     "switchAccount": "換帳戶",
     "switchModel": "換模型",
+    "openInstallPage": "官方安裝頁",
   }
 }
