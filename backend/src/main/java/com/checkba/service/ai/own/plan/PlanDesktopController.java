@@ -99,24 +99,46 @@ public class PlanDesktopController {
             Map<String, PlanEntry> plans,
             List<String> restart,
             List<String> rechecked,
-            SuspensionRequest suspension) {
+            SuspensionRequest suspension,
+            Map<String, List<PlanEntry>> otherProfiles) {
 
         public PlansRequest(Map<String, PlanEntry> plans) {
-            this(plans, List.of(), List.of(), null);
+            this(plans, List.of(), List.of(), null, Map.of());
         }
 
         public PlansRequest(Map<String, PlanEntry> plans, List<String> restart) {
-            this(plans, restart, List.of(), null);
+            this(plans, restart, List.of(), null, Map.of());
         }
 
         public PlansRequest(Map<String, PlanEntry> plans, List<String> restart, List<String> rechecked) {
-            this(plans, restart, rechecked, null);
+            this(plans, restart, rechecked, null, Map.of());
+        }
+
+        public PlansRequest(Map<String, PlanEntry> plans,
+                            List<String> restart,
+                            List<String> rechecked,
+                            SuspensionRequest suspension) {
+            this(plans, restart, rechecked, suspension, Map.of());
         }
 
         @Override
         public String toString() {
             return "PlansRequest[redacted]";
         }
+    }
+
+    private static PlanPrograms.ProgramInfo toProgramInfo(PlanEntry raw) {
+        return new PlanPrograms.ProgramInfo(
+                raw.command(),
+                raw.env(),
+                Boolean.TRUE.equals(raw.batch()),
+                raw.home(),
+                raw.version(),
+                PlanPrograms.PlanState.fromWire(raw.state()),
+                raw.profileId(),
+                raw.loginGeneration(),
+                raw.stateRevision()
+        );
     }
 
     @PutMapping("/plans")
@@ -127,6 +149,7 @@ public class PlanDesktopController {
             return ResponseEntity.status(403).build();
         }
         Map<PlanProvider, PlanPrograms.ProgramInfo> next = new EnumMap<>(PlanProvider.class);
+        Map<PlanProvider, List<PlanPrograms.ProgramInfo>> otherProfiles = new EnumMap<>(PlanProvider.class);
         Set<PlanProvider> restart = EnumSet.noneOf(PlanProvider.class);
         Set<PlanProvider> rechecked = EnumSet.noneOf(PlanProvider.class);
         PlanPrograms.SuspensionSpec suspensionSpec = null;
@@ -136,17 +159,23 @@ public class PlanDesktopController {
                     PlanProvider.fromId(entry.getKey()).ifPresent(provider -> {
                         PlanEntry raw = entry.getValue();
                         if (raw != null) {
-                            next.put(provider, new PlanPrograms.ProgramInfo(
-                                    raw.command(),
-                                    raw.env(),
-                                    Boolean.TRUE.equals(raw.batch()),
-                                    raw.home(),
-                                    raw.version(),
-                                    PlanPrograms.PlanState.fromWire(raw.state()),
-                                    raw.profileId(),
-                                    raw.loginGeneration(),
-                                    raw.stateRevision()
-                            ));
+                            next.put(provider, toProgramInfo(raw));
+                        }
+                    });
+                }
+            }
+            if (request.otherProfiles() != null) {
+                for (Map.Entry<String, List<PlanEntry>> entry : request.otherProfiles().entrySet()) {
+                    PlanProvider.fromId(entry.getKey()).ifPresent(provider -> {
+                        List<PlanEntry> rawList = entry.getValue();
+                        if (rawList != null && !rawList.isEmpty()) {
+                            List<PlanPrograms.ProgramInfo> converted = rawList.stream()
+                                    .filter(java.util.Objects::nonNull)
+                                    .map(PlanDesktopController::toProgramInfo)
+                                    .toList();
+                            if (!converted.isEmpty()) {
+                                otherProfiles.put(provider, converted);
+                            }
                         }
                     });
                 }
@@ -175,10 +204,11 @@ public class PlanDesktopController {
             }
         }
         if (suspensionSpec != null) {
-            PlanPrograms.SuspensionReceipt receipt = planPrograms.replaceAll(next, restart, rechecked, suspensionSpec);
+            PlanPrograms.SuspensionReceipt receipt =
+                    planPrograms.replaceAll(next, restart, rechecked, suspensionSpec, otherProfiles);
             return ResponseEntity.ok(Map.of("suspensionReceipt", receipt));
         }
-        planPrograms.replaceAll(next, restart, rechecked);
+        planPrograms.replaceAll(next, restart, rechecked, null, otherProfiles);
         return ResponseEntity.noContent().build();
     }
 

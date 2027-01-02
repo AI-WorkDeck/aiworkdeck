@@ -3,11 +3,21 @@
 
 package com.checkba.service.ai.own.plan;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -180,7 +190,13 @@ public class PlanPrograms {
         public static final UsageLimitStatus NONE = new UsageLimitStatus(false, null);
     }
 
+    private static final ObjectMapper WATERMARK_JSON = new ObjectMapper();
+    private static final String WATERMARK_FILENAME = "own-ai-plan-watermarks.json";
+
     private final Object updateLock = new Object();
+    private final Path watermarkFile;
+    private final boolean strictAuthVerification;
+    private volatile boolean watermarkCorrupted;
     private volatile Map<PlanProvider, ProgramInfo> programs = Map.of();
     private volatile boolean received;
     private final CopyOnWriteArrayList<Consumer<PlanProvider>> changeListeners = new CopyOnWriteArrayList<>();
@@ -188,6 +204,110 @@ public class PlanPrograms {
     private final ConcurrentHashMap<PlanProvider, UsageLimitStatus> usageLimits = new ConcurrentHashMap<>();
     private final Map<PlanProvider, AtomicLong> providerVersions = initProviderVersions();
     private final ConcurrentHashMap<ProfileKey, AuthWatermark> authWatermarks = new ConcurrentHashMap<>();
+
+    /**
+     * Production Spring constructor: persists monotonic {@code (loginGeneration, stateRevision)}
+     * watermarks under {@code <awd.data-dir>/own-ai-plan-watermarks.json} and enforces strict
+     * fail-closed persisted profile verification.
+     */
+    @Autowired
+    public PlanPrograms(@Value("${awd.data-dir:}") String dataDir) {
+        this(resolveWatermarkPath(dataDir), true);
+    }
+
+    /**
+     * Explicit in-memory constructor for legacy unit tests that do not create persisted
+     * {@code .profiles.json} files on disk.
+     */
+    public PlanPrograms() {
+        this((Path) null, false);
+    }
+
+    /**
+     * Package-private constructor for tests exercising persisted watermarks and strict fail-closed
+     * auth verification against a temporary directory.
+     */
+    PlanPrograms(Path watermarkFile, boolean strictAuthVerification) {
+        this.watermarkFile = watermarkFile;
+        this.strictAuthVerification = strictAuthVerification;
+        loadWatermarks();
+    }
+
+    static PlanPrograms inMemoryForTest() {
+        return new PlanPrograms((Path) null, false);
+    }
+
+    private static Path resolveWatermarkPath(String dataDir) {
+        if (dataDir == null || dataDir.isBlank()) return null;
+        return Path.of(dataDir.trim(), WATERMARK_FILENAME);
+    }
+
+    private void loadWatermarks() {
+        if (watermarkFile == null) return;
+        if (!Files.exists(watermarkFile, LinkOption.NOFOLLOW_LINKS)) return;
+        if (Files.isSymbolicLink(watermarkFile) || !Files.isRegularFile(watermarkFile, LinkOption.NOFOLLOW_LINKS)) {
+            watermarkCorrupted = true;
+            return;
+        }
+        try {
+            String raw = Files.readString(watermarkFile, StandardCharsets.UTF_8);
+            JsonNode root = WATERMARK_JSON.readTree(raw);
+            if (root == null || !root.isObject()) {
+                watermarkCorrupted = true;
+                return;
+            }
+            var fields = root.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> entry = fields.next();
+                String compositeKey = entry.getKey();
+                int sep = compositeKey.indexOf('|');
+                if (sep <= 0 || sep >= compositeKey.length() - 1) {
+                    watermarkCorrupted = true;
+                    return;
+                }
+                Optional<PlanProvider> providerOpt = PlanProvider.fromId(compositeKey.substring(0, sep));
+                String profileId = compositeKey.substring(sep + 1);
+                JsonNode node = entry.getValue();
+                if (providerOpt.isEmpty() || !PlanProfileAuthStore.isValidProfileId(profileId)
+                        || node == null || !node.isObject()
+                        || !node.path("loginGeneration").isIntegralNumber()
+                        || !node.path("stateRevision").isIntegralNumber()
+                        || !node.path("state").isTextual()) {
+                    watermarkCorrupted = true;
+                    return;
+                }
+                long gen = node.get("loginGeneration").asLong();
+                long rev = node.get("stateRevision").asLong();
+                if (gen < 1L || rev < 0L) {
+                    watermarkCorrupted = true;
+                    return;
+                }
+                PlanState state = PlanState.fromWire(node.get("state").asText());
+                authWatermarks.put(new ProfileKey(providerOpt.get(), profileId), new AuthWatermark(gen, rev, state));
+            }
+        } catch (Exception e) {
+            watermarkCorrupted = true;
+        }
+    }
+
+    private void persistWatermarksLocked() {
+        if (watermarkFile == null) return;
+        Map<String, Map<String, Object>> out = new LinkedHashMap<>();
+        for (Map.Entry<ProfileKey, AuthWatermark> entry : authWatermarks.entrySet()) {
+            String key = entry.getKey().provider().id() + "|" + entry.getKey().profileId();
+            AuthWatermark w = entry.getValue();
+            Map<String, Object> val = new LinkedHashMap<>();
+            val.put("loginGeneration", w.loginGeneration());
+            val.put("stateRevision", w.stateRevision());
+            val.put("state", w.state().wire());
+            out.put(key, val);
+        }
+        try {
+            PlanProcessSupport.writePrivateFileAtomic(watermarkFile, WATERMARK_JSON.writeValueAsString(out));
+        } catch (IOException ignored) {
+            // Keep in-memory watermarks authoritative; persisted index/.pausing remains fail-closed.
+        }
+    }
 
     private static Map<PlanProvider, AtomicLong> initProviderVersions() {
         Map<PlanProvider, AtomicLong> map = new EnumMap<>(PlanProvider.class);
@@ -272,7 +392,7 @@ public class PlanPrograms {
     public void replaceAll(Map<PlanProvider, ProgramInfo> next,
                            Set<PlanProvider> restart,
                            Set<PlanProvider> rechecked) {
-        replaceAllInternal(next, restart, rechecked, null);
+        replaceAllInternal(next, restart, rechecked, null, Map.of());
     }
 
     /**
@@ -284,34 +404,99 @@ public class PlanPrograms {
                                         Set<PlanProvider> restart,
                                         Set<PlanProvider> rechecked,
                                         SuspensionSpec suspension) {
-        return replaceAllInternal(next, restart, rechecked, suspension);
+        return replaceAllInternal(next, restart, rechecked, suspension, Map.of());
+    }
+
+    /**
+     * Replaces the plan snapshot while also ingesting {@code otherProfiles} monotonic watermarks
+     * and guarding an active selected profile against out-of-order deliveries from another profile.
+     */
+    public SuspensionReceipt replaceAll(Map<PlanProvider, ProgramInfo> next,
+                                        Set<PlanProvider> restart,
+                                        Set<PlanProvider> rechecked,
+                                        SuspensionSpec suspension,
+                                        Map<PlanProvider, List<ProgramInfo>> otherProfiles) {
+        return replaceAllInternal(next, restart, rechecked, suspension,
+                otherProfiles == null ? Map.of() : otherProfiles);
     }
 
     private SuspensionReceipt replaceAllInternal(Map<PlanProvider, ProgramInfo> next,
                                                  Set<PlanProvider> restart,
                                                  Set<PlanProvider> rechecked,
-                                                 SuspensionSpec suspension) {
+                                                 SuspensionSpec suspension,
+                                                 Map<PlanProvider, List<ProgramInfo>> otherProfiles) {
         Set<PlanProvider> affected = EnumSet.noneOf(PlanProvider.class);
         SuspensionReceipt receipt = null;
         synchronized (updateLock) {
-            Map<PlanProvider, ProgramInfo> previous = this.programs;
-            Map<PlanProvider, ProgramInfo> normalized = new EnumMap<>(PlanProvider.class);
-            if (next != null) {
-                for (Map.Entry<PlanProvider, ProgramInfo> entry : next.entrySet()) {
-                    if (entry.getKey() != null && entry.getValue() != null) {
-                        normalized.put(entry.getKey(), enforceWatermark(entry.getKey(), entry.getValue()));
+            boolean watermarkDirty = false;
+            // 1. Ingest non-selected profile watermarks first so inactive profiles never lose revocations.
+            if (otherProfiles != null && !otherProfiles.isEmpty()) {
+                for (Map.Entry<PlanProvider, List<ProgramInfo>> entry : otherProfiles.entrySet()) {
+                    PlanProvider provider = entry.getKey();
+                    List<ProgramInfo> list = entry.getValue();
+                    if (provider == null || list == null) continue;
+                    for (ProgramInfo other : list) {
+                        if (other != null && advanceWatermarkOnly(provider, other)) {
+                            watermarkDirty = true;
+                        }
                     }
                 }
             }
+
+            Map<PlanProvider, ProgramInfo> previous = this.programs;
+            Map<PlanProvider, ProgramInfo> normalized = new EnumMap<>(PlanProvider.class);
+            Set<PlanProvider> rejectedAsStale = EnumSet.noneOf(PlanProvider.class);
+
+            if (next != null) {
+                for (Map.Entry<PlanProvider, ProgramInfo> entry : next.entrySet()) {
+                    PlanProvider provider = entry.getKey();
+                    ProgramInfo incoming = entry.getValue();
+                    if (provider == null || incoming == null) continue;
+                    ProgramInfo prev = previous.get(provider);
+
+                    // Guard active selected profile against out-of-order delivery from another profile (Profile A vs B).
+                    if (prev != null && !prev.effectiveProfileId().equals(incoming.effectiveProfileId())) {
+                        Optional<String> diskSelected = PlanProfileAuthStore.readSelectedProfileId(prev);
+                        if (diskSelected.isPresent() && diskSelected.get().equals(prev.effectiveProfileId())) {
+                            // Disk confirms prev is still the selected profile; record incoming's watermark
+                            // under its own profileId and reject overwriting the active profile.
+                            if (advanceWatermarkOnly(provider, incoming)) {
+                                watermarkDirty = true;
+                            }
+                            normalized.put(provider, prev);
+                            rejectedAsStale.add(provider);
+                            continue;
+                        }
+                    }
+
+                    WatermarkDecision decision = evaluateIncoming(provider, prev, incoming);
+                    if (decision.watermarkChanged) {
+                        watermarkDirty = true;
+                    }
+                    if (decision.rejectedStale) {
+                        rejectedAsStale.add(provider);
+                    }
+                    normalized.put(provider, decision.resolved);
+                }
+            }
             if (suspension != null) {
-                receipt = evaluateSuspension(suspension, normalized, affected);
+                SuspensionEval eval = evaluateSuspension(suspension, normalized, affected);
+                receipt = eval.receipt;
+                if (eval.watermarkChanged) {
+                    watermarkDirty = true;
+                }
+            }
+            if (watermarkDirty) {
+                persistWatermarksLocked();
             }
             for (PlanProvider provider : PlanProvider.values()) {
                 ProgramInfo before = previous.get(provider);
                 ProgramInfo after = normalized.get(provider);
                 boolean changed = !Objects.equals(before, after);
-                boolean requestedRestart = restart != null && restart.contains(provider);
-                boolean requestedRecheck = rechecked != null && rechecked.contains(provider);
+                boolean requestedRestart = restart != null && restart.contains(provider)
+                        && !rejectedAsStale.contains(provider);
+                boolean requestedRecheck = rechecked != null && rechecked.contains(provider)
+                        && !rejectedAsStale.contains(provider);
                 if (changed || requestedRestart) {
                     affected.add(provider);
                     usageLimits.remove(provider);
@@ -342,63 +527,156 @@ public class PlanPrograms {
         return receipt;
     }
 
+    private record WatermarkDecision(ProgramInfo resolved, boolean watermarkChanged, boolean rejectedStale) {
+    }
+
+    private record SuspensionEval(SuspensionReceipt receipt, boolean watermarkChanged) {
+    }
+
+    /**
+     * Advances the monotonic watermark for {@code (provider, info.effectiveProfileId())} without
+     * mutating {@code this.programs}. Used for {@code otherProfiles} and rejected non-selected profiles.
+     */
+    private boolean advanceWatermarkOnly(PlanProvider provider, ProgramInfo info) {
+        ProfileKey key = new ProfileKey(provider, info.effectiveProfileId());
+        AuthWatermark seen = authWatermarks.get(key);
+        if (!info.hasAuthWatermark()) {
+            if (info.state() != PlanState.OK) {
+                if (seen != null) {
+                    if (seen.state() != info.state()) {
+                        authWatermarks.put(key, new AuthWatermark(seen.loginGeneration(), seen.stateRevision(), info.state()));
+                        return true;
+                    }
+                } else if (info.loginGeneration() != null && info.loginGeneration() > 0L) {
+                    authWatermarks.put(key, new AuthWatermark(info.loginGeneration(), 0L, info.state()));
+                    return true;
+                }
+            }
+            return false;
+        }
+        long gen = info.loginGeneration();
+        long rev = info.stateRevision();
+        if (seen != null) {
+            if (gen < seen.loginGeneration()) return false;
+            if (gen == seen.loginGeneration()) {
+                if (rev < seen.stateRevision()) return false;
+                if (rev == seen.stateRevision()) {
+                    if (info.state() != PlanState.OK && seen.state() != info.state()) {
+                        authWatermarks.put(key, new AuthWatermark(gen, rev, info.state()));
+                        return true;
+                    }
+                    return false;
+                }
+            }
+        }
+        authWatermarks.put(key, new AuthWatermark(gen, rev, info.state()));
+        return true;
+    }
+
+    private static boolean isAtCurrentWatermark(ProgramInfo prev, String profileId, AuthWatermark seen) {
+        if (prev == null || seen == null) return false;
+        if (!profileId.equals(prev.effectiveProfileId())) return false;
+        if (!prev.hasAuthWatermark()) return false;
+        return prev.loginGeneration() == seen.loginGeneration()
+                && prev.stateRevision() == seen.stateRevision();
+    }
+
     /**
      * Enforces monotonic {@code (loginGeneration, stateRevision)} progression per
-     * {@code (provider, profileId)} so that an older generation or out-of-order stale {@code ok}
-     * delivery can never reopen authorization after a pause, sign-out, or re-login.
+     * {@code (provider, profileId)}:
+     * <ul>
+     *   <li>Out-of-order older generation/revision messages are strictly rejected without overwriting
+     *       or killing an active session already at the latest watermark.</li>
+     *   <li>Unstamped non-OK revocations (e.g. dual disk write failure) lock the watermark to non-OK
+     *       so an in-flight older OK at the same generation/revision cannot reopen authorization.</li>
+     *   <li>Unstamped OK messages cannot bypass a tracked watermark.</li>
+     * </ul>
      */
-    private ProgramInfo enforceWatermark(PlanProvider provider, ProgramInfo incoming) {
-        ProfileKey key = new ProfileKey(provider, incoming.effectiveProfileId());
+    private WatermarkDecision evaluateIncoming(PlanProvider provider, ProgramInfo prev, ProgramInfo incoming) {
+        String profileId = incoming.effectiveProfileId();
+        ProfileKey key = new ProfileKey(provider, profileId);
         AuthWatermark seen = authWatermarks.get(key);
         if (!incoming.hasAuthWatermark()) {
-            // Once a profile has been tracked with a watermark, an unstamped OK cannot bypass it.
-            if (seen != null && incoming.state() == PlanState.OK) {
-                return incoming.withState(PlanState.SIGNED_OUT);
+            if (incoming.state() != PlanState.OK) {
+                // Dual-write-failure unstamped revocation: lock/advance watermark to non-OK!
+                boolean changed = false;
+                if (seen != null) {
+                    if (incoming.loginGeneration() != null && incoming.loginGeneration() < seen.loginGeneration()) {
+                        // Older generation's unstamped revocation must not kill a newer active generation.
+                        if (isAtCurrentWatermark(prev, profileId, seen)) {
+                            return new WatermarkDecision(prev, false, true);
+                        }
+                        return new WatermarkDecision(incoming, false, true);
+                    }
+                    if (seen.state() != incoming.state()) {
+                        authWatermarks.put(key, new AuthWatermark(seen.loginGeneration(), seen.stateRevision(), incoming.state()));
+                        changed = true;
+                    }
+                } else if (incoming.loginGeneration() != null && incoming.loginGeneration() > 0L) {
+                    authWatermarks.put(key, new AuthWatermark(incoming.loginGeneration(), 0L, incoming.state()));
+                    changed = true;
+                }
+                return new WatermarkDecision(incoming, changed, false);
             }
-            return incoming;
+            // Unstamped OK cannot bypass a tracked watermark.
+            if (seen != null) {
+                if (isAtCurrentWatermark(prev, profileId, seen)) {
+                    return new WatermarkDecision(prev, false, true);
+                }
+                return new WatermarkDecision(incoming.withState(PlanState.SIGNED_OUT), false, true);
+            }
+            return new WatermarkDecision(incoming, false, false);
         }
+
         long gen = incoming.loginGeneration();
         long rev = incoming.stateRevision();
         if (seen != null) {
-            if (gen < seen.loginGeneration()) {
-                return incoming.state() == PlanState.OK ? incoming.withState(PlanState.SIGNED_OUT) : incoming;
+            boolean strictlyBehind = gen < seen.loginGeneration()
+                    || (gen == seen.loginGeneration() && rev < seen.stateRevision());
+            boolean conflictingSameRevOk = gen == seen.loginGeneration()
+                    && rev == seen.stateRevision()
+                    && seen.state() != PlanState.OK
+                    && incoming.state() == PlanState.OK;
+            if (strictlyBehind || conflictingSameRevOk) {
+                if (isAtCurrentWatermark(prev, profileId, seen)) {
+                    // Reject stale message cleanly: preserve the active current-watermark session!
+                    return new WatermarkDecision(prev, false, true);
+                }
+                return new WatermarkDecision(
+                        incoming.state() == PlanState.OK ? incoming.withState(PlanState.SIGNED_OUT) : incoming,
+                        false,
+                        true);
             }
-            if (gen == seen.loginGeneration()) {
-                if (rev < seen.stateRevision()) {
-                    return incoming.state() == PlanState.OK ? incoming.withState(PlanState.SIGNED_OUT) : incoming;
+            if (gen == seen.loginGeneration() && rev == seen.stateRevision()) {
+                if (incoming.state() != PlanState.OK && seen.state() != incoming.state()) {
+                    authWatermarks.put(key, new AuthWatermark(gen, rev, incoming.state()));
+                    return new WatermarkDecision(incoming, true, false);
                 }
-                if (rev == seen.stateRevision()) {
-                    if (seen.state() != PlanState.OK && incoming.state() == PlanState.OK) {
-                        return incoming.withState(PlanState.SIGNED_OUT);
-                    }
-                    if (incoming.state() != PlanState.OK) {
-                        authWatermarks.put(key, new AuthWatermark(gen, rev, incoming.state()));
-                    }
-                    return incoming;
-                }
+                return new WatermarkDecision(incoming, false, false);
             }
         }
         authWatermarks.put(key, new AuthWatermark(gen, rev, incoming.state()));
-        return incoming;
+        return new WatermarkDecision(incoming, true, false);
     }
 
-    private SuspensionReceipt evaluateSuspension(SuspensionSpec spec,
-                                                 Map<PlanProvider, ProgramInfo> normalized,
-                                                 Set<PlanProvider> affected) {
-        if (spec.provider() == null
+    private SuspensionEval evaluateSuspension(SuspensionSpec spec,
+                                              Map<PlanProvider, ProgramInfo> normalized,
+                                              Set<PlanProvider> affected) {
+        if (watermarkCorrupted
+                || spec.provider() == null
                 || !PlanProfileAuthStore.isValidProfileId(spec.profileId())
                 || spec.loginGeneration() == null || spec.loginGeneration() <= 0L
                 || spec.stateRevision() == null || spec.stateRevision() <= 0L
                 || spec.state() == null || spec.state() == PlanState.OK
                 || spec.attempt() == null || spec.attempt().isBlank()) {
-            return SuspensionReceipt.of(spec, "rejected", false);
+            return new SuspensionEval(SuspensionReceipt.of(spec, "rejected", false), false);
         }
         ProfileKey key = new ProfileKey(spec.provider(), spec.profileId());
         AuthWatermark seen = authWatermarks.get(key);
         if (seen != null && (spec.loginGeneration() < seen.loginGeneration()
                 || (spec.loginGeneration() == seen.loginGeneration()
                 && spec.stateRevision() < seen.stateRevision()))) {
-            return SuspensionReceipt.of(spec, "stale", false);
+            return new SuspensionEval(SuspensionReceipt.of(spec, "stale", false), false);
         }
         ProgramInfo active = normalized.get(spec.provider());
         if (active == null
@@ -406,12 +684,12 @@ public class PlanPrograms {
                 || !spec.profileId().equals(active.effectiveProfileId())
                 || !Objects.equals(active.loginGeneration(), spec.loginGeneration())
                 || !Objects.equals(active.stateRevision(), spec.stateRevision())) {
-            return SuspensionReceipt.of(spec, "rejected", false);
+            return new SuspensionEval(SuspensionReceipt.of(spec, "rejected", false), false);
         }
         authWatermarks.put(key, new AuthWatermark(spec.loginGeneration(), spec.stateRevision(), spec.state()));
         affected.add(spec.provider());
         usageLimits.remove(spec.provider());
-        return SuspensionReceipt.of(spec, "confirmed", true);
+        return new SuspensionEval(SuspensionReceipt.of(spec, "confirmed", true), true);
     }
 
     private void fireProviderInvalidation(Set<PlanProvider> affected) {
@@ -479,7 +757,10 @@ public class PlanPrograms {
                 if (!info.isUsable()) {
                     throw new PlanErrorException(provider, PlanErrorReason.BROKEN);
                 }
-                Optional<PlanErrorReason> authProblem = PlanProfileAuthStore.verifyAuthorized(info);
+                if (watermarkCorrupted) {
+                    throw new PlanErrorException(provider, PlanErrorReason.SIGNED_OUT);
+                }
+                Optional<PlanErrorReason> authProblem = PlanProfileAuthStore.verifyAuthorized(info, strictAuthVerification);
                 if (authProblem.isPresent()) {
                     throw new PlanErrorException(provider, authProblem.get());
                 }
@@ -502,9 +783,11 @@ public class PlanPrograms {
         ProgramInfo info = programs.get(provider);
         if (info == null) return Optional.of(PlanErrorReason.NOT_INSTALLED);
         return switch (info.state()) {
-            case OK -> !info.isUsable()
-                    ? Optional.of(PlanErrorReason.BROKEN)
-                    : PlanProfileAuthStore.verifyAuthorized(info);
+            case OK -> {
+                if (!info.isUsable()) yield Optional.of(PlanErrorReason.BROKEN);
+                if (watermarkCorrupted) yield Optional.of(PlanErrorReason.SIGNED_OUT);
+                yield PlanProfileAuthStore.verifyAuthorized(info, strictAuthVerification);
+            }
             case NOT_INSTALLED -> Optional.of(PlanErrorReason.NOT_INSTALLED);
             case OUTDATED -> Optional.of(PlanErrorReason.OUTDATED);
             case BROKEN -> Optional.of(PlanErrorReason.BROKEN);

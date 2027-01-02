@@ -675,7 +675,7 @@ for (const [provider, cli] of [['chatgpt-plan', 'codex'], ['claude-plan', 'claud
       return result.stdout
     }
     const both = () => Promise.all(['甲', '乙'].map(lookup))
-    const expected = [fs.realpathSync(b), fs.realpathSync(a)]
+    const expected = [fs.realpathSync.native(b), fs.realpathSync.native(a)]
     assert.deepStrictEqual(await both(), expected)
     await bridge.dispose()
     bridge = open()

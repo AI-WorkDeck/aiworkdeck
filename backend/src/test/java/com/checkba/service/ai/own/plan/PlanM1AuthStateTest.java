@@ -22,7 +22,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Verifies the M1 per-operation suspension receipt contract, monotonic (loginGeneration, stateRevision)
- * enforcement, and fail-closed persisted profile auth state verification.
+ * enforcement, multi-profile A/B isolation, persisted watermarks across restarts, dual-write-failure
+ * watermark locking, and strict fail-closed persisted profile auth state verification.
  */
 class PlanM1AuthStateTest {
 
@@ -64,6 +65,10 @@ class PlanM1AuthStateTest {
                 rev);
     }
 
+    private static PlanPrograms strictPrograms(Path dir) {
+        return new PlanPrograms(dir.resolve("own-ai-plan-watermarks.json"), true);
+    }
+
     @Test
     void suspensionReceiptConfirmedOnlyAfterListenersRunAndRejectsMalformedOrStale(@TempDir Path dir) throws Exception {
         Path home = dir.resolve("codex");
@@ -76,7 +81,7 @@ class PlanM1AuthStateTest {
                 Map.of("default", 1L),
                 Map.of("default", Map.of("value", 1L, "state", "ok")));
 
-        PlanPrograms programs = new PlanPrograms();
+        PlanPrograms programs = strictPrograms(dir);
         List<String> events = new ArrayList<>();
         programs.addProviderInvalidationListener(p -> events.add("invalidate:" + p.id()));
         programs.addChangeListener(p -> events.add("stop-process:" + p.id()));
@@ -158,7 +163,7 @@ class PlanM1AuthStateTest {
                 Map.of("default", 1L),
                 Map.of("default", Map.of("value", 1L, "state", "ok")));
 
-        PlanPrograms programs = new PlanPrograms();
+        PlanPrograms programs = strictPrograms(dir);
         programs.replaceAll(Map.of(PlanProvider.CHATGPT_PLAN, new PlanPrograms.ProgramInfo(
                 List.of("/opt/homebrew/bin/codex"), Map.of(), false, home.toString(), "0.177.4",
                 PlanPrograms.PlanState.OK, "default", 1L, 1L)));
@@ -201,7 +206,7 @@ class PlanM1AuthStateTest {
     }
 
     @Test
-    void outOfOrderOrStaleGenerationOkNeverReopensAuthorization(@TempDir Path dir) throws Exception {
+    void outOfOrderOrStaleGenerationRejectedWithoutKillingActiveSessionAndNeverReopensPaused(@TempDir Path dir) throws Exception {
         Path home = dir.resolve("claude");
         Files.createDirectories(home);
         writeProfileIndex(
@@ -212,7 +217,10 @@ class PlanM1AuthStateTest {
                 Map.of("default", 1L),
                 Map.of("default", Map.of("value", 1L, "state", "ok")));
 
-        PlanPrograms programs = new PlanPrograms();
+        PlanPrograms programs = strictPrograms(dir);
+        List<PlanProvider> killed = new ArrayList<>();
+        programs.addChangeListener(killed::add);
+
         // 1. Active gen=1, rev=1
         programs.replaceAll(Map.of(PlanProvider.CLAUDE_PLAN, new PlanPrograms.ProgramInfo(
                 List.of("/opt/homebrew/bin/claude"), Map.of(), false, home.toString(), "2.1.355",
@@ -225,7 +233,7 @@ class PlanM1AuthStateTest {
                 PlanPrograms.PlanState.SIGNED_OUT, "default", 1L, 2L)));
         assertEquals(Optional.of(PlanErrorReason.SIGNED_OUT), programs.unusableReason(PlanProvider.CLAUDE_PLAN));
 
-        // 3. Delayed out-of-order OK for gen=1, rev=1 arrives -> MUST stay SIGNED_OUT even if disk were stale
+        // 3. Delayed out-of-order OK for gen=1, rev=1 arrives -> MUST stay SIGNED_OUT
         programs.replaceAll(Map.of(PlanProvider.CLAUDE_PLAN, new PlanPrograms.ProgramInfo(
                 List.of("/opt/homebrew/bin/claude"), Map.of(), false, home.toString(), "2.1.355",
                 PlanPrograms.PlanState.OK, "default", 1L, 1L)));
@@ -249,8 +257,29 @@ class PlanM1AuthStateTest {
                 List.of("/opt/homebrew/bin/claude"), Map.of(), false, home.toString(), "2.1.355",
                 PlanPrograms.PlanState.OK, "default", 2L, 1L)));
         assertEquals(Optional.empty(), programs.unusableReason(PlanProvider.CLAUDE_PLAN));
+        long activeVersion = programs.providerVersion(PlanProvider.CLAUDE_PLAN);
+        killed.clear();
 
-        // 6. Delayed OK from older generation gen=1, rev=99 arrives -> MUST NOT overwrite gen=2 with gen=1
+        // 6. Delayed OK AND delayed SIGNED_OUT from older generation gen=1 arrive while gen=2 is active ->
+        // MUST be strictly rejected without overwriting gen=2 or firing changeListeners!
+        programs.replaceAll(Map.of(PlanProvider.CLAUDE_PLAN, new PlanPrograms.ProgramInfo(
+                List.of("/opt/homebrew/bin/claude"), Map.of(), false, home.toString(), "2.1.355",
+                PlanPrograms.PlanState.OK, "default", 1L, 99L)));
+        programs.replaceAll(Map.of(PlanProvider.CLAUDE_PLAN, new PlanPrograms.ProgramInfo(
+                List.of("/opt/homebrew/bin/claude"), Map.of(), false, home.toString(), "2.1.355",
+                PlanPrograms.PlanState.SIGNED_OUT, "default", 1L, 2L)));
+        assertEquals(Optional.empty(), programs.unusableReason(PlanProvider.CLAUDE_PLAN));
+        assertEquals(2L, programs.find(PlanProvider.CLAUDE_PLAN).orElseThrow().loginGeneration());
+        assertEquals(activeVersion, programs.providerVersion(PlanProvider.CLAUDE_PLAN));
+        assertTrue(killed.isEmpty(), "Stale gen=1 messages must NEVER kill active gen=2 session");
+
+        // 7. After gen=2 is paused (gen=2, rev=2), delayed gen=2 rev=1 OK and gen=1 rev=99 OK MUST stay SIGNED_OUT
+        programs.replaceAll(Map.of(PlanProvider.CLAUDE_PLAN, new PlanPrograms.ProgramInfo(
+                List.of("/opt/homebrew/bin/claude"), Map.of(), false, home.toString(), "2.1.355",
+                PlanPrograms.PlanState.SIGNED_OUT, "default", 2L, 2L)));
+        programs.replaceAll(Map.of(PlanProvider.CLAUDE_PLAN, new PlanPrograms.ProgramInfo(
+                List.of("/opt/homebrew/bin/claude"), Map.of(), false, home.toString(), "2.1.355",
+                PlanPrograms.PlanState.OK, "default", 2L, 1L)));
         programs.replaceAll(Map.of(PlanProvider.CLAUDE_PLAN, new PlanPrograms.ProgramInfo(
                 List.of("/opt/homebrew/bin/claude"), Map.of(), false, home.toString(), "2.1.355",
                 PlanPrograms.PlanState.OK, "default", 1L, 99L)));
@@ -258,34 +287,153 @@ class PlanM1AuthStateTest {
     }
 
     @Test
-    void multiProfileSelectionMismatchOnDiskRejectsStaleSelectedProfile(@TempDir Path dir) throws Exception {
+    void otherProfilesWatermarksIngestedAndLateProfileANeverOverwritesActiveProfileB(@TempDir Path dir) throws Exception {
         Path base = dir.resolve("codex");
-        String slot2 = UUID.randomUUID().toString();
-        Path slot2Home = Path.of(base.toString() + "-" + slot2);
+        String slotB = UUID.randomUUID().toString();
+        Path slotBHome = Path.of(base.toString() + "-" + slotB);
         Files.createDirectories(base);
-        Files.createDirectories(slot2Home);
+        Files.createDirectories(slotBHome);
 
         writeProfileIndex(
                 base,
-                slot2,
-                List.of("default", slot2),
-                Map.of("default", FAKE_SHA256, slot2, FAKE_SHA256),
-                Map.of("default", 1L, slot2, 1L),
+                slotB,
+                List.of("default", slotB),
+                Map.of("default", FAKE_SHA256, slotB, FAKE_SHA256),
+                Map.of("default", 1L, slotB, 1L),
+                Map.of(
+                        "default", Map.of("value", 2L, "state", "signed_out"),
+                        slotB, Map.of("value", 1L, "state", "ok")));
+
+        PlanPrograms programs = strictPrograms(dir);
+        List<PlanProvider> killed = new ArrayList<>();
+        programs.addChangeListener(killed::add);
+        PlanDesktopController controller = new PlanDesktopController(programs, "tok");
+
+        // 1. Deliver Profile B as active, with Profile A (rev=2, signed_out) in otherProfiles
+        PlanDesktopController.PlansRequest req = new PlanDesktopController.PlansRequest(
+                Map.of("chatgpt-plan", entry(slotBHome, "ok", slotB, 1L, 1L)),
+                List.of(),
+                List.of(),
+                null,
+                Map.of("chatgpt-plan", List.of(entry(base, "signed_out", "default", 1L, 2L))));
+        assertEquals(204, controller.replacePlans("tok", req).getStatusCode().value());
+        assertEquals(Optional.empty(), programs.unusableReason(PlanProvider.CHATGPT_PLAN));
+        long versionB = programs.providerVersion(PlanProvider.CHATGPT_PLAN);
+        killed.clear();
+
+        // 2. Late out-of-order Profile A (default, gen=1, rev=1, ok) arrives while disk selected == slotB ->
+        // MUST be rejected without overwriting or killing active Profile B!
+        PlanDesktopController.PlansRequest lateProfileA = new PlanDesktopController.PlansRequest(
+                Map.of("chatgpt-plan", entry(base, "ok", "default", 1L, 1L)));
+        assertEquals(204, controller.replacePlans("tok", lateProfileA).getStatusCode().value());
+        assertEquals(Optional.empty(), programs.unusableReason(PlanProvider.CHATGPT_PLAN));
+        assertEquals(slotB, programs.find(PlanProvider.CHATGPT_PLAN).orElseThrow().effectiveProfileId());
+        assertEquals(versionB, programs.providerVersion(PlanProvider.CHATGPT_PLAN));
+        assertTrue(killed.isEmpty(), "Late Profile A packet must NEVER kill active Profile B");
+
+        // 3. Even if user later switches disk back to Profile A, Profile A's watermark was already advanced
+        // to (gen=1, rev=2, signed_out) via otherProfiles, so stale (gen=1, rev=1, ok) still cannot authorize it!
+        writeProfileIndex(
+                base,
+                "default",
+                List.of("default", slotB),
+                Map.of("default", FAKE_SHA256, slotB, FAKE_SHA256),
+                Map.of("default", 1L, slotB, 1L),
                 Map.of(
                         "default", Map.of("value", 1L, "state", "ok"),
-                        slot2, Map.of("value", 1L, "state", "ok")));
-
-        PlanPrograms programs = new PlanPrograms();
-        // Backend still thinks "default" is active, while disk switched selected -> slot2
-        programs.replaceAll(Map.of(PlanProvider.CHATGPT_PLAN, new PlanPrograms.ProgramInfo(
-                List.of("/opt/homebrew/bin/codex"), Map.of(), false, base.toString(), "0.177.4",
-                PlanPrograms.PlanState.OK, "default", 1L, 1L)));
+                        slotB, Map.of("value", 1L, "state", "ok")));
+        controller.replacePlans("tok", lateProfileA);
         assertEquals(Optional.of(PlanErrorReason.SIGNED_OUT), programs.unusableReason(PlanProvider.CHATGPT_PLAN));
+    }
 
-        // Once backend receives slot2, it is authorized
-        programs.replaceAll(Map.of(PlanProvider.CHATGPT_PLAN, new PlanPrograms.ProgramInfo(
-                List.of("/opt/homebrew/bin/codex"), Map.of(), false, slot2Home.toString(), "0.177.4",
-                PlanPrograms.PlanState.OK, slot2, 1L, 1L)));
-        assertEquals(Optional.empty(), programs.unusableReason(PlanProvider.CHATGPT_PLAN));
+    @Test
+    void watermarksPersistAcrossRestartDualWriteFailureLocksWatermarkAndProductionIsStrictlyFailClosed(@TempDir Path dir) throws Exception {
+        Path home = dir.resolve("codex");
+        Files.createDirectories(home);
+        Path watermarkFile = dir.resolve("own-ai-plan-watermarks.json");
+
+        // 1. Production strict mode: no watermark and no .profiles.json MUST fail closed (never fail-open!)
+        PlanPrograms strict0 = new PlanPrograms(watermarkFile, true);
+        strict0.replaceAll(Map.of(PlanProvider.CHATGPT_PLAN, new PlanPrograms.ProgramInfo(
+                List.of("/opt/homebrew/bin/codex"), home.toString(), "0.177.4", PlanPrograms.PlanState.OK)));
+        assertEquals(Optional.of(PlanErrorReason.SIGNED_OUT), strict0.unusableReason(PlanProvider.CHATGPT_PLAN));
+
+        // Even in-memory test mode MUST fail closed if a .pausing file exists without .profiles.json
+        Path orphanPausing = Path.of(home.toString() + ".profiles.json.default.1.pausing");
+        Files.writeString(orphanPausing, "", StandardCharsets.UTF_8);
+        PlanPrograms inMem = PlanPrograms.inMemoryForTest();
+        inMem.replaceAll(Map.of(PlanProvider.CHATGPT_PLAN, new PlanPrograms.ProgramInfo(
+                List.of("/opt/homebrew/bin/codex"), home.toString(), "0.177.4", PlanPrograms.PlanState.OK)));
+        assertEquals(Optional.of(PlanErrorReason.SIGNED_OUT), inMem.unusableReason(PlanProvider.CHATGPT_PLAN));
+        Files.delete(orphanPausing);
+
+        // 2. Active gen=1, rev=1 -> dual-write failure sends unstamped signed_out (gen=1, rev=null) -> locks watermark!
+        writeProfileIndex(
+                home,
+                "default",
+                List.of("default"),
+                Map.of("default", FAKE_SHA256),
+                Map.of("default", 1L),
+                Map.of("default", Map.of("value", 1L, "state", "ok")));
+        PlanPrograms run1 = new PlanPrograms(watermarkFile, true);
+        run1.replaceAll(Map.of(PlanProvider.CHATGPT_PLAN, new PlanPrograms.ProgramInfo(
+                List.of("/opt/homebrew/bin/codex"), Map.of(), false, home.toString(), "0.177.4",
+                PlanPrograms.PlanState.OK, "default", 1L, 1L)));
+        assertEquals(Optional.empty(), run1.unusableReason(PlanProvider.CHATGPT_PLAN));
+
+        // Dual-write failure on desktop: unstamped signed_out with loginGeneration=1, stateRevision=null
+        run1.replaceAll(Map.of(PlanProvider.CHATGPT_PLAN, new PlanPrograms.ProgramInfo(
+                List.of("/opt/homebrew/bin/codex"), Map.of(), false, home.toString(), "0.177.4",
+                PlanPrograms.PlanState.SIGNED_OUT, "default", 1L, null)));
+        assertEquals(Optional.of(PlanErrorReason.SIGNED_OUT), run1.unusableReason(PlanProvider.CHATGPT_PLAN));
+        assertTrue(Files.exists(watermarkFile), "Watermarks must be persisted to disk");
+
+        // Delayed OK (gen=1, rev=1) arrives while disk index still had old ok/1 -> MUST stay SIGNED_OUT!
+        run1.replaceAll(Map.of(PlanProvider.CHATGPT_PLAN, new PlanPrograms.ProgramInfo(
+                List.of("/opt/homebrew/bin/codex"), Map.of(), false, home.toString(), "0.177.4",
+                PlanPrograms.PlanState.OK, "default", 1L, 1L)));
+        assertEquals(Optional.of(PlanErrorReason.SIGNED_OUT), run1.unusableReason(PlanProvider.CHATGPT_PLAN));
+
+        // 3. Restart backend (new PlanPrograms loading same watermarkFile):
+        //    - Delayed OK (gen=1, rev=1) STILL cannot reopen!
+        //    - Advance to gen=2, rev=1 -> restart again -> stale suspension for gen=1, rev=2 returns "stale"!
+        PlanPrograms run2 = new PlanPrograms(watermarkFile, true);
+        run2.replaceAll(Map.of(PlanProvider.CHATGPT_PLAN, new PlanPrograms.ProgramInfo(
+                List.of("/opt/homebrew/bin/codex"), Map.of(), false, home.toString(), "0.177.4",
+                PlanPrograms.PlanState.OK, "default", 1L, 1L)));
+        assertEquals(Optional.of(PlanErrorReason.SIGNED_OUT), run2.unusableReason(PlanProvider.CHATGPT_PLAN));
+
+        writeProfileIndex(
+                home,
+                "default",
+                List.of("default"),
+                Map.of("default", FAKE_SHA256),
+                Map.of("default", 2L),
+                Map.of("default", Map.of("value", 1L, "state", "ok")));
+        run2.replaceAll(Map.of(PlanProvider.CHATGPT_PLAN, new PlanPrograms.ProgramInfo(
+                List.of("/opt/homebrew/bin/codex"), Map.of(), false, home.toString(), "0.177.4",
+                PlanPrograms.PlanState.OK, "default", 2L, 1L)));
+        assertEquals(Optional.empty(), run2.unusableReason(PlanProvider.CHATGPT_PLAN));
+
+        PlanPrograms run3 = new PlanPrograms(watermarkFile, true);
+        PlanPrograms.SuspensionReceipt staleAfterRestart = run3.replaceAll(
+                Map.of(PlanProvider.CHATGPT_PLAN, new PlanPrograms.ProgramInfo(
+                        List.of("/opt/homebrew/bin/codex"), Map.of(), false, home.toString(), "0.177.4",
+                        PlanPrograms.PlanState.SIGNED_OUT, "default", 1L, 2L)),
+                java.util.Set.of(),
+                java.util.Set.of(),
+                new PlanPrograms.SuspensionSpec(
+                        PlanProvider.CHATGPT_PLAN, "default", 1L, 2L, PlanPrograms.PlanState.SIGNED_OUT,
+                        UUID.randomUUID().toString()));
+        assertEquals("stale", staleAfterRestart.ackStatus());
+        assertFalse(staleAfterRestart.confirmed());
+
+        // 4. Corrupted watermark file fails closed
+        Files.writeString(watermarkFile, "{corrupted", StandardCharsets.UTF_8);
+        PlanPrograms runCorrupted = new PlanPrograms(watermarkFile, true);
+        runCorrupted.replaceAll(Map.of(PlanProvider.CHATGPT_PLAN, new PlanPrograms.ProgramInfo(
+                List.of("/opt/homebrew/bin/codex"), Map.of(), false, home.toString(), "0.177.4",
+                PlanPrograms.PlanState.OK, "default", 2L, 1L)));
+        assertEquals(Optional.of(PlanErrorReason.SIGNED_OUT), runCorrupted.unusableReason(PlanProvider.CHATGPT_PLAN));
     }
 }
