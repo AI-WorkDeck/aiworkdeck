@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import JSZip from 'jszip'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
+import { withParagraphLayout } from '../../src/utils/docxParagraphLayout.js'
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main', OFFICE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const p = (text, own = '') => `<w:p>${own && `<w:pPr>${own}</w:pPr>`}<w:r><w:t>${text}</w:t></w:r></w:p>`
@@ -141,11 +142,14 @@ test('without the export made on opening, or after another rounding than that of
   const one = editor()
   await one.load(await docx(p('a', ON) + two), { baseline: false })
   assert.equal(await read(await one.save()), turned(p('a', ON) + sect(size(11906, 16838))))
-  const far = sect(size(10433, 16840))
-  const other = editor(), opened = await docx(far)
-  other.answers.push({ success: true, baselineBytes: await docx(sect(size(11906, 16838))) }, { success: true, bytes: await docx(sect(size(11906, 16838))), size: 1 })
-  await other.load(opened)
-  assert.deepEqual(await sizes((await other.run('export_document')).bytes), [size(11906, 16838)])
+  // Paper differing by > 30 twips is restored by withEngineShape (#3197), not treated as a rounding by withParagraphLayout.
+  const far = sect(size(10433, 16840)), opened = await docx(far), savedFar = await docx(sect(size(11906, 16838)))
+  const direct = withParagraphLayout({
+    dispose() {},
+    async executeCommand(action) { return action === 'load_document' ? { success: true, baselineBytes: savedFar } : { success: true, bytes: savedFar, size: savedFar.length } },
+  })
+  await direct.executeCommand('load_document', { name: 'a.docx', fileType: 'docx', baseline: true, bytes: opened })
+  assert.deepEqual(await sizes((await direct.executeCommand('export_document', { name: 'a.docx' })).bytes), [size(11906, 16838)])
 })
 
 test('a file without any of it goes to the engine and comes back as the same object', async () => {

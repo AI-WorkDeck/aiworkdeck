@@ -1820,7 +1820,7 @@ export function withEngineShape({ executeCommand, dispose }) {
       refusal = await (await guard()).refusedWithCopy(result, { checked: true })
     }
     if (closed || refusal) return closed ? executeCommand(action) : refusal
-    const more = exporting.formulas.some(store => store.lost) ? { formulasLost: true } : {}
+    const more = { ...(exporting.formulas.some(store => store.lost) ? { formulasLost: true } : {}), ...(rest.size != null && bytes !== result.bytes ? { size: bytes.length } : {}) }
     // Told only of a document as it was opened: one built from several is compared with none of them when it is saved.
     if ((unplaced || settled) && exporting.own) return { ...rest, bytes, ...more, ...(unplaced && { unplacedRevisions: unplaced }), ...(settled && { settledRevisions: settled }) }
     return bytes === result.bytes && !revisionMarks ? result : { ...rest, bytes, ...more }
