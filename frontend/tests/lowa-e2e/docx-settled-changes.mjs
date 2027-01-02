@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 import JSZip from 'jszip'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
-import { cases, changedWhole } from './fixtures/untouched-text-docx.mjs'
+import { cases, changedWhole, partlyMoved } from './fixtures/untouched-text-docx.mjs'
 
 /** Tracked insertions and deletions by kind and part; one next to another of its kind by the same person is the same. */
 async function marks(bytes) {
@@ -67,7 +67,7 @@ async function settle(source, edit, savedBefore) {
   const { bytes, settledRevisions = 0, unplacedRevisions = 0 } = await run('export_document', { name: 'a.docx' }), after = await features()
   return { gone: fewer(await marks(source), await marks(bytes)), told: Math.max(0, before.ins - after.ins) + Math.max(0, before.del - after.del) + settledRevisions, unplaced: unplacedRevisions }
 }
-const check = async (name, source, edit, expected, exact, savedBefore) => {
+const check = async (name, source, edit, expected, exact, savedBefore, tells) => {
   if (!name.includes(process.argv[2] || '') || seen++ % parts !== part - 1) return
   // The engine keeps memory of every file; a new one now and then keeps a long run inside it.
   if (!page || ++used > 40) { await browser?.close(); used = 0; page = await openEditor(browser = await launchBrowser(puppeteer), { clipboard: false }) }
@@ -77,7 +77,8 @@ const check = async (name, source, edit, expected, exact, savedBefore) => {
     const { gone, told, unplaced } = await settle(source, edit, savedBefore)
     said = `${gone} gone, ${told} told` + (unplaced ? `, ${unplaced} without a place` : '')
     if (expected !== undefined) assert.equal(gone, expected, 'marks gone from the file')
-    assert.ok(told <= gone, 'no more told of than are gone')
+    if (tells !== undefined) assert.equal(told, tells, 'marks told of')
+    else assert.ok(told <= gone, 'no more told of than are gone')
     if (exact) assert.deepEqual([told, unplaced], [gone, 0], 'every mark gone is told of')
   } catch (error) { problem = error.message }
   console.log(problem ? 'FAIL' : told(said) ? 'PASS' : 'PASS (some are asked about)', name + ': ' + said)
@@ -98,6 +99,10 @@ try {
   }
   for (const [name, source] of await cases()) {
     for (const action of ['accept', 'reject']) await check(`${action} all: ${name}`, source, () => run('resolve_all_revisions', { action }))
+  }
+  // Known to be told of as more than are gone, by this much: until the first save such a move is more marks in the engine than in the file.
+  for (const [name, source, , , , { gone, told }] of await partlyMoved()) {
+    for (const action of ['accept', 'reject']) await check(`${action} all: ${name}`, source, () => run('resolve_all_revisions', { action }), gone, false, false, told)
   }
 } finally { await browser?.close(); server.close() }
 console.log(`${count - failures.length} of ${count} passed`)
