@@ -31,6 +31,8 @@ export async function docx(body, { headers = {}, footnotes = {}, endnotes = {}, 
     zip.file(`word/${name}.xml`, xml)
     types.push(`<Override PartName="/word/${name}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml"/>`)
     rels.push(`<Relationship Id="${name}" Type="${R}/${kind}" Target="${name}.xml"/>`)
+    // a picture is looked up in the relationships of its own part; without them its frame is saved empty
+    if (xml.includes('r:embed="img"')) zip.file(`word/_rels/${name}.xml.rels`, `<Relationships xmlns="${P}relationships"><Relationship Id="img" Type="${R}/image" Target="media/i.png"/></Relationships>`)
   }
   for (const [name, xml] of Object.entries(headers)) {
     const kind = name.startsWith('header') ? 'header' : 'footer', root = kind === 'header' ? 'w:hdr' : 'w:ftr'

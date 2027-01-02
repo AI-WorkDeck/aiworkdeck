@@ -150,6 +150,8 @@ export default {
     "unverifiedKept": "Le fichier tel qu’il a été ouvert est conservé à l’enregistrement ; utilisez « Restaurer l’original » pour le récupérer.",
     "savedBeforeCheck": "Un enregistrement a écrit dans le fichier avant la fin de la vérification. Le fichier tel qu’il a été ouvert est conservé ; utilisez « Restaurer l’original » pour le récupérer. Les enregistrements suivants iront dans une copie.",
     "copy": "Vos modifications sont enregistrées dans la copie « {name} » du même dossier.",
+    "copyMayNotOpen": "Il se peut que Word ne puisse pas ouvrir cette copie. Le fichier d’origine n’a pas été modifié.",
+    "copyMayNotOpenOnly": "Il se peut que Word ne puisse pas ouvrir cette copie.",
   },
   "linkPreviewTitle": "Aperçu du lien",
   "linkPreviewUnavailable": "Impossible d’afficher un aperçu de cette référence. Votre position de lecture est conservée.",

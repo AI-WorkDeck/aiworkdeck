@@ -150,6 +150,8 @@ export default {
     "unverifiedKept": "저장할 때 열었을 때의 원본 파일이 보관되며, '원본 복원'으로 되돌릴 수 있습니다.",
     "savedBeforeCheck": "확인이 끝나기 전에 한 번 저장되어 원본 파일에 기록되었습니다. 열었을 때의 원본 파일은 보관되어 있으며 '원본 복원'으로 되돌릴 수 있습니다. 이후 저장은 사본에 저장됩니다.",
     "copy": "편집 내용은 같은 폴더의 사본 \"{name}\"에 저장됩니다.",
+    "copyMayNotOpen": "이 사본은 Word에서 열리지 않을 수 있습니다. 원본 파일은 변경되지 않았습니다.",
+    "copyMayNotOpenOnly": "이 사본은 Word에서 열리지 않을 수 있습니다.",
   },
   "linkPreviewTitle": "링크 미리보기",
   "linkPreviewUnavailable": "이 참조는 미리 볼 수 없습니다. 읽던 위치는 그대로 유지됩니다.",

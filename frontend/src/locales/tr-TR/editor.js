@@ -150,6 +150,8 @@ export default {
     "unverifiedKept": "Kaydederken dosyanın açıldığı hâli saklanır; geri almak için “Özgün dosyayı geri yükle” düğmesini kullanın.",
     "savedBeforeCheck": "Denetim bitmeden dosyaya bir kayıt yazıldı. Dosyanın açıldığı hâli saklandı; geri almak için “Özgün dosyayı geri yükle” düğmesini kullanın. Sonraki kayıtlar bir kopyaya gider.",
     "copy": "Düzenlemeleriniz aynı klasördeki \"{name}\" kopyasına kaydedilir.",
+    "copyMayNotOpen": "Word bu kopyayı açamayabilir. Özgün dosya değiştirilmedi.",
+    "copyMayNotOpenOnly": "Word bu kopyayı açamayabilir.",
   },
   "linkPreviewTitle": "Bağlantı Önizlemesi",
   "linkPreviewUnavailable": "Bu referans önizlenemiyor. Okuma konumunuz değişmedi.",

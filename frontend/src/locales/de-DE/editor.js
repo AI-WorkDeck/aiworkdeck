@@ -150,6 +150,8 @@ export default {
     "unverifiedKept": "Beim Speichern wird die Datei so aufbewahrt, wie sie geöffnet wurde; mit „Original wiederherstellen“ holen Sie sie zurück.",
     "savedBeforeCheck": "Vor Ende der Prüfung wurde bereits in die Datei gespeichert. Die Datei, wie sie geöffnet wurde, ist aufbewahrt; mit „Original wiederherstellen“ holen Sie sie zurück. Weitere Speicherungen gehen in eine Kopie.",
     "copy": "Ihre Änderungen werden in der Kopie „{name}“ im selben Ordner gespeichert.",
+    "copyMayNotOpen": "Word kann diese Kopie möglicherweise nicht öffnen. Die Originaldatei wurde nicht geändert.",
+    "copyMayNotOpenOnly": "Word kann diese Kopie möglicherweise nicht öffnen.",
   },
   "linkPreviewTitle": "Linkvorschau",
   "linkPreviewUnavailable": "Dieser Verweis kann nicht in der Vorschau angezeigt werden. Ihre Leseposition bleibt unverändert.",

@@ -150,6 +150,8 @@ export default {
     "unverifiedKept": "Saat menyimpan, file seperti saat dibuka tetap disimpan; gunakan “Pulihkan file asli” untuk mengembalikannya.",
     "savedBeforeCheck": "Sebuah penyimpanan sudah menulis ke file sebelum pemeriksaan selesai. File seperti saat dibuka tetap disimpan; gunakan “Pulihkan file asli” untuk mengembalikannya. Penyimpanan berikutnya masuk ke salinan.",
     "copy": "Suntingan Anda disimpan ke salinan \"{name}\" dalam folder yang sama.",
+    "copyMayNotOpen": "Word mungkin tidak dapat membuka salinan ini. File asli tidak diubah.",
+    "copyMayNotOpenOnly": "Word mungkin tidak dapat membuka salinan ini.",
   },
   "linkPreviewTitle": "Pratinjau Tautan",
   "linkPreviewUnavailable": "Referensi ini tidak dapat dipratinjau. Posisi baca Anda tidak berubah.",
