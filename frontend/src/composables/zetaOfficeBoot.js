@@ -390,13 +390,15 @@ export function bootZetaOffice(options = {}) {
     let dispose = () => {}
     let disposed = false, fatal = false
     const rejectWithError = (e) => { dispose(); reject(e instanceof Error ? e : new Error(String(e))) }
+    // An abort that says the engine's wasm could not be fetched. Anything else is an engine that stopped by itself.
+    const notFetched = reason => /both async and sync fetching of the wasm failed|Failed to fetch|^(?:Error: )?\d{3} : /.test(String(reason?.message || reason))
     const reportFatal = (reason) => {
       if (disposed || fatal) return
       fatal = true
       // Keep raw native diagnostics in logs, never in the host failure payload.
       try { log('LOWA aborted: ' + String(reason)) } catch (e) { /* diagnostic only */ }
       rejectWithError(new Error('LibreOffice engine stopped'))
-      try { if (onFatal) onFatal() } catch (e) { /* host may already be gone */ }
+      try { if (onFatal) onFatal(...(notFetched(reason) ? [{ resource: true }] : [])) } catch (e) { /* host may already be gone */ }
     }
     ;(async () => {
     // Files to write into the LOWA MEMFS before main() (CJK font). Each
@@ -575,7 +577,7 @@ export function bootZetaOffice(options = {}) {
 
     const s = document.createElement('script')
     s.src = sofficeBaseUrl + 'soffice.js'
-    s.onerror = () => { dispose(); reject(new Error('failed to load soffice.js from ' + sofficeBaseUrl)) }
+    s.onerror = () => { dispose(); reject(Object.assign(new Error('failed to load soffice.js from ' + sofficeBaseUrl), { resource: true })) }
     // On the MAIN thread the office-thread port is Module.uno_main (NOT
     // Module.zetajs, which exists only inside the office worker) and is available
     // only after soffice.js has run — so wire it in onload. (Verified against the

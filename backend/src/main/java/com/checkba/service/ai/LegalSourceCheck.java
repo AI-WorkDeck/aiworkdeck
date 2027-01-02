@@ -185,7 +185,7 @@ public final class LegalSourceCheck {
     private static final Pattern SENTENCE_END = Pattern.compile("[。！？!?\\n]|(?<!\\b(?:[Aa]rt|[Ss]ec|p\\.a|No))\\.(?=\\s)");
 
     /** 我们自己的那句提醒（{@code AssignmentTexts.legalSourceNotice}；繁体已换成简体），模型会照抄进回答：里面点着的不是要核对的内容。 */
-    private static final Pattern OWN_NOTICE = Pattern.compile("(?:未核实：下列法条或利率在能读到的文件|Not verified: no source was found in the files that could be read|请核对条文内容：回答中以下内容与本轮查到的条文原文对不上|Please check the statute text: the following details in the answer do not match)[^\\n]*");
+    private static final Pattern OWN_NOTICE = Pattern.compile("(?:未核实：下列法条或利率在能读到的文件|Not verified: no source was found in the files that could be read|请核对条文内容：回答中以下内容与本轮查到的条文|請核對條文內容：回答中以下內容與本輪查到的條文|Please check the statute text: the following details in the answer do not match|这次没能查成下列法条|These provisions could not be looked up this time)[^\\n]*");
 
     /** 文字里要核对的法条、利率和 LPR 倍数，按出现顺序；模型自己标了未核实的、合同条款、款项比例都不在内。 */
     public static List<Item> find(String text) {
@@ -236,8 +236,29 @@ public final class LegalSourceCheck {
             boolean selfVerified = LawSourceDownPolicy.claimsVerified(sent);
             // 「……第585条。（未核实）」：紧跟在句号后面的括号也算这一句；同一句既写「经核实」又写「其他条文未核实」时不算已标
             Matcher after = Pattern.compile("^.?\\s?[(（][^()（）\\n]{1,40}[)）]").matcher(s.substring(in[1], Math.min(s.length(), in[1] + 45)));
+            // 一句引了几条时，「前者未核实」只管前一条（#3050 第五轮 B6）
+            boolean sentMarked;
+            int groupCount = 1, which = 0;
+            if (h.article != null) {
+                List<String> arts = new ArrayList<>();
+                List<List<Integer>> groups = new ArrayList<>();
+                for (Hit o : hits) {
+                    if (o.article == null || o.start < in[0] || o.start >= in[1]) continue;
+                    int g = arts.indexOf(o.article);
+                    if (g < 0) { arts.add(o.article); groups.add(new ArrayList<>()); g = arts.size() - 1; }
+                    groups.get(g).add(o.start);
+                }
+                groupCount = groups.size();
+                which = arts.indexOf(h.article);
+                sentMarked = LawSourceDownPolicy.markCovers(s, in, groups, which, MARKED);
+            } else {
+                sentMarked = MARKED.matcher(sent).find();
+            }
+            // 句后括号里的「前者 / 后者」也只管它指的那条（#3050 第六轮 B4）
+            boolean trailMarked = after.find() && MARKED.matcher(after.group()).find()
+                    && LawSourceDownPolicy.trailCovers(after.group(), groupCount, which);
             if (within(notices, h.start) || noticed.indexOf(written) >= 0
-                    || (!selfVerified && (MARKED.matcher(sent).find() || after.find() && MARKED.matcher(after.group()).find()))) marked.add(item.key());
+                    || (!selfVerified && (sentMarked || trailMarked))) marked.add(item.key());
             else found.add(item);
         }
         found.removeIf(i -> marked.contains(i.key()));
@@ -303,10 +324,173 @@ public final class LegalSourceCheck {
         return List.copyOf(new java.util.LinkedHashSet<>(out.values()));
     }
 
-    /** 律师说的话：利率算出处；只有一大段贴进来的材料里的法条才算。 */
+    /**
+     * 律师说的话：利率算出处；法条一律不算——分不出贴进来的是条文原文还是律师自己的概括或主张，
+     * 按未核实处理（#3050 第八轮复核 BLOCKING 3；此前长段材料里条号后紧跟条文措辞的算出处）。
+     */
     public static Doc fromUser(String text) {
         Doc d = collect(text, false);
-        return text != null && text.length() > PASTED ? d : new Doc(Set.of(), Set.of(), Set.of(), Set.of(), d.rates(), d.lpr(), false);
+        return new Doc(Set.of(), Set.of(), Set.of(), Set.of(), d.rates(), d.lpr(), false);
+    }
+
+    // ---- 条文正文（#3050 第六轮 B1）：结果里要有这一条自己的条文措辞，只写条号、摘要、元数据都不算 ----
+
+    private static final Pattern ZH_ARTICLE_NO = Pattern.compile(
+            "第\\s*([零〇一二三四五六七八九十百千万两0-9０-９]{1,8})\\s*条(?:\\s*之\\s*([一二三四五六七八九十0-9]{1,3}))?");
+    private static final Pattern PROVISION_WORDING = Pattern.compile("应当|不得|可以|有权|的，|者，|(?i)\\b(?:shall|may|must|where)\\b");
+    /** 不是条文本身的说法：摘要、转述、元数据、链接。 */
+    private static final Pattern NOT_PROVISION = Pattern.compile(
+            "摘要|概要|概括|大意|概述|主要内容|规定了|原文|另查|请查阅|该条(?:规定|指出|明确|主要)|本条(?:规定了|主要|讲|是关于|涉及)"
+                    + "|施行日期|发布日期|公布日期|生效日期|效力级别|时效性|发布部门|制定机关|https?://|(?i:summar|see\\s+(?:art|sec))");
+    private static final Pattern PIECE_END = Pattern.compile("[。；;\\n]");
+    private static final Pattern PIECE_LEAD = Pattern.compile("^[\\s　:：，,、“\"「『\\[{]*(?:[（(][^）)\\n]{0,8}[）)])?[\\s　:：，,、“\"「『]*");
+
+    /** 省略号收住的一句是在引出下文，不是条文节选：「关于经济补偿，具体内容如下……」（#3050 第七轮 B1.3）。 */
+    private static final Pattern LEAD_IN = Pattern.compile("^(?:关于|有关|对于|涉及)|如下|具体内容|详见|见下");
+
+    /** 一句（到句号、分号或换行）是不是条文措辞；fullStop：这一句以句号或分号收住。 */
+    private static boolean provisionPiece(String piece, boolean fullStop) {
+        return provisionPiece(piece, fullStop, false);
+    }
+
+    /**
+     * needWording：这一句只靠句号收住还不够，要有条文措辞。数据库给条文用中文条号；用阿拉伯数字写条号、后面一句话，
+     * 多半是摘要或转述（「第585条 损失赔偿范围包括直接损失和可得利益。」，#3050 第七轮 B1.2）。
+     */
+    private static boolean provisionPiece(String piece, boolean fullStop, boolean needWording) {
+        String t = piece.replaceAll("【[^】\\n]{0,30}】|《[^《》\\n]{0,60}》", "");
+        t = ZH_ARTICLE_NO.matcher(t).replaceAll("");
+        t = PIECE_LEAD.matcher(t).replaceFirst("").strip();
+        // 节选到半句、以省略号收住的条文（「每满一年支付一个月工资……」）也算一句：要有逗号分句，标题式的「关于……的规定……」不算
+        if (!fullStop && (t.endsWith("…") || t.endsWith("...")) && t.indexOf('，') > 0 && !LEAD_IN.matcher(t).find()) fullStop = true;
+        if (needWording) fullStop = false;
+        return t.length() >= 8 && (fullStop || PROVISION_WORDING.matcher(t).find()) && !NOT_PROVISION.matcher(t).find()
+                && !NOTHING_FOUND.matcher(t).lookingAt() && t.indexOf('？') < 0 && t.indexOf('?') < 0;
+    }
+
+    /** 文字里有没有一句是条文措辞。 */
+    static boolean holdsProvisionText(String text) {
+        if (text == null) return false;
+        int from = 0;
+        for (Matcher e = PIECE_END.matcher(text); ; ) {
+            boolean more = e.find();
+            int to = more ? e.start() : text.length();
+            if (provisionPiece(text.substring(from, to), more && text.charAt(e.start()) != '\n')) return true;
+            if (!more) return false;
+            from = e.end();
+        }
+    }
+
+    /** 条号后面（到下一个条号前）第一句有内容的话是不是条文措辞：「第五百八十五条（现行有效）\n施行日期：…」不是。 */
+    private static boolean provisionTextAfterNumber(String after, boolean needWording) {
+        int from = 0;
+        for (Matcher e = PIECE_END.matcher(after); ; ) {
+            boolean more = e.find();
+            int to = more ? e.start() : after.length();
+            String piece = after.substring(from, to);
+            String clean = PIECE_LEAD.matcher(piece.replaceAll("【[^】\\n]{0,30}】|《[^《》\\n]{0,60}》", "")).replaceFirst("").strip();
+            if (!clean.isEmpty()) return provisionPiece(piece, more && after.charAt(e.start()) != '\n', needWording);
+            if (!more) return false;
+            from = e.end();
+        }
+    }
+
+    /** 结果里带了条文正文的中文条号（主条号）。 */
+    static Set<String> articlesWithText(String output) {
+        Set<String> out = new HashSet<>();
+        if (output == null) return out;
+        Matcher m = ZH_ARTICLE_NO.matcher(output);
+        List<int[]> spans = new ArrayList<>();
+        List<String> numbers = new ArrayList<>();
+        while (m.find()) {
+            spans.add(new int[]{m.start(), m.end()});
+            String half = m.group(1).replace('０', '0').replace('１', '1').replace('２', '2').replace('３', '3').replace('４', '4')
+                    .replace('５', '5').replace('６', '6').replace('７', '7').replace('８', '8').replace('９', '9');
+            Long n = ChineseNumerals.parse(half);
+            numbers.add(n == null ? null : String.valueOf(n));
+        }
+        for (int i = 0; i < spans.size(); i++) {
+            if (numbers.get(i) == null || out.contains(numbers.get(i))) continue;
+            int to = i + 1 < spans.size() ? spans.get(i + 1)[0] : output.length();
+            boolean arabic = output.substring(spans.get(i)[0], spans.get(i)[1]).matches("第\\s*[0-9０-９]+\\s*条.*");
+            if (provisionTextAfterNumber(output.substring(spans.get(i)[1], Math.min(to, spans.get(i)[1] + 300)), arabic)) out.add(numbers.get(i));
+        }
+        return out;
+    }
+
+    /** 只留带了条文正文的条号；结果里没有中文条号（英文判例库等）的照旧。 */
+    static Doc onlyWithText(Doc doc, String output) {
+        if (doc == null || output == null || !ZH_ARTICLE_NO.matcher(output).find()) return doc;
+        Set<String> withText = articlesWithText(output);
+        java.util.function.Predicate<String> keep = a -> withText.contains(a.contains(".") ? a.substring(0, a.indexOf('.')) : a);
+        Set<String> cites = new HashSet<>();
+        for (String c : doc.cites()) if (keep.test(c.substring(c.lastIndexOf('#') + 1))) cites.add(c);
+        Set<String> articles = new HashSet<>();
+        for (String a : doc.articles()) if (keep.test(a)) articles.add(a);
+        Set<Range> ranges = new HashSet<>();
+        for (Range r : doc.ranges()) if (withText.contains(String.valueOf(r.from())) && withText.contains(String.valueOf(r.to()))) ranges.add(r);
+        return new Doc(cites, doc.laws(), articles, ranges, doc.rates(), doc.lpr(), doc.authority());
+    }
+
+    /** 官方法律网页：只认带了条文正文的条号，网页只列条号、目录的不算（#3050 第六轮 B1）。 */
+    public static Doc fromOfficialPage(String output) {
+        return onlyWithText(collect(output, true), output);
+    }
+
+    /**
+     * 单条查询：所查的那一条自己（条号后面到下一个条号前）有没有条文措辞——查第584条回来「第五百八十四条」
+     * 加第五百八十五条的正文不算查到（#3050 第七轮 B1.1）。结果里没有中文条号、或参数里的条号读不出来时看整段。
+     */
+    static boolean requestedArticleHasText(String argsJson, String output) {
+        Long n = null;
+        try {
+            String number = cn.hutool.json.JSONUtil.parseObj(argsJson).getStr("number", "").strip()
+                    .replaceAll("^第\\s*|\\s*条.*$", "").replaceAll("(?:之|\\.).*$", "");   // 「133.1」看第133条那一块
+            n = ChineseNumerals.parse(number);
+        } catch (RuntimeException e) {
+            // 参数读不出来：看整段
+        }
+        if (n == null || output == null) return holdsProvisionText(output);
+        // 结果按条排（行首就是条号）时只看所查那一条自己的一块；条号只是句中顺带提到的（判决摘录等），照旧看整段
+        Set<String> headed = new HashSet<>();
+        for (Matcher h = ARTICLE_LINE.matcher(output); h.find(); ) {
+            Long k = ChineseNumerals.parse(fullWidthDigits(h.group(1)));
+            if (k != null) headed.add(String.valueOf(k));
+        }
+        // 没有行首条号：别的条号后面那一段不算，只看剩下的——查第584条回来「第五百八十四条，另见第五百八十五条 …」
+        // 借不到第585条的正文（#3050 第八轮 B1）
+        if (headed.isEmpty()) return holdsProvisionText(withoutOtherArticles(output, String.valueOf(n)));
+        return headed.contains(String.valueOf(n)) && articlesWithText(output).contains(String.valueOf(n));
+    }
+
+    /** 去掉别的条号起、到下一个条号前的那几段；所查的条号与条号前的文字留着。 */
+    private static String withoutOtherArticles(String output, String number) {
+        StringBuilder kept = new StringBuilder();
+        int from = 0;
+        boolean skipping = false;
+        for (Matcher m = ZH_ARTICLE_NO.matcher(output); m.find(); ) {
+            if (!skipping) kept.append(output, from, m.start());
+            Long k = ChineseNumerals.parse(fullWidthDigits(m.group(1)));
+            skipping = k == null || !String.valueOf(k).equals(number);
+            if (!skipping) kept.append(output, m.start(), m.end());
+            else kept.append('\n');
+            from = m.end();
+        }
+        if (!skipping) kept.append(output.substring(from));
+        return kept.toString();
+    }
+
+    /**
+     * 行首（可带【…】抬头、《法名》）的条号。空白只在各自的记号后面、不跨行：三段能跨行的空白挨在一起，空行多时会回退得极慢；
+     * 【…】或《…》后面换行再写「第N条」的，那一行自己就以条号开头，照样认得出。
+     */
+    private static final Pattern ARTICLE_LINE = Pattern.compile(
+            "(?m)^[ \\t　]*(?:【[^】\\n]{0,30}】[ \\t　]*)?(?:《[^《》\\n]{0,60}》[ \\t　]*)?第\\s*([零〇一二三四五六七八九十百千万两0-9０-９]{1,8})\\s*条");
+
+    private static String fullWidthDigits(String s) {
+        StringBuilder b = new StringBuilder(s.length());
+        for (char c : s.toCharArray()) b.append(c >= '０' && c <= '９' ? (char) ('0' + (c - '０')) : c);
+        return b.toString();
     }
 
     /** 法律数据库工具的结果；没查到、不可用时返回 null——那时回执里的条号只是把查询词又念了一遍。 */
@@ -320,24 +504,361 @@ public final class LegalSourceCheck {
             // 截断了的 JSON：按正文看
         }
         if (!holdsText(json == null ? head : json)) return null;
+        // 单条查询：结果里要有一句条文措辞；只回来一个「第五百八十四条」、施行日期这类的不算查到（#3050 第六轮 B1）
+        if ("get_law_article".equals(tool) && !requestedArticleHasText(argsJson, output)) return null;
         if ("get_law_article".equals(tool)) try {
             var args = cn.hutool.json.JSONUtil.parseObj(argsJson);
             String title = args.getStr("title", "").replaceAll("[《》]", "").strip();
             String number = args.getStr("number", "").strip().replaceAll("^第|条$", "");
             if (!title.isEmpty() && !number.isEmpty()) {
-                // 只把本次实际查到的这一条记成法条出处，不把正文里偶然交叉引用的别条当成已查到（#2881）；正文里的利率/LPR仍保留
-                Doc queried = collect("《" + title + "》第" + number + "条", true);
-                Doc body = collect(output, true);
-                return new Doc(queried.cites(), queried.laws(), queried.articles(), queried.ranges(), body.rates(), body.lpr(), true);
+                // 只把本次实际查到的这一条记成法条出处，不把正文里偶然交叉引用的别条当成已查到（#2881）。
+                // 法名取回执里这一条自己的抬头（「《中华人民共和国民法典》第一千零八十二条」，录下的真实回执就这样写），
+                // 要与所查的法名对上；没写法名、写的是别的法，都不算出处，不拿请求参数补（#2924 r11 BLOCKING 1）。
+                // 所查的法名比不了（英文名没有对应的中文）、条号读不出来：分不清，不算出处（#2924 r12 BLOCKING 1、4）
+                String law = norm(title);
+                String key = queriedArticleKey(number);
+                if (ascii(law) || key == null) return null;
+                // 回执里有几条记录时只认法名与条号都对上的那一条，利率、LPR 也只从这一条里取（#2924 r12 BLOCKING 3）
+                String record = matchingRecord(law, key, output);
+                if (record == null || !requestedArticleHasText(argsJson, record)) return null;
+                Doc body = collect(record, true);
+                return new Doc(Set.of(law + "#" + key), Set.of(law), Set.of(key), Set.of(), body.rates(), body.lpr(), true);
             }
         } catch (RuntimeException e) {
             // 参数读不出来：只看结果正文
         }
-        return collect(output, true);
+        // 检索类结果（law_search 等）给的是摘要和片段，分不出哪句是条文原文、哪句是转述：条文一律不算出处，
+        // 只有单条查询所查那一条自己的正文算；利率、LPR、法名照旧（#3050 第八轮 B2）
+        // 例外：法宝检索给的逐条记录（law_title + article_number + article_content 三个字段，内容以同一条号开头、带条文措辞）
+        // 是数据库按字段给的条文本身，不是摘要；按字段结构认，不看措辞词表。只认 law_search，law_recognition 是识别回显不算
+        Doc all = collect(output, true);
+        Doc records = "law_search".equals(tool) && semanticSearch(argsJson) ? fromArticleRecords(output) : null;
+        if (records == null) return new Doc(Set.of(), all.laws(), Set.of(), Set.of(), all.rates(), all.lpr(), all.authority());
+        // 逐条记录只按「法名#条号」成对认：法名与条号分开记（laws + authority）的话，两条记录（《民法典》第585条、《公司法》第3条）
+        // 会让《公司法》第585条也算有出处（#2924 BLOCKING 1 裁定：条号与法名都要对上同一条记录）
+        return new Doc(records.cites(), Set.of(), records.articles(), records.ranges(), all.rates(), all.lpr(), false);
+    }
+
+    /**
+     * 回执里一条记录的抬头「《法名》第N条」「《法名》第N条之一」：在一行开头（可带「1.」「（一）」「一、」这样的序号、【…】），
+     * 在 JSON 里一个字段值的开头或 \\n 后面，或整份回执开头一个「查询结果：」这样的短标签之后。
+     * 正文中间顺带提到的「参照《民法典》第四十七条」「关联引文："《民法典》第四十七条"」不是抬头（#2924 r12 BLOCKING 1、2）。
+     * 抬头前只跳过同一行的空白，不跨行；每段空白跟在各自的记号后面，不会两段挨着回退（#2924 r12 SHOULD 1）。
+     */
+    private static final Pattern HEADED_LAW_ARTICLE = Pattern.compile(
+            "(?m)(?:\\A[\\s　]*[^\\n《》：:。，,；;“”\"]{0,12}[：:][\\s　]*"
+                    + "|(?:^|(?<=\"[ \\t]{0,4}:[ \\t]{0,4}\"|[\\[,{][ \\t]{0,4}\")|(?<=\\\\n))[ \\t　]*"
+                    + "(?:(?:\\d{1,3}[.、．)）]|[（(][一二三四五六七八九十\\d]{1,3}[)）]|[一二三四五六七八九十]{1,3}[、．.])[ \\t　]*)?"
+                    + "(?:【[^】\\n]{0,30}】[ \\t　]*)?)《([^《》\\n]{1,60})》[\\s　]*"
+                    + "第\\s*([零〇一二三四五六七八九十百千万两0-9０-９]{1,8})\\s*条(?:\\s*之\\s*([一二三四五六七八九十0-9０-９]{1,3})(?![般些切定种个]))?");
+
+    private static final Pattern QUERIED_NUMBER = Pattern.compile(
+            "第?([零〇一二三四五六七八九十百千万两0-9]{1,12})条?(?:(?:之|\\.)([一二三四五六七八九十0-9]{1,3}))?条?");
+
+    /** 请求参数里的条号：「585」「第五百八十五条」→「585」；「133.1」「第133条之一」→「133.1」。读不出来返回 null。 */
+    static String queriedArticleKey(String number) {
+        if (number == null) return null;
+        Matcher m = QUERIED_NUMBER.matcher(fullWidthDigits(number).replaceAll("[\\s　]", ""));
+        if (!m.matches()) return null;
+        return articleKey(m.group(1), m.group(2));
+    }
+
+    /** 主条号与之几拼成「133.1」；之几是 0（「585.0」）当没有；之几不小于主条号、读不出来返回 null。 */
+    private static String articleKey(String main, String sub) {
+        int n = number(fullWidthDigits(main));
+        if (n == 0) return null;
+        if (sub == null) return String.valueOf(n);
+        String s = fullWidthDigits(sub);
+        if (s.matches("0+")) return String.valueOf(n);
+        int k = number(s);
+        return k > 0 && k < n ? n + "." + k : null;
+    }
+
+    /**
+     * 单条查询的回执里法名（按 {@link #norm} 归一、{@link #sameLaw} 比较，英文名一概不认）与条号（之几也要一样）都对上的那一条记录：
+     * 从它的抬头到下一条记录的抬头。没有这样一条返回 null；别的记录写着同一条号、法名不同的，不影响这一条，也不取它的文字。
+     * 这一条前面已有别的法的抬头时也返回 null：分不清它是另一条记录，还是那部法的正文里另起一行引的（#2924 r12 BLOCKING 1）。
+     */
+    static String matchingRecord(String law, String key, String output) {
+        if (law == null || key == null || output == null || ascii(law)) return null;
+        int start = -1;
+        boolean headed = false;
+        for (Matcher m = HEADED_LAW_ARTICLE.matcher(output); m.find(); ) {
+            headed = true;
+            if (start >= 0) return output.substring(start, m.start());
+            String named = norm(m.group(1));
+            if (ascii(named) || !sameLaw(law, named)) return null;
+            if (key.equals(articleKey(m.group(2), m.group(3)))) start = m.start();
+        }
+        if (start >= 0) return output.substring(start);
+        return headed ? null : matchingEnglishRecord(law, key, output);
+    }
+
+    /** 英文记录的抬头：行首「Article 585」「Article 133-1」，可带「of the Civil Code」。 */
+    private static final Pattern EN_HEADED_ARTICLE = Pattern.compile(
+            "(?m)^[ \\t]*Article[ \\t]+(\\d{1,4})(?:-(\\d{1,3}))?\\b(?:[ \\t]+of[ \\t]+(?:the[ \\t]+)?((?:[A-Z][\\w'-]*[ \\t]+){0,8}?(?:Law|Code|Act)))?");
+
+    /**
+     * 回执里没有中文抬头时按英文记录找（#2924 r13）：没写法名的记录算所查那部法的；写了法名的，要换得成中文且是同一部。
+     * 这一条前面已有写明别的法的记录时返回 null，同中文。
+     */
+    private static String matchingEnglishRecord(String law, String key, String output) {
+        int start = -1;
+        for (Matcher m = EN_HEADED_ARTICLE.matcher(output); m.find(); ) {
+            if (start >= 0) return output.substring(start, m.start());
+            if (m.group(3) != null) {
+                String named = norm(m.group(3));
+                if (ascii(named) || !sameLaw(law, named)) return null;
+            }
+            if (key.equals(articleKey(m.group(1), m.group(2)))) start = m.start();
+        }
+        return start >= 0 ? output.substring(start) : null;
+    }
+
+    /** law_search 的语义检索（缺省）才给逐条记录；关键词检索（mode=keyword）给的是法规列表和片段。参数读不出来不算。 */
+    static boolean semanticSearch(String argsJson) {
+        return "semantic".equals(lawSearchMode(argsJson));
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper ARGS_JSON = new com.fasterxml.jackson.databind.ObjectMapper()
+            .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+
+    /** 调用参数的紧凑 JSON（一行，没有换行）；不是一个 JSON 对象时返回 null。没给参数是 "{}"。 */
+    static String compactArgs(String argsJson) {
+        if (argsJson == null || argsJson.isBlank()) return "{}";
+        try {
+            com.fasterxml.jackson.databind.JsonNode args = ARGS_JSON.readTree(argsJson);
+            return args != null && args.isObject() ? ARGS_JSON.writeValueAsString(args) : null;
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * law_search 这次调用用的检索方式：参数按 JSON 读（空白、换行、键的先后、大小写、转义写法都不影响），口径同 {@code LegalTools.law_search}：
+     * 没给参数、没给 mode、mode 为 null 或空白都是缺省的 semantic；返回 "semantic" / "keyword"。
+     * 读不出来（不是一个 JSON 对象、同一个键给了两次、mode 不是字符串、别的取值）返回 null，当作不是语义检索（#3050 第九轮复核 BLOCKING 2）。
+     * 判断检索方式只用这一个方法，别处不按文字猜。
+     */
+    static String lawSearchMode(String argsJson) {
+        if (argsJson == null || argsJson.isBlank()) return "semantic";
+        try {
+            com.fasterxml.jackson.databind.JsonNode args = ARGS_JSON.readTree(argsJson);
+            if (args == null || !args.isObject()) return null;
+            com.fasterxml.jackson.databind.JsonNode mode = args.get("mode");
+            if (mode == null || mode.isNull()) return "semantic";
+            if (!mode.isTextual()) return null;
+            String m = mode.asText().strip().toLowerCase(Locale.ROOT);
+            if (m.isEmpty()) return "semantic";
+            return "semantic".equals(m) || "keyword".equals(m) ? m : null;
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * 法宝语义检索的逐条记录（#3050 第八轮复核 BLOCKING 1）：整个回执按 JSON 读，只能是一个接一个的对象（或一个对象数组），
+     * 中间夹一句别的就整份不认；每个对象自己那一层的 law_title、article_number、article_content 三个字段齐全，
+     * 内容开头就是同一条号、后面有条文措辞，才算这一条查到了。不在文字里找字段名。
+     * 录下来的回执（pkulaw/2026-11/search_article.raw）几条记录直接拼在一起、每条末尾被截掉：
+     * 等着下一个字段名时碰到下一条的「{」或回执结束，算这一条到头了。
+     */
+    static Doc fromArticleRecords(String output) {
+        List<java.util.Map<String, Object>> records = RecordReader.read(output);
+        if (records == null) return null;
+        StringBuilder cites = new StringBuilder();
+        for (var rec : records) {
+            if (!(rec.get("law_title") instanceof String rawTitle) || !(rec.get("article_content") instanceof String rawContent)) continue;
+            String number = recordNumber(rec.get("article_number"));
+            String title = rawTitle.replaceAll("[《》]", "").strip();
+            String content = rawContent.strip();
+            Matcher head = ZH_ARTICLE_NO.matcher(content);
+            if (number == null || title.isEmpty() || title.length() > 120 || !head.lookingAt()) continue;
+            Long k = ChineseNumerals.parse(fullWidthDigits(head.group(1)));
+            if (k == null || !String.valueOf(k).equals(number) || head.group(2) != null) continue;
+            if (!holdsProvisionText(content.substring(head.end()))) continue;
+            cites.append('《').append(title).append("》第").append(k).append("条\n");
+        }
+        return cites.length() == 0 ? null : collect(cites.toString(), true);
+    }
+
+    /** "585.0"、"585"、585、585.0 都是第585条；带小数、读不出来的不算。 */
+    private static String recordNumber(Object v) {
+        String t = v instanceof String str ? str.strip() : v instanceof java.math.BigDecimal || v instanceof Long ? v.toString() : null;
+        if (t == null || !t.matches("[0-9]{1,5}(?:\\.0+)?")) return null;
+        return String.valueOf(Integer.parseInt(t.replaceAll("\\.0+$", "")));
+    }
+
+    /** 只读 JSON 的那几样东西；语法不对返回 null。值是字符串、数字（BigDecimal / Long）、布尔、null，嵌套的对象与数组只校验不留。 */
+    private static final class RecordReader {
+        private final String s;
+        private int i;
+        private boolean ended;
+
+        private RecordReader(String s) {
+            this.s = s;
+        }
+
+        static List<java.util.Map<String, Object>> read(String output) {
+            if (output == null) return null;
+            RecordReader r = new RecordReader(output.strip());
+            try {
+                return r.top();
+            } catch (IllegalStateException e) {
+                return null;
+            }
+        }
+
+        private List<java.util.Map<String, Object>> top() {
+            List<java.util.Map<String, Object>> out = new ArrayList<>();
+            ws();
+            if (peek() == '[') {
+                i++;
+                ws();
+                if (peek() == ']') return out;
+                while (true) {
+                    ws();
+                    out.add(object());
+                    if (ended) return out;
+                    ws();
+                    if (eof()) return out;
+                    char c = s.charAt(i++);
+                    if (c == ']') break;
+                    if (c != ',') throw bad();
+                }
+                ws();
+                if (!eof()) throw bad();
+                return out;
+            }
+            while (true) {
+                ws();
+                if (eof()) return out;
+                out.add(object());
+                if (ended) return out;
+                ws();
+                if (!eof() && peek() == ',') i++;
+            }
+        }
+
+        /** 一个对象；被截掉的（等字段名时碰到下一个「{」或结束）也算到头。 */
+        private java.util.Map<String, Object> object() {
+            if (peek() != '{') throw bad();
+            i++;
+            java.util.Map<String, Object> map = new java.util.LinkedHashMap<>();
+            ws();
+            if (eof()) { ended = true; return map; }
+            if (peek() == '}') { i++; return map; }
+            while (true) {
+                ws();
+                if (eof()) { ended = true; return map; }
+                if (peek() == '{') return map;
+                String key = string();
+                if (ended) return map;
+                ws();
+                if (eof()) { ended = true; return map; }
+                if (s.charAt(i++) != ':') throw bad();
+                ws();
+                Object v = value();
+                if (ended) return map;
+                if (!map.containsKey(key)) map.put(key, v);
+                ws();
+                if (eof()) { ended = true; return map; }
+                char c = s.charAt(i++);
+                if (c == '}') return map;
+                if (c != ',') throw bad();
+            }
+        }
+
+        private Object value() {
+            if (eof()) { ended = true; return null; }
+            char c = peek();
+            if (c == '"') return string();
+            if (c == '{') {
+                object();
+                return null;
+            }
+            if (c == '[') {
+                i++;
+                ws();
+                if (!eof() && peek() == ']') { i++; return null; }
+                while (true) {
+                    ws();
+                    value();
+                    if (ended) return null;
+                    ws();
+                    if (eof()) { ended = true; return null; }
+                    char d = s.charAt(i++);
+                    if (d == ']') return null;
+                    if (d != ',') throw bad();
+                }
+            }
+            for (String word : new String[]{"true", "false", "null"}) {
+                if (s.startsWith(word, i)) {
+                    i += word.length();
+                    return "true".equals(word) ? Boolean.TRUE : "false".equals(word) ? Boolean.FALSE : null;
+                }
+            }
+            Matcher m = NUMBER.matcher(s).region(i, s.length());
+            if (!m.lookingAt()) throw bad();
+            i = m.end();
+            String n = m.group();
+            return n.matches("-?[0-9]{1,18}") ? (Object) Long.parseLong(n) : new java.math.BigDecimal(n);
+        }
+
+        private String string() {
+            if (peek() != '"') throw bad();
+            i++;
+            StringBuilder b = new StringBuilder();
+            while (true) {
+                if (eof()) { ended = true; return null; }
+                char c = s.charAt(i++);
+                if (c == '"') return b.toString();
+                if (c < 0x20) throw bad();
+                if (c != '\\') { b.append(c); continue; }
+                if (eof()) { ended = true; return null; }
+                char e = s.charAt(i++);
+                switch (e) {
+                    case '"', '\\', '/' -> b.append(e);
+                    case 'b' -> b.append('\b');
+                    case 'f' -> b.append('\f');
+                    case 'n' -> b.append('\n');
+                    case 'r' -> b.append('\r');
+                    case 't' -> b.append('\t');
+                    case 'u' -> {
+                        if (i + 4 > s.length()) { ended = true; return null; }
+                        String hex = s.substring(i, i + 4);
+                        if (!hex.matches("[0-9a-fA-F]{4}")) throw bad();
+                        b.append((char) Integer.parseInt(hex, 16));
+                        i += 4;
+                    }
+                    default -> throw bad();
+                }
+            }
+        }
+
+        private static final Pattern NUMBER = Pattern.compile("-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?");
+
+        private void ws() {
+            while (i < s.length() && (s.charAt(i) == ' ' || s.charAt(i) == '\n' || s.charAt(i) == '\r' || s.charAt(i) == '\t')) i++;
+        }
+
+        private boolean eof() {
+            return i >= s.length();
+        }
+
+        private char peek() {
+            if (eof()) throw bad();
+            return s.charAt(i);
+        }
+
+        private static IllegalStateException bad() {
+            return new IllegalStateException("not JSON");
+        }
     }
 
     private static final Pattern NOTHING_FOUND = Pattern.compile(
-            "未找到|没有找到|未检索到|未查到|没有查到|未查询到|查无|未命中|无相关|暂无|共返回\\s*0\\s*条|不可用(?!于)|(?i:not\\sfound|no\\s(?:results?|match|records?)|unavailable)|^null$");
+            "未找到|没有找到|未检索到|未识别到|未查到|没有查到|未查询到|查无|未命中|无相关|暂无|共返回\\s*0\\s*条|不可用(?!于)|(?i:not\\sfound|no\\s(?:results?|match|records?)|unavailable)|^null$");
     /** 长回执开头（前 160 字）明确写明 0 条结果时也算没查到，不误伤长法条正文里偶然出现的「未找到」。 */
     private static final Pattern ZERO_RESULT_HEADER = Pattern.compile(
             "(?:本次检索)?共(?:返回|检索到|找到)\\s*0\\s*条|(?i)\\b(?:returned|found)\\s+0\\s+(?:results?|cases?|articles?|items?)\\b|\\btotal\\s*[:=]\\s*0\\b");
@@ -362,8 +883,58 @@ public final class LegalSourceCheck {
                 && !t.startsWith("法规检索本次不可用")
                 && !t.startsWith("Statute lookup is unavailable")
                 && !LegalTools.isPkulawCreditsExhausted(t)
-                && !NOTHING_FOUND.matcher(t.length() < 400 ? t : t.substring(0, 30)).find()
+                && !(t.length() < 400 ? shortSaysNothing(t) : longSaysNothing(t))
                 && !ZERO_RESULT_HEADER.matcher(t.length() < 160 ? t : t.substring(0, 160)).find();
+    }
+
+    /**
+     * 短回执一般看全文；首行是条文标题（写着「第N条」）时，只看标题和紧跟着的那一句：
+     * 标题后面直接说查无（「第9999条\n未找到该条文」「第9999条：未找到」），或紧跟的那一句很短、
+     * 或在说没找到条文本身的，算没查到；法条正文里偶然出现的「未找到替代交易对手」不算（dev-board#3050）。
+     */
+    private static boolean shortSaysNothing(String t) {
+        int nl = t.indexOf('\n');
+        Matcher h = ARTICLE_HEADING.matcher(t);
+        if (!h.find() || (nl >= 0 && h.start() > nl)) return NOTHING_FOUND.matcher(t).find();
+        if (NOTHING_FOUND.matcher(t.substring(0, h.end())).find()) return true;
+        String rest = HEADING_TAIL.matcher(t.substring(h.end())).replaceFirst("");
+        int end = rest.indexOf('\n');
+        String next = (end < 0 ? rest : rest.substring(0, end)).strip();
+        return NOTHING_FOUND.matcher(rest).lookingAt() || NOTHING_FOUND_ARTICLE.matcher(next).find()
+                || (next.length() <= 20 && NOTHING_FOUND.matcher(next).find());
+    }
+
+    /**
+     * 长回执：看开头；首行是条文标题（160 字内）时，同短回执一样看标题和紧跟着的那一句——
+     * 「第9999条\n未找到该条文。」后面再跟一大段检索说明的，仍算没查到（#3050 第五轮 B5）。
+     */
+    private static boolean longSaysNothing(String t) {
+        if (NOTHING_FOUND.matcher(leadOf(t)).find()) return true;
+        int nl = t.indexOf('\n');
+        if (nl < 0 || nl > 160) return false;
+        // 条文标题在第一行，或第一行是供应商抬头、标题在第二行（#3050 第六轮 B3）
+        Matcher h = ARTICLE_HEADING.matcher(t);
+        if (!h.find() || h.start() > 160) return false;
+        int line = t.lastIndexOf('\n', h.start()) + 1;
+        // 标题前面只有抬头、空行这类没有条文的几行（160 字内）也算：「【…查询结果】\n\n《民法典》第9999条\n未找到该条文。」（#3050 第七轮 B3）
+        return (line == 0 || !holdsProvisionText(t.substring(0, line))) && shortSaysNothing(t.substring(line));
+    }
+
+    /** 标题与后文之间的空白、标点。 */
+    private static final Pattern HEADING_TAIL = Pattern.compile("^[\\s：:，,。.、\\-—）)》]*");
+    /** 说没找到的是条文本身（「未找到对应条文」「没有查到相关法条」）。 */
+    private static final Pattern NOTHING_FOUND_ARTICLE = Pattern.compile(
+            "(?:未找到|没有找到|未检索到|未查到|没有查到|未查询到|查无)[^，,。；;\\n]{0,8}(?:条文|法条|该条|本条|此条|相关|结果|记录|内容|数据)");
+
+    private static final Pattern ARTICLE_HEADING = Pattern.compile("第\\s*[0-9０-９一二三四五六七八九十百千零〇两]+\\s*条");
+
+    /**
+     * 长回执只看开头：前 30 字；首行在 160 字内结束时看整个首行（查无的说法常在首行后半句，dev-board#3050）。
+     * 没有换行或首行很长的，多半是条文正文本身，仍只看前 30 字，免得正文里的「未找到」被误判。
+     */
+    private static String leadOf(String t) {
+        int nl = t.indexOf('\n');
+        return t.substring(0, nl > 30 && nl <= 160 ? nl : 30);
     }
 
     /** 北大法宝、CourtListener、名字里写着 law / legal 的外接法律工具。 */
@@ -586,14 +1157,17 @@ public final class LegalSourceCheck {
         return t + "*";
     }
 
-    /** 说不准是不是同一部时当作是：条号已经一样了，宁可不提醒。 */
+    /**
+     * 是不是同一部法。同一种文字的名字说不准时当作是：条号已经一样了，宁可不提醒。
+     * 一边是没收录对应中文的英文名（「Companies Act」）、另一边是中文名：认不准，不算同一部（#2924 r12 BLOCKING 3、r13 必改 1）；
+     * 收录了的英文名（「Civil Code」）在 {@link #norm} 里已换成中文名。
+     */
     static boolean sameLaw(String a, String b) {
         if (a.equals(b)) return true;
+        if (english(a) != english(b)) return false;
         boolean ia = a.endsWith("*"), ib = b.endsWith("*");
         if (ia != ib) return !ia && ascii(a) || !ib && ascii(b);
         if (ia) return mayBeSame(a.substring(0, a.length() - 1), b.substring(0, b.length() - 1));
-        // 英文名没有对应中文、另一份是中文：对不上名字，认不准就当有
-        if (ascii(a) != ascii(b)) return true;
         // 《劳动合同法实施条例》不是《劳动合同法》
         return a.matches(LOWER_RANK) == b.matches(LOWER_RANK) && mayBeSame(a, b);
     }
@@ -638,6 +1212,11 @@ public final class LegalSourceCheck {
         String no = "#" + i.article();
         if (d.cites().stream().anyMatch(c -> c.endsWith(no) && sameLaw(i.law(), c.substring(0, c.length() - no.length())))) return true;
         return (d.authority() || new BigDecimal(i.article()).intValue() >= STATUTE_SIZED) && d.laws().stream().anyMatch(l -> sameLaw(i.law(), l));
+    }
+
+    /** 英文法名（只有「*」的「解释」不算）。 */
+    private static boolean english(String law) {
+        return !law.replace("*", "").isEmpty() && ascii(law);
     }
 
     private static List<Hit> rates(String s) {

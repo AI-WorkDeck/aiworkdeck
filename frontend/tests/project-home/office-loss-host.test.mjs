@@ -15,10 +15,10 @@ const findings = [{ kind: 'smartArt', count: 4, fingerprint: 'a'.repeat(64) }]
 const draft = { id: 'draft-one', revision: 1, sourceSha256: 'b'.repeat(64), findings,
   context: { actorId: 3, fileUid: 'stable-file', documentSession: 'open-one' } }
 
-function vm({ inputWrite = async () => {}, choose, persist = async () => true, copy = async () => true } = {}) {
+function vm({ inputWrite = async () => {}, choose, persist = async () => true, copy = async () => true, base = 'https://synthetic.example' } = {}) {
   const options = new Function('createInputRecorder', 'officeInputStore', 'OfficeLossDecision', 'confirmOfficeDraft', 'showDialog', 'getFileBytesUrl',
     'getCurrentUser', 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'setGlobalOverlay', body)(
-    createInputRecorder, () => ({ write: inputWrite }), OfficeLossDecision, persist, choose, id => `https://synthetic.example/api/files/${id}/download`,
+    createInputRecorder, () => ({ write: inputWrite }), OfficeLossDecision, persist, choose, id => `${base}/api/files/${id}/download`,
     () => ({ id: 3 }), null, null, null, () => {})
   const instance = { file: { id: 7, uid: 'stable-file', name: 'contract.docx' }, projectId: 9,
     _backendSaveContext: 1, $t: (key, values) => values?.items ? `${key}: ${values.items}` : key }
@@ -40,6 +40,18 @@ test('the actual host persists bytes before a two-choice default-copy dialog', a
   choice.resolve({ confirm: true, cancel: false })
   await host._officeLossDecision.whenChoiceSettled()
   assert.deepEqual(host.officeLossConsent(), [])
+})
+
+test('a web page served from the same origin as its API still gets the choice', async () => {
+  globalThis.location = { href: 'https://office.example/#/pages/project-overview/project-overview?id=9' }
+  try {
+    let asked = 0
+    const host = vm({ base: '', choose: async () => { asked++; return { confirm: false, cancel: true } } })
+    await host.handleOfficeContentLoss(Uint8Array.of(1), draft, 1)
+    await host._officeLossDecision.whenChoiceSettled()
+    assert.equal(asked, 1)
+    assert.equal(host._officeLossDecision.durable.scope, 'https://office.example/3/9/stable-file')
+  } finally { delete globalThis.location }
 })
 
 test('escape or backdrop dismissal never becomes permission to overwrite', async () => {
