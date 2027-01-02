@@ -69,6 +69,7 @@ const REFUSED = { success: false, refused: true, code: 'INPUT_NOT_TAKEN', error:
  *        asks the worker whether `count` left-button releases have been handled; resolves once the engine answers.
  *        points: where the last of them were pressed, in canvas widths (h: canvas height). missing: how many of those
  *        were on the text and have not arrived (a scrollbar or ruler never reports one); pressed: only a release is missing.
+ * @param {()=>Promise<boolean>|false} [o.confirmKey] wait for earlier host presses before sending a key
  * @param {()=>void} [o.onPressHeld] a press waits here: the keyboard must already belong to the document
  * @param {(s:{keys:boolean,click:boolean})=>void} [o.onWaiting] what is waiting here now, told on every change
  * @param {(why:string)=>void} [o.onClickLost] a waiting click was dropped
@@ -79,7 +80,7 @@ const REFUSED = { success: false, refused: true, code: 'INPUT_NOT_TAKEN', error:
  * @param {()=>object|null} [o.picture] what the canvas shows now
  * @param {(text:string)=>void} [o.onRefused] not written, and nobody waits for the answer: typed again behind a click, or from hostKey
  */
-export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, onClickLost, takeBack, onTypedEarly, onRefused, now = () => Date.now(), clock = () => performance.now(), picture = () => canvasPicture(canvas) }) {
+export function createInputOrder({ canvas, clickSeen, confirmKey, onPressHeld, onWaiting, onClickLost, takeBack, onTypedEarly, onRefused, now = () => Date.now(), clock = () => performance.now(), picture = () => canvasPicture(canvas) }) {
   const doc = canvas.ownerDocument || document
   const win = doc.defaultView || window
   const queue = []            // { run, resolve, at, key } | { mouse: { events, plain, box, late } }
@@ -142,7 +143,13 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     const key = typedAt ? { id: ++keyId, action: what.action || '', text: what.text || '', at: typedAt.at, run: command } : null
     typedAt = null
     if (key && key.at > missedAt) return Promise.resolve({ ...REFUSED })
-    if (disposed || (!queue.length && !outstanding && !holds && !lost && !pressing)) return send(command, key)
+    // Impress cannot take a key back. Let earlier host messages enter the queue before sending it.
+    const confirmation = key && confirmKey?.()
+    if (confirmation) {
+      key.pending = true
+      confirmation.then(ok => { key.pending = false; key.refused = !ok; pump() })
+    }
+    if (disposed || (!confirmation && !queue.length && !outstanding && !holds && !lost && !pressing)) return send(command, key)
     if (refusing) return Promise.resolve({ ...REFUSED })
     return new Promise((resolve, reject) => {
       queue.push({ run: command, resolve, reject, at: now(), key })
@@ -199,7 +206,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     mine.checking = false
     if (disposed) return
     if (lost === mine && !outstanding) {
-      if (r && r.success && !notArrived(r)) { lost = null; if (Number.isFinite(r.count)) seen = r.count }
+      if (r && r.success && !notArrived(r) && (!mine.verify || r.matched === true)) { lost = null; if (Number.isFinite(r.count)) seen = r.count }
       else refuseHead()
     }
     pump()
@@ -340,7 +347,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
       const head = queue[0]
       if (holds) return
       if (head.run) {
-        if (outstanding || pressing) return
+        if (outstanding || pressing || head.key?.pending) return
         if (lost) { recheck(); return }
         if (head.needs !== undefined) {
           const onDocument = reached > Math.max(head.needs, elsewhere < head.key.at ? elsewhere : -Infinity)
@@ -348,7 +355,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
           if (!onDocument || reached > head.key.at - HOST_CLOCK_MS) { queue.shift(); armWait(); head.resolve({ ...REFUSED }); continue }
         }
         queue.shift(); armWait()
-        if (typedForMissed(head.key)) { head.resolve({ ...REFUSED }); continue }
+        if (head.key?.refused || typedForMissed(head.key)) { head.resolve({ ...REFUSED }); continue }
         send(head.run, head.key).then(head.resolve, head.reject)
         continue
       }
@@ -480,6 +487,9 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     return menu && menu.open && where.length && (notArrived(r) || unsure(r, count)) ? clickAndMenu({ ...menu, after: picture(), at: where[0] }) : ''
   }
   async function ask() {
+    // A release that timed out can still increment the next count. Check the engine press too.
+    const verify = !!lost && !lost.gone
+    if (verify && points.length) points[points.length - 1].verify = true
     const id = ++askId, at = now(), before = seen, count = seen + outstanding, where = points.slice()
     let r = null, answeredAt = null
     for (;;) {
@@ -500,7 +510,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     outstanding = 0
     points = []
     if (r && Number.isFinite(r.count)) seen = r.count
-    if (r && r.success && notArrived(r)) lost = { count, points: where }
+    if ((verify && r?.matched !== true) || (r && r.success && notArrived(r))) lost = { count, points: where, verify }
     else if (seen > before) {
       // A busy engine may have received the press only now. Its double-click clock starts there.
       lastDown.at = now()

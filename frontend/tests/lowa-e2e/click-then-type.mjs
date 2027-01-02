@@ -653,6 +653,21 @@ try {
     })
   }
   restore = async () => { await toQt({}); await settle() }
+  await check('Word: a very late first click cannot confirm a missing second click', async () => {
+    await track(false); await exec('ui_command', { name: 'select_all' })
+    await exec('replace_selection', { text: LINES.join('\n') }); await settle()
+    const from = await locate('charlie'), to = await locate('foxtrot')
+    const before = await body()
+    await told(); await toQt({ late: 2650 }); await click(from); await pause(250)
+    await toQt({ drop: true }); await click(to); await page.keyboard.type('zjaz', { delay: 20 })
+    await pause(5200); await toQt({})
+    const after = await body(), notices = await told()
+    console.log('late first click', after, notices)
+    await click(to); await settle()
+    assert.equal(after, before)
+    assert.deepEqual(notices, Array.from('zjaz', k => 'input-error:' + k))
+    assert.equal(await reopenDisk('late.docx', async run => (await run('debug_state')).body), before)
+  })
   await check('Word: after a lost click the next press owns the first letter through disk reopen', async () => {
     await track(false); await exec('ui_command', { name: 'select_all' })
     await exec('replace_selection', { text: LINES.join('\n') }); await settle()
@@ -768,24 +783,38 @@ try {
   await check('PPT: a word that is on the last slide only', async () => assert.ok(pages.length > 1 && last, JSON.stringify(pages).slice(0, 300)))
   await scrolls('PPT', { keyword: last, at: p1, keys: 'nnmm', read: async () => { const n = Number.parseInt((await exec('debug_view', { n: 1 })).v), all = await slides(); await exec('slide_goto', { slideNumber: n }); return JSON.stringify(all) }, top: () => exec('slide_goto', { slideNumber: 1 }) })
   await check('PPT: the engine knows which clicks it reports', async () => { await hits(GRID, []) })
-  await check('PPT: host key before missed press names the letter left in the old box through disk reopen', async () => {
+  await check('PPT: host key before missed press leaves the old box intact through disk reopen', async () => {
     await load('case-report.pptx', fs.readFileSync(E + 'case-report.pptx')); await settle()
     const title = async (run = exec) => (await run('slide_get_page', { slideNumber: 1 })).shapes.map(s => s.text || '')
     const before = await title()
     const box = await page.evaluate(() => { const r = document.getElementById('qtcanvas').getBoundingClientRect(); return { x: r.left + r.width * 0.45, y: r.top + r.height * 0.35 } })
     await click(box); await pause(400); await page.keyboard.type('INIT', { delay: 30 }); await pause(500); await told()
+    // Stand in for a busy host. Its reply comes behind both messages already on the way.
+    const holdReply = () => page.evaluate(() => {
+      const post = window.postMessage
+      window.postMessage = function (msg, ...args) {
+        if (msg?.type !== 'check-press') return post.call(window, msg, ...args)
+        window.postMessage = post
+        window.__pressQuery = msg.ask
+      }
+    })
+    await holdReply(); await page.keyboard.press('w'); await pause(1800)
+    assert.deepEqual(await told(), ['input-error:w'], 'no reply: nothing written')
+    await page.evaluate(() => window.postMessage({ __lo: 'lo-relay', type: 'press-checked', ask: window.__pressQuery, at: 0 }, location.origin))
+    await holdReply()
     const wall = await page.evaluate(() => Date.now())
     await pause(60); await page.keyboard.press('m'); await pause(300)
     await page.evaluate(w => window.postMessage({ __lo: 'lo-relay', type: 'host-key', key: 'x', text: 'x', at: w + 30, press: w }, location.origin), wall)
     await pause(200)
     await page.evaluate(w => window.postMessage({ __lo: 'lo-relay', type: 'press-missed', at: w }, location.origin), wall)
+    await page.evaluate(() => window.postMessage({ __lo: 'lo-relay', type: 'press-checked', ask: window.__pressQuery, at: 0 }, location.origin))
     await pause(120); await page.keyboard.type('ax', { delay: 30 }); await pause(1200)
     await exec('get_doc_kind', { settle: true, endTextEdit: true }); await pause(300)
     const after = await title(), notices = await told()
     console.log('PPT old box', after.find(t => t.includes('INIT')), notices)
-    assert.deepEqual(after.map(t => t.replace('INITm', '')), before)
-    assert.ok(after.some(t => t.includes('INITm')))
-    assert.deepEqual(notices.sort(), ['input-error:a', 'input-error:x', 'input-error:x', 'typed-early:m'])
+    assert.deepEqual(after.map(t => t.replace('INIT', '')), before)
+    assert.ok(after.some(t => t.includes('INIT')))
+    assert.deepEqual(notices.sort(), ['input-error:a', 'input-error:m', 'input-error:x', 'input-error:x'])
     assert.deepEqual(await reopenDisk('after-mask.pptx', title), after)
   })
 } finally { await browser.close(); server.close() }

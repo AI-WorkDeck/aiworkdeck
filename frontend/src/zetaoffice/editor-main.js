@@ -423,6 +423,19 @@ function relayModified(d) {
 // A key that landed on the page around the document (dev-board#3203). Its time came from another process.
 const tellKeyOwner = (ask, found) => hostTransport.send({ __lo: 'lo-relay', type: 'host-key-owner', ask, ...found })
 let takeHostKey = (msg) => { if (msg.ask) tellKeyOwner(msg.ask, {}); else refuseTyped(msg.text) }
+// The host replies on the same relay as its key and missed-press notifications.
+// A timeout must refuse the key, not send it late when an old reply arrives.
+let pressQuery = 0
+const pressAnswers = new Map()
+function confirmPress() {
+  const ask = ++pressQuery
+  return new Promise(resolve => {
+    const timer = setTimeout(() => { pressAnswers.delete(ask); resolve(false) }, 1500)
+    pressAnswers.set(ask, ok => { clearTimeout(timer); pressAnswers.delete(ask); resolve(ok) })
+    try { hostTransport.send({ __lo: 'lo-relay', type: 'check-press', ask }) }
+    catch (_) { pressAnswers.get(ask)?.(false) }
+  })
+}
 let takeMissedPress = () => {} // a press on the document that a dialog over it took; 0: no longer
 function refuseTyped(text) {
   try { hostTransport.send({ __lo: 'lo-relay', type: 'input-error', code: 'INPUT_NOT_TAKEN', refused: true, text }) } catch (_) { /* ignore */ }
@@ -521,6 +534,13 @@ try {
     if (!msg || msg.__lo !== 'lo-relay') return
     if (msg.type === 'set-theme') { applyTheme(msg.theme); applySkinTokens(msg.tokens); return }
     if (msg.type === 'cover-right') { setCoverRight(msg.px); return }
+    if (msg.type === 'press-checked' || (!focusGuard && msg.type === 'check-press')) {
+      const answer = pressAnswers.get(msg.ask)
+      if (!answer) return
+      if (msg.at) takeMissedPress(msg.at)
+      answer(msg.type === 'check-press' || msg.at === 0)
+      return
+    }
     if (msg.type === 'host-key') { takeHostKey(msg); return }
     if (msg.type === 'press-missed') { takeMissedPress(msg.at); return }
     if (msg.type === 'set-active') {
@@ -749,10 +769,12 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
     if (res && typeof res.formatPainter === 'boolean') document.documentElement.classList.toggle('lo-format-painter', res.formatPainter)
     return res
   }
+  let impress = false
   let inputRecoveryContext = null
   // Keys and clicks reach the engine on two queues; this keeps them in the order the user made them.
   const inputOrder = createInputOrder({
     canvas: document.getElementById('qtcanvas'),
+    confirmKey: () => impress && confirmPress(),
     clickSeen: (count, points) => executeWithReview('get_click_seen', { count, points }),
     onPressHeld: () => {
       if (overlay?.isComposing?.()) overlay.element.blur() // the open composition was typed before this click
@@ -812,6 +834,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       const res = action === 'find_navigate' && !params?.__agent
         ? await inputOrder.search(params?.askedAt ? here(params.askedAt) : performance.now(), send) : await send()
       if (!res && action === 'find_navigate') return { success: true, found: false, superseded: true }
+      if (action === 'load_document' && res?.success) impress = res.kind === 'impress'
       if (['load_document', 'set_selection', 'select_paragraph'].includes(action) && !params?.__agent && res?.success !== false) inputOrder.caretPlaced()
       if (action === 'set_selection' || action === 'select_paragraph' || action === 'find_navigate') {
         selectionDrag?.refreshSelection(20)

@@ -9201,6 +9201,7 @@ function hostHandlesContextMenu() {
 let mouseHeld = false;
 let mouseClickHandler = null;
 let leftPressesSeen = 0;
+let releasedPress = null, pendingPress = null;
 let leftReleasesSeen = 0;      // get_click_seen: the page keeps keys typed behind a click until the click has arrived
 // What was selected when a plain click on the text began. Writer has reported the release but may not have acted on it:
 // as long as exactly this is still selected, typing would go over it.
@@ -9242,7 +9243,7 @@ function clickedInDocument(e) {
 // How many of these clicks were on the text, the cells or the slide itself, where the engine always reports them?
 // points: in canvas widths (h: the canvas height). null: cannot tell. A ruler, a header, a scrollbar or a button
 // standing on the page does not count.
-function clicksOnDocument(points) {
+function clicksOnDocument(points, press) {
   if (!Array.isArray(points) || !mouseClickHandler || mouseClickHandler.controller !== ctrl) return null;
   const frame = ctrl.getFrame(), component = frame.getComponentWindow(), outer = frame.getContainerWindow().getPosSize();
   let text = null;
@@ -9267,6 +9268,7 @@ function clicksOnDocument(points) {
         try { shown = children[i].isVisible(); } catch (e) {}
         if (shown && x >= c.X && y >= c.Y && x < c.X + c.Width && y < c.Y + c.Height) next = { at: children[i], r: c };
       }
+      if (!next && press) return Math.hypot(x - press.x, y - press.y) <= 3;
       if (!next) return text ? same(r) : large(r) && !children.some(function (w) { return large(w.getPosSize()); }); // not the corner between the scrollbars
       at = next.at; r = next.r;
     }
@@ -9277,6 +9279,7 @@ function installMouseClickTracking(controller) {
   const previous = mouseClickHandler;
   if (previous && previous.controller === controller) return;
   mouseClickHandler = null;
+  pendingPress = releasedPress = null;
   mouseHeld = false;
   if (previous) { try { previous.controller.removeMouseClickHandler(previous.handler); } catch (e) {} }
   try {
@@ -9284,13 +9287,20 @@ function installMouseClickTracking(controller) {
       mousePressed(e) {
         mouseHeld = true;
         endTypedRun(); // a menu of the engine can change the text without any command
-        if (!e || e.Buttons === 1) leftPressesSeen++;
+        if (!e || e.Buttons === 1) {
+          leftPressesSeen++;
+          pendingPress = e ? { x: e.X, y: e.Y } : null;
+        }
         try { notePressSelection(e); } catch (err) { pressSelection = null; }
         return false;
       },
       mouseReleased(e) {
         mouseHeld = false;
-        if (!e || e.Buttons === 1 || e.Buttons === 0) leftPressesSeen = ++leftReleasesSeen;
+        if (!e || e.Buttons === 1 || e.Buttons === 0) {
+          leftPressesSeen = ++leftReleasesSeen;
+          releasedPress = pendingPress;
+          pendingPress = null;
+        }
         // a drag may well select the same text again
         if (pressSelection && e && Math.hypot(e.X - pressSelection.x, e.Y - pressSelection.y) > 3) dropPressSelection();
         if (inputHeldModel && clickedInDocument(e)) setInputHeld(false);
@@ -16361,6 +16371,11 @@ const EXEC = {
       else if (isImpressDoc()) selected = impressTextEditing();
     } catch (e) {}
     const out = { success: true, count: leftReleasesSeen, selected: selected };
+    if (points && points[points.length - 1].verify) {
+      out.matched = false;
+      try { out.matched = !!releasedPress && leftReleasesSeen >= count && clicksOnDocument(points.slice(-1), releasedPress) === 1; } catch (e) {}
+      if (!out.matched) { out.missing = 1; return out; }
+    }
     if (leftReleasesSeen < count && p.points) {
       try {
         const onText = clicksOnDocument(p.points);

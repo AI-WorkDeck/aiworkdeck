@@ -3141,6 +3141,8 @@ export default {
           else this._pointerUpAt = Date.now()
         } else if (msg.type === 'input-held') {
           this.clickToType = msg.held === true
+        } else if (msg.type === 'check-press') {
+          this._transportSend({ __lo: 'lo-relay', type: 'press-checked', ask: msg.ask, at: this._missedPress ? this._hostPressAt : 0 })
         } else if (msg.type === 'host-key-owner') {
           this.onKeyOwner(msg)
         } else if (msg.type === 'input-waiting') {

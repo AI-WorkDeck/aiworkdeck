@@ -90,7 +90,7 @@ test('a menu takes the first click, the cell clicked 250 ms later gets its own c
     now += 1100
     // The first press was on the canvas, but only the second reached Writer.
     const arrived = t.log.includes('up@90') ? 1 : 0
-    return { success: true, count: arrived, selected: false, missing: count - arrived }
+    return { success: true, count: arrived, matched: arrived > 0, selected: false, missing: count - arrived }
   } })
   t.click(7); await tick(5); now = 250
   t.click(90); const letter = t.key('n'); answer()
@@ -177,7 +177,7 @@ test('a click on the text that never reaches Writer: keys are refused, selected 
   const order = createInputOrder({ canvas: p.canvas, now: () => now, clickSeen: async (count, points = []) => {
     now += 220
     if (!dead) arrived = Math.max(arrived, count)
-    return { success: true, count: arrived, selected: false, missing: Math.max(0, points.length - (arrived - (count - points.length))) }
+    return { success: true, count: arrived, matched: arrived > 0, selected: false, missing: Math.max(0, points.length - (arrived - (count - points.length))) }
   } })
   const key = name => order.run(async () => { p.log.push(name); return { success: true } })
   p.click(7)
@@ -193,7 +193,7 @@ test('after a lost click the next press owns letters typed before its release', 
   let now = 0, drop = true
   const t = setup({ now: () => now, seen: async count => {
     now += 2100
-    return drop ? { success: true, count: 0, missing: count } : { success: true, count }
+    return drop ? { success: true, count: 0, missing: count } : { success: true, count, matched: true }
   } })
   t.click(50); await tick(10)
   drop = false
@@ -201,6 +201,34 @@ test('after a lost click the next press owns letters typed before its release', 
   t.mouse('mouseup', 300); const j = t.type('j')
   assert.deepEqual(await Promise.all([z, j]), [{ success: true }, { success: true }])
   assert.deepEqual(t.log.slice(-4), ['down@300', 'up@300', 'z', 'j'])
+  t.order.destroy()
+})
+
+test('the first release arrives after timeout and cannot confirm the next position by count alone', async () => {
+  let now = 0
+  const t = setup({ now: () => now, seen: async count => {
+    now += 2100
+    const arrived = t.log.includes('up@400') ? 1 : 0
+    return { success: true, count: arrived, missing: count - arrived }
+  } })
+  t.click(50); t.click(400)
+  assert.equal((await t.type('z')).code, 'INPUT_NOT_TAKEN')
+  assert.deepEqual(t.log, ['down@50', 'up@50', 'down@400', 'up@400'])
+  t.order.destroy()
+})
+
+test('host confirmation holds the letter before it can change a slide, and fails closed', async () => {
+  const answers = []
+  const t = setup({ confirmKey: () => new Promise(resolve => answers.push(resolve)) })
+  const first = t.type('m', 300)
+  assert.deepEqual(t.log, [])
+  t.order.pressMissed(200); answers.shift()(true)
+  assert.equal((await first).code, 'INPUT_NOT_TAKEN')
+  t.order.caretPlaced()
+  const second = t.type('x', 500)
+  answers.shift()(false)
+  assert.equal((await second).code, 'INPUT_NOT_TAKEN')
+  assert.deepEqual(t.log, [])
   t.order.destroy()
 })
 
