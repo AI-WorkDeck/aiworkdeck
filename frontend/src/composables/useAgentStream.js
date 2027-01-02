@@ -1002,6 +1002,7 @@ export function useAgentStream({ reasoningEffort = () => '' } = {}) {
         prompt, displayText = '', contentHtml = '', fileList = [], projectId,
         modelId = 'default', mode = 'AGENT', activeContext = null, assistantFileOpen = false, skillIds = [],
         submissionMode = 'steer', clientRequestId = '', askedAs = null, decisionAssistEnabled = false,
+        ownAccountProvider = null,
         _userImages = [], _userContextFiles = [],
         // X39：接着写这个中途断开的气泡（不新建用户/助手气泡，续写追加进同一个气泡）
         continueBubble = null, fileId
@@ -1132,6 +1133,7 @@ export function useAgentStream({ reasoningEffort = () => '' } = {}) {
                 displayText: displayText || null,
                 model: modelId,
                 ...(effort ? { reasoningEffort: effort } : {}),
+                ...(ownAccountProvider ? { ownAccountProvider } : {}),
                 mode: mode, // Agent 模式: ASK, PLAN, AGENT
                 submissionMode: continuingRun && submissionMode === 'queue' ? 'queue' : 'steer',
                 clientRequestId: requestId,

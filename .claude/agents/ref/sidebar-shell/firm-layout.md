@@ -68,10 +68,10 @@
 - 删的是「正在打开、还没换上来」的那条时，先取消打开，再退回屏幕上那条。
 
 ### 正在用的 AI 账户
-- `components/firm/AiAccountSwitch.vue` 用在两处：左栏底部、输入框里模型名旁边（`compact`）。状态是模块级同一份（`utils/ownAiSwitch.js`），只取一次，没人看着就不重试。
-- 读不到正在用哪个时写「AI 账户」，选着的账户用不了时标红要用户重选，两种都**绝不显示成官方**；换账户只在用户点了之后发生。
+- `components/firm/AiAccountSwitch.vue` 用在两处：左栏底部（全局默认）、输入框里模型名旁边（`compact`，按对话独立绑定）。账户清单是模块级同一份（`utils/ownAiSwitch.js`，含密钥与套餐），只取一次，没人看着就不重试；各对话的独立绑定存 `utils/conversationOwnAi.js`（走 `GET/PUT /api/ai/own-account/conversations/{id}`），切换对话 A 绝不影响同案对话 B 或并排副栏案件 B。
+- 读不到正在用哪个时写「AI 账户」，选着的账户用不了（缺密钥、套餐退出/暂停、未识别）时标红要用户重选，两种都**绝不显示成官方**；换账户只在用户点了之后发生。官方 AI 与「我的 · <供应商>」以 Obsidian Pine 底色 + 圆点清晰区分。
 - 一个都没接：左栏底部是「接入自己的 AI」，输入框旁不显示。网页版、服务器版（404）、非管理员（403）整处不显示。
-- 换成后发 `awd:ai-config-changed`；设置页存了或移除了某家发 `awd:own-ai-accounts-changed`，左下角跟着变。
+- 全局切换后发 `awd:ai-config-changed`；按对话切换只刷新本 `ChatInterface` 的模型目录与配置（带 `?conversationId=`）；设置页存了或移除了某家发 `awd:own-ai-accounts-changed`，左下角与各对话跟着变。
 
 - 套餐用量（`utils/planUsage.js`）：只在左栏底部、正在用 ChatGPT 套餐时显示，数字来自桌面端 `host.ownAi.planUsage()`。没读到、已过恢复时间、老桌面端没有这个方法：**什么都不放，不放空条**。用到 80% 起把恢复时间一直写出来，这时不画条（画了账户名会被挤成几个字母），其余放在悬停里。
 

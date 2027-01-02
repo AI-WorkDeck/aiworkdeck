@@ -9,7 +9,7 @@ const statusOf = error => Number(error && (error.status || error.statusCode)) ||
 
 /** `bridge()` 返回桌面端的 host.ownAi；没有就是网页版。 */
 export function createOwnAiSwitch({ bridge, getAccount, setActive, wrap = value => value, retryMs = 2500, setTimer = setTimeout, clearTimer = clearTimeout }) {
-  const state = wrap({ supported: false, loaded: false, busy: false, known: false, ready: false, active: null, problem: '', local: false, desktop: {}, backend: {}, delivered: true })
+  const state = wrap({ supported: false, loaded: false, busy: false, known: false, ready: false, active: null, problem: '', local: false, desktop: {}, plans: null, backend: {}, delivered: true })
   let users = 0, timer = null, run = 0
 
   const apply = data => {
@@ -32,6 +32,7 @@ export function createOwnAiSwitch({ bridge, getAccount, setActive, wrap = value 
     if (local.status === 'fulfilled' && local.value && local.value.ok) {
       state.local = true
       state.desktop = local.value.accounts || {}
+      state.plans = local.value.plans && typeof local.value.plans === 'object' ? local.value.plans : null
       state.delivered = local.value.delivered !== false
     } else state.local = false
     if (remote.status === 'fulfilled' && remote.value) { state.supported = true; apply(remote.value) }
@@ -70,20 +71,53 @@ export function createOwnAiSwitch({ bridge, getAccount, setActive, wrap = value 
 /** 换到这一行之前还缺什么：'' 能直接换，'fix' 要先去设置里补，'wait' 本机还没准备好。 */
 export function rowNeeds(row, ready) {
   if (row.isOfficial) return ''
+  if (row.isPlan) {
+    if (row.signingIn || row.program === 'checking') return 'wait'
+    if (!row.signedIn || row.problem) return 'fix'
+    return ready ? '' : 'wait'
+  }
   if (row.problem || (row.provider === 'custom' && !row.model)) return 'fix'
   return ready ? '' : 'wait'
 }
 
-/** 界面要的几样：能不能显示、有没有接过、现在用的是哪一行、菜单里有哪几行。 */
-export function describeOwnAi(state) {
-  const all = buildOwnAiRows({ desktopAccounts: state.desktop, backendAccounts: state.backend, activeProvider: state.active, ready: state.ready, activeKnown: state.known })
+/**
+ * 界面要的几样：能不能显示、有没有接过、现在用的是哪一行、菜单里有哪几行。
+ * 传入 `override`（`'official'` 或某个服务商 id）时按当前对话解析，绝不改动全局状态；
+ * 未识别或不可用的绑定绝不回退成官方 AI（fail-closed）。
+ */
+export function describeOwnAi(state, { override, overrideProblem = '' } = {}) {
+  const hasOverride = override !== undefined && override !== ''
+  const effectiveActive = hasOverride ? (override === 'official' ? null : override) : state.active
+  const activeKnown = hasOverride ? true : state.known
+  const all = buildOwnAiRows({
+    desktopAccounts: state.desktop,
+    desktopPlans: state.plans || null,
+    backendAccounts: state.backend,
+    activeProvider: effectiveActive,
+    ready: state.ready,
+    activeKnown,
+  })
   const rows = all.filter(row => row.isOfficial || row.saved || row.active)
-  const current = state.known && !state.problem ? rows.find(row => row.active) || null : null
+  const effectiveProblem = hasOverride ? overrideProblem : state.problem
+  const unknownOverride = hasOverride && effectiveActive !== null && !all.some(row => row.provider === effectiveActive)
+  const current = activeKnown && !unknownOverride && !(effectiveProblem === 'unknown_provider')
+    ? rows.find(row => row.active) || null
+    : null
+  const isOfficial = Boolean(current && current.isOfficial)
+  const isOwn = Boolean(current && !current.isOfficial)
+  const broken = activeKnown && (
+    unknownOverride
+    || Boolean(effectiveProblem)
+    || !current
+    || (state.local && !current.isOfficial && (!current.saved || !!current.problem))
+  )
   return {
     shown: state.loaded && state.supported,
-    connected: rows.length > 1 || (state.known && !!state.active),
-    // 选着的账户这一版用不了，或钥匙已经不在、读不出：要用户自己再选一个
-    broken: state.known && (!current || (state.local && !current.isOfficial && (!current.saved || !!current.problem))),
+    connected: rows.length > 1 || (activeKnown && !!effectiveActive),
+    // 选着的账户这一版用不了，或钥匙已经不在、读不出、套餐已退出：要用户自己再选一个
+    broken,
+    isOfficial,
+    isOwn,
     current,
     rows,
   }

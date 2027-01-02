@@ -56,6 +56,13 @@ public class AiChatController {
         this.visibleLabels = visibleLabels;
     }
 
+    private com.checkba.service.ai.own.ConversationAiAccountService conversationAiAccountService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setConversationAiAccountService(com.checkba.service.ai.own.ConversationAiAccountService service) {
+        this.conversationAiAccountService = service;
+    }
+
     public AiChatController(
             ProjectAiMessageService projectAiMessageService,
             AiDocxExportService aiDocxExportService,
@@ -179,6 +186,9 @@ public class AiChatController {
             return ResponseEntity.status(409).body(LangText.of("会话进行中，请先停止再删除", "Conversation is running; stop it before deleting"));
         }
         projectAiMessageService.deleteConversation(conversationId);
+        if (conversationAiAccountService != null) {
+            conversationAiAccountService.deleteForConversation(conversationId);
+        }
         return ResponseEntity.ok(java.util.Map.of("code", 0));
     }
 
@@ -261,6 +271,9 @@ public class AiChatController {
             } else {
                 newConversationId = projectAiMessageService.forkConversation(conversationId, userId);
             }
+            if (conversationAiAccountService != null) {
+                conversationAiAccountService.copyOnFork(conversationId, newConversationId, userId);
+            }
             return ResponseEntity.ok(java.util.Map.of("code", 0,
                     "data", java.util.Map.of("conversationId", newConversationId)));
         } catch (IllegalArgumentException e) {
@@ -310,6 +323,17 @@ public class AiChatController {
             // 置顶态（dev-board#796）：列表自己带这个字段，这里是给「只拿到一个会话 id」
             // 的调用方（深链、插件历史面板）的单查口径，两处取值必须同源。
             result.put("pinned", projectAiMessageService.isConversationPinned(conversationId));
+            if (conversationAiAccountService != null && conversationAiAccountService.isLocalMode()) {
+                var view = conversationAiAccountService.getForConversation(conversationId);
+                result.put("aiAccountBound", view.bound());
+                result.put("aiAccountProvider", view.bound()
+                        ? (view.provider() == null ? com.checkba.service.ai.own.OwnAiConversationScope.OFFICIAL_MARKER : view.provider())
+                        : null);
+                result.put("aiAccountEffectiveProvider", view.effectiveProvider());
+                if (view.problem() != null) {
+                    result.put("aiAccountProblem", view.problem());
+                }
+            }
 
             return ResponseEntity.ok(result);
         } catch (Exception e) {
@@ -328,9 +352,27 @@ public class AiChatController {
      * （本地档只支持 ASK），一旦答错就是把云端用户误锁成只能问答。
      * 供应商的唯一口径在工厂里，这里只做透出。
      */
+    public ResponseEntity<?> getAiConfig(String sessionId) {
+        return getAiConfig(sessionId, null);
+    }
+
     @GetMapping("/config")
     public ResponseEntity<?> getAiConfig(
-            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
+            @RequestParam(value = "conversationId", required = false) String conversationId) {
+        Long userId = AuthController.getUserIdFromSession(sessionId);
+        com.checkba.service.ai.own.OwnAiConversationScope.Binding binding = null;
+        if (conversationId != null && !conversationId.isBlank() && conversationAiAccountService != null
+                && userId != null && projectAiMessageService.canUseConversation(conversationId, userId)) {
+            binding = conversationAiAccountService.resolveBinding(conversationId);
+        }
+        if (binding != null) {
+            return com.checkba.service.ai.own.OwnAiConversationScope.call(binding, () -> buildAiConfig(userId));
+        }
+        return buildAiConfig(userId);
+    }
+
+    private ResponseEntity<?> buildAiConfig(Long userId) {
         String activeProvider = chatModelFactory.resolveProvider().name();
 
         // Return a simple map or DTO
@@ -344,8 +386,7 @@ public class AiChatController {
         // 平台通道「本产品 云端」是否可选：未连接官网账户时前端不展示该供应商。
         // server 模式多租户下密钥是 per-user 的，判据也必须按人算——机器级的答案会
         // 让没直连账户的租户看到一个选了就报错的供应商。
-        config.put("platformAiAvailable",
-                platformAiChannel.availableFor(AuthController.getUserIdFromSession(sessionId)));
+        config.put("platformAiAvailable", platformAiChannel.availableFor(userId));
         config.put("contextLimits", contextLimits());
         // 自动补全的两个审读模型：面板里的告知文案按它填，不在前端写死（patrol 20261202-2010）
         config.put("writingReviewModels", chatModelFactory.automaticWritingReviewModelNames());

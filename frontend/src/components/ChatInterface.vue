@@ -813,7 +813,9 @@
                     <view v-if="isStreaming && inputPrompt.trim() && !conversationOpening" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
                        {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                     </view>
-                    <AiAccountSwitch v-if="pane" compact :conversation-id="currentConversationId" @settings="openAiAccountSettings" />
+                    <AiAccountSwitch v-if="pane" compact :conversation-id="currentConversationId"
+                      :selected-provider="conversationSelectedProvider" :selected-problem="conversationSelectedProblem"
+                      :on-pick="pickConversationAiAccount" @settings="openAiAccountSettings" />
                     <ComposerModel v-if="pane" placement="down" :name="currentModelName" :efforts="currentModelEfforts" :effort="currentEffort" :groups="modelGroups" :current-model-id="currentModelId"
                       :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :empty-state="modelsState"
                       @open="refreshAiState" @select="selectModel" @effort="pickEffort" @retry="refreshChangedAiState" />
@@ -1090,7 +1092,9 @@
                 <view v-if="isStreaming && inputPrompt.trim() && !conversationOpening" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
                    {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                 </view>
-                <AiAccountSwitch v-if="pane" compact :conversation-id="currentConversationId" @settings="openAiAccountSettings" />
+                <AiAccountSwitch v-if="pane" compact :conversation-id="currentConversationId"
+                      :selected-provider="conversationSelectedProvider" :selected-problem="conversationSelectedProblem"
+                      :on-pick="pickConversationAiAccount" @settings="openAiAccountSettings" />
                 <ComposerModel v-if="pane" placement="up" :name="currentModelName" :efforts="currentModelEfforts" :effort="currentEffort" :groups="modelGroups" :current-model-id="currentModelId"
                   :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :empty-state="modelsState"
                   @open="refreshAiState" @select="selectModel" @effort="pickEffort" @retry="refreshChangedAiState" />
@@ -1215,7 +1219,8 @@ import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composable
 import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject, provide } from 'vue'
 import { dropChatDraft, stashChatDraft, takeChatDraft } from '@/utils/chatDraftCarry.js'
 import { askedId, lastAsked, turnState } from '@/utils/askedTurn.js'
-import { dictateLocally, probeLocalAsr, getCloudWriteHeaders, createFolder, createFile, importLocalFile, getProjectFiles, getApiBaseUrl, getAiHistory, rollbackConversation, performPptGeneration, getSkills, selectBuiltinWorkflowVersion, getCurrentUser as getCurrentUserApi, fetchAiModels, getAiConfig, cancelBackgroundTask, listPluginJobs, cancelPluginJob, getMeetingRecordings, resolveProjectFileByPath, retryMissingPptPages } from '@/services/api.js'
+import { dictateLocally, probeLocalAsr, getCloudWriteHeaders, createFolder, createFile, importLocalFile, getProjectFiles, getApiBaseUrl, getAiHistory, rollbackConversation, performPptGeneration, getSkills, selectBuiltinWorkflowVersion, getCurrentUser as getCurrentUserApi, fetchAiModels, getAiConfig, getConversationOwnAiAccount, setConversationOwnAiAccount, cancelBackgroundTask, listPluginJobs, cancelPluginJob, getMeetingRecordings, resolveProjectFileByPath, retryMissingPptPages } from '@/services/api.js'
+import { createConversationOwnAiStore, normalizeConversationBinding } from '@/utils/conversationOwnAi.js'
 import { extractOfficialImageRetryRequired, isOfficialPermitInvalid, isSwitchAccountChoice } from '@/utils/officialImageConfirm.js'
 import { ownAiProviderDisplayName } from '@/utils/ownAiAccounts.js'
 import { audioNeedingTranscription, isTranscribableMedia, transcribedAudioFileIds } from '@/utils/audioAttachment.js'
@@ -1232,6 +1237,13 @@ import KeepAsk from './AgentMessage/KeepAsk.vue'
 import AwdLoadingBlock from './AwdLoadingBlock.vue'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
 import AiAccountSwitch from './firm/AiAccountSwitch.vue'
+
+// Per-conversation AI account bindings shared across panes by conversationId (isolated per conversation).
+const conversationOwnAi = createConversationOwnAiStore({
+  getBinding: getConversationOwnAiAccount,
+  setBinding: setConversationOwnAiAccount,
+  wrap: reactive,
+})
 import ComposerModel from './chat/ComposerModel.vue'
 import DictationButton from './chat/DictationButton.vue'
 import CrossBorderConsentCard from './account/CrossBorderConsentCard.vue'
@@ -1735,6 +1747,9 @@ export default {
       // 此刻开着的那份，用户摘掉「当前文档」也照记：只用来核对编辑器指令，不发给后端
       fileId: props.activeTab?.id ?? null,
       ...options,
+      ownAccountProvider: options.ownAccountProvider !== undefined
+        ? options.ownAccountProvider
+        : (conversationSelectedProvider.value || null),
       clientRequestId,
       decisionAssistEnabled: Object.prototype.hasOwnProperty.call(options, 'decisionAssistEnabled')
         ? options.decisionAssistEnabled === true && decisionAssistState.ownerStillCurrent(options.decisionAssistOwner)
@@ -2001,6 +2016,47 @@ export default {
     // 工作台正要读的那条记录当场抹掉——恢复永远不会发生，而且一点报错都没有。
     watch(currentConversationId, (id) => { if (props.pane !== 'side') saveLastConversation(uniStorage, props.projectId, id) })
     watch(currentConversationId, (id) => emit('conversation-changed', id || null), { immediate: true })
+
+    // Per-conversation own-AI account selection (0.100.0 items 735 + 920):
+    // Each ChatInterface (main or cross-matter side pane) tracks its own conversation binding without mutating global or sibling panes.
+    const pendingOwnAccount = ref(undefined)
+    const conversationSelectedProvider = computed(() => {
+      const cid = currentConversationId.value
+      return cid ? conversationOwnAi.overrideOf(cid) : pendingOwnAccount.value
+    })
+    const conversationSelectedProblem = computed(() => {
+      const cid = currentConversationId.value
+      return cid ? conversationOwnAi.problemOf(cid) : ''
+    })
+    watch(currentConversationId, async (id, prev) => {
+      if (id && !prev && pendingOwnAccount.value !== undefined) {
+        conversationOwnAi.seed(id, pendingOwnAccount.value)
+        pendingOwnAccount.value = undefined
+        return
+      }
+      if (!id) {
+        pendingOwnAccount.value = undefined
+        return
+      }
+      pendingOwnAccount.value = undefined
+      if (props.pane) {
+        await conversationOwnAi.load(id)
+        if (currentConversationId.value === id) refreshAiState(true)
+      }
+    }, { immediate: true })
+
+    const pickConversationAiAccount = async ({ provider, conversationId }) => {
+      const targetId = conversationId || currentConversationId.value
+      const normalized = normalizeConversationBinding(provider ?? null)
+      if (!targetId) {
+        pendingOwnAccount.value = normalized
+        return true
+      }
+      await conversationOwnAi.pick(targetId, provider || null)
+      clearPersistedOwnModelId()
+      await refreshChangedAiState()
+      return true
+    }
 
     // Context Files (for drag-drop file context)
     const contextFiles = ref([])
@@ -2309,7 +2365,10 @@ export default {
       if (!availableModels.value.length) modelsState.value = 'loading'
       try {
         // Mount/account/settings refreshes are passive; only an explicit AI action asks for login.
-        const res = await fetchAiModels({ accountPrompt: false })
+        const cid = (typeof props !== 'undefined' && props && props.pane && typeof currentConversationId !== 'undefined')
+          ? (currentConversationId.value || undefined)
+          : undefined
+        const res = await fetchAiModels({ accountPrompt: false, conversationId: cid })
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         const list = Array.isArray(res?.models) ? res.models : []
         const prevIsOwnAccount = modelPriceDisplay.value?.channel === 'byok' || modelPriceDisplay.value?.channel === 'plan'
@@ -2454,7 +2513,10 @@ export default {
 
     const loadAiProvider = async (generation) => {
       try {
-        const res = await getAiConfig()
+        const cid = (typeof props !== 'undefined' && props && props.pane && typeof currentConversationId !== 'undefined')
+          ? (currentConversationId.value || undefined)
+          : undefined
+        const res = await getAiConfig({ conversationId: cid })
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         activeProvider.value = res?.activeProvider || ''
         ownAccountProvider.value = res?.ownAccountProvider || ''
@@ -4149,6 +4211,7 @@ export default {
       // New conversation detaches this panel from the old SSE. The server run keeps working
       // and remains visible from history; Stop is the explicit cancellation action.
       setConversationId(null)  // This now triggers resetSSE internally
+      pendingOwnAccount.value = undefined
       clearBubbles()           // Use composable method
       selectedSkillIds.value = [] // 手动选的技能属于这一段对话，新会话从干净状态开始
       clearAttachmentDraft()   // 附件跨轮保留只在同一段对话里成立
@@ -6679,6 +6742,9 @@ export default {
        handleInputKeydown,
        onOptionKey,
        startNewChat,
+       conversationSelectedProvider,
+       conversationSelectedProblem,
+       pickConversationAiAccount,
        loadMessages,
        formatTime,
        formatRelativeTime,

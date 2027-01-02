@@ -4,11 +4,14 @@
      一个账户都没接时，左栏底部是「接入自己的 AI」，输入框旁不显示。 -->
 <template>
   <component
-    :is="'button'" v-if="visible" ref="button" type="button" class="ai-account" :class="{ compact, broken: view.connected && view.broken }"
-    :title="view.connected ? $t('workbench.firm.switchAi') : null" :aria-haspopup="view.connected ? 'menu' : null" :aria-expanded="view.connected ? String(open) : null"
-    :aria-label="view.connected ? [$t('workbench.firm.switchAi'), label, ...usageLines].join(' · ') : null" @click="onClick"
+    :is="'button'" v-if="visible" ref="button" type="button" class="ai-account"
+    :class="{ compact, 'is-own': view.connected && view.isOwn && !view.broken, 'is-official': view.connected && view.isOfficial && !view.broken, broken: view.connected && view.broken }"
+    :title="buttonTitle" :aria-haspopup="view.connected ? 'menu' : null" :aria-expanded="view.connected ? String(open) : null"
+    :aria-label="view.connected ? [$t('workbench.firm.switchAi'), ariaAccountLabel, ...usageLines].join(' · ') : null" @click="onClick"
   >
-    <slot /><span class="ai-account-name">{{ label }}</span>
+    <slot />
+    <span v-if="compact && view.connected" class="ai-account-dot" aria-hidden="true"></span>
+    <span class="ai-account-name">{{ label }}</span>
     <span v-if="usage" class="ai-account-usage" :title="usageLines.join('\n')">
       <span v-if="!(usage.near && usage.left)" class="ai-account-meter"><span :style="{ width: usage.used + '%' }"></span></span>
       <span>{{ usage.percent }}</span><span v-if="usage.near && usage.left">{{ usage.left }}</span>
@@ -38,6 +41,7 @@ export default {
     // 预留给按对话切换自有 AI 账户（dev-board / 事项 735）：传入时按当前对话解析/切换，未传走全局账户
     conversationId: { type: String, default: null },
     selectedProvider: { type: String, default: null },
+    selectedProblem: { type: String, default: '' },
     onPick: { type: Function, default: null },
   },
   // 去设置里的 AI 一页；带服务商时直接落到那一家
@@ -47,21 +51,31 @@ export default {
   data: () => ({ open: false, state: accounts.state, reading: planUsage.state, now: Date.now() }),
   computed: {
     view() {
-      const base = describeOwnAi(this.state)
-      if (!this.selectedProvider || !base.connected) return base
-      const override = base.rows.find(row => row.provider === this.selectedProvider)
-      if (!override) return base
-      return {
-        ...base,
-        current: override,
-        rows: base.rows.map(row => ({ ...row, active: row.provider === override.provider })),
-      }
+      return describeOwnAi(this.state, {
+        override: this.selectedProvider || undefined,
+        overrideProblem: this.selectedProblem || '',
+      })
     },
     visible() { return this.view.shown && (this.view.connected || !this.compact) },
     label() {
       if (!this.view.connected) return this.$t('workbench.firm.connectAi')
-      if (this.view.current) return this.nameOf(this.view.current)
+      if (this.view.current) {
+        const name = this.nameOf(this.view.current)
+        if (this.compact && !this.view.current.isOfficial) {
+          return this.$t('workbench.firm.myAiLabel', { name })
+        }
+        return name
+      }
       return this.$t(this.view.broken ? 'workbench.firm.pickAi' : 'workbench.firm.aiAccount')
+    },
+    ariaAccountLabel() {
+      if (!this.view.current) return this.label
+      const name = this.nameOf(this.view.current)
+      return this.view.current.isOfficial ? name : this.$t('workbench.firm.myAiLabel', { name })
+    },
+    buttonTitle() {
+      if (!this.view.connected) return null
+      return [this.$t('workbench.firm.switchAi'), this.ariaAccountLabel].join(' · ')
     },
     onPlan() { return !this.compact && this.view.shown && !this.view.broken && this.view.current?.provider === USAGE_PLAN },
     usage() { return this.onPlan ? describePlanUsage(this.reading.windows, { now: this.now, locale: this.$i18n.locale }) : null },
@@ -91,18 +105,31 @@ export default {
   methods: {
     readUsage() { if (!this.compact) { this.now = Date.now(); planUsage.tick(this.onPlan) } },
     nameOf(row) { return row.isOfficial ? this.$t('admin.ownAi.officialName') : ownAiProviderDisplayName(row.provider, this.$t) },
-    // 选着它，可这台电脑上已经没有它的钥匙
+    // 选着它，可这台电脑上已经没有它的钥匙或已退出套餐
     lost(row) { return this.state.local && !row.isOfficial && !row.saved },
+    rowNote(row) {
+      if (row.isOfficial) return ''
+      if (row.problem || this.lost(row)) {
+        return this.$t(row.isPlan ? 'workbench.firm.aiNeedsSignIn' : 'workbench.firm.aiNeedsKey')
+      }
+      if (row.isPlan && row.email) return row.email
+      return this.$t('workbench.firm.myAiTag')
+    },
     onClick() {
       if (!this.view.connected) return this.$emit('settings', '')
       this.open = true
+      const ownStart = this.view.rows.findIndex(row => !row.isOfficial)
       this.$refs.menu.open({
         anchor: this.$refs.button.$el || this.$refs.button,
         label: this.$t('workbench.firm.switchAi'),
         actions: [
-          ...this.view.rows.map(row => ({
-            key: row.id, label: this.nameOf(row), checked: row.active, disabled: !row.active && rowNeeds(row, this.state.ready) === 'wait',
-            note: row.problem || this.lost(row) ? this.$t('workbench.firm.aiNeedsKey') : '',
+          ...this.view.rows.map((row, idx) => ({
+            key: row.id,
+            label: this.nameOf(row),
+            checked: row.active,
+            divided: idx === ownStart && ownStart > 0,
+            disabled: !row.active && rowNeeds(row, this.state.ready) === 'wait',
+            note: this.rowNote(row),
           })),
           { key: 'manage', label: this.$t('workbench.firm.manageAi'), divided: true },
         ],
@@ -135,15 +162,23 @@ export default {
 </script>
 
 <style scoped>
-.ai-account { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 30px; margin: 0; padding: 0 8px; border: 0; border-radius: var(--awd-radius-md); background: transparent; color: var(--awd-text-2); font: inherit; font-size: var(--awd-panel-fs); line-height: 1.4; text-align: start; cursor: pointer; transition: background-color var(--awd-motion-fast) ease; }
+.ai-account { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 30px; margin: 0; padding: 0 8px; border: 0; border-radius: var(--awd-radius-md); background: transparent; color: var(--awd-text-2); font: inherit; font-size: var(--awd-panel-fs); line-height: 1.4; text-align: start; cursor: pointer; transition: background-color var(--awd-motion-fast) ease, color var(--awd-motion-fast) ease; }
 .ai-account::after { border: 0; }
 .ai-account:hover, .ai-account[aria-expanded='true'] { background: var(--awd-surface-2); color: var(--awd-text); }
 .ai-account:focus-visible { outline: var(--awd-focus-width) solid var(--awd-accent-text); outline-offset: 1px; }
+.ai-account-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--awd-text-3); }
+.ai-account.is-official.compact { background: var(--awd-surface-2); color: var(--awd-text-2); }
+.ai-account.is-official.compact .ai-account-dot { background: var(--awd-text-3); }
+.ai-account.is-own.compact { background: var(--awd-accent-soft); color: var(--awd-accent-text); }
+.ai-account.is-own.compact:hover, .ai-account.is-own.compact[aria-expanded='true'] { background: var(--awd-accent-soft); color: var(--awd-accent-text); filter: brightness(0.97); }
+.ai-account.is-own.compact .ai-account-dot { background: var(--awd-accent); }
 .ai-account.broken { color: var(--awd-danger-text); }
+.ai-account.broken.compact { background: var(--awd-danger-soft); color: var(--awd-danger-text); }
+.ai-account.broken.compact .ai-account-dot { background: var(--awd-danger); }
 .ai-account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-account-usage { flex: none; display: flex; align-items: center; gap: 6px; margin-inline-start: auto; color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ai-account-meter { width: 48px; height: 6px; overflow: hidden; border-radius: 3px; background: var(--awd-border); }
 .ai-account-meter > span { display: block; height: 100%; border-radius: 3px; background: var(--awd-text-3); transition: width 300ms ease; }
-.ai-account.compact { flex: 0 1 auto; max-width: 140px; height: 28px; }
+.ai-account.compact { flex: 0 1 auto; max-width: 172px; height: 28px; gap: 6px; padding: 0 9px; }
 @media (prefers-reduced-motion: reduce) { .ai-account-meter > span { transition: none; } }
 </style>

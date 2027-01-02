@@ -151,11 +151,25 @@ public class OwnAiSelection {
     }
 
     /**
-     * Raw trimmed value of {@code ai.own.active} in local mode, or empty string when using official AI
-     * (or in server mode). Non-blank values include provider IDs unrecognized by this version.
+     * Global (non-conversation-scoped) trimmed value of {@code ai.own.active} in local mode,
+     * or empty string when using official AI (or in server mode).
+     */
+    public String globalRawActive() {
+        if (!localMode) return "";
+        return clean(settings.get(KEY_ACTIVE, ""));
+    }
+
+    /**
+     * Raw trimmed active own-AI provider ID in local mode, honoring any per-conversation
+     * {@link OwnAiConversationScope} override before falling back to global {@code ai.own.active}.
+     * Non-blank values include provider IDs unrecognized by this version (fail-closed).
      */
     public String rawActive() {
         if (!localMode) return "";
+        OwnAiConversationScope.Binding scoped = OwnAiConversationScope.current();
+        if (scoped != null) {
+            return scoped.isOfficial() ? "" : scoped.providerId();
+        }
         return clean(settings.get(KEY_ACTIVE, ""));
     }
 
@@ -324,42 +338,81 @@ public class OwnAiSelection {
         return new Snapshot(raw, ready, views, REASON_UNKNOWN_PROVIDER, planAuto);
     }
 
+    /**
+     * Validates that {@code rawProvider} (null/blank for Official AI, or a known own-AI provider ID)
+     * is currently selectable and ready under #3216 M1 fail-closed rules.
+     *
+     * @return {@code ""} for Official AI, or the canonical provider ID
+     */
+    public String validateSelectable(String rawProvider) {
+        if (rawProvider == null || rawProvider.isBlank()) {
+            return "";
+        }
+        OwnAiProvider provider = OwnAiProvider.fromId(rawProvider).orElseThrow(() ->
+                new SelectionException(REASON_UNKNOWN_PROVIDER,
+                        LangText.of("不支持的 AI 账户类型", "Unsupported AI provider")));
+        if (provider.isPlan()) {
+            PlanProvider pp = provider.toPlanProvider().orElseThrow();
+            if (planPrograms == null || !planPrograms.received()) {
+                throw new SelectionException(REASON_NOT_READY,
+                        LangText.of("个人 AI 套餐正在准备中，稍后重试", "Your AI plans are still loading; retry shortly"));
+            }
+            Optional<PlanErrorReason> problem = planPrograms.unusableReason(pp);
+            if (problem.isPresent()) {
+                throw selectionExceptionForPlan(problem.get());
+            }
+            return provider.id();
+        }
+        if (!accounts.received()) {
+            throw new SelectionException(REASON_NOT_READY,
+                    LangText.of("个人 AI 账户正在准备中，请稍后重试", "Your AI accounts are still loading; retry shortly"));
+        }
+        if (!hasUsableAccount(provider)) {
+            throw new SelectionException(REASON_NO_KEY,
+                    LangText.of("尚未保存该账户密钥，保存后再切换", "No saved API key for this provider"));
+        }
+        if (provider == OwnAiProvider.CUSTOM && modelOf(OwnAiProvider.CUSTOM).isBlank()) {
+            throw new SelectionException(REASON_MODEL_REQUIRED,
+                    LangText.of("请先填写自定义服务的模型名称", "Enter a model name for the custom service"));
+        }
+        return provider.id();
+    }
+
+    /**
+     * Non-throwing fail-closed usability check for a stored provider ID.
+     * Returns {@code null} when usable (or while still loading), or a reason code such as
+     * {@code unknown_provider}, {@code signed_out}, {@code not_installed}, {@code outdated},
+     * {@code broken}, {@code no_key}, or {@code model_required}.
+     */
+    public String unusableReasonForProvider(String rawProvider) {
+        String trimmed = clean(rawProvider);
+        if (trimmed.isEmpty()) return null;
+        Optional<OwnAiProvider> known = OwnAiProvider.fromId(trimmed);
+        if (known.isEmpty()) return REASON_UNKNOWN_PROVIDER;
+        OwnAiProvider provider = known.get();
+        if (provider.isPlan()) {
+            if (planPrograms == null || !planPrograms.received()) return null;
+            PlanProvider pp = provider.toPlanProvider().orElse(null);
+            if (pp == null) return REASON_UNKNOWN_PROVIDER;
+            return planPrograms.unusableReason(pp).map(r -> switch (r) {
+                case NOT_READY -> REASON_NOT_READY;
+                case NOT_INSTALLED -> REASON_NOT_INSTALLED;
+                case OUTDATED -> REASON_OUTDATED;
+                case SIGNED_OUT -> REASON_SIGNED_OUT;
+                default -> REASON_BROKEN;
+            }).orElse(null);
+        }
+        if (!accounts.received()) return null;
+        if (!hasUsableAccount(provider)) return REASON_NO_KEY;
+        if (provider == OwnAiProvider.CUSTOM && modelOf(OwnAiProvider.CUSTOM).isBlank()) {
+            return REASON_MODEL_REQUIRED;
+        }
+        return null;
+    }
+
     public Snapshot setActive(String rawProvider) {
         String previous = clean(settings.get(KEY_ACTIVE, ""));
-        final String nextActive;
-        if (rawProvider == null || rawProvider.isBlank()) {
-            nextActive = "";
-        } else {
-            OwnAiProvider provider = OwnAiProvider.fromId(rawProvider).orElseThrow(() ->
-                    new SelectionException(REASON_UNKNOWN_PROVIDER,
-                            LangText.of("不支持的 AI 账户类型", "Unsupported AI provider")));
-            if (provider.isPlan()) {
-                PlanProvider pp = provider.toPlanProvider().orElseThrow();
-                if (planPrograms == null || !planPrograms.received()) {
-                    throw new SelectionException(REASON_NOT_READY,
-                            LangText.of("个人 AI 套餐正在准备中，稍后重试", "Your AI plans are still loading; retry shortly"));
-                }
-                Optional<PlanErrorReason> problem = planPrograms.unusableReason(pp);
-                if (problem.isPresent()) {
-                    throw selectionExceptionForPlan(problem.get());
-                }
-                nextActive = provider.id();
-            } else {
-                if (!accounts.received()) {
-                    throw new SelectionException(REASON_NOT_READY,
-                            LangText.of("个人 AI 账户正在准备中，请稍后重试", "Your AI accounts are still loading; retry shortly"));
-                }
-                if (!hasUsableAccount(provider)) {
-                    throw new SelectionException(REASON_NO_KEY,
-                            LangText.of("尚未保存该账户密钥，保存后再切换", "No saved API key for this provider"));
-                }
-                if (provider == OwnAiProvider.CUSTOM && modelOf(OwnAiProvider.CUSTOM).isBlank()) {
-                    throw new SelectionException(REASON_MODEL_REQUIRED,
-                            LangText.of("请先填写自定义服务的模型名称", "Enter a model name for the custom service"));
-                }
-                nextActive = provider.id();
-            }
-        }
+        final String nextActive = validateSelectable(rawProvider);
         if (!nextActive.equals(previous)) {
             // Revoke BEFORE publishing new active provider, then publish, then revoke again.
             fireActiveChangeListeners();
