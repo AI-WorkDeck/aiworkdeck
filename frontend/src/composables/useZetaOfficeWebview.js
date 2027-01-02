@@ -31,13 +31,22 @@ import { createRelayExecutor } from './zetaOfficeRelay.js'
 
 const CHANNEL = 'lo-relay'
 
+// A guest may disappear before the host replies. Never retry a press confirmation
+// on a replacement frame. A missing reply makes the original guest refuse the key.
+function withPressReply(send) {
+  return m => {
+    if (m?.type !== 'press-checked') return send(m)
+    try { return send(m)?.catch?.(() => {}) } catch (_) { /* detached */ }
+  }
+}
+
 /**
  * Build a {send, subscribe} transport over an Electron <webview> element.
  * @param {HTMLElement} webviewEl an Electron <webview> DOM element.
  */
 export function webviewTransport(webviewEl) {
   return {
-    send: (m) => webviewEl.send(CHANNEL, m),
+    send: withPressReply(m => webviewEl.send(CHANNEL, m)),
     subscribe: (h) => {
       const f = (e) => { if (e.channel === CHANNEL) h(e.args && e.args[0]) }
       webviewEl.addEventListener('ipc-message', f)
@@ -77,10 +86,10 @@ export function createWebviewEditorExecutor(webviewEl, opts = {}) {
 export function iframeTransport(iframeEl) {
   const origin = (typeof window !== 'undefined' && window.location) ? window.location.origin : ''
   return {
-    send: (m) => {
+    send: withPressReply(m => {
       const w = iframeEl.contentWindow
       if (w) w.postMessage(m, origin)
-    },
+    }),
     subscribe: (h) => {
       const f = (e) => {
         if (e.source !== iframeEl.contentWindow) return

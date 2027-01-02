@@ -427,12 +427,17 @@ let takeHostKey = (msg) => { if (msg.ask) tellKeyOwner(msg.ask, {}); else refuse
 // A timeout must refuse the key, not send it late when an old reply arrives.
 let pressQuery = 0
 const pressAnswers = new Map()
+let cancelInputChecks = () => {}
+function cancelPressQueries() {
+  for (const answer of pressAnswers.values()) answer(false)
+  cancelInputChecks()
+}
 function confirmPress() {
   const ask = ++pressQuery
   return new Promise(resolve => {
     const timer = setTimeout(() => { pressAnswers.delete(ask); resolve(false) }, 1500)
     pressAnswers.set(ask, ok => { clearTimeout(timer); pressAnswers.delete(ask); resolve(ok) })
-    try { hostTransport.send({ __lo: 'lo-relay', type: 'check-press', ask }) }
+    try { hostTransport.send({ __lo: 'lo-relay', type: 'check-press', ask })?.catch?.(() => pressAnswers.get(ask)?.(false)) }
     catch (_) { pressAnswers.get(ask)?.(false) }
   })
 }
@@ -560,6 +565,7 @@ try {
         return
       }
       const wasActive = editorActive
+      if (!nextActive) cancelPressQueries()
       editorActive = nextActive
       editorActiveEpoch = nextActive ? incomingEpoch : 0
       if (nextActive && incomingEpoch > editorMaxEpoch) editorMaxEpoch = incomingEpoch
@@ -789,6 +795,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
     onTypedEarly: text => hostTransport.send({ __lo: 'lo-relay', type: 'typed-early', text }),
     onRefused: refuseTyped,
   })
+  cancelInputChecks = inputOrder.cancelChecks
   const HOST_KEYS = { Enter: ['insert_paragraph', { replaceSelection: true }], Backspace: ['delete_backward', {}], Delete: ['delete_forward', {}] }
   const here = wall => wall ? performance.now() - (Date.now() - wall) : -Infinity
   takeHostKey = ({ ask, key, text, at, press, focus, box }) => {
@@ -812,6 +819,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       await overlay?.typedIn?.() // names what never arrived, 1.5 s at most
       if (!(await inputOrder.emptyBy(until))) return { success: true, settled: false }
     }
+    if (action === 'load_document') cancelPressQueries()
     if (action === 'load_document' && params?.bytes !== undefined) inputRecoveryContext = params.inputRecoveryContext || null
     if (['capture_writing_context', 'accept_writing_suggestion'].includes(action) && semanticWriting?.isComposing())
       return { success: false, available: false, reason: 'composing', error: 'composing', message: '请先完成当前输入，再生成或采用建议。' }

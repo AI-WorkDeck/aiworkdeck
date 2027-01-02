@@ -32,6 +32,7 @@ import {
 
 const EDITOR_VUE = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
 const EDITOR_MAIN = readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
+const PRESS_CANCELLATION = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf('let pressQuery = 0'), EDITOR_MAIN.indexOf('function confirmPress()'))
 const OVERVIEW_VUE = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
 
 function mountOverlayInDom(opts = {}) {
@@ -554,7 +555,7 @@ function createPairedHostGuestHarness() {
     const a1 = EDITOR_MAIN.indexOf('// The app locale', a0)
     const s0 = EDITOR_MAIN.indexOf("if (msg.type === 'set-active')")
     const s1 = EDITOR_MAIN.indexOf("if (msg.type === 'paint-sync')", s0)
-    const hostSubs = []
+    const hostSubs = new Set()
     const toHost = m => {
       if (dead) return
       sentToHost.push(m)
@@ -564,14 +565,15 @@ function createPairedHostGuestHarness() {
       const canvas = gw.document.getElementById('qtcanvas')
       const fn = new Function('window', 'document', 'q', 'hostTransport', 'mk',
         EDITOR_MAIN.slice(a0, a1)
+        + PRESS_CANCELLATION
         + '\nlet activeOverlay = null;\n'
         + 'activeOverlay = mk({ onActiveRecovered(){ editorActive = true; hostTransport.send({__lo:"lo-relay",type:"active-recovered",epoch:editorActiveEpoch}) }, onStaleInput: i => hostTransport.send({__lo:"lo-relay",type:"stale-input",...i}), onCompositionAborted: i => hostTransport.send({__lo:"lo-relay",type:"composition-aborted",...i}), initialActive: editorActive });\n'
         + 'return { overlay: activeOverlay, isActive: () => editorActive, onMsg(msg){\n' + EDITOR_MAIN.slice(s0, s1) + '\n} }')
       return fn(gw, gw.document, new URLSearchParams(active ? 'active=1' : 'active=0'), { send: toHost },
         o => attachImeOverlay({ canvas, commit: t => { ops.push(['guest-commit', t]); return { success: true } }, ...o }))
     })
-    vm.subscribeHostEvents({
-      subscribe: h => { hostSubs.push(h); return () => {} },
+    const transport = {
+      subscribe: h => { hostSubs.add(h); return () => hostSubs.delete(h) },
       send: m => {
         if (dead) return
         sentToGuest.push(m)
@@ -581,9 +583,10 @@ function createPairedHostGuestHarness() {
         }
         setTimeout(() => inGuest(() => { if (!dead) swap(gw, () => guest.onMsg(m)) }), 0)
       },
-    })
+    }
+    vm.subscribeHostEvents(transport)
     return {
-      vm, el, ops, guest, sentToGuest, sentToHost, toasts,
+      vm, el, transport, ops, guest, sentToGuest, sentToHost, toasts,
       get focusCalls() { return focusCalls },
       setActive(v) {
         if (v && stallMs) {
@@ -931,7 +934,7 @@ test('an engine remount reports keys buffered before it; keys typed during the r
       const oldEpoch = e.vm._activeEpoch
       for (const ch of 'old') e.userKey(ch)
       // remountEditor up to the point where the old engine is gone; the guest of this harness plays the new one
-      const { executor, webviewEl, _transportSend: send } = e.vm
+      const { executor, webviewEl } = e.vm
       Object.assign(e.vm, { appendLog() {}, startBootTrickle() {}, mountEditor: async () => {} })
       e.vm.webviewEl = null
       const remount = e.vm.remountEditor()
@@ -942,7 +945,8 @@ test('an engine remount reports keys buffered before it; keys typed during the r
       await remount
       e.vm.statusKey = 'booting' // no desktop host here, so mounting itself fails
       e.userKey('n')
-      Object.assign(e.vm, { executor, webviewEl, _transportSend: send, statusKey: 'ready', finishDocLoad: async () => {} })
+      Object.assign(e.vm, { executor, webviewEl, statusKey: 'ready', finishDocLoad: async () => {} })
+      e.vm.subscribeHostEvents(e.transport)
       e.endStall()
       await e.vm.onEndpointReady()
       e.fromGuest({ __lo: 'lo-relay', type: 'active-ack', active: true, epoch: oldEpoch, focused: false })
@@ -991,7 +995,7 @@ for (const [how, opened] of [['check', false], ['page gone', false], ['page gone
         await new Promise(r => setTimeout(r, 60))
         if (!opened) for (const ch of 'ab') e.userKey(ch)
 
-        const { executor, webviewEl, _transportSend: send } = vm
+        const { executor, webviewEl } = vm
         const mounts = webviewEl.parentNode
         const lost = how === 'check' ? vm.finishDocLoad() : vm.onGuestProcessGone('crashed')
         e.el.blur() // the frame is gone, so the page has the keyboard
@@ -1007,7 +1011,8 @@ for (const [how, opened] of [['check', false], ['page gone', false], ['page gone
         assert.deepEqual(e.ops, [])
 
         mounts.appendChild(webviewEl)
-        Object.assign(vm, { executor, webviewEl, _transportSend: send, statusKey: 'loadingDoc' })
+        Object.assign(vm, { executor, webviewEl, statusKey: 'loadingDoc' })
+        vm.subscribeHostEvents(e.transport)
         await vm.onEndpointReady()
         assert.equal(vm.ready, true)
         cover(false)
@@ -1399,6 +1404,7 @@ test('a button outside the toolbar clicked right after a toolbar button keeps th
 test('the activation time never goes back while the page stays active, in the page and in the overlay', () => {
   const a0 = EDITOR_MAIN.indexOf("let editorActive = q.get('active')"), s0 = EDITOR_MAIN.indexOf("if (msg.type === 'set-active')")
   const src = EDITOR_MAIN.slice(a0, EDITOR_MAIN.indexOf('// The app locale', a0))
+    + PRESS_CANCELLATION
     + '\nreturn { at: () => editorActivatedAtWallMs, onMsg(msg) {' + EDITOR_MAIN.slice(s0, EDITOR_MAIN.indexOf("if (msg.type === 'paint-sync')", s0)) + '} }'
   const listeners = {}
   const win = { addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f) }, focus() {} }

@@ -9268,8 +9268,12 @@ function clicksOnDocument(points, press) {
         try { shown = children[i].isVisible(); } catch (e) {}
         if (shown && x >= c.X && y >= c.Y && x < c.X + c.Width && y < c.Y + c.Height) next = { at: children[i], r: c };
       }
-      if (!next && press) return Math.hypot(x - press.x, y - press.y) <= 3;
-      if (!next) return text ? same(r) : large(r) && !children.some(function (w) { return large(w.getPosSize()); }); // not the corner between the scrollbars
+      if (!next) {
+        const documentLeaf = text ? same(r) : large(r) && !children.some(function (w) { return large(w.getPosSize()); });
+        if (!documentLeaf || !press) return documentLeaf;
+        return !!press.source && (at === press.source || zetajs.sameUnoObject(at, press.source)) &&
+          Math.abs(x - press.x) <= 1 && Math.abs(y - press.y) <= 1;
+      }
       at = next.at; r = next.r;
     }
     return false;
@@ -9289,7 +9293,7 @@ function installMouseClickTracking(controller) {
         endTypedRun(); // a menu of the engine can change the text without any command
         if (!e || e.Buttons === 1) {
           leftPressesSeen++;
-          pendingPress = e ? { x: e.X, y: e.Y } : null;
+          pendingPress = e ? { x: e.X, y: e.Y, source: e.Source } : null;
         }
         try { notePressSelection(e); } catch (err) { pressSelection = null; }
         return false;
@@ -16362,7 +16366,18 @@ const EXEC = {
     const count = Number(p && p.count) || 0;
     const points = p && Array.isArray(p.points) && p.points.length ? p.points : null;
     const unchanged = function () { return !!points && leftReleasesSeen >= count && pressSelectionStays(points); };
-    for (let i = 0; i < 13 && (leftReleasesSeen < count || unchanged()); i++) await new Promise(function (r) { setTimeout(r, i < 3 ? 0 : 20); });
+    const verify = points && points[points.length - 1].verify;
+    let checked = -1, matched = false;
+    const misplaced = function () {
+      if (!verify) return false;
+      if (checked !== leftReleasesSeen) {
+        checked = leftReleasesSeen;
+        try { matched = !!releasedPress && clicksOnDocument(points.slice(-1), releasedPress) === 1; }
+        catch (e) { matched = false; }
+      }
+      return !matched;
+    };
+    for (let i = 0; i < 13 && (leftReleasesSeen < count || unchanged() || misplaced()); i++) await new Promise(function (r) { setTimeout(r, i < 3 ? 0 : 20); });
     if (unchanged()) return { success: true, count: leftReleasesSeen, selected: true, missing: 1 };
     let selected = true;
     try {
@@ -16371,9 +16386,8 @@ const EXEC = {
       else if (isImpressDoc()) selected = impressTextEditing();
     } catch (e) {}
     const out = { success: true, count: leftReleasesSeen, selected: selected };
-    if (points && points[points.length - 1].verify) {
-      out.matched = false;
-      try { out.matched = !!releasedPress && leftReleasesSeen >= count && clicksOnDocument(points.slice(-1), releasedPress) === 1; } catch (e) {}
+    if (verify) {
+      out.matched = leftReleasesSeen >= count && !misplaced();
       if (!out.matched) { out.missing = 1; return out; }
     }
     if (leftReleasesSeen < count && p.points) {

@@ -105,6 +105,8 @@ export function createInputOrder({ canvas, clickSeen, confirmKey, onPressHeld, o
   let holding = null          // the press being collected
   let lastDown = { at: -Infinity, x: 0, y: 0 }
   let points = []             // where the outstanding clicks were pressed
+  let unconfirmed = null      // placing a caret cannot cancel a release still in Qt
+  let lastCheck = -Infinity, guardUntil = 0, keyEpoch = 0
   let lost = null             // { count, points, gone }: the last click on the text did not reach Writer
   let pressedKeyAt = -Infinity // the last key on this page
   let menu = null             // { before, open }: the right button was used here and no click has arrived since
@@ -147,7 +149,18 @@ export function createInputOrder({ canvas, clickSeen, confirmKey, onPressHeld, o
     const confirmation = key && confirmKey?.()
     if (confirmation) {
       key.pending = true
-      confirmation.then(ok => { key.pending = false; key.refused = !ok; pump() })
+      // The host can answer before it handles a backdrop press. Hold the start of
+      // a burst, not each successive letter, while that notification crosses IPC.
+      const start = now(), epoch = keyEpoch
+      if (start - lastCheck > 250) guardUntil = start + 160
+      lastCheck = start
+      const until = guardUntil
+      const finish = ok => { key.pending = false; key.refused = !ok || epoch !== keyEpoch; pump() }
+      confirmation.then(ok => {
+        const wait = until - now()
+        if (ok && wait > 0 && epoch === keyEpoch) setTimeout(() => finish(true), wait)
+        else finish(ok)
+      }, () => finish(false))
     }
     if (disposed || (!confirmation && !queue.length && !outstanding && !holds && !lost && !pressing)) return send(command, key)
     if (refusing) return Promise.resolve({ ...REFUSED })
@@ -206,7 +219,7 @@ export function createInputOrder({ canvas, clickSeen, confirmKey, onPressHeld, o
     mine.checking = false
     if (disposed) return
     if (lost === mine && !outstanding) {
-      if (r && r.success && !notArrived(r) && (!mine.verify || r.matched === true)) { lost = null; if (Number.isFinite(r.count)) seen = r.count }
+      if (r && r.success && !notArrived(r) && (!mine.verify || r.matched === true)) { unconfirmed = null; lost = null; if (Number.isFinite(r.count)) seen = r.count }
       else refuseHead()
     }
     pump()
@@ -488,9 +501,13 @@ export function createInputOrder({ canvas, clickSeen, confirmKey, onPressHeld, o
   }
   async function ask() {
     // A release that timed out can still increment the next count. Check the engine press too.
-    const verify = !!lost && !lost.gone
+    const verify = !!unconfirmed || (!!lost && !lost.gone)
+    const last = points[points.length - 1]
+    // At the same position the coordinate check cannot distinguish two releases.
+    const overlap = unconfirmed && unconfirmed.count > seen && last?.h &&
+      Math.hypot(last.x - unconfirmed.x, last.y - unconfirmed.y) * lastDown.box[2] <= 3
     if (verify && points.length) points[points.length - 1].verify = true
-    const id = ++askId, at = now(), before = seen, count = seen + outstanding, where = points.slice()
+    const id = ++askId, at = now(), before = seen, count = seen + outstanding + (overlap ? 1 : 0), where = points.slice()
     let r = null, answeredAt = null
     for (;;) {
       try { r = await clickSeen(count, where) } catch (e) { r = null }
@@ -510,11 +527,14 @@ export function createInputOrder({ canvas, clickSeen, confirmKey, onPressHeld, o
     outstanding = 0
     points = []
     if (r && Number.isFinite(r.count)) seen = r.count
-    if ((verify && r?.matched !== true) || (r && r.success && notArrived(r))) lost = { count, points: where, verify }
+    if ((verify && r?.matched !== true) || (r && r.success && notArrived(r))) {
+      unconfirmed = { ...last, count: count - (overlap ? 1 : 0) }
+      lost = { count, points: where, verify }
+    }
     else if (seen > before) {
       // A busy engine may have received the press only now. Its double-click clock starts there.
       lastDown.at = now()
-      lost = null; menu = null
+      unconfirmed = null; lost = null; menu = null
     }
     if (!r || !r.success || unsure(r, count) || (seen < count && r.selected && now() - at > SLOW_CLICK_MS)) refuseHead()
     pump()
@@ -569,6 +589,12 @@ export function createInputOrder({ canvas, clickSeen, confirmKey, onPressHeld, o
     emptyBy,
     /** The caret was put somewhere on purpose (a file was loaded, a cell selected): no click to wait for. */
     caretPlaced,
+    cancelChecks() {
+      keyEpoch++
+      lastCheck = -Infinity
+      for (const q of queue) if (q.key?.pending !== undefined) { q.key.pending = false; q.key.refused = true }
+      pump()
+    },
     /** at: this page's event time; Infinity: the user has pressed something else since */
     pressMissed(at) {
       if (at === Infinity) { found(clock()); return }

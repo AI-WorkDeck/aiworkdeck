@@ -597,3 +597,95 @@ test('next to the engine\'s menu with Shift, or after a key closed it: refused, 
   t.keydown('Escape'); t.press()
   assert.equal((await t.type('z')).code, 'INPUT_NOT_TAKEN'); assert.ok(!t.log.includes('z')); t.order.destroy()
 })
+
+test('placing the caret does not turn a timed-out release into the next click', async () => {
+  let now = 0, arrived = 0
+  const t = setup({ now: () => now, seen: async count => {
+    now += 2100
+    return { success: true, count: arrived, missing: count - arrived }
+  } })
+  t.click(50); await tick(10)
+  t.order.caretPlaced()
+  arrived = 1; t.click(400)
+  assert.equal((await t.type('z')).code, 'INPUT_NOT_TAKEN')
+  assert.ok(!t.log.includes('z'))
+  t.order.destroy()
+})
+
+test('a host answer can precede a missed press on another channel', async () => {
+  const t = setup({ confirmKey: async () => true })
+  const p = t.type('m', 150)
+  await tick(120); t.order.pressMissed(100)
+  assert.equal((await p).code, 'INPUT_NOT_TAKEN')
+  assert.deepEqual(t.log, [])
+  t.order.destroy()
+})
+
+test('a disconnected host cannot confirm a pending slide key or break the next one', async () => {
+  let fail = true
+  const t = setup({ confirmKey: async () => { if (fail) throw Error('transport closed'); return true } })
+  assert.equal((await t.type('m')).code, 'INPUT_NOT_TAKEN')
+  fail = false
+  const old = t.type('x')
+  t.order.cancelChecks()
+  assert.equal((await old).code, 'INPUT_NOT_TAKEN')
+  assert.equal((await t.type('z')).success, true)
+  assert.deepEqual(t.log, ['z'])
+  t.order.destroy()
+})
+
+test('a failed press reply on a detached frame does not throw or affect unrelated messages', async () => {
+  const { webviewTransport, iframeTransport } = await import('../../src/composables/useZetaOfficeWebview.js')
+  const fail = () => { throw Error('detached') }
+  for (const t of [webviewTransport({ send: fail }), iframeTransport({ contentWindow: { postMessage: fail } })]) {
+    assert.doesNotThrow(() => t.send({ type: 'press-checked' }))
+    assert.throws(() => t.send({ type: 'other' }), /detached/)
+  }
+  await webviewTransport({ send: async () => fail() }).send({ type: 'press-checked' })
+})
+
+test('a matching press must belong to the same document window, and a mismatch yields before polling again', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { runInNewContext } = await import('node:vm')
+  const source = readFileSync(process.env.OFFICE_THREAD_SOURCE || new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
+  const leaf = (X, Width) => ({ getPosSize: () => ({ X, Y: 0, Width, Height: 600 }), getWindows: () => [] })
+  const side = leaf(0, 200), doc = leaf(200, 780), bar = leaf(980, 20)
+  const root = { ...leaf(0, 1000), getWindows: () => [side, doc, bar], convertPointToPixel: () => ({ X: 96 }) }
+  const ctrl = { getViewData: () => '', getFrame: () => ({ getComponentWindow: () => root, getContainerWindow: () => root }) }
+  let waits = 0
+  const ctx = {
+    ctrl, mouseClickHandler: { controller: ctrl }, leftReleasesSeen: 1, releasedPress: null,
+    isWriterDoc: () => true, readNativeCaretRect: () => true, caretWindowCache: { path: [doc] },
+    css: { util: { MeasureUnit: {} } }, zetajs: { sameUnoObject: (a, b) => a === b },
+    pressSelectionStays: () => false, setTimeout: (resolve, ms) => { waits += ms; resolve() },
+  }
+  const clicks = source.slice(source.indexOf('function clicksOnDocument('), source.indexOf('function installMouseClickTracking('))
+  const get = source.match(/async get_click_seen\(p\) \{[\s\S]*?\n  \},/)[0]
+  const seen = runInNewContext(clicks + '({ ' + get + ' }).get_click_seen', ctx)
+  const check = async (source, x, target) => {
+    ctx.releasedPress = { source, x, y: 40 }
+    return (await seen({ count: 1, points: [{ x: target / 1000, y: 0.04, h: 0.6, verify: true }] })).matched
+  }
+  assert.equal(await check(doc, 15, 215), true)
+  assert.equal(waits, 0)
+  assert.equal(await check(doc, 15, 515), false)
+  assert.ok(waits >= 100)
+  assert.equal(await check(side, 15, 215), false)
+  assert.equal(await check(bar, 5, 985), false)
+  assert.equal(await check(doc, 15, 217), false)
+})
+
+test('one late receipt cannot prove two overlapping presses after a timeout', async () => {
+  let now = 0, arrived = 0
+  const t = setup({ now: () => now, seen: async count => {
+    now += 2100
+    return { success: true, count: arrived, matched: arrived >= count, missing: count - arrived }
+  } })
+  t.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 600 })
+  t.click(50); await tick(10); t.order.caretPlaced()
+  arrived = 1; t.click(50)
+  assert.equal((await t.type('z')).code, 'INPUT_NOT_TAKEN')
+  arrived = 2; t.click(50)
+  assert.equal((await t.type('x')).success, true)
+  t.order.destroy()
+})
