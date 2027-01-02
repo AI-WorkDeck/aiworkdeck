@@ -18,7 +18,7 @@ export default {
     this._labelPageGone = true
   },
   methods: {
-    aiAtWork() { return !!this.$refs.chatInterface?.menuState?.().aiRunning },
+    aiAtWork() { return (this.openChats?.() || [this.$refs.chatInterface]).some(chat => !!chat?.menuState?.().aiRunning) },
 
     /** 对话面板报告状态变化；只认「在跑 → 停了」。 */
     noteAiFilesDone() {
@@ -42,7 +42,7 @@ export default {
       await offerLabelRemoval(id, {
         save: async fileId => {
           for (const inst of Object.values(this._libreRefs || {})) {
-            if (!inst || !inst.file || String(inst.file.id) !== String(fileId)) continue
+            if (!inst || !inst.file || inst.resting || String(inst.file.id) !== String(fileId)) continue // 收起的那份早已存好
             try {
               if (!inst.ready || inst.docLoadFailed || await inst.flushSave({ timeoutMs: 10000 }) === false || inst.dirty || inst.saving) return false
             } catch (e) { return false }

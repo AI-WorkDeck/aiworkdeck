@@ -510,6 +510,8 @@ try {
         localStorage.setItem('app_language', 'zh-CN')
         localStorage.setItem('app_language_manual', '1')
         localStorage.setItem('awd_site_preselected', '1')
+        // 全新存储会默认进「事务所」布局；这套走的是工作台，按用过的人起步
+        localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1')
         // 工作记录默认开启（dev-board#1890）：全新上下文会被当成「从没选过」，第一次进项目弹一次告知，
         // 盖住画面、挡住后续点击；录制按钮也会变成亮态，与基线不符。这里按「已经选过、关着」的用户起步。
         // 值要按 uni-h5 的存储格式写：裸 'false' 读回来是字符串，会被当成开。

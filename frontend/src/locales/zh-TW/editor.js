@@ -1274,4 +1274,6 @@ export default {
     }
   },
   quickstartEditorFailedTitle: "編輯器沒裝上，現在只能預覽",
+  resting: "電腦記憶體不夠，先收起了這份。點一下接著編輯",
+  restWaiting: "等另一邊改完",
 }

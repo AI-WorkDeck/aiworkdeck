@@ -174,6 +174,7 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
     private final String apiKey;
     private final String modelName;
     private volatile boolean oneShot;
+    private volatile String effort;
 
     public ClaudeStreamingChatModel(String apiKey, String baseUrl, String modelName, Duration timeout) {
         this.modelName = Objects.requireNonNull(modelName, "modelName");
@@ -197,6 +198,12 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
     @Override
     public String modelName() {
         return modelName;
+    }
+
+    /** The level the user picked for a normal turn; null sends none. Small requests always use low. */
+    ClaudeStreamingChatModel effort(String level) {
+        this.effort = level;
+        return this;
     }
 
     @Override
@@ -376,8 +383,9 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
             thinking.put("type", "adaptive");
             thinking.put("display", "summarized");
             thinking.putObject("block_binding").put("prefix_mismatch_behavior", "drop_block");
-            if (smallRequest) {
-                root.putObject("output_config").put("effort", "low");
+            String level = smallRequest ? "low" : effort;
+            if (level != null) {
+                root.putObject("output_config").put("effort", level);
             }
         }
 

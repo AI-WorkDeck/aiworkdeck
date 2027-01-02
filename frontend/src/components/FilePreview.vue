@@ -206,6 +206,7 @@ import { DOWNLOAD_PAGE, IS_DEFAULT_BRAND, SOURCE_URL } from '@/config/brand.js'
 import { errorText } from '@/utils/errorToast.js'
 import { getFileBytesUrl, getArchiveEntries, extractArchive } from '@/services/api.js'
 import { createSlidePreviewCache, fingerprint, renderSlideCards } from '@/composables/slidePreviewCache.js'
+import { fitDocxPreview } from '@/composables/docxPreviewFit.js'
 import { isEncryptedOoxml } from '@/utils/editorLoadFailure.js'
 import { getAuthHeaders, getSessionId } from '@/utils/auth.js'
 import { buildStreamUrl } from '@/utils/media/mediaSource.js'
@@ -776,6 +777,7 @@ export default {
           breakPages: true,
           experimental: true
         })
+        fitDocxPreview(container)
       } catch (error) {
         if (this._gone) return
         console.error('docx 本地渲染失败，落 Office 占位分支:', error)
@@ -1417,6 +1419,9 @@ export default {
   overflow: auto;
   background-color: var(--awd-surface-2);
 }
+
+/* 文件没写纸张和页边距时，docx-preview 不留白；这里补上编辑引擎用的默认值，引擎接手时版面不跳。文件写了的走行内样式，压过这里 */
+.preview-docx :deep(section.docx) { width: 612pt; min-height: 792pt; padding: 72pt; }
 
 /* 演示文稿预览：引擎渲染页做成卡片（与编辑器冷启动预览同款），无引擎时容器给 pptx-preview */
 .pptx-host :deep(.awd-slide-preview) { max-width: 960px; margin: 0 auto; padding: 16px 24px 32px;

@@ -643,6 +643,11 @@ export function getAiConversations(projectId) {
   });
 }
 
+/** 每个案件最近几条对话，一次取齐：{ 案件: { total, conversations } }，没有对话的案件不在里面 */
+export function getRecentAiConversations(limit) {
+  return request({ url: '/api/ai/conversations/recent', method: 'GET', params: { limit } });
+}
+
 // 历史列表「按标题或内容过滤」的内容部分：返回问句或回答含 q 的会话 id（patrol 20261202-0450）
 export function searchAiConversations(projectId, q) {
   return request({
@@ -932,6 +937,11 @@ export function probeLocalAsr() {
     url: '/api/asr/local/probe',
     method: 'GET'
   });
+}
+
+/** 对话框语音输入：只走本机识别。第一次要先把识别服务拉起来，慢机器上要几分钟。 */
+export function dictateLocally({ audioBase64, format }) {
+  return request({ url: '/api/asr/local/dictate', method: 'POST', data: { audioBase64, format }, timeout: 15 * 60 * 1000, logBody: false });
 }
 
 // 获取插件列表

@@ -206,6 +206,7 @@ export default {
   obSettingsNew: 'Όχι ακόμη: δημιουργία με AI',
   // 知识库方案 A（dev-board#2472）：首页提问、已核 / 待核、存入对话框
   home: 'Επιστροφή στην αρχή της βάσης',
+  noteList: 'Λίστα σημειώσεων',
   scopeTeam: 'Ομάδα · {count} άτομα',
   scopeTeamNoCount: 'Ομάδα',
   scopeSelf: 'Μόνο εσείς',

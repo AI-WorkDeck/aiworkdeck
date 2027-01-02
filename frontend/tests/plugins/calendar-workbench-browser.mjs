@@ -25,7 +25,7 @@ page.on('framenavigated',frame=>{if(frame===page.mainFrame())lifecycle.push({eve
 page.on('console',message=>{if(message.text().startsWith('[vite]'))lifecycle.push({event:message.text(),at:Date.now()})})
 if(process.env.DEBUG_CALENDAR)page.on('console',message=>console.log(message.type(),message.text()))
 await page.setViewport({width:1600,height:960})
-await page.evaluateOnNewDocument(()=>{if(window!==window.top)return;localStorage.setItem('app_language','zh-CN');localStorage.setItem('awd_app_language','zh-CN');localStorage.setItem('awd_theme','light')})
+await page.evaluateOnNewDocument(()=>{if(window!==window.top)return;localStorage.setItem('app_language','zh-CN');localStorage.setItem('awd_app_language','zh-CN'); localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1');localStorage.setItem('awd_theme','light')})
 await page.setRequestInterception(true)
 page.on('request',async req=>{
   const url=new URL(req.url()),headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET,POST,PUT,DELETE,OPTIONS'}

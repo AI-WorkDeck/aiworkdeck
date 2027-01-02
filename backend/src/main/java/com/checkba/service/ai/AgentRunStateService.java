@@ -129,6 +129,7 @@ public class AgentRunStateService {
     public void mark(String conversationId, RunStatus status, Long projectId, Long userId) {
         if (conversationId == null || status == null) return;
         states.put(conversationId, new RunState(status, clockMillis.getAsLong()));
+        steps.remove(conversationId);
         // 埋点：终态在此单点合成 ai.turn（新增终止分支只要走 mark 就自动覆盖）；
         // restore() 刻意不打点——启动回收是既有状态回放，进程内也没有未闭合轮次
         turnTracker.onStatus(conversationId, status.name());
@@ -145,6 +146,34 @@ public class AgentRunStateService {
     /** null = 不知道最近一轮是哪个模型跑的。 */
     public String turnModel(String conversationId) {
         return conversationId == null ? null : turnModels.get(conversationId);
+    }
+
+    /** 正在做的那一步：endedAt 为 0 = 还在做。 */
+    private record RunStep(String text, long endedAt) {}
+
+    /** 每会话正在做的那一步，左栏助理行的第二行用它。只在内存，这一轮一停就清掉。 */
+    private final Map<String, RunStep> steps = new ConcurrentHashMap<>();
+
+    /** 一步做完后还留这么久：多数步骤不到一秒，左栏几秒才看一次，不留就总也看不到。 */
+    private static final long STEP_LINGER_MILLIS = 10_000;
+
+    /** 工具开跑时登记：label 是给律师看的说法，file 是它碰的那份文件（不知道为 null）。label 为空 = 这一步说不清，不显示上一步。 */
+    public void beginStep(String conversationId, String label, String file) {
+        if (conversationId == null) return;
+        if (label == null || label.isBlank()) steps.remove(conversationId);
+        else steps.put(conversationId, new RunStep(file == null || file.isBlank() ? label : label + " · " + file, 0));
+    }
+
+    public void endStep(String conversationId) {
+        if (conversationId == null) return;
+        steps.computeIfPresent(conversationId, (id, step) -> new RunStep(step.text(), clockMillis.getAsLong()));
+    }
+
+    /** null = 没在跑，或这会儿没在用工具（在想、在写回答）。 */
+    public String stepOf(String conversationId) {
+        RunState state = get(conversationId);
+        RunStep step = state == null || state.status() != RunStatus.RUNNING ? null : steps.get(conversationId);
+        return step == null || step.endedAt() > 0 && clockMillis.getAsLong() - step.endedAt() > STEP_LINGER_MILLIS ? null : step.text();
     }
 
     /** 本轮组装时读到的当前文档；只留最近几个会话的，只在内存，给建议语核对名字用（dev-board#2821）。 */
@@ -196,6 +225,7 @@ public class AgentRunStateService {
             states.entrySet().removeIf(e -> e.getValue().updatedAt() < cutoff);
             turnModels.keySet().retainAll(states.keySet());
             runProjects.keySet().retainAll(states.keySet());
+            steps.keySet().retainAll(states.keySet());
             int removed = before - states.size();
             if (removed > 0) {
                 log.info("清理冷 Agent 运行状态记录 {} 条", removed);

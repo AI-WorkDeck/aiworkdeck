@@ -22,6 +22,12 @@ const errors = []
 page.on('pageerror', error => errors.push(error.message))
 const visible = selector => page.$eval(selector, el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length))
 const wait = predicate => page.waitForFunction(predicate)
+// 答完后连着的几步收在一行 .turn-work 里，收着时里面的思考和活动条不在 DOM 里：先点开，等它展完
+const openWork = async () => {
+  await wait(() => document.querySelector('.turn-work'))
+  await page.$$eval('.turn-work[aria-expanded="false"]', els => els.forEach(el => el.click()))
+  await wait(() => !document.querySelector('.turn-work[aria-expanded="false"]') && !document.querySelector('.message-list').getAnimations({ subtree: true }).some(a => a.playState === 'running' && a.effect.getTiming().iterations === 1))
+}
 try {
   await page.setViewport({ width: 420, height: 860 })
   await page.goto('http://127.0.0.1:5186')
@@ -30,7 +36,9 @@ try {
   assert.equal(await page.$('.turn-activity'), null, 'no fixed classification bar')
   assert.equal(await page.$$eval('.message-list .process-card', els => els.length), 0, 'historical execution starts collapsed')
   assert.ok(await page.$eval('.message-list', el => el.textContent.includes('第一部分') && el.textContent.includes('第二部分')), 'all historical reply segments survive')
+  assert.equal(await page.$('.activity-summary'), null, '答完的那几步先只占一行')
   const summary = '.message-row.assistant .activity-entry:not(.activity-entry--plan) .activity-summary'
+  await openWork()
   await page.click(summary)
   assert.ok(await visible('.process-card'), 'history can be expanded')
   await page.click('.tool-row')
@@ -167,7 +175,7 @@ try {
   await send('text_delta', { content: '。</final>' })
   await send('bubble_end', { status: 'finished' })
   await wait(() => !window.chatState.isStreaming)
-  const order = await page.evaluate(() => { const els = [...[...document.querySelectorAll('.message-row.assistant')].at(-1).querySelector('.root-bubble-container').children]; return els.filter(e => e.matches('.thinking-card,.activity-entry,.main-content') && !e.textContent.startsWith('计划')).map(e => e.matches('.thinking-card') ? 'thinking' : e.matches('.main-content') ? 'text' : 'execution') })
+  const order = await page.evaluate(() => { const els = [...[...document.querySelectorAll('.message-row.assistant')].at(-1).querySelectorAll('.root-bubble-container > .turn-row > .awd-fold > .awd-fold-body > .turn-entry > *')]; return els.filter(e => e.matches('.thinking-card,.activity-entry,.main-content') && !e.textContent.startsWith('计划')).map(e => e.matches('.thinking-card') ? 'thinking' : e.matches('.main-content') ? 'text' : 'execution') })
   assert.deepEqual(order, ['thinking', 'text', 'execution', 'thinking', 'text'])
   // 「用到文档」按需展示（dev-board#728）。这里是唯一能证明 computed 真的接上了 v-if 的地方：
   // 判定本身有纯函数单测，而「判定 -> 模板」这一段接线只有真渲染看得见。
@@ -590,6 +598,7 @@ try {
   assert.ok(!/<\/?(final|thinking|process|tool_code)/.test(copiedAnswer), '协议 XML 不许被复制走')
 
   // 工具卡：输出的 12px 复制图标，点了不该把刚展开的输出折叠回去。
+  await openWork()
   await page.click('.message-row.assistant .activity-entry:not(.activity-entry--plan) .activity-summary')
   await wait(() => document.querySelector('.tool-copy-btn'))
   // 调用串是内部工具说明，不放进用户操作区（854e31b79）；可核查的输出仍可复制
@@ -774,6 +783,7 @@ try {
   await page.evaluate(() => window.loadFixture('single'))
   await page.screenshot({ path: `${shots}/k11-copy-actions.png` })
   await page.screenshot({ path: '/tmp/awd-chat-646-light.png' })
+  await openWork()
   await page.focus('.thinking-card .header')
   await page.keyboard.press('Enter')
   assert.ok(await visible('.thinking-card .body'), 'keyboard can expand thinking')
@@ -785,6 +795,7 @@ try {
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
   await page.goto('http://127.0.0.1:5186/?lang=en-US')
   await wait(() => window.ready)
+  await openWork()
   assert.ok(await page.$eval('.message-list', el => el.textContent.includes('Ran 17 operations')), 'English controls interpolate')
   // 新加的四处复制 + 重新生成也必须跟着换语言（硬编码中文/英文在另一套界面里会原样露出来）
   await page.evaluate(() => { window.chatState.bubbles.at(-1).content += '\n\n```\nAlpha\n```\n' })

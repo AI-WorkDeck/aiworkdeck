@@ -31,7 +31,7 @@ try {
     if(url.pathname.startsWith('/api/') || url.origin !== `http://127.0.0.1:${server.address().port}`) return req.respond({status:200,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET,POST,PATCH,PUT,DELETE,OPTIONS','Access-Control-Allow-Headers':'*'},body:JSON.stringify({code:0,data:[]})})
     req.continue()
   })
-  await page.evaluateOnNewDocument(()=>{localStorage.setItem('awd_app_language','zh-CN')})
+  await page.evaluateOnNewDocument(()=>{localStorage.setItem('awd_app_language','zh-CN'); localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1')})
   await page.goto(`http://127.0.0.1:${server.address().port}/#/pages/project-overview/project-overview`)
   await page.waitForSelector('.page-project-overview')
   async function receipt() {

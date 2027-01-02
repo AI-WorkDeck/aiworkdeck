@@ -1274,4 +1274,6 @@ export default {
     }
   },
   quickstartEditorFailedTitle: "No se pudo instalar el editor. Por ahora solo vista previa.",
+  resting: "Falta memoria en el ordenador, así que este archivo se ha recogido por ahora. Haga clic para seguir editando",
+  restWaiting: "Esperando a que termine el otro lado",
 }

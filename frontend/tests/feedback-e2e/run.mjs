@@ -176,6 +176,8 @@ try {
     const inProject = () => page.evaluate((pid) => new RegExp('[?&]id=' + pid + '(&|$)').test(location.hash)
       && !!document.querySelector('.left-rail [title="资源管理器"]'), String(QA.projectId)).catch(() => false)
     for (let i = 0; i < 3 && !(await inProject()); i++) {
+      // 全新存储会默认进「事务所」布局；这套走的是工作台，按用过的人起步
+      await page.evaluate(() => { localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1'); localStorage.removeItem('awd_last_view_mode') })
       await page.goto(wbUrl, { waitUntil: 'domcontentloaded', timeout: 120000 })
       await page.waitForFunction((pid) => new RegExp('[?&]id=' + pid + '(&|$)').test(location.hash)
         && !!document.querySelector('.left-rail [title="资源管理器"]'), POLL(120000), String(QA.projectId)).catch(() => {})

@@ -9,6 +9,7 @@ import { createI18n } from 'vue-i18n'
 import chatZh from '../../src/locales/zh-CN/chat.js'
 import * as errors from '../../src/utils/executionErrors.js'
 import { captureChatTimeline, visibleChatTimeline, isTimelineEntryActive } from '../../src/components/AgentMessage/chatTimeline.mjs'
+import { groupTurn, runCounts } from '../../src/components/AgentMessage/turnWork.mjs'
 import { APPROVAL_PLAN_TYPES } from '../../src/components/AgentMessage/chatTurns.mjs'
 import { buildAgentStreamFactory } from '../_lib/agent-stream-factory.mjs'
 
@@ -41,7 +42,7 @@ function view(bubble, fileChanges, startFileId = null) {
   const deps = {
     inject: () => null, computed, ref, watch: () => {}, onBeforeUnmount: () => {},
     t: (key, named, n) => i18n.global.t(key, named || {}, n), defineProps: () => ({ bubble, isLatest: true, fileChanges, startFileId }), defineEmits: () => () => {},
-    visibleChatTimeline, isTimelineEntryActive, APPROVAL_PLAN_TYPES, toolDisplayName: () => '编辑', ...errors,
+    visibleChatTimeline, isTimelineEntryActive, APPROVAL_PLAN_TYPES, toolDisplayName: () => '编辑', groupTurn, runCounts, ...errors,
   }
   const api = new Function(...Object.keys(deps), body
     + '\nreturn { timeline, activityLabel, fileEditNote, notice: typeof writeNotice === "undefined" ? null : writeNotice.value }')(...Object.values(deps))

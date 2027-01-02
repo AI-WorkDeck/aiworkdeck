@@ -53,6 +53,7 @@ try {
     localStorage.setItem('checkba_user', JSON.stringify({ type: 'object', data: { id: 7, username: 'synthetic', role: 'USER' } }))
     localStorage.setItem('app_language', 'zh-CN')
     localStorage.setItem('awd_app_language', 'zh-CN')
+    localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1')
   })
   console.log('Loading synthetic workbench')
   await page.goto(base + '/#/pages/project-overview/project-overview?id=42', { waitUntil: 'networkidle0', timeout: 90000 })

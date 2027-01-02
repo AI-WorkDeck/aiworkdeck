@@ -67,6 +67,7 @@ class AiChatControllerConversationsLocalModeTest {
         com.checkba.service.ai.AgentRunStateService agentRunStateService =
                 mock(com.checkba.service.ai.AgentRunStateService.class);
         when(agentRunStateService.statusName(any())).thenReturn(null);
+        when(agentRunStateService.stepOf("c-1")).thenReturn("查找资料");
 
         AiChatController controller = new AiChatController(
                 projectAiMessageService,
@@ -82,6 +83,7 @@ class AiChatControllerConversationsLocalModeTest {
 
         assertFalse(result.isEmpty(), "local-mode 下无 session 头也应能拿到本机用户名下的已有会话");
         assertEquals("c-1", result.get(0).get("conversationId"));
+        assertEquals("查找资料", result.get(0).get("runStep"), "左栏助理行要用正在做的那一步");
         verify(projectAiMessageService).listConversations(42L, 99L);
     }
 }

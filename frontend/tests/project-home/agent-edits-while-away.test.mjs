@@ -31,7 +31,7 @@ class Conversation {
     link.push = text => { if (link.open) controller.enqueue(new TextEncoder().encode(text)) }
     signal?.addEventListener('abort', link.close, { once: true })
     this.link = link
-    link.push('event:connected\ndata:Connection established run-1\n\n')
+    link.push('event:connected\ndata:Connection established ' + (this.server || 'run-1') + '\n\n')
     const from = lastId ? Number(lastId) : this.delivered || 0
     for (const frame of this.buffer.filter(f => f.seq > from)) link.push(frame.text)
     if (this.running) this.emit('state_recovery', { content: '', events: [] })
@@ -85,7 +85,7 @@ function world(t) {
   const flushes = []                      // 收到过「收尾」（stream_flush，不算开头的清空）的文件
   const unmounts = []
 
-  const stream = buildAgentStreamFactory({
+  const open = () => buildAgentStreamFactory({
     getCurrentInstance: () => ({}),
     onUnmounted: callback => unmounts.push(callback),
     claimEditorCommand: async (id, requestId) => conversation(id).claim(requestId),
@@ -96,6 +96,8 @@ function world(t) {
       return conversation(id).connect(headers['Last-Event-ID'], url.includes('editorClaim=true'), signal)
     },
   })
+
+  const stream = open()
 
   const body = ACTIONS_SRC.replace(/^import .*$/gm, '').replace(/^export function /m, 'function ')
     .replace(/export const agentClientActionMethods = \{/, 'return {')
@@ -138,7 +140,17 @@ function world(t) {
     if (had) globalThis.uni = previous
     else delete globalThis.uni
   })
-  return { conversation, visit, wait, send, show, closeTab, files, flushes, page }
+  /** 并排再开一格，用的是同一页的执行入口 */
+  const pane = async id => {
+    const before = unmounts.length, own = open()
+    own.onClientAction(action => page.handleClientAction(action))
+    own.setConversationId(id)
+    await own.reattachSSE(id)
+    await settle()
+    const [unmount] = unmounts.splice(before)
+    return { stream: own, close: () => { const stop = own.handOff(action => page.handleClientAction(action)); unmount(); return stop } }
+  }
+  return { pane, conversation, visit, wait, send, show, closeTab, files, flushes, page }
 }
 
 /** AI 一处接一处地改：前一处有了回执才发下一处，中间隔 gapMs。 */
@@ -246,6 +258,85 @@ for (const [format, action] of Object.entries(FORMATS)) {
     assert.deepEqual(w.files.get(7), [2])
   })
 }
+
+for (const [format, action] of Object.entries(FORMATS)) {
+  test(`${format}：并排的那一格在 AI 改到第 2 处时收起，剩下的照样写完`, async t => {
+    const w = world(t)
+    const id = `left-${action}`
+    const chat = w.conversation(id)
+    w.show(7)
+    await w.visit('main1')
+    const pane = await w.pane(id)
+    const run = aiEdits(w, chat, action, 6, 4000, { targetFileId: 7 })
+    await w.wait(5000)
+    assert.deepEqual(w.files.get(7), [1, 2])
+    assert.equal(typeof pane.close(), 'function')
+    await w.wait(60000)
+    assert.equal(run.done, true)
+    assert.deepEqual(w.files.get(7), [1, 2, 3, 4, 5, 6])
+    assert.ok(run.outcomes.every(o => o.success))
+    assert.equal(chat.link.open, false, '改完以后不再占着连接')
+  })
+}
+
+test('收起的那一格又在别处打开同一段对话：后台那份停下，逐字写的不重不漏', async t => {
+  const w = world(t)
+  const chat = w.conversation('left2')
+  w.show(7)
+  await w.visit('main2')
+  const pane = await w.pane('left2')
+  chat.emit('client_action', { action: 'doc_open_file_sync', fileId: 7, fileName: 'f7', conversationId: 'left2' })
+  await w.wait(1000)
+  chat.emit('doc_stream_data', { content: '一' })
+  await w.wait(1000)
+  pane.close()
+  await w.wait(1000)
+  chat.emit('doc_stream_data', { content: '二' })
+  await w.wait(1000)
+  await w.visit('left2')
+  chat.emit('doc_stream_data', { content: '三' })
+  chat.emit('doc_stream_end', {})
+  await w.wait(5000)
+  assert.equal(w.files.get(7).join(''), '一二三')
+})
+
+test('收起的那一格改完以后后端重启过：再打开时新一轮的改动不能当成已经做过', async t => {
+  const w = world(t)
+  const chat = w.conversation('left5')
+  w.show(7)
+  const pane = await w.pane('left5')
+  aiEdits(w, chat, 'find_replace', 4, 2000, { targetFileId: 7 })
+  await w.wait(1000)
+  pane.close()
+  await w.wait(60000)
+  assert.deepEqual(w.files.get(7), [1, 2, 3, 4])
+  Object.assign(chat, { server: 'run-2', seq: 0, buffer: [], delivered: 0, running: true })
+  await w.pane('left5')
+  const entry = chat.command('find_replace', { n: 5 }, { targetFileId: 7 })
+  await w.wait(1000)
+  assert.equal(entry.result?.success, true)
+  assert.deepEqual(w.files.get(7), [1, 2, 3, 4, 5])
+})
+
+test('没有在跑的一格收起时什么都不留；页面拆掉时后台的也停', async t => {
+  const w = world(t)
+  const idle = w.conversation('left3')
+  idle.running = false
+  w.show(7)
+  const quiet = await w.pane('left3')
+  assert.equal(quiet.close(), null)
+  const chat = w.conversation('left4')
+  const pane = await w.pane('left4')
+  const entry = chat.command('find_replace', { n: 1 }, { targetFileId: 7 })
+  await w.wait(1000)
+  assert.equal(entry.result.success, true)
+  const stop = pane.close()
+  await w.wait(1000)
+  assert.equal(chat.link.open, true)
+  stop()
+  await w.wait(1000)
+  assert.equal(chat.link.open, false)
+})
 
 test('逐字写长文时切走再切回：正文一段不少、一段不重、次序不乱', async t => {
   const w = world(t)

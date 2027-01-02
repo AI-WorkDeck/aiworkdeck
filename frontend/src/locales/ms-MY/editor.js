@@ -1274,4 +1274,6 @@ export default {
     }
   },
   quickstartEditorFailedTitle: "Editor tidak dapat dipasang. Pratonton sahaja buat masa ini.",
+  resting: "Memori komputer tidak mencukupi, jadi fail ini ditutup buat sementara. Klik untuk terus menyunting",
+  restWaiting: "Menunggu bahagian sebelah lagi selesai",
 }

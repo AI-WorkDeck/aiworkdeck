@@ -160,6 +160,16 @@ public class OwnAiRouting {
     }
 
     public CancellableStreamingChatModel streaming(String model, Duration timeout) {
+        return streaming(model, timeout, null);
+    }
+
+    /** Reasoning levels the user may pick for this model on the active account; empty = no choice. */
+    public List<String> reasoningEfforts(String model) {
+        return selection.activeProvider().map(p -> p.reasoningEfforts(model)).orElse(List.of());
+    }
+
+    /** @param effort the level the user picked for this turn, or null for the provider's default. */
+    public CancellableStreamingChatModel streaming(String model, Duration timeout, String effort) {
         OwnAiProvider provider = requireActiveProvider();
         String resolvedModel = modelFor(model);
         OwnAiAccounts.Account account = requireAccount(provider);
@@ -167,14 +177,15 @@ public class OwnAiRouting {
                 ? defaultChatTimeout : timeout;
         String baseUrl = resolveBaseUrl(provider, account);
         String apiKey = account.apiKey() == null ? "" : account.apiKey();
+        String picked = effort != null && provider.reasoningEfforts(resolvedModel).contains(effort) ? effort : null;
 
         CancellableStreamingChatModel direct = switch (provider) {
             case DEEPSEEK, OPENROUTER, CUSTOM ->
                     new OpenAiFormatChatModel(provider, apiKey, baseUrl, resolvedModel, effectiveTimeout);
             case OPENAI ->
-                    new OpenAiResponsesChatModel(apiKey, baseUrl, resolvedModel, effectiveTimeout);
+                    new OpenAiResponsesChatModel(apiKey, baseUrl, resolvedModel, effectiveTimeout).effort(picked);
             case CLAUDE ->
-                    new ClaudeStreamingChatModel(apiKey, baseUrl, resolvedModel, effectiveTimeout);
+                    new ClaudeStreamingChatModel(apiKey, baseUrl, resolvedModel, effectiveTimeout).effort(picked);
         };
         return new AccountBoundChatModel(direct, provider, account, accounts);
     }

@@ -206,6 +206,7 @@ export default {
   obSettingsNew: 'Noch nicht: mit KI aufbauen',
   // 知识库方案 A（dev-board#2472）：首页提问、已核 / 待核、存入对话框
   home: 'Zur Startseite der Wissensdatenbank',
+  noteList: 'Notizenliste',
   scopeTeam: 'Team · {count} Personen',
   scopeTeamNoCount: 'Team',
   scopeSelf: 'Nur Sie',

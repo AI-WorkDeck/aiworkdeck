@@ -206,6 +206,7 @@ export default {
   obSettingsNew: 'Non ancora: creane una con l’IA',
   // 知识库方案 A（dev-board#2472）：首页提问、已核 / 待核、存入对话框
   home: 'Torna alla home della base',
+  noteList: 'Elenco note',
   scopeTeam: 'Team · {count} persone',
   scopeTeamNoCount: 'Team',
   scopeSelf: 'Solo tu',

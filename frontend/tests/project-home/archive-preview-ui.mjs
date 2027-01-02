@@ -16,7 +16,7 @@ fs.mkdirSync(out, {recursive:true})
 const browser = await puppeteer.launch({executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless:true, args:['--no-sandbox']})
 const page = await browser.newPage()
 await page.setViewport({width:1440,height:1000})
-await page.evaluateOnNewDocument(() => localStorage.setItem('awd_app_language','zh-CN'))
+await page.evaluateOnNewDocument(() => { localStorage.setItem('awd_app_language','zh-CN'); localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1') })
 const errors=[]
 page.on('pageerror',e=>errors.push(e.message))
 try {

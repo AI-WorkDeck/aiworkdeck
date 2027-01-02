@@ -36,7 +36,7 @@ try {
     const page = await browser.newPage(), errors = []
     page.on('pageerror', e => errors.push(e.message))
     await page.setViewport({ width, height: 900 })
-    await page.evaluateOnNewDocument((lang, theme) => { if (window !== window.top) return; localStorage.setItem('app_language', lang); localStorage.setItem('awd_app_language', lang); localStorage.setItem('awd_theme', theme) }, locale, theme)
+    await page.evaluateOnNewDocument((lang, theme) => { if (window !== window.top) return; localStorage.setItem('app_language', lang); localStorage.setItem('awd_app_language', lang); localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1'); localStorage.setItem('awd_theme', theme) }, locale, theme)
     await page.setRequestInterception(true)
     page.on('request', async req => {
       const url = new URL(req.url()), headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' }

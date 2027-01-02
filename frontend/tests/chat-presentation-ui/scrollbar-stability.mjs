@@ -25,7 +25,13 @@ try {
   for (const classic of [true, false]) {
   browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, ignoreDefaultArgs: classic ? ['--hide-scrollbars'] : [] })
   const page = await browser.newPage()
-  const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))))
+  // 展开、收起各有约 200 毫秒的动效，量位置要等它走完
+  const settle = () => page.evaluate(async () => {
+    const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await frames()
+    await Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations === 1).map(a => a.finished.catch(() => {})))
+    await frames()
+  })
   const measure = () => page.evaluate(() => {
     const list = document.querySelector('.message-list'), content = document.querySelector('.message-list-content'), composer = document.querySelector('.input-area-wrapper'), summary = document.querySelector('.activity-summary')
     const l = list.getBoundingClientRect(), c = content.getBoundingClientRect(), p = composer.getBoundingClientRect(), s = summary.getBoundingClientRect()

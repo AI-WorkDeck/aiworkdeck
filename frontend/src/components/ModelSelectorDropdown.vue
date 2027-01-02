@@ -77,6 +77,7 @@
       <text v-if="networkRegionBasis" class="model-footnote-line">{{ $t('chat.networkBasis', { basis: networkRegionBasis }) }}</text>
       <text v-if="regionLimited" class="model-footnote-line model-region-note">{{ $t('chat.modelsRegionLimited') }}</text>
     </view>
+    <slot name="foot" />
   </view>
 </template>
 

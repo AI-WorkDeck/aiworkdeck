@@ -66,6 +66,8 @@ try {
   await host.waitForFunction(() => document.readyState === 'complete')
   await hardenPageInput(host)
   await host.evaluate(() => localStorage.setItem('awd_app_language', 'zh-CN'))
+  // 全新存储会默认进「事务所」布局；这套走的是工作台，按用过的人起步
+  await host.evaluate(() => { localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1'); localStorage.removeItem('awd_last_view_mode') })
   await host.goto(`${DEVURL}/#/pages/project-overview/project-overview?id=${projectId}`, { waitUntil:'domcontentloaded' })
   const workbench = ({ id, file, action, params }) => {
     const root = document.querySelector('.page-project-overview')

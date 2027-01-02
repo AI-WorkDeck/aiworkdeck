@@ -313,6 +313,29 @@ class ChatModelFactoryTest {
         assertNull(openRouter(factory.getWritingModel(java.time.Duration.ofSeconds(2))).reasoningEffort());
     }
 
+    /** Asking whether a level can be sent is not a use: no balance check, no consent gate, no key fetched for a listed-out model. */
+    @Test
+    void reasoningLevelsAreOfferedOnlyWhereTheyReachTheModel() {
+        var reasoning = new com.checkba.config.AiReasoningProperties();
+        reasoning.setModels(java.util.List.of("moonshotai/kimi-k3"));
+        factory.setReasoningPropertiesForTest(reasoning);
+        var all = java.util.List.of("low", "medium", "high");
+        setDbProvider("OPENROUTER");
+        assertEquals(all, factory.reasoningEfforts("moonshotai/kimi-k3"));
+        assertEquals(java.util.List.of(), factory.reasoningEfforts("deepseek/deepseek-v4-flash"));
+
+        setDbProvider("AWD_CLOUD");
+        clearInvocations(platformAiChannel);
+        assertEquals(java.util.List.of(), factory.reasoningEfforts("deepseek/deepseek-v4-flash"));
+        verify(platformAiChannel, never()).connection();
+        doReturn(new PlatformAiKeyService.Resolved("sk-or-a", "a", null), new PlatformAiKeyService.Resolved("awdai_a", "a", null))
+                .when(platformAiChannel).connection();
+        assertEquals(all, factory.reasoningEfforts("moonshotai/kimi-k3"));
+        assertEquals(java.util.List.of(), factory.reasoningEfforts("moonshotai/kimi-k3"), "the website gateway drops the level");
+        when(platformAiChannel.isBailian()).thenReturn(true);
+        assertEquals(java.util.List.of(), factory.reasoningEfforts("moonshotai/kimi-k3"));
+    }
+
     @Test
     void automaticWritingHonorsExistingRoutingOnlyWhenConfiguredForMainModel() {
         setDbProvider("OPENROUTER");

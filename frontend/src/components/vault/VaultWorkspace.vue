@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="vault-ws" :class="{ 'vault-ws-onboarding': onboarding }">
+  <view class="vault-ws" :class="{ 'vault-ws-onboarding': onboarding, 'is-stacked': stacked, 'is-narrow': narrow, 'is-list-open': narrow && listOpen }" @keydown.esc="listOpen = false">
     <view class="vault-side">
       <view class="vault-side-head">
         <text class="vault-title" role="button" tabindex="0" :title="$t('vault.home')" @tap="goHome" @keydown.enter="goHome">{{ $t(info && info.scope === 'personal' ? 'vault.railLabel' : 'vault.teamVault') }}</text>
@@ -122,7 +122,12 @@
       </view>
     </view>
 
+    <view v-if="narrow && listOpen" class="vault-list-mask" @tap="listOpen = false"></view>
     <view class="vault-main">
+      <!-- 窄列里清单先收起，正文占满；点这里把清单叫出来 -->
+      <view v-if="narrow" class="vault-list-bar">
+        <component :is="'button'" type="button" class="vault-list-btn" :aria-expanded="listOpen ? 'true' : 'false'" @click="listOpen = !listOpen"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg><text>{{ $t('vault.noteList') }}</text></component>
+      </view>
       <!-- 首次引导（dev-board#2007）：知识库还没有笔记、或有进行中/刚完成的整理、或从设置里点进来时显示 -->
       <VaultOnboarding
         v-if="onboarding"
@@ -237,6 +242,9 @@ import { syncStateKey, syncActive, lockedFolderOf, isFolderLocked, localAiLocks,
 import { shortDate, stripFrontMatter } from './vaultHome.js'
 import { isOpenableVaultDocument } from './vaultStarterTemplates.js'
 
+const STACK_BELOW = 820
+const LIST_BELOW = 600
+
 export default {
   name: 'VaultWorkspace',
   components: { PlainTextEditor, VaultOnboarding, VaultHome, VaultStarterTemplatesModal, VaultLearnMore },
@@ -274,10 +282,19 @@ export default {
       checking: false,
       moreMenuOpen: false,
       starterOpen: false,
+      width: 0,
+      listOpen: false,
       localAi: { folders: [], unlisted: [], missing: [], unreadable: false, team: false, canChange: false },
     }
   },
   computed: {
+    // 放不下三列时先把链接栏挪到正文下面，再窄就把清单收起来，正文始终留得出一行能读的宽度
+    stacked() {
+      return this.width > 0 && this.width < STACK_BELOW
+    },
+    narrow() {
+      return this.width > 0 && this.width < LIST_BELOW
+    },
     teamVault() {
       return !!this.info && this.info.scope !== 'personal'
     },
@@ -359,6 +376,13 @@ export default {
   async mounted() {
     this._closeMoreMenu = () => { this.moreMenuOpen = false }
     if (typeof window !== 'undefined') window.addEventListener('click', this._closeMoreMenu)
+    if (typeof ResizeObserver !== 'undefined' && this.$el?.getBoundingClientRect) {
+      // 切到别的标签时宽度量成 0，不当成变窄
+      const measure = () => { const w = this.$el?.getBoundingClientRect().width; if (w) this.width = w }
+      measure()
+      this._sizeObserver = new ResizeObserver(measure)
+      this._sizeObserver.observe(this.$el)
+    }
     await this.reloadAll(true)
     this.loadSyncStatus()
     this.checkOnboarding()
@@ -369,6 +393,7 @@ export default {
   beforeUnmount() {
     if (typeof window !== 'undefined' && this._closeMoreMenu) window.removeEventListener('click', this._closeMoreMenu)
     if (this.registerVaultEditor) this.registerVaultEditor(null)
+    if (this._sizeObserver) this._sizeObserver.disconnect()
     if (this._unsubscribe) this._unsubscribe()
     clearTimeout(this._searchTimer)
     clearTimeout(this._treeTimer)
@@ -411,6 +436,7 @@ export default {
       if (job) this.onboarding = true
     },
     openImportFolder() {
+      this.listOpen = false
       this.onboardingStart = 'prepare'
       this.onboarding = true
     },
@@ -568,6 +594,7 @@ export default {
     },
 
     showNote(path) {
+      this.listOpen = false
       this.onboarding = false
       this.openPath = path
       this.banner = ''
@@ -980,6 +1007,22 @@ export default {
 .vault-placeholder-title { font-size: 16px; font-weight: 600; color: var(--awd-text); }
 .vault-placeholder-text { font-size: 13px; max-width: 420px; }
 .vault-ws-onboarding .vault-aside { display: none; }
+.vault-ws.is-stacked { position: relative; display: grid; grid-template-columns: 272px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+.is-stacked > .vault-side { grid-row: 1 / 3; min-height: 0; }
+.is-stacked > .vault-main { grid-column: 2; grid-row: 1; min-height: 0; }
+.is-stacked > .vault-aside { grid-column: 2; grid-row: 2; width: auto; max-height: 168px; border-inline-start: none; border-top: 1px solid var(--awd-border-subtle); }
+.vault-ws.is-narrow { grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+.is-narrow > .vault-main, .is-narrow > .vault-aside { grid-column: 1; }
+.is-narrow > .vault-side { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 12; width: min(272px, 88%); visibility: hidden; transform: translateX(-100%); transition: transform var(--awd-motion-fast) ease-out, visibility 0s var(--awd-motion-fast); }
+[dir="rtl"] .is-narrow > .vault-side { transform: translateX(100%); }
+.vault-ws.is-list-open > .vault-side { visibility: visible; transform: none; box-shadow: var(--awd-shadow-md); transition: transform var(--awd-motion-fast) ease-out, visibility 0s; }
+.vault-list-mask { position: absolute; inset: 0; z-index: 11; }
+.vault-list-bar { display: flex; align-items: center; flex-shrink: 0; padding: 4px 8px; border-bottom: 1px solid var(--awd-border-subtle); }
+.vault-list-btn { display: flex; align-items: center; gap: 6px; height: 26px; margin: 0; padding: 0 8px; border: none; border-radius: 4px; background: transparent; color: var(--awd-text-2); font-family: inherit; font-size: 12px; line-height: 26px; cursor: pointer; }
+.vault-list-btn::after { border: none; }
+.vault-list-btn:hover { background: var(--awd-accent-wash); color: var(--awd-accent-text); }
+.vault-list-btn:focus-visible { outline: var(--awd-focus-width) solid var(--awd-accent-text); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .is-narrow > .vault-side { transition: none; } }
 .vault-aside { width: 220px; flex-shrink: 0; border-inline-start: 1px solid var(--awd-border-subtle); padding: 10px 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .vault-aside-title { font-size: 12px; font-weight: 600; color: var(--awd-text-2); margin-top: 6px; }
 .vault-aside-hint { margin-top: auto; font-size: 11px; color: var(--awd-text-3); padding-top: 12px; }

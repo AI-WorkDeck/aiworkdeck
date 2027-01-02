@@ -168,6 +168,8 @@ try {
   // 现象是"左栏没有会议录音入口"，很容易被误当成 skill 没启用）。下面那步的 goto+reload
   // 会让它生效；不能用 evaluateOnNewDocument——壳启动时页面已经引导过一次了。
   await page.evaluate(() => { try { localStorage.setItem('awd_app_language', 'zh-CN') } catch (e) { /* ignore */ } })
+  // 全新存储会默认进「事务所」布局；这套走的是工作台，按用过的人起步
+  await page.evaluate(() => { localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1'); localStorage.removeItem('awd_last_view_mode') })
 
   {
     const injected = await page.evaluate(() => (window.checkbaDesktop || {}).apiBaseUrl || null)

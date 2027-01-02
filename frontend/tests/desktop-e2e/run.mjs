@@ -224,6 +224,8 @@ try {
   // 注意不能用 evaluateOnNewDocument：壳启动时已经把页面引导到项目列表并按环境
   // 语言落了盘，随后跳工作台只是改 hash（同文档导航），钩子根本不触发。
   await page.evaluate(() => { try { localStorage.setItem('awd_app_language', 'zh-CN') } catch (e) { /* ignore */ } })
+  // 全新存储会默认进「事务所」布局；这套走的是工作台，按用过的人起步
+  await page.evaluate(() => { localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1'); localStorage.removeItem('awd_last_view_mode') })
 
   // dev-board#726：单独按 Alt 曾经会唤起 AppMenuBar.vue 的自绘菜单（Windows 惯例），
   // 现已删掉该分支——菜单只能鼠标点开。注意：AppMenuBar 只在 `<html class="is-win">`

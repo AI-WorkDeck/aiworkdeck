@@ -29,7 +29,7 @@ function makeChat({ savedName = 'source.txt', failure = false, folder = false, s
     () => assert.fail('desktop must never create an empty placeholder'), value => ({ value }), fn => ({ get value() { return fn() } }), () => {}, createImportBatch, runImportBatch, captureDropEntries, walkDropEntries, isPreImportReadError, savedUnderAnotherName,
     (event, payload) => emitted.push([event, payload]),
   )
-  const handler = overview.slice(overview.indexOf('    handleAiDrop(e) {'), overview.indexOf('    /** 把一份项目文件挂进 AI 上下文'))
+  const handler = overview.slice(overview.indexOf('    handleAiDrop(e, target) {'), overview.indexOf('    /** 把一份项目文件挂进 AI 上下文'))
   let pending
   const handleAiDrop = new Function('nativeDataTransfer', 'captureDroppedFiles', 'isExternalFileDrag', 'host', 'uni', 'consumePluginImDrag', 'return ({' + handler + '}).handleAiDrop')(
     nativeDataTransfer, captureDroppedFiles, isExternalFileDrag, host, { showToast: o => toasts.push(o.title) }, consumePluginImDrag,

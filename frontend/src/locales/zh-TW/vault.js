@@ -206,6 +206,7 @@ export default {
   obSettingsNew: '還沒有，用 AI 建一個',
   // 知识库方案 A（dev-board#2472）：首页提问、已核 / 待核、存入对话框
   home: '回到知識庫首頁',
+  noteList: '筆記清單',
   scopeTeam: '團隊可見 · {count} 人',
   scopeTeamNoCount: '團隊可見',
   scopeSelf: '僅自己可見',

@@ -32,7 +32,7 @@ test('the chat stashes on leaving the temporary workspace and restores into an e
   assert.match(chat, /carryDraftOnLeave: \{ type: Boolean, default: false \}/)
   assert.match(chat, /if \(!props\.carryDraftOnLeave[^\n]*\) return\s*\n\s*stashChatDraft\(draftStorage/)
   assert.match(chat, /\(richInput\.value\.innerText \|\| ''\)\.trim\(\)\) return\s*\n\s*const carried = takeChatDraft\(draftStorage\)/, 'never overwrite what is already typed')
-  assert.match(page, /:carry-draft-on-leave="isScratchWorkspace"/)
+  assert.match(page, /:carry-draft-on-leave="isScratchWorkspace \|\| carryDraftToMatter"/)
 })
 
 test('Q33: a refused send keeps its draft across a reload; an accepted send clears the stash', () => {

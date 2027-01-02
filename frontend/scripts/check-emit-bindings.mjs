@@ -66,6 +66,20 @@ for (const f of vueFiles) {
   emitsByFile.set(f, names)
 }
 
+// 透传：inheritAttrs: false 的组件把 $attrs 绑给哪个子组件，那个子组件的事件就也能从外面绑
+//（这类事件不能写进自己的 emits：一写进去，监听器就不再留在 $attrs 里，反而传不下去）
+for (const f of vueFiles) {
+  const own = emitsByFile.get(f)
+  const code = readFileSync(f, 'utf8')
+  if (!own || !/inheritAttrs\s*:\s*false/.test(code)) continue
+  for (const m of code.matchAll(/import\s+(\w+)\s+from\s+['"]([^'"]+\.vue)['"]/g)) {
+    if (!new RegExp(`<(?:${m[1]}|${toKebab(m[1])})\\b(?:"[^"]*"|'[^']*'|[^>"'])*?v-bind="\\$attrs"`).test(code)) continue
+    const inner = emitsByFile.get(m[2].startsWith('@/') ? resolve(SRC, m[2].slice(2)) : resolve(dirname(f), m[2]))
+    if (inner === null) { emitsByFile.set(f, null); break }
+    for (const name of inner || []) own.add(name)
+  }
+}
+
 // 2) 逐文件解析 import 出的本地组件标签 → 源文件，再对模板里 <Tag ... @event 检查
 let errors = 0
 for (const f of vueFiles) {

@@ -63,6 +63,7 @@ try {
     await page.evaluateOnNewDocument((api, lang) => {
       window.checkbaDesktop = { apiBaseUrl: api, shell: { openExternal: () => Promise.resolve() }, menu: { onAction: () => {} } }
       localStorage.setItem('app_language', lang)
+      localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1') // 全新存储会默认进「事务所」布局；这里走的是工作台的欢迎页，按用过的人起步
     }, BACKEND, locale)
 
     const clickCenter = async (handle) => {

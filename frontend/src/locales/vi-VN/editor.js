@@ -1274,4 +1274,6 @@ export default {
     }
   },
   quickstartEditorFailedTitle: "Không cài được trình soạn thảo. Hiện chỉ có thể xem trước.",
+  resting: "Máy tính không đủ bộ nhớ nên tệp này tạm được thu lại. Nhấp để tiếp tục chỉnh sửa",
+  restWaiting: "Đang chờ bên kia sửa xong",
 }
