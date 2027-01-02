@@ -450,6 +450,7 @@ export default {
   "evStop": "중지",
   "evPreparedSegments": "{done} / {total} 세그먼트 준비 완료",
   "evReadingSegment": "읽는 중 {current} / {total}",
+  "evPreparingFirst": "오디오 준비 중…",
   "evPreparingAudio": "다음 세그먼트를 준비하는 중…",
   "evPaused": "일시정지됨",
   "evReadComplete": "완료 — 재생 준비됨",

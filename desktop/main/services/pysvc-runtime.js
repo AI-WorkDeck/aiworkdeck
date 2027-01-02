@@ -72,6 +72,33 @@ function appDirFor(ctx, service) {
   return root ? path.join(root, 'app') : null
 }
 
+// Python cannot read app.asar, so the file is copied to the data directory (same as model-fetch.py).
+const GUARD_SCRIPT = path.join(__dirname, 'pysvc-guard', 'sitecustomize.py')
+
+/**
+ * PYTHONPATH and parent pid for a service process: it ends, with everything it opened, when the app is gone
+ * (dev-board#3078, see pysvc-guard/sitecustomize.py). Without the copy the service still starts, only unguarded.
+ */
+function guardedPythonEnv(ctx, libDir) {
+  let dir
+  try {
+    dir = path.join(ctx.dataDir, 'pysvc-guard')
+    const src = fs.readFileSync(GUARD_SCRIPT, 'utf8')
+    const dst = path.join(dir, 'sitecustomize.py')
+    let cur = null
+    try { cur = fs.readFileSync(dst, 'utf8') } catch (e) { /* first use */ }
+    if (cur !== src) {
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(dst, src)
+    }
+  } catch (e) {
+    console.warn('[pysvc] parent guard not available:', e.message)
+    return { PYTHONPATH: libDir }
+  }
+  const pythonPath = [dir, libDir].filter(Boolean).join(path.delimiter)
+  return { PYTHONPATH: pythonPath, AWD_PARENT_PID: String(process.pid) }
+}
+
 // Windows 优先 System32 的 bsdtar（处理盘符冒号无坑）；PATH 里的 GNU tar 会把
 // "D:\..." 的冒号当远程主机（见 prepare-python-service.js 同款地雷）
 function tarCandidates() {
@@ -158,4 +185,4 @@ async function waitForServiceHealth(service, port, timeoutMs = 10000, intervalMs
   return false
 }
 
-module.exports = { PACK_ID_BY_SERVICE, resolveServiceRoot, libDirFor, appDirFor, extractTar, checkServiceHealth, waitForServiceHealth }
+module.exports = { PACK_ID_BY_SERVICE, resolveServiceRoot, libDirFor, appDirFor, guardedPythonEnv, extractTar, checkServiceHealth, waitForServiceHealth }

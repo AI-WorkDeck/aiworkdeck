@@ -3,7 +3,7 @@
 const path = require('path')
 const fs = require('fs')
 const { findFreePort } = require('./service-manager')
-const { resolveServiceRoot, libDirFor } = require('./pysvc-runtime')
+const { resolveServiceRoot, libDirFor, guardedPythonEnv } = require('./pysvc-runtime')
 const { isServiceExcluded } = require('./build-profile')
 const { backendSaysInUse } = require('./pptx-service')
 
@@ -30,7 +30,7 @@ function spawnEnv(ctx) {
     ...process.env,
     // 包内 Python 不写 .pyc：往已签名 .app 里落 __pycache__ 会破坏签名封印（问题 91）
     PYTHONDONTWRITEBYTECODE: '1',
-    PYTHONPATH: libDir(ctx),
+    ...guardedPythonEnv(ctx, libDir(ctx)),
     MINERU_DEVICE_MODE: 'cpu',
     MINERU_MODEL_SOURCE: 'modelscope',
     // 模型缓存与配置定位（前置校证 P2，与 ModelManager 下载侧完全一致）

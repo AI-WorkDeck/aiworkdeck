@@ -450,6 +450,7 @@ export default {
   "evStop": "Hentikan",
   "evPreparedSegments": "{done} / {total} segmen sedia",
   "evReadingSegment": "Membaca {current} / {total}",
+  "evPreparingFirst": "Menyediakan audio…",
   "evPreparingAudio": "Menyediakan segmen seterusnya…",
   "evPaused": "Dijeda",
   "evReadComplete": "Selesai — sedia untuk main semula",

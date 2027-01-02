@@ -450,6 +450,7 @@ export default {
   "evStop": "หยุด",
   "evPreparedSegments": "พร้อมแล้ว {done} / {total} ส่วน",
   "evReadingSegment": "กำลังอ่าน {current} / {total}",
+  "evPreparingFirst": "กำลังเตรียมเสียง…",
   "evPreparingAudio": "กำลังเตรียมส่วนถัดไป…",
   "evPaused": "หยุดชั่วคราว",
   "evReadComplete": "เสร็จสิ้น — พร้อมเล่นซ้ำ",

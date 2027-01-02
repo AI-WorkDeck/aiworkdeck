@@ -450,6 +450,7 @@ export default {
   "evStop": "إيقاف",
   "evPreparedSegments": "{done} / {total} مقطعًا جاهزًا",
   "evReadingSegment": "جارٍ القراءة {current} / {total}",
+  "evPreparingFirst": "جارٍ تحضير الصوت…",
   "evPreparingAudio": "جارٍ تحضير المقطع التالي…",
   "evPaused": "متوقف مؤقتًا",
   "evReadComplete": "اكتمل — جاهز لإعادة التشغيل",

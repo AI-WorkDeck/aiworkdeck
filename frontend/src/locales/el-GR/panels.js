@@ -450,6 +450,7 @@ export default {
   "evStop": "Διακοπή",
   "evPreparedSegments": "{done} / {total} τμήματα έτοιμα",
   "evReadingSegment": "Ανάγνωση {current} / {total}",
+  "evPreparingFirst": "Προετοιμασία ήχου…",
   "evPreparingAudio": "Προετοιμασία του επόμενου τμήματος…",
   "evPaused": "Σε παύση",
   "evReadComplete": "Ολοκληρώθηκε — έτοιμο για επαναληπτική αναπαραγωγή",
