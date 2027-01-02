@@ -46,8 +46,8 @@ async function docx(body, { stored = '', item = `<CoverPageProperties xmlns="${C
   await add('[Content_Types].xml', '</Types>', '<Override PartName="/customXml/itemProps1.xml" ContentType="application/vnd.openxmlformats-officedocument.customXmlProperties+xml"/>')
   return zip.generateAsync({ type: 'uint8array' })
 }
-/** Every date control as `words|date`, in the order of the parts; `bound` when it still says what it is bound to, and the data if that is neither these words nor this date. */
-async function dates(bytes) {
+/** Every date control as `words|date`, in the order of the parts; `bound` when it still says what it is bound to, and the data if that is neither these words nor this date, nor as `empty` as it was in the opened file, where Word takes the words of the control. */
+async function dates(bytes, empty) {
   const zip = await JSZip.loadAsync(bytes), found = [], data = []
   for (const name of Object.keys(zip.files).filter(n => /^customXml\/item\d+\.xml$/.test(n))) data.push(...[...(await zip.file(name).async('string')).matchAll(/<(?:PublishDate|签署日期)(?:\/>|>([^<]*))/g)].map(m => m[1] || ''))
   for (const name of Object.keys(zip.files).filter(n => /^word\/(document|header\d*|footer\d*|footnotes)\.xml$/.test(n)).sort()) {
@@ -55,7 +55,7 @@ async function dates(bytes) {
       const full = sdt.match(/<w:date\s[^>]*w:fullDate="([^"]*)"/)?.[1]
       assert.ok(full === undefined || isStandardDate(full), `w:fullDate="${full}"`)
       const words = [...sdt.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)/g)].map(m => m[1]).join(''), bound = sdt.includes('w:dataBinding')
-      found.push(words + (full ? '|' + full.slice(0, 10) : '') + (bound ? ' bound' : '') + (bound && data.length && !data.some(d => d === words || (full && d.slice(0, 10) === full.slice(0, 10))) ? ` to 「${data}」` : ''))
+      found.push(words + (full ? '|' + full.slice(0, 10) : '') + (bound ? ' bound' : '') + (bound && data.length && !data.some(d => d === words || (empty && !d) || (full && d.slice(0, 10) === full.slice(0, 10))) ? ` to 「${data}」` : ''))
     }
   }
   return found
@@ -138,7 +138,7 @@ try {
         if (round === 1) for (const [action, params] of steps) await run(action, params)
         bytes = (await run('export_document', { name: 'a.docx' })).bytes
         if (keep) fs.writeFileSync(path.join(keep, `${name.replace(/\W+/g, '-')}-${round}.docx`), bytes)
-        seen.push(await dates(bytes))
+        seen.push(await dates(bytes, typeof body === 'string' && !parts?.stored && !parts?.item))
         assert.deepEqual((await plainOnes(bytes)).filter(id => id && !had.includes(id)), [], 'ordinary controls written as plain text ones')
         if (expected) assert.deepEqual(seen.at(-1), expected, `saved ${round} times`)
       }

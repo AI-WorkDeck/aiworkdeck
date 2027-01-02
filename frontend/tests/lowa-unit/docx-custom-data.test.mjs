@@ -511,3 +511,33 @@ test('a part that is missing or broken costs the file none of its other checks',
     assert.equal((await guardDocxExport({ success: true, bytes: await broken.generateAsync({ type: 'uint8array' }) }, { baseline, log() {} })).success, false, what)
   }
 })
+
+// utils/docxDateControls.js comes first on save: it takes words out of w:fullDate, puts the opened date back, and writes the words into data left empty.
+test('a bound date control nobody touched is not taken for a changed one after its date was put right', async () => {
+  const DAY = '2027-01-01T00:00:00Z', none = '<w:date>', had = `<w:date w:fullDate="${DAY}">`
+  for (const [data, shown, before, written, now, tag] of [
+    ['待定', '待定', '', '待定T00:00:00Z', '', none], ['待定', '待定', DAY, '待定T00:00:00Z', '', had], ['待定', '待定', DAY, '', '', had],
+    ['2027年  月  日', '2027年  月  日', '', '2027年  月  日T00:00:00Z', '2027年  月  日', none],
+    ['2027年1月1日', '2027年1月1日', DAY, '2027年1月1日T00:00:00Z', '', had], ['2027年1月1日', '2027年1月1日', DAY, DAY, '2027年1月1日', had],
+    ['2027-01-01T00:00:00', '2027年1月1日', DAY, '2027年1月1日T00:00:00Z', '2027年1月1日', had], ['2027-01-01T00:00:00', '2027年1月1日', DAY, DAY, '2027年1月1日', had],
+    ['', '待定', DAY, '待定T00:00:00Z', '待定', had], ['', '待定', '', '待定T00:00:00Z', '', none],
+  ]) {
+    const opened = await docx(ymd(shown, before), dated(data)), label = JSON.stringify([data, shown, before, written, now])
+    const saved = await save(opened, await engine(ymd(shown, written), dated(now)))
+    assert.equal(await saved.text('customXml/item1.xml'), cover({ PublishDate: data }), label)
+    assert.equal(boundControls(await saved.text('word/document.xml'))[0].text, shown, label)
+    assert.equal(await dateTag(saved), tag, label)
+  }
+})
+
+test('a bound date control the user changed keeps the new words, with the data held back on opening too', async () => {
+  for (const [data, shown, typed, written, tag] of [
+    ['待定', '待定', '2027年3月5日', '2027-03-05T00:00:00Z', '<w:date w:fullDate="2027-03-05T00:00:00Z">'], ['待定', '待定', '另行通知', '另行通知T00:00:00Z', '<w:date>'],
+    ['2027-01-01T00:00:00', '2027年1月1日', '待定', '待定T00:00:00Z', '<w:date>'], ['2027-01-01T00:00:00', '2027年1月1日', '2027年3月5日', '2027年3月5日T00:00:00Z', '<w:date w:fullDate="2027-03-05T00:00:00Z">'],
+  ]) for (const now of ['', typed]) {
+    const saved = await save(await docx(ymd(shown), dated(data)), await engine(ymd(typed, written), dated(now))), label = JSON.stringify([data, typed, now])
+    assert.equal(await saved.text('customXml/item1.xml'), cover({ PublishDate: typed === '2027年3月5日' ? '2027-03-05T00:00:00' : typed }), label)
+    assert.equal(boundControls(await saved.text('word/document.xml'))[0].text, typed, label)
+    assert.equal(await dateTag(saved), tag, label)
+  }
+})
