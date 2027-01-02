@@ -26,6 +26,7 @@ import org.h2.jdbc.JdbcConnection;
 import org.h2.mvstore.Cursor;
 import org.h2.mvstore.MVMap;
 import org.h2.mvstore.MVStore;
+import org.h2.mvstore.RandomAccessStore;
 import org.h2.mvstore.WriteBuffer;
 import org.h2.mvstore.type.BasicDataType;
 import org.h2.mvstore.type.LongDataType;
@@ -39,7 +40,7 @@ import org.junit.jupiter.params.provider.CsvSource;
  * dev-board#3130：H2 落盘时逐张表取「当前内容」，中间不拦写入，落进文件的一版就可能
  * 主表是写入前的、索引是写入后的。后端这时被强行结束，重开后 H2 回滚不干净，
  * 之后每次读都报 {@code Row "N" not found in primary index}，再开几次也不好。
- * 修法是 backend/src/main/java/org/h2/mvstore 里改过的两个类（见 UPSTREAM.md）。
+ * 修法是 backend/src/main/java/org/h2/mvstore 里改过的 MVStore、MVMap（见 UPSTREAM.md）。
  *
  * <p>这里不靠碰运气：在主表与索引之间插三张小表，落盘取到小表时让另一个连接写一行，
  * 再不关库直接断开，重开检查。
@@ -59,7 +60,7 @@ class H2StoredVersionTest {
     @Test
     void patchedClassesMatchTheH2Version() {
         assertEquals(PATCHED_H2_VERSION, Constants.VERSION);
-        for (Class<?> c : List.of(MVStore.class, MVMap.class)) {
+        for (Class<?> c : List.of(MVStore.class, MVMap.class, RandomAccessStore.class)) {
             String from = c.getProtectionDomain().getCodeSource().getLocation().toString();
             assertTrue(!from.endsWith("/h2-" + PATCHED_H2_VERSION + ".jar"), c + " came from the unpatched jar: " + from);
         }

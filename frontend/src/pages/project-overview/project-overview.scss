@@ -5178,6 +5178,21 @@ $color-accent: var(--awd-mint); // Mint Green
   color: var(--awd-text-2);
   font-size: 12px;
 }
+// 状态条上「有几个任务可继续」点开后的列表，与识别文字的进度卡同一位置。
+.restart-recovery-card {
+  position: fixed;
+  inset-inline-start: 12px;
+  bottom: 36px;
+  z-index: 2500;
+  box-sizing: border-box;
+  max-width: min(360px, calc(100vw - 24px));
+  max-height: 50vh;
+  padding: 12px;
+  border: 1px solid var(--awd-border);
+  border-radius: var(--awd-radius-dialog);
+  box-shadow: var(--awd-shadow-md);
+}
+.assistant-bar-space { flex: none; height: 36px; }
 // 转 PDF 的进度条贴在编辑区底边、只占编辑区的宽度，浮着不占位：编辑器高度全程不变（dev-board#2486）。
 .pdf-export-recovery-host {
   position: absolute;

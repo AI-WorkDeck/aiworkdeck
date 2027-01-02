@@ -38,6 +38,9 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, leaveUn
           checkCancelled()
           if (now() - started >= timeoutMs) throw new Error(errorText('timeout'))
         }
+        // What is left for saving, less the time to ask about what could not be saved: an editor that stopped answering
+        // must end in that question, not in a quit that gives up by itself (dev-board#3178).
+        const withinMs = () => Math.max(5000, started + timeoutMs - 10000 - now())
         const report = async (stage) => {
           if (await progress(stage) === false) throw Object.assign(new Error(errorText('cancelled')), { cancelled: true })
           checkCancelled()
@@ -80,7 +83,7 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, leaveUn
             await wait(300)
           }
           await report('saving')
-          const result = await flush()
+          const result = await flush({ withinMs: withinMs(), given })
           check()
           await settleUnsaved(result)
           if (confirm) {
@@ -95,7 +98,7 @@ export function createDesktopQuitGuard({ prepare, abort, flush, confirm, leaveUn
             do {
               started = now()
               await report('saving')
-              finalSave = await flush({ final: true })
+              finalSave = await flush({ final: true, withinMs: withinMs(), given })
               check()
             } while (await settleUnsaved(finalSave))
           }
@@ -131,11 +134,12 @@ export async function flushQuitWorkbenches(options) {
   let failed = 0
   let profileFailed = 0
   const unsaved = []
+  const end = options?.withinMs > 0 ? Date.now() + options.withinMs : 0
   let copyOnly = 0
   for (const { save, profile } of workbenches.values()) {
     let count
     try {
-      const result = await save(options)
+      const result = await save(end ? { ...options, withinMs: Math.max(3000, end - Date.now()) } : options)
       count = result.failed || 0
       if (result.unsaved) unsaved.push(...result.unsaved)
       if (result.copyOnly) copyOnly += count

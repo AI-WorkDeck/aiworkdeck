@@ -458,6 +458,11 @@ class AssignmentSlice2Test {
         AssistantAssignmentRun one = revisionRun("l1", "按未付金额186万元的千分之三支付违约金", "按年利率24%支付利息", "依照《民法典》第585条", did, null);
         assertEquals(law + "（年利率24%、《民法典》第585条）\n" + did, one.getDid());
         assertFalse(pendingRevisionRepo.findById(one.getPendingRevisionId()).orElseThrow().getEditsJson().contains("没有找到出处"));
+        runner.legal = null;   // 运行中途重启过：说没核对完，不写进修订建议
+        AssistantAssignmentRun lost = revisionRun("l1-lost", "按未付金额186万元的千分之三支付违约金", "按年利率24%支付利息", "依照《民法典》第585条", did, null);
+        assertEquals("这次没能核对完法条出处，引用前请自行核实。\n" + did, lost.getDid());
+        assertFalse(pendingRevisionRepo.findById(lost.getPendingRevisionId()).orElseThrow().getEditsJson().contains("没能核对完"));
+        runner.legal = new com.checkba.service.ai.LegalSourceCheck.Basis(List.of());
         assertEquals(did, revisionRun("第四条 乙方逾期付款的，按年利率24%支付利息。", "l2", "按年利率24%支付利息", "逾期的，按年利率24%支付利息", "写明条件", did, null).getDid());
     }
 
