@@ -594,3 +594,64 @@ test('提示一次排在布局改完之后出：同一拍里出，会被 viewMod
   assert.match(overview, /viewMode\(\) \{ this\.firmNudge = false/)
   assert.match(overview, /await this\.\$nextTick\(\)[^\n]*\n\s*this\.nudgeFirmLayout\(\)/)
 })
+
+test('Quickstart 示例案卷在「事务所」下无论 loadProjectInfo 与 switchViewMode 谁先返回，右侧文件栏均保持展开（R2-1）', async () => {
+  const start = overview.indexOf('    async switchViewMode(targetMode, options = {}) {')
+  const end = overview.indexOf('    async handleWelcomeStartChat(', start)
+  assert.ok(start > 0 && end > start, '应能定位 switchViewMode')
+  const switchFn = new Function(
+    'normalizeViewMode', 'hasNonWelcomeOpenTabs', 'VIEW_MODE_STORAGE_KEY', 'errorText',
+    `return { ${overview.slice(start, end)} }.switchViewMode`,
+  )(
+    m => (m === 'chat' || m === 'firm' ? m : 'ide'),
+    () => false,
+    'awd_last_view_mode',
+    e => String(e),
+  )
+
+  const makePage = () => ({
+    ...firmLayoutData(),
+    ...firmLayoutMethods,
+    viewMode: 'firm',
+    hasProject: true,
+    isClientView: false,
+    assistantVisible: false,
+    chatHasCanvasTabs: false,
+    chatCanvasOpen: false,
+    leftFiles: [],
+    rightFiles: [],
+    quickstartSampleProject: false,
+    get isFirmMode() { return this.viewMode === 'firm' },
+    get firmFilesShown() { return firmLayoutComputed.firmFilesShown.call(this) },
+    leaveFirmAssistant() {},
+    loadChatWorkspaceFiles: async () => {},
+    fetchChatHistory: async () => {},
+    triggerWorkbenchResize() {},
+    $nextTick(fn) { fn?.() },
+  })
+
+  const beforeUni = globalThis.uni
+  globalThis.uni = { setStorageSync() {}, showToast() {} }
+  try {
+    // 场景 A：loadProjectInfo 先返回（watcher 先打开文件栏），随后 switchViewMode('firm') 执行
+    const a = makePage()
+    a.quickstartSampleProject = true
+    a.maybeRevealQuickstartFiles()
+    assert.equal(a.firmFilesShown, true)
+    await switchFn.call(a, 'firm')
+    assert.equal(a.chatCanvasOpen, true)
+    assert.equal(a.firmFilesOpen, true)
+    assert.equal(a.firmFilesShown, true)
+
+    // 场景 B：switchViewMode('firm') 先执行，随后 loadProjectInfo 返回触发 maybeRevealQuickstartFiles
+    const b = makePage()
+    await switchFn.call(b, 'firm')
+    b.quickstartSampleProject = true
+    b.maybeRevealQuickstartFiles()
+    assert.equal(b.chatCanvasOpen, true)
+    assert.equal(b.firmFilesOpen, true)
+    assert.equal(b.firmFilesShown, true)
+  } finally {
+    globalThis.uni = beforeUni
+  }
+})

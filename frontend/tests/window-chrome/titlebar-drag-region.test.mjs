@@ -37,6 +37,7 @@ const APP_VUE = path.join(SRC, 'App.vue')
  */
 const EXEMPT = new Map([
   ['.dock-drop-layer', 'pointer-events: none，只是拖面板时画三块高亮，不吃点击'],
+  ['.firm-tab-drop', 'pointer-events: none，只是拖对话标签时画落点与跟随标签，不吃点击'],
   ['.ocr-frame-img', '在 .ocr-overlay 内部的装饰层，父层已 no-drag'],
   ['.ocr-frame-loading', '同上'],
   ['.ocr-frame-shade', '同上'],

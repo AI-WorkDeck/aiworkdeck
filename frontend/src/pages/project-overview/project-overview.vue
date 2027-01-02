@@ -10667,7 +10667,11 @@ export default {
         this.viewMode = mode
         if (options.openCanvas !== undefined) this.chatCanvasOpen = Boolean(options.openCanvas)
         else this.chatCanvasOpen = hasNonWelcomeOpenTabs([...(this.leftFiles || []), ...(this.rightFiles || [])], mode)
-        if (mode === 'firm') this.leaveFirmAssistant()
+          || (mode === 'firm' && Boolean(this.firmFilesOpen))
+        if (mode === 'firm') {
+          this.leaveFirmAssistant()
+          this.maybeRevealQuickstartFiles()
+        }
         await this.loadChatWorkspaceFiles().catch(() => {})
         await this.fetchChatHistory(true)
       } else {

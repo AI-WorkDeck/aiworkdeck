@@ -99,7 +99,7 @@ test('the panel table offers the tab only when the host can open it, and the hos
   assert.match(chat, /openFileCheckTab: \{ default: null \}/)
   assert.match(chat, /:can-open-tab="!!openFileCheckTab"\n\s+@open-tab="openFileCheckTab\(fileCheckFor\(turn, msg\)\)"/)
   const page = src('pages/project-overview/project-overview.vue')
-  assert.match(page, /openFileCheckTab: \(table\) => this\.openFileCheckTab\(table\)/)
+  assert.match(page, /openFileCheckTab: \(table, matter = null\) => this\.openFileCheckTab\(table, matter\)/)
   for (const side of ['Left', 'Right']) {
     assert.match(page, new RegExp(`<FileCheckGrid\\n\\s+v-else-if="activeFile${side}\\.tabType === 'file-check'"`))
   }
