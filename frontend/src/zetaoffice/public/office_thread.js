@@ -19760,8 +19760,9 @@ function* writerFeatureSteps() {
 function execCommand(reqId, action, params) {
   // 原语可以是 async（分批的 find_replace / apply_house_style）：返回 Promise 就等它，
   // 期间 worker 事件循环继续处理别的命令；同步原语路径与从前完全一样。
-  if (action === 'load_document' && params && params.__loadAttempt)
-    latestLoadAttempt = Math.max(latestLoadAttempt, params.__loadAttempt);
+  const loadAttempt = action === 'load_document' && params && params.__loadAttempt;
+  const loadGeneration = action === 'load_document' && params && params.documentGeneration;
+  if (loadAttempt) latestLoadAttempt = Math.max(latestLoadAttempt, loadAttempt);
   const commandDocSeq = docSeq;
   let shownBefore = '';
   const finish = function (result) {
@@ -19830,13 +19831,18 @@ function execCommand(reqId, action, params) {
       if (refused) return refused;
       const body = function () {
         if (action === 'load_document' && (p.bytes !== undefined || p.blank)) {
-          if (p.__loadAttempt && p.__loadAttempt !== latestLoadAttempt) return { success: false, superseded: true };
+          // Writer may finish baseline compression after a newer load has started.
+          const current = () => loadAttempt === latestLoadAttempt && loadAttempt === p.__loadAttempt &&
+            !!loadGeneration && loadGeneration === p.documentGeneration;
+          if (!current()) return { success: false, superseded: true };
+          const bindGeneration = (result) => {
+            if (!result || !result.success) return result;
+            if (!current()) return { success: false, superseded: true };
+            documentGeneration = result.documentGeneration = loadGeneration;
+            return result;
+          };
           const loaded = fn(p);
-          if (loaded && loaded.success) {
-            documentGeneration = p.documentGeneration || crypto.randomUUID();
-            loaded.documentGeneration = documentGeneration;
-          }
-          return loaded;
+          return loaded && typeof loaded.then === 'function' ? loaded.then(bindGeneration) : bindGeneration(loaded);
         }
         if (p.__typedTag && !inlineRecording) return inUndoStep(inlineTitle(action, p) + p.__typedTag, function () { return fn(p); });
         return trackWrite ? runTracked(function () { return fn(p); }, action, p.__untracked) : fn(p);
