@@ -406,18 +406,27 @@ test('signing out while plan use is being asked stops the question first and is 
 })
 
 test('Codex cancel sends account/login/cancel and ignores trailing success:false', async (t) => {
-  const { dataDir, manager } = createHarness(t)
+  const loginReady = Promise.withResolvers()
+  const { dataDir, manager } = createHarness(t, {
+    openExternal: () => { loginReady.resolve() },
+  })
   const codexHome = path.join(dataDir, 'ai-plans', 'codex')
   fs.mkdirSync(codexHome, { recursive: true })
   fs.writeFileSync(path.join(codexHome, 'fake-codex-state.json'), JSON.stringify({ signedIn: false, loginMode: 'hang' }))
 
   await manager.signIn('chatgpt-plan')
-  await waitForFile(path.join(codexHome, 'fake-codex-events.log'))
-  // Wait until login/start has been handled
-  for (let i = 0; i < 40; i++) {
-    const txt = fs.readFileSync(path.join(codexHome, 'fake-codex-events.log'), 'utf8')
-    if (txt.includes('login/start')) break
-    await new Promise((r) => setTimeout(r, 25))
+  // Wait until parent has received account/login/start reply, stored loginId, and invoked openExternal
+  // (waiting only for the child log file races with stdout delivery on slower Windows runners).
+  let timer
+  try {
+    await Promise.race([
+      loginReady.promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('timed out waiting for openExternal (loginId ready)')), 10_000)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
   }
 
   const afterCancel = await manager.cancelSignIn('chatgpt-plan')
