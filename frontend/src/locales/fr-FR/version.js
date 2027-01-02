@@ -151,6 +151,8 @@ export default {
   "teamCaseLibrary": "Bibliothèque de dossiers d'équipe",
   "anotherCopy": "l'autre copie",
   "conflictOrphanHint": "Les détails de cette adoption n'ont pas pu être entièrement chargés — veuillez cliquer sur « Pas maintenant » pour quitter, puis réessayez plus tard",
+  "conflictNoFilesHint": "Aucun fichier ne nécessite votre choix — seule la liste des fichiers du projet n’a pas pu être réunie automatiquement. Vous pouvez continuer pour terminer maintenant, ou quitter et réessayer plus tard ; vos modifications sont intactes.",
+  "conflictContinueFinish": "Continuer",
   "abortCloud": "Pas maintenant",
   "abortSessionEnd": "Pas maintenant",
   "abortAdopt": "Pas maintenant",

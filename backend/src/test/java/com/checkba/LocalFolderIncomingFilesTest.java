@@ -373,6 +373,75 @@ class LocalFolderIncomingFilesTest {
         assertNoneIncoming();
     }
 
+    /** dev-board#3087 场景 (a)：真实 JPA + 本地文件夹下，仅 .awd/tree.json 冲突自动合并，两边文件与「不给 AI 看」标记全保留。 */
+    @Test void aManifestOnlyConflictAutoMergesAndKeepsBothSidesFilesAndMarks() throws Exception {
+        session();
+        write("我的普通.txt", "我的普通内容");
+        write("我的密件.txt", "我的保密内容");
+        reconcileElsewhere();
+        block("我的密件.txt");
+        versions.commitNow(project, user, ME, "我新增了两份文件");
+
+        peer(tree -> {
+            // node() 从 CONTRACT 复制模板，先建未标记节点再给 CONTRACT 打标
+            node(tree, "同事普通.txt", null);
+            node(tree, SECRET, true);
+            tree.withArray("nodes").forEach(n -> {
+                if (CONTRACT.equals(n.path("relPath").asText())) ((ObjectNode) n).put("aiBlocked", true);
+            });
+        }, Map.of("同事普通.txt", "同事普通内容", SECRET, "原告刘某"));
+
+        List<String> readable = duringManifestSync();
+        var result = versions.endSession(project, user, ME, "两边都新增文件");
+        assertNull(result.conflict(), "仅内部清单冲突不得弹空裁决窗");
+        assertNotNull(result.sha());
+        assertFalse(repo.repositoryMerging(project));
+        assertEquals(List.of(), readable);
+        assertEquals(List.of(), registeredEarly, "the reconcile stays out until the list is in");
+
+        reconcileElsewhere();
+        assertEquals(Set.of(CONTRACT, "我的普通.txt", "我的密件.txt", "同事普通.txt", SECRET), disk());
+        assertKept("我的密件.txt");
+        assertKept(SECRET);
+        assertKept(CONTRACT);
+        assertReadable("我的普通.txt");
+        assertReadable("同事普通.txt");
+        assertSingleRows();
+        assertNoneIncoming();
+    }
+
+    /** dev-board#3087 场景 (b)：真实 JPA + 本地文件夹下，.awd/tree.json 与普通文件同时冲突，裁决后两边文件与「不给 AI 看」标记全保留。 */
+    @Test void aManifestAndNormalFileConflictKeepsBothSidesFilesAndMarksAfterResolution() throws Exception {
+        session();
+        write(CONTRACT, "我这边的第二稿");
+        write("我的密件.txt", "我的保密内容");
+        reconcileElsewhere();
+        block("我的密件.txt");
+        versions.commitNow(project, user, ME, "我改了合同并新增密件");
+
+        peer(tree -> node(tree, SECRET, true), Map.of(CONTRACT, "同事的第二稿", SECRET, "原告刘某"));
+
+        var end = versions.endSession(project, user, ME, "混合冲突");
+        assertNotNull(end.conflict());
+        assertEquals(List.of(CONTRACT), end.conflict().conflictingPaths());
+        reconcileElsewhere();
+        assertKept(SECRET);
+        assertKept("我的密件.txt");
+
+        var resolved = versions.resolveSessionEnd(project, end.conflict().sessionId(),
+                Map.of(CONTRACT, Resolution.BOTH), user, ME);
+        assertNotNull(resolved.sha());
+        assertFalse(repo.repositoryMerging(project));
+        reconcileElsewhere();
+        assertKept("我的密件.txt");
+        assertKept(SECRET);
+        assertTrue(disk().contains("我的密件.txt"));
+        assertTrue(disk().contains(SECRET));
+        assertEquals(2, disk().stream().filter(p -> p.startsWith("合同")).count());
+        assertSingleRows();
+        assertNoneIncoming();
+    }
+
     @Test void changingDraftsNeverShowsAMarkedFile() throws Exception {
         session();
         versions.commitNow(project, user, ME, "起点");

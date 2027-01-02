@@ -151,6 +151,8 @@ export default {
   "teamCaseLibrary": "Teamdossierbibliotheek",
   "anotherCopy": "het andere exemplaar",
   "conflictOrphanHint": "De gegevens voor deze overname konden niet volledig worden geladen — klik op “Niet nu” om af te sluiten en probeer het later opnieuw",
+  "conflictNoFilesHint": "Er zijn geen bestanden waarvoor u hoeft te kiezen — alleen de projectbestandenlijst kon niet automatisch worden samengevoegd. U kunt nu direct doorgaan om af te ronden of teruggaan en het later opnieuw proberen; uw wijzigingen blijven behouden.",
+  "conflictContinueFinish": "Doorgaan",
   "abortCloud": "Niet nu",
   "abortSessionEnd": "Niet nu",
   "abortAdopt": "Niet nu",

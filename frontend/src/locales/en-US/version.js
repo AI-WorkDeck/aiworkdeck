@@ -169,6 +169,8 @@ export default {
   teamCaseLibrary: 'Team Case Library',
   anotherCopy: 'the other copy',
   conflictOrphanHint: 'The details for this adoption couldn’t be fully loaded — please click “Not Now” to exit, then try again later',
+  conflictNoFilesHint: 'There are no files that need your choice — only the project file list couldn’t be combined automatically. You can continue to finish now, or back out and try again later; your changes are still safe.',
+  conflictContinueFinish: 'Continue',
   abortCloud: 'Not Now',
   abortSessionEnd: 'Not Now',
   abortAdopt: 'Not Now',

@@ -30,6 +30,12 @@ public class VersionException extends RuntimeException {
         this.kind = null;
     }
 
+    private VersionException(String message, Throwable cause, boolean userFacing, String kind) {
+        super(message, cause);
+        this.userFacing = userFacing;
+        this.kind = kind;
+    }
+
     private VersionException(String message, boolean userFacing, String kind) {
         super(message);
         this.userFacing = userFacing;
@@ -39,6 +45,11 @@ public class VersionException extends RuntimeException {
     /** 业务性错误：message 本身就是写给律师看的话术，可以原样回显给前端。 */
     public static VersionException userFacing(String message) {
         return new VersionException(message, true, null);
+    }
+
+    /** 带底层原因的业务性错误：前端只看 message，服务端日志保留完整 cause 堆栈。 */
+    public static VersionException userFacing(String message, Throwable cause) {
+        return new VersionException(message, cause, true, null);
     }
 
     /** 版本库属于另一个项目（dev-board#2204）。 */

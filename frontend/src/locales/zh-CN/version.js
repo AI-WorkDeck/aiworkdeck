@@ -168,6 +168,8 @@ export default {
   teamCaseLibrary: '团队案件库',
   anotherCopy: '另一份',
   conflictOrphanHint: '这次采纳的信息读不全了，请点“先不采纳”退出来，稍后再试一次',
+  conflictNoFilesHint: '没有需要你挑选的文件，这次只是项目文件目录没能自动合到一起。你可以直接继续完成，也可以先退出来稍后再试，你的改动都还在。',
+  conflictContinueFinish: '继续完成',
   abortCloud: '先不取回',
   abortSessionEnd: '先不收尾',
   abortAdopt: '先不采纳',

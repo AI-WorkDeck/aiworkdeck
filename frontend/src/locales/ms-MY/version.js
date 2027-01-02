@@ -151,6 +151,8 @@ export default {
   "teamCaseLibrary": "Perpustakaan Kes Pasukan",
   "anotherCopy": "salinan yang lain",
   "conflictOrphanHint": "Butiran untuk penggunaan ini tidak dapat dimuatkan sepenuhnya — sila klik \"Bukan Sekarang\" untuk keluar, kemudian cuba lagi nanti",
+  "conflictNoFilesHint": "Tiada fail yang memerlukan pilihan anda — hanya senarai fail projek tidak dapat digabungkan secara automatik. Anda boleh teruskan untuk selesai sekarang, atau keluar dan cuba lagi nanti; perubahan anda kekal selamat.",
+  "conflictContinueFinish": "Teruskan",
   "abortCloud": "Bukan Sekarang",
   "abortSessionEnd": "Bukan Sekarang",
   "abortAdopt": "Bukan Sekarang",

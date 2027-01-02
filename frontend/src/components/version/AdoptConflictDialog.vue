@@ -7,7 +7,7 @@
         <text class="awd-title">{{ dialogTitle }}</text>
       </view>
       <view class="awd-body">
-        <template v-if="hasTarget">
+        <template v-if="hasTarget && rows.length">
           <view class="adopt-hint">{{ hintText }}</view>
           <view v-for="row in rows" :key="row.path" class="adopt-row">
             <view class="adopt-row-main">
@@ -84,6 +84,11 @@
                这句话没有任何对应的按钮，留着只会让律师去找一个不存在的选项。 -->
           <view v-if="hasWholeChoiceRow" class="adopt-foot-note">{{ footNote }}</view>
         </template>
+        <!-- dev-board#3087 兜底：若升级前已卡在仅内部目录冲突的合并中（没有可见文件行），
+             不能展示空白列表加灰按钮；给用户看得懂的说明和能直接继续或安全退出的出口。 -->
+        <view v-else-if="hasTarget" class="adopt-hint">
+          {{ $t('version.conflictNoFilesHint') }}
+        </view>
         <!-- 文案要跟下面那个按钮的字对上：这里唯一可点的出口就是「先不采纳」，
              说「撤销」会让律师在界面上找不到对应的按钮。 -->
         <view v-else class="adopt-orphan-hint">
@@ -95,9 +100,9 @@
         <view
           v-if="hasTarget"
           class="awd-btn awd-btn-primary"
-          :class="{ 'awd-btn-disabled': !allChosen || busy }"
+          :class="{ 'awd-btn-disabled': !canConfirm || busy }"
           @tap="confirm"
-        >{{ $t('version.confirmChoice') }}</view>
+        >{{ rows.length ? $t('version.confirmChoice') : $t('version.conflictContinueFinish') }}</view>
       </view>
     </view>
   </view>
@@ -302,6 +307,12 @@ export default {
         return false
       })
     },
+    // 无可见文件行时（升级前残局）仍允许点「继续完成」提交空裁决让后端自动合并目录收尾。
+    canConfirm() {
+      if (!this.hasTarget) return false
+      if (!this.rows.length) return true
+      return this.allChosen
+    },
   },
   watch: {
     // 逐格/逐页那两种行一出现就去拉正文（清单里直接展开，不需要律师再点一下展开）
@@ -460,7 +471,7 @@ export default {
       return out
     },
     async confirm() {
-      if (!this.allChosen || this.busy) return
+      if (!this.canConfirm || this.busy) return
       this.busy = true
       try {
         const payload = this.resolutionPayload()

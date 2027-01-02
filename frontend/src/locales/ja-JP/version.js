@@ -151,6 +151,8 @@ export default {
   "teamCaseLibrary": "チームケースライブラリ",
   "anotherCopy": "相手側のコピー",
   "conflictOrphanHint": "この取り込みの詳細を完全に読み込めませんでした。「後で」をクリックして終了し、後ほど再度お試しください",
+  "conflictNoFilesHint": "選択が必要なファイルはありません。プロジェクトのファイル一覧だけを自動でまとめられませんでした。そのまま完了を続けるか、一度戻って後ほど再試行できます。変更内容はそのまま残っています。",
+  "conflictContinueFinish": "このまま完了",
   "abortCloud": "後で",
   "abortSessionEnd": "後で",
   "abortAdopt": "後で",

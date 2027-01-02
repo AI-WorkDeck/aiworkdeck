@@ -1574,16 +1574,31 @@ public class WorkSessionService {
             return closeMergedSession(projectId, s, outcome.mergeSha());
         }
         if (!outcome.success()) {
+            if (!repoService.repositoryMerging(projectId)) {
+                VersionException err = VersionException.userFacing(LangText.of(
+                        "本次工作还没能收尾，你的改动都还在。请稍后重试一次，或先继续编辑",
+                        "This work session couldn't be wrapped up yet — your changes are still there. Try again shortly, or keep working for now"));
+                restoreSessionCheckout(projectId, s, err);
+                throw err;
+            }
+            List<String> rawConflicts = repoService.conflictingPaths(projectId);
+            List<String> conflicts = userVisibleConflicts(rawConflicts);
+            if (conflicts.isEmpty()) {
+                // dev-board#3087：只有内部清单（.awd/tree.json 等）冲突，真实文件互不相干。
+                // 律师不认识内部文件，也不能被卡在没有可选项的裁决窗里——由清单并集自动合并并收尾。
+                log.info("结束工作仅内部清单冲突，自动合并收尾: project={}, session={}, rawConflicts={}",
+                        projectId, s.getId(), rawConflicts);
+                return completeSessionMergeOrRestore(projectId, s, mainTipNow, userId, userName, Map.of());
+            }
             // 冲突：仓库停在 MERGING，工作段保持 ACTIVE，HEAD 在主线。
             // 凡是「改了状态还要报信」的路径都用返回值，不用异常（v1 契约）。
-            log.info("结束工作撞上云端新版本: project={}, session={}", projectId, s.getId());
+            log.info("结束工作撞上云端新版本: project={}, session={}, conflicts={}",
+                    projectId, s.getId(), conflicts.size());
             return new SessionEndResult(null, null, new SessionEndConflict(
-                    s.getId(), finalTitle,
-                    userVisibleConflicts(repoService.conflictingPaths(projectId)),
-                    mainTipNow, branchTip));
+                    s.getId(), finalTitle, conflicts, mainTipNow, branchTip));
         }
         // 干净的真合并：没有任何裁决，不带 X-AWD-Resolutions 尾注。
-        return completeSessionMerge(projectId, s, mainTipNow, userId, userName, Map.of());
+        return completeSessionMergeOrRestore(projectId, s, mainTipNow, userId, userName, Map.of());
     }
 
     /**
@@ -1618,26 +1633,80 @@ public class WorkSessionService {
     }
 
     /**
+     * 结束工作自动收尾包装：若合并清单或提交失败，务必中止合并并切回工作段分支，
+     * 绝不把仓库留在空的 MERGING 态（dev-board#3087）。
+     */
+    private SessionEndResult completeSessionMergeOrRestore(long projectId, WorkSession s,
+                                                           String mainTipBefore, Long userId, String userName,
+                                                           Map<String, String> resolutions) {
+        try {
+            return completeSessionMerge(projectId, s, mainTipBefore, userId, userName, resolutions, false);
+        } catch (RuntimeException e) {
+            restoreSessionCheckout(projectId, s, e);
+            throw e;
+        }
+    }
+
+    /**
      * 干净或裁决后的真合并统一收尾：同事清单并集（带三方基线，见
      * {@link ProjectTreeManifestService#unionApply(long, TreeManifest, TreeManifest)}——
      * 基线是合并前主线 tip 与这段工作分支 tip 的合并基线，只有同事那一侧相对基线真的
-     * 做过复活动作才会复活本方在这段工作里亲手软删的文件）→ 按数据库重算清单 →
-     * 单一双亲提交。
+     * 做过复活动作才会复活本方在这段工作里亲手软删的文件）→ 补登漏记的已跟踪文件 →
+     * 按数据库重算清单 → 单一双亲提交。
      */
     private SessionEndResult completeSessionMerge(long projectId, WorkSession s,
                                                    String mainTipBefore, Long userId, String userName,
-                                                   Map<String, String> resolutions) {
-        TreeManifest theirs = manifestService.readAtRef(projectId, mainTipBefore);
+                                                   Map<String, String> resolutions,
+                                                   boolean inResolutionWindow) {
+        TreeManifest theirs = readPeerManifestOrThrow(projectId, mainTipBefore, inResolutionWindow);
         String baseSha = repoService.mergeBase(projectId, mainTipBefore, s.getBranchName());
-        TreeManifest base = baseSha == null ? null : manifestService.readAtRef(projectId, baseSha);
-        if (theirs != null) manifestService.unionApply(projectId, theirs, base);
-        manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
+        TreeManifest base = readBaseManifestQuietly(projectId, baseSha);
+        try {
+            if (theirs != null) manifestService.unionApply(projectId, theirs, base);
+            manifestService.indexTrackedFilesMissingFromTree(projectId, mainTipBefore);
+            manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
+        } catch (VersionException e) {
+            if (e.isUserFacing()) throw e;
+            log.warn("结束工作自动合并项目文件目录失败: project={}, ref={}", projectId, mainTipBefore, e);
+            throw manifestMergeFailed(inResolutionWindow, e);
+        }
         String sha = repoService.commitMergeResolution(projectId, s.getTitle(), resolutions,
                 pendingMerges(projectId), ProjectRepoService.MERGE_CONTEXT_SESSION_END,
                 userName, email(projectId, userId, userName));
         // 提交成功之后才清：提交失败时记录还在，律师重试一次照样能收尾。
         clearPendingMerges(projectId);
         return closeMergedSession(projectId, s, sha);
+    }
+
+    private TreeManifest readPeerManifestOrThrow(long projectId, String ref, boolean inResolutionWindow) {
+        try {
+            return manifestService.readAtRef(projectId, ref);
+        } catch (VersionException e) {
+            if (e.isUserFacing()) throw e;
+            log.warn("结束工作读取对方项目文件目录失败: project={}, ref={}", projectId, ref, e);
+            throw manifestMergeFailed(inResolutionWindow, e);
+        }
+    }
+
+    private TreeManifest readBaseManifestQuietly(long projectId, String baseSha) {
+        if (baseSha == null) return null;
+        try {
+            return manifestService.readAtRef(projectId, baseSha);
+        } catch (VersionException e) {
+            log.warn("读取共同上一版项目文件目录失败，回退全量并集继续合并: project={}, base={}", projectId, baseSha, e);
+            return null;
+        }
+    }
+
+    private static VersionException manifestMergeFailed(boolean inResolutionWindow, Throwable cause) {
+        String message = inResolutionWindow
+                ? LangText.of(
+                        "项目文件目录暂时没能自动合到一起，这次还没能收尾，你的改动都还在。请重试一次；若仍失败，可点“先不收尾”退出来继续工作，等同事重新交稿后再收尾。",
+                        "The project file list couldn't be combined automatically, so this round wasn't wrapped up yet — your changes are still there. Try again; if it still fails, click \"Not Now\" to keep working, then wrap up after your colleague submits a fresh copy.")
+                : LangText.of(
+                        "项目文件目录暂时没能自动合到一起，本次工作还没收尾，你的改动都还在。请先重试一次；如果还是不行，可以先继续编辑，等同事重新交稿后再收尾。",
+                        "The project file list couldn't be combined automatically, so this work session wasn't wrapped up yet — your changes are still there. Try again; if it still fails, you can keep working and wrap up after your colleague submits a fresh copy.");
+        return VersionException.userFacing(message, cause);
     }
 
     private SessionEndResult closeMergedSession(long projectId, WorkSession s, String sha) {
@@ -1717,13 +1786,15 @@ public class WorkSessionService {
                 }
             }
             requireMergedHasPendingRecord(projectId, choices, conflicts);
+            // 先校验对方目录信息可读，避免解析失败时在盘上留下半截裁决文件或「两份都留」副本。
+            readPeerManifestOrThrow(projectId, mainTip, true);
             return receive(projectId, "HEAD", List.of(mainTip, sessionTip), () -> {
                 for (String path : conflicts) {
                     applyResolution(projectId, path, choices.get(path),
                             mainTip, sessionTip, s.getTitle());
                 }
                 return completeSessionMerge(projectId, s, mainTip, userId, userName,
-                        resolutionNames(choices, conflicts));
+                        resolutionNames(choices, conflicts), true);
             });
         } finally {
             lock.unlock();
