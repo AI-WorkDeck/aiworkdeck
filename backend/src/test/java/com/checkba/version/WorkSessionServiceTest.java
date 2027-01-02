@@ -1327,4 +1327,42 @@ class WorkSessionServiceTest {
         }
     }
 
+    @Test
+    void startupRecoveryClosesStaleActiveWorkSessionAtLastActivityLeavingDraftUntouched() throws Exception {
+        // 启动前遗留的 ACTIVE WORK 段（startedAt 在本进程启动前，lastActivityAt 在 40 分钟后）
+        svc.onChangeSignal(7L, 1L, "陆知微");
+        Files.writeString(root.resolve("projects/7/合同.txt"), "重启前未收尾内容");
+        WorkSession staleWork = svc.activeSession(7L).orElseThrow();
+        java.time.LocalDateTime started = svc.sessionStartedAt().minusHours(3);
+        java.time.LocalDateTime lastAct = started.plusMinutes(40);
+        staleWork.setStartedAt(started);
+        staleWork.setLastActivityAt(lastAct);
+
+        // 同时有一条遗留的 ACTIVE DRAFT 段（另一项目，绝不能被动）
+        WorkSession staleDraft = new WorkSession();
+        staleDraft.setId(999L);
+        staleDraft.setProjectId(99L);
+        staleDraft.setUserId(1L);
+        staleDraft.setBranchName("draft/keep-me");
+        staleDraft.setSessionType(WorkSession.SessionType.DRAFT);
+        staleDraft.setStatus(WorkSession.Status.ACTIVE);
+        staleDraft.setStartedAt(started);
+        sessions.put(staleDraft.getId(), staleDraft);
+
+        when(sessionRepo.findByStatusAndSessionType(WorkSession.Status.ACTIVE, WorkSession.SessionType.WORK))
+                .thenAnswer(inv -> sessions.values().stream()
+                        .filter(s -> s.getStatus() == WorkSession.Status.ACTIVE
+                                && s.getSessionType() == WorkSession.SessionType.WORK)
+                        .toList());
+
+        int recovered = svc.recoverStaleActiveSessionsOnStartup();
+
+        assertEquals(1, recovered, "应只收尾 1 条遗留 WORK 段");
+        assertEquals(WorkSession.Status.MERGED, staleWork.getStatus());
+        assertEquals(lastAct, staleWork.getEndedAt(), "结束时间必须按 lastActivityAt 记，不能算进关机重启间隔");
+        assertTrue(staleWork.isIdleEnded());
+        assertEquals(repoSvc.mainBranch(), repoSvc.currentBranch(7L));
+        assertEquals(WorkSession.Status.ACTIVE, staleDraft.getStatus(), "DRAFT 长命分支绝不能被启动收尾动到");
+    }
+
 }

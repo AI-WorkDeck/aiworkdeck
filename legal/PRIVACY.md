@@ -270,12 +270,17 @@ CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址�
 
 **默认关闭。** 每台机器要由使用者本人在「设置 - 团队 - 向团队共享我的使用统计」里显式打开，管理者无法代为打开。关闭状态下这条通道零外发请求。
 
-打开后，应用每天上报**一条**记录，内容全部是计数、日期与不可逆编号：
+**还须由律所或团队管理者开启工作量看板。** 已加入律所的团队由律所总部的负责人或管理员开启；未加入律所的团队由本团队的负责人或管理员开启。管理者开启看板与使用者本人开启共享，两项同意都具备后才上传，且**只上传两项同意均生效之后产生的新记录**（同意当天只统计同意时刻之后的工作，按时刻分不开则从次日起算）；关闭或撤回期间的记录，日后重新打开也不会补传。官网无法连接或未提供同意状态时不上传；管理者关闭看板后，成员停止后续上传，团队看板不再展示已上报的统计（已存数据不删除，重新打开后恢复可见）。
 
-- 当日投入时长（分钟）、应用打开次数
+团队归属变化时：更换团队、更换账户，或团队并入/更换律所后，本机共享开关会自动关闭并重置项目名决定，须重新同意后才恢复上传；新团队或新律所的汇总仅统计加入或并入之后的记录，旧律所期间的记录不对新律所展示。
+
+两项都打开后，应用每天上传**一条**经本机汇总的记录，内容全部是计数、日期、不可逆编号与与匿名通道隔离的本机设备标识（用于在两台电脑使用同一账户时分开存储再相加）：
+
+- 当日投入时长（分钟；跨零点工作段归属开始日期，多项目并行按项目分别累计，单日上限 16 小时）、应用打开次数
 - AI 对话轮次、工具调用数、AI 编辑动作数、人工编辑动作数、新建项目数
+- 上报时刻本人名下项目的未分派待办数（仅计数，不含事项标题）
 - token 用量合计（按结算口径分两类）
-- 按项目分的投入时长与 AI 使用量，项目以**不可逆的匿名编号**出现
+- 按项目分的投入时长与 AI 使用量，项目以**不可逆的匿名编号**出现（或在你同意后附带项目名）
 
 与匿名通道不同，这条记录带你的账户身份（用账户密钥鉴权），因为它的用途就是让团队管理者看到「谁用了多少」。
 
@@ -283,9 +288,9 @@ CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址�
 
 另外，团队管理者可以在「团队设置」里关闭「共享项目名」；关闭后全体成员的上报只带匿名编号，团队面板只显示匿名编号（管理者仍可以给编号起一个团队内部叫法，这个叫法存在服务器上，与你机器上的真实项目名无关）——这是整个团队的设置，会影响全体成员。
 
-**仍然不会上传的**：文档内容、文件片段、AI 对话文本、文件名与路径、工作段标题、客户与当事人名称。第五节的清单在这条通道上同样成立。
+**仍然不会上传的**：文档内容、文件片段、AI 对话文本、文件名与路径、工作段标题、客户与当事人名称（除你同意上传的项目名里自带的以外）。第五节的清单在这条通道上同样成立。
 
-**如何关闭**：设置 - 团队 - 关闭「向团队共享我的使用统计」，或直接退出团队。关闭立即生效。
+**如何关闭与留存说明**：设置 - 团队 - 关闭「向团队共享我的使用统计」（断网时亦可随时关闭），或退出/切换团队。关闭立即停止后续上传（含正在进行的多日上报），**已上传的历史统计不会删除**——在看板保持开启期间，原团队/原律所的管理者仍可看到你此前已上传的记录；若管理者关闭看板，已上传数据会隐藏但仍不删除；若你注销账户，已上传记录会改挂到不具名占位标识，团队只保留不具名合计。
 
 ## 十二、联系
 
@@ -441,14 +446,20 @@ A firm can form a team inside the app so that whoever runs it can see firm-wide 
 
 **Off by default.** Each machine's own user must turn it on explicitly under Settings - Team - "Share my usage stats with the team"; a manager cannot turn it on for someone else. While it is off this channel makes zero outbound requests.
 
-When on, the app uploads **one record a day**, made entirely of counts, a date, and irreversible codes: minutes invested and app launches; AI turns, tool calls, AI edit actions, manual edit actions, projects created; token totals split by billing source; and per-project minutes and AI usage where each project appears as an **irreversible anonymous code**.
+**A firm or team manager must also enable the workload board.** For teams in a firm, the headquarters team's owner or administrator enables it; for teams outside a firm, their own owner or administrator does so. Uploads require both the manager's consent and the individual user's sharing choice, and **only records created after both consents are in effect are uploaded** (on the day consent is given, only work after the consent moment is counted, or from the next day if it cannot be split by time); records from periods when either switch was off or revoked are never backfilled when turned back on. Nothing is uploaded if the website is unreachable or does not provide the consent status. When the manager turns the board off, future uploads stop and previously uploaded statistics are hidden on the team board (not deleted; turning the board back on makes them visible again).
+
+When membership changes: switching teams, switching accounts, or having a team join or switch firms automatically turns local sharing off and resets your project-name decision so you are asked to consent again. A new team or new firm only sees records from after you joined or merged in; records from a previous firm are not shown to the new firm.
+
+With both switches on, the app uploads **one locally aggregated record a day**, containing counts, a date, irreversible codes, and a local derived device identifier isolated from the anonymous telemetry identifier (so usage from two computers on the same account is stored separately and summed): minutes invested (overnight sessions count on their start date; overlapping work across projects sums per project; capped at 16 hours per day) and app launches; AI turns, tool calls, AI edit actions, manual edit actions, projects created; a snapshot count of open unassigned tasks in your own projects (count only, never task titles); token totals split by billing source; and per-project minutes and AI usage where each project appears as an **irreversible anonymous code** (or with its project name if you consented).
 
 Unlike the anonymous channel, this record carries your account identity (authenticated with your account key) — showing a manager who used how much is precisely its purpose.
 
-**Project names are uploaded with the stats by default.** A team manager can turn off "Share project names" in team settings; once off, members' uploads carry only anonymous codes, and the team panel shows only anonymous codes (a manager can still attach an internal label to a code, which lives on the server and is unrelated to the real project name on your machine) — this is a team-wide setting affecting everyone.
+**Project names are uploaded with the stats by default, but the app asks you first before uploading them for the first time.** Before any project name leaves this machine, the app lists the exact project names about to be uploaded, explains where they appear on the team board and who can see them, and asks you to choose "Allow the names" or "Anonymous codes only"; until you choose, those stats stay on your machine. If you choose "Anonymous codes only", project names never leave your machine while the rest of the counts continue to upload. This choice is stored on your machine and can be changed anytime in the same place.
 
-**Still never uploaded:** document content, text fragments, AI conversation text, file names and paths, work-session titles, client and counterparty names. The Part 2 exclusion list holds on this channel too.
+A team manager can also turn off "Share project names" in team settings; once off, members' uploads carry only anonymous codes, and the team panel shows only anonymous codes (a manager can still attach an internal label to a code, which lives on the server and is unrelated to the real project name on your machine) — this is a team-wide setting affecting everyone.
 
-**How to opt out:** Settings - Team - turn off "Share my usage stats with the team", or leave the team. Effective immediately.
+**Still never uploaded:** document content, text fragments, AI conversation text, file names and paths, work-session titles, client and counterparty names (other than any included in project names you consented to upload). The Part 2 exclusion list holds on this channel too.
+
+**How to opt out and retention:** Settings - Team - turn off "Share my usage stats with the team" (this works even while offline), or leave/switch teams. Turning it off immediately stops future uploads (including any remaining days in an in-progress sync), **without deleting data already uploaded** — while the board remains on, managers of the original team/firm can still see records uploaded earlier; if a manager turns the board off, uploaded data is hidden without deletion; if you delete your account, uploaded rows are anonymized under a placeholder so only anonymous team totals remain.
 
 Questions: hi@aiworkdeck.com

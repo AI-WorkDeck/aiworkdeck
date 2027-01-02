@@ -33,12 +33,24 @@ export function memberWeek(member, days) {
   }
   const cells = days.map((date) => ({ date, minutes: byDate.get(date) || 0 }))
   const project = (member && member.currentProject) || null
+  const hasData = days.some((date) => byDate.has(date))
   return {
     cells,
     weekMinutes: cells.reduce((s, c) => s + c.minutes, 0),
+    hasData,
     currentLabel: (project && project.label) || null,
     hasProject: !!project,
   }
+}
+
+/**
+ * 成员本周负荷档位（dev-board#1890 第 8 条）：
+ * 本周没有任何已上报日期的成员返回 'nodata'（显示「未共享或暂无数据」），
+ * 绝不把没共享或暂无数据的人标成「有余力」。
+ */
+export function memberLoadBand(week, today) {
+  if (!week || !week.hasData) return 'nodata'
+  return loadBand(week.weekMinutes, today)
 }
 
 /**

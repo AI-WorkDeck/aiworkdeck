@@ -31,4 +31,8 @@ public interface WorkSessionRepository extends JpaRepository<WorkSession, Long> 
      */
     List<WorkSession> findByUserIdAndStartedAtBetween(
             Long userId, LocalDateTime from, LocalDateTime to);
+
+    /** 启动收尾遗留的 ACTIVE WORK 工作段（dev-board#1890 第 7 条）。 */
+    List<WorkSession> findByStatusAndSessionType(
+            WorkSession.Status status, WorkSession.SessionType sessionType);
 }

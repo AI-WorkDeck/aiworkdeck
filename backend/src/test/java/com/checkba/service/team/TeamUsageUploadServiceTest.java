@@ -4,13 +4,17 @@
 package com.checkba.service.team;
 
 import com.checkba.service.LocalIdentityService;
+import com.checkba.service.SystemSettingService;
+import com.checkba.service.account.AccountException;
 import com.checkba.service.account.AccountService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
 import java.time.LocalDate;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -21,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -51,7 +56,13 @@ class TeamUsageUploadServiceTest {
         rollupService = mock(TeamUsageRollupService.class);
         accountService = mock(AccountService.class);
         localIdentity = mock(LocalIdentityService.class);
-        teamSettingsCache = mock(TeamSettingsCache.class);
+        Map<String, String> teamStore = new HashMap<>();
+        SystemSettingService store = mock(SystemSettingService.class);
+        when(store.get(anyString(), anyString()))
+                .thenAnswer(i -> teamStore.getOrDefault(i.getArgument(0), i.getArgument(1)));
+        org.mockito.Mockito.doAnswer(i -> teamStore.put(i.getArgument(0), i.getArgument(1)))
+                .when(store).set(anyString(), anyString());
+        teamSettingsCache = spy(new TeamSettingsCache(store));
         projectNameNotice = mock(TeamProjectNameNotice.class);
         uploadedDates = new HashSet<>();
         // 默认「还没就项目名做过决定」——这是全新安装与刚加入团队时的真实形态
@@ -66,12 +77,22 @@ class TeamUsageUploadServiceTest {
         when(localIdentity.isLocalMode()).thenReturn(true);
         when(localIdentity.localUserId()).thenReturn(7L);
         when(accountService.isConnected()).thenReturn(true);
-        when(accountService.fetchTeam()).thenReturn(Map.of("team", Map.of("id", "t1", "name", "某某律所")));
+        when(accountService.fetchTeam()).thenReturn(Map.of("team",
+                Map.of("id", "t1", "name", "某某律所", "workloadBoardEnabled", true)));
         when(rollupService.rollupFor(any(), any())).thenAnswer(i -> busyDay(i.getArgument(0)));
         when(rollupService.toJson(any())).thenReturn("{}");
 
-        service = new TeamUsageUploadService(settings, rollupService, accountService,
-                localIdentity, teamSettingsCache, projectNameNotice);
+        service = configuredService(settings);
+    }
+
+    /** 让 Spring 注入真实的 @Value 默认值，不用测试 setter 代替产品配置。 */
+    private TeamUsageUploadService configuredService(TeamUsageSettings usageSettings) {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(TeamUsageUploadService.class, () -> new TeamUsageUploadService(
+                    usageSettings, rollupService, accountService, localIdentity, teamSettingsCache, projectNameNotice));
+            context.refresh();
+            return context.getBean(TeamUsageUploadService.class);
+        }
     }
 
     // ==================== 四道闸 ====================
@@ -317,13 +338,13 @@ class TeamUsageUploadServiceTest {
     @Test
     @DisplayName("律所闸生效且本所没开工作量看板：不上报，原因 firm_not_opted_in")
     void firmNotOptedInUploadsNothing() {
-        service.setFirmOptInRequired(true);
-        when(teamSettingsCache.workloadBoardEnabled()).thenReturn(false);
+        when(accountService.fetchTeam()).thenReturn(Map.of("team", Map.of("id", "t1", "workloadBoardEnabled", false)));
 
         Map<String, Object> result = service.uploadNow();
 
         assertEquals(true, result.get("skipped"));
         assertEquals("firm_not_opted_in", result.get("reason"));
+        assertEquals(Map.of("required", true, "enabled", false), service.firmOptInStatus());
         verify(accountService, never()).uploadTeamUsage(anyString());
         verifyNoInteractions(rollupService);
     }
@@ -331,8 +352,6 @@ class TeamUsageUploadServiceTest {
     @Test
     @DisplayName("律所闸生效且本所已开启：照常上报；判定前先用官网的 team 刷新了缓存")
     void firmOptedInUploads() {
-        service.setFirmOptInRequired(true);
-        when(teamSettingsCache.workloadBoardEnabled()).thenReturn(true);
         when(projectNameNotice.granted()).thenReturn(true);
 
         Map<String, Object> result = service.uploadNow();
@@ -345,8 +364,9 @@ class TeamUsageUploadServiceTest {
     }
 
     @Test
-    @DisplayName("律所闸未生效（默认）：不看本所开关，行为与之前一致")
-    void firmGateOffByDefault() {
+    @DisplayName("显式关闭功能闸时保留回退行为；默认配置不走这条路")
+    void firmGateCanBeExplicitlyDisabled() {
+        service.setFirmOptInRequired(false);
         when(teamSettingsCache.workloadBoardEnabled()).thenReturn(false);
         when(projectNameNotice.granted()).thenReturn(true);
 
@@ -357,18 +377,71 @@ class TeamUsageUploadServiceTest {
     }
 
     @Test
+    @DisplayName("律所撤回同意后下一轮停止；不能沿用上轮的 true")
+    void firmRevocationStopsNextUpload() {
+        assertEquals(false, service.uploadNow().get("skipped"));
+        uploadedDates.clear(); // 模拟下一轮有未上报的工作日，不能靠台账为空掩盖错误
+        org.mockito.Mockito.clearInvocations(accountService, rollupService);
+        when(accountService.fetchTeam()).thenReturn(Map.of("team", Map.of("id", "t1", "workloadBoardEnabled", false)));
+
+        assertEquals("firm_not_opted_in", service.uploadNow().get("reason"));
+        assertFalse(teamSettingsCache.workloadBoardEnabled());
+        verify(accountService, never()).uploadTeamUsage(anyString());
+        verifyNoInteractions(rollupService);
+    }
+
+    @Test
+    @DisplayName("旧官网缺字段覆盖旧同意，不上报、不标记日期")
+    void missingFirmConsentStopsUpload() {
+        teamSettingsCache.remember(Map.of("workloadBoardEnabled", true));
+        when(accountService.fetchTeam()).thenReturn(Map.of("team", Map.of("id", "t1")));
+
+        assertEquals("firm_not_opted_in", service.uploadNow().get("reason"));
+        assertFalse(teamSettingsCache.workloadBoardEnabled());
+        assertTrue(uploadedDates.isEmpty());
+        verify(accountService, never()).uploadTeamUsage(anyString());
+        verifyNoInteractions(rollupService);
+    }
+
+    @Test
+    @DisplayName("官网不可达时手动与后台上报均跳过；不能使用缓存中的旧同意继续上传")
+    void unreachableWebsiteNeverUploads() {
+        teamSettingsCache.remember(Map.of("workloadBoardEnabled", true));
+        when(accountService.fetchTeam()).thenThrow(new AccountException(AccountException.Kind.NETWORK, "synthetic offline"));
+
+        assertEquals("team_unavailable", service.uploadNow().get("reason"));
+        service.sync();
+
+        assertFalse(teamSettingsCache.workloadBoardEnabled());
+        assertTrue(uploadedDates.isEmpty());
+        verify(accountService, never()).uploadTeamUsage(anyString());
+        verifyNoInteractions(rollupService);
+    }
+
+    @Test
+    @DisplayName("官网返回非预期内容时也不使用旧同意，不上传、不报错")
+    void malformedTeamResponseNeverUploads() {
+        teamSettingsCache.remember(Map.of("workloadBoardEnabled", true));
+        when(accountService.fetchTeam()).thenThrow(new AccountException(AccountException.Kind.MALFORMED, "synthetic response"));
+
+        assertEquals("team_unavailable", service.uploadNow().get("reason"));
+        assertFalse(teamSettingsCache.workloadBoardEnabled());
+        verify(accountService, never()).uploadTeamUsage(anyString());
+        verifyNoInteractions(rollupService);
+    }
+
+    @Test
     @DisplayName("全新安装的默认值（本机开关未点、律所闸未设）：一条统计都不发")
     void freshInstallDefaultsSendNothing() {
         com.checkba.service.SystemSettingService store = mock(com.checkba.service.SystemSettingService.class);
         when(store.get(anyString(), any())).thenAnswer(i -> i.getArgument(1));
-        TeamUsageUploadService fresh = new TeamUsageUploadService(new TeamUsageSettings(store), rollupService,
-                accountService, localIdentity, teamSettingsCache, projectNameNotice);
+        TeamUsageUploadService fresh = configuredService(new TeamUsageSettings(store));
 
         Map<String, Object> result = fresh.uploadNow();
 
         assertEquals(true, result.get("skipped"));
         assertEquals("disabled", result.get("reason"));
-        assertEquals(false, fresh.firmOptInStatus().get("required"));
+        assertEquals(true, fresh.firmOptInStatus().get("required"));
         verifyNoInteractions(accountService, rollupService);
     }
 }

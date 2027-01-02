@@ -12,6 +12,11 @@ const read = (p) => readFileSync(resolve(root, p), 'utf8')
 const teamPanel = read('src/components/admin/TeamPanel.vue')
 const api = read('src/services/api.js')
 
+test('律所同意闸默认开启：旧官网缺字段也不能绕过同意', () => {
+  const service = read('../backend/src/main/java/com/checkba/service/team/TeamUsageUploadService.java')
+  assert.ok(service.includes('@Value("${team.usage.firm-opt-in.enabled:true}")'))
+})
+
 test('功能开关关着（required=false）时整块不渲染；管理者给开关，其余成员只在没开时看到说明', () => {
   assert.match(teamPanel, /v-if="firmOptInRequired && canManageWorkloadBoard"/)
   assert.match(teamPanel, /v-else-if="firmOptInRequired && !sharing\.firmOptIn\.enabled"/)

@@ -269,13 +269,18 @@ class TeamUsageRollupServiceTest {
     }
 
     @Test
-    @DisplayName("payload 只有计数、日期与短码：没有任何自由文本字段")
+    @DisplayName("payload 只有计数、日期、短码与隔离设备编号：没有任何自由文本字段")
     void payloadCarriesNoFreeText() {
         givenSessions(session(42L, WorkSession.SessionType.WORK, WorkSession.Status.MERGED, 60));
         Map<String, Object> payload = service.rollupFor(DAY, USER);
 
         for (Map.Entry<String, Object> e : payload.entrySet()) {
             if ("date".equals(e.getKey()) || "projects".equals(e.getKey()) || "tokens".equals(e.getKey())) continue;
+            if ("deviceId".equals(e.getKey())) {
+                assertTrue(e.getValue() instanceof String s && s.matches("[0-9a-f]{32}"),
+                        "deviceId 必须是 32 位十六进制短码，实际 " + e.getValue());
+                continue;
+            }
             assertTrue(e.getValue() instanceof Number,
                     "顶层字段 " + e.getKey() + " 必须是计数，实际 " + e.getValue());
         }

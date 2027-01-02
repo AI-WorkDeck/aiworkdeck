@@ -103,13 +103,26 @@ public class TeamUsageRollupService {
      * @return 第 5 节的 payload（可直接序列化上报）
      */
     public Map<String, Object> rollupFor(LocalDate date, Long userId) {
+        return rollupFor(date, userId, null);
+    }
+
+    /**
+     * 聚合某一天、某个本机用户自 {@code since} 时刻（含）之后产生的使用计数（dev-board#1890 第 1 条）。
+     * {@code since == null} 时聚合整天。
+     */
+    public Map<String, Object> rollupFor(LocalDate date, Long userId, Instant since) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("date", date.toString());
+        String deviceId = identity.teamDeviceId();
+        if (deviceId != null && !deviceId.isBlank()) {
+            payload.put("deviceId", deviceId);
+        }
 
+        LocalDateTime sinceLocal = since == null ? null : LocalDateTime.ofInstant(since, ZoneId.systemDefault());
         Map<Long, Long> minutesByProject = new LinkedHashMap<>();
-        long activeMinutes = activeMinutes(date, userId, minutesByProject);
+        long activeMinutes = activeMinutes(date, userId, sinceLocal, minutesByProject);
 
-        Counters counters = countEvents(date);
+        Counters counters = countEvents(date, since);
         payload.put("appStarts", counters.appStarts);
         payload.put("activeMinutes", activeMinutes);
         payload.put("aiTurns", counters.aiTurns);
@@ -120,9 +133,26 @@ public class TeamUsageRollupService {
         payload.put("unassignedTasks", unassignedTasks(userId));
 
         Map<Long, Long> llmCallsByProject = new LinkedHashMap<>();
-        payload.put("tokens", tokens(date, userId, llmCallsByProject));
+        payload.put("tokens", tokens(date, userId, sinceLocal, llmCallsByProject));
         payload.put("projects", projects(minutesByProject, llmCallsByProject));
         return payload;
+    }
+
+    /**
+     * 这一天是否还有未结束的 ACTIVE WORK 工作段（dev-board#1890 第 7 条）。
+     * 有则跳过当天且不记为已传，等该段收尾后再统计上传，避免那天的工时永久丢掉。
+     */
+    public boolean hasActiveWorkSession(LocalDate date, Long userId) {
+        if (userId == null) return false;
+        LocalDateTime from = date.atStartOfDay();
+        LocalDateTime to = date.plusDays(1).atStartOfDay();
+        for (WorkSession s : workSessionRepository.findByUserIdAndStartedAtBetween(userId, from, to)) {
+            if (s.getSessionType() == WorkSession.SessionType.WORK
+                    && s.getStatus() == WorkSession.Status.ACTIVE) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 上报体的 JSON 形态。序列化失败抛 IllegalStateException——payload 全是基本类型，不该失败。 */
@@ -150,7 +180,8 @@ public class TeamUsageRollupService {
      * （idleEnded）改用 lastActivityAt 作为结束时间，版本记录侧的 endedAt 语义不变。
      * 老数据没有 lastActivityAt，仍按 endedAt 算。
      */
-    private long activeMinutes(LocalDate date, Long userId, Map<Long, Long> minutesByProject) {
+    private long activeMinutes(LocalDate date, Long userId, LocalDateTime sinceLocal,
+                               Map<Long, Long> minutesByProject) {
         if (userId == null) return 0;
         LocalDateTime from = date.atStartOfDay();
         LocalDateTime to = date.plusDays(1).atStartOfDay();
@@ -159,6 +190,7 @@ public class TeamUsageRollupService {
             if (s.getSessionType() != WorkSession.SessionType.WORK) continue;
             if (s.getStatus() == WorkSession.Status.ACTIVE) continue;
             if (s.getStartedAt() == null || s.getEndedAt() == null) continue;
+            if (sinceLocal != null && s.getStartedAt().isBefore(sinceLocal)) continue;
             LocalDateTime end = s.getEndedAt();
             // 空闲自动结束的段，endedAt 是定时器触发那刻，比人停手晚一个空闲阈值；改按最后活动时间算。
             LocalDateTime last = s.getLastActivityAt();
@@ -196,12 +228,15 @@ public class TeamUsageRollupService {
      * 一个人，两者等价；一台机器被多人共用时会全部记在当前本机用户名下。
      * 这不是可以靠给 telemetry 加列修的——加了就毁掉那条通道的匿名承诺。
      */
-    private Counters countEvents(LocalDate date) {
+    private Counters countEvents(LocalDate date, Instant since) {
         ZoneId zone = ZoneId.systemDefault();
         Instant from = date.atStartOfDay(zone).toInstant();
         Instant to = date.plusDays(1).atStartOfDay(zone).toInstant();
+        if (since != null && since.isAfter(from)) from = since;
         Counters c = new Counters();
+        if (!from.isBefore(to)) return c;
         for (TelemetryEvent e : eventRepository.findByTsBetween(from, to)) {
+            if (since != null && e.getTs() != null && e.getTs().isBefore(since)) continue;
             switch (String.valueOf(e.getEventName())) {
                 case "app.start" -> c.appStarts++;
                 case "ai.turn" -> c.aiTurns++;
@@ -226,12 +261,14 @@ public class TeamUsageRollupService {
      * token 按 costSource 分桶。两套口径<b>不得合并</b>（既有契约）：
      * platform 是官网真实结算，estimate 是 BYOK 的本地单价表估算，不是账单。
      */
-    private Map<String, Long> tokens(LocalDate date, Long userId, Map<Long, Long> llmCallsByProject) {
+    private Map<String, Long> tokens(LocalDate date, Long userId, LocalDateTime sinceLocal,
+                                     Map<Long, Long> llmCallsByProject) {
         Map<String, Long> out = new LinkedHashMap<>();
         out.put("platform", 0L);
         out.put("estimate", 0L);
         for (TokenUsage u : tokenUsageRepository.findByCreatedAtAfter(date.atStartOfDay())) {
             if (u.getCreatedAt() == null || !u.getCreatedAt().toLocalDate().equals(date)) continue;
+            if (sinceLocal != null && u.getCreatedAt().isBefore(sinceLocal)) continue;
             if (userId != null && !userId.equals(u.getUserId())) continue;
             String src = "platform".equals(u.getCostSource()) ? "platform" : "estimate";
             out.merge(src, u.getTotalTokens() == null ? 0L : u.getTotalTokens().longValue(), Long::sum);

@@ -88,9 +88,14 @@
 
 ### 律所级同意（2026-11-30，dev-board#1890，设计 `rfcs/2026-11-30-team-workload-board.md`）
 
-- 功能开关 `team.usage.firm-opt-in.enabled`（`@Value`，**默认关**；官网上线 `team.workloadBoardEnabled` 后才改默认）。打开后上报多第五道闸：`TeamSettingsCache.workloadBoardEnabled()` 不是 true 就跳过，reason `firm_not_opted_in`。**缺字段 = 没开**（与「共享项目名」缺字段 = true 相反，别抄错），`remember` 每次覆盖、`clear` 回 false。
+- 功能开关 `team.usage.firm-opt-in.enabled`（`@Value`，**默认开**；官网 PR #142 已上线 `team.workloadBoardEnabled`）。打开后上报多第五道闸：`TeamSettingsCache.workloadBoardEnabled()` 不是 true 就跳过，reason `firm_not_opted_in`。**缺字段 = 没开**（与「共享项目名」缺字段 = true 相反，别抄错），`remember` 每次覆盖、`clear` 回 false。
 - `firmOptIn:{required,enabled}` 挂在 `GET /team/usage-sharing`；`required=false` 时 `TeamPanel` 整块不渲染。管理者开关：入所走 `PUT /team/firm {workloadBoardEnabled}`（`AccountService.updateFirmWorkloadBoard`），未入所走 `PUT /team` 白名单字段；判权在官网，`canManageWorkloadBoard` 只管显示。
-- 回归：`TeamSettingsCacheTest`、`TeamUsageUploadServiceTest` 的 firm* 三条、`AccountControllerTeamTest.workloadBoardSwitchIsForwarded`、`frontend/tests/team/team-firm-optin-source.test.mjs`。
+- 回归：`TeamSettingsCacheTest`、`TeamUsageUploadServiceTest`、`TeamUsageReviewFixesTest`、`WorkSessionServiceTest`（启动收尾遗留工作段）、`AccountControllerTeamTest.workloadBoardSwitchIsForwarded`、`frontend/tests/team/team-firm-optin.test.mjs`、`frontend/tests/team/team-firm-optin-source.test.mjs`。
+- 复核加固（dev-board#1890）：
+  - **统一起算日与同意后起算**：新官网统一算出 `usageStartDate`（看板开启、本人入队、团队并入律所三者最晚时刻在本站日历下的次日：国内站 UTC+8，国际站 UTC+14）随 `GET /api/account/team` 下发；桌面经 `TeamSettingsCache.usageStartDate()` 直接采用并与本机 `TeamUsageSettings.enabledAt()` 取更晚者（旧官网缺字段时回退时间戳计算），同意当天经 `rollupFor(date, userId, since)` 只算同意时刻之后，关闭/撤回期间不补传。
+  - **归属变化撤销与 403 处理**：换账户（`AccountSwitchCleanup`）、换团队、入所/换所（`reconcileTeamView` / `revokeForOrgChange` / `memberConsentRequired`）立即关闭本地共享开关、清同意范围、台账与老版本日期快照、重置 `TeamProjectNameNotice`。上报途中遇 403：`firm_reconsent_required` 立即关共享并跳过，`workload_board_off` 清看板缓存并转 `firm_not_opted_in`，`date_before_usage_start` / `date_before_firm_join` 跳过该日继续后续合法日。
+  - **上传中途即停**：`TeamUsageUploadService.run()` 每传一天前重查本机开关、账户连接、归属范围与项目名决定。
+  - **工时、多设备与老桌面升级去重**：`WorkSessionService.recoverStaleActiveSessionsOnStartup()` 启动按 `lastActivityAt` 收尾遗留 `ACTIVE WORK` 段（不动 `DRAFT`）；`hasActiveWorkSession` 为真时当天跳过且不记已传；payload 携带 `InstallIdentityService.teamDeviceId()`（与匿名 `install-id` 密码学隔离）供官网按设备分开存再相加。原地从老桌面升级时沿用 `uploadedDates` 不重传老版本报过的日子，并快照到 `legacyUploadedDates`；确需重传其中某日时带 `replaceLegacy: true` 通知官网在同一事务里替换该日 `legacy` 行（第二台新机不带，照旧相加）。官网先上线（数据库只加不删，兼容旧桌面与新桌面）。
 
 ### 三层结构与加入流程（设计 §10）
 
