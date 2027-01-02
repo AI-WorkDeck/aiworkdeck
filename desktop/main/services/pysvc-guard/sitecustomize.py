@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Ends a local service together with every process it opened when the app is gone (dev-board#3078).
 
-Python imports a module of this name by itself at start; pysvc-runtime.js puts this folder last on PYTHONPATH and
-sets AWD_PARENT_PID. Only the service process itself does the work: the variable is removed for its children.
+Python imports a module of this name by itself at start; pysvc-runtime.js puts this folder first on PYTHONPATH and
+sets AWD_PARENT_PID. Only the service process itself sets up the guard (the variable is removed for its children),
+while both the service and its children chain-load any downstream lib/sitecustomize.py (e.g. dev-board#2420 CRT).
 """
 import os
 import sys
@@ -30,9 +31,13 @@ def _windows_job():
     k = ctypes.WinDLL("kernel32", use_last_error=True)
     k.CreateJobObjectW.restype = wintypes.HANDLE
     k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    k.SetInformationJobObject.restype = wintypes.BOOL
     k.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
     k.GetCurrentProcess.restype = wintypes.HANDLE
+    k.AssignProcessToJobObject.restype = wintypes.BOOL
     k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    k.CloseHandle.restype = wintypes.BOOL
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
     job = k.CreateJobObjectW(None, None)
     if not job:
         raise ctypes.WinError(ctypes.get_last_error())
@@ -40,7 +45,9 @@ def _windows_job():
     info.Basic.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
     if not (k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
             and k.AssignProcessToJobObject(job, k.GetCurrentProcess())):
-        raise ctypes.WinError(ctypes.get_last_error())
+        err = ctypes.get_last_error()
+        k.CloseHandle(job)
+        raise ctypes.WinError(err)
     # The handle stays open on purpose; it closes when this process ends.
 
 
@@ -49,7 +56,8 @@ def _follow_parent(parent):
     import signal
     import threading
     import time
-    os.setpgid(0, 0)
+    if os.getpgrp() != os.getpid():
+        os.setpgid(0, 0)
 
     def watch():
         while os.getppid() == parent:
@@ -59,9 +67,42 @@ def _follow_parent(parent):
     threading.Thread(target=watch, name="awd-parent-watch", daemon=True).start()
 
 
+def _chain_next():
+    # Windows runtime packs ship lib/sitecustomize.py to preload _awd_msvcrt (dev-board#2420).
+    # Both the service and any spawned worker must execute it with its own __file__ intact.
+    import importlib.machinery
+    self_file = os.path.normcase(os.path.abspath(__file__))
+    here = os.path.dirname(self_file)
+    rest = [p for p in sys.path if os.path.normcase(os.path.abspath(p or ".")) != here]
+    spec = importlib.machinery.PathFinder.find_spec("sitecustomize", rest)
+    if not spec or not spec.loader or not spec.origin:
+        return
+    if os.path.normcase(os.path.abspath(spec.origin)) == self_file:
+        return
+    mod = sys.modules.get(__name__)
+    if mod is None:
+        return
+    saved_file = mod.__dict__.get("__file__")
+    saved_spec = mod.__dict__.get("__spec__")
+    try:
+        mod.__dict__["__file__"] = spec.origin
+        mod.__dict__["__spec__"] = spec
+        spec.loader.exec_module(mod)
+    finally:
+        if saved_file is not None:
+            mod.__dict__["__file__"] = saved_file
+        if saved_spec is not None:
+            mod.__dict__["__spec__"] = saved_spec
+
+
 _parent = os.environ.pop("AWD_PARENT_PID", "")
 if _parent.isdigit():
     try:
         _windows_job() if sys.platform == "win32" else _follow_parent(int(_parent))
     except Exception as e:  # the service still works without this
         print("[awd] cannot tie this service to the app:", e, file=sys.stderr, flush=True)
+
+try:
+    _chain_next()
+except Exception as e:
+    print("[awd] downstream sitecustomize failed:", e, file=sys.stderr, flush=True)

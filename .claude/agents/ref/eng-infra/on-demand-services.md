@@ -21,7 +21,7 @@ dev-board#2226、#2219。涉及 `desktop/main/services/{service-ensure,service-i
 - **顺序不能反**：后端调用方先登记在用，再请桌面端启动，再发业务请求，结束后释放。停止动作在该服务的串行队列里再问一次在用数，才杀进程。新增任何直连这四个服务的后端调用都要按这个顺序，否则长任务会被中途停掉。
 - PPT 后台任务（生成、导出、转换）在任务结束前一直算在用，不以单次 HTTP 请求结束为准，也不限时长。只有服务答 COMPLETED / FAILED 才移除记录；超时、连接失败、非 200、读不懂都算查不清，仍算在用。
 - Windows 上 `kill()` 只结束进程本身，它开的子进程会留下。MinerU 扫描时会开一个约 315 MB 的 Python 子进程，所以它的 descriptor 带 `stopTree`，停止时用 `taskkill /T` 连子进程一起结束。新增会开子进程的服务要照做。
-- 主进程被强制结束或崩溃时，四个服务连同它们开的子进程自己退出（dev-board#3078）：`desktop/main/services/pysvc-guard/sitecustomize.py` 拷到 `<数据目录>/pysvc-guard/`，由 `pysvc-runtime.js` 的 `guardedPythonEnv` 放在 `PYTHONPATH` 最后，Python 启动时自动载入。Windows：服务把自己放进「关闭即全杀」的 job object；macOS：服务自成进程组，每秒看一次父进程，没了就结束整组。`AWD_PARENT_PID` 只给服务进程本身，它取走后不传给子进程。`forceKillAll` 靠同一机制带走子进程。新增 Python 服务的环境变量要用 `guardedPythonEnv`，不要直接写 `PYTHONPATH`。测试 `desktop/tests/pysvc-guard.test.js`。
+- 主进程被强制结束或崩溃时，四个服务连同它们开的子进程自己退出（dev-board#3078）：`desktop/main/services/pysvc-guard/sitecustomize.py` 拷到 `<数据目录>/pysvc-guard/`，由 `pysvc-runtime.js` 的 `guardedPythonEnv` 放在 `PYTHONPATH` 最前，Python 启动时自动载入并链式加载包内 `lib/sitecustomize.py`（保留下游 `__file__`，供服务和 `spawn` 子进程加载 `_awd_msvcrt`）。Windows：服务把自己放进「关闭即全杀」的 job object；macOS：服务自成进程组，每秒看一次父进程，没了就结束整组。`AWD_PARENT_PID` 只给服务进程本身，它取走后不传给子进程。`stop()`/`stopAll()` 与 `forceKillAll()` 在 POSIX 下同步清理整组 `-p.pid`。新增 Python 服务的环境变量要用 `guardedPythonEnv`，不要直接写 `PYTHONPATH`。测试 `desktop/tests/pysvc-guard.test.js`。
 - 服务真卡死时的收场（`PptxServiceClient.inUse`，两条任一满足就放弃等待，写一条 warn，服务随后按空闲停掉）：连续 30 分钟一个可读的状态都拿不到；或所有后台任务连续 3 小时状态与进度都没有变化。按两次询问的间隔累计，单次最多计 15 分钟，电脑睡眠不会误判。被停掉的任务在 pptx-service 下次启动时标为 FAILED，用户可以重试。
 - 实测（Mac mini，真实组件与真实 `ServiceManager`，未装语音与识别模型，机器当时有其他负载，单次读数）：
 

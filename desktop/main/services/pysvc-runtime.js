@@ -80,8 +80,9 @@ const GUARD_SCRIPT = path.join(__dirname, 'pysvc-guard', 'sitecustomize.py')
  * (dev-board#3078, see pysvc-guard/sitecustomize.py). Without the copy the service still starts, only unguarded.
  */
 function guardedPythonEnv(ctx, libDir) {
-  const dir = path.join(ctx.dataDir, 'pysvc-guard')
+  let dir
   try {
+    dir = path.join(ctx.dataDir, 'pysvc-guard')
     const src = fs.readFileSync(GUARD_SCRIPT, 'utf8')
     const dst = path.join(dir, 'sitecustomize.py')
     let cur = null
@@ -94,7 +95,8 @@ function guardedPythonEnv(ctx, libDir) {
     console.warn('[pysvc] parent guard not available:', e.message)
     return { PYTHONPATH: libDir }
   }
-  return { PYTHONPATH: libDir + path.delimiter + dir, AWD_PARENT_PID: String(process.pid) }
+  const pythonPath = [dir, libDir].filter(Boolean).join(path.delimiter)
+  return { PYTHONPATH: pythonPath, AWD_PARENT_PID: String(process.pid) }
 }
 
 // Windows 优先 System32 的 bsdtar（处理盘符冒号无坑）；PATH 里的 GNU tar 会把

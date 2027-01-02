@@ -332,6 +332,9 @@ class ServiceManager {
         // 就留一个 3 秒的悬挂句柄（退出路径上还会把事件循环多吊住 3 秒）
         if (killTimer) { clearTimeout(killTimer); killTimer = null }
         if (exitTimer) clearTimeout(exitTimer)
+        if (process.platform !== 'win32' && p.pid && p.pid !== process.pid) {
+          try { process.kill(-p.pid, 'SIGKILL') } catch (e) { /* not a group leader or group already empty */ }
+        }
         if (this.procs.get(name) === p) this.procs.delete(name)
         Promise.resolve(tree).then(() => resolve({ ok: true }))
       }
@@ -339,6 +342,9 @@ class ServiceManager {
       const terminate = () => {
         if (finished) return
         if (process.platform === 'win32' && this.descriptors.get(name)?.stopTree) { tree = killTree(p); return }
+        if (process.platform !== 'win32' && p.pid && p.pid !== process.pid) {
+          try { process.kill(-p.pid, 'SIGTERM'); return } catch (e) { /* not a group leader; fall back */ }
+        }
         try { p.kill('SIGTERM') } catch (e) { p.removeListener('exit', done); reject(e) }
       }
       const requestStop = canRequestStop ? this.stopRequests.get(name) : null
@@ -355,6 +361,9 @@ class ServiceManager {
       const graceMs = Number.isFinite(maxGraceMs) && maxGraceMs > 0 ? Math.min(baseGraceMs, maxGraceMs) : baseGraceMs
       const sigkillWaitMs = Number.isFinite(maxGraceMs) && maxGraceMs > 0 ? Math.min(1000, maxGraceMs) : 3000
       killTimer = setTimeout(() => {
+        if (process.platform !== 'win32' && p.pid && p.pid !== process.pid) {
+          try { process.kill(-p.pid, 'SIGKILL') } catch (e) { /* not a group leader */ }
+        }
         try { p.kill('SIGKILL') } catch (e) { /* ignore */ }
         if (!finished) exitTimer = setTimeout(() => {
           p.removeListener('exit', done)
