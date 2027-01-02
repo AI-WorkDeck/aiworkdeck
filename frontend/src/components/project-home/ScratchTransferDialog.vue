@@ -67,7 +67,7 @@ export default {
     } catch (e) { this.error = e.message || this.$t('common.failed') }
     finally { this.loading = false }
   },
-  beforeUnmount() { this._previousFocus?.focus?.() },
+  beforeUnmount() { if (!documentMask.restores(this.$el)) this._previousFocus?.focus?.() },
   methods: {
     selectProject(index) { if (!this.busy) this.target = index > 0 ? String(this.projects[index - 1]?.id || '') : '' },
     toggleChoice(group, id, selected) {

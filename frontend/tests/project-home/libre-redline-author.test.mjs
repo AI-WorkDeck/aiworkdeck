@@ -47,8 +47,8 @@ function makeVm({ cached = null, remote = null, fail = false, endpointUp = true 
     selfAuthor: options.data().selfAuthor,
     _endpointUp: endpointUp,
     appendLog() {},
-    executor: { executeCommand: async (action, { inputRecoveryContext, ...params }) => {
-      sent.push([action, params]); contexts.push(inputRecoveryContext); return { success: true }
+    executor: { executeCommand: async (action, { inputRecoveryContext, documentGeneration, ...params }) => {
+      sent.push([action, params]); contexts.push(inputRecoveryContext); return { success: true, documentGeneration }
     } },
   }
   for (const [k, fn] of Object.entries(options.methods)) vm[k] = fn.bind(vm)

@@ -493,7 +493,6 @@ try {
     }
     if (process.env.LIST_CLICK_FIND) return
 
-    // XX
     // An input method cannot start over there: what the letter did there, then a phrase made in the document.
     for (const [name, c] of Object.entries(CONTROLS)) await check(`after ${name}, document clicked, then a phrase with the input method`, async () => {
       await quiet(); await c.use(); await sleep(400)

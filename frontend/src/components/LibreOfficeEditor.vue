@@ -1117,6 +1117,7 @@ export default {
     })
     this._onHostPageKeyDown = (event) => this.handleHostPageKeyDown(event)
     this._onHostPagePointerDown = (event) => this.handleHostPagePointerDown(event)
+    this._documentGeneration = null
     this._activeEpoch = 0
     this._inputHandoff = createTabInputHandoff({
       onDropped: (info) => this.notifyDroppedHandoffInput(info),
@@ -1279,9 +1280,15 @@ export default {
     this.executor = null
   },
   methods: {
+    activateDocumentGeneration(generation = null) {
+      this._documentGeneration = generation || null
+      this._returnToDocument = null
+      this._missedPress = null
+      this._inputWaiting = null
+      return this._documentGeneration
+    },
     inputDocumentGeneration() {
-      return typeof this.activateDocumentGeneration === 'function' || '_documentGeneration' in this
-        ? this._documentGeneration : this._inputRecoveryContext
+      return this._documentGeneration || null
     },
     // C52: typing in the editor never reaches the workbench window's key events; tell the page (at most once a
     // minute) that the lawyer is working, so its team check doesn't treat the window as unattended.
@@ -1385,6 +1392,7 @@ export default {
       this._inputRecorder = null
       this.inputRecoverySession = ''
       this._inputRecoveryContext = null
+      this.activateDocumentGeneration?.(null)
       this._officeLossDecision?.open(null)
       this._officeLossDocument = null
       this._officeDraftCurrent = false
@@ -2840,6 +2848,7 @@ export default {
       // 新引擎就绪后 onEndpointReady → finishDocLoad 起新世代，自愈判定归新链路。
       this._docLoadSeq = (this._docLoadSeq || 0) + 1
       this._loadInFlight = null
+      this.activateDocumentGeneration?.(null)
       try { if (this._eventUnsub) this._eventUnsub() } catch (e) { /* ignore */ }
       this._eventUnsub = null
       this._transportSend = null
@@ -3178,9 +3187,11 @@ export default {
             this._inputHandoff?.markGuestFocused(this._activeEpoch)
           }
         } else if (msg.type === 'stale-input') {
+          if (msg.documentGeneration && msg.documentGeneration !== this._documentGeneration) return
           this._typedText = ''
           this.notifyDroppedHandoffInput({ reason: msg.late ? 'notTaken' : 'stale', text: msg.text || '' })
         } else if (msg.type === 'composition-aborted') {
+          if (msg.documentGeneration && msg.documentGeneration !== this._documentGeneration) return
           this.notifyDroppedHandoffInput({ reason: 'compositionAborted', text: msg.text || '' })
         } else if (msg.type === 'user-input') {
           this._keysUnseen = false
@@ -3214,6 +3225,7 @@ export default {
         } else if (msg.type === 'host-key-owner') {
           this.onKeyOwner(msg)
         } else if (msg.type === 'input-waiting') {
+          if (msg.documentGeneration && msg.documentGeneration !== this._documentGeneration) return
           this._inputWaiting = msg
         } else if (msg.type === 'click-lost') {
           this.notifyClickLost()
@@ -3222,6 +3234,7 @@ export default {
         } else if (msg.type === 'typed-short') {
           this.notifyTypedShort(msg)
         } else if (msg.type === 'input-error') {
+          if (msg.documentGeneration && msg.documentGeneration !== this._documentGeneration) return
           this._typedText = ''
           if (msg.code === 'INPUT_NOT_TAKEN' && !msg.text && this.clickToType) return // the notice already asks for a click
           if (msg.code === 'INPUT_NOT_TAKEN' && msg.text) this.notifyDroppedHandoffInput({ reason: 'notTaken', text: msg.text })
@@ -3439,6 +3452,7 @@ export default {
       if (!this.docLoadFailed) return
       if (this._loadGen !== this._loadGenAtFailure) return
       if (result && result.success) {
+        this.activateDocumentGeneration?.(result.documentGeneration || this._inputRecoveryContext || null)
         this.embeddedReadOnly = result.readOnlyReason === 'embedded'
         this.docLoadFailed = false
         this.openFailCode = ''
@@ -3970,6 +3984,7 @@ export default {
       this.versionSaveBusy = false
       this._localContentPending = null
       this._saveSessionId = null // the next save is a new session: it never writes into the lost document's copy
+      this.activateDocumentGeneration?.(null)
       this.dropBaselineVerdict() // dev-board#3186: the second check was for the lost engine's load
     },
     // A save that was on its way when the engine stopped did go to a copy: the recovery notice names it.
@@ -4434,14 +4449,19 @@ export default {
         if (seq !== (this._docLoadSeq || 0)) throw new Error('装载已被更晚的一次尝试取代 / load superseded')
         // Explicit empty bytes also initialize a blank model if this cold instance
         // originally expected content. Author-only updates never create a model.
+        this.activateDocumentGeneration?.(null)
+        const docGeneration = globalThis.crypto.randomUUID()
+        this._inputRecoveryContext = docGeneration
+        let blank = null
         try {
-          const blank = await this.executor.executeCommand('load_document', { bytes, name, authorName: currentAuthorName(), ...draftOptions, inputRecoveryContext: this._inputRecoveryContext = globalThis.crypto.randomUUID() })
+          blank = await this.executor.executeCommand('load_document', { bytes, name, authorName: currentAuthorName(), ...draftOptions, documentGeneration: docGeneration, inputRecoveryContext: docGeneration })
           if (!blank?.success && this._initialDocument) throw new Error(blank?.message || 'Blank document initialization failed')
         } catch (e) {
           if (this._initialDocument) throw e // This instance has no booted blank model to keep.
           this.appendLog('修订署名下发失败 / redline author push failed: ' + (e && e.message ? e.message : e))
         }
         assertCurrentGeneration()
+        this.activateDocumentGeneration?.(blank?.documentGeneration || docGeneration)
         this._docCrypto = null
         this.legacyProtected = ''
         this.legacyImport = false
@@ -4521,9 +4541,12 @@ export default {
       const inflight = { seq }
       this._loadInFlight = inflight
       const initialViewOptions = typeof getWriterViewOptions === 'function' ? getWriterViewOptions() : null
+      this.activateDocumentGeneration?.(null)
+      const docGeneration = globalThis.crypto.randomUUID()
+      this._inputRecoveryContext = docGeneration
       let res
       try {
-        res = await this.executor.executeCommand('load_document', { bytes, name, authorName, inputRecoveryContext: this._inputRecoveryContext = globalThis.crypto.randomUUID(), fileType: this.file?.fileType, ...draftOptions, ...(initialViewOptions ? { initialViewOptions } : {}), ...(baseline ? { baseline: true } : {}) }, { timeoutMs: this.engineLoss ? reopenBudgetMs(bytes.length, this._fileWorkMs, this._loadSelfHealed) : loadBudgetMs(bytes.length) })
+        res = await this.executor.executeCommand('load_document', { bytes, name, authorName, documentGeneration: docGeneration, inputRecoveryContext: docGeneration, fileType: this.file?.fileType, ...draftOptions, ...(initialViewOptions ? { initialViewOptions } : {}), ...(baseline ? { baseline: true } : {}) }, { timeoutMs: this.engineLoss ? reopenBudgetMs(bytes.length, this._fileWorkMs, this._loadSelfHealed) : loadBudgetMs(bytes.length) })
       } finally {
         if (this._loadInFlight === inflight) this._loadInFlight = null
       }
@@ -4541,6 +4564,7 @@ export default {
       this.appendLog('  ← ' + (Date.now() - t0) + 'ms ' + JSON.stringify(res, (k, v) => k === 'baselineBytes' ? '[' + (v?.length ?? v?.byteLength ?? 0) + ' bytes]' : v))
       if (!res || !res.success) throw Object.assign(new Error((res && res.message) || 'load_document returned no success'), { code: res?.code })
       assertCurrentGeneration()
+      this.activateDocumentGeneration?.(res.documentGeneration || docGeneration)
       this._localContentMetadata = this._contentSnapshots?.get(buf) || null
       setDiskBase()
       this.startBaselineVerdict(docx ? (crypt ? 'unchecked' : recheck ? { recheck } : res) : null, { fileId, name, diskShaP, seq })

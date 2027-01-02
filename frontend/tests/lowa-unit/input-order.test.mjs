@@ -763,3 +763,101 @@ test('a queued host key refused on switch reports the initiating document', asyn
   await tick()
   assert.deepEqual(errors, [['k', 'a']])
 })
+
+test('late pressMissed after second letter takes back written key and refuses queued letters', async () => {
+  for (const canTakeBack of [true, false]) {
+    const refused = [], early = [], written = []
+    let docText = ''
+    const t = setup({
+      takeBack: async items => {
+        if (!canTakeBack) return { success: false }
+        for (const item of items) docText = docText.slice(0, -item.text.length)
+        return { success: true }
+      },
+      onRefused: text => refused.push(text),
+      onTypedEarly: text => early.push(text),
+    })
+    const write = (ch, at) => {
+      t.keydown(ch, at)
+      return t.order.run(async () => { docText += ch; written.push(ch); return { success: true } }, { action: 'insert_at_cursor', text: ch })
+    }
+    // User clicked modal backdrop at t=100; 2nd letter 'r' arrives at guest at t=120 before pressMissed(100) arrives.
+    await write('r', 120)
+    assert.equal(docText, 'r')
+    // 1st letter 'q' arrives as hostKey (pressed at 110 after backdrop click at 100), then pressMissed(100) arrives late.
+    t.order.hostKey({ action: 'insert_at_cursor', text: 'q', at: 110, press: 100, run: async () => { docText += 'q'; return { success: true } } })
+    const a = write('a', 130)
+    t.order.pressMissed(100)
+    const q2 = write('q', 140)
+    await Promise.all([a, q2])
+    await tick(30)
+    if (canTakeBack) {
+      assert.equal(docText, '', 'taken-back letter must not remain in old position')
+      assert.ok(refused.join('').includes('r'), 'taken-back letter must be named as refused')
+      assert.deepEqual(early, [])
+    } else {
+      assert.deepEqual(early, ['r'], 'when take-back is unavailable (Impress), early letter must be reported')
+    }
+    assert.equal((await q2).code, 'INPUT_NOT_TAKEN')
+    assert.equal((await a).code, 'INPUT_NOT_TAKEN')
+    t.order.destroy()
+  }
+})
+
+test('search or moveCaret that scrolls the viewport drops a held click and notifies moved', async () => {
+  for (const mode of ['search', 'moveCaret']) {
+    const lost = []
+    let release
+    const t = setup({ onClickLost: why => lost.push(why) })
+    const op = mode === 'search'
+      ? t.order.search(10, () => new Promise(r => { release = () => r({ success: true, scrolled: true }) }))
+      : t.order.moveCaret(() => new Promise(r => { release = () => r({ success: true, scrolled: true }) }))
+    t.mouse('mousedown', 100, 100)
+    t.mouse('mouseup', 100, 100)
+    release()
+    await op
+    await tick(30)
+    assert.equal(t.log.filter(x => x.startsWith('down@')).length, 0, `${mode}: held click must not replay onto scrolled viewport`)
+    assert.deepEqual(lost, ['moved'], `${mode}: must notify user that click was lost due to scroll`)
+    t.order.destroy()
+  }
+})
+
+test('office_thread viewShown detects viewport scroll in Writer, Calc, and Impress', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { runInNewContext } = await import('node:vm')
+  const source = readFileSync(process.env.OFFICE_THREAD_SOURCE || new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
+  const viewShownSrc = source.match(/function viewShown\(\) \{[\s\S]*?\r?\n\}/)?.[0]
+  assert.ok(viewShownSrc, 'viewShown function must exist in office_thread.js')
+  const makeCtx = (kind, state) => {
+    const ctx = {
+      isWriterDoc: () => kind === 'writer',
+      isCalcDoc: () => kind === 'calc',
+      isImpressDoc: () => kind === 'impress',
+      ctrl: {
+        getViewData: () => state.viewData,
+        getVisibleRange: () => state.range,
+        getCurrentPage: () => ({ getPropertyValue: () => state.page }),
+        getPropertyValue: k => k === 'ZoomValue' ? state.zoom : state.offset,
+      },
+    }
+    return runInNewContext(viewShownSrc + '; viewShown', ctx)
+  }
+  const writerState = { viewData: '100;100;0;0;1000;2000;0;100' }
+  const writerView = makeCtx('writer', writerState)
+  const wBefore = writerView()
+  writerState.viewData = '100;100;0;1500;1000;3500;0;100'
+  assert.notEqual(writerView(), wBefore, 'Writer scroll must change viewShown')
+
+  const calcState = { range: { Sheet: 0, StartColumn: 0, StartRow: 0 }, zoom: 100 }
+  const calcView = makeCtx('calc', calcState)
+  const cBefore = calcView()
+  calcState.range = { Sheet: 0, StartColumn: 0, StartRow: 14 }
+  assert.notEqual(calcView(), cBefore, 'Calc scroll must change viewShown')
+
+  const impressState = { page: 1, offset: { X: 0, Y: 0 }, zoom: 100 }
+  const impressView = makeCtx('impress', impressState)
+  const iBefore = impressView()
+  impressState.page = 2
+  assert.notEqual(impressView(), iBefore, 'Impress slide change must change viewShown')
+})

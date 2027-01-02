@@ -2264,15 +2264,55 @@ test('M4 only a backdrop press belonging to the new document requires relocation
   }
 })
 
-test('M4 explicit inactive generation cannot inherit an earlier recovery context', () => {
-  const method = EDITOR_VUE.match(/    inputDocumentGeneration\(\) \{[^}]+\}/)[0]
-  const generation = new Function('return ({' + method + '}).inputDocumentGeneration')()
-  const host = { _inputRecoveryContext: 'old' }
-  assert.equal(generation.call(host), 'old')
-  host.activateDocumentGeneration = () => {}
-  assert.equal(generation.call(host), undefined)
-  for (const id of [null, '', 'active']) {
-    host._documentGeneration = id
-    assert.equal(generation.call(host), id)
+test('M4 unified _documentGeneration never falls back to _inputRecoveryContext and resets transient input state', () => {
+  const activateSrc = EDITOR_VUE.match(/    activateDocumentGeneration\([^)]*\) \{[\s\S]*?\n    \},/)[0]
+  const genSrc = EDITOR_VUE.match(/    inputDocumentGeneration\(\) \{[^}]+\}/)[0]
+  const methods = new Function('return ({' + activateSrc + '\n' + genSrc + '})')()
+  const host = { _inputRecoveryContext: 'old', _returnToDocument: { generation: 'old' }, _missedPress: {}, _inputWaiting: { keys: true } }
+  assert.equal(methods.inputDocumentGeneration.call(host), null, 'must never inherit _inputRecoveryContext')
+  methods.activateDocumentGeneration.call(host, 'active')
+  assert.equal(methods.inputDocumentGeneration.call(host), 'active')
+  assert.equal(host._returnToDocument, null)
+  assert.equal(host._missedPress, null)
+  assert.equal(host._inputWaiting, null)
+  host._returnToDocument = { generation: 'active' }
+  host._missedPress = {}
+  host._inputWaiting = { keys: true }
+  methods.activateDocumentGeneration.call(host, null)
+  assert.equal(methods.inputDocumentGeneration.call(host), null)
+  assert.equal(host._returnToDocument, null)
+  assert.equal(host._missedPress, null)
+  assert.equal(host._inputWaiting, null)
+})
+
+test('M4 host relay ignores stale documentGeneration events while preserving active and unattributed notices', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: true })
+    try {
+      e.vm.activateDocumentGeneration('gen-new')
+      e.fromGuest({ __lo: 'lo-relay', type: 'input-waiting', documentGeneration: 'gen-old', keys: true, click: false })
+      e.fromGuest({ __lo: 'lo-relay', type: 'input-error', documentGeneration: 'gen-old', code: 'INPUT_NOT_TAKEN', refused: true, text: 'stale' })
+      e.fromGuest({ __lo: 'lo-relay', type: 'stale-input', documentGeneration: 'gen-old', late: true, text: 'old-stale' })
+      e.fromGuest({ __lo: 'lo-relay', type: 'composition-aborted', documentGeneration: 'gen-old', text: 'old-ime' })
+      await new Promise(r => setTimeout(r, 30))
+      assert.equal(e.vm._inputWaiting, null, 'stale input-waiting must be dropped')
+      assert.equal(e.vm.inputError, '', 'stale input-error/stale-input/composition-aborted must not contaminate active doc')
+
+      e.fromGuest({ __lo: 'lo-relay', type: 'input-waiting', documentGeneration: 'gen-new', keys: true, click: false })
+      e.fromGuest({ __lo: 'lo-relay', type: 'input-error', documentGeneration: 'gen-new', code: 'INPUT_NOT_TAKEN', refused: true, text: 'curr' })
+      await new Promise(r => setTimeout(r, 30))
+      assert.equal(e.vm._inputWaiting?.keys, true, 'active generation input-waiting must be accepted')
+      assert.match(e.vm.inputError, /curr/, 'active generation input-error must be shown')
+
+      e.vm.inputError = ''
+      e.fromGuest({ __lo: 'lo-relay', type: 'stale-input', late: true, text: 'unattributed' })
+      await new Promise(r => setTimeout(r, 30))
+      assert.match(e.vm.inputError, /unattributed/, 'unattributed native stale-input must still surface a notice')
+    } finally {
+      e.destroy()
+    }
+  } finally {
+    h.close()
   }
 })

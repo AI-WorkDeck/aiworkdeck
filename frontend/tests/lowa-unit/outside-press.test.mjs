@@ -305,6 +305,7 @@ test('M2 project and recycle overlays arm before display and loading has a failu
     assert.deepEqual(sent.map(p => p.open), [true, false])
     assert.match(root, /@awd-mask-failed/)
   }
+  assert.ok(source('project-home/ScratchTransferDialog').includes('!documentMask.restores(this.$el)'))
   assert.ok(source('FileTree').includes('v-if="showRecycleBin" v-awd-modal'))
   assert.ok(source('AwdToastHost').includes('@awd-mask-failed'))
 })
