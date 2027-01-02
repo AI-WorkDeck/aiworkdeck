@@ -571,12 +571,13 @@
           </SettingsSection>
         </scroll-view>
 
-        <!-- 组件管理（仅桌面端：本地模型下载与服务启用） -->
+        <!-- 组件管理（仅桌面端：Office 插件、本地模型下载与服务启用） -->
         <scroll-view
           v-else-if="activeNav === 'components'"
           scroll-y
           class="config-scroll"
         >
+          <OfficeAddinSection />
           <!-- 与首次登录面板共用同一张卡片：两处口径漂移的代价是用户在一处看到
                「已就绪」、另一处看到「未安装」，谁都不知道该信哪个。 -->
           <SettingsSection :title="$t('admin.navComponents')" :description="$t('admin.componentsSubtitle')">
@@ -917,7 +918,7 @@
           <SettingsSection v-if="isDesktop && accountLoadState === 'ready' && !account.connected" :title="$t('admin.signInCardTitle')" :description="$t('admin.signInCardText')">
             <button class="btn-primary account-login-btn" @tap="onLoginAccount">{{ $t('account.accountEntry.loginButton') }}</button>
           </SettingsSection>
-          <PersonalSettingsPanel />
+          <PersonalSettingsPanel @open-office-addin="onNavTap({ key: 'components' })" />
         </scroll-view>
         <scroll-view v-else-if="activeNav === 'language'" scroll-y class="config-scroll">
           <SettingsSection :title="$t('account.languageGroupTitle')">
@@ -1176,6 +1177,7 @@ import KeptMemory from '@/components/KeptMemory.vue'
 import BuiltinWorkflowEditor from '@/components/BuiltinWorkflowEditor.vue'
 import LanguagePicker from '@/components/LanguagePicker.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
+import OfficeAddinSection from '@/components/settings/OfficeAddinSection.vue'
 import DocGeneratorSetting from '@/components/settings/DocGeneratorSetting.vue'
 import ConnectionCheck from '@/components/settings/ConnectionCheck.vue'
 import RemoteAccessSetting from '@/components/settings/RemoteAccessSetting.vue'
@@ -1248,7 +1250,7 @@ export default {
     RechargeDialog, AwdSelect, AwdSwitch, CloudAiConsentCard,
     PersonalWorkLogPanel, PersonalCaseIntakePanel, PersonalFavoritesPanel, PersonalTodosPanel, PersonalSettingsPanel,
     McpConnectionsPanel, TeamPanel, FirmAuditLogPanel, OptionalComponentCard, KeptMemory, BuiltinWorkflowEditor, ExternalDependenciesPanel, PluginPacksPanel,
-    LanguagePicker, SettingsSection, SettingsRow,
+    LanguagePicker, SettingsSection, SettingsRow, OfficeAddinSection,
   },
   /**
    * ai-prompt：把一句话交给工作台的 AI 对话（「能力升级」的「让 AI 升级」按钮）。

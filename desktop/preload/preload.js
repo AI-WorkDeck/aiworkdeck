@@ -396,6 +396,14 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
     list: (opts) => ipcRenderer.invoke('checkba:system-fonts-list', opts),
     setEnabled: (ids) => ipcRenderer.invoke('checkba:system-fonts-set', ids)
   },
+  // 桌面端内置 Microsoft Office 插件一键安装与管理（dev-board#71）
+  officeAddin: {
+    getStatus: (opts) => ipcRenderer.invoke('checkba:office-addin-status', opts),
+    install: (opts) => ipcRenderer.invoke('checkba:office-addin-install', opts),
+    uninstall: (opts) => ipcRenderer.invoke('checkba:office-addin-uninstall', opts),
+    openPermissionSettings: () => ipcRenderer.invoke('checkba:office-addin-open-permission-settings'),
+    revealManual: (opts) => ipcRenderer.invoke('checkba:office-addin-reveal-manual', opts)
+  },
   // 内嵌 draw.io 编辑器（诉讼可视化出的 .drawio 是唯一可继续编辑的版本）。
   // getEditor() 返回 { available, kind, origin, url }；available=false 表示这次
   // 构建没烙 draw.io 资源，调用点应退回下载。

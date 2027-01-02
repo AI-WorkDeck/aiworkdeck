@@ -2014,6 +2014,20 @@ ipcMain.handle('checkba:native-editor-close', (event, sessionId) => {
 ipcMain.handle('checkba:system-fonts-list', (e, opts) => require('./system-fonts').listSystemFonts(opts || {}))
 ipcMain.handle('checkba:system-fonts-set', (e, ids) => require('./system-fonts').setEnabledFonts(ids))
 
+// 桌面端内置 Office 插件一键安装/卸载（dev-board#71）
+let officeAddinService = null
+function getOfficeAddinService() {
+  if (!officeAddinService) {
+    officeAddinService = require('./services/office-addin-service').createOfficeAddinService()
+  }
+  return officeAddinService
+}
+require('./services/office-addin-service').registerOfficeAddinIpc(
+  ipcMain,
+  getOfficeAddinService,
+  (event) => !!mainWindow && event.senderFrame === mainWindow.webContents.mainFrame
+)
+
 // 内嵌 draw.io：告诉渲染层去哪里加载编辑器 <iframe>。首次询问时才起静态服务。
 // 与 zetaoffice 不同，这里不需要分区也不需要 COOP/COEP——draw.io 是纯 DOM 应用。
 // 资源没烙进这次构建时返回 { available:false }，渲染层据此退回「下载后用其他程序打开」，

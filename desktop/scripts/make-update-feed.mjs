@@ -23,7 +23,7 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { brandFiles, PARTS } from './build-record.mjs'
+import { brandFiles, requiredParts } from './build-record.mjs'
 
 const require = createRequire(import.meta.url)
 const { brand } = require('../main/brand')
@@ -69,7 +69,7 @@ for (const record of chosen) {
   if (record.installer === null) fail('it has no installer (built with --dir)')
   if (record.release === false) fail('it is a development build. Build with a version: desktop/scripts/build-app.sh <version>')
   const missing = ['brand', 'profile', 'release', 'source', 'engine', 'feed', 'brandFiles', 'installed', 'installer', 'parts'].filter((key) => !record[key])
-  missing.push(...PARTS.filter((part) => !/^[0-9a-f]{64}$/.test((record.installed || {})[part])).map((part) => `installed ${part}`))
+  missing.push(...requiredParts(brand).filter((part) => !/^[0-9a-f]{64}$/.test((record.installed || {})[part])).map((part) => `installed ${part}`))
   if (missing.length) fail(`its build record lacks ${missing.join(', ')}. Build it again`)
 }
 const [one, other = one] = chosen

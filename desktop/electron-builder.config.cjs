@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The brand's part of the electron-builder configuration. package.json "build" extends this file, so every
 // `electron-builder` call gets it; everything that is the same for all brands stays in package.json.
-// Loading it also writes two git-ignored files the build reads:
-//   bundled/brand/brand.json       packaged as resources/brand.json, read by main/brand.js
-//   build/win/generated/brand.nsh  the NSIS defines of build/installer.nsh
+// Loading it also writes three git-ignored outputs the build reads:
+//   bundled/brand/brand.json                  packaged as resources/brand.json, read by main/brand.js
+//   build/win/generated/brand.nsh             the NSIS defines of build/installer.nsh
+//   bundled/office-addin/manifest-<site>.xml  packaged as resources/office-addin/, installed by main/services/office-addin-service.js
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -155,6 +156,11 @@ function buildAndWrite(outDir = __dirname) {
   const resolved = path.resolve(outDir)
   write(path.join(resolved, 'bundled/brand/brand.json'), JSON.stringify(packagedBrand(loaded), null, 2))
   write(path.join(resolved, 'build/win/generated/brand.nsh'), nsisDefines(loaded.brand))
+  execFileSync(
+    process.execPath,
+    [path.join(__dirname, 'scripts/prepare-office-addin-manifests.mjs'), '--out', path.join(resolved, 'bundled/office-addin'), '--quiet'],
+    { stdio: ['ignore', 'ignore', 'inherit'] },
+  )
   return {
     ...builderConfig(loaded),
     beforePack: () => {

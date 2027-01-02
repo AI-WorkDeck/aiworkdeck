@@ -83,7 +83,7 @@ async function workshop(t, { features = {} } = {}) {
       'backend/app.jar': appJar, 'frontend/dist/build/h5/index.html': 'new page', 'frontend/dist/zetaoffice/editor.html': 'editor',
       'backend/lib/poi-5.jar': jar({ 'a/A.class': javaClass('a'), 'lib/a.dylib': signedProgram(), 'inner.zip': jar({ 'b.txt': 'b' }) }),
       'backend/lib/plugin-api-1.4.0.jar': jar({ 'p/Files.class': javaClass('v1'), 'META-INF/MANIFEST.MF': 'm' }),
-      'jre/release': '21', 'python/lib/site.py': 'py', 'official-plugins/search/manifest.json': '{}', 'mcp-stdio-bridge/bridge.mjs': 'bridge', 'frontend/dist/zetaoffice/cjk.ttc': 'font',
+      'jre/release': '21', 'python/lib/site.py': 'py', 'official-plugins/search/manifest.json': '{}', 'mcp-stdio-bridge/bridge.mjs': 'bridge', 'office-addin/manifest-cn.xml': '<OfficeApp/>', 'frontend/dist/zetaoffice/cjk.ttc': 'font',
       'frontend/dist/zetaoffice/lowa/soffice.wasm': 'engine', 'skills/a/skill.yml': 'skill', ...files,
     })) {
       fs.mkdirSync(path.dirname(path.join(resources, name)), { recursive: true })
@@ -283,6 +283,7 @@ test('a change that an update inside the app cannot carry needs a higher X.Y, on
   await refused('backend', { files: { 'backend/lib/plugin-api-1.4.0.jar': jar({ 'p/Renamed.class': javaClass('v1'), 'META-INF/MANIFEST.MF': 'm' }) } })
   await refused('backend', { files: { 'backend/lib/poi-5.jar': jar({ 'a/A.class': javaClass('a'), 'lib/a.dylib': signedProgram(), 'inner.zip': jar({ 'b.txt': 'changed' }) }) } })
   await refused('mcp-stdio-bridge', { files: { 'mcp-stdio-bridge/bridge.mjs': 'changed' } })
+  await refused('office-addin', { files: { 'office-addin/manifest-cn.xml': '<OfficeApp>v2</OfficeApp>' } })
   await refused('frontend', { files: { 'frontend/dist/zetaoffice/cjk-new.ttf': 'font' } })
   await refused('frontend', { files: { 'frontend/dist/zetaoffice/lowa/soffice.wasm': 'other engine' } }, 'win-x64')
   await refused('skills', { files: { 'skills/a/skill.yml': 'changed' } })
