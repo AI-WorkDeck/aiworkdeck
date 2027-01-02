@@ -123,6 +123,17 @@ test('written before a click that was made first: the characters are named and n
   assert.match(vm.inputError, /typedEarly.*"z"/); assert.match(vm.saveStateText, /earlierSaved/)
 })
 
+test('a warning about the old box stays visible beside the letters that never went in', t => {
+  const vm = editor(t)
+  const refused = text => vm.say({ type: 'input-error', code: 'INPUT_NOT_TAKEN', text })
+  refused('x'); vm.say({ type: 'typed-early', text: 'm' }); refused('a'); refused('x')
+  assert.match(vm.inputError, /typedEarly.*"m"/)
+  assert.match(vm.inputError, /inputNotTaken.*"xax"/)
+  assert.match(vm.saveStateText, /earlierSaved/)
+  vm.closeInputError(); refused('b')
+  assert.doesNotMatch(vm.inputError, /typedEarly|xax/)
+})
+
 test('part of what was typed is not in the document: how much and which words, and nothing says saved, also after the rest lands', async t => {
   const vm = editor(t)
   vm.type('able bake cave'); vm.say({ type: 'modified' }); vm.say({ type: 'typed-short', typed: 14, missing: 9, text: 'able bake cave' }); vm.dirty = false

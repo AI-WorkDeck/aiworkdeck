@@ -189,6 +189,21 @@ test('a click on the text that never reaches Writer: keys are refused, selected 
   assert.deepEqual(p.log.filter(x => /^[nmo]$/.test(x)), ['o'])
 })
 
+test('after a lost click the next press owns letters typed before its release', async () => {
+  let now = 0, drop = true
+  const t = setup({ now: () => now, seen: async count => {
+    now += 2100
+    return drop ? { success: true, count: 0, missing: count } : { success: true, count }
+  } })
+  t.click(50); await tick(10)
+  drop = false
+  t.mouse('mousedown', 300); const z = t.type('z')
+  t.mouse('mouseup', 300); const j = t.type('j')
+  assert.deepEqual(await Promise.all([z, j]), [{ success: true }, { success: true }])
+  assert.deepEqual(t.log.slice(-4), ['down@300', 'up@300', 'z', 'j'])
+  t.order.destroy()
+})
+
 test('a click that arrives late lets the keys through', async () => {
   let now = 0
   const t = page(); let calls = 0
@@ -389,6 +404,20 @@ test('a dialog over there took the press on the document: nothing typed after it
   t.order.pressMissed(500); t.order.caretPlaced(); await t.type('o', 510); assert.equal(t.log.at(-1), 'o', 'the program put the caret somewhere')
   t.mouse('mousedown', 9, { timeStamp: 700 }); t.mouse('mouseup', 9, { timeStamp: 710 }); t.order.pressMissed(600); await tick(5)
   await t.type('p', 720); assert.equal(t.log.at(-1), 'p', 'the word of it came after a later press on the document')
+})
+
+for (const when of ['during', 'after']) test(`host key first, missed press ${when} failed take-back: name the letter left behind once`, async () => {
+  const early = [], refused = []
+  let finish
+  const t = setup({ takeBack: () => new Promise(resolve => { finish = () => resolve({ success: false }) }),
+    onTypedEarly: x => early.push(x), onRefused: x => refused.push(x) })
+  t.click(50); await tick(5); await t.type('m', 300); t.host('x', 250, 200)
+  if (when === 'during') t.order.pressMissed(200)
+  finish(); await tick(5)
+  if (when === 'after') t.order.pressMissed(200)
+  await tick(5)
+  assert.deepEqual([t.log, refused, early], [['down@50', 'up@50', 'm'], ['x'], ['m']])
+  t.order.destroy()
 })
 
 test('the word of that press comes behind the first letters typed after it: they are taken back and named, never written again', async () => {

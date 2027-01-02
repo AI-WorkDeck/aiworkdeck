@@ -87,6 +87,7 @@ IME 光标定位优先用 `XController.getViewData()` 的实时分号数据与 V
 - **点回文档的那一下被菜单或弹窗吃掉**，分三类：
   - 透明遮罩的菜单挂 `v-awd-outside`（`utils/outsidePress.js`）：遮罩自身不收鼠标，里面的挡板在文档处开洞，那一下直接落到文档；编辑页报 `pointer`，`documentPressed` 再把所有开着的遮罩各点一次来关菜单，300 ms 内把被还给按钮的焦点收回。菜单开着时键盘仍归菜单（`modalFocusGuard.js` 的 `menuOver`，焦点进框体先等 150 ms 再拉回）。文档上还盖着别的整框层就不开洞。代价：菜单开着时，滚轮和悬停会作用到文档。
   - 弹窗的暗底照旧挡住点击。`noteMissedPress` 发 `press-missed`，编辑页从那一刻起拒收并点名（这条通知可能比头几个字晚到：已经写进去的收回来再点名，收不回就提示核对；排着队的字按打字时刻比），直到文档真的被点到、光标被放好（`caretPlaced`）或用户点了别的控件。点暗底关掉的弹窗不还焦点，按 Esc 关的才还（`modalEscape.js`、`AwdDialog.vue`、`AssignmentsPanel.vue`）。
+  - 如果 `host-key` 先取走了后打的字而引擎撤不回，`stayed` 只保留时间和文字。撤回失败时和收到 `press-missed` 时都检查一次，写在旧位置的字只提示一次，与没写进去的字分开说明。上一次点击丢失后，下一次按下到松开之间打的字等本次回执，不能在松开时按上次失败拒收。真引擎回归用 `ONLY='after a lost click|host key before missed' node tests/lowa-e2e/click-then-type.mjs`，写出临时 DOCX 和 PPTX 后在新引擎读回。
   - 靠 document/window 监听来关的菜单不吃点击，不用处理。
   - 引擎自己的右键菜单（没选中文字时）画在画布里，关它的那一下引擎不报。`zetaOfficeEngineMenu.js` 比三张缩小的画布图（右键按下时、点击时、之后）认出菜单的位置：点在菜单外，就把那一下重放给文档，后面的字排在它后面；点在菜单项上，不再等，字照常写；紧挨边线、图读不出、带 Shift 或拖选，就拒收并点名。中间按过键或滚过轮就不比。
   - 右键之后浏览器的焦点留在画布上，左键松开后要过一个 `setTimeout` 才还给输入框（实测 6–18 ms）。这之间的第一个字会由引擎直接写进原来的框或格，绕过所有先后保护。所以松开左键就当菜单已关，照普通点击用 `armClickHandoff` 接住；只按下没松开时不接。守卫：`evict-save-first.test.mjs`「a letter right after the left click…」。

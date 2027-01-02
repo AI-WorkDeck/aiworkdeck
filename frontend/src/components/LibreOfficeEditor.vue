@@ -2131,9 +2131,11 @@ export default {
           ? this.$t('editor.notApplied.switchDroppedFailed', { text })
           : this.$t('editor.notApplied.switchDroppedFailedNoText')
       }
-      this.inputErrorTitle = title
+      const early = continued && reason === 'notTaken' ? lost.early : ''
+      if (early) msg = early + ' ' + msg
+      this.inputErrorTitle = early ? this.$t('editor.notApplied.titleUnsure') : title
       this.inputError = msg
-      this._lostInput = { msg, title, reason, epoch: this._activeEpoch || 0, text: dropped, at: Date.now() }
+      this._lostInput = { msg, title: this.inputErrorTitle, reason, early, epoch: this._activeEpoch || 0, text: dropped, at: Date.now() }
       const firstUnresponsive = reason === 'unresponsive' && !this._unresponsiveNotified
       if (firstUnresponsive) this._unresponsiveNotified = true
       if ((firstUnresponsive || (reason === 'notTaken' && (!continued || !this.isEditorInputActive())) || reason === 'switched' || reason === 'unmount' || reason === 'stale' || reason === 'compositionAborted' || reason === 'needsFocus' || reason === 'unavailable' || (reason === 'failed' && (!this.isEditorInputActive() || this._flushFinal)))
@@ -2428,9 +2430,14 @@ export default {
     // Written before a click that was made first, and it could not be taken back.
     notifyTypedEarly(text) {
       this._typedText = ''
+      // Keep the two outcomes distinct even when the rest of the word is refused immediately.
+      const epoch = this._activeEpoch || 0
+      const lost = this.recentLostInputNotice() && this._lostInput
+      const dropped = lost && lost.epoch === epoch && lost.reason === 'notTaken' ? lost.text : ''
+      const early = this.$t('editor.notApplied.typedEarly', { text: String(text || '').trim() || '…' })
       this.inputErrorTitle = this.$t('editor.notApplied.titleUnsure')
-      this.inputError = this.$t('editor.notApplied.typedEarly', { text: String(text || '').trim() || '…' })
-      this._lostInput = { msg: this.inputError, title: this.inputErrorTitle, reason: 'typedEarly', epoch: this._activeEpoch || 0, text: '', at: Date.now() }
+      this.inputError = dropped ? early + ' ' + this.$t('editor.notApplied.inputNotTaken', { text: dropped.trim() || '␣' }) : early
+      this._lostInput = { msg: this.inputError, title: this.inputErrorTitle, reason: 'notTaken', early, epoch, text: dropped, at: Date.now() }
     },
     // The engine wrote part of what was typed and lost the rest (dev-board#3203).
     notifyTypedShort({ typed, missing, text }) {

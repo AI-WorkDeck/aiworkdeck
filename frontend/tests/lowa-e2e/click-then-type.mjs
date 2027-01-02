@@ -6,6 +6,8 @@
 // Run: LOWA_ENGINE_DIR=<engine> node tests/lowa-e2e/click-then-type.mjs    (ONLY=<regexp> runs matching cases)
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 
@@ -74,6 +76,21 @@ try {
   const busy = ms => page.evaluate(ms => { window.__loExecutor.executeCommand('debug_busy', { ms }) }, ms)
   // as the product does: the engine's own toolbars and window frame are off after every load
   const load = async (name, bytes) => { await exec('load_document', { name, bytes: Array.from(bytes) }); await exec('set_chrome', { all: false }) }
+  const reopenDisk = async (name, read) => {
+    const bytes = await page.evaluate(async n => Array.from((await window.__loExecutor.executeCommand('export_document', { name: n })).bytes), name)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'click-order-'))
+    try {
+      const file = path.join(dir, name)
+      fs.writeFileSync(file, Uint8Array.from(bytes))
+      const fresh = await openEditor(browser)
+      try {
+        const run = (a, p = {}) => fresh.evaluate((a, p) => window.__loExecutor.executeCommand(a, p), a, p)
+        assert.ok((await run('load_document', { name, bytes: Array.from(fs.readFileSync(file)) })).success)
+        console.log('reopened in a fresh engine', name, fs.statSync(file).size, 'bytes')
+        return await read(run)
+      } finally { await fresh.close(); await page.bringToFront() }
+    } finally { fs.rmSync(dir, { recursive: true }) }
+  }
   const toPage = raw => page.evaluate(r => {
     const c = document.getElementById('qtcanvas').getBoundingClientRect(), s = c.width / r.frameWidth
     return { x: c.left + r.x * s, y: c.top + Math.max(0, c.height - r.frameHeight * s) + (r.y + r.height / 2) * s }
@@ -636,6 +653,22 @@ try {
     })
   }
   restore = async () => { await toQt({}); await settle() }
+  await check('Word: after a lost click the next press owns the first letter through disk reopen', async () => {
+    await track(false); await exec('ui_command', { name: 'select_all' })
+    await exec('replace_selection', { text: LINES.join('\n') }); await settle()
+    const from = await locate('charlie'), to = await locate('foxtrot')
+    await click(from); await settle()
+    const before = await body()
+    await toQt({ drop: true }); await click(from); await pause(2600); await toQt({}); await told()
+    await page.mouse.move(to.x, to.y); await page.mouse.down(); await pause(25)
+    await page.keyboard.press('z'); await pause(25); await page.mouse.up(); await pause(25)
+    await page.keyboard.type('jaz', { delay: 30 }); await pause(1500); await settle()
+    const after = await body(), notices = await told()
+    console.log('Word after next press', after.split('\n')[2], notices)
+    assert.equal(after.replace('zjaz', ''), before); assert.match(after.split('\n')[2], /foxt[a-z]*zjaz/)
+    assert.deepEqual(notices, [])
+    assert.equal(await reopenDisk('after-click.docx', async run => (await run('debug_state')).body), after)
+  })
   await exec('ui_command', { name: 'select_all' }); await settle()
   await exec('replace_selection', { text: Array.from({ length: 160 }, (_, i) => i === 1 ? 'topword in the second line' : i === 150 ? 'farword in a line far below' : `line ${i} with a few words in it`).join('\n') }); await settle()
   const top = async () => { await exec('find_navigate', { keyword: 'topword', direction: 'next' }); await settle() }
@@ -735,6 +768,26 @@ try {
   await check('PPT: a word that is on the last slide only', async () => assert.ok(pages.length > 1 && last, JSON.stringify(pages).slice(0, 300)))
   await scrolls('PPT', { keyword: last, at: p1, keys: 'nnmm', read: async () => { const n = Number.parseInt((await exec('debug_view', { n: 1 })).v), all = await slides(); await exec('slide_goto', { slideNumber: n }); return JSON.stringify(all) }, top: () => exec('slide_goto', { slideNumber: 1 }) })
   await check('PPT: the engine knows which clicks it reports', async () => { await hits(GRID, []) })
+  await check('PPT: host key before missed press names the letter left in the old box through disk reopen', async () => {
+    await load('case-report.pptx', fs.readFileSync(E + 'case-report.pptx')); await settle()
+    const title = async (run = exec) => (await run('slide_get_page', { slideNumber: 1 })).shapes.map(s => s.text || '')
+    const before = await title()
+    const box = await page.evaluate(() => { const r = document.getElementById('qtcanvas').getBoundingClientRect(); return { x: r.left + r.width * 0.45, y: r.top + r.height * 0.35 } })
+    await click(box); await pause(400); await page.keyboard.type('INIT', { delay: 30 }); await pause(500); await told()
+    const wall = await page.evaluate(() => Date.now())
+    await pause(60); await page.keyboard.press('m'); await pause(300)
+    await page.evaluate(w => window.postMessage({ __lo: 'lo-relay', type: 'host-key', key: 'x', text: 'x', at: w + 30, press: w }, location.origin), wall)
+    await pause(200)
+    await page.evaluate(w => window.postMessage({ __lo: 'lo-relay', type: 'press-missed', at: w }, location.origin), wall)
+    await pause(120); await page.keyboard.type('ax', { delay: 30 }); await pause(1200)
+    await exec('get_doc_kind', { settle: true, endTextEdit: true }); await pause(300)
+    const after = await title(), notices = await told()
+    console.log('PPT old box', after.find(t => t.includes('INIT')), notices)
+    assert.deepEqual(after.map(t => t.replace('INITm', '')), before)
+    assert.ok(after.some(t => t.includes('INITm')))
+    assert.deepEqual(notices.sort(), ['input-error:a', 'input-error:x', 'input-error:x', 'typed-early:m'])
+    assert.deepEqual(await reopenDisk('after-mask.pptx', title), after)
+  })
 } finally { await browser.close(); server.close() }
 console.log(`${results.filter(Boolean).length}/${results.length} passed`)
 process.exit(!results.length || results.includes(false) ? 1 : 0)

@@ -93,6 +93,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
   let typedAt = null          // { at, ime }: the key the next command comes from
   let keyId = 0
   let sent = []               // commands from keys since the last press, oldest first: { id, action, text, at, run }
+  let stayed = []             // written and not taken back for a host key; a missed press may still be reported
   let reached = -Infinity     // when the last press the engine has was made
   let elsewhere = -Infinity   // and the last one on something else of this page
   let missedAt = Infinity     // a press on the document that something over there took, and none on it since
@@ -254,6 +255,12 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     return r && r.success ? late.map(unanswered) : null
   }
   const refusedText = text => { if (typeof onRefused === 'function') onRefused(text) }
+  function reportStayed() {
+    const early = stayed.filter(typedForMissed)
+    if (!early.length) return
+    stayed = stayed.filter(k => !typedForMissed(k))
+    if (typeof onTypedEarly === 'function') onTypedEarly(early.map(k => k.text).join(''))
+  }
   function unanswered(key) {
     return { run: key.run, key, at: now(), resolve: r => { if (r && r.success === false) refusedText(key.text) }, reject: () => refusedText(key.text) }
   }
@@ -272,7 +279,11 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
       hold(takeBackKeys(late).then(again => {
         if (disposed) return
         if (again) queue.unshift(item, ...again)
-        else refusedText(key.text) // what was typed after it stays as it is
+        else {
+          refusedText(key.text)
+          stayed = stayed.concat(late.map(({ at, text }) => ({ at, text }))).slice(-SENT_MAX)
+          reportStayed() // pressMissed may have arrived while takeBack was running
+        }
         armWait()
       }))
       return
@@ -412,7 +423,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     const after = key => key && key.at > e.timeStamp   // typed after this press was made
     const late = sent.filter(after)
     const firstLate = queue.findIndex(q => after(q.key))
-    sent = []
+    sent = []; stayed = []
     // Writer counts clicks across a trip to the host (e.g. Details). The browser starts over at one.
     // On the same canvas even a double click can arrive as two singles. Keep those together only
     // while focus stayed here and the presses are close in both space and time.
@@ -456,8 +467,8 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
     outstanding++
     const [left, top, width, height] = box()
     points.push(width ? { x: (lastDown.x - left) / width, y: (lastDown.y - top) / width, h: height / width } : { x: -1, y: -1, h: 0 })
-    // On replay the previous click's keys have already left the queue. Its head belongs to this click.
-    if (lost && !replayed.has(lastDown.e)) refuseHead()
+    // A direct press starts with an empty queue. On replay the previous keys have already
+    // left it too. Letters typed while held belong to this release and wait for its answer.
     Promise.resolve().then(ask)
   }
   // The caret is where the click put it, or will never be.
@@ -553,6 +564,7 @@ export function createInputOrder({ canvas, clickSeen, onPressHeld, onWaiting, on
       if (at === Infinity) { found(clock()); return }
       if (presses.some(p => p.doc && p.at > at)) return
       missedAt = at
+      reportStayed()
       const late = sent.filter(k => k.at > at)
       if (!late.length) return
       sent = sent.filter(k => !late.includes(k))
