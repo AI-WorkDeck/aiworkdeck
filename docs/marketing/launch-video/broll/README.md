@@ -92,13 +92,14 @@ node generate.mjs --all               # 生成全部（自动跳过 D 组未填�
 
 ## 取 ARK_API_KEY（已自动化，无需手工新建）
 
-不必去方舟控制台点「创建 API Key」。账号级 AK/SK 可以直接签名换取**临时、限定资源**的 key：
+不必去方舟控制台点「创建 API Key」。子用户的 AK/SK 可以直接签名换取**临时、限定资源**的 key：
 
 ```bash
+export ARK_CRED_FILE="<子用户钥匙的 JSON 文件>"   # 位置见内部服务总表
 python3 docs/marketing/launch-video/broll/get-ark-key.py
 ```
 
-脚本从 `.agent/CREDENTIALS.md` 读账号 AK/SK（只读、不打印），调用 OpenAPI `GetApiKey`
+脚本从 `ARK_CRED_FILE` 读 AK/SK（只读、不打印）。这个子用户只有 `ark:GetApiKey` 一项权限。脚本调用 OpenAPI `GetApiKey`
 （host `open.volcengineapi.com`，service=ark，region=cn-beijing，ResourceType=presetendpoint、
 ProjectName=default、ResourceIds 为视频模型 id），换取最长 30 天的 key，写入
 `.agent/ark_api_key.env`（权限 600，`.agent/` 已 gitignore）。

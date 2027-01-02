@@ -1,22 +1,18 @@
-"""用账号 AK/SK 签名调用方舟 GetApiKey，换取临时 API Key。
+"""用火山子用户的 AK/SK 签名调用方舟 GetApiKey，换取临时 API Key。
 密钥只从本地凭据文件读取，不打印、不入库。"""
-import datetime, hashlib, hmac, json, os, re, sys, urllib.request, urllib.error
+import datetime, hashlib, hmac, json, os, sys, urllib.request, urllib.error
 
-CRED = "/Users/zewei/Documents/2024-2044/5-Tech/1-2 checkba_cloud/.agent/CREDENTIALS.md"
 HOST, REGION, SERVICE, VERSION = "open.volcengineapi.com", "cn-beijing", "ark", "2024-01-01"
 
 
 def load_ak_sk():
-    txt = open(CRED, encoding="utf-8").read()
-    i = txt.find("## 火山引擎")
-    if i < 0:
-        sys.exit("凭据文件里找不到火山引擎段落")
-    seg = txt[i:i + 1200]
-    ak = re.search(r"\|\s*AccessKey\s*\|\s*([A-Za-z0-9_\-=+/]+)\s*\|", seg)
-    sk = re.search(r"\|\s*SecretKey\s*\|\s*([A-Za-z0-9_\-=+/]+)\s*\|", seg)
-    if not (ak and sk):
-        sys.exit("解析 AK/SK 失败")
-    return ak.group(1), sk.group(1)
+    path = os.environ.get("ARK_CRED_FILE")
+    if not path:
+        sys.exit("请先设 ARK_CRED_FILE，指向火山子用户钥匙的 JSON 文件（位置见内部服务总表）")
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    key = data.get("AccessKey") or data
+    return key["AccessKeyId"], key["SecretAccessKey"]
 
 
 def sign(key, msg):
