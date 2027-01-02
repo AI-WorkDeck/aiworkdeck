@@ -18,6 +18,7 @@
 let zetajs, css;
 let context, desktop, xModel, ctrl;
 let anchorSeq = 0; // names hidden bookmarks used as stable location anchors (§0.2)
+let documentGeneration = '', inputEpoch = 0, latestLoadAttempt = 0;
 let docSeq = 0;    // names the MEMFS temp file for each loaded user document
 let formatReadOnlyModel = null;
 let formatReadOnlyReason = '';
@@ -19759,6 +19760,8 @@ function* writerFeatureSteps() {
 function execCommand(reqId, action, params) {
   // 原语可以是 async（分批的 find_replace / apply_house_style）：返回 Promise 就等它，
   // 期间 worker 事件循环继续处理别的命令；同步原语路径与从前完全一样。
+  if (action === 'load_document' && params && params.__loadAttempt)
+    latestLoadAttempt = Math.max(latestLoadAttempt, params.__loadAttempt);
   const commandDocSeq = docSeq;
   let shownBefore = '';
   const finish = function (result) {
@@ -19816,6 +19819,8 @@ function execCommand(reqId, action, params) {
     const trackWrite = !!(fn && p.__agent && !AGENT_UNTRACKED_ACTIONS.has(action) && !FINAL_TEXT_READ_ACTIONS.has(action)
       && !RESOLVE_REVISION_ACTIONS.has(action) && !/^(get_|list_|find_text|export_|load_)/.test(action));
     const run = function () {
+      if (p.__inputEpoch !== undefined && (p.__inputEpoch !== inputEpoch || p.documentGeneration !== documentGeneration))
+        return { success: false, refused: true, code: 'INPUT_NOT_TAKEN' };
       if (CANCELLED[reqId]) return tableFail('操作已取消');
       // A final-text command may have waited behind another batch. Assign its
       // author at execution time, not while that other command is still editing.
@@ -19824,6 +19829,15 @@ function execCommand(reqId, action, params) {
       const refused = p.__agent ? refusedByLawyer(action, p.__untracked) : null;
       if (refused) return refused;
       const body = function () {
+        if (action === 'load_document' && (p.bytes !== undefined || p.blank)) {
+          if (p.__loadAttempt && p.__loadAttempt !== latestLoadAttempt) return { success: false, superseded: true };
+          const loaded = fn(p);
+          if (loaded && loaded.success) {
+            documentGeneration = p.documentGeneration || crypto.randomUUID();
+            loaded.documentGeneration = documentGeneration;
+          }
+          return loaded;
+        }
         if (p.__typedTag && !inlineRecording) return inUndoStep(inlineTitle(action, p) + p.__typedTag, function () { return fn(p); });
         return trackWrite ? runTracked(function () { return fn(p); }, action, p.__untracked) : fn(p);
       };
@@ -20022,6 +20036,8 @@ Module.zetajs.then(function (pZetajs) {
       return;
     }
     switch (e.data.cmd) {
+      // Invalidate commands still queued behind a sliced edit before they run.
+      case 'invalidate_input': inputEpoch = Math.max(inputEpoch, e.data.epoch); break;
       case 'exec': execCommand(e.data.reqId, e.data.action, e.data.params); break;
       case 'selection': testSelection(); break;
       case 'redline': testRedline(); break;

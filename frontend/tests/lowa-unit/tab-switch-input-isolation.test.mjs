@@ -32,7 +32,7 @@ import {
 
 const EDITOR_VUE = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
 const EDITOR_MAIN = readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
-const PRESS_CANCELLATION = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf('let pressQuery = 0'), EDITOR_MAIN.indexOf('function confirmPress()'))
+const PRESS_CANCELLATION = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf('let documentGeneration ='), EDITOR_MAIN.indexOf('function confirmPress('))
 const OVERVIEW_VUE = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
 
 function mountOverlayInDom(opts = {}) {
@@ -2129,4 +2129,39 @@ test('a press that is held back brings the keyboard to the canvas: the first let
     dispatchKey(env.window, env.canvas, 'z')
     assert.deepEqual(env.commits, ['a', 'b'])
   } finally { env.cleanup() }
+})
+
+test('a press receipt belongs to one guest key, one successful load and one active interval', async () => {
+  const sent = [], missed = [], refused = [], written = []
+  const queries = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf('let documentGeneration ='), EDITOR_MAIN.indexOf('let takeMissedPress ='))
+  const relay = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf("if (msg.type === 'press-checked'"), EDITOR_MAIN.indexOf("if (msg.type === 'set-active')"))
+  const guest = new Function('hostTransport', 'takeMissedPress', 'refuseTyped', 'takeHostKey', queries + `
+    const focusGuard = true, editorActive = true
+    return { confirmPress, cancelPressQueries, loaded(id) { cancelPressQueries(); documentGeneration = id }, receive(msg) { ${relay} } }
+  `)({ send: m => sent.push(m) }, at => missed.push(at), text => refused.push(text), m => written.push(m.text))
+  guest.loaded('A')
+  const old = guest.confirmPress(1)
+  guest.loaded('B')
+  guest.receive({ ...sent[0], type: 'press-checked', ordered: true, at: 42 })
+  assert.equal((await old).ordered, false)
+  for (const bad of [{ ordered: undefined }, { keyAt: -1 }, { documentGeneration: 'A' }, { documentGeneration: undefined }]) {
+    const pending = guest.confirmPress(2)
+    guest.receive({ ...sent.at(-1), type: 'press-checked', ordered: true, at: 0, ...bad })
+    assert.equal((await pending).ordered, false)
+  }
+  for (const documentGeneration of ['A', undefined]) {
+    guest.receive({ type: 'press-missed', at: 12, documentGeneration })
+    guest.receive({ type: 'host-key', text: 'x', documentGeneration })
+  }
+  assert.deepEqual(refused, ['x', 'x'])
+  assert.deepEqual(written, [])
+  const left = guest.confirmPress(3)
+  guest.cancelPressQueries()
+  guest.receive({ ...sent.at(-1), type: 'press-checked', at: 99 })
+  assert.equal((await left).ordered, false)
+  assert.deepEqual(missed, [])
+  const first = guest.confirmPress(4), second = guest.confirmPress(5)
+  guest.receive({ ...sent.at(-1), type: 'press-checked', ordered: true, at: 0 })
+  guest.receive({ ...sent.at(-2), type: 'press-checked', ordered: true, at: 0 })
+  assert.ok((await first).ordered && (await second).ordered)
 })

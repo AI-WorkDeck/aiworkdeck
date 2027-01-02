@@ -69,7 +69,7 @@ const REFUSED = { success: false, refused: true, code: 'INPUT_NOT_TAKEN', error:
  *        asks the worker whether `count` left-button releases have been handled; resolves once the engine answers.
  *        points: where the last of them were pressed, in canvas widths (h: canvas height). missing: how many of those
  *        were on the text and have not arrived (a scrollbar or ruler never reports one); pressed: only a release is missing.
- * @param {()=>Promise<boolean>|false} [o.confirmKey] wait for earlier host presses before sending a key
+ * @param {(at:number)=>Promise<{ordered:boolean}>|false} [o.confirmKey] wait for earlier host presses before sending a key
  * @param {()=>void} [o.onPressHeld] a press waits here: the keyboard must already belong to the document
  * @param {(s:{keys:boolean,click:boolean})=>void} [o.onWaiting] what is waiting here now, told on every change
  * @param {(why:string)=>void} [o.onClickLost] a waiting click was dropped
@@ -106,13 +106,13 @@ export function createInputOrder({ canvas, clickSeen, confirmKey, onPressHeld, o
   let lastDown = { at: -Infinity, x: 0, y: 0 }
   let points = []             // where the outstanding clicks were pressed
   let unconfirmed = null      // placing a caret cannot cancel a release still in Qt
-  let lastCheck = -Infinity, guardUntil = 0, keyEpoch = 0
+  let keyEpoch = 0
   let lost = null             // { count, points, gone }: the last click on the text did not reach Writer
   let pressedKeyAt = -Infinity // the last key on this page
   let menu = null             // { before, open }: the right button was used here and no click has arrived since
   let holds = 0               // something else is moving text or the caret (a dragged selection, a search)
   let searches = 0            // of those, the searches: nothing of the user's is in them, saving does not wait
-  let waiting = ''
+  let waiting = '', waitingKey = null
   let waitTimer = 0, spaceTimer = 0
   let disposed = false
 
@@ -146,23 +146,22 @@ export function createInputOrder({ canvas, clickSeen, confirmKey, onPressHeld, o
     typedAt = null
     if (key && key.at > missedAt) return Promise.resolve({ ...REFUSED })
     // Impress cannot take a key back. Let earlier host messages enter the queue before sending it.
-    const confirmation = key && confirmKey?.()
+    const confirmation = key && confirmKey?.(key.at)
     if (confirmation) {
       key.pending = true
-      // The host can answer before it handles a backdrop press. Hold the start of
-      // a burst, not each successive letter, while that notification crosses IPC.
-      const start = now(), epoch = keyEpoch
-      if (start - lastCheck > 250) guardUntil = start + 160
-      lastCheck = start
-      const until = guardUntil
-      const finish = ok => { key.pending = false; key.refused = !ok || epoch !== keyEpoch; pump() }
-      confirmation.then(ok => {
-        const wait = until - now()
-        if (ok && wait > 0 && epoch === keyEpoch) setTimeout(() => finish(true), wait)
-        else finish(ok)
-      }, () => finish(false))
+      // An early "no missed press" snapshot cannot authorize a write. Only the
+      // host that observed the input order can confirm this particular key.
+      const epoch = keyEpoch
+      const finish = answer => {
+        if (epoch !== keyEpoch) return
+        key.pending = false
+        key.refused = answer?.ordered !== true
+        pump()
+      }
+      confirmation.then(finish, () => finish(null))
     }
-    if (disposed || (!confirmation && !queue.length && !outstanding && !holds && !lost && !pressing)) return send(command, key)
+    if (disposed) return Promise.resolve({ ...REFUSED })
+    if (!confirmation && !queue.length && !outstanding && !holds && !lost && !pressing) return send(command, key)
     if (refusing) return Promise.resolve({ ...REFUSED })
     return new Promise((resolve, reject) => {
       queue.push({ run: command, resolve, reject, at: now(), key })
@@ -201,10 +200,24 @@ export function createInputOrder({ canvas, clickSeen, confirmKey, onPressHeld, o
     while (queue.length && queue[0].run) queue.shift().resolve({ ...REFUSED })
     armWait()
   }
-  function tellWaiting() {
+  function tellWaiting(paint = false) {
+    // A first animation callback can run before the message event in the
+    // same frame. Report a check only if it survives a full paint interval.
+    // This affects the status indicator only, never dispatch or save settling.
+    if (!paint && !waiting && !holds && !pressing && !outstanding && !lost && queue.length && queue.every(q => q.key?.pending)) {
+      const key = queue[0].key
+      if (waitingKey !== key) {
+        waitingKey = key
+        const show = () => { if (queue[0]?.key === key) tellWaiting(true) }
+        if (win.requestAnimationFrame) win.requestAnimationFrame(() => win.requestAnimationFrame(show))
+        else setTimeout(show)
+      }
+      return
+    }
+    waitingKey = null
     const keys = queue.some(q => q.run), click = queue.some(q => q.mouse), next = keys + ' ' + click
     if (next === waiting || (!waiting && !keys && !click)) return
-    waiting = next
+    waiting = keys || click ? next : ''
     if (typeof onWaiting === 'function') onWaiting({ keys, click })
   }
   function dropped(why) { if (typeof onClickLost === 'function') onClickLost(why) }
@@ -259,7 +272,9 @@ export function createInputOrder({ canvas, clickSeen, confirmKey, onPressHeld, o
   async function takeBackLate(group) {
     const late = group.late
     group.late = null
+    const epoch = keyEpoch
     const again = await takeBackKeys(late)
+    if (epoch !== keyEpoch) { if (again) refusedText(late.map(k => k.text).join('')); return }
     if (disposed) return
     if (!again) { if (typeof onTypedEarly === 'function') onTypedEarly(late.map(k => k.text).join('')); return }
     // behind every press made before them: more may have come in meanwhile, and a plain one takes the place of this one
@@ -296,8 +311,12 @@ export function createInputOrder({ canvas, clickSeen, confirmKey, onPressHeld, o
       || (late.length && queue.some(q => q.mouse))) { refusedText(key.text); return }
     if (late.length) {
       sent = sent.filter(k => !late.includes(k))
+      const epoch = keyEpoch
       hold(takeBackKeys(late).then(again => {
-        if (disposed) return
+        if (disposed || epoch !== keyEpoch) {
+          refusedText(key.text + (again ? late.map(k => k.text).join('') : ''))
+          return
+        }
         if (again) queue.unshift(item, ...again)
         else {
           refusedText(key.text)
@@ -592,8 +611,15 @@ export function createInputOrder({ canvas, clickSeen, confirmKey, onPressHeld, o
     caretPlaced,
     cancelChecks() {
       keyEpoch++
-      lastCheck = -Infinity
-      for (const q of queue) if (q.key?.pending !== undefined) { q.key.pending = false; q.key.refused = true }
+      refuseCommands()
+      for (const q of asked) q.tell({ written: false, lost: true, near: false })
+      asked = []
+      sent = []; stayed = []; presses.length = 0; missed.length = 0
+      missedAt = Infinity; reached = -Infinity; typedAt = null
+      if (queue.length) dropped('closed')
+      queue.length = 0
+      holding = null
+      clearTimeout(waitTimer)
       pump()
     },
     /** at: this page's event time; Infinity: the user has pressed something else since */

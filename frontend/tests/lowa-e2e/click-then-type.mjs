@@ -75,7 +75,12 @@ try {
   const settle = async () => { await page.evaluate(() => window.__loExecutor.whenIdle()); await pause(900); await page.evaluate(() => window.__loExecutor.whenIdle()) }
   const busy = ms => page.evaluate(ms => { window.__loExecutor.executeCommand('debug_busy', { ms }) }, ms)
   // as the product does: the engine's own toolbars and window frame are off after every load
-  const load = async (name, bytes) => { await exec('load_document', { name, bytes: Array.from(bytes) }); await exec('set_chrome', { all: false }) }
+  const load = async (name, bytes) => {
+    const documentGeneration = await page.evaluate(() => (window.generation = crypto.randomUUID()))
+    const loaded = await exec('load_document', { name, bytes: Array.from(bytes), documentGeneration })
+    assert.equal(loaded.documentGeneration, documentGeneration)
+    await exec('set_chrome', { all: false })
+  }
   const reopenDisk = async (name, read) => {
     const bytes = await page.evaluate(async n => Array.from((await window.__loExecutor.executeCommand('export_document', { name: n })).bytes), name)
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'click-order-'))
@@ -110,7 +115,9 @@ try {
   const TITLE = 'Sales contract for the test'
   const LINES = [TITLE, 'alpha bravo charlie delta echo', 'second paragraph with foxtrot words', 'third paragraph golf hotel india']
   const ROWS = [['no', 'date', 'sum'], ['one', 'aaaa1111', '150'], ['two', 'bbbb2222', '160'], ['three', 'cccc3333', '200']]
-  await exec('set_chrome', { all: false }); await pause(1000)
+  await load('blank.docx', [])
+  await exec('load_document', { authorName: 'Test' }) // an author update must not replace the document generation
+  await pause(1000)
   await exec('ui_command', { name: 'select_all' })
   await exec('replace_selection', { text: LINES.join('\n') + '\n' })
   await exec('insert_table', { rows: ROWS })
@@ -455,7 +462,7 @@ try {
   })
   // The host page hands over a letter that landed beside the document, with the wall clock time of the key and of its own last press.
   await check('the first letter landed on the page around the document: in its place, or named, never over the selection', async () => {
-    const letter = (text, ago, press) => page.evaluate((text, ago, press) => window.postMessage({ __lo: 'lo-relay', type: 'host-key', key: text, text, at: Date.now() - ago, press: press ? Date.now() - press : 0 }, location.origin), text, ago, press)
+    const letter = (text, ago, press) => page.evaluate((text, ago, press) => window.postMessage({ __lo: 'lo-relay', type: 'host-key', documentGeneration: window.generation, key: text, text, at: Date.now() - ago, press: press ? Date.now() - press : 0 }, location.origin), text, ago, press)
     const at = await mark(); await letter('z', 20, 300) // the click is on its way
     await pause(60); assert.equal(await body(), marked, 'waits for the click')
     await stamped(foxtrot, 150); await page.keyboard.type('jaz', { delay: 8 }); await settle(); await word4(at, /foxt[a-z]*zjaz/)
@@ -467,7 +474,7 @@ try {
   const ask = (key, { ago = 20, press = 300, box = false } = {}) => page.evaluate((key, ago, press, box) => {
     const n = window.__asked = (window.__asked || 0) + 1, text = key.length === 1 ? key : ''
     if (!window.__owners) { window.__owners = {}; window.addEventListener('message', e => { if (e.data?.type === 'host-key-owner') window.__owners[e.data.ask] = e.data }) }
-    window.postMessage({ __lo: 'lo-relay', type: 'host-key', ask: n, at: Date.now() - ago, press: Date.now() - press, focus: 0, box, ...(box ? {} : { key, text }) }, location.origin)
+    window.postMessage({ __lo: 'lo-relay', type: 'host-key', documentGeneration: window.generation, ask: n, at: Date.now() - ago, press: Date.now() - press, focus: 0, box, ...(box ? {} : { key, text }) }, location.origin)
     return n
   }, key, ago, press, box)
   const owner = n => page.evaluate(async n => { for (let i = 0; i < 60 && !window.__owners[n]; i++) await new Promise(r => setTimeout(r, 50)); const { written, lost } = window.__owners[n] || {}; return { written: !!written, lost: !!lost, answered: !!window.__owners[n] } }, n)
@@ -795,19 +802,19 @@ try {
       window.postMessage = function (msg, ...args) {
         if (msg?.type !== 'check-press') return post.call(window, msg, ...args)
         window.postMessage = post
-        window.__pressQuery = msg.ask
+        window.__pressQuery = msg
       }
     })
     await holdReply(); await page.keyboard.press('w'); await pause(1800)
     assert.deepEqual(await told(), ['input-error:w'], 'no reply: nothing written')
-    await page.evaluate(() => window.postMessage({ __lo: 'lo-relay', type: 'press-checked', ask: window.__pressQuery, at: 0 }, location.origin))
+    await page.evaluate(() => window.postMessage({ ...window.__pressQuery, type: 'press-checked', ordered: true, at: 0 }, location.origin))
     await holdReply()
     const wall = await page.evaluate(() => Date.now())
     await pause(60); await page.keyboard.press('m'); await pause(300)
-    await page.evaluate(w => window.postMessage({ __lo: 'lo-relay', type: 'host-key', key: 'x', text: 'x', at: w + 30, press: w }, location.origin), wall)
+    await page.evaluate(w => window.postMessage({ __lo: 'lo-relay', type: 'host-key', documentGeneration: window.generation, key: 'x', text: 'x', at: w + 30, press: w }, location.origin), wall)
     await pause(200)
-    await page.evaluate(w => window.postMessage({ __lo: 'lo-relay', type: 'press-missed', at: w }, location.origin), wall)
-    await page.evaluate(() => window.postMessage({ __lo: 'lo-relay', type: 'press-checked', ask: window.__pressQuery, at: 0 }, location.origin))
+    await page.evaluate(w => window.postMessage({ __lo: 'lo-relay', type: 'press-missed', documentGeneration: window.generation, at: w }, location.origin), wall)
+    await page.evaluate(() => window.postMessage({ ...window.__pressQuery, type: 'press-checked', ordered: true, at: 0 }, location.origin))
     await pause(120); await page.keyboard.type('ax', { delay: 30 }); await pause(1200)
     await exec('get_doc_kind', { settle: true, endTextEdit: true }); await pause(300)
     const after = await title(), notices = await told()

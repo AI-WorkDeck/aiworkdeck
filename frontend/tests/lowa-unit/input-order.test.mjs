@@ -623,7 +623,7 @@ test('a host answer can precede a missed press on another channel', async () => 
 
 test('a disconnected host cannot confirm a pending slide key or break the next one', async () => {
   let fail = true
-  const t = setup({ confirmKey: async () => { if (fail) throw Error('transport closed'); return true } })
+  const t = setup({ confirmKey: async () => { if (fail) throw Error('transport closed'); return { ordered: true } } })
   assert.equal((await t.type('m')).code, 'INPUT_NOT_TAKEN')
   fail = false
   const old = t.type('x')
@@ -701,5 +701,38 @@ test('retrying a refused click at the same place does not require the lost relea
   assert.equal((await t.type('z')).code, 'INPUT_NOT_TAKEN')
   arrived = 1; t.click(50)
   assert.equal((await t.type('x')).success, true)
+  t.order.destroy()
+})
+
+test('switching or deactivating refuses every unsent key, including ordinary and host keys', async () => {
+  const waiting = [], refused = []
+  const t = setup({ onWaiting: w => waiting.push(w.keys), onRefused: text => refused.push(text) })
+  let release
+  t.order.hold(new Promise(resolve => { release = resolve }))
+  const x = t.type('X', 100)
+  t.host('Y', 150, undefined)
+  t.order.cancelChecks()
+  t.order.caretPlaced()
+  release()
+  assert.equal((await x).code, 'INPUT_NOT_TAKEN')
+  assert.deepEqual(refused, ['Y'])
+  assert.deepEqual(waiting, [true, false])
+  assert.deepEqual(t.log, [])
+  await t.type('Z', 250)
+  assert.deepEqual(t.log, ['Z'])
+  t.order.destroy()
+})
+
+test('each slide key needs its own ordered answer without a burst delay or waiting flash', async () => {
+  const waiting = [], queries = []
+  const t = setup({ confirmKey: async at => { queries.push(at); return { ordered: true } }, onWaiting: w => waiting.push(w) })
+  for (const at of [10, 110, 296, 546]) {
+    const key = t.type('x', at)
+    await Promise.resolve()
+    assert.equal(t.log.length, queries.length)
+    assert.ok((await key).success)
+  }
+  assert.deepEqual(queries, [10, 110, 296, 546])
+  assert.deepEqual(waiting, [])
   t.order.destroy()
 })

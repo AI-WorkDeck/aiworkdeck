@@ -425,19 +425,31 @@ const tellKeyOwner = (ask, found) => hostTransport.send({ __lo: 'lo-relay', type
 let takeHostKey = (msg) => { if (msg.ask) tellKeyOwner(msg.ask, {}); else refuseTyped(msg.text) }
 // The host replies on the same relay as its key and missed-press notifications.
 // A timeout must refuse the key, not send it late when an old reply arrives.
+let documentGeneration = ''
+let loadAttempt = 0, loading = false, inputEpoch = 0
+let invalidateWorkerInput = () => {}
 let pressQuery = 0
 const pressAnswers = new Map()
 let cancelInputChecks = () => {}
 function cancelPressQueries() {
   for (const answer of pressAnswers.values()) answer(false)
   cancelInputChecks()
+  invalidateWorkerInput(++inputEpoch)
 }
-function confirmPress() {
+function confirmPress(at) {
+  const keyAt = Math.round(performance.timeOrigin + at)
   const ask = ++pressQuery
   return new Promise(resolve => {
     const timer = setTimeout(() => { pressAnswers.delete(ask); resolve(false) }, 1500)
-    pressAnswers.set(ask, ok => { clearTimeout(timer); pressAnswers.delete(ask); resolve(ok) })
-    try { hostTransport.send({ __lo: 'lo-relay', type: 'check-press', ask })?.catch?.(() => pressAnswers.get(ask)?.(false)) }
+    pressAnswers.set(ask, msg => {
+      clearTimeout(timer)
+      pressAnswers.delete(ask)
+      const local = !focusGuard && msg?.type === 'check-press'
+      const current = msg && !!documentGeneration && msg.documentGeneration === documentGeneration && msg.keyAt === keyAt
+      if (current && msg.at) takeMissedPress(msg.at)
+      resolve({ ordered: !!current && (local || (msg.ordered === true && msg.at === 0)) })
+    })
+    try { hostTransport.send({ __lo: 'lo-relay', type: 'check-press', ask, keyAt, documentGeneration })?.catch?.(() => pressAnswers.get(ask)?.(false)) }
     catch (_) { pressAnswers.get(ask)?.(false) }
   })
 }
@@ -542,8 +554,15 @@ try {
     if (msg.type === 'press-checked' || (!focusGuard && msg.type === 'check-press')) {
       const answer = pressAnswers.get(msg.ask)
       if (!answer) return
-      if (msg.at) takeMissedPress(msg.at)
-      answer(msg.type === 'check-press' || msg.at === 0)
+      answer(msg)
+      return
+    }
+    if ((msg.type === 'host-key' || msg.type === 'press-missed') &&
+        (!editorActive || loading || !documentGeneration || msg.documentGeneration !== documentGeneration)) {
+      if (msg.type === 'host-key') {
+        if (msg.ask) tellKeyOwner(msg.ask, { written: false, lost: true, near: false })
+        else refuseTyped(msg.text)
+      }
       return
     }
     if (msg.type === 'host-key') { takeHostKey(msg); return }
@@ -778,9 +797,10 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
   let impress = false
   let inputRecoveryContext = null
   // Keys and clicks reach the engine on two queues; this keeps them in the order the user made them.
+  let waitingGeneration
   const inputOrder = createInputOrder({
     canvas: document.getElementById('qtcanvas'),
-    confirmKey: () => impress && confirmPress(),
+    confirmKey: at => impress && confirmPress(at),
     clickSeen: (count, points) => executeWithReview('get_click_seen', { count, points }),
     onPressHeld: () => {
       if (overlay?.isComposing?.()) overlay.element.blur() // the open composition was typed before this click
@@ -789,18 +809,37 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       else take()
       overlay?.expectKeys?.()
     },
-    onWaiting: (waiting) => hostTransport.send({ __lo: 'lo-relay', type: 'input-waiting', ...waiting }),
+    onWaiting: waiting => {
+      if (!waitingGeneration) waitingGeneration = documentGeneration
+      const generation = waitingGeneration
+      if (!waiting.keys && !waiting.click) waitingGeneration = null
+      hostTransport.send({ __lo: 'lo-relay', type: 'input-waiting', documentGeneration: generation, ...waiting })
+    },
     onClickLost: () => hostTransport.send({ __lo: 'lo-relay', type: 'click-lost' }),
     takeBack: items => executeWithReview('take_back_typing', { items }),
     onTypedEarly: text => hostTransport.send({ __lo: 'lo-relay', type: 'typed-early', text }),
     onRefused: refuseTyped,
   })
   cancelInputChecks = inputOrder.cancelChecks
+  invalidateWorkerInput = epoch => {
+    try { endpoint.port.postMessage({ cmd: 'invalidate_input', epoch }) } catch (_) { /* closed worker cannot execute new input */ }
+  }
+  // Capture ownership before enqueueing, including clipboard and IME commands
+  // without a preceding keydown. The worker checks again after sliced edits.
+  const owned = (action, params, options) => {
+    const generation = documentGeneration, epoch = inputEpoch
+    const accepted = editorActive && !loading
+    return id => {
+      if (!accepted || !editorActive || loading || epoch !== inputEpoch || generation !== documentGeneration)
+        return Promise.resolve({ success: false, refused: true, code: 'INPUT_NOT_TAKEN' })
+      return runCommand(action, { ...params, documentGeneration: generation, __inputEpoch: epoch, ...(id ? { __typed: id } : {}) }, options)
+    }
+  }
   const HOST_KEYS = { Enter: ['insert_paragraph', { replaceSelection: true }], Backspace: ['delete_backward', {}], Delete: ['delete_forward', {}] }
   const here = wall => wall ? performance.now() - (Date.now() - wall) : -Infinity
   takeHostKey = ({ ask, key, text, at, press, focus, box }) => {
     const [action, params] = text ? ['insert_at_cursor', { text, replaceSelection: true }] : HOST_KEYS[key] || []
-    const write = action && { action, text, run: id => runCommand(action, { ...params, ...(id ? { __typed: id } : {}) }) }
+    const write = action && { action, text, run: owned(action, params) }
     const when = { at: here(at), press: press === undefined ? undefined : here(press) } // not given: the document's as it is
     if (ask) inputOrder.askKey({ ...when, focus: here(focus), write, box }, found => tellKeyOwner(ask, found))
     else inputOrder.hostKey({ ...write, ...when })
@@ -809,7 +848,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
   endpoint.executor.executeCommand = (action, params, callOpts) => action === 'replace_selection' && params?.askedAt && inputOrder.movedSince(here(params.askedAt))
     ? Promise.resolve({ success: true, superseded: true }) // "Replace": the selection is not what the search found any more
     : isOrderedInput(action, params)
-    ? inputOrder.run(id => runCommand(action, id ? { ...params, __typed: id } : params, callOpts), { action, text: params?.text })
+    ? inputOrder.run(owned(action, params, callOpts), { action, text: params?.text })
     : movesCaret(action, params) ? inputOrder.moveCaret(() => runCommand(action, leaveCaret(params), callOpts)) : runCommand(action, params, callOpts)
   // "Replace all": a click made after the button can get here before the command does. The selection is that click's then.
   const leaveCaret = params => params?.askedAt && inputOrder.movedSince(here(params.askedAt)) ? { ...params, stay: true } : params
@@ -819,7 +858,13 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       await overlay?.typedIn?.() // names what never arrived, 1.5 s at most
       if (!(await inputOrder.emptyBy(until))) return { success: true, settled: false }
     }
-    if (action === 'load_document') cancelPressQueries()
+    // A name-only author update also uses load_document, but keeps the current model.
+    const attempt = action === 'load_document' && (params?.bytes !== undefined || params?.blank) ? ++loadAttempt : 0
+    if (attempt) {
+      loading = true
+      cancelPressQueries()
+      params = { ...params, documentGeneration: params?.documentGeneration || crypto.randomUUID(), __loadAttempt: attempt }
+    }
     if (action === 'load_document' && params?.bytes !== undefined) inputRecoveryContext = params.inputRecoveryContext || null
     if (['capture_writing_context', 'accept_writing_suggestion'].includes(action) && semanticWriting?.isComposing())
       return { success: false, available: false, reason: 'composing', error: 'composing', message: '请先完成当前输入，再生成或采用建议。' }
@@ -842,14 +887,20 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       const res = action === 'find_navigate' && !params?.__agent
         ? await inputOrder.search(params?.askedAt ? here(params.askedAt) : performance.now(), send) : await send()
       if (!res && action === 'find_navigate') return { success: true, found: false, superseded: true }
-      if (action === 'load_document' && res?.success) impress = res.kind === 'impress'
-      if (['load_document', 'set_selection', 'select_paragraph'].includes(action) && !params?.__agent && res?.success !== false) inputOrder.caretPlaced()
+      if (attempt && attempt !== loadAttempt) return { success: false, superseded: true }
+      if (attempt && res?.success) {
+        if (res.documentGeneration !== params.documentGeneration) return { success: false, superseded: true }
+        cancelInputChecks()
+        documentGeneration = res.documentGeneration
+        impress = res.kind === 'impress'
+      }
+      if ((attempt || action === 'set_selection' || action === 'select_paragraph') && !params?.__agent && res?.success !== false) inputOrder.caretPlaced()
       if (action === 'set_selection' || action === 'select_paragraph' || action === 'find_navigate') {
         selectionDrag?.refreshSelection(20)
       }
       return syncFormatPainterCursor(res)
     }
-    finally { reviewBalloons.resume(); reviewHover.resume(); commentShading.resume() }
+    finally { if (attempt && attempt === loadAttempt) loading = false; reviewBalloons.resume(); reviewHover.resume(); commentShading.resume() }
   }
 
   console.log('[zeta-editor] endpoint ready — serving host over transport')
