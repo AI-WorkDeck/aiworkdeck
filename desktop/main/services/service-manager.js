@@ -68,6 +68,9 @@ function killTree(p) {
  *   stopTimeoutMs?: number            // SIGKILL 前宽限；后端需要覆盖 Spring graceful 时间
  *   stopTree?: boolean                // Windows：停止时连同它开的子进程一起结束
  *   startTimeoutMs: (ctx) => number
+ *   started?: (launch) => void         // 进程刚拉起，可在这里接它的输出
+ *   working?: () => boolean           // true 时启动不计时：还在做启动前必须做完的事；之后按 startTimeoutMs 重新计
+ *   endedOnPurpose?: (launch) => boolean // 自己停下且换个 Java 也一样：不再试其他候选
  *   prepare?: (ctx) => Promise<void>   // spawn 前置（dev 构建 jar / 打包态跑 DB 迁移）
  *   commands: (ctx) => [{cmd, args, env, cwd}]           // 候选命令，按序轮试
  *   moreCommandsAfterFailure?: (ctx) => [{...}]          // 首个候选失败后追加（系统 JDK 回退）
@@ -105,7 +108,9 @@ class ServiceManager {
     if (!this.ctx.packaged) return null
     const dir = path.join(this.ctx.dataDir, 'logs')
     fs.mkdirSync(dir, { recursive: true })
-    return fs.createWriteStream(path.join(dir, d.logName + '.log'), { flags: 'a' })
+    const stream = fs.createWriteStream(path.join(dir, d.logName + '.log'), { flags: 'a' })
+    stream.on('error', (e) => console.error(`[${d.name}] log`, e.code || e.message))
+    return stream
   }
 
   runExclusive(name, operation, action) {
@@ -210,7 +215,7 @@ class ServiceManager {
         env.AWD_BACKEND_PUBLIC_PORT = String(port)
       }
       const proc = spawn(spec.cmd, spec.args, { cwd: spec.cwd, env, stdio })
-      const launch = { process: proc, deadline: Date.now() + timeoutMs,
+      const launch = { process: proc, startedAt: Date.now(), deadline: Date.now() + timeoutMs,
         generation, bindReady: false,
         fullReady: false, splitReadiness: !!d.startupHealth, bootOverlay: spec.bootOverlay,
         // dev-board#2266: the pack directory this process runs from; a later pack upgrade moves current.json
@@ -221,12 +226,18 @@ class ServiceManager {
       this.procs.set(name, proc)
       if (d.requiresBindReady) launch.clearBindReadiness = watchBackendBind(launch, port,
         () => this.launches.get(name) === launch && this.procs.get(name) === proc)
+      d.started?.(launch)
       this.managed.add(name)
       if (d.requestStop) this.stopRequests.set(name, () => d.requestStop(this.ctx, port, spec.env?.AWD_BACKEND_CONTROL_TOKEN))
       proc.once('exit', () => { if (this.procs.get(name) === proc) this.procs.delete(name) })
       if (logStream) {
-        proc.stdout.pipe(logStream, { end: false })
-        proc.stderr.pipe(logStream, { end: false })
+        // Without its log (the disk is full) the output must still be read: the service would block on it, and the
+        // backend says there when it is ready and why it stopped.
+        for (const output of [proc.stdout, proc.stderr]) {
+          if (logStream.destroyed) { output.resume(); continue }
+          output.pipe(logStream, { end: false })
+          logStream.once('error', () => output.resume())
+        }
       }
 
       // 捕获本次启动的指纹，后台下载激活 overlay 不应把仍运行的旧版本判死。
@@ -236,7 +247,7 @@ class ServiceManager {
       const startupHealth = d.startupHealth ? () => admitted() ? d.startupHealth(this.ctx, port, spec.env?.AWD_BACKEND_BUILD, launch) : false : health
       // 等 HTTP 就绪或进程退出；其它服务保留 TCP readiness。
       // eslint-disable-next-line no-await-in-loop
-      const result = await this.waitStartOrExit(proc, port, timeoutMs, startupHealth)
+      const result = await this.waitStartOrExit(proc, port, timeoutMs, startupHealth, launch, d.working)
       if (result === 'started') {
         // A split startup probe only opens the window gate. Full readiness is confirmed
         // asynchronously by the supervisor, never awaited again on the startup path.
@@ -251,6 +262,10 @@ class ServiceManager {
       } else {
         // 'exited'：进程已崩溃退出，丢引用即可，继续尝试下一个候选
         this.procs.delete(name)
+        // 进程的最后几行输出可能比退出事件晚到
+        // eslint-disable-next-line no-await-in-loop
+        if (d.started && !proc.stdout?.readableEnded) await Promise.race([new Promise((r) => proc.once('close', r)), sleep(1000)])
+        if (d.endedOnPurpose?.(launch)) break
       }
 
       if (!triedFallback && d.moreCommandsAfterFailure) {
@@ -264,7 +279,7 @@ class ServiceManager {
   }
 
   // 等服务端口就绪或进程退出，返回 'started' | 'exited' | 'timeout'
-  waitStartOrExit(proc, port, timeoutMs, health = null) {
+  waitStartOrExit(proc, port, timeoutMs, health = null, launch = { deadline: Date.now() + timeoutMs }, working = null) {
     return new Promise((resolve) => {
       let settled = false
       const finish = (v) => {
@@ -274,9 +289,9 @@ class ServiceManager {
       }
       proc.once('exit', () => finish('exited'))
       proc.once('error', () => finish('exited'))
-      const start = Date.now()
       const poll = async () => {
-        while (!settled && Date.now() - start < timeoutMs) {
+        while (!settled && Date.now() < launch.deadline) {
+          if (working?.()) launch.deadline = Date.now() + timeoutMs
           // eslint-disable-next-line no-await-in-loop
           if (this.closing || proc.exitCode != null || proc.signalCode != null) return finish('exited')
           const ready = await (health ? health() : isPortOpen(port))

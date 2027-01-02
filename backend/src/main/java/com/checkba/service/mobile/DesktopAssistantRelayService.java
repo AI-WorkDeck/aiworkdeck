@@ -358,14 +358,20 @@ public class DesktopAssistantRelayService {
         return out;
     }
 
-    /** 一条消息给手机的样子；远程工作台（{@link DesktopWorkbenchRelayService}）同一套。 */
+    /**
+     * 一条消息给手机的样子；远程工作台（{@link DesktopWorkbenchRelayService}）同一套。
+     * 手机没有回答下方那一行的位置：说法条的接在这条回答后面一起给（只在取的时候接，不存），正文太长先截正文；金额的不给。
+     */
     static Map<String, Object> message(ProjectAiMessage row, boolean user, String text, boolean stopped) {
+        String law = user || text.isEmpty() ? "" : com.checkba.service.assignment.AssignmentTexts.legalPart(row.getAmountNote());
+        if (!law.isEmpty()) law = "\n\n" + law;
+        int room = MAX_SHOWN_CHARS - law.length();
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", String.valueOf(row.getId()));
         m.put("role", user ? "user" : "assistant");
-        m.put("text", cut(text, MAX_SHOWN_CHARS));
+        m.put("text", cut(text, room) + law);
         m.put("createdAt", time(row.getCreatedAt()));
-        m.put("truncated", text.length() > MAX_SHOWN_CHARS);
+        m.put("truncated", text.length() > room);
         m.put("stopped", stopped);
         return m;
     }

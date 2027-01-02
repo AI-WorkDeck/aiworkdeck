@@ -333,6 +333,35 @@ try {
     assert.equal(await shown(), A)
   })
 
+  // ---------- the notices above the document: a button pressed with the mouse, then typing ----------
+  const notices = (name, on) => page.evaluate((n, patch) => {
+    Object.assign(Object.values(window.__checkbaActiveOverviewVm._libreRefs).find((e) => e?.file?.name === n), patch)
+  }, name, { inputError: on ? 'made-up notice' : '', diskConflictCopyName: on ? 'made-up copy' : '' })
+  const pressNotice = async (name, selector) => {
+    const at = await page.evaluate((n, s) => {
+      const b = Object.values(window.__checkbaActiveOverviewVm._libreRefs).find((e) => e?.file?.name === n).$el.querySelector(s)?.getBoundingClientRect()
+      return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+    }, name, selector)
+    assert.ok(at, `on screen: ${selector}`)
+    await page.mouse.click(at.x, at.y)
+  }
+  const NOTICE_BUTTONS = [['Details', '.enr-toggle'], ['the close button', '.libre-not-applied:not(.libre-disk-conflict) uni-button']]
+  for (const [what, selector] of NOTICE_BUTTONS) {
+    for (const pause of [150, 0]) {
+      await check(`${what} of a notice pressed, typing ${pause} ms later goes on in the Word file`, async () => {
+        await clickPage(A); await sleep(700); await notices(A, true); await sleep(200)
+        const k = mark()
+        await pressNotice(A, selector); await sleep(pause)
+        await page.keyboard.type(k, { delay: 30 })
+        let now = ''
+        await until('typed text', async () => (now = await text(A)).includes(k), 6000).catch(() => {})
+        const had = await keyboard()
+        await notices(A, false)
+        assert.ok(now.includes(k), `typed text reached ${A}; the keyboard is on: ${had}`)
+      })
+    }
+  }
+
   // The spreadsheet and the slides use the same editor component; what is checked is who has the keyboard.
   for (const name of ['sheet.xlsx', 'slides.pptx']) {
     await check(`${name}: first opening and switching back give it the keyboard`, async () => {
@@ -342,6 +371,15 @@ try {
       await clickRow(name); await until(name, async () => await shown() === name); await opened(name); await sleep(600)
       assert.equal(await keyboard(), 'editor ' + name)
     })
+    for (const [what, selector] of NOTICE_BUTTONS) {
+      await check(`${name}: ${what} of a notice pressed, the keyboard is back in the document`, async () => {
+        await clickPage(name); await sleep(700); await notices(name, true); await sleep(200)
+        await pressNotice(name, selector); await sleep(150)
+        const had = await keyboard()
+        await notices(name, false)
+        assert.equal(had, 'editor ' + name)
+      })
+    }
   }
 
   // ---------- the other ways to a file ----------

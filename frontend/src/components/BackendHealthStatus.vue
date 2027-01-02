@@ -13,6 +13,7 @@
 
 <script>
 import { host } from '@/services/host.js'
+import { databaseMessage } from '@/utils/databaseNote.js'
 
 const STATES = ['starting', 'healthy', 'degraded', 'restarting', 'failed', 'suspended', 'stopped']
 export default {
@@ -25,10 +26,11 @@ export default {
       return this.health?.state === 'failed' && this.health.owned === true && typeof host.backend?.restart === 'function'
     },
     message() {
-      if (this.restartFailed) return this.$t('workbench.backendHealth.restartFailed')
+      if (this.restartFailed && !this.health?.database) return this.$t('workbench.backendHealth.restartFailed')
       if (!this.health) return this.$t('workbench.backendHealth.' + (this.readFailed ? 'unavailable' : 'checking'))
-      const { state, reason, owned, database } = this.health
-      if (database) return this.$t('onboarding.launch.databaseUnreadable')
+      const { state, reason, owned, database, copying } = this.health
+      if (database) return databaseMessage(database, this.$t)
+      if (copying) return this.$t('onboarding.launch.databaseCopying')
       if (owned === false) {
         if (state === 'failed' && reason === 'external-backend') return this.$t('workbench.backendHealth.externalUnavailable')
         if (state === 'failed' && reason === 'startup-failed') return this.$t('workbench.backendHealth.startupFailed')
@@ -67,6 +69,7 @@ export default {
   beforeUnmount() {
     this._healthDisposed = true
     clearTimeout(this._recoveredTimer)
+    clearTimeout(this._copyingTimer)
     this._healthUnsubscribe?.()
     this._healthUnsubscribe = null
   },
@@ -78,6 +81,11 @@ export default {
       this.health = snapshot
       this.readFailed = false
       this.restartFailed = false
+      // No event says that the restarting backend copies the database first, which may take minutes (dev-board#3130).
+      clearTimeout(this._copyingTimer)
+      if (snapshot.state === 'restarting') {
+        this._copyingTimer = setTimeout(async () => { try { this.applyHealth(await host.backend.getHealth()) } catch (e) { /* the next event */ } }, 2000)
+      }
       if (recovered) {
         clearTimeout(this._recoveredTimer)
         this.recovered = true

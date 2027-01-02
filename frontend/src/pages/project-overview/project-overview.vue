@@ -362,14 +362,6 @@
       </view>
     </view>
 
-    <view v-if="restartPendingTasks.length" class="restart-recovery" role="status" aria-live="polite">
-      <text>{{ restartRestoring ? $t('workbench.restartRestoring') : (restartRecoveryFailed ? $t('workbench.restartRestoreFailed') : $t('workbench.restartPending', { count: restartPendingTasks.length })) }}</text>
-      <button v-if="restartRestoring" class="restart-recovery-action" @click="cancelRestartRecovery">{{ $t('workbench.restartCancel') }}</button>
-      <button v-for="task in restartPendingTasks" :key="task.conversationId" class="restart-recovery-action"
-        :disabled="restartRestoring" @click="recoverRestartTask(task)">
-        {{ restartTaskLabel(task) }}
-      </button>
-    </view>
     <!-- dev-board#2055 S2a: a shell-first launch still waiting after 15 s — calm notice; the 90 s deadline and the failure page are unchanged -->
     <view v-if="shellSlowStart" class="restart-recovery shell-slow-start" role="status" aria-live="polite">
       <text>{{ $t('workbench.shellStart.slow') }}</text>
@@ -1247,6 +1239,7 @@
                   @tap="focusPane('left')"
                 >
                   <AssistantFileBar v-if="hasAssistantBar(activeFileLeft)" :file="activeFileLeft" :assistant="assistantById(activeFileLeft.assistantId)" />
+                  <view v-else-if="assistantBarSpace(activeFileLeft)" class="assistant-bar-space"></view>
                   <!-- EvidenceLink method 浮动小条：拖文件到编辑器建链成功后出现，钉在窗格底部 -->
                   <EvidenceMethodBar
                     v-if="evidenceMethodBar.side === 'left'"
@@ -1615,6 +1608,7 @@
                   @tap="focusPane('right')"
                 >
                   <AssistantFileBar v-if="hasAssistantBar(activeFileRight)" :file="activeFileRight" :assistant="assistantById(activeFileRight.assistantId)" />
+                  <view v-else-if="assistantBarSpace(activeFileRight)" class="assistant-bar-space"></view>
                   <EvidenceMethodBar
                     v-if="evidenceMethodBar.side === 'right'"
                     :visible="evidenceMethodBar.visible && isEvidenceBarOnActiveDoc(activeFileRight)"
@@ -2708,6 +2702,11 @@
         <view class="status-dot amber"></view>
         <text class="status-digest-text">{{ dailyDigest }}</text>
       </view>
+      <!-- 上次没做完的任务：列表点开才浮在左下，不占编辑器上方的高度（任务来了又走，文档不能跟着动） -->
+      <view v-if="restartPendingTasks.length" class="status-item status-clickable" role="button" :aria-expanded="restartTasksOpen ? 'true' : 'false'" @tap="restartTasksOpen = !restartTasksOpen">
+        <view class="status-dot amber"></view>
+        <text role="status">{{ restartRestoring ? $t('workbench.restartRestoring') : (restartRecoveryFailed ? $t('workbench.restartRestoreFailed') : $t('workbench.restartPending', { count: restartPendingTasks.length })) }}</text>
+      </view>
       <view class="status-spacer"></view>
       <view v-if="activeFileLeft" class="status-item status-file">
         <text>{{ getTabDisplayName(activeFileLeft) }}</text>
@@ -2723,6 +2722,13 @@
     </view>
     <ScratchTransferDialog v-if="showScratchTransfer && isScratchWorkspace" :key="projectId" :source-project-id="projectId" :before-copy="prepareScratchCopy" :files="chatWorkspaceFiles.filter(f => !f.isDirectory)" :conversations="chatHistoryList" @close="showScratchTransfer = false" @copied="handleScratchCopied" />
     <MatterArchiveDialog v-if="matterArchiveDialog.visible" :project-id="hasNamedProject ? projectId : null" :matter-name="hasNamedProject ? (project.name || '') : ''" :initial-mode="matterArchiveDialog.mode" :before-export="prepareMatterArchiveExport" @close="matterArchiveDialog.visible = false" />
+    <view v-if="restartTasksOpen && restartPendingTasks.length" class="restart-recovery restart-recovery-card">
+      <button v-if="restartRestoring" class="restart-recovery-action" @click="cancelRestartRecovery">{{ $t('workbench.restartCancel') }}</button>
+      <button v-for="task in restartPendingTasks" :key="task.conversationId" class="restart-recovery-action"
+        :disabled="restartRestoring" @click="recoverRestartTask(task)">
+        {{ restartTaskLabel(task) }}
+      </button>
+    </view>
     <!-- 资源管理器「识别文字」批量进度（tutorial-series#155）：非模态，可取消；贴左下，不压编辑区里的原生网页 -->
     <view v-if="explorerOcr.running" class="explorer-ocr-progress" role="status" aria-live="polite">
       <text class="explorer-ocr-progress-title">{{ explorerOcr.starting ? $t('workbenchOps.ocrStartingEngine') : $t('workbenchOps.ocrProgress', { index: explorerOcr.index + 1, total: explorerOcr.total }) }}</text>
@@ -2750,6 +2756,7 @@ import { resolveLooseWorkspace } from './looseFiles.js'
 import { flushDirtyEditors } from './flushDirtyEditors.js'
 import { confirmLeaveWithDrafts, leaveAttempt } from '@/components/project-home/profileWrites.js'
 import { registerQuitSave, unregisterQuitSave } from '@/utils/desktopQuitGuard.js'
+import { tellLoss } from '@/utils/untoldLoss.js'
 import { claimRestartStartup, createRestartRecovery } from './restartRecovery.js'
 import { flushActiveDocument } from './flushActiveDocument.js'
 import { isTabVisibleInPane } from './tabVisibility.js'
@@ -3217,6 +3224,7 @@ export default {
       mergeNeighborUnseen: 0,
       pdfRecovery: null,
       restartPendingTasks: [],
+      restartTasksOpen: false,
       restartTitles: {},
       restartRestoring: false,
       restartRecoveryFailed: false,
@@ -5047,12 +5055,13 @@ export default {
     startHostEntries()
     this._ddClientPollStopped = false
     this.pollDdClientInbox()
-    registerQuitSave(this, async () => {
+    registerQuitSave(this, async ({ withinMs, given } = {}) => {
       if (this._projectVersionBusy) return { failed: 1 }
-      const unsaved = new Set()
-      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true, unsaved })
+      const unsaved = new Set(), untold = new Set()
+      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0, final: true, unsaved, withinMs, given, untold })
       this.flushTabSnapshot()
-      return { ...result, unsaved: [...unsaved] }
+      for (const editor of untold) unsaved.add(editor) // asked about by name, like one that could not be saved
+      return { ...result, failed: unsaved.size, unsaved: [...unsaved] }
     })
     // 多实例守卫：本页经 navigateTo 反复进入时页面栈里会有多个存活实例，每个都在
     // mounted 绑定了全局（ipcRenderer/window 级）监听；全局事件只让最近展示的实例
@@ -5599,6 +5608,13 @@ export default {
     // PR#151 WPS 编辑器模式）。
     activeFileLeft(f) { this.onActiveOfficeFileChanged('left', f); this.touchWebKeepAlive('left', f); this.touchPdfKeepAlive('left', f); this.prefetchInsightIndex(f) },
     activeFileRight(f) { this.onActiveOfficeFileChanged('right', f); this.touchWebKeepAlive('right', f); this.touchPdfKeepAlive('right', f); this.prefetchInsightIndex(f) },
+    // In the browser this comes after the tabs are restored. The open file goes into the pool now, otherwise
+    // switching away from it unloads its editor with the words just typed (dev-board#3178).
+    libreOfficePreferred(on) {
+      if (!on) return
+      this.onActiveOfficeFileChanged('left', this.activeFileLeft)
+      if (this.splitMode) this.onActiveOfficeFileChanged('right', this.activeFileRight)
+    },
     focusedPane() { this.pushMenuState(); this.syncLibreExecutor(); this.notifyRestartRecovery(); this.syncFileTreeSelectionWithActiveTab() },
     currentActiveTab() { this.notifyRestartRecovery(); this.refreshActiveSelection() },
     // 关闭 tab 后清掉文件已不在左列表的过继备胎条目（closeFile 已 flush）
@@ -6042,8 +6058,9 @@ export default {
       // 标签快照（dev-board#1049）：离开前同步写一次，不等节流
       if (this.flushTabSnapshot) this.flushTabSnapshot()
       try {
+        const untold = new Set()
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true, untold })
         if (result.failed > 0) {
           const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
           if (refused) {
@@ -6053,6 +6070,7 @@ export default {
           } else uni.showToast({ title: this.$t(result.copyOnly ? 'editor.copyOnlyLeave' : 'editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
+        if (untold.size && !await tellLoss([...untold], (k, p) => this.$t(k, p))) return false
       } catch (e) {
         console.warn('[project-overview] flush before leaving failed', e)
         uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
@@ -7192,12 +7210,14 @@ export default {
       // 落盘必须排在 clearSession 之前：会话一清，保存请求就是未授权，
       // 用户「退出登录」等于顺手丢掉最后几秒的修改。
       try {
+        const untold = new Set()
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true, untold })
         if (result.failed > 0) {
           uni.showToast({ title: this.$t(result.copyOnly ? 'editor.copyOnlyLeave' : 'editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
+        if (untold.size && !await tellLoss([...untold], (k, p) => this.$t(k, p))) return false
       } catch (e) {
         console.warn('[project-overview] flush before logout failed', e)
         uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
@@ -8082,8 +8102,9 @@ export default {
     /** 离开 / 可能离开工作台前的落盘（leaveWorkbench 的前半截）。落不下来就提示并返回 false。 */
     async flushBeforeLeaving(attempt = leaveAttempt()) {
       try {
+        const untold = new Set()
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true })
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs], { final: true, untold })
         if (result.failed > 0) {
           const refused = Object.values(this._libreRefs || {}).find(inst => inst?.dirty && inst.localSaveReason === 'DOCX_INVALID_XML')
           if (refused) {
@@ -8093,6 +8114,7 @@ export default {
           } else uni.showToast({ title: this.$t(result.copyOnly ? 'editor.copyOnlyLeave' : 'editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
         }
+        if (untold.size && !await tellLoss([...untold], (k, p) => this.$t(k, p))) return false
         return await confirmLeaveWithDrafts(this.projectId, attempt)
       } catch (e) {
         console.warn('[project-overview] flush before leaving failed', e)

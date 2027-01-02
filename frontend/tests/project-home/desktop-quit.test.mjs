@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { createDesktopQuitGuard, registerQuitSave, unregisterQuitSave, flushQuitWorkbenches } from '../../src/utils/desktopQuitGuard.js'
 import { flushDirtyEditors } from '../../src/pages/project-overview/flushDirtyEditors.js'
 
@@ -302,4 +302,39 @@ test('#3139 all 20 languages have the document title', async () => {
     const { unsaved } = (await import(new URL(`${locale}/projects.js`, dir).href)).default
     assert.ok(unsaved.docsTitle && unsaved.docsTitle !== unsaved.leaveTitle, locale)
   }
+})
+
+// dev-board#3178: an editor that stopped answering kept the quit waiting until it was cancelled by itself
+test('#3178 an editor that never answers: the others are saved, it is named, and leaving without it quits', async t => {
+  const stuck = { ready: true, file: { name: 'stuck.docx' }, dirty: true, saving: false, flushSave: () => new Promise(() => {}), engineSilentForClose: () => true }
+  const good = { ready: true, file: { name: 'good.docx' }, dirty: true, saving: false, async flushSave() { this.dirty = false; return true } }
+  const owner = {}
+  t.after(() => unregisterQuitSave(owner))
+  const seen = []
+  registerQuitSave(owner, async ({ withinMs, given } = {}) => {
+    seen.push([withinMs, given.size])
+    const unsaved = new Set()
+    return { ...await flushDirtyEditors({ stuck, good }, [], { timeoutMs: 0, final: true, unsaved, withinMs, given }), unsaved: [...unsaved] }
+  })
+  const asked = []
+  const { guard } = setup({ flush: flushQuitWorkbenches, confirm: async () => true, leaveUnsaved: async editors => { asked.push(editors.map(e => e.file.name)); return true } })
+  assert.deepEqual(await guard.prepare(), { ok: true })
+  assert.deepEqual(asked, [['stuck.docx']])
+  assert.equal(good.dirty, false)
+  assert.ok(seen[0][0] > 39000 && seen[0][0] <= 40000, 'ten seconds are kept for the question: ' + seen[0][0])
+  assert.deepEqual(seen.map(s => s[1]), [0, 1])
+})
+
+test('#3178 the time for saving is shared: one slow editor does not use up the time to ask', async () => {
+  const slow = name => ({ ready: true, file: { name }, dirty: true, saving: false, flushSave: () => new Promise(() => {}) })
+  const unsaved = new Set(), refs = { a: slow('a.docx'), b: slow('b.docx') }
+  const began = Date.now()
+  assert.equal((await flushDirtyEditors(refs, [], { timeoutMs: 0, final: true, unsaved, withinMs: 3200 })).failed, 2)
+  assert.ok(Date.now() - began < 9000)
+  assert.equal(unsaved.size, 2)
+})
+
+test('the workbench passes the time left and the choices made on to its editors', () => {
+  const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  assert.match(page, /registerQuitSave\(this, async \(\{ withinMs, given \} = \{\}\) => \{[\s\S]{0,300}unsaved, withinMs, given, untold \}\)/)
 })

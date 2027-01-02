@@ -26,6 +26,7 @@
 
 import { withEngineShape } from '../utils/docxEngineShape.js'
 import { withAutoUnderlines } from '../utils/docxUnderlines.js'
+import { withWordSettings } from '../utils/docxWordSettings.js'
 
 const TAG = 'lo-relay' // ignore unrelated messages on a shared channel
 
@@ -330,7 +331,7 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
     pending.clear()
     tombstones.clear()
   }
-  return withAutoUnderlines(withEngineShape({ executeCommand, dispose }))
+  return withAutoUnderlines(withWordSettings(withEngineShape({ executeCommand, dispose })))
 }
 
 /**

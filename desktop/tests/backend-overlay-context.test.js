@@ -40,12 +40,12 @@ function harness(t) {
   return { home, builtin, manager: context.manager, correctCtx }
 }
 
-function bootRecorder(manager) {
+function bootRecorder(manager, databaseStopped = () => false) {
   const source = fs.readFileSync(path.join(__dirname, '../main/main.js'), 'utf8').replace(/\r\n/g, '\n')
   const start = source.indexOf('function recordBackendBoot(')
   const end = source.indexOf('// 增量更新（docs/INCREMENTAL_UPDATE_DESIGN.md）', start)
   assert.ok(start >= 0 && end > start)
-  const context = vm.createContext({ services: manager, updateService: null, console,
+  const context = vm.createContext({ services: manager, updateService: null, console, databaseStopped,
     require: name => { assert.equal(name, './services/overlay'); return overlay } })
   vm.runInContext(source.slice(start, end), context)
   return context.recordBackendBoot
@@ -123,6 +123,20 @@ test('startup failure caused by our own shutdown is not counted against the over
   assert.equal(overlay.readCurrent(h.correctCtx).bootFailures || 0, 0)
 })
 
+// dev-board#3130: the backend ends by itself when the database could not be copied first. An older overlay would not
+// make that check, so going back to it would lose the protection.
+test('a start that ended to protect the database is not counted against the overlay', t => {
+  const h = harness(t), asked = []
+  const record = bootRecorder(h.manager, (of) => { asked.push(of.since); return true })
+  activateFixture(h, '0.38.5')
+  for (const startedAt of [1, 2, 3]) {
+    const launch = Object.assign(captureLaunch(h), { startedAt })
+    assert.equal(record(false, launch, 'start failed').reverted, false)
+  }
+  assert.deepEqual(asked, [1, 2, 3], 'each start is asked about for itself')
+  assert.equal(overlay.readCurrent(h.correctCtx).bootFailures || 0, 0)
+})
+
 test('boot verdict carries this instance identity into the overlay counter', t => {
   const h = harness(t), record = bootRecorder(h.manager)
   activateFixture(h, '0.38.5')
@@ -159,7 +173,7 @@ test('shipping supervisor callback records the verified launch rather than the c
     bindPowerMonitor() {} start() {}
   }
   const context = vm.createContext({ services: h.manager, updateService: null, console, BackendSupervisor: FakeSupervisor,
-    powerMonitor: {}, BrowserWindow: { getAllWindows: () => [] }, logDesktopEvent() {}, withDatabaseNote: (health) => health,
+    powerMonitor: {}, BrowserWindow: { getAllWindows: () => [] }, logDesktopEvent() {}, withDatabaseNote: (health) => health, databaseStopped: () => false,
     ownAiAccounts: () => ({ backendReady: async () => { ownAiHandOvers++ } }),
     require: name => { assert.equal(name, './services/overlay'); return overlay } })
   vm.runInContext(`let backendSupervisor = null; let backendStartupFailed = false; ${source.slice(start, end)}
