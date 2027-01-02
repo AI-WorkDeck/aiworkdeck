@@ -21,6 +21,10 @@
 // 监听挂在 document 捕获段：window 捕获段的 AwdDialog 先处理并 preventDefault，这里
 // 看到 defaultPrevented 就让路，两套焦点圈不会各走一步。
 
+import { hasOpening, menuOver } from './outsidePress.js'
+
+// 菜单的遮罩在文档处开了洞（outsidePress.js）：点进文档就是要用文档。先等这么久，点击会把菜单关掉；没关才拉回菜单。
+const MENU_GRACE_MS = 150
 const FRAME_TAGS = { WEBVIEW: 1, IFRAME: 1 }
 const FOCUSABLE = 'input:not([type="hidden"]), textarea, select, button, a[href], [tabindex], [contenteditable=""], [contenteditable="true"]'
 
@@ -58,9 +62,10 @@ export function modalLayerOver(frame, doc = document, win = window) {
   if (!pts.length) return null
   const hits = []
   for (const p of pts) {
-    const el = doc.elementFromPoint(p.x, p.y)
-    // 命中框体本身、框体里面、或框体的祖先（点落在框体外沿）都算没盖住
-    if (!el || el === frame || frame.contains(el) || el.contains(frame)) return null
+    let el = doc.elementFromPoint(p.x, p.y)
+    // 命中框体本身、框体里面、或框体的祖先（点落在框体外沿）都算没盖住；隔着菜单遮罩的洞命中的，菜单仍算盖着
+    if (!el || el === frame || frame.contains(el) || el.contains(frame)) el = menuOver(p.x, p.y)
+    if (!el) return null
     hits.push(el)
   }
   for (let el = hits[0]; el && el !== doc.body && el !== doc.documentElement; el = el.parentElement) {
@@ -107,6 +112,16 @@ export function installModalFocusGuard(doc = typeof document !== 'undefined' ? d
   installed = true
   let restoreTo = null
   let scheduled = false
+  let waiting = false
+  const pullLater = (frame) => {
+    if (waiting) return
+    waiting = true
+    setTimeout(() => {
+      waiting = false
+      const layer = doc.activeElement === frame && modalLayerOver(frame, doc, win)
+      if (layer) { restoreTo = frame; pullInto(layer, win) }
+    }, MENU_GRACE_MS)
+  }
 
   doc.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab' || e.defaultPrevented || e.isComposing) return
@@ -126,7 +141,8 @@ export function installModalFocusGuard(doc = typeof document !== 'undefined' ? d
     const t = e.target
     if (!isFrame(t)) return
     const layer = modalLayerOver(t, doc, win)
-    if (layer) pullInto(layer, win)
+    if (layer && hasOpening(layer)) pullLater(t)
+    else if (layer) pullInto(layer, win)
   }, true)
 
   // 弹窗在焦点已经在编辑器里时弹出（异步弹的确认框、快捷键开的面板）：客体页收着键盘，
@@ -136,7 +152,8 @@ export function installModalFocusGuard(doc = typeof document !== 'undefined' ? d
     const a = doc.activeElement
     if (isFrame(a)) {
       const layer = modalLayerOver(a, doc, win)
-      if (layer) { restoreTo = a; pullInto(layer, win) }
+      if (layer && hasOpening(layer)) pullLater(a)
+      else if (layer) { restoreTo = a; pullInto(layer, win) }
       return
     }
     if (!restoreTo) return

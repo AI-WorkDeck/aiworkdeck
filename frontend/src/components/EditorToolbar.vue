@@ -1091,6 +1091,7 @@ import { host } from '@/services/host.js'
 import { CN_FONT_SIZES, PT_FONT_SIZES } from '@/utils/paragraphFormat.js'
 import { MARK_OPTIONS, readViewPrefs, writeViewPrefs, getWriterViewOptions } from '@/utils/editorViewPrefs.js'
 import { resolveAtCursorPress, pressTooSoon } from '@/utils/revisionAtCursor.js'
+import { eventWall } from '@/utils/hostKeyOwner.js'
 import { editNotAppliedNotice } from '@/utils/editNotApplied.js'
 import ParagraphFormatPanel from './ParagraphFormatPanel.vue'
 import SystemFontsPanel from './SystemFontsPanel.vue'
@@ -2335,22 +2336,26 @@ export default {
     },
     toggleCase() { this.matchCase = !this.matchCase; this.findIndex = 0; this.onFindInput() },
     // 打字时不要每个字符都去搜一遍整篇文档——搜索跑在 office 线程上，连打会卡。
-    onFindInput() {
+    // at：这次输入的时刻。用户随后点回正文或在正文里打字，这次查找就不做了，否则会把光标从点的位置挪走（zetaOfficeInputOrder.js search）。
+    onFindInput(event) {
+      const at = event?.timeStamp > 0 ? eventWall(event) : Date.now()
       clearTimeout(this._findTimer)
       this.findTotal = null; this.findIndex = 0
       if (!this.findText) return
-      this._findTimer = setTimeout(() => this.findNext(), 350)
+      this._findTimer = setTimeout(() => this.findGo('next', null, at), 350)
     },
-    async findGo(direction, event) {
+    async findGo(direction, event, askedAt = Date.now()) {
       this.findText = this.submittedInputValue(event, 'findInput', this.findText)
       const keyword = String(this.findText || '')
       if (!keyword) return null
       this.findErr = ''
-      const r = await this.call('find_navigate', { keyword, direction, matchCase: this.matchCase })
+      const r = await this.call('find_navigate', { keyword, direction, matchCase: this.matchCase, askedAt })
+      if (r?.superseded) return null
       if (!r || r.success !== true) { this.findErr = (r && r.message) || this.$t('editor.toolbar.findFailed'); return null }
       this.findTotal = r.total || 0
       this.findTruncated = !!r.truncated
       this.findIndex = r.found ? r.index : 0
+      this._foundAt = askedAt
       // 选区变了，工具栏激活态跟着刷新（但没改文档，别标脏）
       await this.refresh()
       return r
@@ -2361,25 +2366,35 @@ export default {
     // replace_selection 走最小修订路径，跟 AI 改文档同一条路。
     async replaceCurrent() {
       if (!this.findText) return
-      if (!this.findIndex) { const r = await this.findNext(); if (!r || !r.found) return }
-      const res = (this.isCalc || this.isImpress)
+      const at = Date.now(), again = async () => (await this.findGo('next', null, at))?.found
+      if (!this.findIndex && !await again()) return
+      const swap = () => this.call('replace_selection', { text: String(this.replaceText || ''), askedAt: this._foundAt })
+      let res = (this.isCalc || this.isImpress)
         ? await this.call('find_replace', {
           findText: String(this.findText || ''),
           replaceText: String(this.replaceText || ''),
           replaceAll: false,
           matchCase: this.matchCase,
+          askedAt: at,
         })
-        : await this.call('replace_selection', { text: String(this.replaceText || '') })
+        : await swap()
+      // 查到以后用户又点过正文：选区已不是查到的那处，重新查到再换；查的时候又点了，就不换
+      if (res?.superseded) {
+        this.findIndex = 0
+        if (!await again()) return
+        res = await swap()
+        if (res?.superseded) { this.findIndex = 0; return }
+      }
       if (!res || res.success === false) { this.showOpFailure('findErr', res); return }
       this.$emit('changed')
       this.findIndex = 0
-      await this.findNext()
+      await this.findGo('next', null, at)
     },
     async replaceAll() {
       const findText = String(this.findText || '')
       if (!findText) return
       const res = await this.call('find_replace', {
-        findText, replaceText: String(this.replaceText || ''), replaceAll: true, matchCase: this.matchCase,
+        findText, replaceText: String(this.replaceText || ''), replaceAll: true, matchCase: this.matchCase, askedAt: Date.now(),
       })
       if (!res || res.success !== true) { this.showOpFailure('findErr', res); return }
       this.findErr = res.replaced ? '' : this.$t('editor.toolbar.nothingReplaced')

@@ -39,10 +39,13 @@ test('the title does not claim "not applied" when part of the edit may be in the
 test('the notice is in the row above the document, first of all, "Saved" steps back, and a later edit clears it', () => {
   const vue = read('src/components/LibreOfficeEditor.vue')
   const row = vue.slice(vue.indexOf('<EditorNoticeRow'), vue.indexOf('</EditorNoticeRow>'))
-  assert.equal(row.match(/class="libre-not-applied[ "]/g).length, 3, 'in the row: it neither pushes nor covers the document')
+  assert.equal(row.match(/class="libre-not-applied[ "]/g).length, 4, 'in the row: it neither pushes nor covers the document')
+  for (const shown of ['inputError', 'engineNoticeText']) assert.ok(row.includes(`v-if="${shown}" class="libre-not-applied`), shown)
+  assert.ok(row.indexOf('v-if="inputError"') < row.indexOf('v-if="engineNoticeText"'), 'both come first in the row: this one before the other')
+  assert.equal(vue.split('v-if="engineNoticeText"').length, 2, 'nowhere else: above the page it would move the text')
   const orders = [...read('src/components/EditorNoticeRow.vue').matchAll(/:deep\(\.([\w-]+)\) \{ order: (-?\d+)/g)].map(m => [m[1], +m[2]])
   assert.deepEqual(orders.filter(([, o]) => o <= -4), [['libre-not-applied', -4]], 'nothing comes before it')
-  assert.match(vue, /if \(this\.inputError\) return this\.\$t\('editor\.notApplied\.earlierSaved'\)\n\s+return this\.\$t\('editor\.status\.'/)
+  assert.match(vue, /if \(this\.inputError \|\| this\.typingUnsure\) return this\.\$t\('editor\.notApplied\.earlierSaved'\)\n\s+return this\.\$t\('editor\.status\.'/)
   assert.match(vue, /@changed="inputError = ''; onDocModified\(\)"\n\s+@not-applied="showEditNotApplied"/)
 })
 test('undo with nothing left to undo is not a failed edit', () => {

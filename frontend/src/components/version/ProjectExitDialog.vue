@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div class="project-exit-mask awd-scrim">
+  <div v-document-mask @awd-mask-ready="$refs.panel?.focus?.()" @awd-mask-failed="$emit('close', false)" class="project-exit-mask awd-scrim">
     <section ref="panel" role="dialog" aria-modal="true" tabindex="-1" :aria-label="$t('version.exitProjectsTitle')">
       <h3>{{ $t('version.exitProjectsTitle') }}</h3>
       <p>{{ $t('version.exitProjectsHint') }}</p>
@@ -32,11 +32,13 @@
   </div>
 </template>
 <script>
+import { documentMask } from '@/utils/outsidePress.js'
 import { getMyProjects, getVersionExitProjects, getVersionExitStatus, endWorkSession } from '@/services/api.js'
 import { inspectExitProject, commitExitProjects, pendingExitProjects, settleExitCommit, selectExitProjectRows } from '@/utils/projectExitState.js'
 const EXIT_COMMIT_TIMEOUT_MS = 45000
 const QUIT_GRACE_MS = 3000
 export default {
+  directives: { documentMask },
   props: { isCurrent: { type: Function, required: true } },
   emits: ['close'],
   data: () => ({ rows: pendingExitProjects(), loading: true, busy: false, listFailed: false, commitFailed: false }),

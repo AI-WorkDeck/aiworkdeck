@@ -130,7 +130,7 @@ export function nativeCursorRectToPixels(raw, surface) {
  * @param {(msg:string)=>void} [options.onLog] optional progress/diagnostic log.
  * @returns {{element, focus, reposition, computeRect, destroy}}
  */
-export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCommand, onCursorMoved, onInputCommitted, onCommitted, onAssistanceKey, onCommentRequested, onSaveRequested, onTabCycleRequested, onRecovery, getRecoveryContext, onError, onLog, initialActive = true, onStaleInput, onCompositionAborted, onActiveRecovered } = {}) {
+export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCommand, onCursorMoved, onInputCommitted, onCommitted, onAssistanceKey, onCommentRequested, onSaveRequested, onTabCycleRequested, onRecovery, getRecoveryContext, getDocumentGeneration, onError, onLog, initialActive = true, onStaleInput, onCompositionAborted, onActiveRecovered } = {}) {
   if (!canvas) throw new Error('attachImeOverlay: canvas is required')
   if (typeof commit !== 'function') throw new Error('attachImeOverlay: commit(text) is required')
   const log = (m) => { if (onLog) onLog(m) }
@@ -363,6 +363,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
   // keeps its session alive past that confirmation, and a flag that disagrees
   // lets the rest of the composition fall through as plain typing: raw pinyin in
   // the document, control keys stolen from the candidate window (dev-board#606).
+  let compositionGeneration
   let composing = false, compositionCommitted = false, committedText = '', trailingCommit = null
   let trailingTimer = null
   const armTrailingCommit = (text) => {
@@ -370,10 +371,10 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     trailingCommit = text || null
     trailingTimer = trailingCommit ? setTimeout(() => { trailingCommit = null }, 0) : null
   }
-  const reportError = (error, text) => {
+  const reportError = (error, text, generation) => {
     const message = String(error?.error || error?.message || error || '编辑未完成，请重试')
     log('overlay input error: ' + message)
-    if (typeof onError === 'function') onError(message, error?.code, error?.refused === true, text)
+    if (typeof onError === 'function') onError(message, error?.code, error?.refused === true, text, ...(getDocumentGeneration ? [generation] : []))
   }
   const checked = result => {
     if (result?.undone === 0 || result?.redone === 0) return result   // nothing left to undo: no edit failed (V01)
@@ -385,6 +386,36 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     }
     return result
   }
+  // Every character key pressed in the input box brings an `input` event that types it. Keys whose character never came
+  // are named to the user (dev-board#3203): the rest of the text may well be in the document, so nothing else shows it.
+  // A key that something on this page took (preventDefault), and every key of an input method, is not waited for.
+  let awaited = [], awaitedTimer = null
+  const stillAwaited = () => (awaited = awaited.filter(k => !k.event.defaultPrevented))
+  const awaitCharacter = (e) => {
+    if (e.target !== input || !active || disposed || e.repeat || composing || e.isComposing || e.keyCode === 229
+      || e.ctrlKey || e.metaKey || e.altKey || Array.from(e.key || '').length !== 1) return
+    awaited.push({ event: e, char: e.key, generation: getDocumentGeneration?.() })
+    clearTimeout(awaitedTimer)
+    awaitedTimer = setTimeout(() => {
+      // Looked at twice: after a stall this timer can run between a key and its character.
+      awaitedTimer = setTimeout(() => {
+        const groups = new Map()
+        for (const { generation, char } of stillAwaited()) groups.set(generation, (groups.get(generation) || '') + char)
+        awaited = []
+        for (const [generation, text] of groups) reportError({ message: 'typed characters never arrived', code: 'INPUT_NOT_TAKEN', refused: true }, text, generation)
+      }, 300)
+    }, 300)
+  }
+  const arrived = (t) => {
+    if (!awaited.length) return
+    stillAwaited()
+    const chars = Array.from(t)
+    for (const char of chars) {
+      const i = awaited.findIndex(k => k.char === char)
+      if (i >= 0) awaited.splice(i, 1)
+      else if (chars.length === 1) awaited.shift() // the key gave another character (full width punctuation)
+    }
+  }
   const doCommit = (t, { allowPreDeactivation = false } = {}) => {
     // Emptying the box while the browser composition is open tears the DOM
     // buffer away from the IME's marked-text session (the preedit stops being
@@ -392,7 +423,8 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     // clears it instead.
     if (!composing) input.value = ''
     if (disposed || !t || (!active && !allowPreDeactivation)) return
-    const context = getRecoveryContext?.(), id = ++recoverySequence
+    arrived(t)
+    const generation = getDocumentGeneration?.(), context = getRecoveryContext?.(), id = ++recoverySequence
     recover({ kind: 'text', text: t, context, id, pending: true })
     log('IME commit')
     try { Promise.resolve(commit(t)).then(async (result) => {
@@ -403,10 +435,11 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       if (result?.success !== false && typeof onInputCommitted === 'function') onInputCommitted(t)
       await reposition('commit')
       if (result?.success !== false && typeof onCommitted === 'function') onCommitted(t)
-    }).catch(error => { recover({ kind: 'failed', id, context }); reportError(error, t) }) }
-    catch (e) { recover({ kind: 'failed', id, context }); reportError(e, t) }
+    }).catch(error => { recover({ kind: 'failed', id, context }); reportError(error, t, generation) }) }
+    catch (e) { recover({ kind: 'failed', id, context }); reportError(e, t, generation) }
   }
   input.addEventListener('compositionstart', (e) => {
+    awaited = [] // the keys belong to the input method from here on
     if (!active || disposed || isStaleEvent(e)) {
       suppressAbortedComposition = true
       composing = false
@@ -417,6 +450,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       return
     }
     suppressAbortedComposition = false
+    compositionGeneration = getDocumentGeneration?.()
     composing = true; compositionCommitted = false; committedText = ''; armTrailingCommit(null)
   })
   input.addEventListener('compositionupdate', (e) => {
@@ -450,6 +484,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     if (!active && !preDeact) { input.value = ''; return }
     if (active && isStaleEvent(e)) {
       input.value = ''
+      if (e.data) arrived(e.data)
       notifyStale(e, typeof e.data === 'string' ? e.data : '')
       return
     }
@@ -485,22 +520,24 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
 
   // Forward a worker UI command, then move the box to the (now-moved) cursor.
   const forward = (action, params, label) => {
-    const context = getRecoveryContext?.()
+    const generation = getDocumentGeneration?.(), context = getRecoveryContext?.()
     log('IME 覆盖层 → ' + label)
     try { Promise.resolve(sendCommand(action, params || {})).then(checked).then(result => {
       if (action === 'ui_command' && params?.name === 'escape') recover({ kind: 'discard', context })
       else if (action === 'tab_key') recover({ kind: 'submit', context })
       return reposition(result)
-    }).catch(error => reportError(error)) }
-    catch (err) { reportError(err) }
+    }).catch(error => reportError(error, undefined, generation)) }
+    catch (err) { reportError(err, undefined, generation) }
   }
   const ARROW_DIR = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
   const isMac = /Mac/i.test((navigator && navigator.platform) || '')
   let nativeMenuOpen = false
   let clickHandoff = false
   let clickHandoffTimer = null
+  let pressHeld = false
   const clearClickHandoff = () => {
     clickHandoff = false
+    pressHeld = false
     if (clickHandoffTimer) { clearTimeout(clickHandoffTimer); clickHandoffTimer = null }
   }
   const armClickHandoff = (ms = 250) => {
@@ -514,7 +551,8 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     || e.key === 'F10'
     || (!isMac && ((e.key === 'Alt' && !e.ctrlKey && !e.metaKey) || (e.altKey && !e.ctrlKey && !e.metaKey && !ARROW_DIR[e.key])))
   )
-  const onInputFocus = () => { nativeMenuOpen = false; clearClickHandoff() }
+  // Coming back to this page focuses the input first and the canvas right after it: a held press still expects its keys.
+  const onInputFocus = () => { nativeMenuOpen = false; if (!pressHeld) clearClickHandoff() }
   input.addEventListener('focus', onInputFocus)
 
   // Clipboard: the document selection lives in LO (not the DOM), so native
@@ -522,6 +560,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
   // worker's selection primitives instead. Paste replaces the selection (same
   // as desktop); multi-line text becomes real paragraph breaks downstream.
   const copySelection = (cut) => {
+    const generation = getDocumentGeneration?.()
     log('IME 覆盖层 → ' + (cut ? 'Cmd+X 剪切 / cut' : 'Cmd+C 复制 / copy'))
     Promise.resolve(sendCommand('get_selection', { clipboard: true }))
       .then(checked)
@@ -530,28 +569,30 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
         if (!text) return
         return navigator.clipboard.writeText(text).then(() => {
           // selection-aware tracked delete — same engine path as Backspace
+          if (cut && generation !== getDocumentGeneration?.()) throw { refused: true, code: 'INPUT_NOT_TAKEN' }
           if (cut) return Promise.resolve(sendCommand('delete_backward', { clipboard: true })).then(checked).then(reposition)
         })
       })
-      .catch(error => reportError(error))
+      .catch(error => reportError(error, undefined, generation))
   }
   const pasteClipboard = () => {
-    const context = getRecoveryContext?.()
+    const generation = getDocumentGeneration?.(), context = getRecoveryContext?.()
     navigator.clipboard.readText()
       .then((t) => {
         if (!t) return
         const id = ++recoverySequence
         recover({ kind: 'text', text: t, context, id, pending: true })
         log('IME paste')
+        if (generation !== getDocumentGeneration?.()) return reportError({ refused: true, code: 'INPUT_NOT_TAKEN' }, t, generation)
         return Promise.resolve(sendCommand('replace_selection', { text: t, clipboard: true })).then(checked).then(result => {
           recover({ kind: 'applied', id, location: result?.inputLocation, context }); return reposition(result)
         }).catch(error => {
           recover({ kind: 'failed', id, context })
           const chars = Array.from(t)
-          reportError(error, chars.length > 40 ? chars.slice(0, 40).join('') + '…' : t)
+          reportError(error, chars.length > 40 ? chars.slice(0, 40).join('') + '…' : t, generation)
         })
       })
-      .catch(error => reportError(error))
+      .catch(error => reportError(error, undefined, generation))
   }
 
   // Control keys -> UNO (NOT into the single-line input). Only when NOT composing:
@@ -574,6 +615,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       return
     }
     if (composing || e.isComposing || e.keyCode === 229) return
+    suppressAbortedComposition = false
     // A real keystroke starts its own input; only an IME echo may repeat the commit.
     armTrailingCommit(null)
     if (isMenuKey(e)) {
@@ -616,10 +658,10 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
         return
       }
       if (typeof onEnter !== 'function') return
-      const context = getRecoveryContext?.()
+      const generation = getDocumentGeneration?.(), context = getRecoveryContext?.()
       log('IME 覆盖层 → 回车换行 / paragraph break')
-      try { Promise.resolve(onEnter()).then(checked).then(result => { recover({ kind: 'submit', context }); return reposition(result) }).catch(error => reportError(error)) }
-      catch (err) { reportError(err) }
+      try { Promise.resolve(onEnter()).then(checked).then(result => { recover({ kind: 'submit', context }); return reposition(result) }).catch(error => reportError(error, undefined, generation)) }
+      catch (err) { reportError(err, undefined, generation) }
       return
     }
     if (typeof sendCommand !== 'function') return
@@ -742,6 +784,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation()
       return
     }
+    awaitCharacter(e)
     if (e.target !== canvas && e.target !== doc && e.target !== doc.body && e.target !== doc.documentElement) return
     if (isMenuKey(e)) {
       nativeMenuOpen = true
@@ -813,11 +856,12 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
     recoverFromCanvasClick(e)
     if (!active) return
     const cx = e.clientX, cy = e.clientY
-    const wasMenuOpen = nativeMenuOpen
-    if (!wasMenuOpen) armClickHandoff(250)
+    // Released on an item of the engine's menu or beside it, the menu is over. The right button left the focus on the
+    // canvas: a letter right behind this click would be typed by the engine itself, where the caret was before.
+    nativeMenuOpen = false
+    armClickHandoff(250)
     setTimeout(() => {
       if (disposed) return
-      if (wasMenuOpen) nativeMenuOpen = false
       clearClickHandoff()
       if (!active) return
       try { input.focus() } catch (err) {}
@@ -882,6 +926,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       const hadUncommittedComposition = composing && !compositionCommitted
       const abortedText = hadUncommittedComposition ? String(preview.textContent || input.value || '') : ''
       active = false
+      awaited = [] // the switch has notices of its own
       nativeMenuOpen = false
       clearClickHandoff()
       activeEpoch = nextEpoch
@@ -898,7 +943,7 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
       try { input.blur() } catch (_) {}
       try { if (doc.activeElement && doc.activeElement !== doc.body && doc.activeElement.blur) doc.activeElement.blur() } catch (_) {}
       if (hadUncommittedComposition && abortedText && typeof onCompositionAborted === 'function') {
-        try { onCompositionAborted({ text: abortedText }) } catch (_) { /* ignore */ }
+        try { onCompositionAborted({ text: abortedText, documentGeneration: compositionGeneration }) } catch (_) { /* ignore */ }
       }
       return
     }
@@ -933,11 +978,34 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
   return {
     element: input,
     focus,
+    /** A press on the document is being held back, this overlay does not see it. It brings the keyboard to the canvas
+     *  all the same: a letter typed before focus() has moved it on is taken from there, not left to the engine. */
+    expectKeys() { if (!disposed && active && !nativeMenuOpen) { armClickHandoff(250); pressHeld = true } },
     setActive,
+    documentChanged() {
+      // A raw event seen for the first time after a switch has no verifiable
+      // owner. Only report a generation for a key we actually captured.
+      const pending = stillAwaited()
+      awaited = []
+      clearTimeout(awaitedTimer)
+      if (pending.length) suppressAbortedComposition = true
+      for (const { char, generation } of pending) onStaleInput?.({ key: char, text: char, documentGeneration: generation })
+      if (composing) {
+        const text = preview.textContent || input.value
+        if (!compositionCommitted && text) onCompositionAborted?.({ text, documentGeneration: compositionGeneration })
+        suppressAbortedComposition = true
+        composing = false
+        input.value = ''
+        hidePreview()
+      }
+    },
+    isComposing: () => composing,
+    /** resolves when every character pressed so far has arrived, or the user was told */
+    async typedIn() { for (let i = 0; i < 30 && !disposed && stillAwaited().length; i++) await new Promise(r => setTimeout(r, 50)) },
     reposition,
     computeRect,
     destroy() {
-      disposed = true; positionSequence++; clearTimeout(trailingTimer); clearClickHandoff()
+      disposed = true; positionSequence++; clearTimeout(trailingTimer); clearTimeout(awaitedTimer); clearClickHandoff()
       canvas.removeEventListener('mousedown', onMouseDown)
       canvas.removeEventListener('mouseup', onMouseUp)
       if (view) {

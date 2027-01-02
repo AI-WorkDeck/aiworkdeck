@@ -18,6 +18,7 @@
 let zetajs, css;
 let context, desktop, xModel, ctrl;
 let anchorSeq = 0; // names hidden bookmarks used as stable location anchors (§0.2)
+let documentGeneration = '', inputEpoch = 0, latestLoadAttempt = 0;
 let docSeq = 0;    // names the MEMFS temp file for each loaded user document
 let formatReadOnlyModel = null;
 let formatReadOnlyReason = '';
@@ -2047,6 +2048,101 @@ function eachParagraph(fn) {
   withParaIndex(function (ix) {
     for (let i = 0; i < ix.total; i++) { if (fn(ix.ranges[i], i)) return; }
   });
+}
+// Where the caret is, told by the text around it. After a crash the document that opens again is the last saved one:
+// paragraph numbers from before may point somewhere else, the words do not. null when the caret is in a header, a
+// footnote, a text box or a selection of cells: those are not put back.
+function caretPlace() {
+  if (tableCellSelection()) return null;
+  let at = null, text = null, table = null, cell = null;
+  try {
+    const vc = ctrl.getViewCursor();
+    at = vc.getStart(); text = at.getText();
+    const kind = String(text.getImplementationName());
+    if (kind !== 'SwXBodyText' && kind !== 'SwXCell') return null;
+    const place = textAround(text, at);
+    if (kind === 'SwXCell') {
+      table = vc.getPropertyValue('TextTable'); cell = vc.getPropertyValue('Cell');
+      place.table = String(table.getName()); place.cell = String(cell.getPropertyValue('CellName'));
+      place.print = tablePrint(table, place.cell);
+    }
+    return place;
+  } catch (e) { return null; } finally { releaseUno(at, text, table, cell); }
+}
+function textAround(text, at) {
+  const c = text.createTextCursorByRange(at);
+  try {
+    c.gotoStartOfParagraph(true);
+    const out = { head: String(c.getString() || '') };
+    c.gotoRange(at, false); c.gotoEndOfParagraph(true);
+    out.tail = String(c.getString() || '');
+    c.gotoRange(at, false); c.gotoStartOfParagraph(false);
+    out.prev = c.gotoPreviousParagraph(false) ? wholeParagraph(c) : null;
+    c.gotoRange(at, false); c.gotoEndOfParagraph(false);
+    out.next = c.gotoNextParagraph(false) ? wholeParagraph(c) : null;
+    return out;
+  } finally { releaseUno(c); }
+}
+function wholeParagraph(c) {
+  c.gotoStartOfParagraph(false); c.gotoEndOfParagraph(true);
+  return String(c.getString() || '');
+}
+// Tells one table, and one row in it, from another: size, first cell and first cell of the row (not the caret's own).
+function tablePrint(table, cellName) {
+  const row = /^[A-Za-z]+(\d+)$/.exec(cellName);
+  const read = function (name) {
+    if (name === cellName) return null;
+    let cell = null;
+    try { cell = table.getCellByName(name); return cell ? String(cell.getString() || '') : null; } catch (e) { return null; } finally { releaseUno(cell); }
+  };
+  return JSON.stringify([table.getCellNames().length, read('A1'), row ? read('A' + row[1]) : null]);
+}
+// Puts the caret back only where the text says it was, and only if that is one place. What was typed after the last
+// save is gone from the text, so in front of the caret one side may be longer; the text behind it must be the same.
+function restoreCaretPlace(place) {
+  if (!place || typeof place.head !== 'string' || typeof place.tail !== 'string') return false;
+  let table = null, cell = null, owned = [], paras;
+  try {
+    if (place.table) {
+      const tables = xModel.getTextTables();
+      try { if (!tables.hasByName(place.table)) return false; table = tables.getByName(place.table); } finally { releaseUno(tables); }
+      if (tablePrint(table, place.cell) !== place.print) return false;
+      cell = table.getCellByName(place.cell);
+      if (!cell) return false;
+      const en = cell.createEnumeration();
+      owned.push(en);
+      while (en.hasMoreElements()) owned.push(en.nextElement());
+      paras = owned.slice(1).filter(function (el) { return el.supportsService('com.sun.star.text.Paragraph'); });
+    } else paras = getParaIndex().ranges;
+    const full = place.head + place.tail, same = [], near = [];
+    for (const el of paras) {
+      const t = String(el.getString() || '');
+      if (t === full) same.push({ el: el, offset: place.head.length });
+      else if (t.endsWith(place.tail)) {
+        const head = t.slice(0, t.length - place.tail.length);
+        if (head.startsWith(place.head) || place.head.startsWith(head)) near.push({ el: el, offset: head.length });
+      }
+    }
+    const neighbours = function (hit) {
+      let at = null, text = null;
+      try { at = hit.el.getStart(); text = at.getText(); const a = textAround(text, at); return a.prev === place.prev && a.next === place.next; }
+      finally { releaseUno(at, text); }
+    };
+    let hits = same;
+    if (same.length !== 1 || full.length < 8) hits = same.filter(neighbours);
+    if (!same.length) hits = near.length <= 5000 ? near.filter(neighbours) : [];
+    if (hits.length !== 1) return false;
+    placeCaretInParagraph(hits[0].el, hits[0].offset);
+    return true;
+  } catch (e) { return false; } finally { releaseUno.apply(null, owned.concat([cell, table])); }
+}
+// the offset counts the model's text: the view cursor would skip hidden deletions, and goRight counts
+// comment anchors, which have no text (dev-board#2237)
+function placeCaretInParagraph(el, offset) {
+  const at = el.getText().createTextCursorByRange(el.getStart());
+  for (let left = offset; left > 0 && at.goRight(left, true); left = offset - String(at.getString()).length);
+  ctrl.getViewCursor().gotoRange(at.getEnd(), false);
+  releaseUno(at);
 }
 // Select a range THE WAY A HUMAN WOULD: the view cursor jumps there (the view
 // scrolls to it) and the selection is visibly painted. gotoRange(range, false)
@@ -8272,6 +8368,18 @@ function paintNow() {
   paintWaiting = null; clearTimeout(w.timer);
   try { w.model.unlockControllers(); } catch (e) {}
 }
+// Undoing "Replace all" leaves every place it had changed selected at once, and no later click ends that, so nothing typed
+// was written any more. One caret instead, where the engine has its own (dev-board#3203).
+function dropManySelected() {
+  if (!isWriterDoc()) return;
+  let sel = null, at = null;
+  try {
+    sel = ctrl.getSelection();
+    if (!sel || typeof sel.getCount !== 'function' || sel.getCount() < 2) return;
+    at = ctrl.getViewCursor().getStart();
+    ctrl.select(at);
+  } catch (e) {} finally { releaseUno(sel, at); }
+}
 // One undo or redo step through `run` (the UndoManager, or Writer's own command). false: nothing was done, because it is
 // not known where the step was recorded; the host tells the user.
 function undoStep(um, kind, run) {
@@ -8282,7 +8390,7 @@ function undoStep(um, kind, run) {
   // brings back each redline it touched), and each write calls back into the JS modify listener.
   // Take it off for the step and report one `modified` afterwards (resumeModifyListener), as the
   // batch commands do. Measured on tracked-1000 in Final view: undo 1.8 s -> 90 ms, heap +29 -> +14 MB.
-  const step = function () { suspendModifyListener(); try { run(); } finally { resumeModifyListener(); } };
+  const step = function () { suspendModifyListener(); try { run(); } finally { resumeModifyListener(); dropManySelected(); } };
   const inMargin = readShowChangesInMargin() === true;
   if (!place || isMarginView(place) === inMargin) { step(); return true; }
   // Into the view it was recorded in and back. To a margin view: recorded there by Writer's own command, and the user has left
@@ -9211,16 +9319,117 @@ function hostHandlesContextMenu() {
 // (a slow or busy machine). The click handler runs inside Writer's own press/release handling, so it is in order.
 let mouseHeld = false;
 let mouseClickHandler = null;
+let leftPressesSeen = 0;
+let releasedPress = null, pendingPress = null;
+let leftReleasesSeen = 0;      // get_click_seen: the page keeps keys typed behind a click until the click has arrived
+// What was selected when a plain click on the text began. Writer has reported the release but may not have acted on it:
+// as long as exactly this is still selected, typing would go over it.
+let pressSelection = null;     // { model, held, x, y }
+function notePressSelection(e) {
+  const held = e && e.Buttons === 1 && e.ClickCount === 1 && !e.Modifiers && isWriterDoc() && clickedInDocument(e) ? holdSelection() : null;
+  dropPressSelection();
+  if (held) pressSelection = { model: xModel, held: held, x: e.X, y: e.Y };
+}
+function dropPressSelection() {
+  const was = pressSelection;
+  pressSelection = null;
+  if (was) releasePlace(was.held);
+}
+function pressSelectionStays(points) {
+  if (!pressSelection) return false;
+  let stays = false;
+  try { stays = pressSelection.model === xModel && atPlace(pressSelection.held) && clicksOnDocument(points.slice(-1)) === 1; } catch (e) {}
+  if (!stays) dropPressSelection();
+  return stays;
+}
+// After a crash the caret could not be put back: it stands at the start of the document. Text the user types is refused
+// until they click in the document, so it never lands in front of the title. The host shows it (post 'input-held').
+let inputHeldModel = null;
+const HELD_INPUT_ACTIONS = new Set(['insert_at_cursor', 'insert_paragraph', 'replace_selection', 'delete_selection', 'delete_backward', 'delete_forward', 'tab_key']);
+function setInputHeld(held) {
+  if (held ? inputHeldModel === xModel : !inputHeldModel) return;
+  inputHeldModel = held ? xModel : null;
+  post('input-held', { held: held });
+}
+function inputHeldRefuses(action, params) {
+  if (!inputHeldModel || inputHeldModel !== xModel || (params && params.__agent)) return false;
+  return HELD_INPUT_ACTIONS.has(action) || (action === 'ui_command' && !UI_COMMANDS_NOT_EDITING.has(params && params.name));
+}
+// A scrollbar or ruler is a narrow window of its own; the document is not.
+function clickedInDocument(e) {
+  try { const r = e.Source.getPosSize(); return r.Width > 60 && r.Height > 60; } catch (err) { return true; }
+}
+// How many of these clicks were on the text, the cells or the slide itself, where the engine always reports them?
+// points: in canvas widths (h: the canvas height). null: cannot tell. A ruler, a header, a scrollbar or a button
+// standing on the page does not count.
+function clicksOnDocument(points, press) {
+  if (!Array.isArray(points) || !mouseClickHandler || mouseClickHandler.controller !== ctrl) return null;
+  const frame = ctrl.getFrame(), component = frame.getComponentWindow(), outer = frame.getContainerWindow().getPosSize();
+  let text = null;
+  if (isWriterDoc()) {
+    if (!readNativeCaretRect(frame, ctrl.getViewData(), 12)) return null;
+    text = caretWindowCache.path[caretWindowCache.path.length - 1].getPosSize();
+  }
+  const inch = component.convertPointToPixel({ X: 2540, Y: 2540 }, css.util.MeasureUnit.MM_100TH).X;
+  const large = function (r) { return r.Width > inch * 0.85 && r.Height > inch * 0.85; };
+  const same = function (r) { return r.X === text.X && r.Y === text.Y && r.Width === text.Width && r.Height === text.Height; };
+  return points.filter(function (p) {
+    let x = p.x * outer.Width, y = p.y * outer.Width - Math.max(0, p.h * outer.Width - outer.Height);
+    let at = component, r = at.getPosSize();
+    for (let depth = 0; depth < 8; depth++) {
+      x -= r.X; y -= r.Y;
+      if (x < 0 || y < 0 || x >= r.Width || y >= r.Height) return false;
+      const children = at.getWindows ? at.getWindows() : [];
+      let next = null;
+      for (let i = 0; i < children.length && !next; i++) {
+        const c = children[i].getPosSize();
+        let shown = true;
+        try { shown = children[i].isVisible(); } catch (e) {}
+        if (shown && x >= c.X && y >= c.Y && x < c.X + c.Width && y < c.Y + c.Height) next = { at: children[i], r: c };
+      }
+      if (!next) {
+        const documentLeaf = text ? same(r) : large(r) && !children.some(function (w) { return large(w.getPosSize()); });
+        if (!documentLeaf || !press) return documentLeaf;
+        return !!press.source && (at === press.source || zetajs.sameUnoObject(at, press.source)) &&
+          Math.abs(x - press.x) <= 1 && Math.abs(y - press.y) <= 1;
+      }
+      at = next.at; r = next.r;
+    }
+    return false;
+  }).length;
+}
 function installMouseClickTracking(controller) {
   const previous = mouseClickHandler;
   if (previous && previous.controller === controller) return;
   mouseClickHandler = null;
+  pendingPress = releasedPress = null;
   mouseHeld = false;
   if (previous) { try { previous.controller.removeMouseClickHandler(previous.handler); } catch (e) {} }
   try {
     const handler = zetajs.unoObject([css.awt.XMouseClickHandler], {
-      mousePressed() { mouseHeld = true; calcResume = null; return false; }, // a click, on the same cell too: typing starts a new entry
-      mouseReleased() { mouseHeld = false; return false; },
+      mousePressed(e) {
+        mouseHeld = true;
+        calcResume = null; // a click, on the same cell too: typing starts a new entry
+        endTypedRun(); // a menu of the engine can change the text without any command
+        if (!e || e.Buttons === 1) {
+          leftPressesSeen++;
+          pendingPress = e ? { x: e.X, y: e.Y, source: e.Source } : null;
+        }
+        try { notePressSelection(e); } catch (err) { pressSelection = null; }
+        return false;
+      },
+      mouseReleased(e) {
+        mouseHeld = false;
+        if (!e || e.Buttons === 1 || e.Buttons === 0) {
+          leftPressesSeen = ++leftReleasesSeen;
+          releasedPress = pendingPress;
+          pendingPress = null;
+        }
+        // a drag may well select the same text again
+        if (pressSelection && e && Math.hypot(e.X - pressSelection.x, e.Y - pressSelection.y) > 3) dropPressSelection();
+        if (inputHeldModel && clickedInDocument(e)) setInputHeld(false);
+        return false;
+      },
       disposing() {},
     });
     controller.addMouseClickHandler(handler);
@@ -9293,7 +9502,12 @@ function bootDoc(initialDocument = false) {
 // compositionstart/update/end on the canvas; compare the two streams.
 function installKeyHandler() {
   const handler = zetajs.unoObject([css.awt.XKeyHandler], {
-    keyPressed(e) { post('key', { phase: 'pressed', code: e.KeyCode, ch: e.KeyChar }); return false; },
+    keyPressed(e) {
+      typedRun = null; // a key the engine took by itself
+      if (isWriterDoc() && typeof e.KeyChar === 'string' && e.KeyChar >= ' ') countUserKey(); // Calc and Impress get every key this way, counted there already
+      post('key', { phase: 'pressed', code: e.KeyCode, ch: e.KeyChar });
+      return false;
+    },
     keyReleased(e) { post('key', { phase: 'released', code: e.KeyCode, ch: e.KeyChar }); return false; }
   });
   ctrl.addKeyHandler(handler);  // VERIFY: addKeyHandler (NOT addKeyListener)
@@ -9540,7 +9754,7 @@ const INFLIGHT = Object.create(null);    // reqId -> action（只对在飞命令
 const READ_ONLY_ACTIONS = new Set([
   'get_review_layout', 'get_comment_shading', 'get_review_context', 'list_revisions', 'list_comments', 'goto_comment', 'goto_revision',
   'get_cursor_rect', 'get_cursor_context', 'get_selection', 'get_view_position', 'get_outline', 'get_paragraph',
-  'get_document_text', 'get_doc_kind', 'get_engine_heap', 'get_ui_state', 'get_opened_revisions',
+  'get_document_text', 'get_doc_kind', 'get_engine_heap', 'get_ui_state', 'get_opened_revisions', 'get_click_seen',
 ]);
 function onlyReadsInFlight() {
   for (const id in INFLIGHT) if (!READ_ONLY_ACTIONS.has(INFLIGHT[id])) return false;
@@ -9584,7 +9798,7 @@ function unlockModel() {
 // 这里只会收到「中段就是唯一差异」的替换。返回 {n} 或 null（= 走回退路径）。
 function regexEscape(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function replaceEscape(s) { return String(s).replace(/\\/g, '\\\\').replace(/&/g, '\\&').replace(/\$/g, '\\$'); }
-function nativeTrackedReplaceAll(findText, replaceText, matchCase) {
+function nativeTrackedReplaceAll(findText, replaceText, matchCase, stay) {
   if (!findText || findText === replaceText) return null;
   if (/[\r\n]/.test(findText) || /[\r\n]/.test(replaceText)) return null;
   const oLen = findText.length, nLen = replaceText.length;
@@ -9613,7 +9827,7 @@ function nativeTrackedReplaceAll(findText, replaceText, matchCase) {
     const n = xModel.replaceAll(rd);
     // 拟人：结束时视图停在第一处改动（新中段非空时按新文本找；删除型改动找不到
     // 就不动视图）
-    if (nMid) {
+    if (nMid && !stay) {
       try {
         const sd = xModel.createSearchDescriptor();
         sd.setPropertyValue('SearchRegularExpression', true);
@@ -10823,6 +11037,7 @@ const EXEC = {
         if (typedAfterLink) detachTypedFromHyperlink(vc, text);
       } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
       vc.collapseToEnd();
+      if (p.__typedRun) typedIntoRun(p.__typedRun, text);
       return Object.assign({ success: true, inserted: text }, verifySnapshot());
     }, text);
     } finally { if (textOnly) textOnlyEditDepth--; }
@@ -10931,6 +11146,7 @@ const EXEC = {
         maxReplacements: (p && p.replaceAll === false) ? 1 : undefined,
         sheet: p && p.sheet,
         range: p && p.range,
+        stay: p && p.stay,
       });
       if (r && r.success) r.total = r.replaced || 0;
       return r;
@@ -10957,7 +11173,7 @@ const EXEC = {
       // 这种改走下面的逐命中路径，每处 applyMinimalRedline 按字符落修订。
       // final-text view: the per-hit path, which keeps another reviewer's hidden deletions (writeRangeTracked)
       const fast = !finalViewTracked() && replaceAllIsSingleBlock(p.findText, replaceText)
-        ? nativeTrackedReplaceAll(String(p.findText || ''), replaceText, !!p.matchCase)
+        ? nativeTrackedReplaceAll(String(p.findText || ''), replaceText, !!p.matchCase, p.stay)
         : null;
       if (fast) {
         noteMark(marks, model, fast.n);
@@ -10997,7 +11213,7 @@ const EXEC = {
       }
     } finally { unlockModel(); if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
     if (batched && !cancelled) postProgress(p, n, total); // 取消时批间那帧已报过同一个 done
-    if (hits[0]) selectVisibly(hits[0]); // 拟人：结束时视图停在第一处改动
+    if (hits[0] && !p.stay) selectVisibly(hits[0]); // 拟人：结束时视图停在第一处改动；stay＝用户已点到别处，选区归用户
     invalidateParaIndex();
     const r = Object.assign({ success: true, replaced: n, total: total }, marksReceipt(marks, model));
     if (cancelled) { r.cancelled = true; r.done = n; }
@@ -12593,6 +12809,8 @@ const EXEC = {
       xModel = loaded;
       formatReadOnlyReason = blank ? '' : readOnlyReason;
       formatReadOnlyModel = formatReadOnlyReason ? loaded : null;
+      // Blank or read-only: there is no text the typing could land in front of, or no typing at all.
+      if (typeof inputHeldModel !== 'undefined' && inputHeldModel) setInputHeld(!blank && !formatReadOnlyReason); // reloaded before the click: the caret is at the start again, still ask for it
       ctrl = loaded.getCurrentController();
       installReviewCommentInterceptor(ctrl);
       installContextMenuInterceptor(ctrl);
@@ -16225,6 +16443,97 @@ const EXEC = {
     }
     return { success: true, usedBytes: used, limitBytes: u.length * 4, method: 'scan' };
   },
+  // Undo what these commands of the user's keyboard did, all of them or nothing: a click made before them arrived after
+  // them. items: { id, action, text }, oldest first, nothing else of the user's in between.
+  take_back_typing(p) {
+    const no = function (why) { return { success: false, message: 'not taken back: ' + why }; };
+    const edits = [];
+    for (const item of (p && p.items) || []) {
+      const typed = typedLog.find(function (t) { return t.id === item.id; });
+      if (!typed || typed.model !== xModel || typed.other !== otherEdits) return no('something else was changed');
+      if (KEY_EDIT_ACTIONS.has(item.action)) edits.push({ text: String(item.text || ''), typed: typed });
+      else if (item.action !== 'move_cursor' && !(item.action === 'ui_command' && typed.moves)) return no(item.action);
+    }
+    if (!edits.length) return { success: true };
+    const letters = edits.every(function (e) { return e.typed.action === 'insert_at_cursor' && e.text && !/[\r\n]/.test(e.text) && !MD_MARKER_RE.test(e.text); });
+    const text = edits.map(function (e) { return e.text; }).join('');
+    if (isCalcDoc()) {
+      if (!letters || !calcEditInput || calcEditInput.model !== xModel || typeof calcEditInput.text !== 'string') return no('not followed');
+      if (calcEditInput.text === text) return postNativeKeys([{ key: 'ESCAPE' }]);
+      if (!calcEditInput.text.endsWith(text)) return no('not at the end');
+      return postNativeKeys(Array.from(text).map(function () { return { key: 'BACKSPACE', ch: '\b' }; }));
+    }
+    if (!isWriterDoc()) return no('not followed');
+    const tag = edits[0].typed.tag;
+    if (tag) { // it went over a selection: its own undo step, and at most one more for each key behind it
+      const um = xModel.getUndoManager();
+      const at = Array.from(um.getAllUndoActionTitles()).findIndex(function (t) { return String(t).includes(tag); });
+      if (at < 0 || at >= edits.length) return no('no undo step');
+      for (let i = 0; i <= at; i++) if (!undoStep(um, 'undo', function () { um.undo(); })) return no('not known where it was recorded');
+      invalidateParaIndex();
+      return { success: true };
+    }
+    if (!letters || edits.some(function (e) { return e.typed.tag; }) || p.items.length !== edits.length) return no('no undo step');
+    const erase = function () {
+      const vc = ctrl.getViewCursor();
+      if (!vc.isCollapsed()) return no('not at the caret');
+      const typed = vc.getText().createTextCursorByRange(vc);
+      try {
+        if (!typed.goLeft(Array.from(text).length, true) || typed.getString() !== text) return no('not at the caret');
+        typed.setString('');
+        return { success: true };
+      } finally { releaseUno(typed); }
+    };
+    const out = mustRecordInline('delete_backward', {}) ? recordInline('delete_backward', {}, erase) : inUndoStep('删除', erase);
+    invalidateParaIndex();
+    return out;
+  },
+  // Has the engine handled `count` left-button releases since it started? A click waits in Qt's queue, not behind this
+  // command, so let Qt run a few turns before saying no. selected: typing now would replace something.
+  // points: where the last of them were pressed. missing: how many of those were on the text and are not here yet.
+  // pressed: Writer has all the presses; only a release is not here. A click that Writer reported and that left the text
+  // selected as it was counts as missing.
+  async get_click_seen(p) {
+    const count = Number(p && p.count) || 0;
+    const points = p && Array.isArray(p.points) && p.points.length ? p.points : null;
+    const unchanged = function () { return !!points && leftReleasesSeen >= count && pressSelectionStays(points); };
+    const verify = points && points[points.length - 1].verify;
+    let checked = -1, matched = false;
+    const misplaced = function () {
+      if (!verify) return false;
+      if (checked !== leftReleasesSeen) {
+        checked = leftReleasesSeen;
+        try { matched = !!releasedPress && clicksOnDocument(points.slice(-1), releasedPress) === 1; }
+        catch (e) { matched = false; }
+      }
+      return !matched;
+    };
+    for (let i = 0; i < 13 && (leftReleasesSeen < count || unchanged() || misplaced()); i++) await new Promise(function (r) { setTimeout(r, i < 3 ? 0 : 20); });
+    if (unchanged()) return { success: true, count: leftReleasesSeen, selected: true, missing: 1 };
+    let selected = true;
+    try {
+      if (leftReleasesSeen >= count) selected = false;
+      else if (isWriterDoc()) selected = tableCellSelection() || !ctrl.getViewCursor().isCollapsed();
+      else if (isImpressDoc()) selected = impressTextEditing();
+    } catch (e) {}
+    const out = { success: true, count: leftReleasesSeen, selected: selected };
+    if (verify) {
+      out.matched = leftReleasesSeen >= count && !misplaced();
+      if (!out.matched) { out.missing = 1; return out; }
+    }
+    if (leftReleasesSeen < count && p.points) {
+      try {
+        const onText = clicksOnDocument(p.points);
+        if (onText !== null) {
+          const expected = count - p.points.length + onText;
+          out.missing = Math.max(0, expected - leftReleasesSeen);
+          out.pressed = leftPressesSeen >= expected;
+          if (out.pressed && isCalcDoc()) out.selected = false; // the press alone selects the cell
+        }
+      } catch (e) {}
+    }
+    return out;
+  },
   // 换引擎前后保持阅读位置。控制器的 restoreViewData 在本引擎上运行期调用不生效（实测读回仍在文首），
   // 所以记光标：Writer 记正文段号 + 段内偏移，Calc 记活动表与单元格，Impress 记当前页；
   // 恢复时把光标放回去，视图随光标滚到那里。
@@ -16233,6 +16542,7 @@ const EXEC = {
   get_view_position(p) {
     const out = { success: true };
     try {
+      if (isWriterDoc()) { const place = caretPlace(); if (place) out.place = place; }
       if (isWriterDoc() && p && p.ifIndexed && !paraIndexReady()) { out.indexed = false; return out; }
       if (isWriterDoc()) {
         const vc = ctrl.getViewCursor();
@@ -16250,19 +16560,12 @@ const EXEC = {
   restore_view_position(p) {
     let restored = false;
     try {
-      if (isWriterDoc() && Number.isInteger(p && p.paragraph) && p.paragraph >= 0) {
-        const el = paraAt(p.paragraph);
+      if (isWriterDoc() && p) {
+        const el = !p.crashed && Number.isInteger(p.paragraph) && p.paragraph >= 0 ? paraAt(p.paragraph) : null;
         if (el) {
-          const vc = ctrl.getViewCursor();
-          // the offset counts the model's text: the view cursor would skip hidden deletions, and goRight counts
-          // comment anchors, which have no text (dev-board#2237)
-          const at = el.getText().createTextCursorByRange(el.getStart());
-          const offset = Math.max(0, Math.min(Number(p.offset) || 0, String(el.getString() || '').length));
-          for (let left = offset; left > 0 && at.goRight(left, true); left = offset - String(at.getString()).length);
-          vc.gotoRange(at.getEnd(), false);
-          releaseUno(at);
+          placeCaretInParagraph(el, Math.max(0, Math.min(Number(p.offset) || 0, String(el.getString() || '').length)));
           restored = true;
-        }
+        } else restored = restoreCaretPlace(p.place);
       } else if (isCalcDoc() && p && typeof p.sheet === 'string' && typeof p.cell === 'string') {
         const sheets = xModel.getSheets();
         if (sheets.hasByName(p.sheet)) {
@@ -16276,6 +16579,8 @@ const EXEC = {
         if (p.slide <= pages.getCount()) { ctrl.setCurrentPage(pages.getByIndex(p.slide - 1)); restored = true; }
       }
     } catch (e) {}
+    // PPT opens again with no text being edited: typing has nowhere to go until a click.
+    if (p && p.hold && !(formatReadOnlyModel && formatReadOnlyModel === xModel)) setInputHeld(!restored || (!!p.crashed && isImpressDoc()));
     return { success: true, restored: restored };
   },
   slide_get_current() {
@@ -17337,7 +17642,7 @@ const EXEC = {
       }
     }
     // 拟人：把视图停在第一处改动上，用户看得见 AI 动了哪儿
-    if (firstChanged) { try { ctrl.select(sheet.getCellRangeByName(firstChanged)); } catch (e) {} }
+    if (firstChanged && !p.stay) { try { ctrl.select(sheet.getCellRangeByName(firstChanged)); } catch (e) {} }
 
     const res = {
       success: true, sheet: sheet.getName(), range: sheetRangeName(addr),
@@ -18888,7 +19193,9 @@ const EXEC = {
       if (code) return { success: true, kind: docKindOf(), settled: false, code: code, committedCell: r.committedCell, changed: changed };
       return { success: true, kind: docKindOf(), settled: true, committedCell: r.committedCell, changed: changed };
     }
-    return { success: true, kind: docKindOf() };
+    const keys = p && p.keys ? { n: 0, first: 0, last: 0 } : undefined;
+    if (keys && userKeys.model === xModel) { keys.n = userKeys.n; keys.first = userKeys.first; keys.last = userKeys.last; }
+    return { success: true, kind: docKindOf(), keys: keys };
   },
   // housekeeping: drop the hidden anchor bookmarks.
   clear_anchors() {
@@ -19100,11 +19407,109 @@ function runAgentCommandInMarginView(action, fn) {
 // Final view has (every deletion in the model, hidden in the layout only), where recording, undo and redo are exact, as
 // ONE undo entry marked to be undone and redone outside the margin view too (undoStep). An entry that records nothing is
 // dropped by the engine. Listed are the commands that stay where they are; a new command counts as an edit.
-const NOT_RECORDED_ACTIONS = new Set(['undo', 'redo', 'set_track_changes', 'cancel', 'set_host_context_menu', 'set_style_profile', 'perf_load']);
+const NOT_RECORDED_ACTIONS = new Set(['undo', 'redo', 'take_back_typing', 'set_track_changes', 'cancel', 'set_host_context_menu', 'set_style_profile', 'perf_load']);
 // These open their own undo group and may take it back (um.undo() is refused inside another group): enterUndoGroup marks it.
 const SELF_GROUPED = new Set(['apply_review_edit', 'accept_writing_suggestion', 'accept_completion', 'insert_completion_content', 'complete_selection_drag']);
 const UI_COMMANDS_NOT_EDITING = new Set(['select_all', 'page_up', 'page_down', 'line_start', 'line_end', 'line_start_sel', 'line_end_sel',
   'word_left', 'word_right', 'word_left_sel', 'word_right_sel', 'escape', 'formatting_marks']);
+// take_back_typing: what the user's own keys did lately. `tag` marks the undo step of an edit that went over a selection;
+// its characters show nothing. otherEdits counts every other edit.
+const KEY_EDIT_ACTIONS = new Set(['insert_at_cursor', 'insert_paragraph', 'replace_selection', 'delete_selection', 'delete_backward', 'delete_forward', 'tab_key']);
+let typedLog = [], otherEdits = 0;
+let userKeys = { model: null, n: 0, first: 0, last: 0 }; // how many, never which ones
+// dev-board#3203: did everything typed get into the document? typedRun is a stretch of typing with nothing else in
+// between; when it ends, the document must have grown by at least as many characters as were typed in it. Counted only
+// where that is certain: Writer, no selection, no command of somebody else still running. Not counted: characters that
+// can join the one before them (the engine counts what the reader sees as one character) and hidden text.
+const JOINING_CHARS = /[\p{M}\p{Cf}\p{Cc}\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u0900-\u109f\u1100-\u11ff\u1780-\u17ff]/u;
+let typedRun = null;              // { model, base, want, text, timer, cell, marks }
+let countedModel = null, countTimer = 0, lastTypedAt = 0;
+function characterCount() { return Number(xModel.getPropertyValue('CharacterCount')); }
+// The engine counts again only while the document is marked as changed. After a save, or an undo back to the saved state,
+// it gives the count from before: marked for one count here, then put back, and the host hears nothing of it.
+function countBeforeTyping() {
+  if (xModel.isModified()) return characterCount();
+  viewChangeInFlight++;
+  try {
+    xModel.setModified(true);
+    try { return characterCount(); } finally { xModel.setModified(false); }
+  } finally { viewChangeInFlight--; }
+}
+// A table row added with tracked changes on holds a zero-width mark of the engine's own (U+200D). Alone it counts as one
+// character; typed text goes in front of it, and then the two count as one: these are the marks that stand alone.
+function cellMarks(cell) { return (String(cell.getString()).match(/(^|[\r\n])[\u200b-\u200d]/g) || []).length; }
+// The first count of a long document takes up to some hundred milliseconds: done while nobody types.
+function prepareCharacterCount() {
+  if (countTimer || !xModel || countedModel === xModel) return;
+  countTimer = setTimeout(function () {
+    countTimer = 0;
+    if (!xModel) return;
+    if (Object.keys(INFLIGHT).length || Date.now() - lastTypedAt < 1000) { prepareCharacterCount(); return; }
+    try { if (isWriterDoc()) characterCount(); } catch (e) {}
+    countedModel = xModel;
+  }, 1500);
+}
+function endTypedRun() {
+  const run = typedRun;
+  typedRun = null;
+  if (!run) return;
+  clearTimeout(run.timer);
+  if (run.model !== xModel || !run.want) return;
+  try {
+    let grown = characterCount() - run.base;
+    if (run.marks && grown < run.want) grown += Math.max(0, run.marks - cellMarks(run.cell));
+    if (!(grown >= 0 && grown < run.want) || ctrl.getViewCursor().getPropertyValue('CharHidden') === true) return;
+    post('typed-short', { typed: run.want, missing: run.want - grown, text: Array.from(run.text).slice(-200).join('') });
+  } catch (e) { /* cannot be counted here */ }
+}
+// Called before each command runs; `selected`: this key replaces a selection.
+function followTyping(action, p, selected) {
+  prepareCharacterCount();
+  const typing = action === 'insert_at_cursor' && !!p.__typed;
+  if (typing) lastTypedAt = Date.now();
+  else if (/^(get_|list_|find_text)/.test(action) && action !== 'get_click_seen' && !p.settle) return;
+  const text = typing ? String(p.text || '') : '';
+  const countable = typing && !selected && text && countedModel === xModel && isWriterDoc() && !agentViewPending
+    && !/[\r\n\u2028\u2029]/.test(text) && !MD_MARKER_RE.test(text)
+    && !Object.keys(INFLIGHT).some(function (id) { return String(id) !== String(p.__reqId) && !agentOnlyReads(INFLIGHT[id]); });
+  if (!countable || (typedRun && typedRun.model !== xModel)) endTypedRun();
+  if (!countable) return;
+  try {
+    if (!typedRun) {
+      const at = ctrl.getViewCursor(), cell = at.getPropertyValue('TextTable') ? at.getText() : null;
+      typedRun = { model: xModel, base: countBeforeTyping(), want: 0, text: '', timer: 0, cell, marks: cell ? cellMarks(cell) : 0 };
+    }
+  } catch (e) { return; }
+  p.__typedRun = typedRun; // insert_at_cursor adds its text when it has reported success; a refusal is told elsewhere
+}
+function typedIntoRun(run, text) {
+  if (run !== typedRun) return;
+  run.text += text;
+  for (const ch of text) if (!JOINING_CHARS.test(ch)) run.want++;
+  clearTimeout(run.timer);
+  run.timer = setTimeout(endTypedRun, 1000);
+}
+function countUserKey() {
+  if (userKeys.model !== xModel) userKeys = { model: xModel, n: 0, first: Date.now(), last: 0 };
+  userKeys.n++;
+  userKeys.last = Date.now();
+}
+function noteTyped(action, p) {
+  if (KEY_EDIT_ACTIONS.has(action) && !p.__agent && (p.__typed || p.replaceSelection)) countUserKey();
+  if (!p.__typed) {
+    followTyping(action, p, true);
+    if (action !== 'take_back_typing' && agentMayWrite(action) && !agentOnlyReads(action)) otherEdits++;
+    return;
+  }
+  let tag = '', selected = true;
+  if (isWriterDoc() && KEY_EDIT_ACTIONS.has(action)) {
+    try { selected = tableCellSelection() || !ctrl.getViewCursor().isCollapsed() || !!cellTextSelection(ctrl.getViewCursor()); } catch (e) {}
+    if (selected) tag = p.__typedTag = '\u200d' + Number(p.__typed).toString(2).replace(/0/g, '\u200b').replace(/1/g, '\u200c') + '\u200d';
+  }
+  followTyping(action, p, selected);
+  typedLog.push({ id: p.__typed, action: action, tag: tag, model: xModel, other: otherEdits, moves: UI_COMMANDS_NOT_EDITING.has(p.name) });
+  if (typedLog.length > 200) typedLog.shift();
+}
 function mustRecordInline(action, p) {
   if (!isWriterDoc() || readShowChangesInMargin() !== true) return false;
   if (action === 'ui_command') return !UI_COMMANDS_NOT_EDITING.has(p && p.name) && !/^format_painter_/.test(p && p.name);
@@ -19218,7 +19623,7 @@ function recordInline(action, p, fn) {
     reselect(selection);
     if (!SELF_GROUPED.has(action)) {
       const group = model.getUndoManager();
-      group.enterUndoContext(inlineUndoTitle(inlineTitle(action, p)));
+      group.enterUndoContext(inlineUndoTitle(inlineTitle(action, p) + ((p && p.__typedTag) || '')));
       um = group;
     }
     out = fn();
@@ -19486,7 +19891,11 @@ function* writerFeatureSteps() {
 function execCommand(reqId, action, params) {
   // 原语可以是 async（分批的 find_replace / apply_house_style）：返回 Promise 就等它，
   // 期间 worker 事件循环继续处理别的命令；同步原语路径与从前完全一样。
+  const loadAttempt = action === 'load_document' && params && params.__loadAttempt;
+  const loadGeneration = action === 'load_document' && params && params.documentGeneration;
+  if (loadAttempt) latestLoadAttempt = Math.max(latestLoadAttempt, loadAttempt);
   const commandDocSeq = docSeq;
+  let shownBefore = '';
   const finish = function (result) {
     delete CANCELLED[reqId];
     delete INFLIGHT[reqId];
@@ -19509,6 +19918,7 @@ function execCommand(reqId, action, params) {
     // the end of the edit reports a change and the next save reads the slide afresh.
     if (/^slide_/.test(action) && action !== 'slide_get_thumbnail' && action !== 'slide_show_control'
         && commandDocSeq === docSeq && isImpressDoc() && impressTextEditing()) { noteImpressTyping(); impressEditSaved = true; }
+    if (shownBefore && result && shownBefore !== viewShown()) result.scrolled = true;
     post('result', { reqId: reqId, result: result });
     if (!Object.keys(INFLIGHT).length) releaseRetiredParaRanges();
   };
@@ -19522,11 +19932,16 @@ function execCommand(reqId, action, params) {
     finish({ success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: formatReadOnlyReason });
     return;
   }
+  if (inputHeldRefuses(action, params)) {
+    finish({ success: false, code: 'INPUT_NOT_TAKEN', error: '文字没有写进文档：光标没能回到原处。请点一下要输入的位置再试。' });
+    return;
+  }
   INFLIGHT[reqId] = action;
   let result;
   try {
     const p = params || {};
     p.__reqId = reqId; // 分批命令发 progress / 查 cancel 用
+    noteTyped(action, p);
     // 修订署名切换：AI 命令（宿主打 __agent 标记）→ AI_AUTHOR；其余（IME 输入
     // 等用户本人操作）→ 用户名。失败不阻断命令本身（降级为引擎默认作者）。
     const fn = EXEC[action];
@@ -19536,6 +19951,8 @@ function execCommand(reqId, action, params) {
     const trackWrite = !!(fn && p.__agent && !AGENT_UNTRACKED_ACTIONS.has(action) && !FINAL_TEXT_READ_ACTIONS.has(action)
       && !RESOLVE_REVISION_ACTIONS.has(action) && !/^(get_|list_|find_text|export_|load_)/.test(action));
     const run = function () {
+      if (p.__inputEpoch !== undefined && (p.__inputEpoch !== inputEpoch || p.documentGeneration !== documentGeneration))
+        return { success: false, refused: true, code: 'INPUT_NOT_TAKEN' };
       if (CANCELLED[reqId]) return tableFail('操作已取消');
       // A final-text command may have waited behind another batch. Assign its
       // author at execution time, not while that other command is still editing.
@@ -19543,7 +19960,24 @@ function execCommand(reqId, action, params) {
       catch (e) { log('修订作者设置失败 / redline author failed: ' + errStr(e)); }
       const refused = p.__agent ? refusedByLawyer(action, p.__untracked) : null;
       if (refused) return refused;
-      const body = function () { return trackWrite ? runTracked(function () { return fn(p); }, action, p.__untracked) : fn(p); };
+      const body = function () {
+        if (action === 'load_document' && (p.bytes !== undefined || p.blank)) {
+          // Writer may finish baseline compression after a newer load has started.
+          const current = () => loadAttempt === latestLoadAttempt && loadAttempt === p.__loadAttempt &&
+            !!loadGeneration && loadGeneration === p.documentGeneration;
+          if (!current()) return { success: false, superseded: true };
+          const bindGeneration = (result) => {
+            if (!result || !result.success) return result;
+            if (!current()) return { success: false, superseded: true };
+            documentGeneration = result.documentGeneration = loadGeneration;
+            return result;
+          };
+          const loaded = fn(p);
+          return loaded && typeof loaded.then === 'function' ? loaded.then(bindGeneration) : bindGeneration(loaded);
+        }
+        if (p.__typedTag && !inlineRecording) return inUndoStep(inlineTitle(action, p) + p.__typedTag, function () { return fn(p); });
+        return trackWrite ? runTracked(function () { return fn(p); }, action, p.__untracked) : fn(p);
+      };
       return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, TEXT_ONLY_CAPABLE_ACTIONS.has(action), keepsSpanningAnswer(action, p, trackWrite)) : body();
     };
     const route = function () {
@@ -19554,6 +19988,7 @@ function execCommand(reqId, action, params) {
       return finalPlan || !wantsFinalText(action, p) ? run() : runAgentCommandInMarginView(action, run);
     };
     const start = function () {
+      if (tellsScrolled(action, p)) shownBefore = viewShown();
       if (/revision|undo|redo|accept|reject|load_document|restore/.test(action)) noteRedlinesMayHaveBeenRemoved();
       if (paintWaiting && action !== 'undo' && action !== 'redo' && !mustRecordInline(action, p)) paintNow();
       if (!SLICED_EDITS.has(action)) return route();
@@ -19572,6 +20007,23 @@ function execCommand(reqId, action, params) {
   } else {
     finish(result);
   }
+}
+
+// What part of the document is on the screen. A click the page holds back behind a user's command is made again only if
+// this is the same afterwards: on another picture it would land on another word or cell.
+const SCROLL_TOLD_ACTIONS = new Set(['insert_at_cursor', 'insert_paragraph', 'replace_selection', 'delete_selection', 'delete_backward',
+  'delete_forward', 'move_cursor', 'tab_key', 'ui_command', 'goto', 'undo', 'redo', 'find_navigate', 'find_replace', 'goto_bookmark',
+  'goto_comment', 'goto_revision', 'goto_review_range', 'select_paragraph', 'set_selection', 'office_activate_item', 'slide_goto',
+  'sheet_select_range', 'resolve_revision', 'resolve_revisions', 'resolve_revision_at_cursor', 'reply_comment', 'insert_image',
+  'insert_link_with_bookmark', 'set_selection_hyperlink', 'var_insert']);
+function tellsScrolled(action, p) { return SCROLL_TOLD_ACTIONS.has(action) && !(p && p.__agent); }
+function viewShown() {
+  try {
+    if (isWriterDoc()) return String(ctrl.getViewData()).split(';').slice(2, 7).join(';');
+    if (isCalcDoc()) { const r = ctrl.getVisibleRange(); return [r.Sheet, r.StartColumn, r.StartRow].join(';') + ';' + ctrl.getPropertyValue('ZoomValue'); }
+    if (isImpressDoc()) { const o = ctrl.getPropertyValue('ViewOffset'); return [ctrl.getCurrentPage().getPropertyValue('Number'), o.X, o.Y, ctrl.getPropertyValue('ZoomValue')].join(';'); }
+  } catch (e) {}
+  return '';
 }
 
 // dev-board#2166（owner 反馈：修订多时最终稿视图下删除、剪切、退格很慢）：最终稿视图隐藏修订，每次编辑引擎都会
@@ -19721,6 +20173,8 @@ Module.zetajs.then(function (pZetajs) {
       return;
     }
     switch (e.data.cmd) {
+      // Invalidate commands still queued behind a sliced edit before they run.
+      case 'invalidate_input': inputEpoch = Math.max(inputEpoch, e.data.epoch); break;
       case 'exec': execCommand(e.data.reqId, e.data.action, e.data.params); break;
       case 'selection': testSelection(); break;
       case 'redline': testRedline(); break;

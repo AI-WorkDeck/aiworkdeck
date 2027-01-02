@@ -284,3 +284,24 @@ test('recovery callback failure cannot fail confirmed input', async t => {
   assert.deepEqual(f.commits, ['继续输入'])
   assert.deepEqual(errors, [])
 })
+
+// dev-board#3203: a character key whose character never comes is named
+const wait = ms => new Promise(r => setTimeout(r, ms))
+const lostKeys = (t, options) => {
+  const lost = [], f = fixture(t, { onError: (_message, code, _refused, text) => lost.push([code, text]), ...options })
+  return Object.assign(f, { lost, press: (char, o = {}) => f.key({ key: char, ...o }), type: char => { f.key({ key: char }); f.change(char, 'insertText', false) } })
+}
+test('keys whose characters never arrive are named once, the ones that arrived are not', async t => {
+  const f = lostKeys(t)
+  f.type('a'); for (const c of 'bcd') f.press(c); f.type('e'); await wait(750)
+  assert.deepEqual(f.commits, ['a', 'e']); assert.deepEqual(f.lost, [['INPUT_NOT_TAKEN', 'bcd']])
+  f.type('g'); await wait(750); assert.equal(f.lost.length, 1)
+})
+test('nothing is called lost: another character came, a shortcut, a held key, an input method, a key this page took', async t => {
+  const f = lostKeys(t)
+  f.press(','); f.change('\uff0c', 'insertText', false)
+  f.press('b', { metaKey: true }); f.press('b', { ctrlKey: true }); f.press('\u00e5', { altKey: true }); f.press('a', { repeat: true }); f.press('Shift'); f.press('ArrowLeft')
+  f.press('n', { keyCode: 229 }); f.press('h'); f.start(); f.composition('compositionend', '\u4e2d')
+  f.input.addEventListener('keydown', e => e.preventDefault(), { once: true }); f.press('q')
+  await wait(750); assert.deepEqual(f.lost, [])
+})

@@ -141,7 +141,7 @@
          识别文字、其他两个子菜单悬停展开为侧边浮层，menu-aim 防斜移误关（同 ExplorerCreateMenu） -->
     <view
       v-if="contextMenu.visible"
-      class="context-menu-mask"
+      class="context-menu-mask" v-awd-outside
       @tap="closeContextMenu"
       @contextmenu.prevent="closeContextMenu"
     >
@@ -428,7 +428,7 @@
          正常文件的操作既无意义又让人困惑（巡检 1202-0230） -->
     <view
       v-if="recycleMenu.visible"
-      class="context-menu-mask"
+      class="context-menu-mask" v-awd-outside
       @tap="closeRecycleMenu"
       @contextmenu.prevent="closeRecycleMenu"
     >
@@ -467,7 +467,7 @@
       </view>
 
       <!-- Sort Menu (Dropdown) -->
-      <view v-if="showSortMenu" class="sort-menu-mask" @tap="showSortMenu = false">
+      <view v-if="showSortMenu" class="sort-menu-mask" v-awd-outside @tap="showSortMenu = false">
          <view class="sort-menu awd-float" @tap.stop>
             <view class="sort-item" :class="{ active: sortMode === 'name' }" @tap="setSortMode('name')">
                <text>{{ $t('fileTree.sortName') }}</text>
@@ -871,7 +871,7 @@
     </view>
 
     <!-- Recycle Bin Dialog -->
-    <view v-if="showRecycleBin" class="form-dialog-mask awd-scrim" @tap="showRecycleBin = false">
+    <view v-if="showRecycleBin" v-awd-modal="() => (showRecycleBin = false)" class="form-dialog-mask awd-scrim" @tap="showRecycleBin = false">
       <view class="form-dialog-modal" @tap.stop>
          <view class="form-dialog-header">
            <text class="form-dialog-title">{{ $t('fileTree.recycleBin') }}</text>
@@ -892,7 +892,7 @@
 
 
     <!-- 重命名对话框 -->
-    <view v-if="showRenameDialog" class="dialog-overlay awd-scrim" @tap="showRenameDialog = false">
+    <view v-awd-modal="() => (showRenameDialog = false)" v-if="showRenameDialog" class="dialog-overlay awd-scrim" @tap="showRenameDialog = false">
       <view class="dialog-content" @tap.stop>
         <view class="dialog-header">
           <text class="dialog-title">{{ $t('fileTree.rename') }}</text>

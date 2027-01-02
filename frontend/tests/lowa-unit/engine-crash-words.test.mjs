@@ -25,13 +25,13 @@ const scope = { ...barriers, ...loadFailure, observeLocalContentBackend, exportH
   stampApplication: async b => b, documentStampApplication: async () => null, confirmOfficeDraft: async () => true,
   uni: { $emit() {}, showToast() {} }, host: { zetaoffice: { getEditor: async () => ({}) } } }
 const options = new Function(...Object.keys(scope), body)(...Object.values(scope))
-const COMPUTED = ['saveStateText', 'saveBarQuiet', 'openFailed', 'readFailed', 'loadingOverlayVisible', 'engineLossText', 'isError', 'localContentSaveText']
+const COMPUTED = ['saveStateText', 'saveBarQuiet', 'openFailed', 'readFailed', 'loadingOverlayVisible', 'engineLossText', 'isError', 'localContentSaveText', 'engineNoticeText']
 
 const wait = ms => new Promise(r => setTimeout(r, ms))
 // answer(msg) -> the engine's answer to a command, or undefined to leave it hanging
 function editor(answer = () => undefined, extra = {}) {
-  const vm = { ready: true, file: { id: 7, name: 'a.docx', fileType: 'docx', fileSize: 9 }, projectId: 1, active: true, canWrite: true, docKind: 'writer', statusKey: 'ready',
-    dirty: false, saving: false, engineNotice: '', inputError: '', savedThisSession: false, chromeInitialized: true, engineLoss: null,
+  const vm = { ready: true, _documentOpened: true, file: { id: 7, name: 'a.docx', fileType: 'docx', fileSize: 9 }, projectId: 1, active: true, canWrite: true, docKind: 'writer', statusKey: 'ready',
+    dirty: false, saving: false, engineNotice: '', inputError: '', savedThisSession: false, chromeInitialized: true, engineLoss: null, engineDroppedText: '', clickToType: false,
     remounts: 0, uploads: 0, $emit() {}, $t: (k, p) => k + (p ? JSON.stringify(p) : '') + '。', $refs: {} }
   for (const [k, fn] of Object.entries(options.methods)) vm[k] = fn.bind(vm)
   for (const k of COMPUTED) if (options.computed[k]) Object.defineProperty(vm, k, { get: () => options.computed[k].call(vm) })
@@ -391,6 +391,44 @@ test('words kept in a copy are named with the copy and not called missing; a wor
     assert.match(vm.engineNotice, /engineCopyKept\{"name":"b\.docx"\}/)
     assert.equal(said(vm), more)
   }
+})
+
+// dev-board#3203: keys typed while the engine is replaced are not written, and the caret may need a click first
+test('words missing, a copy, keys typed meanwhile and a click needed: one notice says all of it, nothing says saved', async () => {
+  const kept = JSON.stringify({ code: 0, textLoss: { copy: { fileId: 9, name: 'b.docx' }, differences: [] } })
+  const vm = ready(engine(), { uploadBytes: async () => kept })
+  await typedAndSaved(vm)
+  key(vm)
+  await vm.onGuestProcessGone('crashed')
+  await vm.reopened()
+  vm.say({ type: 'input-held', held: true })
+  assert.match(vm.engineNoticeText, /engineClickToType.*engineRecovered(At|Disk).*engineCopyKept.*b\.docx.*engineWordsUnsure/)
+  vm.notifyDroppedHandoffInput({ reason: 'engineLost', text: 'nmm' })
+  assert.match(vm.engineNoticeText, /inputNotTaken.*nmm.*engineRecovered(At|Disk).*engineCopyKept.*b\.docx.*engineWordsUnsure/)
+  assert.equal(vm.inputError, '', 'no second notice')
+  assert.doesNotMatch(vm.saveStateText, /status\.saved/)
+})
+
+test('everything typed was saved, but keys typed while it opened again were not written: nothing says saved beside them', async () => {
+  const vm = ready()
+  await typedAndSaved(vm)
+  await vm.onGuestProcessGone('crashed')
+  assert.equal(vm._engineLostKeys, true)
+  await vm.reopened()
+  assert.match(vm.saveStateText, /status\.saved/)
+  vm.notifyDroppedHandoffInput({ reason: 'engineLost', text: 'nmm' })
+  assert.match(vm.engineNoticeText, /nmm/)
+  assert.doesNotMatch(vm.saveStateText, /status\.saved/)
+  vm.closeEngineNotice()
+  assert.match(vm.saveStateText, /status\.saved/)
+})
+
+test('it stops twice within 10 s: keys typed on that panel are not written into the document opened next', async () => {
+  const vm = ready()
+  vm._guestGoneAt = Date.now()
+  await vm.onGuestProcessGone('crashed')
+  assert.equal(vm.remounts, 0)
+  assert.equal(vm._engineLostKeys, true)
 })
 
 // The engine page reports an abort as 'engine-failed' and then keeps back its own 'boot-failed': while the engine is

@@ -14,10 +14,12 @@
 //   T. 两份文档：B 正常打开、有未保存的修改（服务端拒收上传）；A（>1 MB，装载预算 90 s）第一次装载挂住。
 //      30 s 后预览条出现「重新加载」，点它：A 重启并打开，B 的引擎没有被动过、修改还在、仍是未保存；
 //      全程没有任何写 A 的请求（磁盘上的文件不动）。
+//   E. 第一次打开时引擎没了（存基准把它弄坏 / 页面没了，dev-board#3203）：这仍是平常的打开，载入期间打的字按次序
+//      写进去，不提示丢字，也不要求先点一下。对照：打开过以后再崩，载入期间打的字不写，提示里列出来。
 //
 // 用法：npm run build:zetaoffice 之后
 //   LOWA_ENGINE_DIR=<引擎目录> node tests/lowa-e2e/load-hang.mjs
-//   LOAD_HANG_ONLY=P|T 只跑一段，LOAD_HANG_KINDS=docx,pptx 只跑这几种；LOAD_HANG_LONG=0 不等 5 min 那一格；LOAD_HANG_BLOCK_MS=<ms> 另跑一段
+//   LOAD_HANG_ONLY=P|T|E 只跑一段，LOAD_HANG_KINDS=docx,pptx 只跑这几种；LOAD_HANG_LONG=0 不等 5 min 那一格；LOAD_HANG_BLOCK_MS=<ms> 另跑一段
 //   「客体页主线程被占满」的观察（同源 iframe 与宿主同一主线程，宿主一起冻住；只记录，不断言）。
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -26,6 +28,7 @@ import path from 'node:path'
 import http from 'node:http'
 import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
 import JSZip from 'jszip'
 import { preflight, loadPuppeteer, launchBrowser, distDir, engineDir, here, findSafeFile } from './_boot.mjs'
 
@@ -54,7 +57,7 @@ const workspace = path.join(harnessRoot, 'ws')
 const source = path.join(workspace, 'src'), dist = process.env.LOAD_HANG_SKIP_BUILD || path.join(workspace, 'dist')
 fs.mkdirSync(path.join(source, 'pages/host'), { recursive: true })
 fs.symlinkSync(path.join(frontend, 'node_modules'), path.join(workspace, 'node_modules'), 'dir')
-for (const dir of ['components', 'composables', 'config', 'i18n', 'locales', 'services', 'static', 'utils', 'zetaoffice']) {
+for (const dir of ['components', 'composables', 'config', 'i18n', 'locales', 'services', 'static', 'styles', 'utils', 'zetaoffice']) {
   fs.symlinkSync(path.join(frontend, 'src', dir), path.join(source, dir), 'dir')
 }
 // 组件链路里有几处 import 落在 src/pages/ 下（如 project-overview/agentPdfExport.js）：各子目录照链过来，不进 pages.json
@@ -104,12 +107,12 @@ export default {
 }
 </script>
 <style>
-.qa-host { position: fixed; inset: 0; display: flex; flex-direction: row; background: var(--awd-bg); }
+.qa-host { position: absolute; inset: 0; display: flex; flex-direction: row; background: var(--awd-bg); }
 .qa-pane { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .qa-pane > * { flex: 1; min-height: 0; }
 </style>
 `)
-fs.writeFileSync(path.join(workspace, 'vite.config.mjs'), `import uni from '@dcloudio/vite-plugin-uni';export default {root:${JSON.stringify(workspace)},base:'./',plugins:[uni.default?uni.default():uni()],build:{outDir:${JSON.stringify(dist)},emptyOutDir:true}}`)
+fs.writeFileSync(path.join(workspace, 'vite.config.mjs'), `import uni from '@dcloudio/vite-plugin-uni';const at=${JSON.stringify(pathToFileURL(path.resolve(frontend, '../brand/tools/vite-plugin-brand.mjs')).href)};const brand=(await import(at)).default;export default {root:${JSON.stringify(workspace)},base:'./',plugins:[brand(),uni.default?uni.default():uni()],build:{outDir:${JSON.stringify(dist)},emptyOutDir:true}}`)
 console.log('host build: ' + dist)
 if (!process.env.LOAD_HANG_SKIP_BUILD) {
 const buildLog = []
@@ -195,11 +198,15 @@ function hangHook() {
     window.__hangMax = q.has('hangMax') ? Number(q.get('hangMax')) : Infinity
     window.__hangBlockMs = Number(q.get('blockMs') || 0)
     window.__hangCount = 0
+    window.__breakOnce = q.has('breakCheck') // the first open-time check answers as if the export had trapped
+    window.__breakKey = null
     window.__dropKeys = []
     window.__dropped = 0
     window.addEventListener('message', (e) => {
       const m = e.data
       if (!m || m.__lo !== 'lo-relay' || m.type !== 'result') return
+      const bk = window.__breakKey
+      if (bk && bk.win === e.source && bk.reqId === m.reqId) { delete m.result.baselineBytes; m.result.baselineError = 'unreachable'; bk.done = true }
       if (window.__dropKeys.some((k) => k.win === e.source && k.reqId === m.reqId)) { window.__dropped++; e.stopImmediatePropagation() }
     }, true)
     return
@@ -210,6 +217,7 @@ function hangHook() {
     if (!/^卡住的/.test((m.params && m.params.name) || '')) return
     const top = window.top
     top.__hangCount++
+    if (top.__breakOnce && m.params.baseline) { top.__breakOnce = false; top.__breakKey = { win: window, reqId: m.reqId } }
     if (top.__hangCount > top.__hangMax) return
     top.__dropKeys.push({ win: window, reqId: m.reqId })
     if (top.__hangBlockMs) setTimeout(() => { const t = Date.now(); while (Date.now() - t < top.__hangBlockMs) { /* 占满主线程 */ } }, 0)
@@ -329,6 +337,68 @@ try {
       assert.equal(b.dirty, true, 'B is still unsaved (nothing forced a save of it)')
       assert.deepEqual(writesTo(4), [], 'no write to the stuck file A: ' + JSON.stringify(writesTo(4)))
       assert.ok(logs.some((l) => /doc-load-stalled/.test(l)) && logs.some((l) => /doc-load-reload/.test(l)), 'stall + reload log lines: ' + logs.join(' | '))
+      assert.deepEqual(errors, [])
+      await page.close()
+    })
+  }
+
+  if (!ONLY || ONLY === 'E') {
+    const opened = () => { const v = window.__eds.a; return v.ready && !v.docLoadFailed && v.statusKey === 'ready' && v.chromeInitialized && !v.memoryRenewing }
+    const textOf = (page) => page.evaluate(async () => JSON.stringify(await window.__eds.a.executor.executeCommand('get_document_text', {})))
+    const held = (page) => page.evaluate(() => { const v = window.__eds.a, h = v._inputHandoff; return JSON.stringify({ pending: h.pendingCount(), ...h.getState(), focus: document.hasFocus(), at: document.activeElement?.tagName, status: v.statusKey, inputError: v.inputError }) })
+    const count = (text, part) => text.split(part).length - 1
+    for (const how of ['check', 'page gone']) {
+      await step(`E. the engine is lost while the file opens for the first time (${how}): what was typed is written, in order`, async () => {
+        const { page, errors, logs } = await openHost(browser, `kind=docx&aid=1&asize=${FIXTURES[1].length}&hangMax=0${how === 'check' ? '&breakCheck=1' : ''}`)
+        await page.evaluate(() => { window.__firstFrame = window.__eds.a.webviewEl })
+        await page.keyboard.type('qzab', { delay: 40 })
+        console.log('  [E] held after the first keys: ' + await held(page))
+        await waitFor(page, () => window.__hangCount >= 1, null, 240000, 'first load_document')
+        if (how === 'page gone') await page.evaluate(() => { window.__eds.a.onGuestProcessGone('crashed') })
+        await page.waitForFunction(() => { const f = window.__eds.a.webviewEl; return f && window.__firstFrame && f !== window.__firstFrame }, { timeout: 60000, polling: 20 })
+        assert.equal(await page.evaluate(() => window.__eds.a.ready), false, 'still opening when the rest is typed')
+        await page.keyboard.type('cdqz', { delay: 40 })
+        console.log('  [E] held after the second keys: ' + await held(page))
+        await waitFor(page, opened, null, 240000, 'A opened')
+        await page.waitForFunction(() => window.__eds.a._inputHandoff.pendingCount() === 0, { timeout: 30000 })
+        await sleep(3000)
+        const text = await textOf(page)
+        const seen = await page.evaluate(() => { const v = window.__eds.a; return { notice: v.engineNoticeText || '', click: !!v.clickToType, dropped: v.engineDroppedText || '' } })
+        await page.screenshot({ path: path.join(out, `E-${how.replace(' ', '-')}.png`) })
+        console.log(`  [E ${how}] typed text found ${count(text, 'qzabcdqz')}x, ${JSON.stringify(seen)}`)
+        if (how === 'check') assert.ok(await page.evaluate(() => window.__breakKey?.done === true), 'the open-time check was broken once')
+        assert.equal(count(text, 'qzabcdqz'), 1, 'typed text is in the document once: ' + text.slice(0, 300))
+        assert.equal(count(text, 'qz'), 2, 'nothing of it anywhere else')
+        assert.equal(seen.click, false, 'no click asked for')
+        assert.equal(seen.dropped, '', 'nothing reported as not written')
+        assert.deepEqual(errors, [], logs.join(' | '))
+        await page.close()
+      })
+    }
+    await step('E. control: lost after the document was shown, what is typed while it reloads is not written and is named', async () => {
+      const { page, errors } = await openHost(browser, `kind=docx&aid=1&asize=${FIXTURES[1].length}&hangMax=0`)
+      await waitFor(page, opened, null, 240000, 'A opened')
+      await sleep(3000)
+      await page.evaluate(() => { window.__firstFrame = window.__eds.a.webviewEl; window.__eds.a.onGuestProcessGone('crashed') })
+      await page.waitForFunction(() => window.__eds.a.webviewEl && window.__eds.a.webviewEl !== window.__firstFrame, { timeout: 60000, polling: 20 })
+      await page.keyboard.type('qzabcdqz', { delay: 40 })
+      console.log('  [E] held after the keys: ' + await held(page))
+      await waitFor(page, opened, null, 240000, 'A reopened')
+      await sleep(4000)
+      const text = await textOf(page)
+      const notice = await page.evaluate(() => window.__eds.a.engineNoticeText || '')
+      await page.screenshot({ path: path.join(out, 'E-after-shown.png') })
+      console.log(`  [E control] typed text found ${count(text, 'qzabcdqz')}x, notice=${JSON.stringify(notice)}`)
+      assert.equal(count(text, 'qz'), 0, 'not written: ' + text.slice(0, 300))
+      assert.ok(notice.includes('qzabcdqz'), 'the notice names it: ' + notice)
+      // the page under the notice stays where it is when the notice goes: a second click of a double-click hits the same line
+      const top = () => page.evaluate(() => { const v = window.__eds.a, r = document.getElementById(v.hostId).getBoundingClientRect(); return [r.top, r.height] })
+      const withNotice = await top()
+      await page.evaluate(() => window.__eds.a.closeEngineNotice())
+      await page.waitForFunction(() => !window.__eds.a.engineNoticeText && !document.querySelector('.libre-engine-notice:not(.libre-open-notice)'), { timeout: 5000 })
+      await sleep(300)
+      console.log(`  [E control] page with the notice ${withNotice}, without ${await top()}`)
+      assert.deepEqual(await top(), withNotice, 'the page does not move when the notice goes')
       assert.deepEqual(errors, [])
       await page.close()
     })

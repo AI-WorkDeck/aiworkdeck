@@ -146,6 +146,7 @@ function start(instance, el) {
   instance.config.globalProperties.$i18n = { locale: 'zh-CN' }
   instance.config.globalProperties.$te = (key) => t(key) !== key
   instance.config.compilerOptions.isCustomElement = (tag) => ['view', 'text'].includes(tag)
+  instance.directive('awd-outside', {})
   instance.config.warnHandler = (msg) => { if (/Failed to resolve|not defined|Invalid prop/.test(msg)) throw new Error(msg) }
   return instance.mount(el)
 }

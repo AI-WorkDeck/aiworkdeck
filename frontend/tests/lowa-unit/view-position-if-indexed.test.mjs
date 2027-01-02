@@ -16,7 +16,7 @@ function worker({ live = false, parked = null, owed = false, writer = true } = {
   const parkedParaIndexes = new Map()
   if (parked) parkedParaIndexes.set('k', { model: parked.otherModel ? {} : xModel, revision: parked.revision, ranges: [] })
   const fns = new Function('xModel', 'paraIndex', 'parkedParaIndexes', 'inlineReflowOwed', 'isWriterDoc', 'locateRange', 'ctrl', `
-    const reviewRevision = 5; function paraViewKey() { return 'k' } function isCalcDoc() { return false } function isImpressDoc() { return false }
+    const reviewRevision = 5; function paraViewKey() { return 'k' } function caretPlace() { return null } function isCalcDoc() { return false } function isImpressDoc() { return false }
     ${ready}
     const EXEC = { ${method} };
     return { paraIndexReady, get: (p) => EXEC.get_view_position(p) }`)(

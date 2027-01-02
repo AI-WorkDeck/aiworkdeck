@@ -17,9 +17,10 @@ function harness(kind = 'writer', appTheme) {
   const model = { getCurrentController: () => ({}), setPropertyValue() {}, setModified() {}, close() { calls.push('close') } }
   const desktop = { loadComponentFromURL(url) { calls.push(url); return failLoad ? null : model } }
   const state = {
+    performance, nativeKeysPending: false, documentGeneration: '', latestLoadAttempt: 0,
     noteTheme: (mode) => calls.push('theme:' + mode),
     self: appTheme ? { __awdAppTheme: appTheme } : {},
-    paintWaiting: null, mustRecordInline: () => false, SLICED_EDITS: new Set(), runsBetweenSlices: () => true, formatReadOnlyModel: null, formatReadOnlyReason: '', officeFileExtension, embeddedOfficeReadOnlyReason: () => '', xModel: null, ctrl: null, context: null, desktop: null, docSeq: 0, slideShowViewState: null, humanAuthor: '', standInScriptFonts: {}, statedDocx: null,
+    paintWaiting: null, mustRecordInline: () => false, SLICED_EDITS: new Set(), runsBetweenSlices: () => true, formatReadOnlyModel: null, inputHeldRefuses: () => false, noteTyped() {}, setTimeout: () => 0, clearTimeout() {}, inputHeldModel: null, setInputHeld: () => { throw Error('nothing is held here') }, formatReadOnlyReason: '', officeFileExtension, embeddedOfficeReadOnlyReason: () => '', xModel: null, ctrl: null, context: null, desktop: null, docSeq: 0, slideShowViewState: null, humanAuthor: '', standInScriptFonts: {}, statedDocx: null,
     zetajs: { getUnoComponentContext: () => ({}) },
     css: { frame: { Desktop: { create: () => desktop } },
       ucb: { SimpleFileAccess: { create: () => ({ exists: () => false, writeFile() {} }) } },
@@ -37,6 +38,8 @@ function harness(kind = 'writer', appTheme) {
   vm.createContext(state)
   vm.runInContext(boot + '\nconst EXEC = {' + load + ' get_ui_state(){return {success:true}}, set_app_theme(p){noteTheme(p.mode); return {success:true}}, set_host_context_menu(){return {success:true}}, set_style_profile(){return {success:true}}};\n' + exec, state)
   return { state, calls, messages, fail(value) { failLoad = value }, command(action, params) {
+    if (action === 'load_document' && (params.bytes !== undefined || params.blank))
+      params = { ...params, __loadAttempt: state.latestLoadAttempt + 1, documentGeneration: crypto.randomUUID() }
     state.execCommand('test', action, params); return messages.at(-1)?.result
   } }
 }
@@ -117,4 +120,104 @@ test('the host theme from boot is applied before the first model opens', () => {
   }
   const none = harness(); none.state.bootDoc(true)
   assert.deepEqual(none.calls, [])
+})
+
+function startWriter() {
+  const h = harness()
+  h.state.bootDoc(true)
+  const actions = vm.runInContext('EXEC', h.state)
+  const send = params => h.state.execCommand(String(params.__loadAttempt), 'load_document', params)
+  const result = attempt => h.messages.find(m => m.cmd === 'result' && m.reqId === String(attempt))?.result
+  return { ...h, actions, send, result }
+}
+
+const request = n => ({ __loadAttempt: n, documentGeneration: crypto.randomUUID(), name: 'first.docx', bytes: [1], baseline: true })
+const settled = () => new Promise(resolve => setImmediate(resolve))
+
+test('generation: Writer joins baseline bytes to the original load, synchronously or asynchronously', async () => {
+  const { state, actions, send, result } = startWriter()
+  const a = request(1), b = request(2)
+  actions.export_document = () => ({ success: true, bytes: [7] })
+  send(a)
+  assert.equal(result(1).documentGeneration, a.documentGeneration)
+  assert.deepEqual(result(1).baselineBytes, [7])
+  actions.export_document = async () => ({ success: true, bytes: [8] })
+  send(b)
+  assert.equal(result(2), undefined)
+  assert.equal(state.documentGeneration, a.documentGeneration)
+  await settled()
+  assert.equal(result(2).documentGeneration, b.documentGeneration)
+  assert.deepEqual(result(2).baselineBytes, [8])
+  assert.equal(state.documentGeneration, b.documentGeneration)
+})
+
+test('generation: a rejected or throwing load leaves the previous generation intact', async () => {
+  const { state, actions, send, result } = startWriter()
+  state.documentGeneration = 'previous'
+  for (const [i, fail] of [
+    () => ({ success: false }), async () => ({ success: false }),
+    () => { throw Error('sync') }, async () => { throw Error('async') },
+  ].entries()) {
+    actions.load_document = fail
+    send(request(i + 1))
+    await settled()
+    assert.equal(result(i + 1).success, false)
+    assert.equal(result(i + 1).documentGeneration, undefined)
+    assert.equal(state.documentGeneration, 'previous')
+  }
+})
+
+test('generation: an earlier baseline cannot activate during another load or after a switch', async () => {
+  for (const oldFirst of [true, false]) {
+    const { state, actions, send, result } = startWriter()
+    const a = request(1), b = request(2), finish = []
+    actions.export_document = () => new Promise(resolve => finish.push(() => resolve({ success: true, bytes: [1] })))
+    send(a)
+    send(b)
+    if (!oldFirst) { finish[1](); await settled() }
+    finish[0]()
+    await settled()
+    assert.equal(result(1).superseded, true)
+    assert.equal(result(1).success, false)
+    assert.equal(state.documentGeneration, oldFirst ? '' : b.documentGeneration)
+    if (oldFirst) { finish[1](); await settled() }
+    assert.equal(result(2).documentGeneration, b.documentGeneration)
+    assert.equal(state.documentGeneration, b.documentGeneration)
+  }
+})
+
+test('generation: a changed request identity cannot authorize a pending load', async () => {
+  const { state, actions, send, result } = startWriter()
+  const a = request(1)
+  actions.export_document = async () => ({ success: true, bytes: [1] })
+  send(a)
+  a.documentGeneration = crypto.randomUUID()
+  await settled()
+  assert.equal(result(1).superseded, true)
+  assert.equal(state.documentGeneration, '')
+})
+
+test('generation: a failed baseline export is reported separately from a successful load', async () => {
+  const { state, actions, send, result } = startWriter()
+  const a = request(1)
+  actions.export_document = async () => { throw Error('compression failed') }
+  send(a)
+  await settled()
+  assert.equal(result(1).success, true)
+  assert.match(result(1).baselineError, /compression failed/)
+  assert.equal(result(1).documentGeneration, a.documentGeneration)
+  assert.equal(state.documentGeneration, a.documentGeneration)
+})
+
+test('generation: a newer failed request still supersedes a pending baseline', async () => {
+  const { state, actions, send, result } = startWriter()
+  state.documentGeneration = 'previous'
+  actions.export_document = async () => ({ success: true, bytes: [1] })
+  send(request(1))
+  actions.load_document = () => ({ success: false })
+  send(request(2))
+  await settled()
+  assert.equal(result(2).success, false)
+  assert.equal(result(1).superseded, true)
+  assert.equal(state.documentGeneration, 'previous')
 })

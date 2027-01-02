@@ -136,6 +136,7 @@ export function mount(component, props, on = {}) {
   let vm
   const app = Vue.createApp({ render: () => Vue.h(component, { ...state, ...listeners, ref: (r) => { if (r) vm = r } }) })
   app.directive('awd-modal', {})
+  app.directive('awd-outside', {})
   app.mixin(i18nLikeProduct)
   app.config.globalProperties.$i18n = { locale: 'zh-CN' }
   app.config.globalProperties.$te = (key) => t(key) !== key

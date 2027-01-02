@@ -14,6 +14,7 @@
 //    have focus stolen or keys buffered; shortcuts are never buffered for delayed replay.
 // 6. Dual-visible split panes stay unlocked for direct clicks while only the focused pane
 //    arms host-level handoff buffering.
+import { charactersOf, createTypingLedger } from '../../src/utils/unsavedTyping.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -31,6 +32,7 @@ import {
 
 const EDITOR_VUE = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
 const EDITOR_MAIN = readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
+const PRESS_CANCELLATION = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf('let documentGeneration ='), EDITOR_MAIN.indexOf('function confirmPress('))
 const OVERVIEW_VUE = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
 
 function mountOverlayInDom(opts = {}) {
@@ -109,13 +111,13 @@ function dispatchInput(win, target, data, init = {}) {
 test('deactivating overlay blocks post-switch IME & Qt canvas keys (Word/Excel/PPT) while allowing pre-switch in-flight key to finish in old file', () => {
   const env = mountOverlayInDom()
   try {
-    const nowWall = performance.timeOrigin + performance.now()
+    const now = performance.now(), nowWall = performance.timeOrigin + now
     // Simulate deactivation happening at nowWall
     env.overlay.setActive(false, { epoch: 1, deactivatedAtWallMs: nowWall })
     assert.equal(env.overlay.element.disabled, true, 'overlay input must be disabled when inactive')
 
     // A key physically pressed BEFORE the switch (30ms earlier) still belongs to the old file
-    const preSwitchTs = Math.max(1, performance.now() - 30)
+    const preSwitchTs = Math.max(1, now - 30)
     dispatchInput(env.window, env.overlay.element, 'P', { timeStamp: preSwitchTs })
     assert.deepEqual(env.commits, ['P'], 'in-flight key pressed before leaving must finish landing in old file')
 
@@ -529,13 +531,13 @@ function createPairedHostGuestHarness() {
       nextInputSwitchEpoch: () => (++ep),
       nowWallMs: () => performance.timeOrigin + performance.now(),
       isExternalInteractiveFocus: (a, b, o = {}) => isInteractiveFocusOutsideEditor(a, b, { ...o, document: doc, window: hw, checkModal: false }),
-      createTabInputHandoff,
+      createTabInputHandoff, charactersOf, createTypingLedger,
       document: doc, window: hw,
     }
     const opts = new Function(...Object.keys(env), body)(...Object.values(env))
     const vm = {
       file: { id: 'doc-a', name: 'doc-a.docx' },
-      active, ready: true, loadingOverlayVisible: false, docLoadFailed: false, noWebGL: false,
+      active, ready: true, _documentOpened: true, loadingOverlayVisible: false, docLoadFailed: false, noWebGL: false,
       statusKey: 'ready', docKind, canWrite: true, formatReadOnly: false, paneFocused: true,
       inputError: '', inputErrorTitle: '', webviewEl: el, $el: el,
       $t: (k, p) => k + (p ? JSON.stringify(p) : ''),
@@ -553,7 +555,7 @@ function createPairedHostGuestHarness() {
     const a1 = EDITOR_MAIN.indexOf('// The app locale', a0)
     const s0 = EDITOR_MAIN.indexOf("if (msg.type === 'set-active')")
     const s1 = EDITOR_MAIN.indexOf("if (msg.type === 'paint-sync')", s0)
-    const hostSubs = []
+    const hostSubs = new Set()
     const toHost = m => {
       if (dead) return
       sentToHost.push(m)
@@ -563,14 +565,15 @@ function createPairedHostGuestHarness() {
       const canvas = gw.document.getElementById('qtcanvas')
       const fn = new Function('window', 'document', 'q', 'hostTransport', 'mk',
         EDITOR_MAIN.slice(a0, a1)
+        + PRESS_CANCELLATION
         + '\nlet activeOverlay = null;\n'
         + 'activeOverlay = mk({ onActiveRecovered(){ editorActive = true; hostTransport.send({__lo:"lo-relay",type:"active-recovered",epoch:editorActiveEpoch}) }, onStaleInput: i => hostTransport.send({__lo:"lo-relay",type:"stale-input",...i}), onCompositionAborted: i => hostTransport.send({__lo:"lo-relay",type:"composition-aborted",...i}), initialActive: editorActive });\n'
         + 'return { overlay: activeOverlay, isActive: () => editorActive, onMsg(msg){\n' + EDITOR_MAIN.slice(s0, s1) + '\n} }')
       return fn(gw, gw.document, new URLSearchParams(active ? 'active=1' : 'active=0'), { send: toHost },
         o => attachImeOverlay({ canvas, commit: t => { ops.push(['guest-commit', t]); return { success: true } }, ...o }))
     })
-    vm.subscribeHostEvents({
-      subscribe: h => { hostSubs.push(h); return () => {} },
+    const transport = {
+      subscribe: h => { hostSubs.add(h); return () => hostSubs.delete(h) },
       send: m => {
         if (dead) return
         sentToGuest.push(m)
@@ -580,9 +583,10 @@ function createPairedHostGuestHarness() {
         }
         setTimeout(() => inGuest(() => { if (!dead) swap(gw, () => guest.onMsg(m)) }), 0)
       },
-    })
+    }
+    vm.subscribeHostEvents(transport)
     return {
-      vm, el, ops, guest, sentToGuest, sentToHost, toasts,
+      vm, el, transport, ops, guest, sentToGuest, sentToHost, toasts,
       get focusCalls() { return focusCalls },
       setActive(v) {
         if (v && stallMs) {
@@ -618,6 +622,7 @@ function createPairedHostGuestHarness() {
         dead = true
         clearTimeout(stallTimer)
         clearTimeout(vm._handoffWaitTimer)
+        clearTimeout(vm._typingProbeTimer)
         vm._backendHealthDisposed = true
         guest.overlay.destroy()
         clearTimeout(vm._activeAckTimer)
@@ -929,7 +934,7 @@ test('an engine remount reports keys buffered before it; keys typed during the r
       const oldEpoch = e.vm._activeEpoch
       for (const ch of 'old') e.userKey(ch)
       // remountEditor up to the point where the old engine is gone; the guest of this harness plays the new one
-      const { executor, webviewEl, _transportSend: send } = e.vm
+      const { executor, webviewEl } = e.vm
       Object.assign(e.vm, { appendLog() {}, startBootTrickle() {}, mountEditor: async () => {} })
       e.vm.webviewEl = null
       const remount = e.vm.remountEditor()
@@ -940,7 +945,8 @@ test('an engine remount reports keys buffered before it; keys typed during the r
       await remount
       e.vm.statusKey = 'booting' // no desktop host here, so mounting itself fails
       e.userKey('n')
-      Object.assign(e.vm, { executor, webviewEl, _transportSend: send, statusKey: 'ready', finishDocLoad: async () => {} })
+      Object.assign(e.vm, { executor, webviewEl, statusKey: 'ready', finishDocLoad: async () => {} })
+      e.vm.subscribeHostEvents(e.transport)
       e.endStall()
       await e.vm.onEndpointReady()
       e.fromGuest({ __lo: 'lo-relay', type: 'active-ack', active: true, epoch: oldEpoch, focused: false })
@@ -960,6 +966,72 @@ test('an engine remount reports keys buffered before it; keys typed during the r
     h.close()
   }
 })
+
+// The engine can also be lost before the document was ever shown: the open-time check breaks it and the file is opened
+// again without the check, or its page goes away while loading. That is still an ordinary open, so everything typed
+// meanwhile is written in order. Once the document was on screen, a lost engine is a crash and nothing is replayed.
+for (const [how, opened] of [['check', false], ['page gone', false], ['page gone', true]]) {
+  test(`engine lost ${opened ? 'after' : 'before'} the document was shown (${how}): keys typed meanwhile are ${opened ? 'named, not written' : 'written in order'}`, async () => {
+    const h = createPairedHostGuestHarness()
+    try {
+      const e = h.makePairedEditor({ active: false })
+      try {
+        const { vm } = e
+        let loads = 0
+        const nothing = async () => {}
+        Object.assign(vm, { appendLog() {}, startBootTrickle() {}, mountEditor: nothing, prepareInitialChrome: nothing, fitInitialPaneWidth: nothing,
+          initEvidence() {}, initWritingAssistance() {}, countOfficeBaseline() {}, logLoadFailure() {}, currentRevisionView: () => null,
+          engineNotice: '', engineDroppedText: '', clickToType: false, engineLoss: null, dirty: false,
+          loadDocument: async () => {
+            loads++
+            if (how === 'check' && loads === 1) throw Object.assign(new Error('unreachable'), { reopenUnchecked: true })
+          } })
+        const cover = (visible) => {
+          vm.loadingOverlayVisible = visible
+          vm._watch.loadingOverlayVisible.call(vm, visible, !visible)
+        }
+        if (!opened) Object.assign(vm, { ready: false, _documentOpened: false, loadingOverlayVisible: true, statusKey: 'loadingDoc' })
+        e.setActive(true)
+        await new Promise(r => setTimeout(r, 60))
+        if (!opened) for (const ch of 'ab') e.userKey(ch)
+
+        const { executor, webviewEl } = vm
+        const mounts = webviewEl.parentNode
+        const lost = how === 'check' ? vm.finishDocLoad() : vm.onGuestProcessGone('crashed')
+        e.el.blur() // the frame is gone, so the page has the keyboard
+        if (opened) cover(true)
+        await lost
+        assert.equal(vm.ready, false)
+        assert.equal(vm.executor, null, 'the engine was replaced')
+        vm.statusKey = 'booting' // no desktop host here, so mounting itself fails
+        for (const ch of 'cd') e.userKey(ch)
+        // an answer from the page that is gone must not start the replay
+        e.fromGuest({ __lo: 'lo-relay', type: 'active-ack', active: true, epoch: vm._activeEpoch, focused: false })
+        await new Promise(r => setTimeout(r, 30))
+        assert.deepEqual(e.ops, [])
+
+        mounts.appendChild(webviewEl)
+        Object.assign(vm, { executor, webviewEl, statusKey: 'loadingDoc' })
+        vm.subscribeHostEvents(e.transport)
+        await vm.onEndpointReady()
+        assert.equal(vm.ready, true)
+        cover(false)
+        await new Promise(r => setTimeout(r, 200))
+        assert.equal(e.written(), opened ? '' : 'abcd')
+        assert.equal(vm.engineDroppedText, opened ? 'cd' : '')
+        assert.equal(vm.inputError, '')
+        assert.deepEqual(e.toasts, [])
+        const put = e.ops.find(([a]) => a === 'restore_view_position')
+        assert.equal(put ? put[1].hold : 'not asked', how === 'check' ? 'not asked' : opened, 'typing is held for a click only after a crash')
+        if (!opened) assert.doesNotMatch(vm.engineNotice, /engineWordsUnsure|engineUnsavedLost/)
+      } finally {
+        e.destroy()
+      }
+    } finally {
+      h.close()
+    }
+  })
+}
 
 test('the editor frame is inert while buffered keys are replayed, and closing a waiting file shows a notice', async () => {
   const h = createPairedHostGuestHarness()
@@ -1332,6 +1404,7 @@ test('a button outside the toolbar clicked right after a toolbar button keeps th
 test('the activation time never goes back while the page stays active, in the page and in the overlay', () => {
   const a0 = EDITOR_MAIN.indexOf("let editorActive = q.get('active')"), s0 = EDITOR_MAIN.indexOf("if (msg.type === 'set-active')")
   const src = EDITOR_MAIN.slice(a0, EDITOR_MAIN.indexOf('// The app locale', a0))
+    + PRESS_CANCELLATION
     + '\nreturn { at: () => editorActivatedAtWallMs, onMsg(msg) {' + EDITOR_MAIN.slice(s0, EDITOR_MAIN.indexOf("if (msg.type === 'paint-sync')", s0)) + '} }'
   const listeners = {}
   const win = { addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f) }, focus() {} }
@@ -2033,4 +2106,213 @@ test('LibreOfficeEditor, editor-main, and project-overview wire active cutoff, f
   assert.match(OVERVIEW_VUE, /v-for="sp in libreHiddenSpares"[\s\S]*?:active="false"/, 'hidden spares must be marked active=false')
   assert.match(OVERVIEW_VUE, /:pane-focused="!splitMode \|\| focusedPane === 'left'"/, 'left pane must pass paneFocused')
   assert.match(OVERVIEW_VUE, /:pane-focused="splitMode && focusedPane === 'right'"/, 'right pane must pass paneFocused')
+})
+
+test('a press that is held back brings the keyboard to the canvas: the first letter is not left to Qt (dev-board#3203)', async () => {
+  const env = mountOverlayInDom()
+  try {
+    await new Promise(r => setTimeout(r, 20)) // the overlay takes the first moment after it is mounted
+    env.canvas.focus()
+    dispatchKey(env.window, env.canvas, 'w')
+    assert.deepEqual([env.qtCanvasKeys, env.commits], [['w'], []], 'without notice the canvas keeps its keys')
+    env.overlay.expectKeys()
+    dispatchKey(env.window, env.canvas, 'a')
+    assert.deepEqual([env.qtCanvasKeys, env.commits], [['w'], ['a']])
+    assert.equal(env.window.document.activeElement, env.overlay.element, 'and the next ones land where they belong')
+    // coming back from the page around it, the input has the keyboard for a moment before the canvas
+    env.canvas.focus(); env.overlay.expectKeys(); env.overlay.element.focus(); env.canvas.focus()
+    dispatchKey(env.window, env.canvas, 'b')
+    assert.deepEqual([env.qtCanvasKeys, env.commits], [['w'], ['a', 'b']])
+    // the engine's own menu keeps the keyboard
+    env.canvas.dispatchEvent(new env.window.MouseEvent('contextmenu', { bubbles: true }))
+    env.overlay.expectKeys()
+    dispatchKey(env.window, env.canvas, 'z')
+    assert.deepEqual(env.commits, ['a', 'b'])
+  } finally { env.cleanup() }
+})
+
+test('a press receipt belongs to one guest key, one successful load and one active interval', async () => {
+  const sent = [], missed = [], refused = [], written = []
+  const queries = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf('let documentGeneration ='), EDITOR_MAIN.indexOf('let takeMissedPress ='))
+  const relay = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf("if (msg.type === 'press-checked'"), EDITOR_MAIN.indexOf("if (msg.type === 'set-active')"))
+  const guest = new Function('hostTransport', 'takeMissedPress', 'refuseTyped', 'takeHostKey', queries + `
+    const focusGuard = true, editorActive = true
+    return { confirmPress, cancelPressQueries, loaded(id) { cancelPressQueries(); documentGeneration = id }, receive(msg) { ${relay} } }
+  `)({ send: m => sent.push(m) }, at => missed.push(at), text => refused.push(text), m => written.push(m.text))
+  guest.loaded('A')
+  const old = guest.confirmPress(1)
+  guest.loaded('B')
+  guest.receive({ ...sent[0], type: 'press-checked', ordered: true, at: 42 })
+  assert.equal((await old).ordered, false)
+  for (const bad of [{ ordered: undefined }, { keyAt: -1 }, { documentGeneration: 'A' }, { documentGeneration: undefined }]) {
+    const pending = guest.confirmPress(2)
+    guest.receive({ ...sent.at(-1), type: 'press-checked', ordered: true, at: 0, ...bad })
+    assert.equal((await pending).ordered, false)
+  }
+  for (const documentGeneration of ['A', undefined]) {
+    guest.receive({ type: 'press-missed', at: 12, documentGeneration })
+    guest.receive({ type: 'host-key', text: 'x', documentGeneration })
+  }
+  assert.deepEqual(refused, ['x', 'x'])
+  assert.deepEqual(written, [])
+  const left = guest.confirmPress(3)
+  guest.cancelPressQueries()
+  guest.receive({ ...sent.at(-1), type: 'press-checked', at: 99 })
+  assert.equal((await left).ordered, false)
+  assert.deepEqual(missed, [])
+  const first = guest.confirmPress(4), second = guest.confirmPress(5)
+  guest.receive({ ...sent.at(-1), type: 'press-checked', ordered: true, at: 0 })
+  guest.receive({ ...sent.at(-2), type: 'press-checked', ordered: true, at: 0 })
+  assert.ok((await first).ordered && (await second).ordered)
+})
+
+test('late rejection and composition abort carry the initiating document, not the new load', async () => {
+  let generation = 'old'
+  const errors = [], rejects = []
+  const env = mountOverlayInDom({
+    getDocumentGeneration: () => generation,
+    commit: () => new Promise((_, reject) => rejects.push(reject)),
+    onError: (...args) => errors.push(args),
+  })
+  try {
+    const input = env.overlay.element
+    dispatchInput(env.window, input, 'a')
+    input.dispatchEvent(new env.window.Event('compositionstart'))
+    input.value = 'zhong'
+    generation = 'new'
+    env.overlay.setActive(false, { epoch: 2 })
+    env.overlay.setActive(true, { epoch: 3 })
+    dispatchInput(env.window, input, 'b')
+    rejects[1](Error('current'))
+    rejects[0](Error('late'))
+    await new Promise(r => setTimeout(r, 5))
+    assert.deepEqual(errors.map(a => a.slice(3)), [['b', 'new'], ['a', 'old']])
+    assert.equal(env.abortedCompositions[0].documentGeneration, 'old')
+  } finally { env.cleanup() }
+})
+
+test('reload flushes only keys actually observed by the previous overlay and preserves missing origin', () => {
+  let generation = 'old'
+  const env = mountOverlayInDom({ getDocumentGeneration: () => generation })
+  try {
+    const input = env.overlay.element
+    dispatchKey(env.window, input, 'k')
+    env.overlay.documentChanged()
+    assert.equal(env.staleEvents[0].documentGeneration, 'old')
+    assert.equal(env.staleEvents[0].text, 'k')
+    dispatchInput(env.window, input, 'k')
+    assert.deepEqual(env.commits, [])
+    input.dispatchEvent(new env.window.Event('compositionstart'))
+    input.value = 'zhong'
+    env.overlay.documentChanged()
+    generation = 'new'
+    input.dispatchEvent(new env.window.CompositionEvent('compositionend', { data: '中' }))
+    assert.deepEqual(env.commits, [])
+    assert.equal(env.abortedCompositions[0].documentGeneration, 'old')
+    env.overlay.setActive(true, { epoch: 4, activatedAtWallMs: performance.timeOrigin + performance.now() })
+    dispatchKey(env.window, input, 'Q', { timeStamp: Math.max(1, performance.now() - 120) })
+    assert.equal(env.staleEvents.at(-1).text, 'Q')
+    assert.equal(env.staleEvents.at(-1).documentGeneration, undefined)
+  } finally { env.cleanup() }
+})
+
+test('mask cancellation fences delayed opens and old documents cannot unlock nested masks', () => {
+  const handler = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf("if (action === 'editor_mask')"), EDITOR_MAIN.indexOf('// A name-only author update'))
+  let misses = 0
+  const guest = new Function('inputOrder', PRESS_CANCELLATION + `
+    documentGeneration = 'a'
+    let editorActive = true
+    return { activeMasks, send(params) { const action = 'editor_mask'; ${handler} } }
+  `)({ requirePress() { misses++ } })
+  const a = { id: 'a1', sequence: 1, documentGeneration: 'a' }
+  const b = { ...a, id: 'a2', sequence: 2 }
+  const c = { ...a, id: 'a3', sequence: 3 }
+  guest.send({ ...a, open: false })
+  assert.equal(guest.send({ ...a, open: true }).success, false)
+  for (const m of [b, c]) assert.equal(guest.send({ ...m, open: true }).success, true)
+  assert.equal(guest.activeMasks.size, 2)
+  assert.equal(guest.send({ ...b, open: false, missed: true, documentGeneration: 'old' }).success, false)
+  assert.equal(guest.activeMasks.size, 2)
+  guest.send({ ...c, open: false })
+  assert.equal(guest.activeMasks.size, 1)
+  assert.equal(misses, 0)
+  guest.send({ ...b, open: false, missed: true })
+  assert.equal(guest.activeMasks.size, 0)
+  assert.equal(misses, 1)
+})
+
+test('M4 only a backdrop press belonging to the new document requires relocation, even on retry', () => {
+  const handler = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf("if (action === 'editor_mask')"), EDITOR_MAIN.indexOf('// A name-only author update'))
+  const loaded = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf('inputOrder.loaded()'), EDITOR_MAIN.indexOf("impress = res.kind"))
+  for (const hit of [null, 'a', 'b']) {
+    let misses = 0
+    const guest = new Function('inputOrder', PRESS_CANCELLATION + `
+      documentGeneration = 'a'
+      let editorActive = true, overlay
+      return { activeMasks, load(res) { ${loaded} }, send(params) { const action = 'editor_mask'; ${handler} } }
+    `)({ loaded() {}, requirePress() { misses++ } })
+    const p = { id: 'one', sequence: 1, documentGeneration: 'a' }
+    guest.send({ ...p, open: true })
+    guest.load({ documentGeneration: 'b' })
+    assert.equal(misses, 0)
+    assert.equal(guest.activeMasks.size, 1)
+    const close = { ...p, open: false, missed: !!hit, missedGeneration: hit }
+    assert.equal(guest.send(close).success, true)
+    assert.equal(guest.send(close).success, true)
+    assert.equal(guest.activeMasks.size, 0)
+    assert.equal(misses, hit === 'b' ? 1 : 0)
+  }
+})
+
+test('M4 unified _documentGeneration never falls back to _inputRecoveryContext and resets transient input state', () => {
+  const activateSrc = EDITOR_VUE.match(/    activateDocumentGeneration\([^)]*\) \{[\s\S]*?\n    \},/)[0]
+  const genSrc = EDITOR_VUE.match(/    inputDocumentGeneration\(\) \{[^}]+\}/)[0]
+  const methods = new Function('return ({' + activateSrc + '\n' + genSrc + '})')()
+  const host = { _inputRecoveryContext: 'old', _returnToDocument: { generation: 'old' }, _missedPress: {}, _inputWaiting: { keys: true } }
+  assert.equal(methods.inputDocumentGeneration.call(host), null, 'must never inherit _inputRecoveryContext')
+  methods.activateDocumentGeneration.call(host, 'active')
+  assert.equal(methods.inputDocumentGeneration.call(host), 'active')
+  assert.equal(host._returnToDocument, null)
+  assert.equal(host._missedPress, null)
+  assert.equal(host._inputWaiting, null)
+  host._returnToDocument = { generation: 'active' }
+  host._missedPress = {}
+  host._inputWaiting = { keys: true }
+  methods.activateDocumentGeneration.call(host, null)
+  assert.equal(methods.inputDocumentGeneration.call(host), null)
+  assert.equal(host._returnToDocument, null)
+  assert.equal(host._missedPress, null)
+  assert.equal(host._inputWaiting, null)
+})
+
+test('M4 host relay ignores stale documentGeneration events while preserving active and unattributed notices', async () => {
+  const h = createPairedHostGuestHarness()
+  try {
+    const e = h.makePairedEditor({ active: true })
+    try {
+      e.vm.activateDocumentGeneration('gen-new')
+      e.fromGuest({ __lo: 'lo-relay', type: 'input-waiting', documentGeneration: 'gen-old', keys: true, click: false })
+      e.fromGuest({ __lo: 'lo-relay', type: 'input-error', documentGeneration: 'gen-old', code: 'INPUT_NOT_TAKEN', refused: true, text: 'stale' })
+      e.fromGuest({ __lo: 'lo-relay', type: 'stale-input', documentGeneration: 'gen-old', late: true, text: 'old-stale' })
+      e.fromGuest({ __lo: 'lo-relay', type: 'composition-aborted', documentGeneration: 'gen-old', text: 'old-ime' })
+      await new Promise(r => setTimeout(r, 30))
+      assert.equal(e.vm._inputWaiting, null, 'stale input-waiting must be dropped')
+      assert.equal(e.vm.inputError, '', 'stale input-error/stale-input/composition-aborted must not contaminate active doc')
+
+      e.fromGuest({ __lo: 'lo-relay', type: 'input-waiting', documentGeneration: 'gen-new', keys: true, click: false })
+      e.fromGuest({ __lo: 'lo-relay', type: 'input-error', documentGeneration: 'gen-new', code: 'INPUT_NOT_TAKEN', refused: true, text: 'curr' })
+      await new Promise(r => setTimeout(r, 30))
+      assert.equal(e.vm._inputWaiting?.keys, true, 'active generation input-waiting must be accepted')
+      assert.match(e.vm.inputError, /curr/, 'active generation input-error must be shown')
+
+      e.vm.inputError = ''
+      e.fromGuest({ __lo: 'lo-relay', type: 'stale-input', late: true, text: 'unattributed' })
+      await new Promise(r => setTimeout(r, 30))
+      assert.match(e.vm.inputError, /unattributed/, 'unattributed native stale-input must still surface a notice')
+    } finally {
+      e.destroy()
+    }
+  } finally {
+    h.close()
+  }
 })

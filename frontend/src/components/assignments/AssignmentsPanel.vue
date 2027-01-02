@@ -206,6 +206,11 @@ export default {
     // On the assistant page this is an ordinary page section: no Esc-to-close, no focus trap, no focus move.
     if (!this.embedded) {
       window.addEventListener('keydown', this._onKey, true)
+      // Closed by a click outside, the focus stays where that click was made: back on the button that opened the list,
+      // it would swallow what is typed for the document (dev-board#3203).
+      this._onPress = (event) => { this._pressedOutside = event.type === 'pointerdown' && !!this.$refs.panel && !this.$refs.panel.contains(event.target) }
+      window.addEventListener('pointerdown', this._onPress, true)
+      window.addEventListener('keydown', this._onPress, true)
       // 复审 F11-4: the chat under the list is inert while it is open, so focus moves into the list and goes back on close.
       this._returnFocus = document.activeElement
       if (this.$refs.panel && this.$refs.panel.focus) this.$refs.panel.focus()
@@ -220,10 +225,14 @@ export default {
     clearTimeout(this._pollTimer)
     window.removeEventListener('focus', this._onFocus)
     window.removeEventListener('keydown', this._onKey, true)
+    if (this._onPress) {
+      window.removeEventListener('pointerdown', this._onPress, true)
+      window.removeEventListener('keydown', this._onPress, true)
+    }
     setGlobalOverlay(false, this._overlayKey)
     // The host lifts inert in the same update that removes this list: give focus back once that has happened,
     // unless the user explicitly clicked 「去对话里设置交办」 (which focuses the chat composer instead).
-    const back = this._suppressReturnFocus ? null : this._returnFocus
+    const back = this._suppressReturnFocus || this._pressedOutside ? null : this._returnFocus
     this._returnFocus = null
     this._suppressReturnFocus = false
     if (back && back !== document.body) setTimeout(() => { if (back.isConnected && !back.closest('[inert]')) back.focus() }, 0)

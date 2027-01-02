@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div class="scratch-copy-mask awd-scrim" @keydown="onKeydown">
+  <div v-document-mask @awd-mask-ready="$refs.panel?.focus?.()" @awd-mask-failed="$emit('close')" class="scratch-copy-mask awd-scrim" @keydown="onKeydown">
     <section ref="panel" class="scratch-copy-dialog" role="dialog" aria-modal="true" :aria-label="$t('workbench.scratchCopyTitle')" tabindex="-1" :aria-busy="busy">
       <header class="scratch-copy-header">
         <h3>{{ $t('workbench.scratchCopyTitle') }}</h3>
@@ -42,9 +42,11 @@
   </div>
 </template>
 <script>
+import { documentMask } from '@/utils/outsidePress.js'
 import AwdSelect from '@/components/AwdSelect.vue'
 import { getMyProjects, copyScratchToProject } from '@/services/api.js'
 export default {
+  directives: { documentMask },
   components: { AwdSelect },
   props: { sourceProjectId: { required: true }, files: { type: Array, default: () => [] }, conversations: { type: Array, default: () => [] }, beforeCopy: { type: Function, required: true } },
   emits: ['close', 'copied'],
@@ -65,7 +67,7 @@ export default {
     } catch (e) { this.error = e.message || this.$t('common.failed') }
     finally { this.loading = false }
   },
-  beforeUnmount() { this._previousFocus?.focus?.() },
+  beforeUnmount() { if (!documentMask.restores(this.$el)) this._previousFocus?.focus?.() },
   methods: {
     selectProject(index) { if (!this.busy) this.target = index > 0 ? String(this.projects[index - 1]?.id || '') : '' },
     toggleChoice(group, id, selected) {

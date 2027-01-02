@@ -34,7 +34,7 @@ const DEBUG = String.raw`
 `
 function patchServed(u, c) {
   // a selection made by the test is not an edit: keep it out of the undo stack
-  if (u === '/office_thread.js') return Buffer.from(c.toString('utf8').replace('const EXEC = {', 'const EXEC = {\n' + DEBUG).replace("new Set(['undo', 'redo', 'set_track_changes', 'cancel'", "$&, 'debug_mur_select', 'debug_mur_cells', 'debug_mur_native'"), 'utf8')
+  if (u === '/office_thread.js') return Buffer.from(c.toString('utf8').replace('const EXEC = {', 'const EXEC = {\n' + DEBUG).replace("new Set(['undo', 'redo'", "$&, 'debug_mur_select', 'debug_mur_cells', 'debug_mur_native'"), 'utf8')
   if (/^\/assets\/editor-.*\.js$/.test(u)) return Buffer.from(c.toString('utf8').replace(/(['"])get_hyperlink_at_cursor\1/, '$&,"debug_mur_select","debug_mur_cells","debug_mur_native"'), 'utf8')
   return c
 }

@@ -105,6 +105,8 @@ function makeWorker({ kind, modified = false, modifiedThrows = false, missingIsM
     const impressTypedPages = new Set();
     let impressTypedModel = xModel, impressTypedAll = false, editGen = 0;
     let formatReadOnlyModel = null, formatReadOnlyReason = '';
+    const inputHeldRefuses = () => false;
+    const inputHeldModel = null, setInputHeld = () => { throw Error('nothing is held here') };
     ${calcStateSrc}
     ${calcTrackSrc}
     ${calcReportSrc}
@@ -187,6 +189,8 @@ test('load_document still succeeds even if posting doc-loaded throws', () => {
     let xModel = { kind: 'calc', isModified: () => false, setModified() {}, getCurrentController: () => ({}), close() {} };
     let ctrl = {}, docSeq = 0, inputSinceExport = true, humanAuthor = '', standInScriptFonts = {}, statedDocx = null, slideShowViewState = null;
     let formatReadOnlyModel = null, formatReadOnlyReason = '';
+    const inputHeldRefuses = () => false;
+    const inputHeldModel = null, setInputHeld = () => { throw Error('nothing is held here') };
     const EXEC = { ${loadSrc} };
     return { EXEC, get model() { return xModel }, get inputSinceExport() { return inputSinceExport } };
   })()`, env)
@@ -545,6 +549,24 @@ test('keyboard menu (ContextMenu, Shift+F10, F10, Alt) and native dropdown/dialo
 
   await new Promise(r => setTimeout(r, 10))
   assert.deepEqual(committed, [])
+})
+
+test('a letter right after the left click that closed the right-button menu is for the document, not for the canvas', async (t) => {
+  const { doc, canvas, restore } = makeOverlayDom()
+  t.after(restore)
+  const committed = []
+  const overlay = attachImeOverlay({ canvas, commit: async (text) => { committed.push(text); return { success: true } } })
+  t.after(() => overlay.destroy())
+  await new Promise(r => setTimeout(r, 10))
+  doc.activeElement = canvas
+  for (const type of ['mousedown', 'mouseup']) canvas.dispatch(type, { target: canvas, button: 2, ctrlKey: false, clientX: 90, clientY: 90 })
+  for (const type of ['mousedown', 'mouseup']) canvas.dispatch(type, { target: canvas, button: 0, ctrlKey: false, clientX: 30, clientY: 140 })
+  const key = makeKeyEvent(canvas, { key: 'z', keyCode: 90 })
+  doc.dispatch('keydown', key, true)
+  assert.equal(key.stopped, true, 'the engine does not get it')
+  assert.equal(doc.activeElement, overlay.element)
+  await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual(committed, ['z'])
 })
 
 test('normal left-click focus handoff still intercepts rapid printable key and preserves Chinese IME composition', async (t) => {

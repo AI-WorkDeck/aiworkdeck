@@ -16,7 +16,7 @@
   截停这三个键，免得工作台自己的快捷键（document 捕获段）先把它吃掉。
 -->
 <template>
-  <div class="awd-dlg-mask awd-scrim" :class="{ 'awd-dlg-mask--clear': clearBackdrop }" @mousedown="onMaskDown">
+  <div v-document-mask class="awd-dlg-mask awd-scrim" :class="{ 'awd-dlg-mask--clear': clearBackdrop }" @mousedown="onMaskDown">
     <div
       ref="panel"
       class="awd-dlg"
@@ -124,11 +124,13 @@
 </template>
 
 <script>
+import { documentMask } from '@/utils/outsidePress.js'
 import { resolveDialogKey } from '@/utils/dialogCore.js'
 
 let uid = 0
 
 export default {
+  directives: { documentMask },
   name: 'AwdDialog',
   props: {
     kind: { type: String, default: 'modal' },
@@ -180,11 +182,15 @@ export default {
     try { this.restoreFocusTo = document.activeElement } catch (e) { /* ignore */ }
     window.addEventListener('keydown', this.onKeydown, true)
     document.addEventListener('focusin', this.onFocusIn, true)
-    this.$nextTick(() => this.focusInitial())
+    if (this.$el.inert) {
+      this.$el.addEventListener('awd-mask-ready', () => this.focusInitial(), { once: true })
+      this.$el.addEventListener('awd-mask-failed', () => this.cancel(), { once: true })
+    } else this.$nextTick(() => this.focusInitial())
   },
   beforeUnmount() {
     window.removeEventListener('keydown', this.onKeydown, true)
     document.removeEventListener('focusin', this.onFocusIn, true)
+    if (documentMask.restores(this.$el)) return
     const prev = this.restoreFocusTo
     // 队列里下一个对话框会自己抢焦点；这里只在它是最后一个时把焦点还回去
     setTimeout(() => {
@@ -227,7 +233,7 @@ export default {
       return [...panel.querySelectorAll('button, input')].filter((n) => !n.disabled)
     },
     onKeydown(e) {
-      if (this.closed) return
+      if (this.closed || this.$el?.inert) return
       const panel = this.$refs.panel
       const active = document.activeElement
       const focusOnButton = !!(active && active.tagName === 'BUTTON' && panel && panel.contains(active))
@@ -265,7 +271,9 @@ export default {
       if (e.target !== e.currentTarget) return
       // 点遮罩不抢走焦点；选项表点遮罩 = 取消（与 uni 原生一致），确认框不响应
       e.preventDefault()
-      if (this.kind === 'sheet') this.cancel()
+      if (this.kind !== 'sheet') return
+      this.restoreFocusTo = null // clicked away: not back to the button that opened it (modalEscape.js)
+      this.cancel()
     },
     finish(result) {
       if (this.closed) return

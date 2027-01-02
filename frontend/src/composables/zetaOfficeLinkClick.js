@@ -18,7 +18,7 @@ export function attachDocumentLinkClicks({ canvas, execute, send, cursorContext 
     if (ev.type === 'mousedown') {
       generation++
       down = ev.button === 0 && !ev.shiftKey && !ev.altKey
-        ? { x: ev.clientX, y: ev.clientY, metaKey: ev.metaKey, ctrlKey: ev.ctrlKey, generation, trusted: ev.isTrusted === true } : null
+        ? { x: ev.clientX, y: ev.clientY, metaKey: ev.metaKey, ctrlKey: ev.ctrlKey, generation, trusted: ev.isTrusted === true || ev.awdReplayed === true } : null
     }
     const d = down
     // Capture before Qt's canvas listeners. A modified click is a normal

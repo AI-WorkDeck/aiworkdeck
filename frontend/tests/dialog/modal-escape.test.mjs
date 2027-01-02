@@ -128,6 +128,18 @@ test('focus is left alone when something else took it, or the trigger is gone', 
   assert.equal(document.activeElement, body)
 })
 
+test('closed by a click on its mask: the focus stays where the click was made; by Escape or its own button it goes back', async () => {
+  const input = (type, target) => { for (const fn of [...listeners]) fn({ type, target, key: '' }) }
+  for (const [press, back] of [[el => input('pointerdown', el), false], [() => input('pointerdown', {}), true], [() => esc(), true],
+    [el => { input('pointerdown', el); input('keydown', {}) }, true]]) {
+    const trigger = button('Tags'), el = open(() => {}, trigger)
+    document.activeElement = body
+    press(el); close(el)
+    await tick()
+    assert.equal(document.activeElement === trigger, back, String(press))
+  }
+})
+
 test('updated() swaps the handler', () => {
   const calls = []
   const el = open(() => calls.push('old'))

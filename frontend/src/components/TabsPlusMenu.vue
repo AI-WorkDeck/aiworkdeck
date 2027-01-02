@@ -2,10 +2,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- D30：标签栏末尾「＋」的小菜单。原先「＋」直接在磁盘上复制当前文档，律师不会这么理解「＋」；
      现在只提供新建 Word / Excel / PowerPoint 与新浏览器标签，「创建副本」留在资源管理器右键菜单。
-     交互与样式同 ExplorerCreateMenu（遮罩关闭、方向键/Home/End/Enter/Esc、关闭后焦点还给「＋」）。 -->
+     交互与样式同 ExplorerCreateMenu（遮罩关闭、方向键/Home/End/Enter/Esc、关闭后焦点还给「＋」，点外面关的不还）。 -->
 <template>
   <div v-if="visible" class="tabs-plus-layer" @mousedown.stop @click.stop @contextmenu.prevent.stop>
-    <div class="tabs-plus-mask" @click="close()"></div>
+    <div class="tabs-plus-mask" v-awd-outside @click="close(false)"></div>
     <div ref="menu" class="tabs-plus-menu awd-float" role="menu" :aria-label="$t('workbench.plusMenu.aria')"
       :style="{ left: position.x + 'px', top: position.y + 'px' }" @keydown.stop="onKey">
       <div v-for="item in items" :key="item.key" role="menuitem" tabindex="-1" :data-key="item.key" @click="choose(item.key)">
@@ -101,7 +101,8 @@ export default {
 </script>
 
 <style scoped>
-.tabs-plus-layer { position: fixed; inset: 0; z-index: 2200; }
+.tabs-plus-layer { position: fixed; inset: 0; z-index: 2200; pointer-events: none; }
+.tabs-plus-layer > * { pointer-events: auto; }
 .tabs-plus-mask { position: absolute; inset: 0; }
 .tabs-plus-menu {
   position: fixed; min-width: 200px; max-width: calc(100vw - 16px); padding: 4px;

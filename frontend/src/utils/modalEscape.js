@@ -14,8 +14,12 @@
 //   reaching the modal under it.
 // - An AwdDialog (.awd-dlg-mask) opened over a modal handles Esc itself: this listener yields.
 // - Esc while an IME is composing belongs to the IME.
-// - On unmount, focus goes back to the trigger only when nothing else took it (same rule as
+// - Closed by a click on its mask: the click was made outside, focus stays there. Back on the trigger, the keys
+//   meant for the document would go to that button without a word (dev-board#3203).
+// - Otherwise, on unmount, focus goes back to the trigger only when nothing else took it (same rule as
 //   AwdDialog.vue), so a dialog that opens the next dialog keeps its focus.
+
+import { documentMask } from './outsidePress.js'
 
 const stack = []
 let listening = false
@@ -34,6 +38,18 @@ export function onModalKeydown(e) {
   top.onEscape()
 }
 
+// what the user did last: pressed on the mask of an open modal, or anything else
+let pressedMask = null
+function onInput(e) { pressedMask = e.type === 'pointerdown' && e.target?.__awdModal ? e.target : null }
+
+function listen(on) {
+  const how = on ? 'addEventListener' : 'removeEventListener'
+  window[how]('keydown', onInput, true)
+  window[how]('keydown', onModalKeydown, true)
+  window[how]('pointerdown', onInput, true)
+  listening = on
+}
+
 function restoreFocus(trigger) {
   setTimeout(() => {
     try {
@@ -45,26 +61,33 @@ function restoreFocus(trigger) {
 }
 
 export const vAwdModal = {
+  beforeMount: documentMask.beforeMount,
   mounted(el, binding) {
     if (binding.value === false) return
+    el.addEventListener?.('awd-mask-failed', () => {
+      if (typeof el.__awdModal?.onEscape === 'function') el.__awdModal.onEscape()
+    }, { once: true })
+    documentMask.mounted(el)
     let trigger = null
     try { trigger = document.activeElement } catch (e) { /* ignore */ }
     const entry = { el, onEscape: binding.value, trigger }
     el.__awdModal = entry
     stack.push(entry)
-    if (!listening) { window.addEventListener('keydown', onModalKeydown, true); listening = true }
+    if (!listening) listen(true)
   },
   updated(el, binding) {
     if (el.__awdModal) el.__awdModal.onEscape = binding.value
   },
   beforeUnmount(el) {
+    const returning = documentMask.restores(el)
+    documentMask.beforeUnmount(el)
     const entry = el.__awdModal
     if (!entry) return
     const i = stack.indexOf(entry)
     if (i >= 0) stack.splice(i, 1)
     delete el.__awdModal
-    if (!stack.length && listening) { window.removeEventListener('keydown', onModalKeydown, true); listening = false }
-    restoreFocus(entry.trigger)
+    if (!stack.length && listening) listen(false)
+    if (!returning && pressedMask !== el) restoreFocus(entry.trigger)
   },
 }
 

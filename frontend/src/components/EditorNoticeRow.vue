@@ -142,10 +142,11 @@ export default {
 .enr .enr-body :deep(.libre-disk-conflict), .enr .enr-body :deep(.libre-text-loss) { order: -3; }
 .enr .enr-body :deep(.libre-office-loss) { order: -2; }
 .enr .enr-body :deep(.libre-input-error) { order: -1; }
+.enr .enr-body :deep(.libre-engine-notice.is-info) { order: -1; }
 .enr .enr-body :deep(.libre-engine-silent) { order: -3; } /* after .libre-input-error, which it also is; before the two above, which come later in the editor */
 .enr .enr-body :deep(.libre-author-prompt) { order: 1; }
 
-/* above the review overview (30) and the canvas notices (28), below the toolbar's own menus (40) */
+/* above the review overview (30), below the toolbar's own menus (40) */
 .enr .enr-body.is-panel { position: absolute; top: 100%; inset-inline: 0; z-index: 32; display: flex; flex-direction: column; box-sizing: border-box;
   max-height: min(320px, 50vh); overflow-y: auto; background: var(--awd-surface); border-bottom: 1px solid var(--awd-border); box-shadow: var(--awd-shadow-md); }
 .enr .enr-body.is-panel > :deep(*) { flex: none; }

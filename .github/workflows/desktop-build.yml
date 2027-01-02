@@ -194,6 +194,9 @@ jobs:
         working-directory: frontend
         # PowerShell can hide a failed npm build when the next npm command succeeds.
         shell: bash
+        env:
+          # Test builds count the keys that reach the editor (desktop.log, type editor-keys; dev-board#3203).
+          VITE_EDITOR_KEY_COUNTS: ${{ !startsWith(github.ref, 'refs/tags/') && inputs.build_profile != 'clean' && '1' || '' }}
         run: |
           npm ci
           npm run build:h5
@@ -317,6 +320,10 @@ jobs:
         working-directory: desktop
         timeout-minutes: 2
         run: npm run test:webrtc-no-listen
+      - name: A plugin page's field gets what is typed (dev-board#3203)
+        working-directory: desktop
+        timeout-minutes: 12
+        run: npm run test:plugin-field-focus
       - name: Upload runtime compatibility evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -217,6 +217,7 @@ function preloadBridge(argv, ipcRenderer = {}, processExtra = {}) {
   let bridge
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../preload/preload.js'), 'utf8'), {
     process: { argv, platform: 'win32', isMainFrame: true, ...processExtra },
+    window: { addEventListener() {} }, document: { addEventListener() {} }, // sub-frames listen for presses
     require: name => {
       assert.equal(name, 'electron')
       return {

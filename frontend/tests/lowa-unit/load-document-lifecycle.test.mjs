@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 const worker = fs.readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
 const method = worker.slice(worker.indexOf('  load_document(p) {'), worker.indexOf('  // [Track E] export the current document'))
+const setInputHeld = worker.slice(worker.indexOf('function setInputHeld(held) {'), worker.indexOf('function inputHeldRefuses('))
 function harness({ failLoad = false, same = false, failClose = false, failFileLoad = false, failWrite = false, embedded = false } = {}) {
   const calls = []
   const old = { getCurrentController: () => 'old-controller', setPropertyValue() {},
@@ -16,6 +17,7 @@ function harness({ failLoad = false, same = false, failClose = false, failFileLo
   }
   const loaded = same ? old : { getCurrentController: () => 'new-controller', setPropertyValue() {} }
   const context = {
+    inputHeldModel: null, post: (type, data) => calls.push([type, data.held]),
     formatReadOnlyModel: null, formatReadOnlyReason: '', officeFileExtension, embeddedOfficeReadOnlyReason: () => embedded ? 'embedded' : '', xModel: old, ctrl: 'old-controller', docSeq: 0, slideShowViewState: null, humanAuthor: '', IMPORT_FILTERS: { docx: 'docx' },
     standInScriptFonts: { eastAsia: ['CharFontNameAsian', 'old-stand-in'] }, statedDocx: { of: 'old' },
     css: { ucb: { SimpleFileAccess: { create: () => ({ exists: () => false, writeFile() { if (failWrite) throw Error('memfs') } }) } },
@@ -30,7 +32,7 @@ function harness({ failLoad = false, same = false, failClose = false, failFileLo
     resetRevisionView: () => calls.push(['ready', context.xModel === loaded]),
   }
   context.loadOfficeComponent = (...args) => context.desktop.loadComponentFromURL(...args)
-  const run = vm.runInNewContext(`({ ${method} }).load_document`, context)
+  const run = vm.runInNewContext(`${setInputHeld}; ({ ${method} }).load_document`, context)
   return { run, old, loaded, context, calls }
 }
 test('successful replacement closes the old model only after the new model is ready', () => {
@@ -139,6 +141,23 @@ test('failed reload and author-only updates retain the current read-only guard',
     assert.equal(h.context.formatReadOnlyModel,h.old)
     assert.equal(h.context.formatReadOnlyReason,'embedded')
   }
+})
+
+test('reloaded before the click: typing stays refused, except on a blank or read-only document', () => {
+  for (const [params, held] of [[{ bytes: [1], name: 'same.docx' }, true], [{ blank: true }, false], [{ bytes: [80, 75, 1], name: 'macro.docm' }, false]]) {
+    const h = harness()
+    h.context.inputHeldModel = h.old
+    assert.equal(h.run(params).success, true)
+    assert.equal(h.context.xModel, h.loaded)
+    assert.equal(h.context.inputHeldModel, held ? h.loaded : null, JSON.stringify(params))
+    assert.deepEqual(h.calls.filter(c => c[0] === 'input-held'), [['input-held', held]])
+  }
+})
+test('an ordinary reload does not ask for a click', () => {
+  const h = harness()
+  h.run({ bytes: [1], name: 'same.docx' })
+  assert.equal(h.context.inputHeldModel, null)
+  assert.equal(h.calls.some(c => c[0] === 'input-held'), false)
 })
 
 test('a name without an extension keeps the legacy editable DOCX default', () => {

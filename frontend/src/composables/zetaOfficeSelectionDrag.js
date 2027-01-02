@@ -116,7 +116,7 @@ const IDLE_WAIT_MS = 2000
 /**
  * Attach Word-style selected-text drag-and-drop move behavior to the LOWA canvas.
  */
-export function attachSelectionDrag({ canvas, execute, whenIdle, onAfterDrop, onLog, idleWaitMs = IDLE_WAIT_MS } = {}) {
+export function attachSelectionDrag({ canvas, execute, whenIdle, hold, onAfterDrop, onLog, idleWaitMs = IDLE_WAIT_MS } = {}) {
   if (!canvas || typeof execute !== 'function') {
     return {
       updateFromCursorRaw() {},
@@ -260,6 +260,7 @@ export function attachSelectionDrag({ canvas, execute, whenIdle, onAfterDrop, on
 
   function onMouseDown(ev) {
     if (disposed || forwarded.has(ev) || ev.target !== canvas) return
+    dragState = null // one given up, whose release never came
     pointerDown = true
     selectionPointer = ev.button === 0 && !ev.ctrlKey && !ev.metaKey ? { x: ev.clientX, y: ev.clientY } : null
     clearTimeout(refreshTimer)
@@ -302,6 +303,7 @@ export function attachSelectionDrag({ canvas, execute, whenIdle, onAfterDrop, on
     }
     ev.preventDefault()
     ev.stopImmediatePropagation()
+    if (dragState.cancelled) return
     dragState.lastX = ev.clientX
     dragState.lastY = ev.clientY
     if (!dragState.dragging && Math.hypot(ev.clientX - dragState.downX, ev.clientY - dragState.downY) >= 5) {
@@ -339,6 +341,8 @@ export function attachSelectionDrag({ canvas, execute, whenIdle, onAfterDrop, on
     hideIndicator()
     ev.preventDefault()
     ev.stopImmediatePropagation()
+    // given up, or let go where nobody saw it: the text stays where it is
+    if (state.cancelled || (ev.awdMissed && state.dragging)) return
 
     const upX = Number.isFinite(ev.clientX) ? ev.clientX : state.lastX
     const upY = Number.isFinite(ev.clientY) ? ev.clientY : state.lastY
@@ -357,7 +361,7 @@ export function attachSelectionDrag({ canvas, execute, whenIdle, onAfterDrop, on
     }
 
     cachedSelectionBoxes = []
-    ;(async () => {
+    const move = (async () => {
       try {
         const stashed = await execute('stash_selection_for_drag', {})
         if (!stashed || !stashed.success) {
@@ -378,6 +382,7 @@ export function attachSelectionDrag({ canvas, execute, whenIdle, onAfterDrop, on
         if (typeof onLog === 'function') onLog('selection drag error: ' + (err && err.message || err))
       }
     })()
+    if (typeof hold === 'function') hold(move) // what is typed next goes where the text was dropped
   }
 
   function onWheel(ev) {
@@ -396,21 +401,21 @@ export function attachSelectionDrag({ canvas, execute, whenIdle, onAfterDrop, on
     }
   }
 
-  function onKeyDown() {
-    if (dragState) {
-      dragState = null
-      hideIndicator()
-    }
+  // Esc gives up a drag. Any other key was typed after this press: the click it may still become must not be lost.
+  function onKeyDown(ev) {
+    if (dragState && dragState.dragging && ev.key === 'Escape') cancelDrag()
     cachedSelectionBoxes = []
+  }
+  // The engine never had this press, so the rest of the gesture is nobody's.
+  function cancelDrag() {
+    dragState.cancelled = true
+    hideIndicator()
   }
 
   function onBlur() {
     pointerDown = false
     selectionPointer = null
-    if (dragState) {
-      dragState = null
-      hideIndicator()
-    }
+    if (dragState && dragState.dragging) cancelDrag()
   }
 
   const viewportKey = () => {

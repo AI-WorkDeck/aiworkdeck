@@ -11,7 +11,7 @@ import { saveWithin } from '../../src/utils/engineWatch.js'
 const barriers = { ...checkpointBarriers, saveWithin }
 import { observeLocalContentBackend } from '../../src/utils/localContentProtocol.js'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { confirmOfficeDraft } from '../../src/utils/officeLossDecision.js'
@@ -24,6 +24,10 @@ const source = readFileSync(process.env.LIBRE_EDITOR_SOURCE || new URL('../../sr
 const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
   .replace(/^import OfficeNavigation .*$/m, 'const OfficeNavigation = {}')
   .replace(/^import .*$/gm, '').replace(/export default \{/, 'return {')
+
+// No editor here is ever closed: stop asking the engine about typed keys, or the process never ends.
+const vms = []
+after(() => { for (const vm of vms) { clearTimeout(vm._typingProbeTimer); vm._typing = null } })
 
 // guest(msg, emit): the fake editor page; emit(m) delivers a lo-relay message to the host asynchronously, in order.
 function makeVm(guest, extra = {}) {
@@ -47,6 +51,7 @@ function makeVm(guest, extra = {}) {
   Object.assign(vm, { appendLog() {}, scheduleAnchorCheck() {}, uploadBytes: async () => {}, noteViewPosition() {}, scheduleAutoSave() {} }, extra)
   vm.executor = createRelayExecutor(transport)
   vm.subscribeHostEvents(transport)
+  vms.push(vm)
   vm.__emit = emit // a guest message not tied to a command (an IME event)
   return vm
 }
@@ -1331,4 +1336,47 @@ test('2825 r4: Enter during a dirty final pending upload restores autosave after
   assert.equal(vm.calcCellEditing, false)
   assert.equal(vm.latestUnsaved, true)
   assert.equal(scheduled, 1, 'the committed cell gets an autosave after the final flush settles')
+})
+
+// ---- dev-board#3203: letters typed behind a click the engine has not confirmed wait in the editor page. The real queue
+// and the real settle step of editor-main.js; the engine is one port that answers in order.
+const pageSource = readFileSync(process.env.EDITOR_MAIN_SOURCE || new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
+const settleStep = new Function('overlay', 'inputOrder', 'ask', 'return async (action, params) => {' + pageSource.split('const runCommand = async (action, params, callOpts) => {')[1].split("    if (action === 'load_document'")[0] + '  return ask(action, params) }')
+const wait = ms => new Promise(r => setTimeout(r, ms))
+// late: the click reaches the engine that long after it was made; busy: the engine answers nothing for that long
+for (const [name, { late = 0, busy = 0, opts, saved }] of Object.entries({
+  'confirmed, closing': { opts: { final: true }, saved: true },
+  'click 600 ms late, closing': { late: 600, opts: { final: true }, saved: true },
+  'click 600 ms late, saving': { late: 600, opts: { timeoutMs: 10000 }, saved: true },
+  'click 600 ms late, saving with earlier changes': { late: 600, opts: { timeoutMs: 10000 }, saved: true, dirty: true },
+  'engine busy 800 ms, closing': { busy: 800, opts: { final: true }, saved: true },
+  'engine busy 800 ms, saving': { busy: 800, opts: { timeoutMs: 10000 }, saved: true },
+  'the click never comes, closing': { late: 1e9, opts: { final: true }, saved: false },
+  'the click never comes, saving': { late: 1e9, opts: { timeoutMs: 10000 }, saved: false },
+})) test('typed behind a click, ' + name + ': in the file, or the file stays open', async () => {
+  const { createInputOrder } = await import('../../src/composables/zetaOfficeInputOrder.js')
+  const on = {}, win = { addEventListener: (t, f) => { (on[t] ||= []).push(f) }, removeEventListener() {} }
+  const canvas = { ownerDocument: { defaultView: win }, addEventListener: (t, f) => { (on[t] ||= []).push(f) }, removeEventListener() {} }
+  const mouse = type => { for (const f of on[type] || []) f({ type, target: canvas, isTrusted: true, button: 0, buttons: 1, clientX: 5, clientY: 5, detail: 1, timeStamp: performance.now(), preventDefault() {}, stopImmediatePropagation() {} }) }
+  let port = Promise.resolve(), text = '', inFile = null, changed = false, clicks = 0, emit
+  const engine = (action, p = {}) => (port = port.then(async () => {
+    await wait(2)
+    if (action === 'get_click_seen') return { success: true, count: clicks, missing: p.count > clicks ? 1 : 0, selected: false }
+    if (action === 'insert_at_cursor') { text += p.text; changed = true; emit({ type: 'modified' }); return { success: true } }
+    if (action === 'get_doc_kind') return { success: true, kind: 'writer', settled: true, changed }
+    if (action === 'export_document') { inFile = text; changed = false; return { success: true, bytes: [1] } }
+    return { success: true }
+  }))
+  const order = createInputOrder({ canvas, clickSeen: (count, points) => engine('get_click_seen', { count, points }), onWaiting: w => emit({ type: 'input-waiting', ...w }), onRefused: t => emit({ type: 'input-error', code: 'INPUT_NOT_TAKEN', refused: true, text: t }) })
+  const run = settleStep({ typedIn: async () => {} }, order, engine)
+  const vm = makeVm(async (msg, em) => { em(result(msg, await run(msg.action, msg.params))) }, { file: { id: 7, name: 'a.docx' }, docKind: 'writer', canWrite: true })
+  emit = vm.__emit
+  if (busy) port = wait(busy)
+  mouse('mousedown'); mouse('mouseup'); const timer = setTimeout(() => { clicks = 1 }, late)
+  await wait(late || busy ? 20 : 60)
+  for (const c of 'abc') { order.run(() => engine('insert_at_cursor', { text: c }), { action: 'insert_at_cursor', text: c }); await wait(5) }
+  const done = await vm.flushSave(opts)
+  if (saved) assert.deepEqual([done, inFile], [true, 'abc'])
+  else { assert.equal(done, false, 'not reported as saved'); assert.equal(inFile, null) }
+  clearTimeout(timer); order.destroy()
 })

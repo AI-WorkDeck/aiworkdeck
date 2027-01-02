@@ -47,6 +47,24 @@ test('selectionClientRects maps multi-line selection to upper, middle, and lower
   assert.equal(hitSelectionRects(500, 274, boxes), false)
 })
 
+test('typing between press and release on the selected text keeps the click; Esc gives a drag up and moves nothing', async (t) => {
+  const { window } = new JSDOM('<canvas id="qtcanvas"></canvas>', { pretendToBeVisual: true })
+  const canvas = window.document.getElementById('qtcanvas'), clicks = [], executed = []
+  canvas.getBoundingClientRect = () => surface
+  for (const type of ['mousedown', 'mouseup']) canvas.addEventListener(type, e => clicks.push(type + '@' + e.clientX))
+  const drag = attachSelectionDrag({ canvas, execute: async a => { executed.push(a); return a === 'get_cursor_rect' ? singleLineRaw : { success: true } } })
+  t.after(() => { drag.destroy(); window.close() })
+  const mouse = (type, x, buttons) => canvas.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: 225, button: 0, buttons, detail: 1 }))
+  const key = k => canvas.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true }))
+  drag.updateFromCursorRaw(singleLineRaw)
+  mouse('mousedown', 195, 1); key('z'); mouse('mouseup', 195, 0)
+  assert.deepEqual(clicks, ['mousedown@195', 'mouseup@195'])
+  clicks.length = 0; drag.updateFromCursorRaw(singleLineRaw)
+  mouse('mousedown', 195, 1); mouse('mousemove', 400, 1); key('Escape'); mouse('mousemove', 420, 1); mouse('mouseup', 420, 0)
+  await new Promise(r => setTimeout(r, 20))
+  assert.ok(!executed.includes('stash_selection_for_drag')); assert.deepEqual(clicks, [])
+})
+
 test('attachSelectionDrag: dragging selected text outside selection stashes, clicks drop target, and completes move', async (t) => {
   const dom = new JSDOM('<div><canvas id="qtcanvas"></canvas></div>', { pretendToBeVisual: true })
   const { window } = dom
