@@ -716,6 +716,18 @@ test('a first page with no header of its own anywhere gets a blank one, which th
   assert.deepEqual([...early.matchAll(/r:id="(\w+)"/g)].map(m => m[1]), ['header1', 'awdBlank_header', 'footer1'])
 })
 
+test('a section that runs on in the one before gets no blank first-page footer, and the next one with a first page does', async () => {
+  const parts = { headers: { footer1: p(t('脚')), header1: p(t('丙')) } }, FIRST = '<w:titlePg/>', usual = '<w:footerReference w:type="default" r:id="footer1"/>'
+  const blanks = async (...list) => sectionsIn(await read((await shapeForEngine(await docx(list.map(([own, type], i) => i < list.length - 1 ? p(t('字'), section(own, type)) : p(t('字')) + section(own, type)).join(''), parts))).bytes)).map(one => one.includes('awdBlank_footer'))
+  const cover = [usual + A4 + FIRST], on = [A4 + FIRST, 'continuous'], next = [A4 + FIRST]
+  assert.deepEqual(await blanks(cover, on, next), [false, false, true])
+  assert.deepEqual(await blanks(cover, on, ['<w:headerReference w:type="default" r:id="header1"/>' + A4 + FIRST]), [false, false, true])
+  assert.deepEqual(await blanks(cover, on, on), [false, false, false])
+  assert.deepEqual(await blanks(cover, on, on, next, next), [false, false, false, true, false], 'taken over from there on')
+  assert.deepEqual(await blanks(cover, [LAND + FIRST, 'continuous'], next), [false, true, false], 'on other paper it is opened on a new page')
+  assert.deepEqual(await blanks([usual + A4], on, next), [false, true, false], 'so it is where the one before has no first page')
+})
+
 test('the first-page header and footer are opened behind the others, the header first', async () => {
   const headers = { header1: p(t('首')), header2: p(t('双')), footer1: p(t('脚')), footer2: p(''), footer3: p(t('双')) }
   const ref = (kind, type, id) => `<w:${kind}Reference w:type="${type}" r:id="${id}"/>`
