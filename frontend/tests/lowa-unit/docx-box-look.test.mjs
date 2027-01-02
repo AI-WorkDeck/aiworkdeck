@@ -68,9 +68,39 @@ test('a box without a name in its properties gets its direction back', () => {
   assert.match(restoreDirections(named.replace(' vert="vert"', '')), /<wps:cNvPr id="9" name=""\/>.*vert="vert"/)
 })
 
-// Broken or odd parts must not hold up opening or saving: four times the length may take about four times as long, not sixteen.
-test('long stretches of spaces and tags left open take time in proportion', () => {
-  const own = 'w:customMarkFollows="1"', reference = `<w:footnoteReference ${own} w:id="2"/>`, old = inner => `<v:group id="g"><w:txbxContent>${inner}`
+/** The milliseconds of processor time `times` calls take: waiting for other programs is not in it, as it is on the clock. */
+function cpu(work, xml, times = 1) {
+  const from = process.cpuUsage()
+  for (let i = 0; i < times; i++) work(xml)
+  const { user, system } = process.cpuUsage(from)
+  return (user + system) / 1000
+}
+
+/** Halfway between 16 and 256, as factors go. */
+const LINE = 64
+
+/**
+ * How many times as long a text sixteen times as long takes: about 16 where every letter is read once, 256 where the rest is
+ * read again from every tag. Four times the length is too little to tell: a text that no longer fits the nearest cache of the
+ * processor, or needs more room for the pattern's own notes, costs up to twice as much a letter, which made 4 into 6.5.
+ */
+function timesAsLong(work, text) {
+  const long = text(8000), short = text(500)
+  let least = Infinity // the first round is before the patterns are compiled, and the machine adds its own: the best of five
+  for (let round = 0; round < 5 && least >= LINE; round++) {
+    const once = cpu(work, long)
+    // From every one of 8000 tags to the end is at least 288 MB: no processor reads that in a millisecond.
+    if (once < 1) return 0
+    let times = 1, few
+    while ((few = cpu(work, short, times)) < 5) times *= 2
+    least = Math.min(least, once / (few / times))
+  }
+  return least
+}
+
+// Broken or odd parts must not hold up opening or saving: the time may grow with the length, not with its square.
+{
+  const own = 'w:customMarkFollows="1"', reference = `<w:footnoteReference ${own} w:id="2"/>`, old = inner => `<v:group id="g"><w:txbxContent>${inner}</v:group>`
   const looks = new Map([['p:字', [[1, '', '<w:caps/>', '']]], ['box:字', 'vert']]), signs = [restoreSigns, dropDoubled, xml => marksOf(xml, 'footnote'), xml => dropMarks('', xml, 'footnote')]
   const box = [looksOf, nameDirections, withoutDirections, restoreMargins, xml => restoreDirections(xml, looks), xml => restoreLetters(xml, looks), xml => restorePlace(xml, looks)]
   for (const [what, text, all] of [
@@ -79,19 +109,19 @@ test('long stretches of spaces and tags left open take time in proportion', () =
     ['open marks', n => ('<w:r>' + reference).repeat(n), signs],
     ['open runs', n => own + '<w:r><w:rPr>'.repeat(n), signs],
     ['open runs in a group', n => old('<w:p><w:t>字</w:t>' + '<w:r><w:rPr>'.repeat(n)), box],
-    ['open references', n => own + '<w:r><w:footnoteReference '.repeat(n), signs],
+    ['open references', n => own + '<w:r '.repeat(n) + '<w:r><w:footnoteReference '.repeat(n), signs],
     ['open copies', n => '<v:group>' + '<mc:Fallback>'.repeat(n) + '</v:group>', box],
     ['open groups', n => '<v:group '.repeat(n), box],
     ['open names', n => ' vert="<w:drawing><wpg:wgp>' + '<wp:docPr '.repeat(n) + '<wps:cNvPr '.repeat(n) + '_awdvert_vert', box],
     ['open properties', n => ' vert="_awdvert_<w:drawing>' + '<wps:bodyPr '.repeat(n) + '<a:xfrm '.repeat(n), box],
     ['open boxes', n => ' vert="_awdvert_' + '<w:drawing><wps:wsp>'.repeat(n), box],
-  ]) for (const [i, work] of all.entries()) {
-    // The best of several, so that a busy machine does not count.
-    const time = xml => Math.min(...Array.from({ length: 5 }, () => { const from = performance.now(); work(xml); return performance.now() - from }))
-    const [short, long] = [time(text(4000)), time(text(16000))]
-    assert.ok(long < Math.max(short, 0.5) * 6, `${what}, ${i}: ${short.toFixed(1)} ms, then ${long.toFixed(1)} ms`)
-  }
-})
+  ]) test(`long stretches of spaces and tags left open take time in proportion: ${what}`, () => {
+    for (const [i, work] of all.entries()) {
+      const longer = timesAsLong(work, text)
+      assert.ok(longer < LINE, `${what}, ${i}: ${longer.toFixed(0)} times as long for 16 times the text`)
+    }
+  })
+}
 
 const run = (inner, properties = '') => `<w:r>${properties && `<w:rPr>${properties}</w:rPr>`}${inner}</w:r>`
 

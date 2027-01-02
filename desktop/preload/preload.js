@@ -381,6 +381,12 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
   zetaoffice: {
     nativeDocxMaxBytes: Number.isSafeInteger(nativeDocxMaxBytes) && nativeDocxMaxBytes > 0 ? nativeDocxMaxBytes : null,
     getEditor: (options) => ipcRenderer.invoke('checkba:zetaoffice-editor', options),
+    // a key was pressed in the editor page with this webContents id; which key is not said
+    onEditorKey: (handler) => {
+      const listener = (_evt, id) => handler(id)
+      ipcRenderer.on('checkba:editor-key', listener)
+      return () => ipcRenderer.removeListener('checkba:editor-key', listener)
+    },
     nativeRequest: (sessionId, action, params) => ipcRenderer.invoke('checkba:native-editor-request', sessionId, action, params),
     nativeClose: (sessionId) => ipcRenderer.invoke('checkba:native-editor-close', sessionId),
     onNativeEvent: (sessionId, callback) => {

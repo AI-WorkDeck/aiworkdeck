@@ -1143,20 +1143,28 @@ public class AssignmentEngine {
         });
         var given = runner.givenAmounts(run);
         amounts.removeIf(x -> LateChargeAmounts.known(x, given));
-        if (sources == null || matterAmounts == null) cited.clear();   // 不知道给过它什么：不说
+        boolean unfinished = false;
+        if (sources == null || matterAmounts == null) {   // 不知道给过它什么（重启过、账记满了）：不点名，说没核对完
+            unfinished = cited.stream().anyMatch(x -> x.article() != null);
+            cited.clear();
+        }
         cited.removeIf(x -> LegalSourceCheck.known(x, sources, Map.of()));
-        if (amounts.isEmpty() && cited.isEmpty()) return "";
-        if (matterAmounts != null) {
+        if (amounts.isEmpty() && cited.isEmpty() && !unfinished) return "";
+        if (matterAmounts != null && !(amounts.isEmpty() && cited.isEmpty())) {
             MatterAmounts.Found found = matterAmounts.of(List.of(a.getProjectId()), java.time.Duration.ofSeconds(20), !amounts.isEmpty(), !cited.isEmpty());
             if (!found.clear()) amounts.clear();
-            if (!found.legalClear()) cited.clear();
             amounts.removeIf(x -> LateChargeAmounts.known(x, found.numbers()));
             cited.removeIf(x -> LegalSourceCheck.known(x, sources, found.legal()));
+            if (!found.legalClear()) {
+                unfinished |= cited.stream().anyMatch(x -> x.article() != null);
+                cited.clear();
+            }
         }
         String text = revision || e.body() == null || e.body().isBlank() ? e.did() : e.body();
         List<String> notes = new ArrayList<>();
         if (!amounts.isEmpty()) notes.add(AssignmentTexts.lateChargeNotice(text, LateChargeAmounts.named(amounts.stream())));
         if (!cited.isEmpty()) notes.add(AssignmentTexts.legalSourceNotice(text, LegalSourceCheck.named(cited), List.of()));
+        if (unfinished) notes.add(AssignmentTexts.legalCheckUnfinishedNotice(text));
         return String.join("\n", notes);
     }
 

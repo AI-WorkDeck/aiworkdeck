@@ -4,6 +4,7 @@ const test = require('node:test')
 const assert = require('node:assert')
 const path = require('path')
 const { createServiceManager, findFreePort, isPortOpen } = require('../main/services/service-manager')
+const { watchDatabaseNote, withDatabaseNote, databaseStopped, NOTE } = require('../main/services/database-note')
 
 // 用 node 自身起一个最小 HTTP 服务当"假服务"，验证 spawn/端口等待/停止全链路
 const FAKE_SERVICE = `
@@ -322,4 +323,73 @@ test('dev-board#2266 review: the pptx descriptor asks the backend in-use endpoin
   assert.strictEqual(await backendSaysInUse(ctx, 'pptx-runtime'), true, 'an error answer counts as busy')
   assert.strictEqual(await backendSaysInUse({ ports: { backend: 1 } }, 'pptx-runtime'), true, 'unreachable counts as busy')
   assert.strictEqual(await backendSaysInUse({ ports: {} }, 'pptx-runtime'), false, 'no backend in this process')
+})
+
+// dev-board#3130: a backend that has to copy the database first may need longer than the start limit.
+const LATE_SERVICE = (ms) => `setTimeout(() => { ${FAKE_SERVICE} }, ${ms})`
+const commandsOf = (...sources) => (ctx) => sources.map((source) => ({ cmd: process.execPath, args: ['-e', source],
+  env: { ...process.env, PORT: String(ctx.ports.fake) }, cwd: ctx.dataDir }))
+
+test('the start limit does not run while the service says it is working, and starts again after that', async (t) => {
+  const mgr = makeManager(t)
+  const until = Date.now() + 2500
+  let spawned = 0
+  mgr.register(fakeDescriptor({ startTimeoutMs: () => 1200, working: () => Date.now() < until,
+    commands: (ctx) => { spawned++; return commandsOf(LATE_SERVICE(3000))(ctx) }, moreCommandsAfterFailure: () => assert.fail('no other Java') }))
+  await mgr.allocatePorts()
+  const started = mgr.start('fake')
+  await new Promise((resolve) => setTimeout(resolve, 1800))
+  assert.ok(mgr.getLaunch('fake').deadline > Date.now(), 'requests held for the start see the longer limit too')
+  assert.equal((await started).ok, true)
+  assert.equal(spawned, 1)
+})
+
+test('a service that stopped working and does not answer is still ended at the limit', async (t) => {
+  const mgr = makeManager(t)
+  const begun = Date.now()
+  mgr.register(fakeDescriptor({ startTimeoutMs: () => 600, working: () => Date.now() < begun + 1000, commands: commandsOf('setInterval(() => {}, 1000)') }))
+  await mgr.allocatePorts()
+  await assert.rejects(mgr.start('fake'), /failed to start/)
+  assert.ok(Date.now() - begun >= 1200 && Date.now() - begun < 8000)
+  assert.equal(mgr.procs.has('fake'), false, 'nothing left running')
+})
+
+test('a service that ended on purpose is not started again with another command; one that crashed is', async (t) => {
+  for (const purpose of [true, false]) {
+    const mgr = makeManager(t)
+    let tried = 0
+    mgr.register(fakeDescriptor({ endedOnPurpose: (launch) => purpose && launch.startedAt <= Date.now(), commands: commandsOf('process.exit(1)'),
+      moreCommandsAfterFailure: (ctx) => { tried++; return commandsOf(FAKE_SERVICE)(ctx).map((c) => ({ ...c, cmd: 'node' })) } }))
+    await mgr.allocatePorts()
+    if (purpose) await assert.rejects(mgr.start('fake'), /failed to start/)
+    else assert.equal((await mgr.start('fake')).ok, true)
+    assert.equal(tried, purpose ? 0 : 1)
+  }
+})
+
+// dev-board#3130: with no space left on the disk neither the log nor the note can be written.
+test('a full disk: the output is still read, and says why the backend stopped and how much space is missing', async (t) => {
+  const fs = require('fs')
+  const dataDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'full-disk-'))
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }))
+  fs.mkdirSync(path.join(dataDir, 'logs', 'fake.log'), { recursive: true }) // opening the log fails
+  fs.writeFileSync(path.join(dataDir, NOTE), '') // there was no room for what should be in it
+  const mgr = createServiceManager({ packaged: true, resourcesPath: null, dataDir, projectRoot: dataDir })
+  t.after(() => mgr.stopAll())
+  const note = { at: 'x', file: '/data/local.mv.db', backupDir: '/data/database-backups', latestBackup: null, stopped: 'space', missingBytes: 3e8 }
+  const stops = `process.stdout.write('x'.repeat(300000) + '\\nAWD_DATABASE_NOTE ' + ${JSON.stringify(JSON.stringify(note))} + '\\n', () => process.exit(1))`
+  let source = stops, tried = 0
+  mgr.register(fakeDescriptor({ started: watchDatabaseNote, commands: (ctx) => commandsOf(source)(ctx), startTimeoutMs: () => 5000,
+    endedOnPurpose: (launch) => databaseStopped({ dir: dataDir, since: launch.startedAt }),
+    moreCommandsAfterFailure: () => { tried++; return [] } }))
+  await mgr.allocatePorts()
+  const failed = { state: 'failed', ok: false }
+  await assert.rejects(mgr.start('fake'), /failed to start/)
+  assert.equal(tried, 0)
+  assert.deepEqual(withDatabaseNote(failed, { dir: dataDir }).database,
+    { file: '/data/local.mv.db', backupDir: '', stopped: 'space', missingBytes: 3e8 })
+  source = 'process.exit(1)'
+  await assert.rejects(mgr.start('fake'), /failed to start/)
+  assert.equal(tried, 1)
+  assert.equal(withDatabaseNote(failed, { dir: dataDir }), failed, 'that was the start before')
 })
