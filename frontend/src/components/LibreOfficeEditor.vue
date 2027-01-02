@@ -860,10 +860,10 @@ export default {
       lines.push(this.$t(this.openNotice.savedBefore ? 'editor.openLoss.savedBeforeCheck' : 'editor.openLoss.originalKept'))
       if (this.openNoticeHoldsCopy) {
         // first: the single line of the notice row shows one sentence, and where the edits went is the newest
-        const warning = this.copyMayNotOpenText()
         lines.unshift(this.$t('editor.openLoss.copy', { name: this.textLossCopyName }),
-          ...(warning ? [warning] : []),
           ...(this.textLossPreviousName ? [this.$t('editor.textLoss.previousLeft', { previous: this.textLossPreviousName })] : []))
+        const warning = this.copyMayNotOpenText()
+        if (warning) lines.push(warning)
       }
       return lines
     },
