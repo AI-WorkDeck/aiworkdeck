@@ -222,6 +222,7 @@
         <text class="libre-not-applied-title">{{ $t('editor.textLoss.title') }}</text>
         <text class="libre-not-applied-reason" user-select>{{ textLossMessage() }}</text>
         <text v-for="(line, i) in textLossLines()" :key="i" class="libre-not-applied-reason libre-text-loss-line" user-select>{{ line }}</text>
+        <text v-if="copyMayNotOpenText()" class="libre-not-applied-reason" user-select>{{ copyMayNotOpenText() }}</text>
         <text v-if="textLossPreviousName" class="libre-not-applied-reason" user-select>{{ $t('editor.textLoss.previousLeft', { previous: textLossPreviousName }) }}</text>
       </view>
       <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="textLossCopyName = ''">×</button>
@@ -433,10 +434,12 @@ const FORCE_SAVE_DIRTY_AGE_MS = 10000
 // dev-board#2775: the open-time text check. The backend compares the engine's export of the file just opened (nothing
 // edited yet) with the file on disk and answers what a save would lose. A save waits for that answer; anything other
 // than a definite answer is 'none' (the backend then checks the save itself), never 'clean'.
-const OPEN_LOSS_KINDS = ['text', 'revision', 'comment', 'link', 'picture', 'toc']
-// Why a save went to a copy that Word may not open: reasons of a refused save
+const OPEN_LOSS_KINDS = ['text', 'revision', 'comment', 'link', 'picture', 'toc', 'mailMerge', 'date', 'control', 'chart', 'frame', 'wordArt', 'commentRef']
+// Kinds shown under another one's name.
+const OPEN_LOSS_NAMES = { commentRef: 'comment' }
+// Why a save went to a copy that Word may not open: kinds of the text check, and reasons of a refused save
 // (docxSaveGuard.js). Word opens a copy kept for any other reason, with less in it.
-const WORD_MAY_NOT_OPEN = ['emptyPicture']
+const WORD_MAY_NOT_OPEN = ['control', 'chart', 'date', 'commentRef', 'hugeDrawing', 'emptyPicture']
 const BASELINE_TIMEOUT_MS = 60000
 const BASELINE_GATE_MS = 65000 // the save never waits longer than this, whatever the check does
 // Files the engine hung on, died on or broke on in the open-time check (its export runs out of stack on some files, e.g.
@@ -850,10 +853,8 @@ export default {
           ...(this.revisionsNotShown ? [this.$t('editor.revisionsNotShown')] : [])]
       }
       if (!kinds.length && !this.openNotice) return this.revisionsNotShown ? [this.$t('editor.revisionsNotShown')] : []
-      const names = kinds.map(k => this.$t('editor.openLoss.kind.' + k))
-      const joiner = this.$t('editor.openLoss.joiner')
       // a loss with no name here (sections, dev-board#2775) is told all the same
-      const lines = [kinds.length ? this.$t('editor.openLoss.kinds', { kinds: names.join(joiner) }) : this.$t('editor.openLoss.unverified')]
+      const lines = [kinds.length ? this.$t('editor.openLoss.kinds', { kinds: this.openLossNames(kinds) }) : this.$t('editor.openLoss.unverified')]
       if (this.revisionsNotShown || kinds.includes('revision')) lines.push(this.$t('editor.openLoss.deletedMayShow'))
       // the answer came after a save had already written the file: say so and where the file as opened is
       lines.push(this.$t(this.openNotice.savedBefore ? 'editor.openLoss.savedBeforeCheck' : 'editor.openLoss.originalKept'))
@@ -861,6 +862,8 @@ export default {
         // first: the single line of the notice row shows one sentence, and where the edits went is the newest
         lines.unshift(this.$t('editor.openLoss.copy', { name: this.textLossCopyName }),
           ...(this.textLossPreviousName ? [this.$t('editor.textLoss.previousLeft', { previous: this.textLossPreviousName })] : []))
+        const warning = this.copyMayNotOpenText()
+        if (warning) lines.push(warning)
       }
       return lines
     },
@@ -6209,8 +6212,19 @@ export default {
       if (places.length) return this.$t(places.length >= 3 ? 'editor.textLoss.copySavedMore' : 'editor.textLoss.copySaved', { name, count: places.length }, places.length)
       const kinds = (this.openNotice?.kinds || this._baselineVerdict?.settled?.kinds || []).filter(k => OPEN_LOSS_KINDS.includes(k))
       if (!kinds.length) return this.$t('editor.textLoss.copySavedOpenUnnamed', { name })
-      const joiner = this.$t('editor.openLoss.joiner')
-      return this.$t('editor.textLoss.copySavedOpen', { name, kinds: kinds.map(k => this.$t('editor.openLoss.kind.' + k)).join(joiner) })
+      return this.$t('editor.textLoss.copySavedOpen', { name, kinds: this.openLossNames(kinds) })
+    },
+    openLossNames(kinds) {
+      const names = [...new Set(kinds.map(k => OPEN_LOSS_NAMES[k] || k))]
+      return names.map(k => this.$t('editor.openLoss.kind.' + k)).join(this.$t('editor.openLoss.joiner'))
+    },
+    // Said with the copy when Word may not open it; nothing for a copy that Word opens.
+    copyMayNotOpenText() {
+      const check = this._baselineVerdict
+      const kinds = [...this.textLossDifferences.map(d => d.kind), ...(this.openNotice?.kinds || check?.settled?.kinds || [])]
+      if (!kinds.some(k => WORD_MAY_NOT_OPEN.includes(k))) return ''
+      // a save that came before the answer has changed the original
+      return this.$t(this.openNotice?.savedBefore || check?.wroteFile ? 'editor.openLoss.copyMayNotOpenOnly' : 'editor.openLoss.copyMayNotOpen')
     },
     // One line per difference the server listed. The copy is the editor's saved result, not a clean version.
     textLossLines() {
@@ -6219,10 +6233,8 @@ export default {
         if (d.story === 'noteCount') return this.$t('editor.textLoss.notesChanged')
         if (d.story === 'fields') return this.$t('editor.textLoss.fieldsHeld')
         const place = this.$t('editor.textLoss.place.' + (places.includes(d.story) ? d.story : 'other'))
-        if (d.kind === 'toc') return this.$t('editor.textLoss.excerptGone', { place, before: this.$t('editor.openLoss.kind.toc') })
         const before = String(d.before || ''), after = String(d.after || '')
-        // dev-board#3201: dropped Word move marks have no excerpt (the paragraphs stay); name the kind.
-        if (d.kind === 'revision' && !before && !after) return this.$t('editor.textLoss.excerptGone', { place, before: this.$t('editor.openLoss.kind.revision') })
+        if (d.kind === 'toc' || (!before && !after && OPEN_LOSS_KINDS.includes(d.kind))) return this.$t('editor.textLoss.excerptGone', { place, before: this.openLossNames([d.kind]) })
         if (!after) return this.$t('editor.textLoss.excerptGone', { place, before })
         if (!before) return this.$t('editor.textLoss.excerptAdded', { place, after })
         return this.$t('editor.textLoss.excerpt', { place, before, after })

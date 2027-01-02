@@ -8,6 +8,8 @@ import { connectData, connectDataIn, dataNames, isDataName, releaseBindings } fr
 import { fieldCodeCheck, releaseFields, repairFieldStart, withoutFieldMarks } from './docxFieldText.js'
 import { isHeaderPart, headerWraps, withoutWrapMarks } from './docxHeaderWraps.js'
 import { numberingNames } from './docxFieldNames.js'
+import { controlKinds, ordinaryControls } from './docxControlKinds.js'
+import { dateNames, standardDates } from './docxDateControls.js'
 import { withoutDirections } from './docxBoxLook.js'
 import { CELL_PARTS, cellNames, cellRestorer, cellWatch, isCellName } from './docxCellMargins.js'
 import { isPageName, pageNames, pageRestorer, pageWatch } from './docxPageFormats.js'
@@ -196,7 +198,7 @@ function checkPart(entry, deadline, onTag, onText, onClose, onCdata) {
 
 // Capture only names, never retain the opened document's bytes: the parts whose XML
 // was already broken, the field codes that already had words in them, and the codes
-// of its index entries, numberings, page numbers, tables of contents and tables without cell margins. null means the
+// of its index entries, numberings, page numbers, tables of contents, tables without cell margins, date controls and the kinds of all controls. null means the
 // baseline could not be checked: a later save must not guess that damage is new.
 // Page number formats, those tables and the data of bound controls are read all the same, however long that takes, for without them a save
 // would change the numbers, lines and what is shown without a word: such a set is marked `unread`, and counts as null for the rest.
@@ -213,9 +215,11 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
     for (const entry of Object.values(zip.files)) {
       if (entry.dir || !corePart.test(entry.name)) continue
       const fields = fieldCodeCheck(), pages = pageWatch(), both = watchers(entry.name, pages, cells)
-      let listed = false // may a CDATA section hold the code of a table of contents
-      if (!await checkPart(entry, deadline, tag => { fields.onTag(tag); both.onTag(tag) }, text => { fields.onText(text); both.onText(text) }, both.onClose, text => { listed ||= /TOC|TOA|INDEX/i.test(text) })) inherited.add(entry.name)
+      let listed = false, dated = false, controls = false // may a CDATA section hold the code of a table of contents
+      if (!await checkPart(entry, deadline, tag => { fields.onTag(tag); both.onTag(tag); dated ||= tag.name === 'w:date'; controls ||= tag.name === 'w:sdtPr' }, text => { fields.onText(text); both.onText(text) }, both.onClose, text => { listed ||= /TOC|TOA|INDEX/i.test(text) })) inherited.add(entry.name)
       for (const place of [...fields.found(), ...fields.entries(entry.name)]) inherited.add(place)
+      if (dated) for (const control of dateNames(await entry.async('string'))) inherited.add(control)
+      if (controls) for (const kind of controlKinds(await entry.async('string'))) inherited.add(kind)
       if (isHeaderPart(entry.name)) for (const wrap of headerWraps(await entry.async('string'))) inherited.add(wrap)
       if (fields.numbered()) for (const place of numberingNames(entry.name, await entry.async('string'))) inherited.add(place)
       if (pages.paged()) paged.push(entry.name)
@@ -403,8 +407,14 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     return null
   }
   try {
-    const zip = await JSZip.loadAsync(bytes)
+    let zip = await JSZip.loadAsync(bytes)
     if (!zip.file('word/document.xml')) return result
+    // First of all, so that a copy kept by a refused save opens in Word too.
+    const names = Object.keys(zip.files), dated = await standardDates(await ordinaryControls(bytes, names, opened), names, opened)
+    if (dated !== bytes) {
+      result = { ...result, bytes: dated, size: dated.length }
+      zip = await JSZip.loadAsync(bytes = dated)
+    }
     if (!opened?.has(EMPTY_PICTURE) && await hasEmptyPicture(zip)) reason = 'emptyPicture'
     knownInvalid = true
     bytes = await releaseFields(zip, bytes, baseline, rewritten)

@@ -142,7 +142,7 @@ export default {
   "revisionsNotShown": "No se han podido mostrar algunos cambios registrados de este archivo. El texto eliminado o añadido puede verse en pantalla como texto normal. Tome como referencia lo que se ve en Word o WPS.",
   "openLoss": {
     "kinds": "Este archivo contiene elementos que el editor no puede conservar: {kinds}.",
-    "kind": { "text": "texto", "revision": "cambios con seguimiento", "comment": "comentarios", "link": "vínculos", "picture": "imágenes o dibujos", "toc": "números de capítulo del índice de contenido" },
+    "kind": { "text": "texto", "revision": "cambios con seguimiento", "comment": "comentarios", "link": "vínculos", "picture": "imágenes o dibujos", "toc": "números de capítulo del índice de contenido", "mailMerge": "configuración de combinación de correspondencia", "date": "controles de fecha", "control": "controles de contenido", "chart": "gráficos", "frame": "texto en marcos", "wordArt": "WordArt" },
     "joiner": ", ",
     "deletedMayShow": "Las eliminaciones e inserciones registradas pueden verse en pantalla como texto normal.",
     "originalKept": "El archivo original se mantiene sin cambios.",
