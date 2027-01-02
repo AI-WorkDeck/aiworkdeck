@@ -1608,7 +1608,7 @@ export default {
       })
     },
     // 后端回来的 activeProvider 不是官方通道也不是用户自己的 AI 账户（dev-board#2863）。
-    // '' 是还没拉到，不算旧设置。
+    // '' 是还没拉到，或者没人选过（后端不把内置默认值当成选择，dev-board#2654），不算旧设置。
     legacyProvider() {
       const p = this.form.ai.activeProvider
       return !!p && p !== 'AWD_CLOUD' && p !== 'OWN_ACCOUNT'
