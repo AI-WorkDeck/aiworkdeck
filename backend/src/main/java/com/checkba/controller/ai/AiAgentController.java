@@ -62,6 +62,9 @@ public class AiAgentController {
     private com.checkba.service.pack.LocalServiceStarter starter = com.checkba.service.pack.LocalServiceStarter.NONE;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.own.ConversationAiAccountService conversationAiAccountService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     @org.springframework.beans.factory.annotation.Qualifier("taskExecutor")
     private java.util.concurrent.Executor taskExecutor;
 
@@ -274,8 +277,17 @@ public class AiAgentController {
         } catch (com.checkba.service.ai.InlineContentCache.CacheMiss e) {
             return inlineContentCacheMiss();
         }
+        com.checkba.service.ai.own.OwnAiConversationScope.Binding ownBinding = conversationAiAccountService == null
+                ? com.checkba.service.ai.own.OwnAiConversationScope.Binding.fromStored(request.getOwnAccountProvider())
+                : conversationAiAccountService.resolveOrBindForTurn(
+                        request.getConversationId(), userId, request.getOwnAccountProvider());
         try {
-            chatTurnGuard.requireConsentAndPayment(request, userId);
+            if (ownBinding != null) {
+                com.checkba.service.ai.own.OwnAiConversationScope.run(ownBinding,
+                        () -> chatTurnGuard.requireConsentAndPayment(request, userId));
+            } else {
+                chatTurnGuard.requireConsentAndPayment(request, userId);
+            }
         } catch (com.checkba.service.account.AccountException e) {
             // 旧版插件不看 200 回包里的 code，会一直等下去；它认 SSE 的 error，所以同一句话也从那条路发（dev-board#2650）。
             // 会话里还有别的回合在跑时不发：旧窗格会把它当成那一回合的终态。refused 让新窗格忽略它（以回包为准）
@@ -1098,6 +1110,8 @@ public class AiAgentController {
         private String submissionMode;
         /** Reasoning level the user picked for the model (low/medium/high); null = automatic. */
         private String reasoningEffort;
+        /** Optional per-conversation AI account override ("official" or an OwnAiProvider id). */
+        private String ownAccountProvider;
         /** Optional idempotency key scoped to conversation + authenticated user. */
         private String clientRequestId;
 
@@ -1173,6 +1187,8 @@ public class AiAgentController {
         public void setSubmissionMode(String submissionMode) { this.submissionMode = submissionMode; }
         public String getReasoningEffort() { return reasoningEffort; }
         public void setReasoningEffort(String reasoningEffort) { this.reasoningEffort = reasoningEffort; }
+        public String getOwnAccountProvider() { return ownAccountProvider; }
+        public void setOwnAccountProvider(String ownAccountProvider) { this.ownAccountProvider = ownAccountProvider; }
         public String getClientRequestId() { return clientRequestId; }
         public void setClientRequestId(String clientRequestId) { this.clientRequestId = clientRequestId; }
     }

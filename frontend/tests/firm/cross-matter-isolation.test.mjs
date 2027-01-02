@@ -3,6 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createConversationOwnAiStore } from '../../src/utils/conversationOwnAi.js'
 import {
   isMatterTab,
   matterKey,
@@ -159,15 +160,51 @@ test('跨案件并排：AI 上下文（当前文档与选区）按案件严格�
   }
 })
 
-test('事项 735 预留接口：AiAccountSwitch 暴露按对话选择/切换自有 AI 账号的干净契约', () => {
+test('事项 735 + 920 端到端接线：AiAccountSwitch 按对话持久化切换且跨案件副栏严格隔离', async () => {
   const src = readFileSync(new URL('../../src/components/firm/AiAccountSwitch.vue', import.meta.url), 'utf8')
   assert.match(src, /\bconversationId\s*:/)
   assert.match(src, /\bselectedProvider\s*:/)
+  assert.match(src, /\bselectedProblem\s*:/)
   assert.match(src, /\bonPick\s*:/)
   assert.match(src, /emits:\s*\[[^\]]*'select'/)
 
   const chatSrc = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
   assert.match(chatSrc, /<AiAccountSwitch[^>]*:conversation-id="currentConversationId"/)
+  assert.match(chatSrc, /:selected-provider="conversationSelectedProvider"/)
+  assert.match(chatSrc, /:on-pick="pickConversationAiAccount"/)
+  assert.match(chatSrc, /ownAccountProvider\s*:/)
+
+  // 运行时隔离：主栏案件 A（conv-A）、同案对话 B（conv-B）与并排副栏案件 C（conv-C）互不串台
+  const serverDb = new Map([
+    ['conv-A', { conversationId: 'conv-A', bound: true, provider: 'deepseek', effectiveProvider: 'deepseek', inherited: false, problem: null }],
+    ['conv-B', { conversationId: 'conv-B', bound: true, provider: null, effectiveProvider: null, inherited: false, problem: null }],
+    ['conv-C', { conversationId: 'conv-C', bound: true, provider: 'claude-plan', effectiveProvider: 'claude-plan', inherited: false, problem: 'signed_out' }],
+  ])
+  const store = createConversationOwnAiStore({
+    getBinding: async id => serverDb.get(id) || { conversationId: id, bound: false, provider: null, effectiveProvider: null, inherited: true, problem: null },
+    setBinding: async (id, provider) => {
+      const next = { conversationId: id, bound: true, provider: provider || null, effectiveProvider: provider || null, inherited: false, problem: null }
+      serverDb.set(id, next)
+      return next
+    },
+  })
+
+  await Promise.all([store.load('conv-A'), store.load('conv-B'), store.load('conv-C')])
+  assert.equal(store.overrideOf('conv-A'), 'deepseek')
+  assert.equal(store.overrideOf('conv-B'), 'official')
+  assert.equal(store.overrideOf('conv-C'), 'claude-plan')
+  assert.equal(store.problemOf('conv-C'), 'signed_out')
+
+  // 切换 conv-A 为 claude，绝不影响同案 conv-B 或并排副栏案件 conv-C
+  await store.pick('conv-A', 'claude')
+  assert.equal(store.overrideOf('conv-A'), 'claude')
+  assert.equal(store.overrideOf('conv-B'), 'official')
+  assert.equal(store.overrideOf('conv-C'), 'claude-plan')
+  assert.equal(store.problemOf('conv-C'), 'signed_out')
+
+  // 新建对话先选账户再落库（seed）
+  store.seed('conv-new-1', 'deepseek')
+  assert.equal(store.overrideOf('conv-new-1'), 'deepseek')
 })
 
 test('跨案件防泄密（B2）：handleAiDrop 严拒副栏案件 B 生成文件卡片或标签拖入主栏案件 A', () => {

@@ -507,8 +507,14 @@ public class AgentOrchestrator {
         // 轮次开头建的 AppLanguageScope 不跟过来，工具结果里的 LangText 就退回全局 app.language。
         // 请求没带语言（桌面端）时 run(null) 沿用外层，行为不变。
         String lang = guard.originalRequest == null ? null : guard.originalRequest.getAppLanguage();
-        com.checkba.service.AppLanguageScope.run(lang, () -> com.checkba.service.trial.TrialTurnScope.run(
+        com.checkba.service.ai.own.OwnAiConversationScope.Binding ownBinding = guard.ownAccountBinding;
+        Runnable scoped = () -> com.checkba.service.AppLanguageScope.run(lang, () -> com.checkba.service.trial.TrialTurnScope.run(
                 guard.platformUsed, () -> PlatformTurnScope.run(tag, body)));
+        if (ownBinding != null) {
+            com.checkba.service.ai.own.OwnAiConversationScope.run(ownBinding, scoped);
+        } else {
+            scoped.run();
+        }
     }
 
     private <T> T boundedAttachmentRead(RunGuard guard, java.util.function.Supplier<T> read,
@@ -656,6 +662,8 @@ public class AgentOrchestrator {
         private final StringBuilder recoveryContent = new StringBuilder();
         /** 刚过价格闸的付费工具只能花哪个账户的余额；null = 不限（见 PaidCallScope，dev-board#2827）。 */
         String checkedPayer;
+        /** 本轮锁定的按对话自有 AI 绑定（null = 沿用全局设置；OFFICIAL = 官方 AI；provider = 指定自有账户）。 */
+        volatile com.checkba.service.ai.own.OwnAiConversationScope.Binding ownAccountBinding;
         /** 选择器里选的模型（可为 auto）：交办确认卡按它定模型（dev-board#2817）。 */
         volatile String requestedModelId;
         /** X39：续写时被续上的那条回答的干净正文（去掉中断标记），作为本轮落库内容的前缀。 */
@@ -4427,6 +4435,7 @@ public class AgentOrchestrator {
             guard = beginRun(request.getConversationId());
             guard.userId = userId;
             guard.originalRequest = request;
+        guard.ownAccountBinding = resolveTurnOwnAiBinding(request, userId);
         }
         launchTurn(request, userId, guard);
     }
@@ -4439,6 +4448,23 @@ public class AgentOrchestrator {
     /** "Ask before official AI makes an image" (dev-board#2863). Absent in hand-built tests: nothing is asked, the tools refuse. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.own.OwnAiRouting ownAiRouting;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.own.ConversationAiAccountService conversationAiAccountService;
+
+    void setConversationAiAccountServiceForTest(com.checkba.service.ai.own.ConversationAiAccountService service) {
+        this.conversationAiAccountService = service;
+    }
+
+    private com.checkba.service.ai.own.OwnAiConversationScope.Binding resolveTurnOwnAiBinding(
+            AiAgentController.AgentChatRequest request, Long userId) {
+        if (request == null) return null;
+        if (conversationAiAccountService != null) {
+            return conversationAiAccountService.resolveOrBindForTurn(
+                    request.getConversationId(), userId, request.getOwnAccountProvider());
+        }
+        return com.checkba.service.ai.own.OwnAiConversationScope.Binding.fromStored(request.getOwnAccountProvider());
+    }
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.own.OfficialImagePermits officialImagePermits;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -4596,6 +4622,7 @@ public class AgentOrchestrator {
             guard.inboxItemId = row.getId();
             guard.userId = userId;
             guard.originalRequest = request;
+        guard.ownAccountBinding = resolveTurnOwnAiBinding(request, userId);
             guard.remoteReadOnly = request.isRemoteReadOnly();
             if (guard.activeFileId != null && !worksWithFile(guard.activeFileId, projectId, userId)) {
                 guard.activeFileId = null;
@@ -4636,6 +4663,7 @@ public class AgentOrchestrator {
             enterAssistantChat(guard, projectId, request);
             guard.localOnly = messageService.localOnly(conversationId);
             if (guard.localOnly) guard.abandonDecision();
+            guard.ownAccountBinding = resolveTurnOwnAiBinding(request, userId);
             guard.asksToKeep = asksToKeep(guard, projectId);
             rememberKeptLines(guard, projectId, userId);
             agentRunStateService.mark(conversationId, AgentRunStateService.RunStatus.RUNNING, projectId, userId);
@@ -4890,6 +4918,7 @@ public class AgentOrchestrator {
                 guard.webClient = web;
                 guard.userId = item.getUserId();
                 guard.originalRequest = request;
+                guard.ownAccountBinding = resolveTurnOwnAiBinding(request, item.getUserId());
                 guard.inboxItemId = itemId;
                 guard.drained = drained;
             }
@@ -4931,6 +4960,7 @@ public class AgentOrchestrator {
             if (guard.conversationId.equals(old.getConversationId())) inboxService.consumeRestartCheckpoint(old.getId());
         }
         guard.originalRequest = request;
+        guard.ownAccountBinding = resolveTurnOwnAiBinding(request, userId);
         guard.remoteReadOnly = request.isRemoteReadOnly();
         guard.restartRequested = restartAttempts.containsKey(userId);
         guard.restartAttemptId = restartAttempts.get(userId);

@@ -831,10 +831,11 @@ export function cancelPluginJob(jobId) {
 }
 
 // 获取 AI 公共配置（如默认供应商）
-export function getAiConfig() {
+export function getAiConfig({ conversationId } = {}) {
   return request({
     url: '/api/ai/config',
-    method: 'GET'
+    method: 'GET',
+    ...(conversationId ? { data: { conversationId } } : {}),
   });
 }
 
@@ -857,6 +858,24 @@ export function getOwnAiAccount() {
 export function setOwnAiActive(provider) {
   return request({
     url: '/api/ai/own-account/active',
+    method: 'PUT',
+    data: { provider: provider || null },
+    header: { 'Content-Type': 'application/json' },
+    accountPrompt: false,
+  }).then(unwrapEnvelope, ownAiReason);
+}
+
+export function getConversationOwnAiAccount(conversationId) {
+  return request({
+    url: `/api/ai/own-account/conversations/${encodeURIComponent(conversationId)}`,
+    method: 'GET',
+    accountPrompt: false,
+  }).then(unwrapEnvelope, ownAiReason);
+}
+
+export function setConversationOwnAiAccount(conversationId, provider) {
+  return request({
+    url: `/api/ai/own-account/conversations/${encodeURIComponent(conversationId)}`,
     method: 'PUT',
     data: { provider: provider || null },
     header: { 'Content-Type': 'application/json' },
@@ -901,10 +920,11 @@ export function saveOwnAiPlanAutocomplete(enabled) {
  * 前端不需要拦截，但必须在选模型的那一刻就把降级说清楚。**缺字段要当「未知」处理**：
  * 旧后端与拉取失败都会让它是 undefined，当成 false 会对所有模型误报「不支持读图」。
  */
-export function fetchAiModels({ accountPrompt = true } = {}) {
+export function fetchAiModels({ accountPrompt = true, conversationId } = {}) {
   return request({
     url: '/api/ai/models',
     method: 'GET',
+    ...(conversationId ? { data: { conversationId } } : {}),
     accountPrompt
   });
 }
@@ -4446,6 +4466,8 @@ export default {
   saveAdminConfig,
   getOwnAiAccount,
   setOwnAiActive,
+  getConversationOwnAiAccount,
+  setConversationOwnAiAccount,
   saveOwnAiModels,
   getAdminUsers,
   getPlatformServices,

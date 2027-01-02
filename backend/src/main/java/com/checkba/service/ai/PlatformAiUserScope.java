@@ -77,7 +77,10 @@ public final class PlatformAiUserScope {
         String turn = PlatformTurnScope.current();   // Q24：本轮计费标记随身份一起跨线程
         Runnable paid = PaidCallScope.wrap(task);
         Long asker = ASKER.get();
-        return () -> callAskedBy(asker, () -> { run(captured, () -> PlatformTurnScope.run(turn, paid)); return null; });
+        com.checkba.service.ai.own.OwnAiConversationScope.Binding ownBinding =
+                com.checkba.service.ai.own.OwnAiConversationScope.current();
+        return () -> com.checkba.service.ai.own.OwnAiConversationScope.run(ownBinding,
+                () -> callAskedBy(asker, () -> { run(captured, () -> PlatformTurnScope.run(turn, paid)); return null; }));
     }
 
     /** 捕获当前身份，供跨线程提交时重放（有返回值版本）。 */
@@ -86,17 +89,20 @@ public final class PlatformAiUserScope {
         String turn = PlatformTurnScope.current();   // Q24：本轮计费标记随身份一起跨线程
         String payer = PaidCallScope.payer();
         Long asker = ASKER.get();
+        com.checkba.service.ai.own.OwnAiConversationScope.Binding ownBinding =
+                com.checkba.service.ai.own.OwnAiConversationScope.current();
         return () -> {
             Long previous = CURRENT.get();
             Long previousAsker = ASKER.get();
             set(captured);
             ASKER.set(asker);
             try {
-                return PlatformTurnScope.call(turn, () -> PaidCallScope.call(payer, () -> {
-                    try { return task.call(); }
-                    catch (RuntimeException e) { throw e; }
-                    catch (Exception e) { throw new WrappedCheckedException(e); }
-                }));
+                return com.checkba.service.ai.own.OwnAiConversationScope.call(ownBinding,
+                        () -> PlatformTurnScope.call(turn, () -> PaidCallScope.call(payer, () -> {
+                            try { return task.call(); }
+                            catch (RuntimeException e) { throw e; }
+                            catch (Exception e) { throw new WrappedCheckedException(e); }
+                        })));
             } catch (WrappedCheckedException e) {
                 throw e.checked;
             } finally {

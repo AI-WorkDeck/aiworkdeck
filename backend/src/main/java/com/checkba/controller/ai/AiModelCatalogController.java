@@ -14,6 +14,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
@@ -55,6 +56,19 @@ public class AiModelCatalogController {
     /** 可空：为 null 时一律按厂商美元标价显示（既有单测与不关心价格口径的调用方走这条）。 */
     private final ModelPriceDisplayService priceDisplayService;
 
+    @Autowired(required = false)
+    private com.checkba.service.ai.own.ConversationAiAccountService conversationAiAccountService;
+
+    @Autowired(required = false)
+    private com.checkba.service.ProjectAiMessageService projectAiMessageService;
+
+    void setConversationAccountServicesForTest(
+            com.checkba.service.ai.own.ConversationAiAccountService conversationAiAccountService,
+            com.checkba.service.ProjectAiMessageService projectAiMessageService) {
+        this.conversationAiAccountService = conversationAiAccountService;
+        this.projectAiMessageService = projectAiMessageService;
+    }
+
     public AiModelCatalogController(NetworkRegionService networkRegionService,
                                     ChatModelFactory chatModelFactory) {
         this(networkRegionService, chatModelFactory, null);
@@ -69,15 +83,34 @@ public class AiModelCatalogController {
         this.priceDisplayService = priceDisplayService;
     }
 
+    public ResponseEntity<?> listModels(String sessionId) {
+        return listModels(sessionId, null);
+    }
+
     @GetMapping("/models")
     public ResponseEntity<?> listModels(
-            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
+            @RequestParam(value = "conversationId", required = false) String conversationId) {
         // 鉴权口径与同目录其他 AI 控制器一致（会话解析照抄 AiChatController）
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) {
             return ResponseEntity.status(401).body(com.checkba.service.LangText.of("请先登录", "Please sign in first"));
         }
         AuthController.personAsks(userId); // so the list names the model that will answer
+
+        com.checkba.service.ai.own.OwnAiConversationScope.Binding binding = null;
+        if (conversationId != null && !conversationId.isBlank() && conversationAiAccountService != null) {
+            if (projectAiMessageService == null || projectAiMessageService.canUseConversation(conversationId, userId)) {
+                binding = conversationAiAccountService.resolveBinding(conversationId);
+            }
+        }
+        if (binding != null) {
+            return com.checkba.service.ai.own.OwnAiConversationScope.call(binding, () -> listModelsInScope(userId));
+        }
+        return listModelsInScope(userId);
+    }
+
+    private ResponseEntity<?> listModelsInScope(Long userId) {
 
         if (chatModelFactory.usesOwnAccount()) {
             return ownAccountModels();

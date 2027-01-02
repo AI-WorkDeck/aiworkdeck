@@ -99,4 +99,57 @@ test('换之前还缺什么', () => {
   assert.equal(rowNeeds({ provider: 'claude' }, false), 'wait')
   assert.equal(rowNeeds({ provider: 'claude', problem: 'undecryptable' }, true), 'fix')
   assert.equal(rowNeeds({ provider: 'custom', model: '' }, true), 'fix')
+  assert.equal(rowNeeds({ provider: 'claude-plan', isPlan: true, signedIn: true, signingIn: false, problem: '' }, true), '')
+  assert.equal(rowNeeds({ provider: 'claude-plan', isPlan: true, signedIn: false, signingIn: false, problem: 'signed_out' }, true), 'fix')
+  assert.equal(rowNeeds({ provider: 'chatgpt-plan', isPlan: true, signedIn: false, signingIn: true, problem: '' }, true), 'wait')
+})
+
+test('按对话覆盖：套餐与密钥账户独立展示，对话 A 切换不影响全局或对话 B，未知/撤权保持 fail-closed', async () => {
+  const box = make({
+    local: {
+      ok: true,
+      delivered: true,
+      accounts: { deepseek: { saved: true }, claude: { saved: true } },
+      plans: {
+        'chatgpt-plan': { program: 'ok', signedIn: true, email: 'alice@example.com' },
+        'claude-plan': { program: 'ok', signedIn: false },
+      },
+    },
+    remote: { active: null, ready: true, accounts: {} },
+  })
+  await box.accounts.refresh()
+
+  // 全局仍为官方 AI，菜单含官方 + 已登录套餐 + 已保存密钥账户
+  const globalView = describeOwnAi(box.accounts.state)
+  assert.equal(globalView.isOfficial, true)
+  assert.equal(globalView.isOwn, false)
+  assert.deepEqual(globalView.rows.map(r => r.id), ['official', 'chatgpt-plan', 'deepseek', 'claude'])
+
+  // 对话 A 绑定 DeepSeek → isOwn=true，不改全局
+  const convA = describeOwnAi(box.accounts.state, { override: 'deepseek' })
+  assert.equal(convA.current.provider, 'deepseek')
+  assert.equal(convA.isOwn, true)
+  assert.equal(convA.isOfficial, false)
+  assert.equal(convA.broken, false)
+  assert.equal(box.accounts.state.active, null)
+
+  // 对话 B 显式绑定官方 AI（即使全局切成 claude 也保持官方）
+  box.accounts.state.active = 'claude'
+  const convB = describeOwnAi(box.accounts.state, { override: 'official' })
+  assert.equal(convB.current.isOfficial, true)
+  assert.equal(convB.isOfficial, true)
+  assert.equal(convB.isOwn, false)
+  assert.equal(convB.broken, false)
+
+  // 对话 C 绑定已退出的 claude-plan → fail-closed 标红，绝不显示成官方
+  const convC = describeOwnAi(box.accounts.state, { override: 'claude-plan', overrideProblem: 'signed_out' })
+  assert.equal(convC.current.provider, 'claude-plan')
+  assert.equal(convC.broken, true)
+  assert.equal(convC.isOfficial, false)
+
+  // 对话 D 绑定未来未知 provider → fail-closed 标红，绝不显示成官方
+  const convD = describeOwnAi(box.accounts.state, { override: 'future-ai-x' })
+  assert.equal(convD.current, null)
+  assert.equal(convD.broken, true)
+  assert.equal(convD.isOfficial, false)
 })
