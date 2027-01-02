@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { confirmOfficeDraft } from '../../src/utils/officeLossDecision.js'
 import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
-import { createTypingLedger, keyMayChangeText } from '../../src/utils/unsavedTyping.js'
+import { createTypingLedger, keyMayChangeText, charactersOf } from '../../src/utils/unsavedTyping.js'
 import { createInputRecorder } from '../../src/utils/officeInputRecovery.js'
 import { storedZip } from '../_lib/stored-zip.mjs'
 
@@ -608,7 +608,7 @@ function attachEditorMainInput(vm) {
   const listeners = {}
   const document = { addEventListener: (type, fn) => { listeners[type] = fn } }
   const hostTransport = { send: msg => vm.__emit(msg) }
-  new Function('document', 'hostTransport', 'Date', 'keyMayChangeText', main.slice(start, end))(document, hostTransport, { now: () => 1000 }, keyMayChangeText)
+  new Function('document', 'hostTransport', 'Date', 'keyMayChangeText', 'charactersOf', main.slice(start, end))(document, hostTransport, { now: () => 1000 }, keyMayChangeText, charactersOf)
   return listeners
 }
 
@@ -1082,7 +1082,7 @@ test('2825 review: real editor-main throttling still counts a second input withi
   let now = 1000
   const sent = []
   const hostTransport = { send: msg => { sent.push(msg); vm.__emit(msg) } }
-  new Function('document', 'hostTransport', 'Date', 'keyMayChangeText', main.slice(start, end))(document, hostTransport, { now: () => now }, keyMayChangeText)
+  new Function('document', 'hostTransport', 'Date', 'keyMayChangeText', 'charactersOf', main.slice(start, end))(document, hostTransport, { now: () => now }, keyMayChangeText, charactersOf)
   assert.equal(typeof listeners.keydown, 'function')
   listeners.keydown({ isTrusted: true })
   await new Promise(r => setTimeout(r, 10))

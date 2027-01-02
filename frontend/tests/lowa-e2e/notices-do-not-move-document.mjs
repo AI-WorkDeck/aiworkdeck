@@ -166,7 +166,7 @@ function installNotices() {
   const ed = window.__ed, host = window.__host, writer = ed.file.fileType === 'docx', long = '这一句很长，窄的地方放不下，要换行或省略。'.repeat(8)
   const settle = ms => new Promise(r => setTimeout(r, ms))
   const quiet = { ready: true, chromeInitialized: true, docLoadFailed: false, dirty: false, saving: false, savedThisSession: false, statusKey: 'ready', localSaveReason: '',
-    officeLossWaiting: false, officeLossFindings: [], authorPromptNeeded: false, engineNotice: '', openNotice: null, openNoticeClosed: false, revisionsNotShown: false, inputError: '', diskConflictCopyName: '', textLossCopyName: '', staleItems: [] }
+    officeLossWaiting: false, officeLossFindings: [], authorPromptNeeded: false, engineNotice: '', engineSilent: false, engineSilentLong: false, engineWordsMissing: false, openNotice: null, openNoticeClosed: false, revisionsNotShown: false, inputError: '', diskConflictCopyName: '', textLossCopyName: '', staleItems: [] }
   const set = patch => Object.assign(ed, patch)
   const kept = async (original, drafts) => { document.cookie = `kept=original=${original}&drafts=${drafts}`; await ed.$refs.officeRecoveryBar.refresh() }
   const revision = id => ({ id, fileId: 1, source: 'mcp', createdAt: '2027-01-01T02:00:00Z', edits: [{ find: '三十日', replace: '十五日' }] })
@@ -189,6 +189,7 @@ function installNotices() {
       ['assignment-draft', '.adb', [() => draft({ entry: { id: 5 } }), () => draft({ actionError: long }), () => draft({ entry: null, actionError: '', settled: { decision: 'IGNORED', entry: { id: 5 } } }), () => draft({ entry: null })]],
       ['author-prompt', '.libre-author-prompt', [() => set({ authorPromptNeeded: true }), () => set({ authorPromptError: long }), () => set({ authorPromptNeeded: false, authorPromptError: '' })]],
     ] : []),
+    ['engine silent', '.libre-engine-silent', [() => set({ engineSilent: true }), () => set({ engineSilentLong: true }), () => set({ engineWordsMissing: true }), () => set({ engineSilent: false, engineSilentLong: false, engineWordsMissing: false })]],
     ['engine', '.libre-engine-notice', [() => set({ engineNotice: '编辑器已重新打开' }), () => set({ engineNotice: long }), () => set({ engineNotice: '' })]],
     ['open-notice', '.libre-open-notice', [() => set({ openNoticeClosed: false, openNotice: { kinds: ['comment'] } }), () => set({ openNotice: { kinds: ['text', 'revision', 'comment', 'link', 'picture', 'toc'], savedBefore: true } }),
       () => set({ openNotice: { unverified: true } }), () => set({ openNotice: null, revisionsNotShown: true }), () => set({ openNotice: null, revisionsNotShown: false })]],
@@ -352,13 +353,61 @@ try {
     }
 
     // the click itself: pressed while a notice comes, changes, goes
-    for (const name of ['not-applied', 'loss', 'recovery', 'engine', 'restart-tasks', 'all-together']) {
+    for (const name of ['not-applied', 'loss', 'recovery', 'engine', 'engine silent', 'restart-tasks', 'all-together']) {
       const last = name === 'all-together' ? [0, -1] : [0, 1, -1]
       for (const i of last) {
         const r = await clickWhile(page, frame, () => page.evaluate((n, at) => window.__qa.step(n, at), name, i))
         check(!r.selected && !r.lost, `${kind} ${name} ${['appears', 'changes'][i] || 'goes'} under a plain click: nothing selected, nothing replaced` + (r.selected ? `, selected ${JSON.stringify(r.selected.slice(0, 30))}, ${r.lost} letters lost` : ''))
       }
     }
+
+    // a minute without an answer: that the file can be closed and opened again can be read, whole or after "details"
+    for (const width of [1280, 760, 520]) {
+      await page.setViewport({ width, height: 800 })
+      const read = await page.evaluate(async () => {
+        window.__qa.quiet(); Object.assign(window.__ed, { engineSilent: true, engineSilentLong: true }); await new Promise(r => setTimeout(r, 150))
+        const start = window.__qa.place(), last = () => { const el = document.querySelector('.libre-engine-silent'), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let node, n; while ((n = walk.nextNode())) if (n.data.trim()) node = n
+          const range = document.createRange(); range.setStart(node, node.data.length - 2); range.setEnd(node, node.data.length - 1); const r = range.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }
+        const closed = last(), more = document.querySelector('.enr-toggle'); if (!closed) more?.click(); await new Promise(r => setTimeout(r, 150))
+        const open = last(); if (!closed) more?.click(); return { closed, open, moved: window.__qa.place() !== start }
+      })
+      check(read.open && !read.moved && (width < 1280 || read.closed), `${kind} at ${width}: a minute without an answer, the end of the notice can be read ${JSON.stringify(read)}`)
+      await page.screenshot({ path: path.join(out, `${kind}-silent-minute-${width}.png`) })
+    }
+
+    // the editor is not responding, and one more: both are on the line, each readable
+    for (const width of [1280, 760]) {
+      await page.setViewport({ width, height: 800 })
+      for (const [name, selector, patch] of [['not applied', '.libre-not-applied', { inputError: '刚才那处改动没有写进去' }], ['reopened', '.libre-engine-notice', { engineNotice: '编辑器已重新打开' }], ['saved to a copy', '.libre-disk-conflict', { diskConflictCopyName: '合同（副本）.docx' }]]) {
+        const seen = await page.evaluate(async (other, notice) => {
+          window.__qa.quiet(); Object.assign(window.__ed, { engineSilent: true }, notice); await new Promise(r => setTimeout(r, 150))
+          const row = document.querySelector('.enr-body').getBoundingClientRect()
+          return ['.libre-engine-silent', other].map(s => { const el = document.querySelector(s), r = el.getBoundingClientRect(); return r.top >= row.top - 1 && r.bottom <= row.bottom + 1 && el.contains(document.elementFromPoint(r.left + 30, r.top + r.height / 2)) ? Math.round(r.width) : 0 })
+        }, selector, patch)
+        check(seen.every(w => w > 150), `${kind} at ${width}: "not responding" and "${name}" are both on screen, widths ${seen}`)
+        await page.screenshot({ path: path.join(out, `${kind}-silent-and-${name.replaceAll(' ', '-')}-${width}.png`) })
+      }
+    }
+    // with every notice up these two stay the ones on the line; where they do not fit side by side, the edit that was not
+    // applied has the line and the state says "not responding"
+    for (const width of [1280, 520]) {
+      await page.setViewport({ width, height: 800 }); await page.evaluate(() => { window.__qa.quiet(); window.__qa.open() }); await wait(200)
+      const seen = await page.evaluate(() => { const body = document.querySelector('.enr-body'), row = body.getBoundingClientRect()
+        return { row: row.width, on: [...body.children].filter(el => { const r = el.getBoundingClientRect(); return r.height && r.top < row.bottom - 1 && r.bottom > row.top + 1 }).map(el => ({ is: /engine-silent/.test(el.className) ? 'not responding' : /disk-conflict|text-loss/.test(el.className) ? 'copy' : /not-applied/.test(el.className) ? 'not applied' : el.className, left: el.getBoundingClientRect().left, width: el.getBoundingClientRect().width })) } })
+      const shown = seen.on.sort((a, b) => a.left - b.left).map(x => x.is), want = width === 1280 ? ['not applied', 'not responding'] : ['not applied']
+      check(String(shown) === String(want) && seen.on.every(x => x.width >= Math.min(259, seen.row - 1)), `${kind} at ${width}: every notice up, the line shows ${JSON.stringify(seen)}`)
+      await page.screenshot({ path: path.join(out, `${kind}-silent-and-all-${width}.png`) })
+      if (width === 520) {
+        const told = await page.evaluate(async () => {
+          const label = document.querySelector('.libre-save-label'); window.__ed.engineWaiting = true; await new Promise(r => setTimeout(r, 100))
+          const range = document.createRange(), node = document.createTreeWalker(label, NodeFilter.SHOW_TEXT).nextNode(); range.setStart(node, 0); range.setEnd(node, 7)
+          const read = range.toString(), fits = range.getBoundingClientRect().right <= label.getBoundingClientRect().right + 1; window.__ed.engineWaiting = false
+          return { read, fits }
+        })
+        check(told.read === '编辑器没有反应' && told.fits, `${kind} at ${width}: beside the edit that was not applied the state says it is not responding, without opening the details ${JSON.stringify(told)}`)
+      }
+    }
+    await page.evaluate(() => window.__qa.quiet()); await page.setViewport({ width: 1280, height: 800 }); await wait(150)
 
     // everything at once: the first line of the document is still free
     await page.evaluate(() => window.__qa.open()); await wait(200)

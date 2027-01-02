@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import JSZip from 'jszip'
 import { shapeForEngine, restoreFromEngine, withEngineShape } from '../../src/utils/docxEngineShape.js'
-import { cases, docx, story } from '../lowa-e2e/fixtures/untouched-text-docx.mjs'
+import { cases, partlyMoved, docx, story } from '../lowa-e2e/fixtures/untouched-text-docx.mjs'
 
 const read = async (bytes, name = 'document') => (await JSZip.loadAsync(bytes)).file(`word/${name}.xml`).async('string')
 const write = async (bytes, change, name = 'document') => {
@@ -29,7 +29,7 @@ async function through(body, engine = xml => xml, { marks, ...parts } = {}) {
 }
 
 test('every sample says the same once reworded and put back', async () => {
-  for (const [name, file, , , result, { settled } = {}] of await cases()) {
+  for (const [name, file, , , result, { settled } = {}] of [...await cases(), ...await partlyMoved()]) {
     const { bytes, state } = await shapeForEngine(file), sign = name.match(/with the sign (\S+) of its own/)?.[1]
     // The engine writes such a sign into the note by itself.
     const back = await restoreFromEngine(sign ? await write(bytes, xml => xml.replace('<w:r></w:r>', t(sign)), 'footnotes') : bytes, state)
@@ -714,6 +714,18 @@ test('a first page with no header of its own anywhere gets a blank one, which th
   // Named before the usual header, the first-page footer would be lost.
   const early = sectionsIn(await read(await opened('<w:footerReference w:type="first" r:id="footer1"/><w:headerReference w:type="default" r:id="header1"/>' + A4 + '<w:titlePg/>', A4)))[0]
   assert.deepEqual([...early.matchAll(/r:id="(\w+)"/g)].map(m => m[1]), ['header1', 'awdBlank_header', 'footer1'])
+})
+
+test('a section that runs on in the one before gets no blank first-page footer, and the next one with a first page does', async () => {
+  const parts = { headers: { footer1: p(t('脚')), header1: p(t('丙')) } }, FIRST = '<w:titlePg/>', usual = '<w:footerReference w:type="default" r:id="footer1"/>'
+  const blanks = async (...list) => sectionsIn(await read((await shapeForEngine(await docx(list.map(([own, type], i) => i < list.length - 1 ? p(t('字'), section(own, type)) : p(t('字')) + section(own, type)).join(''), parts))).bytes)).map(one => one.includes('awdBlank_footer'))
+  const cover = [usual + A4 + FIRST], on = [A4 + FIRST, 'continuous'], next = [A4 + FIRST]
+  assert.deepEqual(await blanks(cover, on, next), [false, false, true])
+  assert.deepEqual(await blanks(cover, on, ['<w:headerReference w:type="default" r:id="header1"/>' + A4 + FIRST]), [false, false, true])
+  assert.deepEqual(await blanks(cover, on, on), [false, false, false])
+  assert.deepEqual(await blanks(cover, on, on, next, next), [false, false, false, true, false], 'taken over from there on')
+  assert.deepEqual(await blanks(cover, [LAND + FIRST, 'continuous'], next), [false, true, false], 'on other paper it is opened on a new page')
+  assert.deepEqual(await blanks([usual + A4], on, next), [false, true, false], 'so it is where the one before has no first page')
 })
 
 test('the first-page header and footer are opened behind the others, the header first', async () => {
