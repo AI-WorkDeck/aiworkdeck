@@ -52,6 +52,8 @@ public class OfficialCloudService {
     private final AccountService accountService;
     private final CloudConnectionRepository connectionRepository;
     private final CloudSyncService cloudSyncService;
+    /** 案件库说过「等几秒再来」时，到点前不再去试。 */
+    private final com.checkba.service.account.SignInHold signInHold = new com.checkba.service.account.SignInHold();
 
     public OfficialCloudService(
             @Value("${cloud.collab.base-url:}") String configuredBaseUrl,
@@ -235,7 +237,7 @@ public class OfficialCloudService {
         String key = snapshot.key();
         if (key == null) return;
         try {
-            JSONObject data = requestBridge(existing.getServerUrl(), key);
+            JSONObject data = requestBridge(existing.getServerUrl(), snapshot);
             try {
                 synchronized (accountService) {
                     if (!accountService.isCurrentConnection(snapshot)) return;
@@ -298,7 +300,7 @@ public class OfficialCloudService {
 
     private CloudConnection bridge(String base, Long userId, String key,
                                    String fingerprint, CloudConnection existing, AccountService.ConnectionSnapshot snapshot) {
-        JSONObject data = requestBridge(base, key);
+        JSONObject data = requestBridge(base, snapshot);
         CloudConnection raceWinner = null;
         CloudConnection saved;
         synchronized (accountService) {
@@ -345,9 +347,11 @@ public class OfficialCloudService {
     }
 
     /** 调 awdk-login 桥接，回 data（token/tokenId/username/displayName/userId）；不落库。 */
-    private JSONObject requestBridge(String base, String key) {
+    private JSONObject requestBridge(String base, AccountService.ConnectionSnapshot snapshot) {
+        // 服务器说过要等多久的，没到时间不再去试；后台动作每隔一会儿就会走到这里
+        if (signInHold.waiting(snapshot, base)) throw notReached(LangText.of("稍后再试一次", "please try again later"));
         Map<String, String> bridgeBody = new java.util.LinkedHashMap<>();
-        bridgeBody.put("key", key);
+        bridgeBody.put("key", snapshot.key());
         // 设备名让协作事件行分得清「你在另一台电脑」是哪一台。取不到主机名就不传
         // （案件库侧回落成「账户桥接」），绝不让一个可有可无的标签挡住桥接本身。
         String deviceName = localHostName();
@@ -355,11 +359,18 @@ public class OfficialCloudService {
         JSONObject resp = JSONUtil.parseObj(
                 httpPost(base + "/api/auth/awdk-login", JSONUtil.toJsonStr(bridgeBody)));
         if (resp.getInt("code", 1) != 0) {
-            throw VersionException.userFacing(LangText.of(
-                    "没能连上官方团队案件库：" + resp.getStr("message", "稍后再试一次"),
-                    "Couldn't reach the official Team Case Library: " + resp.getStr("message", "please try again later")));
+            long wait = resp.getLong("retryAfterSeconds", 0L);
+            if (wait > 0) signInHold.askedToWait(snapshot, base, wait);
+            else accountService.recheck(snapshot);
+            throw notReached(resp.getStr("message", LangText.of("稍后再试一次", "please try again later")));
         }
         return resp.getJSONObject("data");
+    }
+
+    private static VersionException notReached(String reason) {
+        return VersionException.userFacing(LangText.of(
+                "没能连上官方团队案件库：" + reason,
+                "Couldn't reach the official Team Case Library: " + reason));
     }
 
     /** C45: the mDNS 「.local」 suffix is noise in 「你（…）交了稿」; strip it as AccountService.deviceName does. */

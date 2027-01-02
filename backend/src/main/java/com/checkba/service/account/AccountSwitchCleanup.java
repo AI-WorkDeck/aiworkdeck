@@ -58,6 +58,10 @@ public class AccountSwitchCleanup {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.mobile.RemoteDeviceService remoteDevices;
 
+    /** 手机同步（单机桌面版才有实际内容）；非 final：不进构造器，单测可不设。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.mobile.MobileRelayClientService mobileRelay;
+
     /** 单机桌面版判别位。非 final：不进 {@code @RequiredArgsConstructor}，单测用 ReflectionTestUtils 设。 */
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
@@ -88,6 +92,7 @@ public class AccountSwitchCleanup {
         entitlementService.refreshAsync();
         // 连接前（登录弹层/粘 Key/解锁页）记下的跨境同意归这个账户；没经过同意的换号不继承上一个账户的同意
         crossBorderConsent.bindPendingToCurrentAccount();
+        if (mobileRelay != null) mobileRelay.accountConnected();
         return recordAccount();
     }
 

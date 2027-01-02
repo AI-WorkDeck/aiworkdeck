@@ -90,6 +90,7 @@ class MobileRelayClientCompanyNetworkTest {
             assertEquals("127.0.0.1", status.get("connectionHost"));
 
             proxy.off = true;
+            service.signInHold.hurry(); // 换好网络点「立即检查」，不等自动重试的间隔
             service.pollInbox();
             status = service.receiveStatus(null);
             assertEquals("", status.get("error"));

@@ -385,6 +385,25 @@ class OfficialCloudServiceTest {
         assertTrue(ex.isUserFacing());
         assertTrue(ex.getMessage().contains("账户 Key 无效或已被撤销"), ex.getMessage());
         assertEquals(0, rows.size(), "桥接失败不该留下半条连接");
+        verify(accountService).recheck(any());
+    }
+
+    /** 消息中心隔一会儿就来连一次：案件库说了要等多久，到点前不再去试；换了账户不受影响。 */
+    @Test
+    void waitsAsLongAsTheCaseLibraryAsks() {
+        connectedAccount("awdk_old", "fp-1");
+        canned = "{\"code\":1,\"message\":\"稍后再试\",\"kind\":\"locked\",\"retryAfterSeconds\":300}";
+        var service = mainland();
+        for (int i = 0; i < 3; i++) {
+            assertTrue(assertThrows(VersionException.class, () -> service.connectOfficial(ME)).isUserFacing());
+        }
+        assertEquals(1, httpCalls);
+        verify(accountService, never()).recheck(any());
+
+        connectedAccount("awdk_new", "fp-2");
+        canned = "{\"code\":0,\"data\":{\"token\":\"awdt_new\",\"userId\":9,\"tokenId\":31}}";
+        assertEquals("awdt_new", service.connectOfficial(ME).getDeviceToken());
+        assertEquals(2, httpCalls);
     }
 
     @Test

@@ -62,6 +62,13 @@ class MessageCenterGatewayTest {
         var counts=MessageCenterGateway.map(gateway.execute(7L,"counts",Map.of(),null));
         assertEquals(true,counts.get("partial"));assertEquals(3L,counts.get("unreadMessages"));
     }
+    /** 界面只认这个标记来弹重新登录；账户在后台失效时没有别的请求会告诉它。 */
+    @Test void countsTellTheDesktopThatTheAccountExpired() {
+        var gateway=gateway(this::empty);
+        assertFalse(MessageCenterGateway.map(gateway.execute(7L,"counts",Map.of(),null)).containsKey("authExpired"));
+        when(account.status()).thenReturn(Map.of("connected",false,"authExpired",true));
+        assertEquals(true,MessageCenterGateway.map(gateway.execute(7L,"counts",Map.of(),null)).get("authExpired"));
+    }
     @Test void unavailableSiteKeepsExplicitUserFacingReason() {
         when(cloud.connectOfficial(7L)).thenThrow(com.checkba.version.VersionException.userFacing("No official library on this site"));
         var gateway=new MessageCenterGateway(true,service,im,cloud,account,sources,handlers,mapper,remotes,members);

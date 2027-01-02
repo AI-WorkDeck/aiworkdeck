@@ -155,6 +155,25 @@ class AccountSessionExpiryTest {
         assertTrue(service.isConnected());
     }
 
+    /** 中转或案件库不认这把 Key 时来核：只有官网答 401 才算失效；连着的已经不是它，就不管。 */
+    @Test void onlyTheSiteCanExpireAnAccountAnotherServerRefused() {
+        Transport transport = new Transport();
+        AccountService service = connected(transport);
+        for (int code : List.of(200, 403, 503, AccountTransport.Reply.NETWORK_FAILURE)) {
+            transport.reply = new AccountTransport.Reply(code, "{}");
+            service.recheck(service.connectionSnapshot());
+            assertTrue(service.isConnected());
+        }
+        var old = service.connectionSnapshot();
+        transport.reply = new AccountTransport.Reply(200, ME);
+        service.connect(NEW_KEY);
+        transport.reply = new AccountTransport.Reply(401, "{\"error\":\"unauthorized\"}");
+        service.recheck(old);
+        assertTrue(service.isConnected());
+        service.recheck(service.connectionSnapshot());
+        assertExpired(service);
+    }
+
     @Test void candidateKeysAndPasswordFailuresDoNotExpireExistingAccount() {
         Transport transport = new Transport();
         AccountService service = connected(transport);
