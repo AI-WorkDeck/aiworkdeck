@@ -285,6 +285,9 @@ jobs:
       - name: Text and tracked changes nobody touched survive opening and saving (every PR, dev-board#3141)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-untouched-text.mjs
+      - name: Controls bound to the data of a file keep it, and what was typed in them (every PR, dev-board#3222)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-custom-data.mjs
       - name: Formulas written in Word nobody edited are saved letter for letter (every PR, dev-board#3197)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-formulas.mjs
@@ -301,15 +304,27 @@ jobs:
       - name: Text typed beside a symbol stays readable, note signs keep their font (every PR, dev-board#3200)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-symbol-fonts.mjs
+      - name: Date controls that say no date and ordinary controls do not break the file (every PR, dev-board#2775)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-date-controls.mjs
       - name: Vertical text boxes still look the same in Word after three saves (every PR, dev-board#3200)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-visible-words.mjs
       - name: Tables without cell margins are saved without them
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-cell-margins.mjs
+      - name: Punctuation at the ends of lines and the size of the paper are saved as the file has them (every PR, dev-board#2775)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-paragraph-layout.mjs
+      - name: Blanks underlined in the automatic color are not saved in white
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-auto-underlines.mjs
       - name: A tall wrapped picture in the page header does not stop the save (every PR, dev-board#3164)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-header-wrap.mjs
+      - name: Pages without a header or footer in the file have none after saving (every PR, dev-board#3235)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-unwritten-headers.mjs
       - name: Revision round trip on the real engine
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend

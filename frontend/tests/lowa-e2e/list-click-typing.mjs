@@ -26,6 +26,7 @@ import { here, distDir, engineDir, preflight, loadPuppeteer, findSafeFile, launc
 const searchPlugin = path.resolve(here, '../../../official-plugins/search')
 const h5 = process.env.H5_DIST_DIR || path.resolve(here, '../../dist/build/h5')
 const ROUNDS = Number(process.env.LIST_CLICK_ROUNDS || 6)
+const ONLY_RETRY = process.env.LIST_CLICK_ONLY === 'retry' // only the retry link of a sheet
 const OUT = process.env.LIST_CLICK_OUT || ''
 if (OUT) fs.mkdirSync(OUT, { recursive: true })
 preflight([['dist/build/h5 (npm run build:h5)', path.join(h5, 'index.html')]])
@@ -44,13 +45,14 @@ const FOLDER = { id: 5, name: 'Folder', isFolder: true, parentId: null }
 const file = (id, name, parentId = null) => ({ id, name, parentId, isFolder: false, fileType: name.split('.').pop() })
 const FILES = [FOLDER, file(11, 'first.docx'), file(12, 'second.docx'), file(13, 'inside.docx', 5), file(14, 'note.txt'),
   file(21, 'new-1.docx'), file(22, 'new-2.docx'), file(23, 'new-3.docx'), file(24, 'new-4.docx'), file(31, 'page.pdf'),
-  file(41, 'sheet.xlsx'), file(42, 'slides.pptx')]
+  file(41, 'sheet.xlsx'), file(42, 'slides.pptx'), file(43, 'retry.xlsx')]
 const PDF = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]>>endobj\ntrailer<</Root 1 0 R>>\n'
 const BYTES = { 11: await docx('First'), 12: await docx('Second'), 13: await docx('Inside'), 14: Buffer.from('A made-up note.\n'), 31: Buffer.from(PDF),
   41: fs.readFileSync(path.join(here, 'fixtures/office-review-2758/cell-note.xlsx')), 42: fs.readFileSync(path.join(here, 'fixtures/impress-smoke.pptx')) }
+BYTES[43] = BYTES[41]
 for (const id of [21, 22, 23, 24]) BYTES[id] = await docx('New ' + (id - 20))
 for (const f of FILES) Object.assign(f, { projectId: 42, fileSize: BYTES[f.id]?.length || 0, updatedAt: '2026-12-20T09:00:00' })
-const uploads = {}
+const uploads = {}, SENT = {} // how often a file was saved, and the last request
 
 // ---------- one server: workbench, editor page, engine, made-up backend ----------
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.wasm': 'application/wasm', '.woff2': 'font/woff2' }
@@ -61,7 +63,12 @@ function api(req, res, url) {
   const send = (body, type = 'application/json') => { res.writeHead(200, { 'Content-Type': type, 'Cross-Origin-Resource-Policy': 'same-origin' }); res.end(type === 'application/json' ? JSON.stringify(body) : body) }
   const one = p.match(/^\/api\/files\/(\d+)\/(download|upload|text)$/)
   if (one?.[2] === 'download') return send(BYTES[one[1]], 'application/octet-stream')
-  if (one?.[2] === 'upload') { req.resume(); req.on('end', () => { uploads[one[1]] = (uploads[one[1]] || 0) + 1; send({ code: 0, data: {} }) }); return }
+  if (one?.[2] === 'upload') {
+    const parts = []
+    req.on('data', (b) => parts.push(b))
+    req.on('end', () => { uploads[one[1]] = (uploads[one[1]] || 0) + 1; SENT[one[1]] = Buffer.concat(parts); send({ code: 0, data: {} }) })
+    return
+  }
   req.resume()
   if (p.startsWith('/api/plugin-web/search/')) { // the plugin frame has an opaque origin: same headers as PluginWebController
     const fp = findSafeFile(path.join(searchPlugin, 'web'), p.slice('/api/plugin-web/search/'.length))
@@ -212,7 +219,98 @@ try {
       throw new Error(e.message + '\n' + state + '\n' + tail.join('\n'))
     }
   }
+  const pressNotice = async (name, selector) => {
+    const at = await page.evaluate((n, s) => {
+      const b = Object.values(window.__checkbaActiveOverviewVm._libreRefs).find((e) => e?.file?.name === n).$el.querySelector(s)?.getBoundingClientRect()
+      return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+    }, name, selector)
+    assert.ok(at, `on screen: ${selector}`)
+    await page.mouse.click(at.x, at.y)
+  }
+
+  // ---------- a sheet: "Try again" pressed while a cell is being typed into, then typing on, then the saved file ----------
+  // what the strings of the last saved file are
+  const strings = async (id) => {
+    const at = SENT[id].indexOf('PK\x03\x04'), end = SENT[id].lastIndexOf('\r\n--')
+    const zip = await JSZip.loadAsync(SENT[id].subarray(at, end))
+    return [...(await zip.file('xl/sharedStrings.xml').async('string')).matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => [...m[1].matchAll(/<t[^>]*>([^<]*)<\/t>/g)].map((t) => t[1]).join(''))
+  }
+  async function retrySheet() {
+    const name = 'retry.xlsx', id = 43
+    await clickRow(name); await opened(name); await sleep(1500)
+    const ed = (fn, arg) => page.evaluate((n, src, a) => (0, eval)('(' + src + ')')(Object.values(window.__checkbaActiveOverviewVm._libreRefs).find((e) => e?.file?.name === n), a), name, String(fn), arg)
+    const state = () => ed((e) => ({ status: e.statusKey, dirty: !!e.dirty, saving: !!e.saving, cell: !!e.calcCellEditing, told: e.inputError || '', says: e.saveStateText }))
+    const box = await ed((e) => { const r = e.webviewEl.getBoundingClientRect(); return { x: r.x, y: r.y, h: r.height } })
+    let row = 0
+    const nextCell = async () => { await page.mouse.click(box.x + 330, box.y + box.h * 0.3 + row++ * 20); await sleep(600) }
+    const tryAgain = async () => {
+      await ed((e) => { e.dirty = true; e.statusKey = 'saveFailed' }); await sleep(120)
+      await pressNotice(name, '.libre-save-retry')
+    }
+    const settled = async () => { await until('saved', async () => { const s = await state(); return !s.dirty && !s.saving && !s.cell }, 40000); await sleep(300) }
+    const wanted = []
+    for (const pause of [0, 50, 150]) {
+      for (let i = 1; i <= 5; i++) {
+        const k1 = mark(), k2 = mark()
+        await nextCell()
+        await page.keyboard.type(k1, { delay: 30 })
+        await tryAgain(); if (pause) await sleep(pause)
+        await page.keyboard.type(k2, { delay: 30 }); await sleep(400)
+        const told = (await state()).told
+        await page.keyboard.press('Enter'); await sleep(200)
+        await ed((e) => { e.inputError = '' })
+        wanted.push({ what: `a cell being typed into, "Try again", typing ${pause} ms later (${i})`, k1, k2, told, pause })
+      }
+    }
+    await settled()
+    const file = await strings(id)
+    for (const w of wanted) await check(w.what + ': the saved file has both', async () => {
+      const cell = file.find((t) => t.startsWith(w.k1)) || file.find((t) => t.includes(w.k2.slice(1))) || ''
+      if (w.pause === 0 && cell === w.k1 + w.k2.slice(1)) { assert.ok(w.told, 'the first letter is missing and nothing says so'); console.log('      first letter not taken, said: ' + w.told); return }
+      assert.equal(cell, w.k1 + w.k2)
+    })
+    await check('"Try again" and nothing typed: saved, stays so, and Esc takes nothing back', async () => {
+      const k = mark()
+      await nextCell(); await page.keyboard.type(k, { delay: 30 }); await sleep(300)
+      await tryAgain(); await settled()
+      const was = uploads[id], seen = new Set()
+      for (let i = 0; i < 40; i++) { const s = await state(); seen.add(JSON.stringify([s.status, s.dirty, s.cell, s.says])); await sleep(500) }
+      assert.equal(seen.size, 1, 'one state for 20 seconds: ' + [...seen].join(' '))
+      assert.match([...seen][0], /^\["ready",false,false,"Saved/)
+      assert.equal(uploads[id], was, 'no further save')
+      await page.keyboard.press('Escape'); await sleep(4000)
+      assert.ok((await strings(id)).includes(k), 'in the saved file')
+      await page.keyboard.type('x'); await page.keyboard.press('Enter'); await until('the next save', () => uploads[id] > was, 30000); await settled()
+      assert.ok((await strings(id)).includes('x') && !(await strings(id)).some((t) => t.includes(k)), 'after Esc a letter starts a new entry, as in any closed cell')
+    })
+    await check('"Try again", typing on, "Try again" once more, typing on', async () => {
+      const k = [mark(), mark(), mark()]
+      await nextCell(); await page.keyboard.type(k[0], { delay: 30 })
+      for (const more of k.slice(1)) { await tryAgain(); await sleep(150); await page.keyboard.type(more, { delay: 30 }) }
+      await page.keyboard.press('Enter'); await sleep(200); await settled()
+      assert.ok((await strings(id)).includes(k.join('')), 'in the saved file: ' + (await strings(id)).filter((t) => t.includes(k[0]) || t.includes(k[2])))
+    })
+    // a column of their own, from the top: further down the drag would end on the sheet tabs, which mark no cells
+    for (const [round, button] of [false, true, true, true].entries()) await check(`three cells marked, typing${button ? ', "Try again"' : ''}, typing on`, async () => {
+      const k = [mark(), mark()], steps = []
+      const note = async (what) => { const s = await state(); steps.push([what, await ed(async (e) => (await e.executor.executeCommand('sheet_get_active_cell', {})).address), uploads[id], s.status, s.dirty, s.saving, s.cell, s.told, (await strings(id)).filter((t) => t.includes(k[0]) || t.includes(k[1])).join()].join(' ')) }
+      const x = box.x + 580, y = box.y + box.h * 0.2 + round * 100
+      await page.mouse.click(x, y); await sleep(600)
+      await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 20, { steps: 4 }); await page.mouse.move(x, y + 40, { steps: 4 }); await page.mouse.up(); await sleep(400)
+      await page.keyboard.type(k[0], { delay: 30 }); await sleep(1200); await note('typed')
+      assert.ok((await state()).cell, 'the letters are in a cell being typed into: ' + steps)
+      if (button) await tryAgain()
+      await sleep(1500); await note('before typing on')
+      await page.keyboard.type(k[1], { delay: 30 }); await sleep(300); await note('typed on')
+      await page.keyboard.press('Enter'); await sleep(200); await note('Enter')
+      await until('the cell in the saved file', async () => (await strings(id)).includes(k.join('')), 45000).catch(() => {})
+      await note('end'); console.log('      ' + steps.join('\n      '))
+      assert.ok((await strings(id)).includes(k.join('')), 'in the saved file')
+    })
+  }
+
   // ---------- a file opened for the first time from the list, typing without a click on the page ----------
+  if (!ONLY_RETRY) {
   console.log('opening two Word files (two engine boots)...')
   for (const name of [A, B]) {
     await clickRow(name)
@@ -337,14 +435,6 @@ try {
   const notices = (name, on) => page.evaluate((n, patch) => {
     Object.assign(Object.values(window.__checkbaActiveOverviewVm._libreRefs).find((e) => e?.file?.name === n), patch)
   }, name, { inputError: on ? 'made-up notice' : '', diskConflictCopyName: on ? 'made-up copy' : '' })
-  const pressNotice = async (name, selector) => {
-    const at = await page.evaluate((n, s) => {
-      const b = Object.values(window.__checkbaActiveOverviewVm._libreRefs).find((e) => e?.file?.name === n).$el.querySelector(s)?.getBoundingClientRect()
-      return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 }
-    }, name, selector)
-    assert.ok(at, `on screen: ${selector}`)
-    await page.mouse.click(at.x, at.y)
-  }
   const NOTICE_BUTTONS = [['Details', '.enr-toggle'], ['the close button', '.libre-not-applied:not(.libre-disk-conflict) uni-button']]
   for (const [what, selector] of NOTICE_BUTTONS) {
     for (const pause of [150, 0]) {
@@ -432,6 +522,8 @@ try {
       assert.ok((await text(name)).includes(k), `typed text reached ${name}; the keyboard is on: ${await keyboard()}`)
     })
   }
+  }
+  await retrySheet()
   console.log(failures.length ? `${failures.length} FAILED: ${failures.join(' | ')}` : 'PASS')
 } finally {
   await browser.close()

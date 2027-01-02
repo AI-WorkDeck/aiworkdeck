@@ -6482,17 +6482,19 @@ function calcCellEditState() {
 // asks about a correction), a cell with a validity rule (a refused value stops with a message box), or input this
 // worker did not see typed. Dialogs in this build often cannot be dismissed and would hold the engine; the cell is
 // left as it is and the settle answers CELL_EDIT_NOT_ENDED, so the bar says to press Enter.
-function commitCalcCellEdit() {
+function commitCalcCellEdit(keepTyping) {
   let sel = null;
   try { sel = ctrl.getSelection(); } catch (e) { sel = null; }
   try {
     const risk = calcCommitRisk(sel);
     if (risk) { log('commitCalcCellEdit: not committed, ' + risk); return false; }
+    const typed = calcEditInput.text, before = keepTyping && calcActiveCell();
     postNativeKeys([{ key: 'RETURN' }]);
     if (nativeKeysPending) { log('commitCalcCellEdit: Enter was not applied'); return false; }
     if (calcCellEditState() !== false) { log('commitCalcCellEdit: the cell is still being edited'); return false; }
     calcEditInput = null;
     if (sel) restoreCalcSelectionAfterEnter(sel);
+    if (keepTyping) noteCalcResume(typed, before);
     return true;
   } catch (e) { log('commitCalcCellEdit: ' + errStr(e)); return false; }
   finally { releaseUno(sel); }
@@ -6501,13 +6503,65 @@ function commitCalcCellEdit() {
 // { model, text } while an edit seen from its first key is open; text null when it cannot be followed (the edit was
 // opened by a double-click or F2, the caret was moved inside it). null: no cell
 // being edited. Read only to decide whether the save may press Enter for the user.
+// format: the number format Esc has to bring back (see calcResume.format), or null.
 let calcEditInput = null;
+// After the retry link committed the cell (keepTyping), the next character would start a new entry and replace what was
+// just saved. So what was typed is kept, { model, text, place, content, format }, and the next character or Backspace in that
+// cell types it again first. Not opened again at once: an open cell would keep the bar at "not saved". Typed again, not
+// F2: a committed 1.0, 007 or 3-1 is no longer the text that was typed. Gone with any other key, another place, or a
+// cell that no longer holds what the commit left in it (undo, paste).
+// format: the number format the cell had before, when the commit changed it (5% makes a percent cell, 3-1 a date), else
+// null. It is set again first: left a percent cell, the engine would put a % of its own behind a typed number, and 50%
+// with its % taken back would read 5000%.
+let calcResume = null;
+// The active cell: its place (with the marked range), content and number format, which is then set to format when given;
+// null when not read.
+function calcActiveCell(format) {
+  let sel = null, sheet = null, cell = null;
+  try {
+    sel = ctrl.getSelection();
+    sheet = ctrl.getActiveSheet();
+    // view data: zoom;active sheet;tab bar;<sheet 0>;<sheet 1>... a sheet starting with column/row (or column+row)
+    const view = String(ctrl.getViewData()).split(';');
+    const at = /^(\d+)[/+](\d+)[/+]/.exec(view[3 + Number(view[1])] || '');
+    if (!at) return null;
+    cell = sheet.getCellByPosition(Number(at[1]), Number(at[2]));
+    const was = Number(cell.getPropertyValue('NumberFormat'));
+    if (typeof format === 'number') cell.setPropertyValue('NumberFormat', format);
+    return { place: String(sel.getPropertyValue('AbsoluteName')) + ' ' + at[1] + '/' + at[2], content: String(cell.getFormula()), format: was };
+  } catch (e) { return null; }
+  finally { releaseUno(cell, sheet, sel); }
+}
+function noteCalcResume(text, before) {
+  const at = calcActiveCell();
+  if (at) calcResume = { model: xModel, text: text, place: at.place, content: at.content,
+    format: before && before.format !== at.format ? before.format : null };
+  else log('commitCalcCellEdit: the cell was not read, typing on starts a new entry');
+}
+// Is the cursor still on the closed cell the retry link committed, with the text it left there?
+function calcResumeHere() {
+  const was = calcResume;
+  if (!was || was.model !== xModel || calcCellEditState() !== false) return false;
+  const at = calcActiveCell();
+  return !!at && at.place === was.place && at.content === was.content;
+}
+// The keys to post first: what the retry link committed, when these keys go on typing it.
+function calcResumeKeys(keys) {
+  const was = calcResume, goesOn = keys.length && (!keys[0].key || keys[0].key === 'BACKSPACE') && calcResumeHere();
+  calcResume = null;
+  return goesOn ? Array.from(was.text).map(function (ch) { return { ch: ch }; }) : [];
+}
+// A click on another cell and back to this one starts a new entry, as always.
+function dropCalcResumeElsewhere() {
+  const at = calcResume && calcActiveCell();
+  if (calcResume && (!at || at.place !== calcResume.place)) calcResume = null;
+}
 const CALC_EDIT_END_KEYS = new Set(['RETURN', 'TAB', 'ESCAPE']);
 // Called with the keys about to be posted, before they are applied.
 function trackCalcEditKeys(keys) {
   if (!isCalcDoc()) return;
-  let text; // undefined: no cell being edited
-  if (calcEditInput && calcEditInput.model === xModel) text = calcEditInput.text;
+  let text, format = null; // text undefined: no cell being edited
+  if (calcEditInput && calcEditInput.model === xModel) { text = calcEditInput.text; format = calcEditInput.format; }
   else if (keys.some(function (k) { return !k.key || k.key === 'BACKSPACE'; })) text = calcCellEditState() === false ? undefined : null;
   else return; // keys that do not open an edit, none followed: nothing to follow
   for (let i = 0; i < keys.length; i++) {
@@ -6516,10 +6570,10 @@ function trackCalcEditKeys(keys) {
     // on a selected cell Backspace clears it and opens the edit; in an edit it removes the last character typed
     else if (k.key === 'BACKSPACE') { if (text === undefined) text = ''; else if (text) text = Array.from(text).slice(0, -1).join(''); }
     else if (k.key === 'DELETE') { /* at the end of what was typed it removes nothing; outside an edit opens none */ }
-    else if (CALC_EDIT_END_KEYS.has(k.key)) text = undefined;
+    else if (CALC_EDIT_END_KEYS.has(k.key)) { text = undefined; format = null; }
     else if (text !== undefined) text = null; // an arrow, Home, F2...: the caret moved, or the edit ended
   }
-  calcEditInput = text === undefined ? null : { model: xModel, text: text };
+  calcEditInput = text === undefined ? null : { model: xModel, text: text, format: format };
 }
 // LibreOffice takes input starting with = as a formula, and + or - too unless it is a plain number.
 function calcFormulaLike(text) {
@@ -6723,11 +6777,12 @@ function reportImpressChange() {
 // ended: applied and reported now (get_doc_kind settle).
 // endTextEdit (the editor is about to close: tab closed, app quitting): a PPT text being edited is ended the way Esc
 // ends it, so the box's text is committed to the slide before the save reads it.
+// keepTyping (the retry link): typing on after the commit continues the cell's text (calcResume).
 // Returns null when settled, else a code: the posted keys could not be applied (INPUT_NOT_APPLIED, #2657 B2), the
 // text edit asked to end is still going on (TEXT_EDIT_NOT_ENDED, R2) or the engine did not say whether it is
 // (TEXT_EDIT_UNKNOWN, B2). Its text is then not known to be committed, so the save cannot be taken as holding it; the
 // host keeps the document. Only a positive answer counts as settled.
-function settleInput(endTextEdit, commitCell) {
+function settleInput(endTextEdit, commitCell, keepTyping) {
   let code = null, committedCell = false;
   if (nativeKeyDoc()) { nativeKeysPending = true; if (!drainNativeKeys()) code = 'INPUT_NOT_APPLIED'; }
   if (endTextEdit && isImpressDoc()) {
@@ -6753,7 +6808,7 @@ function settleInput(endTextEdit, commitCell) {
   if (isCalcDoc()) {
     let cellEdit = calcCellEditState();
     if (cellEdit === true && commitCell && !code) {
-      if (commitCalcCellEdit()) { committedCell = true; cellEdit = false; log('settle: committed the cell being typed into'); }
+      if (commitCalcCellEdit(keepTyping)) { committedCell = true; cellEdit = false; log('settle: committed the cell being typed into'); }
       else cellEdit = calcCellEditState();
     }
     if (cellEdit === true) { log('settle: a cell is still being typed into'); code = code || 'CELL_EDIT_NOT_ENDED'; }
@@ -6791,7 +6846,18 @@ let impressQuietKeys = 0;
 function postNativeKeys(keys) {
   if (!keyRobot) keyRobot = css.awt.Toolkit.create(context);
   activateKeyWindow();
-  if (isCalcDoc()) { try { trackCalcEditKeys(keys); } catch (e) { calcEditInput = null; } }
+  let resume = null, saved = null;
+  if (isCalcDoc()) {
+    try {
+      resume = calcResume;
+      const again = resume ? calcResumeKeys(keys) : [];
+      if (calcEditInput && keys.some(function (k) { return k.key === 'ESCAPE'; })) calcActiveCell(calcEditInput.format);
+      if (again.length) saved = calcActiveCell(resume.format);
+      keys = again.concat(keys);
+      trackCalcEditKeys(keys);
+      if (saved && calcEditInput && resume.format !== null) calcEditInput.format = saved.format;
+    } catch (e) { calcEditInput = null; }
+  }
   let quiet = false;
   if (isImpressDoc() && !impressEditTyped && keys.every(function (k) { return k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key); })) {
     try { quiet = !xModel.isModified() && impressTextEditState() === true; } catch (e) { quiet = false; }
@@ -6845,6 +6911,8 @@ function postNativeKeys(keys) {
   if (isImpressDoc() || isCalcDoc()) Module.resumeMainLoop();
   if (notTaken) {
     calcEditInput = null;
+    if (saved && resume.format !== null) calcActiveCell(saved.format);
+    if (resume) calcResume = resume; // refused: the cell is as the commit left it, the next character still goes on
     return { success: false, code: 'INPUT_NOT_TAKEN', error: '文字没有写进文档：当前位置不能输入。请点一下要输入的位置再试。' };
   }
   return { success: true, native: true, keys: keys.length };
@@ -9460,7 +9528,7 @@ function installMouseClickTracking(controller) {
   if (previous) { try { previous.controller.removeMouseClickHandler(previous.handler); } catch (e) {} }
   try {
     const handler = zetajs.unoObject([css.awt.XMouseClickHandler], {
-      mousePressed() { mouseHeld = true; return false; },
+      mousePressed() { mouseHeld = true; calcResume = null; return false; }, // a click, on the same cell too: typing starts a new entry
       mouseReleased() { mouseHeld = false; return false; },
       disposing() {},
     });
@@ -9629,6 +9697,7 @@ function installSelectionListener(controller) {
       // a click on another cell ends a cell edit even when it changed nothing (no 'modified' then, dev-board#2825)
       // (and the input followed for it is dropped once the edit has ended, dev-board#2825 r2)
       if ((calcCellEditReported || calcEditInput) && typeof setTimeout === 'function') setTimeout(function () { try { reportCalcCellEdit(); } catch (e) {} }, 0);
+      if (calcResume && typeof setTimeout === 'function') setTimeout(dropCalcResumeElsewhere, 0);
       if (suppressSelectionEvent) return;
       try { post('sel_changed'); } catch (e) { /* ignore */ }
     },
@@ -11087,6 +11156,15 @@ const EXEC = {
       const selection = calcClipboardSelection();
       const lines = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
       if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+      // A paste right after the retry link goes on in the cell like typing does, instead of replacing what was typed
+      // before it. Several rows or columns cannot: refused with the usual notice, and a second paste replaces as always.
+      if (p && p.clipboard && typeof calcResumeHere === 'function' && calcResumeHere()) {
+        if (lines.length === 1 && lines[0].indexOf('\t') < 0) {
+          return Object.assign(postNativeKeys(Array.from(lines[0]).map(function (ch) { return { ch: ch }; })), { text: rawText });
+        }
+        calcResume = null;
+        return { success: false, code: 'INPUT_NOT_TAKEN', error: '文字没有写进文档：当前位置不能输入。请点一下要输入的位置再试。' };
+      }
       const rows = (lines.length ? lines : ['']).map(function (ln) { return ln.split('\t'); });
       const r = EXEC.sheet_write_cells({
         sheet: selection.sheet.getName(),
@@ -19158,7 +19236,7 @@ const EXEC = {
   // this answer and reaches the host ahead of it.
   get_doc_kind(p) {
     if (p && p.settle) {
-      const r = settleInput(!!p.endTextEdit, !!p.commitCell);
+      const r = settleInput(!!p.endTextEdit, !!p.commitCell, !!p.keepTyping);
       let modelModified = null;
       try { if (xModel && typeof xModel.isModified === 'function') modelModified = !!xModel.isModified(); } catch (e) { modelModified = null; }
       const code = r.code || (modelModified === null ? 'MODIFIED_UNKNOWN' : null);

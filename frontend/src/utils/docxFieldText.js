@@ -7,6 +7,7 @@ import { nameMarkAt, readableSequence, releaseNames, hasNameMark, entryNames, re
 import { holdComments, releaseComments } from './docxListComments.js'
 import { isContents } from './docxContents.js'
 import { isHeaderPart, restoreHeaderWraps } from './docxHeaderWraps.js'
+import { holdBindings, releaseBindings } from './docxCustomData.js'
 
 // Word fields the user has not touched keep the words of the file, on screen and
 // in the saved file (dev-board#3118).
@@ -224,7 +225,7 @@ export async function holdFields(bytes, opening = {}) {
     const zip = await JSZip.loadAsync(bytes)
     if (!zip.file('word/document.xml')) return bytes
     const sequences = [], comments = zip.file(COMMENTS) && await zip.file('word/document.xml').async('string')
-    const held = await rewriteParts(zip, bytes, (xml, name) => holdFieldText(comments && name === COMMENTS ? holdComments(xml, comments) : xml, name, sequences))
+    const held = await rewriteParts(zip, bytes, (xml, name) => holdFieldText(holdBindings(comments && name === COMMENTS ? holdComments(xml, comments) : xml), name, sequences))
     opening.fixedNumbers = uncountedNames(sequences)
     return held
   } catch (error) {
@@ -236,8 +237,8 @@ export async function holdFields(bytes, opening = {}) {
 /** The exported bytes without our marks, `opened` being what readDocxBaseline knows of the opened file; `zip` is their opened package and is brought along, `rewritten` gets the names of the parts that changed. Throws when a code cannot be read back or a mark is left. */
 export async function releaseFields(zip, bytes, opened, rewritten) {
   const main = zip.file(COMMENTS) && await zip.file('word/document.xml')?.async('string') || ''
-  return rewriteParts(zip, bytes, (xml, name) => {
-    const fields = restoreNumberings(restoreEntries(releaseFieldText(isHeaderPart(name) ? restoreHeaderWraps(xml, opened) : xml), name, opened), name, opened), own = name === COMMENTS ? releaseComments(fields, opened, main) : fields
+  return rewriteParts(zip, bytes, (raw, name) => {
+    const xml = releaseBindings(raw), fields = restoreNumberings(restoreEntries(releaseFieldText(isHeaderPart(name) ? restoreHeaderWraps(xml, opened) : xml), name, opened), name, opened), own = name === COMMENTS ? releaseComments(fields, opened, main) : fields
     if (hasNameMark(own) && [...own.matchAll(CODES)].some(([code]) => hasNameMark(code))) throw Error('A name mark is left')
     if (/<w:(?:instrText|delInstrText)\b[^>]*>[^<]*ADDIN\s+awd|\sw:instr="[^"]*ADDIN\s+awd/.test(own)) throw Error('A field mark is left')
     return own
