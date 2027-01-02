@@ -1344,7 +1344,11 @@ export const agentClientActionMethods = {
             const failReason = result ? (result.error || result.message || null) : null
             // 写入类命令写完了 → 通知编辑器刷新审阅面板（dev-board#460）。只读命令
             // 不发（白费一轮往返），失败的也不发（什么都没写成）。
-            if (successFlag && isDocMutatingAction(commandAction)) this.notifyDocMutated()
+            if (successFlag && isDocMutatingAction(commandAction)) {
+                this.notifyDocMutated()
+                // 表格改坏了又放不回原样：文档确实变了（算成功，才有「撤销本次 AI 修改」），但要在编辑器里说清改掉了什么
+                if (result?.code === 'TABLE_CHANGE_PARTIAL') this.notifyDocEditFailed(commandAction, result)
+            }
             // 没写成的写入类命令 → 编辑器里说清「AI 的这次修改未生效」（V01）；随后写成了就自动收起。
             else if (result && !successFlag) this.notifyDocEditFailed(commandAction, result)
             await sendEditorResult(conversationId, requestId, successFlag, resultPayload, successFlag ? (result && result.error) || null : failReason)

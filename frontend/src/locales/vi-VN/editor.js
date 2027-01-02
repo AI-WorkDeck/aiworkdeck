@@ -73,7 +73,7 @@ export default {
     inputNotTaken: "Văn bản bạn vừa gõ chưa được ghi vào tài liệu: {text}. Hãy nhấp vào vị trí cần nhập rồi thử lại.",
     switchDroppedComposition: "Tổ hợp gõ IME chưa xác nhận trước khi rời \"{name}\" không được ghi vào tệp nào: {text}",
   },
-  inputErrors: { "EDIT_SPANS_CELLS": "Vùng chọn trải trên nhiều ô của bảng trong khi các phần xóa của người khác đang bị ẩn. Hãy chỉnh sửa từng ô một, hoặc chuyển sang chế độ xem “Đánh dấu nội tuyến”." },
+  inputErrors: { "EDIT_SPANS_CELLS": "Vùng chọn trải trên nhiều ô của bảng trong khi các phần xóa của người khác đang bị ẩn. Hãy chỉnh sửa từng ô một, hoặc chuyển sang chế độ xem “Đánh dấu nội tuyến”.", "TABLE_MERGED_CELLS": "Bảng này có ô đã gộp. Không có gì bị xóa. Vui lòng tự thực hiện thay đổi này.", "TABLE_CHANGE_PARTIAL": "Bảng đã bị thay đổi và không thể tự động khôi phục: trước đây là {before}, bây giờ là {after} (hàng × cột). Nội dung bị mất: {lost}. Hãy dùng “Hoàn tác” để khôi phục." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Vùng sắp xếp có các ô đã hợp nhất. Hãy hủy hợp nhất trước khi sắp xếp.",
     "SHEET_SORT_FAILED": "Sắp xếp thất bại. Đọc lại và kiểm tra trang tính trước khi thử lại.",

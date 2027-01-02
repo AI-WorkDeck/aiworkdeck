@@ -73,7 +73,7 @@ export default {
     inputNotTaken: "Der eben eingegebene Text wurde nicht in das Dokument geschrieben: {text}. Klicken Sie auf die gewünschte Stelle und versuchen Sie es erneut.",
     switchDroppedComposition: "Nicht bestätigte IME-Eingabe vor dem Verlassen von \"{name}\" wurde in keine Datei geschrieben: {text}",
   },
-  inputErrors: { "EDIT_SPANS_CELLS": "Die Auswahl umfasst mehrere Tabellenzellen, während Löschungen anderer Personen ausgeblendet sind. Bearbeiten Sie die Zellen einzeln oder wechseln Sie zur Ansicht „Markierungen inline“." },
+  inputErrors: { "EDIT_SPANS_CELLS": "Die Auswahl umfasst mehrere Tabellenzellen, während Löschungen anderer Personen ausgeblendet sind. Bearbeiten Sie die Zellen einzeln oder wechseln Sie zur Ansicht „Markierungen inline“.", "TABLE_MERGED_CELLS": "Diese Tabelle enthält verbundene Zellen. Es wurde nichts gelöscht. Bitte nehmen Sie die Änderung von Hand vor.", "TABLE_CHANGE_PARTIAL": "Die Tabelle wurde geändert und konnte nicht automatisch zurückgesetzt werden: vorher {before}, jetzt {after} (Zeilen × Spalten). Fehlender Inhalt: {lost}. Stellen Sie sie mit „Rückgängig“ wieder her." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Der Sortierbereich enthält verbundene Zellen. Heben Sie die Verbindung vor dem Sortieren auf.",
     "SHEET_SORT_FAILED": "Sortieren fehlgeschlagen. Lesen und prüfen Sie das Blatt vor einem erneuten Versuch.",

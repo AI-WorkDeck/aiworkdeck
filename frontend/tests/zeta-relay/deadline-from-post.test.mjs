@@ -8,6 +8,12 @@ import JSZip from 'jszip'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 import '../../src/utils/docxFieldText.js' // the relay loads it on first use; a slow disk must not use up the turns waited below
 
+// How many turns preparing a file takes depends on the machine, so wait for the event itself (setTimeout is mocked, Date is not).
+async function until(done) {
+  const end = Date.now() + 20000
+  while (!done() && Date.now() < end) await new Promise(r => setImmediate(r))
+}
+
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 async function docx() {
   const zip = new JSZip()
@@ -27,13 +33,13 @@ test('the time spent preparing a file and queued behind it does not count agains
     executor.executeCommand('load_document', { bytes, name: 'a.docx' }, { timeoutMs: 1000, onIssued: () => issued.push('load') }).then(r => settled.push(['load', r.code]))
     executor.executeCommand('get_doc_kind', {}, { timeoutMs: 1000, onIssued: () => issued.push('kind') }).then(r => settled.push(['kind', r.code]))
     // both commands are issued to the relay; the file is still being prepared (holdFields), the second waits behind it
-    for (let i = 0; i < 200 && issued.length < 2; i++) await new Promise(r => setImmediate(r))
+    await until(() => issued.length === 2)
     assert.deepEqual(issued, ['load', 'kind'])
     assert.deepEqual(posted, [], 'still being prepared')
     mock.timers.tick(5000) // far past both budgets while the host prepares the file
     await new Promise(r => setImmediate(r))
     assert.deepEqual(settled, [], 'nothing timed out before it was posted')
-    for (let i = 0; i < 200 && posted.length < 2; i++) await new Promise(r => setImmediate(r))
+    await until(() => posted.length === 2)
     assert.deepEqual(posted, ['load_document', 'get_doc_kind'], 'posted in order')
     mock.timers.tick(999)
     await new Promise(r => setImmediate(r))

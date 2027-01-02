@@ -5563,6 +5563,294 @@ function recordChangesOn() {
   try { return !!xModel.getPropertyValue('RecordChanges'); } catch (e) { return false; }
 }
 
+// ---- Deleting rows and columns of a Word table that has merged cells ----------------------------------------------
+// The engine deletes every column a merged cell covers when one of them is deleted, and deletes the text of a cell merged
+// downwards together with its first row. So a deletion that meets a merged cell is refused and nothing is changed. Merges
+// downwards show in RowSpan, where a row is merged across only in the engine's own file format (columnsLineUp). After a
+// deletion the whole table is compared, and one that took anything else is taken back.
+// Writer's own cell names: A..Z, a..z, AA.. (cellName above differs from column 27 on).
+function boxName(col, row) {
+  let name = '';
+  for (let c = col; c >= 0; c = Math.floor(c / 52) - 1) name = String.fromCharCode(c % 52 < 26 ? 65 + c % 52 : 71 + c % 52) + name;
+  return name + (row + 1);
+}
+// { rows, cols, walked, grid }: grid holds one array per row of { t: text, s: RowSpan }. A cell merged across makes its row
+// shorter; of a cell merged downwards the first row has the text and s = rows it covers, the rows below have s < 0
+// (minus the rows left, counting this one). cols is the widest row: the engine's own count is that of the first row.
+function tableShape(table, walk) {
+  const rows = table.getRows().getCount(), first = table.getColumns().getCount();
+  if (!walk && tableIsPlain(table, rows, first)) {
+    try {
+      const data = table.getDataArray();   // a tenth of the cost of walking the cells
+      if (data.length === rows && data.every(function (l) { return l.length === first; })) {
+        return { rows: rows, cols: first, walked: false, grid: data.map(function (l) { return l.map(function (v) { return { t: String(v), s: 1 }; }); }) };
+      }
+    } catch (e) { /* walk it */ }
+  }
+  const grid = [];
+  let cols = 0;
+  for (let r = 0; r < rows; r++) {
+    const line = [];
+    for (let cell; (cell = table.getCellByName(boxName(line.length, r)));) {
+      line.push({ t: String(cell.getString()), s: Number(cell.getPropertyValue('RowSpan')) || 1 });
+      releaseUno(cell);
+    }
+    cols = Math.max(cols, line.length);
+    grid.push(line);
+  }
+  return { rows: rows, cols: cols, walked: true, grid: grid };
+}
+// Every row has the cells of the first one and nothing is merged downwards (a covered cell has no name).
+function tableIsPlain(table, rows, cols) {
+  const names = table.getCellNames();
+  if (names.length !== rows * cols) return false;
+  const last = new Set();
+  for (let c = 0; c < cols; c++) last.add(boxName(c, 0).slice(0, -1));
+  return names.every(function (n) { return last.has(n.replace(/\d+$/, '')); });
+}
+// The cells of the widest row among the first `upTo`: tableShape().cols at a fraction of its cost.
+function widestRow(table, cols, upTo) {
+  for (const n of table.getCellNames()) {
+    const at = [].reduce.call(n.replace(/\d+$/, ''), function (k, l) { const i = l.charCodeAt(0); return k * 52 + (i > 96 ? i - 70 : i - 64); }, 0);
+    if (at > cols) cols = at;
+  }
+  for (let r = 0; r < upTo; r++) for (let cell; (cell = table.getCellByName(boxName(cols, r))); cols++) releaseUno(cell);   // covered from above: no name
+  return cols;
+}
+function readTableShape(table) {
+  try { return tableShape(table); } catch (e) { return { error: '读取表格失败: ' + errStr(e) }; }
+}
+// Deleting a row renumbers the footnotes and fields that stay. A cell of `now` whose text is new to the table gets `like`, its
+// text with those numbers left open, and sameText takes either. They are found in the docx (cellEdges), not by
+// asking the API for the fields.
+function openNumbers(before, now) {
+  const known = new Set();
+  before.grid.forEach(function (l) { l.forEach(function (c) { known.add(c.t); }); });
+  if (now.grid.every(function (l) { return l.every(function (c) { return known.has(c.t); }); })) return now;
+  try {
+    const rows = cellEdges(now)[0];
+    now.grid.forEach(function (l, r) {
+      l.filter(function (c) { return c.s > 0; }).forEach(function (c, i) { if (!known.has(c.t)) c.like = openParts(rows, rows[r][i]); });
+    });
+  } catch (e) { log('openNumbers: ' + errStr(e)); }   // compared as it reads
+  return now;
+}
+function openParts(rows, cell) {
+  const parts = docxParts(rows.xml.slice(cell[2], cell[3]));
+  return parts.length < 2 ? null : parts;
+}
+// The text of a cell of a docx without white space, cut at the numbers the document fills in, at a table and at all else that is not plain text.
+function docxParts(xml) {
+  const field = /<w:fldChar (?=[^>]*"begin")[^>]*>(?:(?!<w:fldChar [^>]*"begin")[^])*?<w:fldChar (?=[^>]*"end")[^>]*>/g;
+  let x = xml.replace(/<w:tbl>[^]*<\/w:tbl>|<(mc:AlternateContent|w:drawing|w:pict|w:object|w:fldSimple|w:instrText|w:del|w:moveFrom|w:rt|m:oMath)[ >][^]*?<\/\1>/g, '\uFFFC');
+  for (let last = ''; last !== x;) { last = x; x = x.replace(field, '\uFFFC'); }
+  const parts = x.replace(/<w:(?:footnoteReference|endnoteReference|sym|noBreakHyphen|softHyphen|pgNum)(?: [^>]*)?\/>/g, '\uFFFC')
+    .split(/<[^>]*>/).join('').replace(/\s+/g, '').split('\uFFFC');
+  return parts.map(function (k) { return k.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'); });
+}
+function fits(parts, text) {
+  const t = text.replace(/\s+/g, ''), last = parts[parts.length - 1], end = t.length - last.length;
+  let at = parts[0].length;
+  if (parts.length < 2) return t === last;
+  if (!t.startsWith(parts[0]) || !t.endsWith(last)) return false;
+  for (const k of parts.slice(1, -1)) {
+    const found = t.indexOf(k, at);
+    if (found < 0) return false;
+    at = found + k.length;
+  }
+  return at <= end;
+}
+function sameText(a, b) { return a.t === b.t || !!(a.like && fits(a.like, b.t)) || !!(b.like && fits(b.like, a.t)); }
+function sameCells(a, b) { return a.length === b.length && a.every(function (c, i) { return c.s === b[i].s && sameText(c, b[i]); }); }
+function sameGrid(a, b) { return a.length === b.length && a.every(function (l, i) { return sameCells(l, b[i]); }); }
+// The grid without the rows [from, to), or null when one of the merged cells that begin there goes on below: its text would go too.
+function gridWithoutRows(grid, from, to) {
+  if (grid.slice(from, to).some(function (l, i) { return l.some(function (c) { return c.s > to - from - i; }); })) return null;
+  return grid.slice(0, from).map(function (l, r) {   // a merged cell around the deleted rows covers fewer
+    return l.map(function (c) { return { t: c.t, s: Math.sign(c.s) * (Math.abs(c.s) - Math.max(0, Math.min(r + Math.abs(c.s), to) - from)) }; });
+  }).concat(grid.slice(to));
+}
+// after = before without the columns [c, c + count): a row as wide as the table lost exactly those cells, a row with cells
+// merged across lost one to `count` neighbouring cells there (strict: `count`, none of them merged). Every other cell is as it was.
+function lostOnlyColumns(before, after, c, count, strict) {
+  return after.length === before.grid.length && before.grid.every(function (line, r) {
+    const lost = line.length - after[r].length, spare = before.cols - line.length;
+    if (lost < 1 || lost > count || ((strict || !spare) && lost !== count)) return false;
+    for (let at = Math.max(0, c - spare); at <= Math.min(c, line.length - lost); at++) {
+      if (strict && line.slice(at, at + lost).some(function (k) { return k.s !== 1; })) continue;
+      if (sameCells(line.slice(0, at).concat(line.slice(at + lost)), after[r])) return true;
+    }
+    return false;
+  });
+}
+function tableRefusal(code, msg) { return Object.assign(tableFail(msg), { code: code }); }
+function hasMergedCells(shape) { return shape.grid.some(function (l) { return l.length < shape.cols || l.some(function (c) { return c.s !== 1; }); }); }
+function mergedCellsRefusal() {
+  return tableRefusal('TABLE_MERGED_CELLS', '这张表有合并单元格，没有删除，请手动处理。（表格一格都没有改动。请把这句话告诉用户，不要说已经删除，也不要换别的办法去删。）');
+}
+// Left and right edge of every cell, row by row, without the cells covered from above. Rows can have the same number of cells and
+// still be merged at different places, and nothing in the API shows it; the docx of the document does. A list: of tables that read
+// the same there is no telling which one it is, so what is done has to be right for each. Empty: not found out.
+// Each cell also has where its content begins and ends in .xml.
+// Never from the flat ODF, which has the merges by table name: once a row or column with a field in it was deleted and brought back,
+// the engine (r17) breaks off in the middle of that export, and the document is left with "modified" and change tracking switched off:
+// nothing is saved by itself any more. The docx is what the document is saved as anyway.
+function cellEdges(before) {
+  const url = 'file:///tmp/awd_cell_edges.docx', sfa = css.ucb.SimpleFileAccess.create(context);
+  const grid = before.grid.map(function (l) { return l.filter(function (c) { return c.s > 0; }); });
+  let found = [];
+  try {
+    const wasModified = xModel.isModified();
+    exportInFlight = true;   // as in export_pdf: storing reports the document modified
+    try { xModel.storeToURL(url, [mkProp('Overwrite', true), mkProp('FilterName', 'MS Word 2007 XML')]); }
+    finally {
+      try { if (!!xModel.isModified() !== !!wasModified) xModel.setModified(!!wasModified); } catch (e) { /* ignore */ }
+      exportInFlight = false;
+    }
+    const names = Array.from(css.packages.zip.ZipFileAccess.createWithURL(context, url).getElementNames());
+    for (const part of names.filter(function (n) { return /^word\/(document|header\d+|footer\d+|footnotes|endnotes)\.xml$/.test(n); })) {
+      const xml = new TextDecoder().decode(byteStringToU8(zipEntryByteString(url, part)));
+      for (const rows of docxTables(xml.replace(/<w:(tblGrid|trPr|tcPr)Change[ >][^]*?<\/w:\1Change>/g, ''))) {   // how it was before a tracked change
+        if (rows.length === grid.length && rows.every(function (l, r) { return l.length === grid[r].length && l.every(function (k) { return k[1] > k[0]; }); })) found.push(rows);
+      }
+    }
+  } finally { try { sfa.kill(url); } catch (e) { /* not written */ } }
+  // A docx has no table names. The only table with as many cells in every row is the one; of several it is the one with the same text.
+  const all = xModel.getTextTables(), cells = [].concat.apply([], grid).filter(function (c) { return c.s > 0; }).length;
+  let alike = 0;
+  for (let i = all.getCount() - 1; i >= 0; i--) if (all.getByIndex(i).getCellNames().length === cells) alike++;
+  if (alike !== 1 || found.length !== 1) {
+    found = found.filter(function (rows) {
+      return rows.every(function (l, r) { return l.every(function (k, i) { return fits(docxParts(rows.xml.slice(k[2], k[3])), grid[r][i].t); }); });
+    });
+  }
+  return found;
+}
+// Every table of a part of a docx, as cellEdges has them.
+function docxTables(xml) {
+  const all = [], open = [], tags = /<(\/?)w:(tbl|tr|tc|gridCol|gridBefore|gridSpan|vMerge)(?=[ \/>])([^>]*)>/g;
+  for (let m; (m = tags.exec(xml));) {
+    const t = open[open.length - 1], val = Number((/ w:(?:val|w)="(\d+)"/.exec(m[3]) || [])[1]);
+    if (m[2] === 'tbl') { if (m[1]) all.push(open.pop().rows); else open.push({ edges: [0], rows: Object.assign([], { xml: xml }), col: 0, cell: null }); }
+    else if (!t) continue;
+    else if (m[2] === 'gridCol') t.edges.push(t.edges[t.edges.length - 1] + val);
+    else if (m[2] === 'gridBefore') t.col += val;
+    else if (m[2] === 'tr') { if (!m[1]) { t.rows.push([]); t.col = 0; } }
+    else if (m[2] === 'gridSpan') t.cell.span = val;
+    else if (m[2] === 'vMerge') t.cell.covered = !/"restart"/.test(m[3]);
+    else if (!m[1]) t.cell = { span: 1, covered: false, from: tags.lastIndex };
+    else {
+      const end = t.col + t.cell.span;
+      if (!t.cell.covered) t.rows[t.rows.length - 1].push([t.edges[t.col], t.edges[end], t.cell.from, m.index]);
+      t.col = end;
+    }
+  }
+  return all;
+}
+// Does every row have cells of its own exactly at the columns [c, c + count) of the widest row? Edges a little apart (dragged by
+// hand in Word) are the same column. `tables` as from cellEdges: every one of them has to, and none is a no.
+function columnsLineUp(tables, before, c, count) {
+  return tables.length > 0 && tables.every(function (rows) { return rowsLineUp(rows, before, c, count); });
+}
+function rowsLineUp(rows, before, c, count) {
+  const wide = before.grid.findIndex(function (l) { return l.length === before.cols; });
+  // the cells covered from above are in the grid and not in rows
+  const i = before.grid[wide].slice(0, c).filter(function (k) { return k.s > 0; }).length, first = rows[wide][i], last = rows[wide][i + count - 1];
+  if (!first || !last) return false;
+  const near = function (a, b, edge) { return Math.abs(a[edge] - b[edge]) <= Math.min(a[1] - a[0], b[1] - b[0]) / 4; };
+  return rows.every(function (l) {
+    const at = l.findIndex(function (k) { return near(k, first, 0); });
+    return at >= 0 && !!l[at + count - 1] && near(l[at + count - 1], last, 1);
+  });
+}
+// Is any cell of the table merged? What cannot be found out counts as merged.
+function mayHaveMergedCells(shape) {
+  if (hasMergedCells(shape)) return true;
+  try {
+    const tables = cellEdges(shape);
+    for (let c = 0; c < shape.cols; c++) if (!columnsLineUp(tables, shape, c, 1)) return true;
+    return false;
+  } catch (e) { log('cellEdges: ' + errStr(e)); return true; }
+}
+// The engine (r17) cannot save the document any more once a row or column with a table in one of its cells was deleted and brought
+// back, so with a table in a cell there is no trying: merged cells are refused, and so are rows and columns the engine deletes
+// wrongly, those whose cell in the first column or row (`heads`) begins with a table. Returns the reply, or null.
+function innerTableRefusal(r, before, title, heads) {
+  if (!r.inner) return null;
+  if (mayHaveMergedCells(before)) return mergedCellsRefusal();
+  return heads.some(function (name) { return !r.table.getCellByName(name).createEnumeration().nextElement().supportsService('com.sun.star.text.Paragraph'); })
+    ? tableFail(title + '未生效，表格没有改动：格子里还有一张表，这里删不准，请手动处理') : null;
+}
+// In one of its cells, in a table in one, or in a text box in one. What cannot be found out counts as held.
+function holdsTable(name) {
+  const all = xModel.getTextTables();
+  try {
+    for (let i = all.getCount() - 1; i >= 0; i--) {
+      for (let place = all.getByIndex(i).getAnchor(), holder; place; place = holder && holder.getAnchor()) {
+        const table = place.getPropertyValue('TextTable');
+        if (table && table.getName() === name) return true;
+        holder = table || place.getPropertyValue('TextFrame');
+      }
+    }
+  } catch (e) { log('holdsTable: ' + errStr(e)); return true; }
+  return false;
+}
+// Runs the attempts one after the other until check(grid) holds for one: each is one undo step, taken back when it does not.
+// Returns { after }, or { failed: reply }: `refusal` (or a plain failure) once the table is as it was, TABLE_CHANGE_PARTIAL when it is not.
+function changeTable(p, r, before, title, attempts, check, refusal) {
+  const um = xModel.getUndoManager();
+  const shape = function () {
+    let now = null;
+    try { now = tableShape(r.table, before.walked); }
+    catch (e) { now = tableShape(xModel.getTextTables().getByName(r.name), before.walked); }   // gone and brought back by undo
+    return openNumbers(before, now);
+  };
+  let why = '';
+  for (let i = 0; i < attempts.length; i++) {
+    const steps = um.getAllUndoActionTitles().length;
+    const opened = enterUndoGroup(um, title);
+    let after = null, now = null;
+    lockModel();
+    try { attempts[i](); after = shape(); if (!check(after.grid)) after = null; }
+    catch (e) { after = null; why = errStr(e); }
+    finally { unlockModel(); leaveUndoGroup(um); }
+    if (after) return { after: after };
+    try { now = shape(); } catch (e) {}
+    try {
+      if (!r.inner && (um.getAllUndoActionTitles().length > steps || !now || !sameGrid(before.grid, now.grid)) && um.getCurrentUndoActionTitle() === opened) {
+        undoStep(um, 'undo', function () { um.undo(); });
+        um.clearRedo();   // redo would bring the wrong result back
+      }
+    } catch (e) { why = errStr(e); }
+    now = null;
+    try { now = shape(); } catch (e) {}
+    invalidateParaIndex();
+    if (!now || !sameGrid(before.grid, now.grid)) return { failed: tableLeftChanged(p, before, now) };
+  }
+  return { failed: refusal || tableFail(title + '未生效，表格没有改动' + (why ? ': ' + why : '')) };
+}
+// The change went wrong and could not be taken back: say what is different. For the AI this is a success, because the
+// document did change: only then does the lawyer get the way back (undo this AI edit).
+function tableLeftChanged(p, before, now) {
+  const cells = function (shape) { return shape ? [].concat.apply([], shape.grid).filter(function (c) { return c.t; }) : []; };
+  const left = cells(now), lost = [];
+  cells(before).forEach(function (c) { const i = left.findIndex(function (k) { return sameText(k, c); }); if (i < 0) lost.push(c.t); else left.splice(i, 1); });
+  const detail = {
+    before: before.rows + ' × ' + before.cols, after: now ? now.rows + ' × ' + now.cols : '0 × 0',
+    lost: lost.slice(0, 8).map(function (t) { return t.length > 20 ? t.slice(0, 20) + '…' : t; }).join(' / ') + (lost.length > 8 ? ' …' : '') || '-',
+  };
+  const msg = '表格已经被改动，而且没能自动放回原样：原来 ' + detail.before + '（行 × 列），现在 ' + detail.after + '；少了的内容：' + detail.lost
+    + '。请如实告诉用户，并请用户用「撤销」恢复；不要说没有改动。';
+  return { success: !!(p && p.__agent), code: 'TABLE_CHANGE_PARTIAL', incomplete: true, detail: detail, error: msg, message: msg };
+}
+// The engine counts columns by the cells of the first row. When that row is shorter than the table, every index it may have
+// there is tried; the check tells which one was right.
+function columnIndexes(before, c) {
+  const first = before.grid[0].length, out = [];
+  for (let i = Math.min(c, first); i >= Math.max(0, c - (before.cols - first)); i--) out.push(i);
+  return out;
+}
+
 // ---- Calc（电子表格 sheet_*）原语 helpers ------------------------------------
 // 引擎含 Calc 模块（probe_modules 实锤），xlsx 经 load_document 正常打开，但
 // doc_* 一族全走 xModel.getText()（Writer 专属），在 Calc 文档上必然失败——
@@ -5599,6 +5887,27 @@ function resolveSheet(p) {
 }
 function sheetRange(sheet, rangeStr) {
   try { return sheet.getCellRangeByName(String(rangeStr)); } catch (e) { return null; }
+}
+// A merged cell of the sheet begins in the rows (columns) idx..idx + count - 1 and goes on behind them. Its content is in its
+// first cell and would be deleted with it; any other merged cell just gets smaller and keeps what it holds.
+function mergedCellLosesText(sheet, isRow, idx, count) {
+  const last = idx + count, used = sheet.createCursor();
+  used.gotoEndOfUsedArea(false);
+  const end = used.getRangeAddress();
+  if (idx > (isRow ? end.EndRow : end.EndColumn)) return false;
+  const search = function (c1, r1, c2, r2) {
+    if (!sheet.getCellRangeByPosition(c1, r1, c2, r2).getIsMerged()) return false;
+    if (c1 === c2 && r1 === r2) {
+      const cur = sheet.createCursorByRange(sheet.getCellByPosition(c1, r1));
+      cur.collapseToMergedArea();
+      const a = cur.getRangeAddress();
+      return a.StartColumn === c1 && a.StartRow === r1 && (isRow ? a.EndRow : a.EndColumn) >= last;
+    }
+    if (c2 - c1 > r2 - r1) { const m = (c1 + c2) >> 1; return search(c1, r1, m, r2) || search(m + 1, r1, c2, r2); }
+    const m = (r1 + r2) >> 1;
+    return search(c1, r1, c2, m) || search(c1, m + 1, c2, r2);
+  };
+  return isRow ? search(0, idx, end.EndColumn, last - 1) : search(idx, 0, last - 1, end.EndRow);
 }
 function colLetterOf(n) { // 0 -> A, 25 -> Z, 26 -> AA
   let s = '';
@@ -13601,7 +13910,15 @@ const EXEC = {
     if (r.error) return tableFail(r.error);
     const dims = tableDims(r.table);
     if (dims.error) return tableFail(dims.error);
+    // The engine counts the cells of the first row: with cells merged there it is too few. checkMerged (the confirmation card):
+    // also find merges that only the document file shows.
     const maxRows = Math.min(dims.rows, Math.max(1, Number(p.maxRows) || 200));
+    let merged = true;
+    try {
+      merged = !tableIsPlain(r.table, dims.rows, dims.cols);
+      if (merged) dims.cols = widestRow(r.table, dims.cols, maxRows);
+      else if (p.checkMerged) merged = mayHaveMergedCells(tableShape(r.table));
+    } catch (e) { merged = true; log('table_read: ' + errStr(e)); }
     const maxCols = Math.min(dims.cols, Math.max(1, Number(p.maxCols) || 30));
     const cells = [];
     let missing = 0;
@@ -13609,7 +13926,7 @@ const EXEC = {
       const line = [];
       for (let c = 0; c < maxCols; c++) {
         let v = null;
-        try { const cell = r.table.getCellByName(cellName(c, rw)); if (cell) v = String(cell.getString()); } catch (e) {}
+        try { const cell = r.table.getCellByName(boxName(c, rw)); if (cell) v = String(cell.getString()); } catch (e) {}
         if (v === null) missing++;
         line.push(v === null ? '' : v);
       }
@@ -13623,6 +13940,7 @@ const EXEC = {
     // 合并/拆分过的单元格不叫 A1 这种名字，按网格取会取空——明说，否则模型会
     // 以为那些格真是空的，然后 table_set_cell 打在不存在的名字上。
     if (missing) out.note = '有 ' + missing + ' 个网格位置按 A1 式单元格名取不到（表格存在合并或拆分单元格），这些位置以空串返回；对它们做单元格级修改会失败。';
+    else if (merged) out.note = '这张表有（或可能有）合并单元格：每行按从左到右的格子列出，同一个列号在各行不一定是同一列，被合并盖住的格子以空串返回。';
     return out;
   },
   // [表格·改] 改一格文本。修订模式下走字符级最小修订（同 replace_selection 的口径），
@@ -13634,7 +13952,10 @@ const EXEC = {
     if (!ref) return tableFail('单元格定位非法: ' + p.cell + '（应形如 B2：列字母 + 行号，行号 1 开始）');
     const dims = tableDims(r.table);
     let cell = null;
-    try { cell = r.table.getCellByName(ref.name); } catch (e) {}
+    try { cell = r.table.getCellByName(boxName(ref.col, ref.row)); } catch (e) {}
+    if (cell && cell.getPropertyValue('RowSpan') < 0) {
+      return tableFail('没有写入：' + ref.name + ' 被上面的合并单元格盖住，写进去也看不见。要改这块内容，请写合并单元格最上面那一格。');
+    }
     if (!cell) {
       return tableFail('单元格不存在: ' + ref.name + '（表格「' + r.name + '」共 '
         + (dims.rows || '?') + ' 行 × ' + (dims.cols || '?') + ' 列；合并或拆分过的格子不叫这种名字，先用 doc_table_read 看清）');
@@ -13716,15 +14037,27 @@ const EXEC = {
       return tableFail('要删的行数超出表格范围（从第 ' + n + ' 行起删 ' + count + ' 行，表格只有 ' + dims.rows + ' 行）');
     }
     if (count >= dims.rows) return tableFail('不能删掉表格的全部行——表格至少要留一行；要整张表删掉请改用其它方式');
-    const rlBefore = countRedlines();
-    try { r.table.getRows().removeByIndex(n - 1, count); }
-    catch (e) { return tableFail('删除行失败: ' + errStr(e)); }
-    const after = tableDims(r.table);
-    const removed = after.error ? 0 : dims.rows - after.rows;
-    const rlDelta = countRedlines() - rlBefore;
-    if (removed !== count && rlDelta <= 0) {
-      return tableFail('删除行未生效（行数仍为 ' + (after.rows == null ? '?' : after.rows) + '，也没有产生删除修订）');
+    const before = readTableShape(r.table);
+    if (before.error) return tableFail(before.error);
+    r.inner = holdsTable(r.name);
+    const refused = innerTableRefusal(r, before, '删除行', before.grid.slice(n - 1, n - 1 + count).map(function (l, i) { return boxName(0, n - 1 + i); }));
+    if (refused) return refused;
+    const expected = gridWithoutRows(before.grid, n - 1, n - 1 + count), merged = hasMergedCells(before);
+    if (!expected || (p.__agent && before.grid.slice(n - 1, n - 1 + count).some(function (l) { return l.length < before.cols || l.some(function (c) { return c.s !== 1; }); }))) {
+      return mergedCellsRefusal();
     }
+    const rlBefore = countRedlines();
+    const done = changeTable(p, r, before, '删除行', [function () {
+      // Several rows at once, and the engine also deletes the rest of a merged cell that begins in them: one by one it does not.
+      if (merged) for (let i = 0; i < count; i++) r.table.getRows().removeByIndex(n - 1, 1);
+      else r.table.getRows().removeByIndex(n - 1, count);
+    }], function (grid) {
+      return sameGrid(grid, expected) || (sameGrid(grid, before.grid) && countRedlines() > rlBefore);
+    }, merged ? mergedCellsRefusal() : null);
+    if (done.failed) return done.failed;
+    const after = done.after;
+    const removed = dims.rows - after.rows;
+    const rlDelta = countRedlines() - rlBefore;
     return {
       success: true, table: r.name, tableIndex: r.index,
       deletedAt: n, count: count, removedRows: removed,
@@ -13741,9 +14074,13 @@ const EXEC = {
     const dims = tableDims(r.table);
     if (dims.error) return tableFail(dims.error);
     const count = Math.max(1, Math.min(Number(p.count) || 1, 20));
+    let hidden = 0;   // columns the first row does not count
+    try { hidden = widestRow(r.table, dims.cols, dims.rows) - dims.cols; } catch (e) { return tableFail('读取表格失败，没有插入: ' + errStr(e)); }
     let at = dims.cols;
     if (p.position != null && String(p.position) !== '') {
       const c = parseColumnRef(p.position);
+      // the engine takes the index in the first row: it would go to another place than the one asked for
+      if (p.__agent && hidden && c > 0) return tableFail('这张表第一行有合并单元格，认不准要插在哪一列，没有插入，请手动处理。（表格一格都没有改动，请照实告诉用户。）');
       if (c == null || c > dims.cols) {
         return tableFail('列定位非法或越界: ' + p.position + '（表格共 ' + dims.cols + ' 列；position 用列字母如 B 或 1 开始的列号，新列插在该列之前，缺省追加到最右）');
       }
@@ -13757,10 +14094,11 @@ const EXEC = {
     }
     return {
       success: true, table: r.name, tableIndex: r.index,
-      insertedAt: colLetterOf(at), count: count, rows: after.rows, cols: after.cols,
+      insertedAt: colLetterOf(at === dims.cols ? at + hidden : at), count: count, rows: after.rows, cols: after.cols + hidden,
     };
   },
   // [表格·改] 删除列。position = 列字母或 1 开始的列号，count 连删几列。
+  // row = 列号是按哪一行的格子数的（工具栏传光标所在行）；缺省按第一行，读表的人就是照它数的。
   // 与删除行同样的修订口径（API 路线直接删除，不留修订痕迹）。
   table_delete_col(p) {
     const r = resolveWriterTable(p);
@@ -13768,24 +14106,41 @@ const EXEC = {
     const dims = tableDims(r.table);
     if (dims.error) return tableFail(dims.error);
     if (p.position == null || String(p.position) === '') return tableFail('缺少 position（要删的列，列字母如 B 或 1 开始的列号）');
+    const before = readTableShape(r.table);
+    if (before.error) return tableFail(before.error);
     const c = parseColumnRef(p.position);
-    if (c == null || c >= dims.cols) {
-      return tableFail('列定位非法或越界: ' + p.position + '（表格共 ' + dims.cols + ' 列，列字母 A 起 / 列号 1 起）');
+    if (c == null || c >= before.cols) {
+      return tableFail('列定位非法或越界: ' + p.position + '（表格共 ' + before.cols + ' 列，列字母 A 起 / 列号 1 起）');
     }
     const count = Math.max(1, Number(p.count) || 1);
-    if (c + count > dims.cols) {
-      return tableFail('要删的列数超出表格范围（从第 ' + colLetterOf(c) + ' 列起删 ' + count + ' 列，表格只有 ' + dims.cols + ' 列）');
+    if (c + count > before.cols) {
+      return tableFail('要删的列数超出表格范围（从第 ' + colLetterOf(c) + ' 列起删 ' + count + ' 列，表格只有 ' + before.cols + ' 列）');
     }
-    if (count >= dims.cols) return tableFail('不能删掉表格的全部列——表格至少要留一列');
+    if (count >= before.cols) return tableFail('不能删掉表格的全部列——表格至少要留一列');
+    r.inner = holdsTable(r.name);
+    const refused = innerTableRefusal(r, before, '删除列', before.grid[0].slice(c, c + count).map(function (k, i) { return boxName(c + i, 0); }));
+    if (refused) return refused;
+    // a row with merged cells has fewer cells: from the second one on, its numbers may stand for other columns
+    if (c + count > 1 && (before.grid[Number(p.row) - 1] || before.grid[0]).length < before.cols) return mergedCellsRefusal();
+    const strict = !!p.__agent, merged = hasMergedCells(before);
+    if (strict && before.grid.some(function (l) { return l.length === before.cols && l.slice(c, c + count).some(function (k) { return k.s !== 1; }); })) return mergedCellsRefusal();
+    if (!r.inner && (strict || !merged)) {
+      let edges = [];
+      try { edges = cellEdges(before); } catch (e) { log('cellEdges: ' + errStr(e)); }
+      if (!columnsLineUp(edges, before, c, count)) return mergedCellsRefusal();   // not found out: as if merged
+    }
+    const attempts = [];
+    for (const i of columnIndexes(before, c)) {
+      for (let k = strict || before.grid[0].length === before.cols ? count : 1; k <= count; k++) attempts.push(function () { r.table.getColumns().removeByIndex(i, k); });
+    }
     const rlBefore = countRedlines();
-    try { r.table.getColumns().removeByIndex(c, count); }
-    catch (e) { return tableFail('删除列失败: ' + errStr(e)); }
-    const after = tableDims(r.table);
-    const removed = after.error ? 0 : dims.cols - after.cols;
+    const done = changeTable(p, r, before, '删除列', attempts, function (grid) {
+      return lostOnlyColumns(before, grid, c, count, strict) || (sameGrid(grid, before.grid) && countRedlines() > rlBefore);
+    }, merged ? mergedCellsRefusal() : null);
+    if (done.failed) return done.failed;
+    const after = done.after;
+    const removed = before.cols - after.cols;
     const rlDelta = countRedlines() - rlBefore;
-    if (removed !== count && rlDelta <= 0) {
-      return tableFail('删除列未生效（列数仍为 ' + (after.cols == null ? '?' : after.cols) + '，也没有产生删除修订）；合并过单元格的表格按列删除常被引擎拒绝');
-    }
     return {
       success: true, table: r.name, tableIndex: r.index,
       deletedAt: colLetterOf(c), count: count, removedCols: removed,
@@ -16776,6 +17131,7 @@ const EXEC = {
     try {
       const coll = isRow ? sheet.getRows() : sheet.getColumns();
       if (op.indexOf('insert') === 0) coll.insertByIndex(idx, count);
+      else if (mergedCellLosesText(sheet, isRow, idx, count)) return mergedCellsRefusal();
       else coll.removeByIndex(idx, count);
     } catch (e) { return { success: false, message: '行列操作失败: ' + errStr(e) }; }
     return Object.assign({ success: true, op: op, start: String(startRaw), count: count, sheet: sheet.getName() }, sheetLayoutBrief(sheet),
@@ -19102,7 +19458,8 @@ function runAgentCommandInMarginView(action, fn) {
 // dropped by the engine. Listed are the commands that stay where they are; a new command counts as an edit.
 const NOT_RECORDED_ACTIONS = new Set(['undo', 'redo', 'set_track_changes', 'cancel', 'set_host_context_menu', 'set_style_profile', 'perf_load']);
 // These open their own undo group and may take it back (um.undo() is refused inside another group): enterUndoGroup marks it.
-const SELF_GROUPED = new Set(['apply_review_edit', 'accept_writing_suggestion', 'accept_completion', 'insert_completion_content', 'complete_selection_drag']);
+const SELF_GROUPED = new Set(['apply_review_edit', 'accept_writing_suggestion', 'accept_completion', 'insert_completion_content', 'complete_selection_drag',
+  'table_delete_row', 'table_delete_col']);
 const UI_COMMANDS_NOT_EDITING = new Set(['select_all', 'page_up', 'page_down', 'line_start', 'line_end', 'line_start_sel', 'line_end_sel',
   'word_left', 'word_right', 'word_left_sel', 'word_right_sel', 'escape', 'formatting_marks']);
 function mustRecordInline(action, p) {
