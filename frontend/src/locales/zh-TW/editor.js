@@ -148,7 +148,7 @@ export default {
   "revisionsNotShown": "這份文件中有修訂未能顯示出來，刪除或新增的內容在螢幕上可能看起來像一般文字。請以 Word 或 WPS 中看到的為準。",
   "openLoss": {
     "kinds": "這份檔案裡有編輯器無法保留的{kinds}。",
-    "kind": { "text": "文字", "revision": "修訂", "comment": "註解", "link": "連結", "picture": "圖片或圖形", "toc": "目錄裡的章號" },
+    "kind": { "text": "文字", "revision": "修訂", "comment": "註解", "link": "連結", "picture": "圖片或圖形", "toc": "目錄裡的章號", "mailMerge": "合併列印設定", "date": "日期控制項", "control": "內容控制項", "chart": "圖表", "frame": "帶圖文框的文字", "wordArt": "文字藝術師" },
     "joiner": "、",
     "deletedMayShow": "修訂裡刪除或新增的內容，在螢幕上可能看起來像一般文字。",
     "originalKept": "原檔案保持不變。",
@@ -156,6 +156,8 @@ export default {
     "unverifiedKept": "儲存時會保留開啟時的原檔案，需要時可用「還原原件」取回。",
     "savedBeforeCheck": "檢查結果出來前已有一次儲存寫入了原檔案；開啟時的原檔案已保留，可用「還原原件」取回。之後的儲存會存到副本。",
     "copy": "你的修改存到同一資料夾的副本「{name}」。",
+    "copyMayNotOpen": "這份副本用 Word 可能打不開，原始檔案沒有改動。",
+    "copyMayNotOpenOnly": "這份副本用 Word 可能打不開。",
   },
   "linkPreviewTitle": "連結預覽",
   "linkPreviewUnavailable": "暫不能預覽此引用，已保留原文位置。",

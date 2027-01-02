@@ -148,7 +148,7 @@ export default {
   "revisionsNotShown": "Einige Änderungen aus der Änderungsverfolgung dieser Datei konnten nicht angezeigt werden. Gelöschter oder hinzugefügter Text kann auf dem Bildschirm wie normaler Text aussehen. Maßgeblich ist die Anzeige in Word oder WPS.",
   "openLoss": {
     "kinds": "Diese Datei enthält {kinds}, die der Editor nicht beibehalten kann.",
-    "kind": { "text": "Text", "revision": "Nachverfolgte Änderungen", "comment": "Kommentare", "link": "Links", "picture": "Bilder oder Zeichnungen", "toc": "Kapitelnummern im Inhaltsverzeichnis" },
+    "kind": { "text": "Text", "revision": "Nachverfolgte Änderungen", "comment": "Kommentare", "link": "Links", "picture": "Bilder oder Zeichnungen", "toc": "Kapitelnummern im Inhaltsverzeichnis", "mailMerge": "Seriendruckeinstellungen", "date": "Datumsfelder", "control": "Inhaltssteuerelemente", "chart": "Diagramme", "frame": "Text in Positionsrahmen", "wordArt": "WordArt" },
     "joiner": ", ",
     "deletedMayShow": "Nachverfolgte Löschungen und Einfügungen können auf dem Bildschirm wie normaler Text aussehen.",
     "originalKept": "Die Originaldatei bleibt unverändert.",
@@ -156,6 +156,8 @@ export default {
     "unverifiedKept": "Beim Speichern wird die Datei so aufbewahrt, wie sie geöffnet wurde; mit „Original wiederherstellen“ holen Sie sie zurück.",
     "savedBeforeCheck": "Vor Ende der Prüfung wurde bereits in die Datei gespeichert. Die Datei, wie sie geöffnet wurde, ist aufbewahrt; mit „Original wiederherstellen“ holen Sie sie zurück. Weitere Speicherungen gehen in eine Kopie.",
     "copy": "Ihre Änderungen werden in der Kopie „{name}“ im selben Ordner gespeichert.",
+    "copyMayNotOpen": "Word kann diese Kopie möglicherweise nicht öffnen. Die Originaldatei wurde nicht geändert.",
+    "copyMayNotOpenOnly": "Word kann diese Kopie möglicherweise nicht öffnen.",
   },
   "linkPreviewTitle": "Linkvorschau",
   "linkPreviewUnavailable": "Dieser Verweis kann nicht in der Vorschau angezeigt werden. Ihre Leseposition bleibt unverändert.",

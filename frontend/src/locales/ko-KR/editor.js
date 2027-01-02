@@ -148,7 +148,7 @@ export default {
   "revisionsNotShown": "이 파일의 변경 내용 중 일부를 표시하지 못했습니다. 삭제되거나 추가된 텍스트가 화면에서는 일반 텍스트처럼 보일 수 있습니다. Word 또는 WPS에 표시되는 내용을 기준으로 확인하세요.",
   "openLoss": {
     "kinds": "이 파일에는 편집기가 유지할 수 없는 {kinds}이(가) 있습니다.",
-    "kind": { "text": "텍스트", "revision": "변경 내용 추적", "comment": "메모", "link": "링크", "picture": "그림 또는 도형", "toc": "목차의 장 번호" },
+    "kind": { "text": "텍스트", "revision": "변경 내용 추적", "comment": "메모", "link": "링크", "picture": "그림 또는 도형", "toc": "목차의 장 번호", "mailMerge": "편지 병합 설정", "date": "날짜 입력란", "control": "콘텐츠 컨트롤", "chart": "차트", "frame": "틀 안의 텍스트", "wordArt": "WordArt" },
     "joiner": ", ",
     "deletedMayShow": "변경 내용 중 삭제되거나 추가된 내용이 화면에서는 일반 텍스트처럼 보일 수 있습니다.",
     "originalKept": "원본 파일은 그대로 유지됩니다.",
@@ -156,6 +156,8 @@ export default {
     "unverifiedKept": "저장할 때 열었을 때의 원본 파일이 보관되며, '원본 복원'으로 되돌릴 수 있습니다.",
     "savedBeforeCheck": "확인이 끝나기 전에 한 번 저장되어 원본 파일에 기록되었습니다. 열었을 때의 원본 파일은 보관되어 있으며 '원본 복원'으로 되돌릴 수 있습니다. 이후 저장은 사본에 저장됩니다.",
     "copy": "편집 내용은 같은 폴더의 사본 \"{name}\"에 저장됩니다.",
+    "copyMayNotOpen": "이 사본은 Word에서 열리지 않을 수 있습니다. 원본 파일은 변경되지 않았습니다.",
+    "copyMayNotOpenOnly": "이 사본은 Word에서 열리지 않을 수 있습니다.",
   },
   "linkPreviewTitle": "링크 미리보기",
   "linkPreviewUnavailable": "이 참조는 미리 볼 수 없습니다. 읽던 위치는 그대로 유지됩니다.",

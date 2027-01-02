@@ -149,7 +149,7 @@ export default {
   revisionsNotShown: "Some tracked changes in this file could not be shown. Deleted or added text may look like ordinary text on screen. Rely on what you see in Word or WPS.",
   openLoss: {
     kinds: "This file has {kinds} the editor cannot keep.",
-    kind: { text: "text", revision: "tracked changes", comment: "comments", link: "links", picture: "pictures or drawings", toc: "chapter numbers in the table of contents" },
+    kind: { text: "text", revision: "tracked changes", comment: "comments", link: "links", picture: "pictures or drawings", toc: "chapter numbers in the table of contents", mailMerge: "mail merge settings", date: "date fields", control: "content controls", chart: "charts", frame: "framed text", wordArt: "WordArt" },
     joiner: ", ",
     deletedMayShow: "Tracked deletions and insertions may look like ordinary text on screen.",
     originalKept: "The original file stays as it is.",
@@ -157,6 +157,8 @@ export default {
     unverifiedKept: "The file as it was opened is kept when you save; use “Restore original” to get it back.",
     savedBeforeCheck: "A save wrote to the file before the check finished. The file as it was opened is kept; use “Restore original” to get it back. Later saves go to a copy.",
     copy: "Your edits go to the copy \"{name}\" in the same folder.",
+    copyMayNotOpen: "Word may not be able to open this copy. The original file was not changed.",
+    copyMayNotOpenOnly: "Word may not be able to open this copy.",
   },
   linkPreviewTitle: "Link Preview",
   linkPreviewUnavailable: "This reference cannot be previewed. Your reading position is unchanged.",

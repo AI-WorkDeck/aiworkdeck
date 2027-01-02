@@ -25,6 +25,10 @@
 // first. (Transfer stays a possible later optimization — see #47 notes.)
 
 import { withEngineShape } from '../utils/docxEngineShape.js'
+import { withParagraphLayout } from '../utils/docxParagraphLayout.js'
+import { withShapeTypes } from '../utils/docxShapeTypes.js'
+import { withAutoUnderlines } from '../utils/docxUnderlines.js'
+import { withWordSettings } from '../utils/docxWordSettings.js'
 
 const TAG = 'lo-relay' // ignore unrelated messages on a shared channel
 
@@ -272,10 +276,14 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
       // A Word file's fields must keep their words (utils/docxFieldText.js); everything else is sent at once.
       const packages = Object.entries(params || {}).filter(([, value]) => sources.includes(value) && isZip(value))
       if (!packages.length) { if (preparing) preparing.then(() => post(params)); else post(params); return }
-      const prepared = import('../utils/docxFieldText.js')
-        .then(async ({ holdFields }) => {
+      // So must its date controls (utils/docxDateControls.js).
+      const prepared = Promise.all([import('../utils/docxFieldText.js'), import('../utils/docxDateControls.js')])
+        .then(async ([{ holdFields }, { holdDates }]) => {
           const opening = packages.map(() => ({}))
-          const held = await Promise.all(packages.map(async ([key, value], i) => [key, await holdFields(value, opening[i])]))
+          const held = await Promise.all(packages.map(async ([key, value], i) => {
+            const fields = await holdFields(value, opening[i])
+            return [key, await holdDates(fields).catch(error => { console.warn('[docx-dates] not prepared:', error); return fields })]
+          }))
           return { ...params, ...Object.fromEntries(held), fixedNumbers: opening.flatMap(one => one.fixedNumbers || []) }
         })
         .catch(error => { console.warn('[docx-fields] Unavailable:', error); return params })
@@ -329,7 +337,7 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
     pending.clear()
     tombstones.clear()
   }
-  return withEngineShape({ executeCommand, dispose })
+  return withShapeTypes(withParagraphLayout(withAutoUnderlines(withWordSettings(withEngineShape({ executeCommand, dispose })))))
 }
 
 /**
