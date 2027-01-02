@@ -362,14 +362,6 @@
       </view>
     </view>
 
-    <view v-if="restartPendingTasks.length" class="restart-recovery" role="status" aria-live="polite">
-      <text>{{ restartRestoring ? $t('workbench.restartRestoring') : (restartRecoveryFailed ? $t('workbench.restartRestoreFailed') : $t('workbench.restartPending', { count: restartPendingTasks.length })) }}</text>
-      <button v-if="restartRestoring" class="restart-recovery-action" @click="cancelRestartRecovery">{{ $t('workbench.restartCancel') }}</button>
-      <button v-for="task in restartPendingTasks" :key="task.conversationId" class="restart-recovery-action"
-        :disabled="restartRestoring" @click="recoverRestartTask(task)">
-        {{ restartTaskLabel(task) }}
-      </button>
-    </view>
     <!-- dev-board#2055 S2a: a shell-first launch still waiting after 15 s — calm notice; the 90 s deadline and the failure page are unchanged -->
     <view v-if="shellSlowStart" class="restart-recovery shell-slow-start" role="status" aria-live="polite">
       <text>{{ $t('workbench.shellStart.slow') }}</text>
@@ -1247,6 +1239,7 @@
                   @tap="focusPane('left')"
                 >
                   <AssistantFileBar v-if="hasAssistantBar(activeFileLeft)" :file="activeFileLeft" :assistant="assistantById(activeFileLeft.assistantId)" />
+                  <view v-else-if="assistantBarSpace(activeFileLeft)" class="assistant-bar-space"></view>
                   <!-- EvidenceLink method 浮动小条：拖文件到编辑器建链成功后出现，钉在窗格底部 -->
                   <EvidenceMethodBar
                     v-if="evidenceMethodBar.side === 'left'"
@@ -1615,6 +1608,7 @@
                   @tap="focusPane('right')"
                 >
                   <AssistantFileBar v-if="hasAssistantBar(activeFileRight)" :file="activeFileRight" :assistant="assistantById(activeFileRight.assistantId)" />
+                  <view v-else-if="assistantBarSpace(activeFileRight)" class="assistant-bar-space"></view>
                   <EvidenceMethodBar
                     v-if="evidenceMethodBar.side === 'right'"
                     :visible="evidenceMethodBar.visible && isEvidenceBarOnActiveDoc(activeFileRight)"
@@ -2708,6 +2702,11 @@
         <view class="status-dot amber"></view>
         <text class="status-digest-text">{{ dailyDigest }}</text>
       </view>
+      <!-- 上次没做完的任务：列表点开才浮在左下，不占编辑器上方的高度（任务来了又走，文档不能跟着动） -->
+      <view v-if="restartPendingTasks.length" class="status-item status-clickable" role="button" :aria-expanded="restartTasksOpen ? 'true' : 'false'" @tap="restartTasksOpen = !restartTasksOpen">
+        <view class="status-dot amber"></view>
+        <text role="status">{{ restartRestoring ? $t('workbench.restartRestoring') : (restartRecoveryFailed ? $t('workbench.restartRestoreFailed') : $t('workbench.restartPending', { count: restartPendingTasks.length })) }}</text>
+      </view>
       <view class="status-spacer"></view>
       <view v-if="activeFileLeft" class="status-item status-file">
         <text>{{ getTabDisplayName(activeFileLeft) }}</text>
@@ -2723,6 +2722,13 @@
     </view>
     <ScratchTransferDialog v-if="showScratchTransfer && isScratchWorkspace" :key="projectId" :source-project-id="projectId" :before-copy="prepareScratchCopy" :files="chatWorkspaceFiles.filter(f => !f.isDirectory)" :conversations="chatHistoryList" @close="showScratchTransfer = false" @copied="handleScratchCopied" />
     <MatterArchiveDialog v-if="matterArchiveDialog.visible" :project-id="hasNamedProject ? projectId : null" :matter-name="hasNamedProject ? (project.name || '') : ''" :initial-mode="matterArchiveDialog.mode" :before-export="prepareMatterArchiveExport" @close="matterArchiveDialog.visible = false" />
+    <view v-if="restartTasksOpen && restartPendingTasks.length" class="restart-recovery restart-recovery-card">
+      <button v-if="restartRestoring" class="restart-recovery-action" @click="cancelRestartRecovery">{{ $t('workbench.restartCancel') }}</button>
+      <button v-for="task in restartPendingTasks" :key="task.conversationId" class="restart-recovery-action"
+        :disabled="restartRestoring" @click="recoverRestartTask(task)">
+        {{ restartTaskLabel(task) }}
+      </button>
+    </view>
     <!-- 资源管理器「识别文字」批量进度（tutorial-series#155）：非模态，可取消；贴左下，不压编辑区里的原生网页 -->
     <view v-if="explorerOcr.running" class="explorer-ocr-progress" role="status" aria-live="polite">
       <text class="explorer-ocr-progress-title">{{ explorerOcr.starting ? $t('workbenchOps.ocrStartingEngine') : $t('workbenchOps.ocrProgress', { index: explorerOcr.index + 1, total: explorerOcr.total }) }}</text>
@@ -3218,6 +3224,7 @@ export default {
       mergeNeighborUnseen: 0,
       pdfRecovery: null,
       restartPendingTasks: [],
+      restartTasksOpen: false,
       restartTitles: {},
       restartRestoring: false,
       restartRecoveryFailed: false,

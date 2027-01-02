@@ -381,6 +381,37 @@ function withEntry(bytes, cd, regions, entryName, { method, crc, size, data }) {
   return out
 }
 
+/** One more part, stored, behind the others, which stay byte for byte where they are. The input itself when that cannot be done. */
+export async function addEntry(bytes, entryName, text) {
+  const cd = readCentral(bytes)
+  if (!cd || cd.entries.length >= 0xfffe || cd.entries.some(e => e.name === entryName)) return bytes
+  const data = new TextEncoder().encode(text), name = new TextEncoder().encode(entryName), first = cd.entries[0].centralAt
+  const local = new Uint8Array(30 + name.length), central = new Uint8Array(46 + name.length)
+  putU32(local, 0, LOCAL_SIG)
+  putU16(local, 4, 20)
+  putU32(local, 10, u32(bytes, first + 12)) // time and date of the first part
+  putU32(local, 14, crc32(data))
+  putU32(local, 18, data.length)
+  putU32(local, 22, data.length)
+  putU16(local, 26, name.length)
+  local.set(name, 30)
+  putU32(central, 0, CENTRAL_SIG)
+  putU16(central, 4, 20)
+  central.set(local.subarray(4, 30), 6)
+  putU32(central, 42, cd.cdOffset)
+  central.set(name, 46)
+  const tail = new Uint8Array(bytes.subarray(cd.eocdAt)), cdOffset = cd.cdOffset + local.length + data.length
+  putU16(tail, 8, cd.entries.length + 1)
+  putU16(tail, 10, cd.entries.length + 1)
+  putU32(tail, 12, cd.cdSize + central.length)
+  putU32(tail, 16, cdOffset)
+  const out = new Uint8Array(bytes.length + local.length + data.length + central.length)
+  if (out.length > U32_MAX) return bytes
+  let at = 0
+  for (const part of [bytes.subarray(0, cd.cdOffset), local, data, bytes.subarray(cd.cdOffset, cd.cdOffset + cd.cdSize), central, tail]) { out.set(part, at); at += part.length }
+  return await readZipEntryText(out, entryName) === text ? out : bytes
+}
+
 /** 在包末尾加一个条目（名字须是纯 ASCII），其余字节不动；包读不懂或已有同名条目就抛错。 */
 export function addZipPart(bytes, name, text) {
   const cd = readCentral(bytes)
@@ -464,6 +495,11 @@ export async function readZipEntryText(bytes, entryName) {
   } catch (e) {
     return null
   }
+}
+
+/** The names of the parts of an OOXML package; null when the bytes cannot be read as one. */
+export function zipPartNames(bytes) {
+  try { return readCentral(bytes)?.entries.map(e => e.name) || null } catch (e) { return null }
 }
 
 /** rewriteEntry for other modules: one part replaced, every other entry byte for byte the same. */

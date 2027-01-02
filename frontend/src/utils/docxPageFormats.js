@@ -45,8 +45,10 @@ export function pageWatch() {
       else if (name === 'sectPrChange') earlier = true
       else if (earlier) return
       else if (name === 'sectPr') sections.push({ refs: {} })
+      else if (name === 'background') sections.background ??= ['color', 'themeColor', 'themeTint', 'themeShade'].filter(key => /^\w+$/.test(value(tag, key) || '')).map(key => ` w:${key}="${value(tag, key)}"`).join('')
       else if (!sections.length) return
       else if (name === 'headerReference' || name === 'footerReference') sections.at(-1).refs[name.slice(0, 6) + ' ' + (value(tag, 'type') || 'default')] = value(tag, 'id')
+      else if (name === 'titlePg') sections.at(-1).titlePg = !/^(?:0|false|off)$/.test(value(tag, 'val') || '')
       else if (name === 'pgNumType') Object.assign(sections.at(-1), { format: value(tag, 'fmt'), chapStyle: value(tag, 'chapStyle'), chapSep: value(tag, 'chapSep') })
     },
     onClose(tag) { if (tag.local === 'sectPrChange') earlier = false },
