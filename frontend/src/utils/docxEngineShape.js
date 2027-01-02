@@ -212,6 +212,7 @@ const BLANK = 'awdBlank_'
  * For each section whether it has a header or footer the one before it does not show (a first-page one counts only when in
  * use), whether there is any, and the references to first-page ones taken over from sections that do not use them. Where
  * there is none to take over, Word leaves the first page blank and the engine repeats the usual one: it gets a blank one.
+ * So it does where the usual one has no words: the engine then repeats that of the section before.
  * `early`: a first-page one is named before another, or the first-page footer before the header. The engine drops its
  * words when it comes to the other one, and fills a blank one with the usual words.
  * `runsOn` says of a section, by its first two, whether the engine lets it run on in the one before: it has no first page,
@@ -240,7 +241,7 @@ function headersOf(sections, headerText, runsOn) {
     const has = { own: Object.keys(shown).some(key => shown[key] !== (previous[key] || '')), any: Object.values(current).some(Boolean) }
     // On the first page of the file it does so only when one of the two is there.
     if (!runsOn(i, has) && own && (i > 0 || ids['header first'] || ids['footer first'])) {
-      for (const kind of ['header', 'footer']) if (!ids[kind + ' first'] && current[kind + ' default']) missing.push('<w:' + kind + 'Reference w:type="first" r:id="' + (ids[kind + ' first'] = BLANK + kind) + '"/>')
+      for (const kind of ['header', 'footer']) if (!ids[kind + ' first'] && ids[kind + ' default']) missing.push('<w:' + kind + 'Reference w:type="first" r:id="' + (ids[kind + ' first'] = BLANK + kind) + '"/>')
     }
     return { missing: missing.join(''), early: own && /"first"[^]*Reference\s[^>]*w:type="(?:default|even)"|footerReference\s[^>]*w:type="first"[^]*headerReference\s/.test(sect) }
   })
