@@ -52,6 +52,11 @@ public interface MobileBillingClient {
                 CloudBillingText.get("unavailable"), "sign_in_changes_disabled");
     }
 
+    /** 带独立超时的登录变更读取（供认证热路径缩短出站阻塞上限）；未覆写时退回默认实现。 */
+    default SignInChanges signInChanges(long after, java.time.Duration timeout) {
+        return signInChanges(after);
+    }
+
     /** 官网已注销的一个账户；{@code closedAt} 取到下一个整点。 */
     record ClosedAccount(String accountId, java.time.Instant closedAt) {}
 

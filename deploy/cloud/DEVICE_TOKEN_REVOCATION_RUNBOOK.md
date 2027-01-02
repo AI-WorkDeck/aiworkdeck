@@ -25,9 +25,11 @@
 
 ### 1.2 执行步骤（`aiworkdeck_cloud` 与 `aiworkdeck_case` 分别执行）
 ```bash
-# 1. 上线新 JAR 后先做动库前备份（必填，--apply 会强制校验该文件非空）
+# 1. 上线新 JAR 前先做动库前备份，并按 lock_timeout 预加可空列（必填，--apply 会强制校验备份文件非空）
 pg_dump -d aiworkdeck_cloud -t device_token -Fc -f /var/backups/awd/device_token_cloud_pre_3274.dump
 pg_dump -d aiworkdeck_case  -t device_token -Fc -f /var/backups/awd/device_token_case_pre_3274.dump
+psql -d aiworkdeck_cloud -v ON_ERROR_STOP=1 -c "SET lock_timeout = '2s'; ALTER TABLE device_token ADD COLUMN IF NOT EXISTS revoked_at timestamp(6);"
+psql -d aiworkdeck_case  -v ON_ERROR_STOP=1 -c "SET lock_timeout = '2s'; ALTER TABLE device_token ADD COLUMN IF NOT EXISTS revoked_at timestamp(6);"
 
 # 2. 只读预演（--dry-run 为默认），产出审计报告与待审 SQL（不写库）
 python3 deploy/cloud/backfill-revoked-device-tokens.py \
@@ -66,15 +68,20 @@ python3 deploy/cloud/backfill-revoked-device-tokens.py \
 
 ---
 
-## 二、分钟级回滚与全量回退旧 JAR（`839ef188`）安全归档方案
+## 二、分钟级回滚与跨代迁移红线
 
-### 2.1 首选回滚（30 秒内生效，保留 `revoked_at` 阻断）
-若仅需关闭认证侧按需高频同步（例如排查出站延迟），**无需回退 JAR**：
-- 在 `/opt/aiworkdeck/cloud/env` 与 `/opt/aiworkdeck/case/env` 增加 `ACCOUNT_SIGN_IN_CHANGES_RESOLVE_SYNC_INTERVAL_MS=15000` 并重启服务即可退回 15 秒轮询窗口，同时保留全部 `revoked_at` 阻断与软撤销取证行。
+### 2.1 首选回滚（30 秒内生效，保留 `revoked_at` 阻断与软撤销保全）
+若需立即关闭认证热路径上的请求线程按需出站同步（例如排查官网出站延迟），**无需回退 JAR**：
+- 在 `/opt/aiworkdeck/cloud/env` 与 `/opt/aiworkdeck/case/env` 设置：
+  `ACCOUNT_SIGN_IN_CHANGES_RESOLVE_SYNC_ENABLED=false`（或 `ACCOUNT_SIGN_IN_CHANGES_RESOLVE_SYNC_INTERVAL_MS=-1`），
+  并重启服务。请求线程将不再发起任何官网出站，仅保留后台每 15 秒 `poll()` 同步以及全部 `revoked_at` 阻断与软撤销取证行。
+- 注意：**不要**设为 `0`（`0` 表示每次请求都同步，不关闭出站）。
 
-### 2.2 全量回退到旧 JAR（`839ef188`）——防止 `revoked_at` 行被重新放行且不毁痕
-旧 JAR（`839ef188`）不识别 `device_token.revoked_at` 列，若直接切回旧 JAR，表内 `revoked_at IS NOT NULL` 的行会被重新接受。
-**回退启动旧 JAR 前**，必须在 `aiworkdeck_cloud` 与 `aiworkdeck_case` 各执行以下单事务归档移出 SQL（先完整归档到取证表 `device_token_revoked_archive`，再从活跃表移出，既 100% 阻断旧 JAR 放行，又保留全量审计取证记录不毁痕）：
+### 2.2 跨代不可回退红线（`master` / `0.100.0` vs `cloud/0.99.0` `839ef188`）
+- **`master`（`0.100.0`）上线后严禁退回 `839ef188`（`cloud/0.99.0`）**：两者之间存在 37 个实体表结构变更（含 `dev-board#2715` 注销登记与无主禁写，`.claude/agents/ref/licensing-billing/account-closure.md` 已明令上线后只向前修、不得退回旧 JAR）。若从 `master` 发版，应急降级只使用 §2.1 环境变量开关或向前发热修。
+- **仅当本修复单独 cherry-pick 到 `839ef188`（`cloud/0.99.0`）同代热修线且确需回退至 `839ef188` 时**，才适用下方同代安全归档步骤：
+  1. **必须先停服再动库**：执行 `systemctl stop aiworkdeck-cloud aiworkdeck-case` 并用 `ss -tlnp | grep -E '9696|9797'` 确认两个实例端口均已关闭，防止停服间隙新产生的软撤销行漏留在 `device_token` 中被旧 JAR 重新放行。
+  2. 在 `aiworkdeck_cloud` 与 `aiworkdeck_case` 各执行以下单事务归档移出 SQL（先完整归档到临时取证表 `device_token_revoked_archive` 并校验计数一致，再从 `device_token` 移出，既 100% 阻断 `839ef188` 重新放行，又保留审计取证记录不毁痕）：
 
 ```sql
 BEGIN;
@@ -112,7 +119,7 @@ DELETE FROM device_token WHERE revoked_at IS NOT NULL;
 COMMIT;
 ```
 
-执行后再启动旧 JAR `839ef188`。后续重新升级回新 JAR 时，`device_token_revoked_archive` 完整保留取证记录，无需回写活跃表（或按需带 `revoked_at` 回写）。
+  3. **隐私与销户收尾义务**：`device_token_revoked_archive` 为同代应急回退临时取证表，包含个人设备名与凭据哈希且未纳入 `AccountDeletionService` 自动清理；仅在应急回退时创建，待重新升回新版本或取证窗口结束后，须按隐私策略核对并清理已注销用户的归档行（或导出加密留档后删除该临时表）。
 
 ---
 

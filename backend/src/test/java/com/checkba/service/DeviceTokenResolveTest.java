@@ -45,6 +45,16 @@ class DeviceTokenResolveTest {
         });
         when(repository.findByTokenHash(anyString()))
                 .thenAnswer(inv -> Optional.ofNullable(byHash.get(inv.getArgument(0, String.class))));
+        when(repository.touchLastUsedIfActive(org.mockito.ArgumentMatchers.anyLong(), any()))
+                .thenAnswer(inv -> {
+                    Long id = inv.getArgument(0, Long.class);
+                    java.time.LocalDateTime ts = inv.getArgument(1, java.time.LocalDateTime.class);
+                    return byHash.values().stream()
+                            .filter(t -> id.equals(t.getId()) && t.getRevokedAt() == null)
+                            .findFirst()
+                            .map(t -> { t.setLastUsedAt(ts); return 1; })
+                            .orElse(0);
+                });
         service = new DeviceTokenService(repository);
     }
 

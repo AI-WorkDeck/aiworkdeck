@@ -59,6 +59,12 @@ class AuthControllerLogoutTest {
         when(repo.findByTokenHash(anyString())).thenAnswer(inv -> rows.values().stream()
                 .filter(t -> t.getTokenHash().equals(inv.getArgument(0))).findFirst());
         when(repo.findById(anyLong())).thenAnswer(inv -> Optional.ofNullable(rows.get((Long) inv.getArgument(0))));
+        when(repo.touchLastUsedIfActive(anyLong(), any())).thenAnswer(inv -> {
+            DeviceToken t = rows.get(inv.getArgument(0, Long.class));
+            if (t == null || t.getRevokedAt() != null) return 0;
+            t.setLastUsedAt(inv.getArgument(1, java.time.LocalDateTime.class));
+            return 1;
+        });
         doAnswer(inv -> rows.remove(((DeviceToken) inv.getArgument(0)).getId())).when(repo).delete(any());
         tokens = new DeviceTokenService(repo); // registers itself as the static resolver
 

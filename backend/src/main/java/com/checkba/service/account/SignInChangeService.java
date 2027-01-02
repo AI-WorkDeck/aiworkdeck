@@ -92,19 +92,26 @@ public class SignInChangeService {
     /** 默认关：第一次会把官网历史上注销过的账户全过一遍，先用 {@link #countClosedAccounts} 数清楚再开。留空（null）也是关。 */
     @org.springframework.beans.factory.annotation.Value("${account.closed-list-enabled:}")
     private Boolean closedListOn;
-    /** 认证时按需核对官网撤销清单的新鲜度窗口（毫秒）：窗口内复用最近一次同步结果，既把失效窗口压到秒级又避免高频请求打爆官网。 */
+    /** 认证时按需核对官网撤销清单的新鲜度窗口（毫秒）：窗口内复用最近一次同步结果；设为 <0 等价于关闭认证侧按需同步。 */
     static final long DEFAULT_RESOLVE_SYNC_INTERVAL_MS = 1_000L;
     /** 官网暂时不可达时的认证侧退避窗口（毫秒）：不阻塞或误伤正常在线登录，过窗或定时轮询自动恢复。 */
     static final long DEFAULT_RESOLVE_FAILURE_BACKOFF_MS = 5_000L;
+    /** 认证热路径单次同步锁等待与出站超时上限（毫秒）：远小于 Hikari 30s 连接超时，杜绝长阻塞与连接池耗尽。 */
+    static final long DEFAULT_RESOLVE_SYNC_TIMEOUT_MS = 1_500L;
     /** 内部记账口未配置（DISABLED）时的退避窗口（毫秒）。 */
     static final long DISABLED_BACKOFF_MS = 60_000L;
+    /** 显式关闭开关：false 时认证热路径绝不在请求线程发起官网出站，仅保留后台 15s poll() 与本地 revoked_at 阻断。 */
+    @org.springframework.beans.factory.annotation.Value("${account.sign-in-changes.resolve-sync-enabled:true}")
+    private boolean resolveSyncEnabled = true;
     @org.springframework.beans.factory.annotation.Value("${account.sign-in-changes.resolve-sync-interval-ms:1000}")
     private long resolveSyncIntervalMs = DEFAULT_RESOLVE_SYNC_INTERVAL_MS;
     @org.springframework.beans.factory.annotation.Value("${account.sign-in-changes.resolve-failure-backoff-ms:5000}")
     private long resolveFailureBackoffMs = DEFAULT_RESOLVE_FAILURE_BACKOFF_MS;
+    @org.springframework.beans.factory.annotation.Value("${account.sign-in-changes.resolve-sync-timeout-ms:1500}")
+    private long resolveSyncTimeoutMs = DEFAULT_RESOLVE_SYNC_TIMEOUT_MS;
     private final AccountDeletionService accounts;
     private final TransactionTemplate transaction;
-    private final Object syncLock = new Object();
+    private final java.util.concurrent.locks.ReentrantLock syncLock = new java.util.concurrent.locks.ReentrantLock();
     private final java.util.concurrent.atomic.AtomicLong appliedGeneration = new java.util.concurrent.atomic.AtomicLong(0);
     private volatile long lastSyncedAtMs = Long.MIN_VALUE;
     private volatile long backoffUntilMs = Long.MIN_VALUE;
@@ -135,14 +142,18 @@ public class SignInChangeService {
             }
 
             @Override
-            public boolean syncIfStale(long generationBeforeLookup) {
-                return SignInChangeService.this.syncIfStale(generationBeforeLookup);
+            public void syncIfStale() {
+                SignInChangeService.this.syncIfStale();
             }
         });
     }
 
     void setClock(java.time.Clock clock) {
         this.clock = Objects.requireNonNull(clock);
+    }
+
+    void setResolveSyncEnabled(boolean enabled) {
+        this.resolveSyncEnabled = enabled;
     }
 
     void setResolveSyncIntervalMs(long ms) {
@@ -153,29 +164,44 @@ public class SignInChangeService {
         this.resolveFailureBackoffMs = ms;
     }
 
+    void setResolveSyncTimeoutMs(long ms) {
+        this.resolveSyncTimeoutMs = ms;
+    }
+
     @Scheduled(fixedDelay = 15_000, initialDelay = 5_000)
     public void poll() {
-        synchronized (syncLock) {
-            syncOnceLocked();
+        syncLock.lock();
+        try {
+            syncOnceLocked(null);
+        } finally {
+            syncLock.unlock();
         }
     }
 
     /**
-     * 供 {@link DeviceTokenService#resolve} 调用：在新鲜度窗口外按需拉取官网撤销清单，
-     * 并发请求经 {@link #syncLock} 合并为单次出站；返回 {@code true} 表示自查库前已有变更落库。
+     * 供 {@link DeviceTokenService#resolve} 在触碰 JPA 之前调用：在新鲜度窗口外按需拉取官网撤销清单，
+     * 并发请求经 {@link #syncLock} 合并为单次短超时出站；受 {@link #resolveSyncEnabled} 与
+     * {@link #resolveSyncIntervalMs}（{@code < 0} 为关）控制，支持无发版分钟级降级。
      */
-    boolean syncIfStale(long generationBeforeLookup) {
+    void syncIfStale() {
+        if (!resolveSyncEnabled || resolveSyncIntervalMs < 0L) return;
         long now = clock.millis();
-        if (isFreshOrBackingOff(now)) {
-            return appliedGeneration.get() != generationBeforeLookup;
+        if (isFreshOrBackingOff(now)) return;
+        long timeoutMs = Math.max(100L, resolveSyncTimeoutMs);
+        boolean locked;
+        try {
+            locked = syncLock.tryLock(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
         }
-        synchronized (syncLock) {
+        if (!locked) return;
+        try {
             now = clock.millis();
-            if (isFreshOrBackingOff(now)) {
-                return appliedGeneration.get() != generationBeforeLookup;
-            }
-            syncOnceLocked();
-            return appliedGeneration.get() != generationBeforeLookup;
+            if (isFreshOrBackingOff(now)) return;
+            syncOnceLocked(Duration.ofMillis(timeoutMs));
+        } finally {
+            syncLock.unlock();
         }
     }
 
@@ -183,19 +209,18 @@ public class SignInChangeService {
         long backoff = backoffUntilMs;
         if (backoff != Long.MIN_VALUE && now < backoff) return true;
         long synced = lastSyncedAtMs;
-        long interval = Math.max(0L, resolveSyncIntervalMs);
+        long interval = resolveSyncIntervalMs;
         return synced != Long.MIN_VALUE && interval > 0L && (now - synced) < interval;
     }
 
-    private boolean syncOnceLocked() {
+    private void syncOnceLocked(Duration httpTimeout) {
+        long syncStartedAtMs = clock.millis();
         try {
-            boolean applied = catchUp();
-            if (applied) appliedGeneration.incrementAndGet();
-            lastSyncedAtMs = clock.millis();
+            catchUpWithTimeout(httpTimeout);
+            lastSyncedAtMs = syncStartedAtMs;
             backoffUntilMs = Long.MIN_VALUE;
             if (failing) log.info("官网登录变更同步已恢复");
             failing = false;
-            return applied;
         } catch (RuntimeException e) {
             long backoff = (e instanceof MobileBillingClient.MobileBillingException mbe
                     && mbe.getKind() == com.checkba.service.mobile.MobileBillingKind.DISABLED)
@@ -206,7 +231,6 @@ public class SignInChangeService {
             // 只记异常类名：消息里可能带官网回包或标识（复审第 4 轮 F5）
             if (!failing) log.warn("官网登录变更同步失败，将持续重试: {}", e.getClass().getSimpleName());
             failing = true;
-            return false;
         }
     }
 
@@ -296,13 +320,17 @@ public class SignInChangeService {
         });
     }
 
-    boolean catchUp() {
-        closeConsentsOfEarlierDeletions();
-        boolean applied = replayForNewLinks();
+    void catchUp() {
+        catchUpWithTimeout(null);
+    }
+
+    private void catchUpWithTimeout(Duration httpTimeout) {
+        closeConsentsOfEarlierDeletions(httpTimeout);
+        replayForNewLinks(httpTimeout);
         long cursor = Long.parseLong(settings.get(CURSOR, "0"));
         SignInChanges page;
         do {
-            page = website.signInChanges(cursor);
+            page = fetchSignInChanges(cursor, httpTimeout);
             if (page.last() < cursor) {
                 // 官网库被恢复到更早的备份，id 会重用：从头再过一遍
                 log.warn("官网登录变更清单回退（{} < {}），从头重读", page.last(), cursor);
@@ -310,30 +338,39 @@ public class SignInChangeService {
                 settings.set(CURSOR, "0");
                 continue;
             }
-            if (page.changes().isEmpty()) return applied;
+            if (page.changes().isEmpty()) return;
             for (SignInChange change : page.changes()) {
                 login.exclusively(() -> transaction.executeWithoutResult(status -> {
                     apply(change);
                     settings.set(CURSOR, String.valueOf(change.id()));
                 }));
+                // 每条变更事务提交后立即递增代次，确保后续条或下一页抛异常时，
+                // 并发线程仍能感知前序已提交撤销并重查库，不放行已撤销令牌。
+                appliedGeneration.incrementAndGet();
                 if (change.deleted() && ledger != null) ledger.write();
-                applied = true;
                 cursor = change.id();
             }
         } while (cursor < page.last());
-        return applied;
+    }
+
+    private SignInChanges fetchSignInChanges(long after, Duration httpTimeout) {
+        if (httpTimeout != null) {
+            SignInChanges res = website.signInChanges(after, httpTimeout);
+            if (res != null) return res;
+        }
+        return website.signInChanges(after);
     }
 
     /**
      * 只跑一次：留痕上线前处理过的注销通知不会再来，而那些人的回答之后会被每日任务补记，
      * 不在这里收尾就没有注销时间、永远不删。三年从真正注销那天算。
      */
-    private void closeConsentsOfEarlierDeletions() {
+    private void closeConsentsOfEarlierDeletions(Duration httpTimeout) {
         if (consentRecords == null || settings.get(CONSENTS_CLOSED, null) != null) return;
         long upTo = Long.parseLong(settings.get(CURSOR, "0"));
         long at = 0;
         while (at < upTo) {
-            List<SignInChange> changes = website.signInChanges(at).changes();
+            List<SignInChange> changes = fetchSignInChanges(at, httpTimeout).changes();
             if (changes.isEmpty()) break;
             for (SignInChange change : changes) {
                 at = change.id();
@@ -345,35 +382,33 @@ public class SignInChangeService {
         settings.set(CONSENTS_CLOSED, "1");
     }
 
-    private boolean replayForNewLinks() {
+    private void replayForNewLinks(Duration httpTimeout) {
         String seen = settings.get(LINKED, null);
         if (seen == null) {
             // 第一次运行：游标从 0 开始，已有的关联都会走一遍正常流程
             settings.set(LINKED, String.valueOf(bindings.findAll().stream().mapToLong(AccountBinding::getId).max().orElse(0)));
-            return false;
+            return;
         }
         List<AccountBinding> linked = bindings.findByIdGreaterThan(Long.parseLong(seen));
-        if (linked.isEmpty()) return false;
+        if (linked.isEmpty()) return;
         Set<String> accounts = linked.stream().map(AccountBinding::getExternalAccountId).collect(Collectors.toSet());
         long upTo = Long.parseLong(settings.get(CURSOR, "0"));
         long at = 0;
-        boolean applied = false;
         while (at < upTo) {
-            List<SignInChange> changes = website.signInChanges(at).changes();
+            List<SignInChange> changes = fetchSignInChanges(at, httpTimeout).changes();
             if (changes.isEmpty()) break;
             for (SignInChange change : changes) {
                 if (change.id() > upTo) break;
                 if (accounts.contains(change.accountId())) {
                     login.exclusively(() -> transaction.executeWithoutResult(status -> apply(change)));
+                    appliedGeneration.incrementAndGet();
                     if (change.deleted() && ledger != null) ledger.write();
-                    applied = true;
                 }
                 at = change.id();
             }
             if (changes.get(changes.size() - 1).id() > upTo) break;
         }
         settings.set(LINKED, String.valueOf(linked.stream().mapToLong(AccountBinding::getId).max().orElseThrow()));
-        return applied;
     }
 
     private void close(AccountBinding binding, SignInChange change) {

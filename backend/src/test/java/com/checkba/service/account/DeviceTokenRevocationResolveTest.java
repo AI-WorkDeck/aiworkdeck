@@ -81,6 +81,8 @@ class DeviceTokenRevocationResolveTest {
     private volatile MobileBillingKind failKind = null;
     private volatile Runnable onWebsiteCall = () -> { };
 
+    private final AtomicReference<java.time.Duration> lastWebsiteTimeout = new AtomicReference<>();
+    private MobileBillingClient website;
     private DeviceTokenRepository tokenRepository;
     private DeviceTokenService tokens;
     private AwdkLoginService login;
@@ -117,6 +119,15 @@ class DeviceTokenRevocationResolveTest {
                     .filter(t -> userId.equals(t.getUserId()))
                     .sorted(Comparator.comparing(DeviceToken::getCreatedAt).reversed())
                     .toList();
+        });
+        when(tokenRepository.touchLastUsedIfActive(anyLong(), any())).thenAnswer(inv -> {
+            Long id = inv.getArgument(0, Long.class);
+            LocalDateTime ts = inv.getArgument(1, LocalDateTime.class);
+            return tokensByHash.values().stream()
+                    .filter(t -> id.equals(t.getId()) && t.getRevokedAt() == null)
+                    .findFirst()
+                    .map(t -> { t.setLastUsedAt(ts); return 1; })
+                    .orElse(0);
         });
 
         AccountBindingRepository bindings = mock(AccountBindingRepository.class);
@@ -158,16 +169,9 @@ class DeviceTokenRevocationResolveTest {
                 (method, url, key, body) -> new AccountTransport.Reply(200, "{\"accountId\":\"acc-owner\"}"),
                 bindings, users, tokens, mock(PlatformAiKeyService.class), new RelayClientSigner("", false));
 
-        MobileBillingClient website = mock(MobileBillingClient.class);
-        when(website.signInChanges(anyLong())).thenAnswer(inv -> {
-            websiteCalls.incrementAndGet();
-            onWebsiteCall.run();
-            MobileBillingKind kind = failKind;
-            if (kind != null) throw new MobileBillingException(kind, "unavailable");
-            long after = inv.getArgument(0);
-            long last = changes.stream().mapToLong(SignInChange::id).max().orElse(0);
-            return new SignInChanges(changes.stream().filter(c -> c.id() > after).toList(), last);
-        });
+        website = mock(MobileBillingClient.class);
+        when(website.signInChanges(anyLong())).thenAnswer(inv -> handleSignInChanges(inv.getArgument(0), null));
+        when(website.signInChanges(anyLong(), any())).thenAnswer(inv -> handleSignInChanges(inv.getArgument(0), inv.getArgument(1)));
 
         PlatformTransactionManager tx = new PlatformTransactionManager() {
             @Override
@@ -319,14 +323,87 @@ class DeviceTokenRevocationResolveTest {
     }
 
     @Test
-    void unknownOrAlreadyRevokedTokenDoesNotCallWebsite() {
-        assertNull(tokens.resolve("awdt_unknown"));
-        assertEquals(0, websiteCalls.get(), "未知令牌不触发官网查询");
+    void resolveRunsSyncBeforeJpaLookupAndUsesShortTimeout() {
+        // P1 #3 回归：resolve 必须在触碰 JPA 之前完成 syncIfStale（避免持有 OSIV 连接等 syncLock），
+        // 且传递短超时（默认 1500ms）给官网出站客户端。
+        String token = login.login("awdk_order", "Mac").token();
+        clearInvocations(website, tokenRepository);
 
-        DeviceTokenService.IssuedToken issued = tokens.issue(OWNER, "Manual", "awdk_manual");
-        tokens.revoke(OWNER, issued.id());
-        assertNull(tokens.resolve(issued.plaintext()));
-        assertEquals(0, websiteCalls.get(), "本地已软撤销的令牌直接拒认，不查官网");
+        assertNotNull(tokens.resolve(token));
+
+        org.mockito.InOrder order = inOrder(website, tokenRepository);
+        order.verify(website).signInChanges(anyLong(), any());
+        order.verify(tokenRepository).findByTokenHash(anyString());
+        assertEquals(java.time.Duration.ofMillis(SignInChangeService.DEFAULT_RESOLVE_SYNC_TIMEOUT_MS),
+                lastWebsiteTimeout.get(), "认证热路径应使用短超时（1500ms）");
+    }
+
+    @Test
+    void partialBatchFailureStillBumpsAppliedGenerationForCommittedFirstChange() {
+        // P0 #2 回归：第 1 条变更已落库撤销，第 2 条变更抛异常时，appliedGeneration 必须在第 1 条提交后已递增。
+        String revokedToken = login.login("awdk_first", "Mac").token();
+        changes.add(new SignInChange(1, "acc-owner", false, now.get(), List.of(key("awdk_first", now.get()))));
+        changes.add(new SignInChange(2, "acc-owner", true, now.get(), List.of(), true)); // deleted=true 触发 accounts.deleteClosedOnWebsite
+        AccountDeletionService failingDeletion = mock(AccountDeletionService.class);
+        doThrow(new IllegalStateException("simulated second-change failure")).when(failingDeletion).deleteClosedOnWebsite(anyLong());
+        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "accounts", failingDeletion);
+
+        // 即使第 2 条抛异常，第 1 条已落库撤销且 appliedGeneration 已递增，resolve 必须拒认第 1 条的令牌
+        assertNull(tokens.resolve(revokedToken), "部分批次异常时，前序已提交的撤销不能漏检");
+        assertNotNull(tokenRow(revokedToken).getRevokedAt());
+    }
+
+    @Test
+    void disableSwitchAndNegativeIntervalStopRequestThreadOutboundCalls() {
+        // P1 #4 回归：resolveSyncEnabled=false 或 resolveSyncIntervalMs=-1 必须彻底关闭请求线程出站。
+        String token = login.login("awdk_cfg", "Mac").token();
+        syncService.setResolveSyncEnabled(false);
+
+        assertNotNull(tokens.resolve(token));
+        assertEquals(0, websiteCalls.get(), "resolveSyncEnabled=false 时不得发起官网出站");
+
+        syncService.setResolveSyncEnabled(true);
+        syncService.setResolveSyncIntervalMs(-1);
+        assertNotNull(tokens.resolve(token));
+        assertEquals(0, websiteCalls.get(), "resolveSyncIntervalMs < 0 时不得发起官网出站");
+
+        // 本地软撤销仍立即生效
+        tokens.revoke(OWNER, tokenRow(token).getId());
+        assertNull(tokens.resolve(token), "关闭按需出站后本地软撤销仍须立即拒认");
+    }
+
+    @Test
+    void resolveReturnsBoundedWaitWhenBackgroundPollHoldsLock() throws Exception {
+        // P1 #3 回归：后台 poll() 慢响应持有 syncLock 时，resolve 仅等待有界超时后 fail-open，不产生 30s 死锁。
+        String token = login.login("awdk_slow_poll", "Mac").token();
+        syncService.setResolveSyncTimeoutMs(150);
+        CountDownLatch inPoll = new CountDownLatch(1);
+        CountDownLatch releasePoll = new CountDownLatch(1);
+        onWebsiteCall = () -> {
+            inPoll.countDown();
+            try { releasePoll.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+        };
+
+        CompletableFuture<Void> pollFuture = CompletableFuture.runAsync(syncService::poll);
+        assertTrue(inPoll.await(5, TimeUnit.SECONDS));
+
+        long startMs = System.currentTimeMillis();
+        assertNotNull(tokens.resolve(token), "后台慢同步期间，正常有效令牌应在有界等待后放行而非死锁");
+        long elapsedMs = System.currentTimeMillis() - startMs;
+        assertTrue(elapsedMs < 2_000, "等待耗时应受 resolveSyncTimeoutMs 约束，实际=" + elapsedMs + "ms");
+
+        releasePoll.countDown();
+        pollFuture.get(5, TimeUnit.SECONDS);
+    }
+
+    private SignInChanges handleSignInChanges(long after, java.time.Duration timeout) {
+        websiteCalls.incrementAndGet();
+        lastWebsiteTimeout.set(timeout);
+        onWebsiteCall.run();
+        MobileBillingKind kind = failKind;
+        if (kind != null) throw new MobileBillingException(kind, "unavailable");
+        long last = changes.stream().mapToLong(SignInChange::id).max().orElse(0);
+        return new SignInChanges(changes.stream().filter(c -> c.id() > after).toList(), last);
     }
 
     private void bind(String accountId, Long userId) {

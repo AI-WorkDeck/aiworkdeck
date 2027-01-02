@@ -148,6 +148,16 @@ class AwdkLoginServiceTest {
         });
         when(tokenRepository.findByTokenHash(anyString()))
                 .thenAnswer(inv -> Optional.ofNullable(tokensByHash.get(inv.getArgument(0, String.class))));
+        when(tokenRepository.touchLastUsedIfActive(anyLong(), any()))
+                .thenAnswer(inv -> {
+                    Long id = inv.getArgument(0, Long.class);
+                    java.time.LocalDateTime ts = inv.getArgument(1, java.time.LocalDateTime.class);
+                    return tokensByHash.values().stream()
+                            .filter(t -> id.equals(t.getId()) && t.getRevokedAt() == null)
+                            .findFirst()
+                            .map(t -> { t.setLastUsedAt(ts); return 1; })
+                            .orElse(0);
+                });
         deviceTokenService = new DeviceTokenService(tokenRepository);
 
         platformAiKeyService = mock(com.checkba.service.ai.PlatformAiKeyService.class);

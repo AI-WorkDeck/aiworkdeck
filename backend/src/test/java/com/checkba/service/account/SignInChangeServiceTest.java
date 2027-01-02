@@ -223,6 +223,29 @@ class SignInChangeServiceTest {
     }
 
     @Test
+    void resolveInRealJpaContextDoesNotOverwriteRevokedAtOrTouchLastUsedWhenConcurrentlyRevoked() {
+        // P0 #1 真实 JPA 回归：并发撤销写库后，resolve 走 detach + 条件 UPDATE，绝不把 revoked_at 抹回 NULL 或改写 last_used_at。
+        org.springframework.test.util.ReflectionTestUtils.setField(tokens, "entityManager", entityManager);
+        String plaintext = login.login("awdk_osiv", "OsivMac").token();
+        assertNotNull(tokens.resolve(plaintext));
+
+        DeviceToken row = tokenRepository.findAll().stream()
+                .filter(t -> "OsivMac".equals(t.getName())).findFirst().orElseThrow();
+        LocalDateTime oldLastUsed = row.getLastUsedAt().minusMinutes(5);
+        LocalDateTime revokedAt = LocalDateTime.now().withNano(0);
+        // 用独立 SQL 模拟另一线程提交了软撤销，且把 last_used_at 拨出 1 分钟节流窗
+        new org.springframework.jdbc.core.JdbcTemplate(dataSource).update(
+                "update device_token set last_used_at = ?, revoked_at = ? where id = ?",
+                java.sql.Timestamp.valueOf(oldLastUsed), java.sql.Timestamp.valueOf(revokedAt), row.getId());
+
+        assertNull(tokens.resolve(plaintext), "真实库中已被并发软撤销的令牌必须被拒认");
+
+        DeviceToken after = tokenRepository.findById(row.getId()).orElseThrow();
+        assertNotNull(after.getRevokedAt(), "revoked_at 绝不能被 resolve 覆盖回 NULL");
+        assertEquals(oldLastUsed.withNano(0), after.getLastUsedAt().withNano(0), "被拒认后绝不能更新 last_used_at");
+    }
+
+    @Test
     void removingADeviceSignedInBeforeHashesExistedMatchesByTime() {
         Instant issued = Instant.now().minusSeconds(86_400);
         String phone = oldToken(issued.plusSeconds(3));

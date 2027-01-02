@@ -113,6 +113,16 @@ class LocalAccessTokenTest {
         org.mockito.Mockito.when(repository.findByTokenHash(org.mockito.ArgumentMatchers.anyString()))
                 .thenAnswer(call -> java.util.Optional.ofNullable(records.get(call.getArgument(0))));
         org.mockito.Mockito.when(repository.findById(1L)).thenAnswer(call -> records.values().stream().findFirst());
+        org.mockito.Mockito.when(repository.touchLastUsedIfActive(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(call -> {
+                    Long id = call.getArgument(0);
+                    java.time.LocalDateTime ts = call.getArgument(1);
+                    return records.values().stream()
+                            .filter(t -> id.equals(t.getId()) && t.getRevokedAt() == null)
+                            .findFirst()
+                            .map(t -> { t.setLastUsedAt(ts); return 1; })
+                            .orElse(0);
+                });
         org.mockito.Mockito.doAnswer(call -> { records.clear(); return null; }).when(repository).delete(org.mockito.ArgumentMatchers.any());
         var service = new com.checkba.service.DeviceTokenService(repository);
         var issued = service.issue(42L, "Synthetic Office");

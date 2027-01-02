@@ -73,6 +73,16 @@ class DeviceTokenServiceTest {
                             .sorted(Comparator.comparing(DeviceToken::getCreatedAt).reversed())
                             .toList();
                 });
+        when(repo.touchLastUsedIfActive(anyLong(), any()))
+                .thenAnswer(inv -> {
+                    Long id = inv.getArgument(0, Long.class);
+                    LocalDateTime ts = inv.getArgument(1, LocalDateTime.class);
+                    return byHash.values().stream()
+                            .filter(t -> id.equals(t.getId()) && t.getRevokedAt() == null)
+                            .findFirst()
+                            .map(t -> { t.setLastUsedAt(ts); return 1; })
+                            .orElse(0);
+                });
         svc = new DeviceTokenService(repo);
     }
 
@@ -130,10 +140,11 @@ class DeviceTokenServiceTest {
         // DB 写。这里验证：同一令牌短时间内连续解析两次，只应该多落一次库（节流生效），
         // 而不是每次都写。
         DeviceTokenService.IssuedToken issued = svc.issue(42L, "MacBook"); // save #1：签发
-        svc.resolveUserId(issued.plaintext()); // lastUsedAt 此前是 null，必然落库一次：save #2
-        svc.resolveUserId(issued.plaintext()); // 紧接着再解析一次：节流窗口内，不该再落库
+        svc.resolveUserId(issued.plaintext()); // lastUsedAt 此前是 null，原子条件更新一次
+        svc.resolveUserId(issued.plaintext()); // 紧接着再解析一次：节流窗口内，不该再写库
 
-        verify(repo, times(2)).save(any());
+        verify(repo, times(1)).save(any());
+        verify(repo, times(1)).touchLastUsedIfActive(anyLong(), any());
     }
 
     @Test
@@ -172,26 +183,64 @@ class DeviceTokenServiceTest {
     void resolveUserIdThrottlesRepeatedLastUsedAtWrites() {
         DeviceTokenService.IssuedToken issued = svc.issue(42L, "MacBook"); // save #1：签发本身要落库
 
-        // 节流窗口内连续解析三次，应该只在首次（lastUsedAt 从未写过）补一次 save，
-        // 之后的重复请求不能再逐请求写库。
+        // 节流窗口内连续解析三次，应该只在首次（lastUsedAt 从未写过）补一次原子条件更新，
+        // 之后的重复请求不能再逐请求写库，且 resolve 绝不走整行 save()。
         assertEquals(42L, svc.resolveUserId(issued.plaintext()));
         assertEquals(42L, svc.resolveUserId(issued.plaintext()));
         assertEquals(42L, svc.resolveUserId(issued.plaintext()));
 
-        org.mockito.Mockito.verify(repo, org.mockito.Mockito.times(2)).save(any());
+        org.mockito.Mockito.verify(repo, org.mockito.Mockito.times(1)).save(any());
+        org.mockito.Mockito.verify(repo, org.mockito.Mockito.times(1)).touchLastUsedIfActive(anyLong(), any());
     }
 
     @Test
     void resolveUserIdWritesAgainAfterThrottleWindowElapses() {
         DeviceTokenService.IssuedToken issued = svc.issue(42L, "MacBook"); // save #1
-        svc.resolveUserId(issued.plaintext()); // save #2：lastUsedAt 首次从 null 写入
+        svc.resolveUserId(issued.plaintext()); // touch #1：lastUsedAt 首次从 null 写入
 
         DeviceToken token = byHash.values().iterator().next();
         // 手工把 lastUsedAt 拨回节流窗口之外，模拟「一分钟后又来了一次请求」。
         token.setLastUsedAt(token.getLastUsedAt().minus(DeviceTokenService.TOUCH_INTERVAL).minusSeconds(1));
 
-        assertEquals(42L, svc.resolveUserId(issued.plaintext())); // save #3：窗口已过，应重新写
+        assertEquals(42L, svc.resolveUserId(issued.plaintext())); // touch #2：窗口已过，应重新写
 
-        org.mockito.Mockito.verify(repo, org.mockito.Mockito.times(3)).save(any());
+        org.mockito.Mockito.verify(repo, org.mockito.Mockito.times(1)).save(any());
+        org.mockito.Mockito.verify(repo, org.mockito.Mockito.times(2)).touchLastUsedIfActive(anyLong(), any());
+    }
+
+    @Test
+    void resolveRejectsWhenConcurrentRevokeMakesConditionalTouchReturnZero() {
+        // P0 #1 回归：读取后、touch 前若并发撤销，条件 UPDATE (... WHERE id=:id AND revoked_at IS NULL) 返回 0，
+        // resolve 必须立即拒认，且绝不走整行 save() 把 revoked_at 覆盖回 NULL。
+        DeviceTokenService.IssuedToken issued = svc.issue(42L, "MacBook");
+        when(repo.touchLastUsedIfActive(anyLong(), any())).thenReturn(0);
+
+        assertNull(svc.resolve(issued.plaintext()), "条件 touch 返回 0 必须视为已并发撤销并拒认");
+        verify(repo, times(1)).save(any()); // 仅签发那一次 save，resolve 绝不 save
+    }
+
+    @Test
+    void resolveDetachesManagedEntityAndRefreshesOnConcurrentGenerationBump() {
+        // P0 #1 回归：模拟 OSIV EntityManager 持有已托管实体，并发同步推进代次后必须 refresh + detach，不读 L1 脏值。
+        DeviceTokenService.IssuedToken issued = svc.issue(42L, "MacBook");
+        DeviceToken row = byHash.values().iterator().next();
+        jakarta.persistence.EntityManager em = mock(jakarta.persistence.EntityManager.class);
+        when(em.contains(row)).thenReturn(true);
+        doAnswer(inv -> {
+            row.setRevokedAt(LocalDateTime.now());
+            return null;
+        }).when(em).refresh(row);
+        svc.setEntityManager(em);
+
+        AtomicLong gen = new AtomicLong(1);
+        svc.registerRevocationSync(new DeviceTokenService.RevocationSync() {
+            @Override public long appliedGeneration() { return gen.getAndIncrement(); }
+            @Override public void syncIfStale() { }
+        });
+
+        assertNull(svc.resolve(issued.plaintext()), "并发代次递增后经 EntityManager.refresh 必须读到最新 revoked_at 并拒认");
+        verify(em, times(1)).refresh(row);
+        verify(em, times(2)).detach(row);
+        verify(repo, org.mockito.Mockito.never()).touchLastUsedIfActive(anyLong(), any());
     }
 }

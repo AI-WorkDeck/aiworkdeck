@@ -314,6 +314,91 @@ class BackfillRevokedDeviceTokensTest(unittest.TestCase):
             )
         self.assertNotEqual(cm.exception.code, 0)
 
+    def test_repro1_snapshot_skew_does_not_kick_newly_registered_user(self) -> None:
+        """P1 #5 regression: user registered after website snapshot must be skipped, never soft-revoked."""
+        tokens = [
+            {
+                "id": 201,
+                "user_id": 201,
+                "external_account_id": "acc-brand-new-after-snapshot",
+                # Snapshot captured at 2027-01-02T04:00:00Z (= 12:00:00+08); token created 10s later
+                "created_at": "2027-01-02T12:00:10.000000",
+                "last_used_at": "2027-01-02T12:00:15.000000",
+                "account_key_hash": sha256("awdk_brand_new"),
+                "revoked_at": None,
+            }
+        ]
+        tokens_file = self.root / "tokens_skew.json"
+        tokens_file.write_text(json.dumps(tokens), encoding="utf-8")
+        audit_out = self.root / "audit_skew.json"
+
+        rc = MOD.main(
+            [
+                "--website-db",
+                str(self.db_path),
+                "--tokens-json",
+                str(tokens_file),
+                "--server-tz",
+                "Asia/Shanghai",
+                "--snapshot-at",
+                "2027-01-02T04:00:00Z",
+                "--audit-out",
+                str(audit_out),
+            ]
+        )
+        self.assertEqual(rc, 0)
+        report = json.loads(audit_out.read_text(encoding="utf-8"))
+        self.assertEqual(report["softRevokeCount"], 0)
+        self.assertEqual(report["countsByActionReason"].get("skip:created_after_website_snapshot"), 1)
+
+    def test_repro2_multi_binding_user_active_fingerprinted_token_is_not_kicked(self) -> None:
+        """P1 #5 regression: multi-binding user (1 deleted old account + 1 active account) keeps active FP token."""
+        # Same device_token.id=301 joined to two account_binding rows for user_id=301:
+        # acc-deleted (deleted on website) and CN-ACCT-2 (active on website, active key awdk_cn2_active).
+        tokens = [
+            {
+                "id": 301,
+                "user_id": 301,
+                "external_account_id": "acc-deleted",
+                "created_at": "2026-12-26T10:00:02.000000",
+                "last_used_at": "2027-01-01T09:00:00.000000",
+                "account_key_hash": sha256("awdk_cn2_active"),
+                "revoked_at": None,
+            },
+            {
+                "id": 301,
+                "user_id": 301,
+                "external_account_id": "CN-ACCT-2",
+                "created_at": "2026-12-26T10:00:02.000000",
+                "last_used_at": "2027-01-01T09:00:00.000000",
+                "account_key_hash": sha256("awdk_cn2_active"),
+                "revoked_at": None,
+            },
+        ]
+        tokens_file = self.root / "tokens_multi.json"
+        tokens_file.write_text(json.dumps(tokens), encoding="utf-8")
+        audit_out = self.root / "audit_multi.json"
+
+        rc = MOD.main(
+            [
+                "--website-db",
+                str(self.db_path),
+                "--tokens-json",
+                str(tokens_file),
+                "--server-tz",
+                "Asia/Shanghai",
+                "--snapshot-at",
+                "2027-01-02T04:00:00Z",
+                "--audit-out",
+                str(audit_out),
+            ]
+        )
+        self.assertEqual(rc, 0)
+        report = json.loads(audit_out.read_text(encoding="utf-8"))
+        self.assertEqual(report["totalEvaluated"], 1, "Multi-binding rows must be aggregated to 1 decision per token_id")
+        self.assertEqual(report["softRevokeCount"], 0, "Active fingerprinted token must NOT be kicked by another deleted binding")
+        self.assertEqual(report["countsByActionReason"].get("skip:active_key"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

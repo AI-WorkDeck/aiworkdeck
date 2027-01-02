@@ -49,16 +49,23 @@ public class DeviceTokenService {
 
         /**
          * 若距上次同步已超过新鲜度窗口则按需拉取官网 {@code sign-in-changes}；
-         * 返回 {@code true} 表示自 {@code generationBeforeLookup} 以来已有变更落库，需重查该令牌。
+         * 在查库之前调用以避免在持有 OSIV 数据库连接时等待同步锁。
          */
-        boolean syncIfStale(long generationBeforeLookup);
+        void syncIfStale();
     }
 
     private volatile RevocationSync revocationSync;
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
     public DeviceTokenService(DeviceTokenRepository repository) {
         this.repository = repository;
         AuthController.registerDeviceTokenService(this);
+    }
+
+    void setEntityManager(jakarta.persistence.EntityManager entityManager) {
+        this.entityManager = entityManager;
     }
 
     public void registerRevocationSync(RevocationSync sync) {
@@ -112,26 +119,51 @@ public class DeviceTokenService {
         return resolved == null ? null : resolved.userId();
     }
 
-    /** 解析本体，未命中或已撤销返回 null。顺带按节流窗口补一次 lastUsedAt（已撤销令牌绝不更新 lastUsedAt）。 */
+    /** 解析本体，未命中或已撤销返回 null。顺带按节流窗口条件更新 lastUsedAt（已撤销令牌绝不更新 lastUsedAt）。 */
     public ResolvedToken resolve(String plaintext) {
         if (plaintext == null || !plaintext.startsWith(TOKEN_PREFIX)) return null;
         String tokenHash = sha256(plaintext);
         RevocationSync sync = this.revocationSync;
-        long genBefore = sync != null ? sync.appliedGeneration() : 0L;
-        DeviceToken t = repository.findByTokenHash(tokenHash).orElse(null);
+        // 先于 JPA 查库执行按需同步：避免在持有 OSIV Hikari 连接的状态下等待同步锁（防 AB-BA 死锁），
+        // 也避免同步提交前就把旧实体提前载入当前请求的 Hibernate 一级缓存。
+        if (sync != null) {
+            sync.syncIfStale();
+        }
+        long genBeforeLookup = sync != null ? sync.appliedGeneration() : 0L;
+        DeviceToken t = findFreshByTokenHash(tokenHash, false);
         if (t == null || t.getRevokedAt() != null) return null;
-        if (sync != null && sync.syncIfStale(genBefore)) {
-            t = repository.findByTokenHash(tokenHash).orElse(null);
+        if (sync != null && sync.appliedGeneration() != genBeforeLookup) {
+            t = findFreshByTokenHash(tokenHash, true);
             if (t == null || t.getRevokedAt() != null) return null;
         }
         LocalDateTime now = LocalDateTime.now();
-        // 节流：lastUsedAt 从未写过，或已超过节流窗口，才补一次写；
-        // 窗口内的重复请求（同一设备的高频轮询）不再逐请求落库。
+        // 节流：lastUsedAt 从未写过，或已超过节流窗口，才执行原子条件更新；
+        // 仅更新 WHERE id = :id AND revoked_at IS NULL，绝不走整行 save()，
+        // 返回 0 行表示并发刚被撤销，立即拒认且不污染 lastUsedAt / revoked_at。
         if (t.getLastUsedAt() == null || t.getLastUsedAt().plus(TOUCH_INTERVAL).isBefore(now)) {
-            t.setLastUsedAt(now);
-            repository.save(t);
+            int updated = repository.touchLastUsedIfActive(t.getId(), now);
+            if (updated == 0) return null;
         }
         return new ResolvedToken(t.getUserId(), t.getId());
+    }
+
+    /**
+     * 绕过 OSIV 一级缓存读取最新令牌状态：读取后立即 detach，不让实体滞留在请求级 PersistenceContext 中；
+     * 若本请求别处此前已加载过同一行且需要强制重查，则先 refresh 再 detach。
+     */
+    private DeviceToken findFreshByTokenHash(String tokenHash, boolean forceRefresh) {
+        DeviceToken t = repository.findByTokenHash(tokenHash).orElse(null);
+        if (t != null && entityManager != null && entityManager.contains(t)) {
+            if (forceRefresh) {
+                try {
+                    entityManager.refresh(t);
+                } catch (jakarta.persistence.EntityNotFoundException gone) {
+                    return null;
+                }
+            }
+            entityManager.detach(t);
+        }
+        return t;
     }
 
     public void revoke(Long userId, Long tokenId) {

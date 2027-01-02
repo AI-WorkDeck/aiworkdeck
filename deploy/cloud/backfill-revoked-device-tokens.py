@@ -52,13 +52,14 @@ class WebsiteSnapshot:
     deleted_users: set[str]
     known_users: set[str]
     last_full_signout_by_user: dict[str, dt.datetime]  # naive local datetime in server_tz
+    snapshot_at: dt.datetime  # naive local datetime in server_tz when snapshot was captured
 
 
 @dataclasses.dataclass(frozen=True)
 class DeviceTokenRow:
     token_id: int
     user_id: int
-    external_account_id: str | None
+    external_account_ids: tuple[str, ...]
     created_at: dt.datetime  # naive local datetime in server_tz
     last_used_at: dt.datetime | None
     account_key_hash: str | None
@@ -69,7 +70,7 @@ class DeviceTokenRow:
 class Decision:
     token_id: int
     user_id: int
-    external_account_id: str | None
+    external_account_ids: tuple[str, ...]
     has_fingerprint: bool
     action: str  # "soft_revoke" | "candidate_no_active_keys" | "review_orphan_hash" | "skip"
     reason: str
@@ -107,9 +108,14 @@ def format_pg_timestamp(value: dt.datetime) -> str:
     return value.strftime("%Y-%m-%d %H:%M:%S.%f")
 
 
-def load_website_from_sqlite(db_path: pathlib.Path, server_tz: dt.tzinfo) -> WebsiteSnapshot:
+def load_website_from_sqlite(
+    db_path: pathlib.Path, server_tz: dt.tzinfo, *, snapshot_at_override: dt.datetime | None = None
+) -> WebsiteSnapshot:
     if not db_path.is_file():
         raise FileNotFoundError(f"Website SQLite DB not found: {db_path}")
+    # Capture snapshot_at BEFORE opening/reading SQLite so any user registered after this
+    # point in PG is guaranteed to have created_at > snapshot_at - skew and will be skipped.
+    snapshot_at = snapshot_at_override or dt.datetime.now(server_tz).replace(tzinfo=None)
     uri = f"file:{db_path.resolve()}?mode=ro"
     conn = sqlite3.connect(uri, uri=True)
     conn.row_factory = sqlite3.Row
@@ -172,13 +178,20 @@ def load_website_from_sqlite(db_path: pathlib.Path, server_tz: dt.tzinfo) -> Web
             deleted_users=deleted_users,
             known_users=known_users,
             last_full_signout_by_user=last_full_signout_by_user,
+            snapshot_at=snapshot_at,
         )
     finally:
         conn.close()
 
 
-def load_website_from_json(json_path: pathlib.Path, server_tz: dt.tzinfo) -> WebsiteSnapshot:
+def load_website_from_json(
+    json_path: pathlib.Path, server_tz: dt.tzinfo, *, snapshot_at_override: dt.datetime | None = None
+) -> WebsiteSnapshot:
     data = json.loads(json_path.read_text(encoding="utf-8"))
+    snapshot_at = snapshot_at_override or parse_iso_to_local_naive(data.get("snapshotAt"), server_tz)
+    if snapshot_at is None:
+        mtime = dt.datetime.fromtimestamp(json_path.stat().st_mtime, tz=dt.timezone.utc)
+        snapshot_at = mtime.astimezone(server_tz).replace(tzinfo=None)
     keys_by_hash: dict[str, WebsiteKey] = {}
     keys_by_user: dict[str, list[WebsiteKey]] = {}
     for row in data.get("api_keys", []):
@@ -211,28 +224,55 @@ def load_website_from_json(json_path: pathlib.Path, server_tz: dt.tzinfo) -> Web
         deleted_users=deleted_users,
         known_users=known_users,
         last_full_signout_by_user=last_full,
+        snapshot_at=snapshot_at,
     )
+
+
+def _aggregate_token_rows(raw_rows: list[dict[str, Any]]) -> list[DeviceTokenRow]:
+    """Group rows by device_token.id so multi-binding users produce one consolidated record per token."""
+    grouped: dict[int, dict[str, Any]] = {}
+    order: list[int] = []
+    for row in raw_rows:
+        created = parse_pg_local_naive(row.get("created_at"))
+        if created is None:
+            continue
+        tid = int(row["id"])
+        entry = grouped.get(tid)
+        if entry is None:
+            entry = {
+                "token_id": tid,
+                "user_id": int(row["user_id"]),
+                "external_account_ids": set(),
+                "created_at": created,
+                "last_used_at": parse_pg_local_naive(row.get("last_used_at")),
+                "account_key_hash": row.get("account_key_hash"),
+                "revoked_at": parse_pg_local_naive(row.get("revoked_at")),
+            }
+            grouped[tid] = entry
+            order.append(tid)
+        ext = row.get("external_account_id")
+        if ext:
+            entry["external_account_ids"].add(str(ext))
+        for ext_item in row.get("external_account_ids") or []:
+            if ext_item:
+                entry["external_account_ids"].add(str(ext_item))
+    return [
+        DeviceTokenRow(
+            token_id=grouped[tid]["token_id"],
+            user_id=grouped[tid]["user_id"],
+            external_account_ids=tuple(sorted(grouped[tid]["external_account_ids"])),
+            created_at=grouped[tid]["created_at"],
+            last_used_at=grouped[tid]["last_used_at"],
+            account_key_hash=grouped[tid]["account_key_hash"],
+            revoked_at=grouped[tid]["revoked_at"],
+        )
+        for tid in order
+    ]
 
 
 def load_tokens_from_json(json_path: pathlib.Path) -> list[DeviceTokenRow]:
     data = json.loads(json_path.read_text(encoding="utf-8"))
-    rows: list[DeviceTokenRow] = []
-    for row in data:
-        created = parse_pg_local_naive(row.get("created_at"))
-        if created is None:
-            continue
-        rows.append(
-            DeviceTokenRow(
-                token_id=int(row["id"]),
-                user_id=int(row["user_id"]),
-                external_account_id=row.get("external_account_id"),
-                created_at=created,
-                last_used_at=parse_pg_local_naive(row.get("last_used_at")),
-                account_key_hash=row.get("account_key_hash"),
-                revoked_at=parse_pg_local_naive(row.get("revoked_at")),
-            )
-        )
-    return rows
+    return _aggregate_token_rows(data)
 
 
 def load_tokens_from_pg(psql_cmd: list[str]) -> list[DeviceTokenRow]:
@@ -264,27 +304,17 @@ def load_tokens_from_pg(psql_cmd: list[str]) -> list[DeviceTokenRow]:
         raise RuntimeError(f"psql query failed (exit {proc.returncode}): {proc.stderr.strip()}")
     payload = proc.stdout.strip() or "[]"
     raw = json.loads(payload)
-    rows: list[DeviceTokenRow] = []
-    for row in raw:
-        created = parse_pg_local_naive(row.get("created_at"))
-        if created is None:
-            continue
-        rows.append(
-            DeviceTokenRow(
-                token_id=int(row["id"]),
-                user_id=int(row["user_id"]),
-                external_account_id=row.get("external_account_id"),
-                created_at=created,
-                last_used_at=parse_pg_local_naive(row.get("last_used_at")),
-                account_key_hash=row.get("account_key_hash"),
-                revoked_at=parse_pg_local_naive(row.get("revoked_at")),
-            )
-        )
-    return rows
+    return _aggregate_token_rows(raw)
 
 
 def matches_key_window(token_created: dt.datetime, key_created: dt.datetime) -> bool:
     return (key_created - ISSUE_SKEW) <= token_created <= (key_created + ISSUE_WINDOW)
+
+
+def _is_account_deleted(ext_id: str, website: WebsiteSnapshot) -> bool:
+    return (ext_id in website.deleted_users) or (
+        ext_id not in website.known_users and ext_id not in website.keys_by_user
+    )
 
 
 def evaluate_tokens(
@@ -294,36 +324,118 @@ def evaluate_tokens(
     now_local: dt.datetime,
     include_no_active_keys: bool = False,
     account_ids: set[str] | None = None,
+    snapshot_skew_seconds: int = 60,
 ) -> list[Decision]:
+    cutoff = website.snapshot_at - dt.timedelta(seconds=max(0, snapshot_skew_seconds))
     decisions: list[Decision] = []
     for t in tokens:
-        if account_ids and (t.external_account_id not in account_ids):
+        if account_ids and not any(eid in account_ids for eid in t.external_account_ids):
             continue
         has_fp = t.account_key_hash is not None and len(t.account_key_hash.strip()) > 0
         created_str = format_pg_timestamp(t.created_at)
 
         if t.revoked_at is not None:
             decisions.append(
-                Decision(t.token_id, t.user_id, t.external_account_id, has_fp, "skip", "already_revoked", created_str, None)
+                Decision(t.token_id, t.user_id, t.external_account_ids, has_fp, "skip", "already_revoked", created_str, None)
             )
             continue
 
-        if not t.external_account_id:
+        if not t.external_account_ids:
             decisions.append(
-                Decision(t.token_id, t.user_id, None, has_fp, "skip", "unbound_local_user", created_str, None)
+                Decision(t.token_id, t.user_id, (), has_fp, "skip", "unbound_local_user", created_str, None)
             )
             continue
 
-        ext_id = t.external_account_id
-        user_deleted = (ext_id in website.deleted_users) or (ext_id not in website.known_users and ext_id not in website.keys_by_user)
-
-        if user_deleted:
+        # Snapshot skew guard: never mistake a user/token created after the website snapshot
+        # was captured for a deleted website account.
+        if t.created_at > cutoff:
             decisions.append(
                 Decision(
                     t.token_id,
                     t.user_id,
-                    ext_id,
+                    t.external_account_ids,
                     has_fp,
+                    "skip",
+                    "created_after_website_snapshot",
+                    created_str,
+                    None,
+                )
+            )
+            continue
+
+        all_bindings_deleted = all(_is_account_deleted(eid, website) for eid in t.external_account_ids)
+
+        if has_fp:
+            # Always evaluate fingerprinted tokens by their exact keyHash FIRST so multi-binding
+            # users with one old deleted account and one active account never lose their active token.
+            wk = website.keys_by_hash.get(t.account_key_hash or "")
+            if wk is not None:
+                if wk.revoked_at is not None:
+                    decisions.append(
+                        Decision(
+                            t.token_id,
+                            t.user_id,
+                            t.external_account_ids,
+                            True,
+                            "soft_revoke",
+                            "hash_revoked",
+                            created_str,
+                            format_pg_timestamp(wk.revoked_at),
+                        )
+                    )
+                elif wk.user_id in website.deleted_users:
+                    decisions.append(
+                        Decision(
+                            t.token_id,
+                            t.user_id,
+                            t.external_account_ids,
+                            True,
+                            "soft_revoke",
+                            "account_deleted",
+                            created_str,
+                            format_pg_timestamp(now_local),
+                        )
+                    )
+                else:
+                    decisions.append(
+                        Decision(t.token_id, t.user_id, t.external_account_ids, True, "skip", "active_key", created_str, None)
+                    )
+            elif all_bindings_deleted:
+                decisions.append(
+                    Decision(
+                        t.token_id,
+                        t.user_id,
+                        t.external_account_ids,
+                        True,
+                        "soft_revoke",
+                        "account_deleted",
+                        created_str,
+                        format_pg_timestamp(now_local),
+                    )
+                )
+            else:
+                decisions.append(
+                    Decision(
+                        t.token_id,
+                        t.user_id,
+                        t.external_account_ids,
+                        True,
+                        "review_orphan_hash",
+                        "orphan_hash_not_in_website",
+                        created_str,
+                        None,
+                    )
+                )
+            continue
+
+        # Legacy fingerprintless token (account_key_hash IS NULL)
+        if all_bindings_deleted:
+            decisions.append(
+                Decision(
+                    t.token_id,
+                    t.user_id,
+                    t.external_account_ids,
+                    False,
                     "soft_revoke",
                     "account_deleted",
                     created_str,
@@ -332,53 +444,35 @@ def evaluate_tokens(
             )
             continue
 
-        if has_fp:
-            wk = website.keys_by_hash.get(t.account_key_hash or "")
-            if wk is None:
-                decisions.append(
-                    Decision(t.token_id, t.user_id, ext_id, True, "review_orphan_hash", "orphan_hash_not_in_website", created_str, None)
-                )
-            elif wk.revoked_at is not None:
-                decisions.append(
-                    Decision(
-                        t.token_id,
-                        t.user_id,
-                        ext_id,
-                        True,
-                        "soft_revoke",
-                        "hash_revoked",
-                        created_str,
-                        format_pg_timestamp(wk.revoked_at),
-                    )
-                )
-            else:
-                decisions.append(
-                    Decision(t.token_id, t.user_id, ext_id, True, "skip", "active_key", created_str, None)
-                )
-            continue
+        user_keys: list[WebsiteKey] = []
+        for eid in t.external_account_ids:
+            user_keys.extend(website.keys_by_user.get(eid, []))
+        active_keys = [k for k in user_keys if k.revoked_at is None and k.user_id not in website.deleted_users]
+        revoked_keys = [k for k in user_keys if k.revoked_at is not None]
 
-        # Legacy fingerprintless token (account_key_hash IS NULL)
-        last_all = website.last_full_signout_by_user.get(ext_id)
-        if last_all is not None and t.created_at <= last_all:
+        # Full-account password change: only revoke if all active bindings share or precede it,
+        # and no active key on another binding overlaps this token's issuance window.
+        active_window_hit = any(matches_key_window(t.created_at, k.created_at) for k in active_keys)
+        all_signouts = [
+            website.last_full_signout_by_user[eid]
+            for eid in t.external_account_ids
+            if eid in website.last_full_signout_by_user and t.created_at <= website.last_full_signout_by_user[eid]
+        ]
+        if all_signouts and not active_window_hit and len(t.external_account_ids) == 1:
             decisions.append(
                 Decision(
                     t.token_id,
                     t.user_id,
-                    ext_id,
+                    t.external_account_ids,
                     False,
                     "soft_revoke",
                     "legacy_all_signout",
                     created_str,
-                    format_pg_timestamp(last_all),
+                    format_pg_timestamp(max(all_signouts)),
                 )
             )
             continue
 
-        user_keys = website.keys_by_user.get(ext_id, [])
-        active_keys = [k for k in user_keys if k.revoked_at is None]
-        revoked_keys = [k for k in user_keys if k.revoked_at is not None]
-
-        active_window_hit = any(matches_key_window(t.created_at, k.created_at) for k in active_keys)
         revoked_window_hits = [k for k in revoked_keys if matches_key_window(t.created_at, k.created_at)]
 
         if revoked_window_hits and not active_window_hit:
@@ -387,7 +481,7 @@ def evaluate_tokens(
                 Decision(
                     t.token_id,
                     t.user_id,
-                    ext_id,
+                    t.external_account_ids,
                     False,
                     "soft_revoke",
                     "legacy_time_window",
@@ -402,7 +496,7 @@ def evaluate_tokens(
                 Decision(
                     t.token_id,
                     t.user_id,
-                    ext_id,
+                    t.external_account_ids,
                     False,
                     "skip",
                     "skipped_ambiguous_active_window",
@@ -420,7 +514,7 @@ def evaluate_tokens(
                     Decision(
                         t.token_id,
                         t.user_id,
-                        ext_id,
+                        t.external_account_ids,
                         False,
                         action,
                         "legacy_no_active_keys",
@@ -431,7 +525,7 @@ def evaluate_tokens(
                 continue
 
         decisions.append(
-            Decision(t.token_id, t.user_id, ext_id, False, "skip", "legacy_unmatched_keep_active", created_str, None)
+            Decision(t.token_id, t.user_id, t.external_account_ids, False, "skip", "legacy_unmatched_keep_active", created_str, None)
         )
     return decisions
 
@@ -474,7 +568,7 @@ def build_audit_report(decisions: list[Decision], *, mode: str, server_tz: str, 
             {
                 "tokenId": d.token_id,
                 "userId": d.user_id,
-                "externalAccountId": d.external_account_id,
+                "externalAccountIds": list(d.external_account_ids),
                 "hasFingerprint": d.has_fingerprint,
                 "action": d.action,
                 "reason": d.reason,
@@ -514,6 +608,8 @@ def main(argv: list[str] | None = None) -> int:
     tgt.add_argument("--tokens-json", type=pathlib.Path, help="Pre-exported device_token+account_binding JSON (offline/test)")
 
     parser.add_argument("--server-tz", default="Asia/Shanghai", help="IANA timezone of the cloud/case server (default: Asia/Shanghai)")
+    parser.add_argument("--snapshot-at", help="Optional ISO-8601 timestamp when the website snapshot was captured (defaults to capture time for SQLite or snapshotAt/mtime for JSON)")
+    parser.add_argument("--snapshot-skew-seconds", type=int, default=60, help="Skip tokens created after (snapshot_at - skew) to avoid kicking newly registered users (default: 60)")
     parser.add_argument("--account-id", action="append", default=[], help="Optional website accountId filter (repeatable for canary runs)")
     parser.add_argument(
         "--include-no-active-keys",
@@ -537,10 +633,11 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--apply requires --backup-verified pointing to an existing non-empty pg_dump backup file")
 
     tz = ZoneInfo(args.server_tz)
+    snapshot_override = parse_iso_to_local_naive(args.snapshot_at, tz) if args.snapshot_at else None
     website = (
-        load_website_from_sqlite(args.website_db, tz)
+        load_website_from_sqlite(args.website_db, tz, snapshot_at_override=snapshot_override)
         if args.website_db is not None
-        else load_website_from_json(args.website_json, tz)
+        else load_website_from_json(args.website_json, tz, snapshot_at_override=snapshot_override)
     )
 
     psql_cmd: list[str] = []
@@ -559,6 +656,7 @@ def main(argv: list[str] | None = None) -> int:
         now_local=now_local,
         include_no_active_keys=args.include_no_active_keys,
         account_ids=account_filter,
+        snapshot_skew_seconds=args.snapshot_skew_seconds,
     )
     sql = build_sql(decisions)
     if args.output_sql is not None:
