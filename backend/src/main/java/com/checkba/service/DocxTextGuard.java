@@ -61,7 +61,7 @@ public final class DocxTextGuard {
             "BIBLIOGRAPHY", "CITATION");
     private static final long MAX_FILE_BYTES = 200L * 1024 * 1024;
     private static final int MAX_DIFF_COST = 4000;
-    private static final XMLInputFactory XML = XMLInputFactory.newFactory();
+    static final XMLInputFactory XML = XMLInputFactory.newFactory();
     static {
         XML.setProperty(XMLInputFactory.SUPPORT_DTD, false);
         XML.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
@@ -89,16 +89,18 @@ public final class DocxTextGuard {
      * noteRefs: footnote and endnote references in the body; orphanNotes: notes nobody refers to; heldFields:
      * fields left held by the editor; formatRevisions: tracked formatting changes (only logged); drawings: per story
      * (body, header, footer, footnotes, endnotes, comments), {pictures + charts + SmartArt, drawing shapes};
-     * tocs: tables of contents that show something, chapterTocs: those with chapter numbers before the page numbers.
+     * tocs: tables of contents that show something, chapterTocs: those with chapter numbers before the page numbers;
      * rangeMarks: per story, Word whole-paragraph revision range marks (customXmlMoveFrom/To, Ins, Del RangeStart/End,
      * dev-board#3201) by the paragraph they belong to: tag + U+0001 + the paragraph's text -> count; rangeTexts: per story,
-     * every paragraph's text -> count (is that paragraph still there).
+     * every paragraph's text -> count (is that paragraph still there);
+     * looks: what decides whether Word shows certain words ({@link DocxLookGuard}).
      */
     public record Snapshot(Map<String, List<Para>> stories, String broken, int noteRefs, int orphanNotes, int heldFields,
                            int formatRevisions, Map<String, int[]> drawings, int tocs, int chapterTocs,
-                           Map<String, Map<String, Integer>> rangeMarks, Map<String, Map<String, Integer>> rangeTexts) {
-        Snapshot(Map<String, List<Para>> stories) { this(stories, null, 0, 0, 0, 0, Map.of(), 0, 0, Map.of(), Map.of()); }
-        Snapshot(Map<String, List<Para>> stories, String broken) { this(stories, broken, 0, 0, 0, 0, Map.of(), 0, 0, Map.of(), Map.of()); }
+                           Map<String, Map<String, Integer>> rangeMarks, Map<String, Map<String, Integer>> rangeTexts,
+                           DocxLookGuard.Looks looks) {
+        Snapshot(Map<String, List<Para>> stories) { this(stories, null, 0, 0, 0, 0, Map.of(), 0, 0, Map.of(), Map.of(), DocxLookGuard.Looks.NONE); }
+        Snapshot(Map<String, List<Para>> stories, String broken) { this(stories, broken, 0, 0, 0, 0, Map.of(), 0, 0, Map.of(), Map.of(), DocxLookGuard.Looks.NONE); }
     }
 
     /** Adds a part's range marks and paragraph texts to its story. */
@@ -275,7 +277,7 @@ public final class DocxTextGuard {
                     try (InputStream in = zip.getInputStream(entry)) { wellFormed(in); }
                     catch (XMLStreamException bad) { return new Snapshot(Map.of(), name + ": " + where(bad)); }
                 }
-                return new Snapshot(stories, null, noteRefs, orphanNotes, held, formatRevisions, drawings, body.tocs, body.chapterTocs, rangeMarks, rangeTexts);
+                return new Snapshot(stories, null, noteRefs, orphanNotes, held, formatRevisions, drawings, body.tocs, body.chapterTocs, rangeMarks, rangeTexts, DocxLookGuard.read(zip));
             }
         } catch (XMLStreamException bad) {
             return new Snapshot(Map.of(), reading[0] + ": " + where(bad));
@@ -1202,6 +1204,7 @@ public final class DocxTextGuard {
             if (now[0] < d.getValue()[0] || now[1] < d.getValue()[1]) losses.add(new Loss(d.getKey(),
                     "pictures " + d.getValue()[0] + ", shapes " + d.getValue()[1], "pictures " + now[0] + ", shapes " + now[1], "picture"));
         }
+        losses.addAll(DocxLookGuard.compare(before.looks(), after.looks()));
         // dev-board#3201: the engine drops Word range marks around whole paragraphs (moves, tdf150166; inserts and
         // deletes) while the paragraphs stay, so the text compare does not see that the pending revision is gone.
         // Compared per story and per paragraph, so marks the same save added elsewhere (another tag, story or

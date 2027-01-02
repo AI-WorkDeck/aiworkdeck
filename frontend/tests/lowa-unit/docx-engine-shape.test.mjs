@@ -716,6 +716,21 @@ test('a first page with no header of its own anywhere gets a blank one, which th
   assert.deepEqual([...early.matchAll(/r:id="(\w+)"/g)].map(m => m[1]), ['header1', 'awdBlank_header', 'footer1'])
 })
 
+test('a first page gets a blank header also where the usual one has no words', async () => {
+  const headers = { header1: p(t('甲')), header2: p(''), header3: p('', '<w:pBdr><w:bottom w:val="double" w:sz="12" w:space="1" w:color="FF0000"/></w:pBdr>'), footer1: p(''), header4: p(t('封面')) }
+  const ref = (kind, type, id) => `<w:${kind}Reference w:type="${type}" r:id="${id}"/>`, blank = kind => ref(kind, 'first', 'awdBlank_' + kind)
+  const opened = async (...list) => sectionsIn(await read((await shapeForEngine(await docx(list.map((one, i) => i < list.length - 1 ? p(t('字'), section(one)) : p(t('字')) + section(one)).join(''), { headers }))).bytes))
+  const usual = ref('header', 'default', 'header1') + A4, first = '<w:titlePg/>'
+  for (const id of ['header2', 'header3']) {
+    const later = (await opened(usual, ref('header', 'default', id) + A4 + first))[1]
+    assert.ok(later.includes(blank('header')), id + ': else the engine shows the header of the section before')
+    assert.doesNotMatch(later, /awdBlank_footer/, 'no section has a footer')
+  }
+  assert.ok((await opened(usual, ref('header', 'default', 'header2') + A4, A4 + first))[2].includes(blank('header')), 'taken over from the section before')
+  const cover = (await opened(ref('footer', 'default', 'footer1') + ref('header', 'first', 'header4') + A4 + first))[0]
+  assert.ok(cover.includes(blank('footer')), 'a cover with a header of its own and an empty footer')
+})
+
 test('a section that runs on in the one before gets no blank first-page footer, and the next one with a first page does', async () => {
   const parts = { headers: { footer1: p(t('脚')), header1: p(t('丙')) } }, FIRST = '<w:titlePg/>', usual = '<w:footerReference w:type="default" r:id="footer1"/>'
   const blanks = async (...list) => sectionsIn(await read((await shapeForEngine(await docx(list.map(([own, type], i) => i < list.length - 1 ? p(t('字'), section(own, type)) : p(t('字')) + section(own, type)).join(''), parts))).bytes)).map(one => one.includes('awdBlank_footer'))
@@ -1001,7 +1016,9 @@ test('an older Word mode is kept from the engine and written back', async () => 
   assert.doesNotMatch(await read(bytes, 'settings'), /compatibilityMode/)
   const exported = await write(bytes, x => x.replace('</w:compat>', '<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>'), 'settings')
   assert.match(await read(await restoreFromEngine(exported, state), 'settings'), /compatibilityMode"[^>]*w:val="12"/)
-  assert.equal((await shapeForEngine(await docx(table + p('')))).state, null, 'the current mode is no concern')
+  const current = await docx(table + p('')), opened = await shapeForEngine(current)
+  assert.equal(opened.bytes, current, 'the current mode is no concern')
+  assert.equal(opened.state.mode, '')
 })
 
 // ---- the relay

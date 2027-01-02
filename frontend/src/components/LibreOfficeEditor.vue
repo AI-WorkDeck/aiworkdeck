@@ -154,7 +154,7 @@
     <view v-if="saveStateText" class="libre-save-bar" :class="{ 'is-quiet': saveBarQuiet }">
       <view v-if="saveStateText" class="libre-save-state" :class="{ error: isError && !saving }" role="status">
         <text class="libre-save-label" :title="saveStateText">{{ saveStateText }}</text>
-        <text v-if="(statusKey === 'saveFailed' || statusKey === 'movedSaveFailed') && !saving" class="libre-save-retry" @tap="retrySave({ commitCell: true })">{{ $t('editor.retrySave') }}</text>
+        <text v-if="(statusKey === 'saveFailed' || statusKey === 'movedSaveFailed') && !saving" class="libre-save-retry" @tap="retrySave({ commitCell: true, keepTyping: true })">{{ $t('editor.retrySave') }}</text>
         <text v-if="statusKey === 'movedSaveFailed' && !saving" class="libre-save-retry" @tap="saveCopyAs">{{ $t('editor.saveCopyAs') }}</text>
         <text v-if="diskConflictNotKept && statusKey !== 'movedSaveFailed' && !saving" class="libre-save-retry" @tap="saveCopyAs">{{ $t('editor.saveCopyAs') }}</text>
         <text v-if="invalidDocxCopied && localSaveReason === 'DOCX_INVALID_XML' && !saving" class="libre-save-retry" @tap="saveInvalidDocxCopy()">{{ $t('editor.officeRecovery.saveCopy') }}</text>
@@ -4805,13 +4805,14 @@ export default {
     // first (dev-board#2825). Automatic retries leave it alone.
     // An Excel commit asked for while an autosave export is running is not dropped: flushSave waits for that save and
     // then commits and saves (dev-board#2825 r2). Word and PPT return at once while saving, as before.
-    async retrySave({ commitCell = false, allowQuestion = true } = {}) {
+    // keepTyping (the retry link, which hands the keyboard back to the document): typing on continues that cell.
+    async retrySave({ commitCell = false, keepTyping = false, allowQuestion = true } = {}) {
       const commit = !!commitCell && this.docKind === 'calc'
       if ((this.saving && !commit) || this._saveDiscarded) return false
       clearTimeout(this._saveRetryTimer)
       this._saveRetryTimer = null
       this._savePaused = false
-      return this.flushSave({ commitCell, allowQuestion })
+      return this.flushSave({ commitCell, keepTyping, allowQuestion })
     },
     // B7：保存失败后的有界退避自动重试。只对两类失败开放——服务端明确未开始写入
     // （版本忙），或结果不明但有保存序号围栏兜底的上传（网络/超时/5xx：迟到的旧上传会被
@@ -4874,7 +4875,7 @@ export default {
     // ime: the composition state when the flush started ({composing, seq}). A composition open then, or one that began
     // since, has put its phrase into the cell as a new entry (or will): the cell is never committed for that save, and
     // the engine's own answer reports the cell still being edited (dev-board#2825 r2).
-    async settleEngineInput({ final = false, commitCell = false, ime = null } = {}) {
+    async settleEngineInput({ final = false, commitCell = false, keepTyping = false, ime = null } = {}) {
       this._settleCode = null
       if (!this.executor || !this.ready || this.docLoadFailed || this._nativeSurface) return true
       // a composition that has not been committed yet would arrive after the answer
@@ -4891,7 +4892,7 @@ export default {
         const typedSince = !!ime && typeof ime.input === 'number' && (this._userInputSeq || 0) !== ime.input
         const composedSince = !!ime && (ime.composing || (this._imeCompositionSeq || 0) !== ime.seq || endedJustBefore || typedSince)
         const commit = !!commitCell && this.docKind === 'calc' && !composedSince
-        const r = await this.executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: !!final, ...(commit ? { commitCell: true } : {}) }, { background: true, timeoutMs: 5000 })
+        const r = await this.executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: !!final, ...(commit ? { commitCell: true } : {}), ...(commit && keepTyping ? { keepTyping: true } : {}) }, { background: true, timeoutMs: 5000 })
         if (r && r.success === true && r.settled === false && typeof r.code === 'string') this._settleCode = r.code
         const settled = !!(r && r.success === true && r.settled === true)
         // changed: input reached the engine since its last export (PPT native keys report no modified). The host may
@@ -4952,7 +4953,7 @@ export default {
     // own final flush runs after that one.
     // commitCell (Cmd+S, the retry link; final implies it): an Excel cell still being typed into is committed before the
     // save (dev-board#2825). Other ordinary flushes (page hidden, AI prep, eviction) leave the user's cell alone.
-    async flushSave({ timeoutMs, final = false, commitCell = false, allowQuestion = final } = {}) {
+    async flushSave({ timeoutMs, final = false, commitCell = false, keepTyping = false, allowQuestion = final } = {}) {
       if (this._pendingReload) return false
       clearTimeout(this._saveTimer)
       this._saveTimer = undefined
@@ -4969,7 +4970,7 @@ export default {
           let saved = false
           if (prev) { try { saved = await prev } catch (e) { /* its own caller reports it */ } }
           if (onlyToAsk && saved && !this.dirty) return saved
-          return this.runFlush(final, commit, ime, allowQuestion)
+          return this.runFlush(final, commit, ime, allowQuestion, keepTyping)
         })().finally(() => {
           if (this._flushPromise !== mine) return
           this._flushPromise = null
@@ -4995,7 +4996,7 @@ export default {
         ])
       } finally { clearTimeout(timer) }
     },
-    async runFlush(final, commitCell = false, ime = null, allowQuestion = final) {
+    async runFlush(final, commitCell = false, ime = null, allowQuestion = final, keepTyping = false) {
       if (final && this._inputHandoff) {
         // Before eviction or close confirms the model is saved, settle buffered/replaying tab-switch keys:
         // inactive editors drop un-replayed keys with an explicit notice; any in-flight replay finishes or aborts
@@ -5023,7 +5024,7 @@ export default {
       // an explicit save of a dirty sheet settles too, so the cell still being typed into is committed into the save
       // (dev-board#2825); a dirty Word / PPT ordinary flush keeps the old path
       if (final || !this.dirty || this.savedCopyName || (commitCell && this.docKind === 'calc')) {
-        settled = await this.settleEngineInput({ final, commitCell, ime }); settleCode = this._settleCode
+        settled = await this.settleEngineInput({ final, commitCell, keepTyping, ime }); settleCode = this._settleCode
       } else settled = await this.waitImeCommitted()
       if (this._saveDiscarded) return false
       // dev-board#2775: the copy already holds everything (the engine just confirmed nothing newer): no second write.
