@@ -71,6 +71,7 @@
 //              gradient angles are opened as the positive ones that mean the same. The opened file is compared with the
 //              export made on opening: boxes are put back in front and words bent again in each save, and one that
 //              still has what opening did is refused with a copy (utils/docxShapeLook.js).
+//   boxes      Text boxes whose words do not wrap are written as ones that do, and narrower: see docxShapeWrap.js.
 //   formulas   Words, a leading "=" and brackets inside a formula written in Word are dropped or changed. Every formula is
 //              opened with a number, and put back as it was unless it was edited: see docxFormulas.js.
 //
@@ -78,6 +79,7 @@
 import { addZipPart, MISSING_PART, readZipEntryText, rewriteZipPart } from './docxAppProps.js'
 import { looksOf as boxLettersOf, looksOtherwise, nameDirections, restoreDirections, restoreLetters, restoreMargins, restorePlace } from './docxBoxLook.js'
 import { boxesOf, worthWatching, turnedBoxes, stillTurned, positiveGradients, liftBoxes, bendsOf, bendAgain, withoutComments } from './docxShapeLook.js'
+import { hasWraps, lostWraps, markBoxes, noBoxes, noteOpened, noteUnmarked, restoreBoxes } from './docxShapeWrap.js'
 import { dropDoubled, dropMarks, hasOwnMarks, marksOf as signsOf, restoreMarks as restoreNoteSigns, restoreSigns } from './docxNoteSign.js'
 import { markGaps, gapLost } from './docxGridGaps.js'
 import { endsInBlank, indentsOf, keepIndents, learnIndents, outdent } from './docxTableIndent.js'
@@ -1522,11 +1524,12 @@ export async function shapeForEngine(source, { formulas = true } = {}) {
     const given = bytes
     const xml = await readZipEntryText(bytes, DOCUMENT)
     if (!editable(xml)) {
-      const looks = await looksOf(bytes)
-      return { bytes: source, state: worthWatching(looks) ? { ...NOTHING(), shapes: { looks, bends: new Map() } } : null }
+      const looks = await looksOf(bytes), boxes = noBoxes()
+      for (const name of await storiesOf(bytes, HEADERS)) noteUnmarked(await readZipEntryText(bytes, name), boxes)
+      return { bytes: source, state: worthWatching(looks) || boxes.unsure.size ? { ...NOTHING(), shapes: worthWatching(looks) ? { looks, bends: new Map() } : null, boxes } : null }
     }
     const headers = await targetsOf(bytes, DOCUMENT, HEADERS), text = new Map(), done = new Map()
-    const sections = [], frames = [], marks = [], gaps = [], gapToken = Math.random().toString(36).slice(2, 10), looks = [], bends = new Map()
+    const sections = [], frames = [], marks = [], gaps = [], gapToken = Math.random().toString(36).slice(2, 10), looks = [], bends = new Map(), boxes = noBoxes()
     const store = formulaStore(), numbered = part => formulas ? markFormulas(insertsOutside(part), store) : insertsOutside(part)
     let joined = false
     let pictures = 0, known = false, elsewhere = false, tables = xml.includes('</w:tbl>'), mode = '', nested = false, numbers = false, filled = false
@@ -1565,8 +1568,8 @@ export async function shapeForEngine(source, { formulas = true } = {}) {
           elsewhere ||= TRACKS.test(part)
           tables ||= part.includes('</w:tbl>')
           noteMarks(closeFloatingTable(part), name)
-          bytes = await rewritten(bytes, name, part, x => named(shapeGaps(closeFloatingTable(positiveGradients(dropCopiedGoBacks(numbered(withoutHollow(x))))), gapToken, gaps)))
-        }
+          bytes = await rewritten(bytes, name, part, x => markBoxes(named(shapeGaps(closeFloatingTable(positiveGradients(dropCopiedGoBacks(numbered(withoutHollow(x))))), gapToken, gaps)), boxes))
+        } else noteUnmarked(part, boxes)
       }
       text.set(id, done.get(name))
     }
@@ -1598,7 +1601,7 @@ export async function shapeForEngine(source, { formulas = true } = {}) {
     next = shapeGaps(next, gapToken, gaps)
     if (next.includes('<w:sectPr')) next = shapeSections(next, text, Math.random().toString(36).slice(2, 10), sections)
     count(next)
-    next = restoreSigns(named(next))
+    next = markBoxes(restoreSigns(named(next)), boxes)
     bytes = await rewritten(bytes, DOCUMENT, xml, () => next)
     if (next.includes(BLANK)) bytes = await addBlanks(bytes, next)
     const [name, settings] = await settingsOf(bytes), mirror = !!name && on(settings, MIRROR)
@@ -1608,7 +1611,7 @@ export async function shapeForEngine(source, { formulas = true } = {}) {
       bytes = await rewritten(bytes, name, settings, s => s.replace(MODE, ''))
       for (const [part, text] of parts) bytes = await rewritten(bytes, part, text, x => outdent(x, styles))
     }
-    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || marks.length || joined || gaps.length || pictures || formatted || mode || mirror || nested || numbers || filled || signs || beside.outside.size || letters.size || shapes || indents || moves.length || store.kept.size ? { formulas: store.kept.size ? [store] : [], sections, frames, marks, joined, gaps, pictures, known, formatted, mode, mirror: mirror && {}, nested, numbers, filled, signs, beside, letters, shapes, indents, moves } : null }
+    return { bytes: bytes === given ? source : bytes, state: sections.length || frames.length || marks.length || joined || gaps.length || pictures || formatted || mode || mirror || nested || numbers || filled || signs || beside.outside.size || letters.size || shapes || indents || moves.length || store.kept.size || boxes.count || boxes.unsure.size ? { formulas: store.kept.size ? [store] : [], sections, frames, marks, joined, gaps, pictures, known, formatted, mode, mirror: mirror && {}, nested, numbers, filled, signs, beside, letters, shapes, indents, moves, wraps: boxes.count > 0, boxes: boxes.count || boxes.unsure.size ? boxes : null } : null }
   } catch (error) {
     console.warn('[docx-shape] opened as is:', error)
     return { bytes: source, state: null }
@@ -1627,11 +1630,11 @@ async function partsOf(bytes) {
   return parts
 }
 /**
- * Whether an export holds tracked paragraph formatting, next to which the engine can leave out other changes, and whether it
- * holds something Word would show otherwise (docxBoxLook.js, placeOldFormats).
+ * Whether an export holds tracked paragraph formatting, next to which the engine can leave out other changes, whether it
+ * holds something Word would show otherwise (docxBoxLook.js, placeOldFormats), and marked boxes; `parts`: the text of its parts, when asked for.
  */
-async function lookThrough(source) {
-  const found = { formatted: false, looks: false }
+async function lookThrough(source, whole) {
+  const found = { formatted: false, looks: false, wraps: false, parts: [] }
   try {
     const bytes = asBytes(source)
     if (!isPackage(bytes) || await readZipEntryText(bytes, DOCUMENT) === MISSING_PART) return found
@@ -1640,7 +1643,9 @@ async function lookThrough(source) {
       if (typeof xml !== 'string') continue
       found.formatted ||= xml.includes('<w:pPrChange')
       found.looks ||= xml.includes('<w:rPrChange') || looksOtherwise(xml)
-      if (found.formatted) break
+      found.wraps ||= hasWraps(xml)
+      if (whole) found.parts.push(xml)
+      if (!whole && found.formatted && found.looks && found.wraps) break
     }
   } catch (error) { console.warn('[docx-shape] not checked for tracked formatting:', error) }
   return found
@@ -1668,7 +1673,7 @@ const placeOldFormats = xml => xml.replace(RECORDED, (all, own, change, style = 
  */
 export async function restoreFromEngine(exported, state, revisions = [], changed = new Set(), tell = () => {}, opening = false) {
   if (state) state.gapLost = state.moveLost = false
-  const all = revisions.length || state?.gaps.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size || state?.letters.size || state?.formatted || state?.looks || state?.moves.length || state?.formulas.length || state?.joined || state?.marks.some(one => one.part !== 'document')
+  const all = revisions.length || state?.gaps.length || state?.pictures || state?.nested || state?.numbers || state?.filled || state?.beside.outside.size || state?.letters.size || state?.formatted || state?.looks || state?.wraps || state?.moves.length || state?.formulas.length || state?.joined || state?.marks.some(one => one.part !== 'document')
   const headers = (state?.marks || []).filter(one => one.part === 'header')
   const settled = new Map()
   let missed = 0
@@ -1694,6 +1699,7 @@ export async function restoreFromEngine(exported, state, revisions = [], changed
     if (state?.letters.size) next = restorePlace(restoreLetters(next, state.letters), state.letters)
     next = restoreDirections(restoreMargins(next), state?.letters)
     next = placeOldFormats(next)
+    if (state?.wraps) next = restoreBoxes(next, state.boxes)
     if (state?.signs) next = restoreSigns(dropDoubled(next))
     if (state?.frames.length) next = restoreFrames(next, state.frames)
     if (state?.gaps.length) next = dropGapMarks(next, state)
@@ -1786,7 +1792,7 @@ async function showsTurned({ turned, opened } = {}, bytes) {
 const FILES = { load_document: ['bytes'], compare_document: ['baseBytes'],
   build_comparison_document: ['baseBytes', 'revisedBytes'], build_merge_draft: ['baseBytes', 'otherBytes', 'mainBytes'] }
 
-const NOTHING = () => ({ own: false, formulas: [], sections: [], frames: [], marks: [], joined: false, gaps: [], pictures: 0, known: false, formatted: false, mode: '', mirror: false, nested: false, numbers: false, filled: false, signs: false, beside: noneBeside(), letters: new Map(), looks: false, shapes: null, indents: null, moves: [] })
+const NOTHING = () => ({ own: false, formulas: [], sections: [], frames: [], marks: [], joined: false, gaps: [], pictures: 0, known: false, formatted: false, mode: '', mirror: false, nested: false, numbers: false, filled: false, signs: false, beside: noneBeside(), letters: new Map(), looks: false, shapes: null, indents: null, moves: [], wraps: false, boxes: null })
 
 /** The host's executor with both directions applied. Commands sent while a file is being reworded go after it, in order. */
 export function withEngineShape({ executeCommand, dispose }) {
@@ -1804,7 +1810,8 @@ export function withEngineShape({ executeCommand, dispose }) {
       const learn = on => { for (const store of (opened || state).formulas) store.learning = on }
       try {
         learn(true)
-        const found = await lookThrough(baselineBytes)
+        const found = await lookThrough(baselineBytes, !!state.boxes)
+        if (state.boxes) noteOpened(found.parts, state.boxes)
         let bytes = await restoreFromEngine(baselineBytes, { ...(opened || state), looks: found.looks || found.formatted }, baselineRevisionMarks || [], changed, undefined, true)
         if (state.shapes) {
           await noteTurned(state.shapes, bytes)
@@ -1821,9 +1828,11 @@ export function withEngineShape({ executeCommand, dispose }) {
     }
     if (action !== 'export_document' || !result?.success || !result.bytes) return result
     // Paragraph formatting tracked since the file was opened: known from the first export that holds it, asked for again.
-    const { formatted, looks } = exporting.formatted ? {} : await lookThrough(result.bytes)
-    if (looks) exporting.looks = true
-    if (formatted) {
+    const found = !exporting.formatted || !exporting.wraps || exporting.boxes ? await lookThrough(result.bytes, !!exporting.boxes) : { formatted: false, looks: false, wraps: false, parts: [] }
+    if (found.looks) exporting.looks = true
+    // Also in a document opened without them: a box can be pasted in from another one.
+    exporting.wraps ||= found.wraps
+    if (!exporting.formatted && found.formatted) {
       exporting.formatted = true
       if (closed) return executeCommand(action)
       result = await send(true)
@@ -1841,7 +1850,7 @@ export function withEngineShape({ executeCommand, dispose }) {
       if (exporting.shapes?.turned) bytes = await putShapesRight(asBytes(bytes), exporting.shapes, changed)
       if (exporting.indents?.learned) bytes = await putIndentsRight(asBytes(bytes), exporting.indents, changed)
       if (changed.size) refusal = await (await guard()).recheckRewritten(result, bytes, changed)
-      if (!refusal && (lost || await showsTurned(exporting.shapes || undefined, bytes))) refusal = await (await guard()).refusedWithCopy({ ...result, bytes }, { checked: true })
+      if (!refusal && (lost || (exporting.boxes && lostWraps(found.parts, exporting.boxes)) || await showsTurned(exporting.shapes || undefined, bytes))) refusal = await (await guard()).refusedWithCopy({ ...result, bytes }, { checked: true })
     } catch (error) {
       console.warn('[docx-shape] not saved:', error)
       refusal = await (await guard()).refusedWithCopy(result, { checked: true })
@@ -1871,10 +1880,11 @@ export function withEngineShape({ executeCommand, dispose }) {
         result = run(action, files.length ? next : params, callOpts, files.length ? {
           own: action === 'load_document' || action === 'compare_document' && state.own,
           formulas: states.flatMap(s => s.formulas), sections: states.flatMap(s => s.sections), frames: states.flatMap(s => s.frames), marks: action === 'compare_document' ? state.marks : states.flatMap(s => s.marks), gaps: states.flatMap(s => s.gaps), joined: states.some(s => s.joined), pictures: states.reduce((n, s) => n + s.pictures, 0), known: states.some(s => s.known), formatted: states.some(s => s.formatted),
-          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), signs: states.some(s => s.signs), beside: noneBeside(states.map(s => s.beside)), letters: new Map(states.flatMap(s => [...s.letters])), moves: states.flatMap(s => s.moves),
+          nested: states.some(s => s.nested), numbers: states.some(s => s.numbers), filled: states.some(s => s.filled), wraps: states.some(s => s.wraps), signs: states.some(s => s.signs), beside: noneBeside(states.map(s => s.beside)), letters: new Map(states.flatMap(s => [...s.letters])), moves: states.flatMap(s => s.moves),
           ...(action === 'compare_document' ? { mode: state.mode, mirror: state.mirror } : { mode: states[0]?.mode || '', mirror: states[0]?.mirror || false }),
           indents: action === 'compare_document' ? state.indents : action === 'load_document' ? states[0]?.indents || null : null,
           shapes: action === 'compare_document' ? state.shapes : action === 'load_document' ? states[0]?.shapes || null : null,
+          boxes: action === 'compare_document' ? state.boxes : action === 'load_document' ? states[0]?.boxes || null : null,
         } : blank)
       })
       return turn.then(() => result)
