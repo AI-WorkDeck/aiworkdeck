@@ -206,6 +206,7 @@ export default {
   obSettingsNew: 'Not yet: build one with AI',
   // 知识库方案 A（dev-board#2472）：首页提问、已核 / 待核、存入对话框
   home: "Back to Library home",
+  noteList: 'Notes',
   scopeTeam: 'Team · {count} people',
   scopeTeamNoCount: 'Team',
   scopeSelf: 'Only you',

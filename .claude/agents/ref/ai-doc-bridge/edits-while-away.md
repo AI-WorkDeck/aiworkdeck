@@ -6,7 +6,8 @@
 - `useAgentStream.setConversationIdWithReset` 离开一段还在跑的对话时，`backgroundRunFollower.mjs` 替主连接接着听它，只转交动文件的事件（`isFileWork`、`doc_stream_*`），气泡、正文、费用不管。切回来先 `follower.stop()` 再让主连接接；两者用同一个传输键，不能同时开。
 - 主连接切回后从离开时的序号补收。序号不大于 `actionsHandledThrough` 的动文件事件已经由 follower 转交过，跳过；其余事件照常恢复气泡。
 - **切回来时后端先补发、后给气泡快照**，所以动文件的事件必须在「没有气泡就丢掉」的守卫之前转交（`forwardFileEvent`）。挪到守卫后面 = 漏写。
-- 诉讼图的隐藏会话（带 `conversationScope`）不跟随、不认领。最多同时跟 3 段；一轮收尾 20 秒后停；页面整个卸载时全部停。
+- 诉讼图的隐藏会话（带 `conversationScope`）不跟随、不认领。全页最多同时跟 3 段（开着的对话面板多了再减，给别的请求留一条连接）；一轮收尾 20 秒后停；页面整个卸载时全部停。
+- 并排的一格收起时，卸载后 `emit` 发不出去，所以 `dropFirmPane` 先调 `handOff(handler)` 把动文件的事件交回页面，接着改完。跟随状态是整页一份（`runs` / `handled` 在模块里）：别的格再打开同一段对话会让它停下并接着它的序号走。那个序号连同后端哪一次启动一起记，重启过就作废，否则新一轮的改动会被当成做过而跳过。
 
 ## 认领：不重复、不迟到
 - 连接带 `editorClaim=true` 的页面，动手前先 `POST /api/ai/agent/editor-claim {requestId, conversationId}`，`mayRun: true` 才执行。后端放弃等待时抢同一个状态（`PendingAction.claim` 的 compareAndSet），所以放弃了的绝不会再执行，补发两次也只执行一次。**不靠任何一边的时钟**。

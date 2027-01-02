@@ -125,7 +125,8 @@ function promptAccountAction(payload) {
         .catch((e) => console.warn('[SSE] 账户弹层不可用:', e))
 }
 
-export function useAgentStream() {
+/** reasoningEffort：发送那一刻问一次思考深度，空 = 自动 */
+export function useAgentStream({ reasoningEffort = () => '' } = {}) {
     // STATE: List of all bubbles (history + active)
     const bubbles = ref([])
     const isConnected = ref(false)
@@ -521,13 +522,27 @@ export function useAgentStream() {
         follower.follow(conversationId, Math.max(seq, actionsHandledThrough), sseServerRun)
     }
     const resumeFrom = (conversationId) => {
-        actionsHandledThrough = follower.stop(conversationId)
+        const done = follower.stop(conversationId)
+        actionsHandledThrough = done.seq
+        // 这一格可能还没连过：记下那些序号是后端哪一次启动的，重启过（connected 里比对）就不能拿来跳过
+        if (done.serverRun) sseServerRun = done.serverRun
         const seq = leftAt.get(conversationId)
         leftAt.delete(conversationId)
         if (!seq) return
         lastSseEventSeq = seq
         lastSseEventId = String(seq)
         lastSseEventConversationId = conversationId
+    }
+    // 这一格要收起、而 AI 还在改：卸载以后 emit 发不出去了，所以动文件的事件改交给页面给的 handler，
+    // 一直跟到那几轮结束。返回停下来的函数；没有在跑的返回 null。
+    let handedOff = false
+    const handOff = (handler) => {
+        keepFollowing(currentConversationId.value)
+        if (!follower.following()) return null
+        handedOff = true
+        clientActionHandler.value = handler
+        resetSSE()
+        return () => follower.stopAll()
     }
     const withClaim = (d, conversationId) => d.tool === 'editor_command'
         ? { ...d, claim: () => claimEditorCommand(d.conversationId || conversationId, d.requestId) } : d
@@ -1107,6 +1122,7 @@ export function useAgentStream() {
 
             // 4. Send POST
             messageAbortController = new AbortController()
+            const effort = reasoningEffort()
             const payload = {
                 projectId: typeof projectId === 'string' ? parseInt(projectId) : projectId,
                 conversationId,
@@ -1115,6 +1131,7 @@ export function useAgentStream() {
                 // 只有真给了才带字段：null/缺省在后端就是 displayContent 为空、回退 content
                 displayText: displayText || null,
                 model: modelId,
+                ...(effort ? { reasoningEffort: effort } : {}),
                 mode: mode, // Agent 模式: ASK, PLAN, AGENT
                 submissionMode: continuingRun && submissionMode === 'queue' ? 'queue' : 'steer',
                 clientRequestId: requestId,
@@ -3301,13 +3318,15 @@ export function useAgentStream() {
     // 从同一会话的 SSE 上挤下去。resetSSE 同时移除本实例的网络恢复回调，
     // 保留其他活跃会话的恢复入口。
     if (getCurrentInstance()) {
+        follower.panelOpened()
         onUnmounted(() => {
+            follower.panelClosed()
             if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
             // 先清会话 id：scheduleReconnect 与重连回调都以它为准，置空即断掉续命链
             currentConversationId.value = null
             stopHeartbeatMonitor()
             resetSSE()
-            follower.stopAll()
+            if (!handedOff) follower.stopAll()
         })
     }
 
@@ -3361,6 +3380,7 @@ export function useAgentStream() {
         pause,
         pausePending,
         setConversationId: setConversationIdWithReset,
+        handOff,
         setConversationScope: value => { conversationScope = value || null },
         resetSSE,
         clearBubbles,

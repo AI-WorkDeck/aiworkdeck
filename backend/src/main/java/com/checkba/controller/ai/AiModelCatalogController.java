@@ -133,6 +133,7 @@ public class AiModelCatalogController {
             dto.put("displayOutputPerM", roundPrice(first.outputPricePerM() * factor));
             // 贵贱档位按美元综合单价算，两站一致，见 AllowedModels.PRICE_LEVEL_UPPER_BOUNDS
             dto.put("priceLevel", m.priceLevel());
+            putEfforts(dto, m.getModelId());
             models.add(dto);
         }
 
@@ -162,6 +163,7 @@ public class AiModelCatalogController {
             dto.put("vendor", chatModelFactory.ownAccountDisplayName());
             dto.put("region", "GLOBAL");
             dto.put("vision", m.vision());
+            putEfforts(dto, m.id());
             models.add(dto);
         }
         Map<String, Object> body = new LinkedHashMap<>();
@@ -209,6 +211,7 @@ public class AiModelCatalogController {
                     : (weighted <= .3 ? 1 : weighted <= 1 ? 2 : weighted <= 3 ? 3 : 4));
             // standard = what our hosts charge at most, with the account's factor; reference = the charge can be higher: OpenRouter's
             // list price, or any price while the account's factor cannot be read (dev-board#2835)
+            putEfforts(dto, m.id());
             if (!domestic) dto.put("priceBasis", m.priceKnown() && rate != null ? "standard" : "reference");
             models.add(dto);
         }
@@ -258,6 +261,16 @@ public class AiModelCatalogController {
         pd.put("rateSource", rate != null ? rate.rateSource() : null);
         pd.put("rateUpdatedAt", rate != null ? rate.rateUpdatedAt() : null);
         return pd;
+    }
+
+    /** {@code efforts}：能选的思考强度，只在带得上时才有这个字段；问不出来就当没有，不连累整张清单。 */
+    private void putEfforts(Map<String, Object> dto, String modelId) {
+        try {
+            List<String> efforts = chatModelFactory.reasoningEfforts(modelId);
+            if (efforts != null && !efforts.isEmpty()) dto.put("efforts", efforts);
+        } catch (RuntimeException e) {
+            log.warn("[Models] Reasoning levels unknown for {}", modelId, com.checkba.util.LogSafe.trace(e));
+        }
     }
 
     /** 去掉浮点乘法的尾巴（8.76 × 0.08596 = 0.7530096000000001），保留 6 位小数足够任何显示规则。 */

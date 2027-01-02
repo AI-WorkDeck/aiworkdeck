@@ -140,13 +140,13 @@ test('AI panel asynchronous opening cannot attach after project/account changes'
 
 test('actual workbench drop recovers native transfer and rejects expired plugin MIME instead of legacy fallback', () => {
   const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
-  const method = page.slice(page.indexOf('    handleAiDrop(e) {') + '    handleAiDrop(e) {'.length,
+  const method = page.slice(page.indexOf('    handleAiDrop(e, target) {') + '    handleAiDrop(e, target) {'.length,
     page.indexOf('    /** 把一份项目文件挂进 AI 上下文'))
   const drop = new Function('consumePluginImDrag', 'nativeDataTransfer', 'uni',
-    'return function(e) {' + method.replace(/},\s*$/, '}'))
+    'return function(e, target) {' + method.replace(/},\s*$/, '}'))
   const added = [], warnings = []
   const handler = drop(consumePluginImDrag, nativeDataTransfer, { showToast: p => warnings.push(p.title) })
-  const vm = { projectId: 5, $t: key => key, onPluginAddFileToAi: async value => { added.push(value.file) } }
+  const vm = { projectId: 5, $refs: {}, $t: key => key, onPluginAddFileToAi: async value => { added.push(value.file) } }
   const owner = {}, receipt = preparePluginImDrag(owner, { id: 42, name: '证据.pdf', fileType: 'pdf' }, 5)
   const original = globalThis.window
   try {

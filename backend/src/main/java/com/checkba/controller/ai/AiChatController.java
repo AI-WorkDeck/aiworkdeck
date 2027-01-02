@@ -150,6 +150,7 @@ public class AiChatController {
         for (Map<String, Object> conv : conversations) {
             Object cid = conv.get("conversationId");
             conv.put("runStatus", cid == null ? null : agentRunStateService.statusName(cid.toString()));
+            conv.put("runStep", cid == null ? null : agentRunStateService.stepOf(cid.toString()));
         }
         return conversations;
     }

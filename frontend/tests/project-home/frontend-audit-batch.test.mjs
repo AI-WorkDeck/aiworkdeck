@@ -52,8 +52,9 @@ test('handleEnterKey 在输入法组合期间直接返回，不发送', () => {
   assert.match(body, /isComposing/, 'Enter 处理必须判 isComposing')
   assert.match(body, /229/, '还要兜住只给 keyCode=229 的浏览器')
   // 守卫必须排在真正的发送分支之前，否则等于没加
-  assert.ok(body.indexOf('isComposing') < body.indexOf('handleSubmit'),
-    '组合守卫必须排在 handleSubmit 之前')
+  assert.ok(body.includes('sendDraft('), '找不到发送分支')
+  assert.ok(body.indexOf('isComposing') < body.indexOf('sendDraft'),
+    '组合守卫必须排在 sendDraft 之前')
 })
 
 // ---------- 3. 文本预览：不能把错误信封当正文显示 ----------

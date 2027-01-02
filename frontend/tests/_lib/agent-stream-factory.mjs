@@ -93,15 +93,15 @@ const DEPS = {
  * 会追加到 composable 返回对象里，暴露内部变量给用例。
  */
 export function buildAgentStreamFactory(overrides = {}) {
-  const { expose, ...depOverrides } = overrides
+  const { expose, options = {}, ...depOverrides } = overrides
   let body = SOURCE.replace(/^import .*$/gm, '')
-    .replace('export function useAgentStream()', 'function useAgentStream()')
+    .replace('export function useAgentStream(', 'function useAgentStream(')
   if (expose) body = body.replace('        bubbles,\n', `        bubbles, ${expose},\n`)
   const deps = { ...DEPS, ...depOverrides }
   if (depOverrides.fetch && !depOverrides.fetchAgentConnection) {
     deps.fetchAgentConnection = (url, init) => fetchAgentConnection(url, init, depOverrides.fetch)
   }
   const names = Object.keys(deps)
-  const factory = new Function(...names, body + '\nreturn useAgentStream()')
-  return factory(...names.map((n) => deps[n]))
+  const factory = new Function(...names, '$options', body + '\nreturn useAgentStream($options)')
+  return factory(...names.map((n) => deps[n]), options)
 }

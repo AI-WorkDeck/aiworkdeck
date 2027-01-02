@@ -44,6 +44,7 @@ try {
     localStorage.setItem('checkba_user', JSON.stringify({ type: 'object', data: { id: 7, username: 'synthetic', role: 'USER' } }))
     localStorage.setItem('app_language', 'zh-CN')
     localStorage.setItem('awd_app_language', 'zh-CN')
+    localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1')
     // assignmentsAvailable 只在桌面壳下为真：给一个空壳，不提供任何能力
     window.checkbaDesktop = {}
   })

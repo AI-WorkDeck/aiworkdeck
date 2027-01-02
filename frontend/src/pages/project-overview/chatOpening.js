@@ -8,6 +8,12 @@
 /** 历史一直不回来：到这个时间按没打开处理 */
 const OPENING_LIMIT_MS = 30000
 
+export function withinOpeningLimit(request, limitMs = OPENING_LIMIT_MS) {
+  let timer
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('history timed out')), limitMs) })
+  return Promise.race([request, limit]).finally(() => clearTimeout(timer))
+}
+
 export const chatOpeningData = () => ({ chatOpening: false })
 
 export const chatOpeningMethods = {
@@ -53,13 +59,7 @@ export const chatOpeningMethods = {
     this.currentConversationId = id
     this.pluginReadOnlySource = (id && (this.chatHistoryList || []).find((c) => c.conversationId === id)?.sourceChannel) || null
   },
-  withinOpeningLimit(request) {
-    let timer
-    const limit = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error('history timed out')), this._chatOpeningLimit || OPENING_LIMIT_MS)
-    })
-    return Promise.race([request, limit]).finally(() => clearTimeout(timer))
-  },
+  withinOpeningLimit(request) { return withinOpeningLimit(request, this._chatOpeningLimit) },
   /** 对话框还没挂上就先等它，最多 10 秒 */
   async chatForOpening(opening) {
     for (let i = 0; i < 100 && this._chatOpening === opening; i++) {

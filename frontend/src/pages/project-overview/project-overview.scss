@@ -2244,6 +2244,19 @@ $color-accent: var(--awd-mint); // Mint Green
     text-overflow: ellipsis;
   }
 
+  // 并排开着的别的案件的文件：文件名后面写着是哪个案件
+  .tab-matter {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 45%;
+    font-size: 11px;
+    line-height: 1;
+    color: var(--awd-text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .tab-close {
     flex-shrink: 0;
     font-size: 14px;
@@ -5543,6 +5556,183 @@ $color-accent: var(--awd-mint); // Mint Green
   pointer-events: auto;
 }
 
+/* 事务所：中间整块是一张贴着顶栏和左栏的纸，里面几列之间只隔一条细线（1px 的缝露出底色） */
+.page-project-overview.firm-mode {
+  .workbench { padding: 0 6px 6px 0; }
+  .workbench-main { gap: 1px; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md); background: var(--awd-border); overflow: hidden; }
+  .workbench-main > :is(.side-panel, .content-area) { border: 0; border-radius: 0; box-shadow: none; }
+  &.chat-canvas-open .workbench-main > .side-panel-ai { border: 0; }
+  // 几列按份数分（firmWidths.js），线在哪边都能拖
+  &.chat-canvas-open:not(.firm-assistant) .workbench-main {
+    > .side-panel-ai { flex: 1 1 0; width: 0 !important; max-width: none; }
+    > .content-area { position: relative; flex: 1.4 1 0; }
+  }
+  .firm-rail { padding-top: 4px; }
+  // 文件栏能窄到两百多像素：打开着的标签最宽就是看得见的那一段，× 和案件名不躲到「＋」后面（21px 是标签自己的内边距和右边线）
+  .tabs-scroll { container-type: inline-size; }
+  .tab-item.active { max-width: min(240px, calc(100cqw - 21px)); }
+  .firm-market { flex: none; }
+}
+/* 左栏右边的线不占宽，跨在边上 */
+.firm-side-seam { position: relative; flex: none; width: 0; z-index: 20; }
+.firm-side-seam :deep(.firm-seam) { inset-inline-start: -4px; }
+.firm-side-seam :deep(.firm-seam)::after { inset-inline-start: 3px; }
+.firm-trail-btn.is-disabled { opacity: .35; pointer-events: none; }
+.firm-trail-btn.is-forward svg { transform: scaleX(-1); }
+[dir='rtl'] .firm-trail-btn svg { transform: scaleX(-1); }
+[dir='rtl'] .firm-trail-btn.is-forward svg { transform: none; }
+
+/* 事务所：对话上面是它自己的标题行（对话布局仍不要这一行） */
+.page-project-overview.firm-mode .side-panel-ai :deep(.chat-header),
+.firm-pane-col :deep(.chat-header) {
+  display: flex;
+  background: transparent;
+  border-bottom-color: transparent;
+}
+.page-project-overview.firm-mode .side-panel-ai :deep(.chat-header),
+.page-project-overview.firm-mode .firm-pane-col :deep(.chat-header) { padding: 4px 8px; }
+/* 输入框两边和正文对齐：正文每边留 12px，右边还有 12px 的定位条。单独一条时左边也让出 12px，整列居中。
+   定位条第 4 轮才出现，没有它时先把这 12px 空着，出现时版面不跳 */
+.page-project-overview.firm-mode .side-panel-ai :deep(.message-area:not(:has(.chat-turn-rail))),
+.firm-pane-col :deep(.message-area:not(:has(.chat-turn-rail))) { padding-inline-end: 12px; }
+.page-project-overview.firm-mode .side-panel-ai :deep(.input-area-wrapper),
+.firm-pane-col :deep(.input-area-wrapper) { border-top-color: transparent; padding-inline: 12px 24px; }
+.page-project-overview.firm-mode:not(.firm-split):not(.chat-canvas-open) .side-panel-ai :deep(.message-area) { padding-inline-start: 12px; }
+.page-project-overview.firm-mode:not(.firm-split):not(.chat-canvas-open) .side-panel-ai :deep(.input-area-wrapper) { width: calc(100% - 48px); padding-inline: 0; }
+// 展开的步骤：一步一行字，箭头跟在名字后面。做完的不写「已完成」，在做的和出错的照写；复制指到那一行才出来。
+.page-project-overview.firm-mode .side-panel-ai,
+.page-project-overview.firm-mode .firm-pane-col {
+  :deep(.activity-details .process-body) { padding-inline: 0; }
+  :deep(.activity-details .process-item) { margin-bottom: 2px; }
+  :deep(.activity-details .process-divider) { display: none; }
+  :deep(.tool-row) { justify-content: flex-start; gap: 6px; padding: 2px 0; background: transparent; }
+  :deep(.tool-name) { color: var(--awd-text-2); font-weight: 400; transition: color var(--awd-motion-fast) ease; }
+  :deep(.tool-row.is-clickable:hover .tool-name) { color: var(--awd-text); }
+  :deep(.tool-status .status-success) { display: none; }
+  :deep(.tool-right .output-chevron) { order: -1; transform: rotate(-90deg); }
+  :deep(.tool-right .output-chevron.is-rotated) { transform: none; }
+  :deep(.tool-copy) { opacity: 0; transition: opacity var(--awd-motion-fast) ease; }
+  :deep(.tool-row:hover .tool-copy),
+  :deep(.tool-row:has(.output-chevron.is-rotated) .tool-copy) { opacity: 1; }
+}
+[dir='rtl'] .page-project-overview.firm-mode :is(.side-panel-ai, .firm-pane-col) :deep(.tool-right .output-chevron:not(.is-rotated)) { transform: rotate(90deg); }
+// 回答下面的按钮：只留图标，名字在悬停提示里（读屏照念）；「用到文档」常用，留着字。
+.page-project-overview.firm-mode .side-panel-ai,
+.page-project-overview.firm-mode .firm-pane-col {
+  :deep(.bubble-toolbar) { gap: 2px; margin-inline-start: -5px; }
+  :deep(.bubble-toolbar .msg-act-trigger) { box-sizing: border-box; height: 24px; padding: 0 5px; border-color: transparent; background: transparent; color: var(--awd-text-3); }
+  :deep(.bubble-toolbar .msg-act-trigger:hover),
+  :deep(.bubble-toolbar .msg-act-trigger.active) { background: var(--awd-surface-2); color: var(--awd-text); }
+  :deep(:is(.msg-copy-btn, .msg-vault-btn, .msg-regen-btn) span) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+.page-project-overview.firm-mode .right-dock-tabs { background: transparent; }
+.page-project-overview.firm-mode .right-dock-tab-text { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+
+/* 事务所：几条对话并排，宽度平分；再窄就整排横着滚，不把哪一条挤没 */
+.firm-pane-col {
+  position: relative;
+  order: 1;
+  flex: 1 1 0;
+  min-width: 264px;
+  height: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+  background: var(--awd-surface);
+  transition: background var(--awd-motion-fast) ease;
+}
+.firm-pane-col.is-drop { background: var(--awd-surface-2); }
+.page-project-overview.firm-split .workbench-main { overflow-x: auto; overflow-y: hidden; }
+.page-project-overview.firm-mode.firm-split .workbench-main > .side-panel-ai {
+  flex: 1 1 0;
+  width: 0 !important;
+  min-width: 264px;
+  max-width: none;
+}
+.page-project-overview.firm-split.chat-canvas-open .workbench-main > .content-area {
+  flex: 1.4 1 0;
+  min-width: 380px;
+}
+
+/* 事务所：右侧只有文件清单时是一条窄栏，宽度留给对话；开了文件再加宽 */
+.page-project-overview.firm-mode.firm-files-only.chat-canvas-open .workbench-main {
+  > .content-area { flex: 0 0 320px; min-width: 0; max-width: 45%; }
+}
+
+/* 事务所：顶上只放左栏没有的。左栏开着时案件名就在里面，这里不再写一遍 */
+.page-project-overview.firm-side-open .project-title-row > :is(.project-name, .project-switcher),
+.page-project-overview.firm-side-open .project-info .project-meta { display: none; }
+.page-project-overview.firm-mode .header-left { gap: 6px; }
+.firm-files-toggle.is-off { visibility: hidden; }
+.firm-files-host { z-index: 3; }
+.firm-files-tab.active { color: var(--awd-text); background: var(--awd-surface-2); }
+
+/* 老用户升级后只出现一次 */
+.firm-nudge {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(640px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 8px 8px 8px 14px;
+  background: var(--awd-surface);
+  border: 1px solid var(--awd-border);
+  border-radius: var(--awd-radius-lg);
+  box-shadow: var(--awd-shadow-md);
+  font-size: var(--awd-panel-fs);
+  color: var(--awd-text);
+  z-index: 210;
+  animation: firm-nudge-in var(--awd-motion-base) ease-out;
+}
+.firm-nudge button { flex: none; white-space: nowrap; margin: 0; padding: 0 10px; height: 26px; line-height: 26px; border: 0; border-radius: var(--awd-radius-md); background: none; font-size: var(--awd-panel-fs); cursor: pointer; }
+.firm-nudge button::after { display: none; }
+.firm-nudge .firm-nudge-text { min-width: 0; }
+.firm-nudge .firm-nudge-try { color: var(--awd-accent-text); }
+.firm-nudge .firm-nudge-close { padding: 0; width: 26px; color: var(--awd-text-3); }
+.firm-nudge button:hover { background: var(--awd-surface-2); }
+@keyframes firm-nudge-in { from { opacity: 0; transform: translate(-50%, -6px); } }
+
+/* 没开文件时文件区不占位，对话与助理来回点，中间那块的边不挪 */
+.page-project-overview.firm-mode:not(.chat-canvas-open):not(.firm-assistant) .workbench-main > .content-area {
+  margin-inline-start: -1px;
+}
+
+/* 事务所布局的空对话：标题、案件、输入框居中，常用任务收成下面一行 */
+.page-project-overview.firm-mode .side-panel-ai,
+.firm-pane-col {
+  :deep(.empty-flow-container) { align-items: center; padding-inline: clamp(16px, 8%, 96px); animation: firm-start-in 200ms ease-out; }
+  :deep(.empty-flow-container)::before { content: ''; flex: 0 1 26%; }
+  :deep(.empty-top-section) { display: contents; }
+  :deep(.empty-top-section > *) { order: 1; width: 100%; max-width: 760px; }
+  :deep(.empty-middle-section) { order: 2; max-width: 760px; margin-top: 0; }
+  /* 输入框下面一行：常用任务靠左，新文件和网页靠右，两组叠在同一行 */
+  :deep(.empty-top-section > .firm-start-open) { order: 3; width: calc(100% - 24px); max-width: 736px; height: 30px; margin-top: 8px; margin-bottom: -30px; align-items: center; }
+  :deep(.empty-top-section > .home-tasks) { order: 4; width: calc(100% - 24px); max-width: 736px; flex-flow: row wrap; gap: 4px; margin-top: 0; padding-inline-end: 72px; box-sizing: border-box; }
+  :deep(.home-task) { width: auto; min-height: 30px; padding: 0 10px; align-items: center; border-bottom: 0; border-radius: var(--awd-radius-md); }
+  :deep(.home-task:hover) { background: var(--awd-surface-2); }
+  :deep(.home-task-name) { color: var(--awd-text-2); font-size: var(--awd-panel-fs); }
+  :deep(.home-task-desc) { display: none; }
+  :deep(.empty-bottom-section) { display: none; }
+  :deep(.history-disclaimer) { order: 5; margin-top: auto; }
+  :deep(.empty-middle-section .input-footer) { margin-top: 4px; padding-top: 0; border-top: 0; }
+}
+@keyframes firm-start-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) {
+  .page-project-overview.firm-mode .side-panel-ai :deep(.empty-flow-container),
+  .firm-pane-col :deep(.empty-flow-container),
+  .firm-nudge { animation: none; }
+}
+
+/* 事务所布局点了助理：中间整片是它的页面，案件对话只藏不卸载 */
+.page-project-overview.firm-assistant .workbench-main > .side-panel-ai,
+.page-project-overview.firm-assistant .content-area .tabs-bar {
+  display: none;
+}
+
 .page-project-overview.chat-mode .side-resize-handle {
   display: none;
 }
@@ -5622,6 +5812,7 @@ $color-accent: var(--awd-mint); // Mint Green
 .header-tools-optional { display: flex; align-items: center; gap: 4px; }
 
 /* data-fold 里列着收起了哪几步，次序与判据在 headerFold.js */
+.project-header[data-fold~='firm'] .mode-switch-item.is-firm,
 .project-header[data-fold~='copy'] .scratch-copy-btn,
 .project-header[data-fold~='promote'] .scratch-promote-btn,
 .project-header[data-fold~='collab-text'] .collab-chip-text,
@@ -5638,7 +5829,7 @@ $color-accent: var(--awd-mint); // Mint Green
 .project-header[data-fold~='theme'] .theme-btn:not(.active),
 .project-header[data-fold~='panels'] .side-panel-btn,
 .project-header[data-fold~='login-label'] :deep(.header-login-btn .account-entry-label) { display: none; }
-.project-header:is([data-fold~='copy'], [data-fold~='promote'], [data-fold~='tools'], [data-fold~='settings'], [data-fold~='split'], [data-fold~='bottom'], [data-fold~='lang'], [data-fold~='theme'], [data-fold~='panels']) .header-more-btn { display: flex; }
+.project-header:is([data-fold~='firm'], [data-fold~='copy'], [data-fold~='promote'], [data-fold~='tools'], [data-fold~='settings'], [data-fold~='split'], [data-fold~='bottom'], [data-fold~='lang'], [data-fold~='theme'], [data-fold~='panels']) .header-more-btn { display: flex; }
 /* 协作状态只剩圆点：状态文字在 title / aria-label 里 */
 .project-header[data-fold~='collab-text'] .collab-chip {
   flex: 0 0 auto;

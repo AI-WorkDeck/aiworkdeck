@@ -21,6 +21,7 @@ page.on('pageerror', error => errors.push(error.message))
 await page.setViewport({ width: 1280, height: 800 })
 await page.evaluateOnNewDocument(() => {
   localStorage.setItem('awd_app_language', 'zh-CN')
+  localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1')
   window.checkbaDesktop = { ocr: {}, shell: { openExternal() {} } }
 })
 await page.setRequestInterception(true)

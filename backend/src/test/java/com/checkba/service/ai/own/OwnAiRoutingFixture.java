@@ -31,6 +31,12 @@ public final class OwnAiRoutingFixture {
         accounts.replaceAll(Map.of(
                 "deepseek", new OwnAiAccounts.Account("fake-deepseek", null),
                 "custom", new OwnAiAccounts.Account("", fakeServer)));
-        routing = new OwnAiRouting(accounts, selection, Map.of(OwnAiProvider.DEEPSEEK, fakeServer));
+        routing = new OwnAiRouting(accounts, selection, Map.of(OwnAiProvider.DEEPSEEK, fakeServer, OwnAiProvider.OPENAI, fakeServer));
+    }
+
+    /** Moves the user to an OpenAI account on the same fake server. */
+    public void useOpenAi() {
+        accounts.replaceAll(Map.of("openai", new OwnAiAccounts.Account("fake-openai", null)));
+        selection.setActive("openai");
     }
 }

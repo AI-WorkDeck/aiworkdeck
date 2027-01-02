@@ -76,7 +76,7 @@ export const agentClientActionMethods = {
                     const owner = identity(), projectId = this.projectId
                     return () => owner === identity() && !this._versionStatusDisposed && this.hasNamedProject && !this.isClientView &&
                         this.isActiveOverviewInstance() && String(command.params?.projectId) === String(projectId) && this.projectId === projectId &&
-                        this.$refs.chatInterface?.currentConversationId === command.conversationId
+                        (this.chatPaneFor?.(command.conversationId) || this.$refs.chatInterface)?.currentConversationId === command.conversationId
                 },
                 unsupportedEditor: () => [...this.leftFiles, ...this.rightFiles].some(file => file && this.isDrawioFile(file)),
                 busy: () => !!this.documentMergeState?.running,
@@ -262,6 +262,26 @@ export const agentClientActionMethods = {
         }
     },
 
+    /**
+     * 并排开着的另一个案件的对话：同一套处理，换成那个案件的视角（matterScope.js），只碰得到它自己的文件。
+     * 先知道这个案件能不能改，再动手。版本操作要动整个案件的文件，只在打开着的案件里做。
+     */
+    handleFirmPaneAction(pane, action) {
+        if (!pane.matter) return this.handleClientAction(action)
+        if (!action) return
+        if (action.action === 'refresh_files') {
+            uni.$emit('awd:files-changed', { projectId: Number(pane.matter.id) })
+            return
+        }
+        if (action.action === 'project_version_action') {
+            const reason = this.$t('workbench.firm.otherMatterRefused', { name: pane.matter.name })
+            if (action.requestId) sendEditorResult(action.conversationId, action.requestId, false, { ...this._notExecuted(reason), retryable: false }, reason).catch(() => {})
+            return
+        }
+        const scope = this.matterScope(pane.matter)
+        const reading = this.ensureMatterAccess(pane.matter.id)
+        return reading ? reading.then(() => scope.handleClientAction(action)) : scope.handleClientAction(action)
+    },
     /** 明确没有执行的回执：后端据此告诉模型「没有写入，可以重做」，而不是「结果未知」。 */
     _notExecuted(msg) {
         return { error: msg, code: 'EDITOR_NOT_EXECUTED', retryable: true }
@@ -657,6 +677,7 @@ export const agentClientActionMethods = {
      * 用户这期间切走别的标签，指针就指向别的文档了。
      */
     async applyStyleProfileWhenReady(fileId, profile) {
+        this.wakeRestingLibre?.(fileId)
         for (let i = 0; i < 180; i++) {
             const map = this.getLibreExecutorMap()
             const exec = map['left:' + fileId] || map['right:' + fileId] || null
@@ -677,9 +698,17 @@ export const agentClientActionMethods = {
      * 处理 AI Agent 的打开文件请求
      */
     agentOpenSelection() {
-        return JSON.stringify([this.projectId, this.focusedPane, this.activeFileIdLeft, this.activeFileIdRight])
+        // 别的案件的文件不算这个案件的选择：律师去看它、它自己的 AI 开了新文件，都不打断这边
+        const other = tab => tab?.matterName != null
+        const left = other(this.activeFileLeft) ? null : this.activeFileIdLeft
+        const right = other(this.activeFileRight) ? null : this.activeFileIdRight
+        const pane = other(this.focusedPane === 'right' ? this.activeFileRight : this.activeFileLeft)
+            ? (this.focusedPane === 'right' ? 'left' : 'right') : this.focusedPane
+        return JSON.stringify([this.projectId, pane, left, right])
     },
     acceptAgentEditorRun(action) {
+        // 这一轮动过这里的文件：换案件前要先问（matterHandover.js）
+        if (action.conversationId) (this._agentTouched || (this._agentTouched = new Set())).add(action.conversationId)
         if (!action.editorRunId || !action.conversationId) return true
         const runs = this._agentEditorRuns || (this._agentEditorRuns = new Map())
         let state = runs.get(action.conversationId)
@@ -708,7 +737,10 @@ export const agentClientActionMethods = {
         if (!all.has(conversationId)) all.set(conversationId, { waiting: new Map(), byRun: new Map() })
         const { waiting, byRun } = all.get(conversationId)
         if (action === 'agent_turn_sent') {
-            if (fresh) waiting.clear()
+            if (fresh) {
+                waiting.clear()
+                this._agentTouched?.delete(conversationId)
+            }
             waiting.set(requestId, fileId == null ? null : String(fileId))
         } else if (waiting.has(requestId)) {
             if (!byRun.has(runId)) byRun.set(runId, waiting.get(requestId))
@@ -761,11 +793,11 @@ export const agentClientActionMethods = {
         const aimed = action.targetFileId != null || action.params?.fileId != null ||
             (action.editorRunId && this._agentOpenTargets?.has(action.conversationId))
         const assistantFile = !aimed && this.agentEditorRunCurrent(action) && (this.assistantFileOpen || this.editorHoldsAssistantFile())
-        if (assistantFile) this.$refs?.chatInterface?.addContextNotice?.({ kind: 'assistant_file' }, action.conversationId)
+        if (assistantFile) (this.chatPaneFor?.(action.conversationId) || this.$refs?.chatInterface)?.addContextNotice?.({ kind: 'assistant_file' }, action.conversationId)
         const kept = !assistantFile && this.agentEditorRunCurrent(action) && this.aiBlockedEditorTab()
         // 还原出来的文件（开关关着时）用自己的那条提示，请律师用脱敏后的那一份
         const restored = kept && !aiBlockedFeatureOn() && kept.aiBlockRestored === true
-        if (kept) this.$refs?.chatInterface?.addContextNotice?.(restored ? { kind: 'ai_blocked_restored' } : { kind: 'ai_blocked', ...this.openRedactedCopy() }, action.conversationId)
+        if (kept) (this.chatPaneFor?.(action.conversationId) || this.$refs?.chatInterface)?.addContextNotice?.(restored ? { kind: 'ai_blocked_restored' } : { kind: 'ai_blocked', ...this.openRedactedCopy() }, action.conversationId)
         const msg = assistantFile ? this.$t('assistants.file.notInMatter')
             : kept ? this.$t(aiRefusalKey(kept))
             : this._docStreamText('editorNotReadyOpenDocError', '编辑器未就绪，请先打开一个文档')
@@ -809,7 +841,7 @@ export const agentClientActionMethods = {
             if (entry.status !== 'opening' || Date.now() >= entry.openDeadline || this._latestAgentOpen !== entry ||
                 this.agentOpenSelection() !== entry.selection) return
             // Opening is asynchronous at the component layer; commands also verify executor ownership.
-            this.openFile(file, { locator: action.locator || null })
+            this.openFile(file, { locator: action.locator || null, quiet: true })
             entry.selection = this.agentOpenSelection()
             entry.status = 'opened'
             entry.isPdf = /\.pdf$/i.test(file.name || '') || file.fileType === 'pdf'
@@ -836,6 +868,7 @@ export const agentClientActionMethods = {
             const current = this.agentEditorRunCurrent(action) && this._agentOpenTargets.get(action.conversationId) === entry &&
                 this._latestAgentOpen === entry && this.agentOpenSelection() === entry.selection
             if (!current || entry.status === 'failed' || entry.isPdf) break
+            if (entry.status === 'opened') this.wakeRestingLibre?.(entry.fileId)
             const actual = this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor)
             if (entry.status === 'opened' && this.libreOfficeActive && actual != null &&
                 String(actual) === String(entry.fileId)) return true
@@ -1049,6 +1082,13 @@ export const agentClientActionMethods = {
         const { fileId, restoreId, phase } = params
         if (action.claim && !await action.claim()) return
         if (phase === 'prepare') {
+            // 内存不够时收起的那份没有引擎可暂停：先恢复、等它就绪。
+            const resting = checkpointEditorInstances(this._libreRefs, {}, fileId).filter(inst => inst.resting)
+            if (resting.length) {
+                const until = Date.now() + this.editorBootWaitCapMs(action.action)
+                await this.wakeRestingLibre?.(fileId)
+                while (resting.some(inst => !inst.ready && !inst.docLoadFailed) && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 500))
+            }
             // 暂停编辑器会丢掉它没存的内容：先存一次，撤销万一没成功，用户刚打的字还在文件里。存不成不拦撤销。
             for (const inst of checkpointEditorInstances(this._libreRefs, {}, fileId)) {
                 if (inst.dirty || inst.saving || inst.calcCellEditing) {
@@ -1238,6 +1278,7 @@ export const agentClientActionMethods = {
             // 就等它就绪，而不是立刻回「未就绪」让模型瞎重试（dev-board#1018）。等满该
             // 实例的装载预算仍未就绪，回结构化的 EDITOR_BOOTING——与后端约定的契约，
             // error / code / retryable 三个字段与字面量不许改。
+            this.wakeRestingLibre?.() // 内存不够时收起的那份，AI 要改就恢复，按「正在启动」等它
             const booting = typeof this.libreBootingInstances === 'function' ? this.libreBootingInstances() : []
             if (!booting.length) {
                 console.error('[ProjectOverview] No embedded editor available')

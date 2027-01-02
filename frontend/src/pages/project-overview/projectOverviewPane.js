@@ -39,7 +39,7 @@ export const projectOverviewPaneComputed = {
   /** 中栏的位置归项目概览：命名项目、不分屏、一个标签都没开（对话模式下还要画布展开着） */
   overviewCenter() {
     return this.hasNamedProject && !this.splitMode && this.leftFiles.length === 0
-      && (!this.isChatMode || this.chatCanvasVisible)
+      && (!this.isChatMode || (this.chatCanvasVisible && !this.firmFilesShown))
   },
   /** 中栏归概览、标签也恢复完了 */
   overviewSettled() {

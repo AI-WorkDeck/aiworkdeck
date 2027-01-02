@@ -9,7 +9,8 @@ const IDLE_MS = 20000        // 一轮结束后再留一会儿：排队的下一
 const RETRY_MS = 3000
 const MAX_RETRIES = 20
 const SILENT_MS = 45000      // 后端 15 秒一次心跳，三次都没到就是断了
-const MAX_FOLLOWED = 3       // 浏览器对同一主机最多 6 条长连接，别占满；停掉的由后端回「没有写入」
+const MAX_FOLLOWED = 3
+const MAX_LINKS = 5          // 浏览器对同一主机最多 6 条长连接，占满了别的请求全要排队；停掉的由后端回「没有写入」
 const MAX_HANDLED = 20
 
 const FILE_ACTIONS = ['doc_open_file', 'doc_reload_file', 'text_reload_file', 'refresh_files']
@@ -17,17 +18,30 @@ const FILE_ACTIONS = ['doc_open_file', 'doc_reload_file', 'text_reload_file', 'r
 /** 没有气泡也必须执行的 client_action：编辑器指令，以及文件在磁盘上变了之后的重新加载。 */
 export const isFileWork = d => !!d && (d.tool === 'editor_command' || FILE_ACTIONS.includes(d.action))
 
+// 整页只有一份：一段对话同时最多一个在跟。并排的那一格收起以后它的跟随还留着，
+// 别的格再打开同一段对话时，要能让它停下并拿到它处理到哪了，不然同一处会改两遍。
+const runs = new Map()     // conversationId -> 正在跟随的
+const panels = new Set()    // 开着的对话面板，各占一条长连接
+const handled = new Map()  // conversationId -> { seq, serverRun, owner } 已经替主连接处理到的事件序号
+
+/** 切走、收起以后还在跑的那几段对话；一轮已经结束、只是再留一会儿的不算 */
+export const followedRuns = () => [...runs.values()].filter(run => !run.idle).map(run => run.id)
+
+const keepUnder = count => {
+  const room = Math.max(1, Math.min(MAX_FOLLOWED, MAX_LINKS - panels.size))
+  while (runs.size > room - count) runs.values().next().value.end()
+}
+
 /**
  * open(conversationId, cursor, signal) -> Promise<Response>；
  * onEvent(conversationId, event, data, { gap }) 收 client_action / doc_stream_data / doc_stream_end。
  */
 export function createBackgroundRunFollower({ open, onEvent, idleMs = IDLE_MS, retryMs = RETRY_MS, silentMs = SILENT_MS }) {
-  const runs = new Map()     // conversationId -> 正在跟随的
-  const handled = new Map()  // conversationId -> 已经替主连接处理到的事件序号
+  const owner = {}
 
-  const remember = (id, seq) => {
+  const remember = ({ id, seq, serverRun }) => {
     handled.delete(id)
-    handled.set(id, seq)
+    handled.set(id, { seq, serverRun, owner })
     if (handled.size > MAX_HANDLED) handled.delete(handled.keys().next().value)
   }
 
@@ -39,7 +53,7 @@ export function createBackgroundRunFollower({ open, onEvent, idleMs = IDLE_MS, r
     clearTimeout(run.silent)
     run.controller?.abort()
     if (runs.get(run.id) === run) runs.delete(run.id)
-    if (run.seq) remember(run.id, run.seq)
+    if (run.seq) remember(run)
   }
 
   const finishing = run => {
@@ -120,24 +134,30 @@ export function createBackgroundRunFollower({ open, onEvent, idleMs = IDLE_MS, r
   }
 
   return {
+    /** 这个面板开着、收起 */
+    panelOpened() { panels.add(owner); keepUnder(0) },
+    panelClosed() { panels.delete(owner) },
     /** 接着听 id 这段对话；seq/serverRun 是主连接离开时收到的位置。 */
     follow(id, seq, serverRun) {
       if (!id || runs.has(id)) return
-      if (runs.size >= MAX_FOLLOWED) end(runs.values().next().value)
-      const run = { id, seq: seq || 0, serverRun, retries: 0, idle: null, ended: false }
+      keepUnder(1)
+      const run = { id, owner, end: () => end(run), seq: seq || 0, serverRun, retries: 0, idle: null, ended: false }
       runs.set(id, run)
       listen(run)
     },
-    /** 主连接要接回 id：停下来，并返回已经处理到的序号（没跟随过为 0）。要在主连接建连之前调。 */
+    /** 主连接要接回 id：停下来，并返回已经处理到的序号（没跟随过为 0）和它属于后端哪一次启动。要在主连接建连之前调。 */
     stop(id) {
-      if (runs.has(id)) end(runs.get(id))
-      const seq = handled.get(id) || 0
+      runs.get(id)?.end()
+      const { seq = 0, serverRun = null } = handled.get(id) || {}
       handled.delete(id)
-      return seq
+      return { seq, serverRun }
     },
+    /** 这一份还有没有在跟的 */
+    following: () => [...runs.values()].some(run => run.owner === owner),
+    /** 只停自己跟的，别的格的不动 */
     stopAll() {
-      for (const run of [...runs.values()]) end(run)
-      handled.clear()
+      for (const run of [...runs.values()]) if (run.owner === owner) run.end()
+      for (const [id, item] of [...handled]) if (item.owner === owner) handled.delete(id)
     },
   }
 }

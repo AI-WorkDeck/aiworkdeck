@@ -16,7 +16,7 @@ function find(node, predicate) {
 }
 const container = find(ast, n => hasClass(n, 'editors-container'))
 const empty = find(container, n => hasClass(n, 'empty-workspace'))
-const overview = find(container, n => hasClass(n, 'project-next-host'))
+const overview = find(container, n => hasClass(n, 'project-next-host') && !hasClass(n, 'firm-files-host'))
 const grid = find(container, n => hasClass(n, 'editors-grid'))
 const left = find(grid, n => hasClass(n, 'pane-left'))
 const right = find(grid, n => hasClass(n, 'pane-right'))

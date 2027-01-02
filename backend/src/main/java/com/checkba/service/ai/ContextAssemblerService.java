@@ -183,8 +183,44 @@ public class ContextAssemblerService {
     @Autowired(required = false)
     private com.checkba.service.ProjectFileAccessService fileAccess;
 
+    @Autowired(required = false)
+    private com.checkba.repository.ProjectRepository projectRepository;
+
     public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
         this.fileAccess = fileAccess;
+    }
+
+    public void setProjectRepository(com.checkba.repository.ProjectRepository projectRepository) {
+        this.projectRepository = projectRepository;
+    }
+
+    private boolean isScratchProject(Long projectId) {
+        if (projectId == null || projectRepository == null) return false;
+        return projectRepository.findById(projectId)
+                .map(p -> com.checkba.model.entity.Project.SCRATCH.equals(p.getProjectType()))
+                .orElse(false);
+    }
+
+    /**
+     * 普通案件对话的跨案件围栏（事项 920）：仅允许当前会话所属 projectId 的文件进入 AI 上下文，
+     * 防止同用户可读的其他案件机密文档通过附件或 activeContext 跨案注入当前案件 Prompt。
+     * 随手工作区（SCRATCH）显式跨项目只读调取（dev-board#1479）在核验当前项目确为 SCRATCH 时放行。
+     */
+    private boolean outsideMatterScope(com.checkba.controller.ai.AiAgentController.ContextItem item,
+                                       Long currentProjectId,
+                                       boolean assistantWorkspace) {
+        if (assistantWorkspace || currentProjectId == null || item == null || item.getId() == null) return false;
+        if (projectFileService == null) return false;
+        boolean explicitReadOnlyRef = Boolean.TRUE.equals(item.getReadOnly())
+                && item.getProjectName() != null && !item.getProjectName().isBlank();
+        if (explicitReadOnlyRef && isScratchProject(currentProjectId)) {
+            return false;
+        }
+        Long fileId = parseLongOrNull(item.getId().trim());
+        if (fileId == null) return false;
+        com.checkba.model.entity.ProjectFile file = projectFileService.findFile(fileId).orElse(null);
+        if (file == null || file.getProjectId() == null) return false;
+        return !java.util.Objects.equals(currentProjectId, file.getProjectId());
     }
 
     /**
@@ -893,6 +929,20 @@ public class ContextAssemblerService {
                 if (ledger.cancelled() || Thread.currentThread().isInterrupted()) {
                     throw new java.util.concurrent.CancellationException("Attachment preparation cancelled");
                 }
+                if (outsideMatterScope(item, projectIdLong, assistantWorkspace)) {
+                    log.warn("[Context] Rejected cross-matter attachment: fileId={} currentProjectId={}",
+                            item.getId(), projectIdLong);
+                    systemText.append("<file id=\"").append(item.getId()).append("\">")
+                              .append(english
+                                      ? "This file belongs to another matter and cannot be read in this conversation."
+                                      : "该文件属于其他案件，当前案件对话无法读取。")
+                              .append("</file>\n");
+                    ledger.attachment(item.getId(), item.getName(), item.getFileType(),
+                            isVisionCandidate(item) ? "image" : "file", false);
+                    ledger.notice(ContextTurnSink.UNREADABLE, item.getId(), item.getName(), null);
+                    totalFileCount++;
+                    continue;
+                }
                 String refusal = aiRefusal(item);
                 if (refusal != null) {
                     systemText.append("<file id=\"").append(item.getId()).append("\">")
@@ -1060,6 +1110,12 @@ public class ContextAssemblerService {
         int activeBodyEnd = -1;
         String activeBody = null;
         boolean activeBodyTruncated = false;
+        if (activeContext != null && activeContext.getId() != null && !activeContext.getId().isEmpty()
+                && outsideMatterScope(activeContext, projectIdLong, assistantWorkspace)) {
+            log.warn("[Context] Rejected cross-matter active document: fileId={} currentProjectId={}",
+                    activeContext.getId(), projectIdLong);
+            activeContext = null;
+        }
         if (agentRunStateService != null) agentRunStateService.noteTurnDocument(conversationId, activeContext == null ? null : activeContext.getName(), null);
         if (activeContext != null && activeContext.getId() != null && !activeContext.getId().isEmpty()) {
             log.info("[Context] Injecting active document: id={}, inline={}",

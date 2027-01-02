@@ -39,6 +39,8 @@ import static org.mockito.Mockito.when;
  */
 class AiModelCatalogControllerTest {
 
+    private java.util.function.Function<String, List<String>> efforts = id -> List.of();
+
     @SuppressWarnings("unchecked")
     private Map<String, Object> body(AllowedModels.Region region) {
         NetworkRegionService regionService = mock(NetworkRegionService.class);
@@ -50,6 +52,8 @@ class AiModelCatalogControllerTest {
         when(factory.effectiveModelSupportsVision(org.mockito.ArgumentMatchers.anyString()))
                 .thenAnswer(inv -> AllowedModels.supportsVision(inv.getArgument(0)));
         when(factory.resolveDefaultModel()).thenReturn(AllowedModels.DEEPSEEK_V4_FLASH.getModelId());
+        when(factory.reasoningEfforts(org.mockito.ArgumentMatchers.anyString()))
+                .thenAnswer(inv -> efforts.apply(inv.getArgument(0)));
 
         // 鉴权是静态入口（AuthController.getUserIdFromSession），单测里桩掉它是本仓既有做法
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
@@ -105,6 +109,22 @@ class AiModelCatalogControllerTest {
     void defaultModelComesFromFactory() {
         assertEquals(AllowedModels.DEEPSEEK_V4_FLASH.getModelId(),
                 body(AllowedModels.Region.GLOBAL).get("defaultModel"));
+    }
+
+    @Test
+    @DisplayName("efforts 只在带得上思考强度的模型上出现；问不出来也不连累整张清单")
+    void reasoningLevelsOnlyWhereTheyCanBeSent() {
+        String kimi = AllowedModels.KIMI_K3.getModelId(), broken = AllowedModels.DEEPSEEK_V4_FLASH.getModelId();
+        efforts = id -> {
+            if (id.equals(broken)) throw new IllegalStateException("no key");
+            return id.equals(kimi) ? List.of("low", "medium", "high") : List.of();
+        };
+        List<Map<String, Object>> all = models(AllowedModels.Region.INTERNATIONAL);
+        assertEquals(AllowedModels.availableIn(AllowedModels.Region.INTERNATIONAL).size(), all.size());
+        for (Map<String, Object> dto : all) {
+            assertEquals(dto.get("id").equals(kimi) ? List.of("low", "medium", "high") : null, dto.get("efforts"),
+                    String.valueOf(dto.get("id")));
+        }
     }
 
     @Test

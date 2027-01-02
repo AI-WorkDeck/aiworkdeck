@@ -139,7 +139,7 @@ test('纯函数：file_change 去重按 id（同名不同文件不合并），�
 test('对话模式收起了画布，卡片 ↗ 指向当前文档：画布展开并切过去（patrol 1203-0150）', async () => {
   const { vm } = makeVm({ activeTab: SHEET })
   let resized = 0
-  Object.assign(vm, { viewMode: 'chat', chatCanvasOpen: false, $nextTick: (fn) => fn(), triggerWorkbenchResize: () => { resized++ } })
+  Object.assign(vm, { isChatMode: true, chatCanvasOpen: false, $nextTick: (fn) => fn(), triggerWorkbenchResize: () => { resized++ } })
   await vm.handleOpenFileFromChat({ name: '重大合同清单.xlsx', fileId: 42 })
   assert.equal(vm.chatCanvasOpen, true)
   assert.equal(resized, 1)

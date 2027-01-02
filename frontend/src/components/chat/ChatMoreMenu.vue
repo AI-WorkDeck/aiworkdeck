@@ -33,6 +33,10 @@
         :empty-state="modelsState" @select="m => { modelOpen = false; $emit('select-model', m) }" @retry="$emit('retry-models')" />
     </view>
     <component :is="'button'" v-if="matterOptions" type="button" class="more-item more-rules" @click="$emit('edit-rules')">{{ $t('chat.moreEditRules') }}</component>
+    <template v-if="links.length">
+      <view class="more-divider"></view>
+      <component :is="'button'" v-for="link in links" :key="link.key" type="button" class="more-item" :data-more-link="link.key" @click="$emit('open-link', link.key)">{{ link.label }}</component>
+    </template>
     <view class="more-divider"></view>
     <text class="more-section">{{ $t('chat.composerAdvancedSettings') }}</text>
     <view class="composer-preferences">
@@ -69,8 +73,10 @@ export default {
     decisionAssistAvailable: { type: Boolean, default: true },
     hideDecisionAssist: { type: Boolean, default: false },
     initialModelOpen: { type: Boolean, default: false },
+    // 宿主加进来的去处：[{ key, label }]
+    links: { type: Array, default: () => [] },
   },
-  emits: ['close', 'set-mode', 'select-model', 'retry-models', 'edit-rules', 'toggle-suggestion', 'toggle-decision-assist'],
+  emits: ['close', 'open-link', 'set-mode', 'select-model', 'retry-models', 'edit-rules', 'toggle-suggestion', 'toggle-decision-assist'],
   data() {
     return { modelOpen: this.initialModelOpen }
   },

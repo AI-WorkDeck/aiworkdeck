@@ -3,7 +3,7 @@
 <!-- 标签右键菜单（patrol 1205-0150）：关闭 / 关闭其他 / 关闭右侧 / 全部关闭。
      交互与样式同 TabsPlusMenu（遮罩关闭、方向键/Home/End/Enter/Esc）。真正的关闭由宿主逐个走 closeFile，
      未保存的文档照旧先落盘或询问。
-     open 给了 actions（[{ key, label, title, danger }]）与 anchor（按钮）时，就是贴着那个按钮的普通小菜单（助理页的交办行）。
+     open 给了 actions（[{ key, label, title, danger, checked, note, divided }]）与 anchor（按钮）时，就是贴着那个按钮的普通小菜单（助理页的交办行）。
      再给 filter（{ label, empty }）且超过 12 项时，顶上多一个筛选框。项目多了菜单自己滚，不超出窗口。 -->
 <template>
   <div v-if="visible" class="tab-ctx-layer" @mousedown.stop @click.stop @contextmenu.prevent.stop="close()">
@@ -14,8 +14,10 @@
         :placeholder="filter.label" :aria-label="filter.label" :value="query" @input="query = $event.target.value" />
       <div class="tab-ctx-items">
         <div v-for="item in shown" :key="item.key" role="menuitem" tabindex="-1" :data-key="item.key" :title="item.title"
-          :aria-disabled="item.disabled ? 'true' : undefined" :class="{ disabled: item.disabled, danger: item.danger }" @click="choose(item)">
+          :aria-disabled="item.disabled ? 'true' : undefined" :aria-current="item.checked ? 'true' : undefined" :class="{ disabled: item.disabled, danger: item.danger, divided: item.divided }" @click="choose(item)">
+          <svg v-if="checkable" class="tab-ctx-check" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-if="item.checked" d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
           <span dir="auto">{{ item.label }}</span>
+          <small v-if="item.note" class="tab-ctx-note">{{ item.note }}</small>
         </div>
         <p v-if="filter && !shown.length" class="tab-ctx-none" role="status">{{ filter.empty }}</p>
       </div>
@@ -31,7 +33,7 @@ const FILTER_ABOVE = 12
 
 export default {
   name: 'TabContextMenu',
-  emits: ['select'],
+  emits: ['select', 'close'],
   data() {
     return { visible: false, position: { x: 0, y: 0 }, count: 0, index: 0, actions: null, label: '', filter: null, query: '', size: null }
   },
@@ -45,6 +47,7 @@ export default {
         { key: 'all', label: this.$t('workbenchOps.tabMenu.closeAll') },
       ]
     },
+    checkable() { return this.items.some(item => item.checked) },
     shown() {
       const query = this.query.trim().toLocaleLowerCase()
       return query ? this.items.filter(item => String(item.label || '').toLocaleLowerCase().includes(query)) : this.items
@@ -98,6 +101,7 @@ export default {
       if (!this.$refs.menu || !this.$refs.menu.contains(event.target)) this.close()
     },
     close() {
+      if (this.visible) this.$emit('close')
       this.detach()
       this.visible = false
       setGlobalOverlay(false, this.overlayHolder)
@@ -159,6 +163,10 @@ export default {
   border-radius: var(--awd-radius-sm, 4px); background: transparent; color: inherit;
   font-size: var(--awd-panel-fs, 13px); line-height: 20px; text-align: start; cursor: pointer; white-space: nowrap;
 }
+.tab-ctx-menu [role=menuitem].divided { position: relative; margin-top: 9px; }
+.tab-ctx-menu [role=menuitem].divided::before { content: ''; position: absolute; inset-inline: 6px; top: -5px; border-top: 1px solid var(--awd-border-subtle); }
+.tab-ctx-check { flex: none; width: 16px; height: 16px; margin-inline-end: 8px; }
+.tab-ctx-note { margin-inline-start: auto; padding-inline-start: 16px; font-size: var(--awd-panel-fs-meta, 12px); opacity: 0.75; }
 .tab-ctx-menu [role=menuitem].danger { color: var(--awd-danger-text); }
 .tab-ctx-menu [role=menuitem]:not(.disabled):hover,
 .tab-ctx-menu [role=menuitem]:not(.disabled):focus-visible { background: var(--awd-accent); color: var(--awd-text-on-accent); }

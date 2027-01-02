@@ -1096,6 +1096,8 @@ public class AiAgentController {
         private String appLanguage;
         /** Running conversations default to steering; queue defers until a successful run finish. */
         private String submissionMode;
+        /** Reasoning level the user picked for the model (low/medium/high); null = automatic. */
+        private String reasoningEffort;
         /** Optional idempotency key scoped to conversation + authenticated user. */
         private String clientRequestId;
 
@@ -1169,6 +1171,8 @@ public class AiAgentController {
         public void setAppLanguage(String appLanguage) { this.appLanguage = appLanguage; }
         public String getSubmissionMode() { return submissionMode; }
         public void setSubmissionMode(String submissionMode) { this.submissionMode = submissionMode; }
+        public String getReasoningEffort() { return reasoningEffort; }
+        public void setReasoningEffort(String reasoningEffort) { this.reasoningEffort = reasoningEffort; }
         public String getClientRequestId() { return clientRequestId; }
         public void setClientRequestId(String clientRequestId) { this.clientRequestId = clientRequestId; }
     }

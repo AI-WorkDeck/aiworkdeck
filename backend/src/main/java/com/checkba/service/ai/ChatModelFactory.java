@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -2231,6 +2232,29 @@ public class ChatModelFactory {
     }
 
     /**
+     * 能给这个模型选的思考强度；空 = 这条通道或这个模型带不上档位，界面上就不出现。
+     * 只问能不能带，不算一次使用：不走 {@link #platformConnection}（那里会计次、查余额）。
+     */
+    public List<String> reasoningEfforts(String modelId) {
+        ResolvedTarget target = resolveTarget(modelId, false);
+        if (target.channel() == AiModelProperties.Provider.OWN_ACCOUNT) {
+            return ownAiRouting.reasoningEfforts(target.modelId());
+        }
+        if (reasoningEffortFor(target.modelId()) == null) return List.of();
+        boolean carried = switch (target.channel()) {
+            case OPENROUTER -> !gatewayKey(resolveOpenRouterApiKey());
+            case AWD_CLOUD -> !platformAiChannel.isBailian() && !gatewayKey(platformAiChannel.connection().apiKey());
+            default -> false;
+        };
+        return carried ? List.of("low", "medium", "high") : List.of();
+    }
+
+    /** 官网网关的钥匙：{@link OpenRouterStreamingChatModel} 对它一律不带思考强度。 */
+    private static boolean gatewayKey(String apiKey) {
+        return apiKey != null && apiKey.startsWith("awdai_");
+    }
+
+    /**
      * Output cap for intl platform requests that set none (the agent turn, background calls). Without one, OpenRouter
      * reserves its fixed per-request cap (131072 for DeepSeek V4) against the balance up front: Kimi K3 ($16/M output)
      * reserves about $2.10 per round, so a wallet under that cannot chat at all (0.95.1, winpc QA). 32768 leaves room
@@ -2300,7 +2324,7 @@ public class ChatModelFactory {
             // built per call and never cached: the key may be replaced or removed at any time
             case OWN_ACCOUNT -> {
                 recordModelUse(target.channel().name(), target.modelId(), true);
-                yield ownAiRouting.streaming(target.modelId());
+                yield ownAiRouting.streaming(target.modelId(), null, reasoningEffortOverride);
             }
             case OPENROUTER -> getOrCreateOpenRouterStreamingModel(target.modelId(), reasoningEffortOverride);
         };

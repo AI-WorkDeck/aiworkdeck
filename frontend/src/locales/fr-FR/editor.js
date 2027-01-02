@@ -1274,4 +1274,6 @@ export default {
     }
   },
   quickstartEditorFailedTitle: "L’éditeur n’a pas pu être installé. Aperçu uniquement pour l’instant.",
+  resting: "Mémoire insuffisante : ce fichier a été mis de côté. Cliquez pour reprendre la modification",
+  restWaiting: "En attente de la fin des modifications de l'autre côté",
 }

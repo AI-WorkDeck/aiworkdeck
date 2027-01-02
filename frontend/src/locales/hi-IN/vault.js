@@ -206,6 +206,7 @@ export default {
   obSettingsNew: 'अभी नहीं: AI से बनाएँ',
   // 知识库方案 A（dev-board#2472）：首页提问、已核 / 待核、存入对话框
   home: 'नॉलेज बेस के होम पर लौटें',
+  noteList: 'नोट सूची',
   scopeTeam: 'टीम · {count} लोग',
   scopeTeamNoCount: 'टीम',
   scopeSelf: 'सिर्फ़ आप',

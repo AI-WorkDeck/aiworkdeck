@@ -1274,4 +1274,6 @@ export default {
     }
   },
   quickstartEditorFailedTitle: "Editor tidak berhasil dipasang. Untuk saat ini hanya bisa pratinjau.",
+  resting: "Memori komputer tidak cukup, jadi berkas ini ditutup sementara. Klik untuk melanjutkan pengeditan",
+  restWaiting: "Menunggu sisi lain selesai",
 }

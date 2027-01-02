@@ -38,6 +38,7 @@ export async function resumePdfExport(vm, file, { timeoutMs = 300000, pollMs = 1
     while (current()) {
       const editor = vm._libreRefs?.[key]
       if (editor && String(editor.file?.id) === String(file.id)) {
+        if (editor.resting) vm.wakeRestingLibre?.(file.id, editor.file.matterName == null ? '' : String(editor.file.workspaceProjectId))
         if (loadFailed(editor) || ['desktopOnly', 'unsupported'].includes(editor.statusKey)) throw new Error('editor failed')
         if (editor.ready && editor.executor && !editor.docLoadFailed && !editor._loadInFlight && !editor._reloading && !editor.loadingOverlayVisible) {
           const executor = editor.executor

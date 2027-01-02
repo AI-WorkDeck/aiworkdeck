@@ -5,9 +5,10 @@
 import { fileCheckTabId } from '../../utils/fileCheck.js'
 
 export const fileCheckTabMethods = {
-  openFileCheckTab(table) {
+  openFileCheckTab(table, matter = null) {
     if (!table || !Array.isArray(table.hits)) return
-    const id = fileCheckTabId(table)
+    const scope = matter && matter.id != null ? { id: matter.id, name: matter.name || '' } : null
+    const id = scope ? `${fileCheckTabId(table)}:${scope.id}` : fileCheckTabId(table)
     for (const pane of ['left', 'right']) {
       const existing = this[pane === 'left' ? 'leftFiles' : 'rightFiles'].find(tab => tab.id === id)
       if (!existing) continue
@@ -16,9 +17,19 @@ export const fileCheckTabMethods = {
       this.$nextTick(() => this.triggerWorkbenchResize())
       return
     }
-    this.focusedPane = 'left'
-    this.leftFiles.push({ id, tabType: 'file-check', name: this.$t('chat.fileCheckTabName'), fileCheck: JSON.parse(JSON.stringify(table)) })
-    this.activeFileIdLeft = id
+    const tab = {
+      id,
+      tabType: 'file-check',
+      name: this.$t('chat.fileCheckTabName'),
+      fileCheck: JSON.parse(JSON.stringify(table)),
+      ...(scope ? { matter: scope, workspaceProjectId: String(scope.id), matterName: scope.name } : {}),
+    }
+    const targetPane = scope && typeof this.filePane === 'function' ? this.filePane(tab) : 'left'
+    if (targetPane === 'right' && !this.splitMode) this.splitMode = true
+    this.focusedPane = targetPane
+    this[targetPane === 'right' ? 'rightFiles' : 'leftFiles'].push(tab)
+    this[targetPane === 'right' ? 'activeFileIdRight' : 'activeFileIdLeft'] = id
+    if (this.isChatMode) this.chatCanvasOpen = true
     this.$nextTick(() => this.triggerWorkbenchResize())
   },
 }

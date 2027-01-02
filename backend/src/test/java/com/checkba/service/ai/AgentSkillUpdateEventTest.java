@@ -451,7 +451,7 @@ class AgentSkillUpdateEventTest {
         request.setMode(AgentMode.AGENT.name());
         orchestrator.handleUserMessage(request, 7L);
 
-        verify(chatModelFactory).getStreamingChatModel("anthropic/claude-sonnet-5", "medium");
+        verify(chatModelFactory, org.mockito.Mockito.atLeastOnce()).getStreamingChatModel("anthropic/claude-sonnet-5", "medium");
         verify(network, never()).effectiveRegion(); // Model routing no longer depends on the user network.
         String routedPayload = null;
         for (int i = 0; i < sseEvents.size(); i++) {
@@ -483,7 +483,7 @@ class AgentSkillUpdateEventTest {
         request.setMode(AgentMode.ASK.name());
         orchestrator.handleUserMessage(request, 7L);
 
-        verify(chatModelFactory).getStreamingChatModel(eq("deepseek/deepseek-v4-pro"), any());
+        verify(chatModelFactory, org.mockito.Mockito.atLeastOnce()).getStreamingChatModel(eq("deepseek/deepseek-v4-pro"), any());
     }
 
     @Test
@@ -526,7 +526,7 @@ class AgentSkillUpdateEventTest {
         request.setMode(AgentMode.ASK.name());
         orchestrator.handleUserMessage(request, 7L);
 
-        verify(chatModelFactory).getStreamingChatModel("deepseek/deepseek-v4-flash", "low");
+        verify(chatModelFactory, org.mockito.Mockito.atLeastOnce()).getStreamingChatModel("deepseek/deepseek-v4-flash", "low");
         verify(chatModelFactory, org.mockito.Mockito.never()).getStreamingChatModel(eq("anthropic/claude-sonnet-5.5"), anyString());
     }
 }

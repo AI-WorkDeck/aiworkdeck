@@ -584,6 +584,7 @@ export default {
             this.rowError = this.$t(desktopCodeToErrorKey(saved && saved.code))
             return
           }
+          uni.$emit?.('awd:own-ai-accounts-changed')
           // Clear input immediately once persisted (never lingers in reactive state).
           if (typeof clearDraft === 'function') clearDraft()
           this.desktopAccounts = saved.accounts || this.desktopAccounts
@@ -813,6 +814,7 @@ export default {
           }
           return
         }
+        uni.$emit?.('awd:own-ai-accounts-changed')
         if (this._disposed) return
         this.applyDesktopSnapshot(res)
         if (this.openProvider === provider) this.openProvider = null

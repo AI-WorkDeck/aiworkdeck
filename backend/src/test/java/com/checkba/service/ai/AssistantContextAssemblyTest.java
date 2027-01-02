@@ -372,16 +372,17 @@ class AssistantContextAssemblyTest {
                 return List.of();
             });
             ContextItem inScope = item("8", "甲合同.docx", "docx", 21L);
-            when(legal.read_document("8")).thenAnswer(inv -> {
+            ContextItem ownMatterFile = item("880", "本案合同.docx", "docx", 88L);
+            when(legal.read_document(any())).thenAnswer(inv -> {
                 here.add(ProjectContextHolder.mayReadProject(22L));
                 return "x";
             });
             chatWithAssistant();
             assembleWith(List.of(inScope), null);
-            // 同一线程接着跑一段普通对话：上一段留下的范围要清掉
+            // 同一线程接着跑一段普通对话：上一段留下的范围要清掉（传本案 88L 的文件以符合跨案件围栏）
             when(policy.isAssistantWorkspace(88L)).thenReturn(false);
             when(policy.readableProjects(88L, 1L)).thenReturn(null);
-            assembleWith(List.of(inScope), null);
+            assembleWith(List.of(ownMatterFile), null);
             assertEquals(List.of(false, true), here);
             assertEquals(List.of(false, true), onWorker);
         } finally {

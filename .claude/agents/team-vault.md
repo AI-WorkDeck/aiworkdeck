@@ -17,7 +17,7 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 | 后端 | `service/vault/VaultEventService.java` | SSE：`ready` / `vault_changed{paths}` / `vault_reset` / `ping` |
 | 后端 | `service/vault/VaultDocumentConverter.java` | 「存入知识库」的文档→Markdown：docx 用 POI（标题/列表/表格/粗斜体），PDF 走 `PdfEditService.extractMarkdown`，其余走既有纯文本抽取 |
 | 后端 | `controller/VaultController.java` | `/api/vault/*`，仅 `security.local-mode`；错误回 `{code:-1,error:<机器码>}` |
-| 前端 | `components/vault/VaultWorkspace.vue` | 标签内容：树 + `PlainTextEditor`（`vault` 适配器）+ 反向链接栏 |
+| 前端 | `components/vault/VaultWorkspace.vue` | 标签内容：树 + `PlainTextEditor`（`vault` 适配器）+ 反向链接栏。按自己的实际宽度让位（不看窗口宽度，分屏和并排对话时也对）：<820px 反向链接挪到正文下面，<600px 清单收起、点「笔记清单」浮出来 |
 | 前端 | `utils/vaultMetadata.js` / `components/vault/VaultLearnMore.vue` | 属性原文折叠为「标签和来源」（只改显示，保留 BOM/换行字节）；格式与本机路径收进「了解更多」（dev-board#2005） |
 | 前端 | `utils/vaultLinks.js` | `[[` 补全、链接样式、Cmd/Ctrl+点击、markdown-it 的 wiki 链接/图片嵌入插件 |
 | 前端 | `pages/project-overview/vaultTab.js` | 单例标签 `tabType:'vault'`、id `'vault'`；rail 键 `vault` 是启动器（`panelSwitching` 直接 `openVaultTab()`） |

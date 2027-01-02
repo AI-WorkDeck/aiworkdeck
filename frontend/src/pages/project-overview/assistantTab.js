@@ -88,7 +88,8 @@ export const assistantTabMethods = {
       const list = this[listKey]
       for (let i = list.length - 1; i >= 0; i--) {
         const tab = list[i]
-        if (tab.tabType !== ASSISTANT_TAB_TYPE && !tab.workspaceProjectId) continue
+        // 别的案件的文件（带 matterName）不跟助理走
+        if (tab.tabType !== ASSISTANT_TAB_TYPE && (!tab.workspaceProjectId || tab.matterName != null)) continue
         const assistant = this.assistantById(tab.assistantId)
         if (assistant) { if (tab.tabType === ASSISTANT_TAB_TYPE && tab.name !== assistant.name) tab.name = assistant.name; continue }
         // 它写的文件随它一起删掉了：没存的改动也没有地方可存，别在卸载时再去写
@@ -113,7 +114,7 @@ export const assistantTabMethods = {
 
   /** 看得见助理（左栏列着、或标签开着）时的快节拍；连着读不到就放慢 */
   pollVisibleAssistants() {
-    if ((this.leftPaneKey === 'assistants' && !this.sidebarCollapsed) || this.assistantVisible) this.pollAssistants({ always: false })
+    if ((this.leftPaneKey === 'assistants' && !this.sidebarCollapsed) || this.assistantVisible || this.isFirmMode) this.pollAssistants({ always: false })
   },
 
   /** 恢复标签快照前核对助理还在不在；读不到返回 null（标签先留着，下一次刷新再对齐）。 */
@@ -157,8 +158,10 @@ export const assistantTabMethods = {
       if (typeof uni !== 'undefined') uni.showToast({ title: this.$t('assistants.loadFailed'), icon: 'none' })
       return false
     }
-    // 对话模式的主屏本来就是一段案件对话：先回工作台，一个画面只留一个对话
-    if (this.isChatMode) this.switchViewMode('ide')
+    // 对话模式的主屏本来就是一段案件对话：先回工作台，一个画面只留一个对话。
+    // 事务所布局里助理占中间整片，案件对话让开，不用换布局
+    if (this.isFirmMode) this.chatCanvasOpen = true
+    else if (this.isChatMode) this.switchViewMode('ide')
     const tabId = assistantTabId(assistant.id)
     let pane = PANES.find(([, listKey]) => this[listKey].some(tab => tab.id === tabId))
     if (!pane) {
@@ -237,11 +240,14 @@ export const assistantTabMethods = {
     await this.refreshAssistants()
   },
 
-  /** 编辑器读写这份文件用哪个项目：助理写的文件用它的隐藏工作区，其余是当前项目。 */
+  /** 编辑器读写这份文件用哪个项目：助理写的文件用它的隐藏工作区，别的案件的文件用那个案件，其余是当前项目。 */
   tabProjectId(file) { return (file && file.workspaceProjectId) || this.projectId },
   /** 文档上方有没有 AssistantFileBar 那一条：助理还在，或说得出存到了哪。 */
   hasAssistantBar(file) { return !!(file && file.workspaceProjectId && (this.assistantById(file.assistantId) || file.savedToMatter)) },
-  canWriteTab(file) { return file && file.workspaceProjectId ? !this.isClientView : this.canWriteProject },
+  canWriteTab(file) {
+    if (!file || !file.workspaceProjectId) return this.canWriteProject
+    return !this.isClientView && (file.matterName == null || this.firmMatterAccess?.[String(file.workspaceProjectId)] === true)
+  },
 
   /**
    * 助理提到的文件：先看它自己写的（在隐藏工作区里，就地开成标签，不切项目），再看当前案件，

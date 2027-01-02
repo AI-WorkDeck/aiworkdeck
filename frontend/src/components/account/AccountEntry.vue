@@ -24,7 +24,7 @@
   prop 跟上之后以 prop 为准（watch 里清掉本地覆盖）。余额 / 宽限提示仍由宿主订同一事件后重拉。
 -->
 <template>
-  <view class="header-account" @keydown.esc.stop="menuOpen = false">
+  <view class="header-account" :class="{ 'is-rail': rail }" @keydown.esc.stop="menuOpen = false">
     <!-- Shell-first launch (S2a, QA N17): until the host has read the account status once, show neither 「登录」
          nor someone's avatar; an inert placeholder of the avatar's size keeps the top bar from jumping. -->
     <view v-if="pending" class="account-entry-btn avatar-btn is-pending" aria-busy="true" :title="$t('common.loading')" :aria-label="$t('common.loading')">
@@ -34,7 +34,7 @@
     <!-- Dedicated top-bar Message Center button (dev-board#2509 Round-2 P1): always visible (signed-in & signed-out),
          separate from the user profile avatar so unread alerts never hide on the profile icon. -->
     <view
-      v-if="!clientView"
+      v-if="!clientView && !rail"
       class="account-entry-btn header-messages-btn"
       :class="{ 'signed-out-messages': !signedIn, 'has-unread': showMessageBadge }"
       role="button"
@@ -52,15 +52,18 @@
       <text v-if="showMessageBadge" class="account-message-badge" :class="{ 'is-partial': messagePartial, 'is-dot': !(messageUnread > 0) }">{{ messageBadgeText }}</text>
     </view>
     <view
-      v-if="!signedIn"
+      v-if="!signedIn || rail"
       class="account-entry-btn signed-out-settings"
       role="button"
       tabindex="0"
+      :title="$t('workbench.settingsTabName')"
+      :aria-label="$t('workbench.settingsTabName')"
       @tap.stop="emitAndClose('settings')"
       @keydown.enter.stop.prevent="emitAndClose('settings')"
       @keydown.space.stop.prevent="emitAndClose('settings')"
     >
-      <text class="account-entry-label">{{ $t('workbench.settingsTabName') }}</text>
+      <svg v-if="rail" class="account-rail-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path v-for="(d, gi) in ICONS.settings" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+      <text v-else class="account-entry-label">{{ $t('workbench.settingsTabName') }}</text>
     </view>
     <view
       class="account-entry-btn"
@@ -85,7 +88,7 @@
         <svg class="account-entry-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
           <path v-for="(d, gi) in ICONS.logIn" :key="gi" :d="d" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
-        <text class="account-entry-label">{{ $t(authExpired ? 'common.loginExpired' : 'welcome.signIn') }}</text>
+        <text v-if="!rail" class="account-entry-label">{{ $t(authExpired ? 'common.loginExpired' : 'welcome.signIn') }}</text>
       </template>
     </view>
     </template>
@@ -145,6 +148,8 @@ export default {
     noticeText: { type: String, default: '' },
     /** 宿主的客户视角（isClientView）：客户看不到事项，下拉里不出「我的日程」 */
     clientView: { type: Boolean, default: false },
+    /** 放在「事务所」窄图标栏底部：只有图标，菜单往上开；铃铛在图标栏里另有一个 */
+    rail: { type: Boolean, default: false },
     messageUnread: { type: Number, default: null },
     messagePartial: { type: Boolean, default: false },
   },
@@ -423,6 +428,18 @@ export default {
   &.with-message-badge { top: auto; bottom: -1px; }
 }
 
+/* 「事务所」窄图标栏底部那一份 */
+.header-account.is-rail {
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+
+  .signed-out-settings,
+  .header-login-btn { width: 30px; height: 30px; margin: 0; padding: 0; border: 0; border-radius: var(--awd-radius-md); }
+  .account-rail-icon,
+  .account-entry-icon { width: 17px; height: 17px; }
+}
+
 /* 全屏 mask 兜底收起；它是铺满视口的 fixed 浮层，App.vue 的 no-drag 名单里有它 */
 .account-entry-mask {
   position: fixed;
@@ -442,6 +459,13 @@ export default {
   box-shadow: var(--awd-shadow-lg);
   padding: 4px;
   z-index: 1199;
+}
+
+.is-rail .avatar-menu {
+  top: auto;
+  right: auto;
+  bottom: 0;
+  inset-inline-start: calc(100% + 8px);
 }
 
 .avatar-menu-user {

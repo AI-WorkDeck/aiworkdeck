@@ -247,8 +247,15 @@ export const fileOpenTabsMethods = {
       if (projectId != null && String(projectId) !== String(this.projectId)) return
       const tree = this.$refs && this.$refs.fileTree
       if (tree && typeof tree.loadFiles === 'function') tree.loadFiles()
+      if (this.isFirmMode) this.loadChatWorkspaceFiles().catch(() => {})
     },
-    async handleOpenFileFromChat({ name, fileId } = {}) {
+    /** 并排开着的对话里点文件。别的案件的文件开在右侧它自己那一侧，不能在这个案件里按名字找 */
+    async openFirmPaneFile(pane, { name, fileId, review, locator } = {}) {
+      if (!pane.matter) return this.handleOpenFileFromChat({ name, fileId, locator })
+      return this.openMatterFile(pane.matter, { name, fileId, review, locator })
+    },
+    async handleOpenFileFromChat({ name, fileId, locator } = {}) {
+      this.firmFilesOpen = false
       const hasFileId = fileId !== null && fileId !== undefined && fileId !== ''
       if (!name && !hasFileId) return
       console.log('[project-overview] Open file from chat:', name, fileId)
@@ -258,10 +265,11 @@ export const fileOpenTabsMethods = {
       if (matchesActiveTab({ name, fileId }, active)) {
         const pane = (this.rightFiles || []).includes(active) ? 'right' : 'left'
         // 对话模式收起了画布：卡片的 ↗ 把它展开（patrol 1203-0150）
-        if (this.viewMode === 'chat' && !this.chatCanvasOpen) {
+        if (this.isChatMode && !this.chatCanvasOpen) {
           this.chatCanvasOpen = true
           this.$nextTick(() => this.triggerWorkbenchResize())
         }
+        if (locator) active.pendingLocator = locator
         this.activateTab(active, pane)
         this.giveKeyboardToShownEditor(active)
         return
@@ -287,7 +295,8 @@ export const fileOpenTabsMethods = {
         const targetFile = findChatFile(files, { name, fileId })
         if (targetFile) {
           console.log('[project-overview] Found file:', targetFile.id, targetFile.name)
-          this.openFile(targetFile)
+          if (locator) this.openFile(targetFile, { locator })
+          else this.openFile(targetFile)
           this.giveKeyboardToShownEditor(targetFile)
         } else if (isCurrentDocSentinel(name)) {
           uni.showToast({
@@ -358,7 +367,7 @@ export const fileOpenTabsMethods = {
       const sameFile = tab => tab.id != null && file.id != null
         && String(tab.id) === String(file.id) && (tab.tabType || '') === (file.tabType || '')
         && (file.tabType !== 'cross-project-preview' || String(tab.projectId) === String(file.projectId))
-      const preferredPane = this.splitMode ? this.focusedPane : 'left'
+      const preferredPane = this.filePane?.(file) || (this.splitMode ? this.focusedPane : 'left')
       const otherPane = preferredPane === 'left' ? 'right' : 'left'
       const preferredList = preferredPane === 'left' ? this.leftFiles : this.rightFiles
       const otherList = otherPane === 'left' ? this.leftFiles : this.rightFiles
@@ -368,7 +377,8 @@ export const fileOpenTabsMethods = {
       const targetIdProp = targetPane === 'left' ? 'activeFileIdLeft' : 'activeFileIdRight'
       const tabId = existing ? existing.id : file.id
       if (targetPane === 'right' && !this.splitMode) this.splitMode = true
-      this.focusedPane = targetPane
+      // AI 开的文件（quiet）不把焦点从律师正看着的另一个案件的文件上挪走
+      if (!(opts.quiet && this.otherMatterInFront?.(file))) this.focusedPane = targetPane
       if (existing) {
         Object.assign(existing, file, { id: tabId })
         if (opts.locator) existing.pendingLocator = opts.locator
@@ -414,7 +424,7 @@ export const fileOpenTabsMethods = {
       const applySync = () => {
         const tree = this.$refs && this.$refs.fileTree
         if (!tree) return
-        if (active && !this.isBrowserTab(active) && active.id != null && !active.tabType) {
+        if (active && !this.isBrowserTab(active) && active.id != null && !active.tabType && active.matterName == null) {
           // Activating a document outside the tag filter must not silently select a hidden file.
           if (tree.isTagView && !tree.displayFiles.some(file => String(file.id) === String(active.id))) {
             tree.selectedFileId = null
@@ -487,6 +497,7 @@ export const fileOpenTabsMethods = {
     },
 
     activateTab(file, pane) {
+      this.firmFilesOpen = false
       // 点击 Tab 时，切换对应窗格的激活文件，并聚焦该窗格
       this.focusPane(pane)
       // 同上：再点一次已激活的标签（如滚出视野后经键盘/菜单激活）也滚回视野

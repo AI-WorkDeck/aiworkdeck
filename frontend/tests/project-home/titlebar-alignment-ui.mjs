@@ -46,6 +46,7 @@ try {
       localStorage.setItem('checkba_user', JSON.stringify({ type: 'object', data: { id: 7, username: 'synthetic', role: 'USER' } }))
       localStorage.setItem('app_language', lang)
       localStorage.setItem('awd_app_language', lang)
+      localStorage.setItem('awd_layout_default', 'ide'); localStorage.setItem('awd_firm_nudged', '1')
       localStorage.setItem('awd_theme', 'light')
       // Work log already set: skip its one-time first-run notice dialog, which covers the header.
       localStorage.setItem('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: true }))

@@ -433,6 +433,7 @@ test('Windows below 12 GiB split view keeps both active documents and drops the 
   add(vm, 'left', 3)
   await settle()
   assert.deepEqual(vm.libreLruKeys, ['left:3', 'right:1'])
+  clearTimeout(vm._librePressureTimer)
 })
 test('Windows below 12 GiB: a failed save keeps the only unsaved copy (dev-board#2218)', async () => {
   const vm = winVm(8 * GiB)

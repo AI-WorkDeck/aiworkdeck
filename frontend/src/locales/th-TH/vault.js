@@ -206,6 +206,7 @@ export default {
   obSettingsNew: 'ยังไม่มี: สร้างด้วย AI',
   // 知识库方案 A（dev-board#2472）：首页提问、已核 / 待核、存入对话框
   home: 'กลับหน้าแรกคลังความรู้',
+  noteList: 'รายการบันทึก',
   scopeTeam: 'ทีม · {count} คน',
   scopeTeamNoCount: 'ทีม',
   scopeSelf: 'เฉพาะคุณ',

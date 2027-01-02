@@ -91,3 +91,13 @@ test('legacy host without ChatInterface clears its selected conversation', async
   await f.run()
   assert.equal(f.state.currentConversationId, null)
 })
+
+test('deleting the conversation that is still opening stops the opening and falls back to the one on screen', async () => {
+  const f = fixture({ host: 'deleted', active: 'other' })
+  const calls = []
+  Object.assign(f.state, { _chatOpening: { id: 'deleted' }, cancelChatOpening() { calls.push('cancel'); this._chatOpening = null }, showOpenConversation() { this.currentConversationId = 'other' } })
+  await f.run()
+  assert.deepEqual(calls, ['cancel'])
+  assert.equal(f.state.currentConversationId, 'other')
+  assert.deepEqual(f.panel.bubbles, ['old message'])
+})
