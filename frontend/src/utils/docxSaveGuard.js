@@ -10,6 +10,8 @@ import { numberingNames } from './docxFieldNames.js'
 import { withoutDirections } from './docxBoxLook.js'
 import { CELL_PARTS, cellNames, cellRestorer, cellWatch, isCellName } from './docxCellMargins.js'
 import { isPageName, pageNames, pageRestorer, pageWatch } from './docxPageFormats.js'
+import { contentsNames, isContentsName, restoreContents } from './docxContents.js'
+import { commentLines, isLinesName } from './docxListComments.js'
 import { withoutNumbers } from './docxFormulas.js'
 
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
@@ -142,7 +144,7 @@ function repairText(entry, deadline) {
 
 // SAX, not a DOM: a long document costs only the current inflate chunk and element stack.
 // No DTD/entity resolution or external reads. Unsupported checks fail open, with a log.
-function checkPart(entry, deadline, onTag, onText, onClose) {
+function checkPart(entry, deadline, onTag, onText, onClose, onCdata) {
   return new Promise((resolve, reject) => {
     const parser = new SaxesParser({ xmlns: true, position: false })
     const stream = entry.internalStream('uint8array')
@@ -158,6 +160,7 @@ function checkPart(entry, deadline, onTag, onText, onClose) {
     if (onTag) parser.on('opentag', onTag)
     if (onText) parser.on('text', onText)
     if (onClose) parser.on('closetag', onClose)
+    if (onCdata) parser.on('cdata', onCdata)
     stream.on('data', chunk => {
       if (finished) return
       try {
@@ -191,7 +194,7 @@ function checkPart(entry, deadline, onTag, onText, onClose) {
 
 // Capture only names, never retain the opened document's bytes: the parts whose XML
 // was already broken, the field codes that already had words in them, and the codes
-// of its index entries, numberings and page numbers, and its tables without cell margins. null means the
+// of its index entries, numberings, page numbers, tables of contents and tables without cell margins. null means the
 // baseline could not be checked: a later save must not guess that damage is new.
 // Page number formats and those tables are read all the same, however long that takes, for without them a save
 // would change the numbers and the lines without a word: such a set is marked `unread`, and counts as null for the rest.
@@ -208,12 +211,17 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
     for (const entry of Object.values(zip.files)) {
       if (entry.dir || !corePart.test(entry.name)) continue
       const fields = fieldCodeCheck(), pages = pageWatch(), both = watchers(entry.name, pages, cells)
-      if (!await checkPart(entry, deadline, tag => { fields.onTag(tag); both.onTag(tag) }, text => { fields.onText(text); both.onText(text) }, both.onClose)) inherited.add(entry.name)
+      let listed = false // may a CDATA section hold the code of a table of contents
+      if (!await checkPart(entry, deadline, tag => { fields.onTag(tag); both.onTag(tag) }, text => { fields.onText(text); both.onText(text) }, both.onClose, text => { listed ||= /TOC|TOA|INDEX/i.test(text) })) inherited.add(entry.name)
       for (const place of [...fields.found(), ...fields.entries(entry.name)]) inherited.add(place)
       if (isHeaderPart(entry.name)) for (const wrap of headerWraps(await entry.async('string'))) inherited.add(wrap)
       if (fields.numbered()) for (const place of numberingNames(entry.name, await entry.async('string'))) inherited.add(place)
       if (pages.paged()) paged.push(entry.name)
       if (entry.name === 'word/document.xml') sections = pages.sections
+      if ((fields.contents() || listed) && entry.name === 'word/document.xml') {
+        const xml = await entry.async('string'), comments = await zip.file('word/comments.xml')?.async('string')
+        for (const place of [...contentsNames(xml), ...(comments ? commentLines(comments, xml) : [])]) inherited.add(place)
+      }
     }
     for (const place of [...await pageNames(zip, sections, paged), ...cellNames(cells)]) inherited.add(place)
     return inherited
@@ -239,10 +247,11 @@ async function ownOnly(zip) {
   return [...await pageNames(zip, sections, paged), ...cellNames(cells)]
 }
 
-/** One baseline for a comparison or merge of several files. Page number formats and tables belong to one file: they count only if all had the same. */
+/** One baseline for a comparison or merge of several files. Page number formats, tables and lists such as a table of contents belong to one file: they count only if all had the same. */
+const ofOneFile = name => isPageName(name) || isCellName(name) || isContentsName(name) || isLinesName(name)
 export function mergeBaselines(baselines) {
   if (baselines.includes(null)) return null
-  const all = new Set(baselines.flatMap(names => [...names].filter(name => !isPageName(name) && !isCellName(name) || baselines.every(other => other.has(name)))))
+  const all = new Set(baselines.flatMap(names => [...names].filter(name => !ofOneFile(name) || baselines.every(other => other.has(name)))))
   return baselines.some(names => names.unread) ? Object.assign(all, { unread: true }) : all
 }
 
@@ -301,7 +310,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
   if (!result?.success || !result.bytes) return result
   const deadline = Date.now() + budgetMs, opened = baseline
   if (baseline?.unread) baseline = null
-  let knownInvalid = false, unchecked = false, bytes = result.bytes
+  let knownInvalid = false, unchecked = false, bytes = result.bytes, repairedDocument = null
   // The parts releaseFields rewrote, and those that get their page number formats or cell margins back, are checked to the end; the
   // rest shares the time limit.
   const rewritten = new Set()
@@ -326,6 +335,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     const check = fieldCodeCheck()
     if (!await checkPart(new JSZip().file(name, own).file(name), Infinity, check.onTag, check.onText) || losesWords(check)) return false
     bytes = await rewriteEntry(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), name, () => own)
+    if (name === 'word/document.xml') repairedDocument = own
     return true
   }
   // One part: the refusal, or null when it may go out, repaired or as it is.
@@ -353,6 +363,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
       const patched = await rewriteEntry(patchInput, entry.name, () => repaired)
       if (patched === patchInput || Date.now() >= until) return blocked()
       bytes = patched
+      if (main) repairedDocument = repaired
       knownInvalid = false
       // Only now, for the repairs know a page field by the code Writer gives it.
       const back = restore ? restore(entry.name, repaired) : repaired
@@ -406,6 +417,11 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
       const refused = await refusal(entry)
       if (refused) return refused
     }
+    // Lists the user updated in this session are the user's: nothing of the old ones comes back.
+    if (!result.listsUpdated) bytes = await restoreContents(bytes, baseline, () => repairedDocument ?? zip.file('word/document.xml').async('string'), async xml => {
+      const fields = fieldCodeCheck()
+      return await checkPart(new JSZip().file('word/document.xml', xml).file('word/document.xml'), deadline, fields.onTag, fields.onText) && !losesWords(fields)
+    }, result.listsUpdated === false)
     return output()
   } catch (error) {
     if (knownInvalid || unchecked) return blocked()

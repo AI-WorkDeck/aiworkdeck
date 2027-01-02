@@ -209,15 +209,33 @@ function fieldsIn(range) {
 }
 function fieldTexts() { try { return (heldTexts.size && heldTexts.get(xModel.getPropertyValue('RuntimeUID'))) || []; } catch (e) { return []; } }
 function heldFields(model) {
-  const found = [], en = model.getTextFields().createEnumeration();
+  const found = [], comments = [], en = model.getTextFields().createEnumeration();
   while (en.hasMoreElements()) {
     const field = en.nextElement();
     try {
       const sequence = field.supportsService('com.sun.star.text.textfield.SetExpression') && field.getTextFieldMaster().getPropertyValue('SubType') === 1;
       if (sequence || field.supportsService('com.sun.star.text.textfield.GetReference')) found.push([field, String(field.getPropertyValue('CurrentPresentation'))]);
+      else if (field.supportsService('com.sun.star.text.textfield.Annotation') && String(field.getPropertyValue('Initials')).startsWith('awd:')) comments.push(field);
     } catch (e) { log('field text not read: ' + errStr(e)); }
   }
+  if (comments.length) fillComments(model, comments);
   return found;
+}
+// Writer opens a comment inside a table of contents without its words; the host sends them in the initials of the
+// comment (utils/docxListComments.js). Part of opening the file: no undo step.
+function fillComments(model, comments) {
+  const um = model.getUndoManager();
+  um.lock();
+  try {
+    for (const field of comments) try {
+      const mark = String(field.getPropertyValue('Initials')).slice(4);
+      const held = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(mark), function (c) { return c.charCodeAt(0); })));
+      if (!Array.isArray(held) || held.length !== 2 || !held.every(function (one) { return typeof one === 'string'; })) continue; // the user's own initials
+      const [initials, text] = held;
+      if (!String(field.getPropertyValue('Content')).trim()) field.setPropertyValue('Content', text);
+      field.setPropertyValue('Initials', initials);
+    } catch (e) { log('comment not filled: ' + errStr(e)); }
+  } finally { um.unlock(); }
 }
 function holdingFieldTexts(load) {
   let broadcaster = null, listener = null;
@@ -582,6 +600,8 @@ function fieldUpdateDispatch(native, url) {
         reportFieldUpdates(changed);
         return;
       }
+      if (openedLists.has(xModel)) openedLists.get(xModel).updated = true;
+      if (LIST_DIALOGS.indexOf(url.Complete) >= 0) return native.dispatch(command, args);
       native.dispatch(command, [mkProp('SynchronMode', true)]);
       if (url.Complete === '.uno:UpdateAll') {
         fieldTexts().splice(0, Infinity, ...heldFields(xModel));
@@ -594,12 +614,42 @@ function fieldUpdateDispatch(native, url) {
   });
 }
 
+// A save puts the code of an untouched table of contents or index back (dev-board#3118, docxContents.js). Not after the
+// user updated one or changed what it lists: the commands below, a dialog, an AI command. Read on opening and on saving.
+const openedLists = new WeakMap(); // model -> { settings: name -> what it lists, or null when not read, updated }
+function listSettings(model) {
+  const settings = new Map();
+  try {
+    const lists = model.getDocumentIndexes();
+    for (let i = 0; i < lists.getCount(); i++) {
+      const list = lists.getByIndex(i), kept = [];
+      for (const name of ['Level', 'CreateFromOutline', 'CreateFromMarks', 'CreateFromLevelParagraphStyles', 'CreateFromChapter']) {
+        try { kept.push(name + '=' + list.getPropertyValue(name)); } catch (e) {} // not every kind of list has it
+      }
+      settings.set(list.getName(), { kept: kept.join(), list: list });
+    }
+  } catch (e) { log('lists not read: ' + errStr(e)); return null; }
+  return settings;
+}
+// True or false when that is known, undefined when it is not: a list is gone. A new one is the user's, and may look like an opened one.
+function listsUpdated() {
+  const opened = isWriterDoc() && openedLists.get(xModel);
+  if (!opened || opened.updated) return opened ? true : undefined;
+  const now = listSettings(xModel);
+  if (!now || !opened.settings) return undefined;
+  if (Array.from(opened.settings).some(function ([name, was]) { return now.has(name) && now.get(name).kept !== was.kept; }) || Array.from(now.keys()).some(function (name) { return !opened.settings.has(name); })) return true;
+  // A list pasted after the opened one was deleted takes over its name.
+  return now.size === opened.settings.size && Array.from(opened.settings).every(function ([name, was]) { return zetajs.sameUnoObject(now.get(name).list, was.list); }) ? false : undefined;
+}
+
 // On the frame of every loaded document. A provider of its own: the one for comments keeps its fixed list of commands.
-const FIELD_UPDATES = ['.uno:UpdateFields', '.uno:UpdateAll', '.uno:UpdateAllIndexes', '.uno:UpdateCurIndex'];
+const LIST_DIALOGS = ['.uno:EditCurIndex', '.uno:InsertMultiIndex'];
+const FIELD_UPDATES = ['.uno:UpdateFields', '.uno:UpdateAll', '.uno:UpdateAllIndexes', '.uno:UpdateCurIndex'].concat(LIST_DIALOGS);
 let fieldUpdateWatch = null;
 function watchFieldUpdates(model) {
   try {
     if (!model.supportsService('com.sun.star.text.TextDocument')) return;
+    openedLists.set(model, { settings: listSettings(model), updated: false });
     const frame = model.getCurrentController().getFrame();
     let slave = null, master = null;
     const query = function (url, target, flags) {
@@ -12721,7 +12771,7 @@ const EXEC = {
     const done = function (bytes) { return Object.assign(written(bytes), revisionMarks ? { revisionMarks: revisionMarks.marks } : {}); };
     const written = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, officeFeatures === undefined ? {} : { officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, officeFeatures === undefined ? {} : { officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, typeof edit.listsUpdated === 'boolean' ? { listsUpdated: edit.listsUpdated } : {}, drained ? {} : { inputNotApplied: true });
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
@@ -14772,6 +14822,7 @@ const EXEC = {
       index.setPropertyValue('Level', shortAny(levels));
       index.setPropertyValue('Title', title);
       xText.insertTextContent(vc, index, false);
+      if (openedLists.has(xModel)) openedLists.get(xModel).updated = true;
       index.update();
       restoreFieldTexts();
     } catch (e) { return tableFail('insert_toc failed: ' + errStr(e)); }
@@ -19207,6 +19258,7 @@ function formatReadOnlyAllows(action, params) {
 // dev-board#3142: a Word save counts only when the host asks: the server found revisions or comments missing, and the
 // document moved on after the sliced count the host already has (officeCountedAt). Excel and PPT are counted as before.
 function exportFeatures(p, edit) {
+  if (typeof listsUpdated === 'function') edit.listsUpdated = listsUpdated(); // told with the bytes
   const at = p && p.officeCountedAt;
   if (isWriterDoc() && (!at || (at.editSession === edit.editSession && at.editGen === edit.editGen))) return undefined;
   return officeModelFeatures();
