@@ -4,7 +4,7 @@
 
 ## DOCX 保存前的 XML 检查（dev-board#2889）
 
-- 存盘前后「看得见的内容少没少」由后端 `DocxTextGuard` 比对，少了就只存副本、原文件不动。损失类别（`Loss.kind`）有 text / revision / comment / link / picture / toc，新增类别要同时补 `LibreOfficeEditor.vue` 的 `OPEN_LOSS_KINDS`、`textLossLines()` 和 20 语种的 `openLoss.kind.*`。`toc` 只管一件事：目录指令里的 `\s`（页码带章号）存出来没有了；目录里的字会重算，不逐字比，只有 `\d` 没有 `\s` 不拦，整张目录被删也不拦。页眉页脚的 `w:type` 是规范外的值（如 `odd`）时按会显示处理，因为引擎存盘会丢掉它。
+- 存盘前后「看得见的内容少没少」由后端 `DocxTextGuard` 比对，少了就只存副本、原文件不动。损失类别（`Loss.kind`）有 text / revision / comment / link / picture / toc，新增类别要同时补 `LibreOfficeEditor.vue` 的 `OPEN_LOSS_KINDS`、`textLossLines()` 和 20 语种的 `openLoss.kind.*`。`toc` 只管一件事：目录指令里的 `\s`（页码带章号）存出来没有了；目录里的字会重算，不逐字比，只有 `\d` 没有 `\s` 不拦，整张目录被删也不拦。页眉页脚的 `w:type` 是规范外的值（如 `odd`）时按会显示处理，因为引擎存盘会丢掉它。批注比的是起止位置；起止之间什么都没有、引用紧跟在后面的批注，引擎存出来只留引用、不写起止标记，这两种写法算同一个（`samePoints`）。起止之间有字、空格、图或修订的不在此列，丢了起止标记照拦；回复挂在哪条批注下由 `OfficePackageLoss` 按条数核对。
 - `zetaOfficeRelay.createRelayExecutor` 是宿主接收 LOWA、原生 Writer 导出结果的共同边界。`export_document` 的字节先经 `utils/docxSaveGuard.js`，按 ZIP 内是否有 `word/document.xml` 判断 DOCX，再交自动保存、手动保存、另存副本及比对稿调用方；不能按名称后缀跳过检查，也不能移到上传之后。其他格式保持原字节。
 - **Word 自带公式里的字由 `DocxFormulaGuard` 单独比**（dev-board#3197）：引擎把公式转成自己的命令写法再转回来，`sum`、`times`、`in`、`from` 这类词、开头的 `=`、不成对的括号会丢或变成符号。比的是读出来的样子（字、括号、求和号、分数线、上下标、箭头），不比格式；少了算 `text`，走同一套「只存副本」。和 `DocxTextGuard` 同一个时机：打开时的底稿比一次，没有底稿时每次存盘比；底稿没问题之后不再比，所以用户自己改、删公式不会被它拦。`DocxTextGuard` 只数公式个数，公式里的字别加到那边。`OfficePackageLoss` 数出公式变少时另外弹窗问用户，是原有行为。
 - SAX 流式检查包内 XML；只拒绝引擎写出的核心部件的新损坏（document、footnotes/endnotes、comments、header/footer、styles、numbering、settings、fontTable、内容类型及这些流的关系）。customXml、VML、webSettings 等其他部件异常只记日志。打开文件时记录已坏的核心部件名，不保留源字节；它们不阻止后来保存。基线检查失败/超时则不推测损坏是否新增。正常文件保持字节相同；检查异常、超时或不支持的 DTD/编码只记录日志并沿用原导出。已经证实核心 XML 新增损坏时，修复不成功则返回 `DOCX_INVALID_XML`，不返回可发布字节。
