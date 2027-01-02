@@ -3,8 +3,10 @@
 // plans-bridge.js — coordinates ChatGPT / Claude plan CLI status, sign-in, and delivery to the owned backend (dev-board#2863).
 //
 // Emails and plan names stay inside the desktop process and settings UI; PUT /api/desktop/own-ai/plans carries only
-// `{ command, env, batch, home, version, state, loginGeneration }` per plan, plus optional `restart` (plans that were just signed in to)
-// `otherProfiles` (verified non-selected directories), and `rechecked` (plans whose explicit user recheck succeeded), and never any email, token, or user content.
+// `{ command, env, batch, home, version, state, profileId, loginGeneration, stateRevision }` per plan, plus optional
+// `restart`, `otherProfiles`, `rechecked`, and per-operation `suspension` (which returns a structured
+// `suspensionReceipt` with `{ provider, id, profileId, loginGeneration, stateRevision, state, attempt, ackStatus, confirmed }`).
+// Never sends any email, token, or user content.
 const fsp = require('node:fs/promises')
 const { PLAN_PROVIDERS, getPlanHomeDir, isPlanProvider } = require('./plan-programs')
 const { createPlanSignInManager } = require('./plan-sign-in')
@@ -51,13 +53,13 @@ function createOwnAiPlansBridge({
     openExternal,
     appVersion,
     ...signInOptions,
-    onStateChange: async (provider, { reason } = {}) => {
+    onStateChange: async (provider, { reason, ticket } = {}) => {
       dirty = true
       if (reason === 'profile_switch' || manager.getBackendPayload().plans[provider].state !== 'ok') {
         restart.delete(provider)
         rechecked.delete(provider)
       }
-      if (reason === 'suspend') return deliverPlans().catch(() => false)
+      if (reason === 'suspend') return deliverSuspension(ticket).catch(() => rejectedReceipt(ticket, 'unreachable'))
       if (reason === 'sign_in') restart.set(provider, {})
       if (reason !== 'recheck') {
         checked.add(provider)
@@ -90,9 +92,66 @@ function createOwnAiPlansBridge({
     }
   }
 
-  const deliverPlans = () => {
+  function rejectedReceipt(ticket, ackStatus = 'rejected') {
+    if (!ticket || typeof ticket !== 'object') {
+      return Object.freeze({ ackStatus, confirmed: false })
+    }
+    const profileId = ticket.profileId || ticket.id
+    return Object.freeze({
+      provider: ticket.provider,
+      id: ticket.id,
+      profileId,
+      loginGeneration: ticket.loginGeneration,
+      stateRevision: ticket.stateRevision,
+      state: ticket.state,
+      attempt: ticket.attempt,
+      ackStatus,
+      confirmed: false,
+    })
+  }
+
+  function parseSuspensionReceipt(ticket, response) {
+    if (!ticket || typeof ticket !== 'object') return rejectedReceipt(ticket, 'rejected')
+    if (!response) return rejectedReceipt(ticket, 'unreachable')
+    if (response.status !== 200 || !response.body || typeof response.body !== 'object') {
+      return rejectedReceipt(ticket, 'rejected')
+    }
+    const raw = response.body.suspensionReceipt && typeof response.body.suspensionReceipt === 'object'
+      ? response.body.suspensionReceipt
+      : response.body
+    const expectedProfileId = ticket.profileId || ticket.id
+    const actualProfileId = raw.profileId ?? raw.id
+    const matched = raw.confirmed === true
+      && raw.ackStatus === 'confirmed'
+      && raw.provider === ticket.provider
+      && actualProfileId === expectedProfileId
+      && (raw.id === undefined || raw.id === ticket.id)
+      && raw.loginGeneration === ticket.loginGeneration
+      && raw.stateRevision === ticket.stateRevision
+      && raw.state === ticket.state
+      && raw.attempt === ticket.attempt
+    if (!matched) {
+      const ackStatus = typeof raw.ackStatus === 'string' && raw.ackStatus && raw.ackStatus !== 'confirmed'
+        ? raw.ackStatus
+        : 'rejected'
+      return rejectedReceipt(ticket, ackStatus)
+    }
+    return Object.freeze({
+      provider: raw.provider,
+      id: ticket.id,
+      profileId: expectedProfileId,
+      loginGeneration: raw.loginGeneration,
+      stateRevision: raw.stateRevision,
+      state: raw.state,
+      attempt: raw.attempt,
+      ackStatus: 'confirmed',
+      confirmed: true,
+    })
+  }
+
+  const deliverPlans = (suspensionTicket = null) => {
     const next = deliverQueue.then(async () => {
-      if (disposed) return false
+      if (disposed) return suspensionTicket ? rejectedReceipt(suspensionTicket, 'cancelled') : false
       delivered = false
       dirty = false
       const sent = [...restart]
@@ -100,16 +159,37 @@ function createOwnAiPlansBridge({
       const payload = manager.getBackendPayload()
       if (sent.length) payload.restart = sent.map(([provider]) => provider)
       if (sentRechecked.length) payload.rechecked = sentRechecked.map(([provider]) => provider)
+      if (suspensionTicket && typeof suspensionTicket === 'object') {
+        payload.suspension = {
+          provider: suspensionTicket.provider,
+          profileId: suspensionTicket.profileId || suspensionTicket.id,
+          loginGeneration: suspensionTicket.loginGeneration,
+          stateRevision: suspensionTicket.stateRevision,
+          state: suspensionTicket.state,
+          attempt: suspensionTicket.attempt,
+        }
+      }
       const response = await control('PUT', PLANS_ROUTE, payload)
       delivered = response?.status === 204 || response?.status === 200
       if (delivered) {
         for (const [provider, token] of sent) if (restart.get(provider) === token) restart.delete(provider)
         for (const [provider, token] of sentRechecked) if (rechecked.get(provider) === token) rechecked.delete(provider)
       }
+      if (suspensionTicket !== null) {
+        return parseSuspensionReceipt(suspensionTicket, response)
+      }
       return delivered
     })
     deliverQueue = next.catch(() => {})
     return next
+  }
+
+  const deliverSuspension = (ticket) => {
+    if (!ticket || typeof ticket !== 'object') {
+      // Even when local persistence failed to create a ticket, still push the revoked table to the backend.
+      return deliverPlans().then(() => rejectedReceipt(ticket, 'rejected'), () => rejectedReceipt(ticket, 'unreachable'))
+    }
+    return deliverPlans(ticket)
   }
 
   /** Nothing half-known is handed over: while a check runs, its end takes care of the delivery. */

@@ -110,6 +110,12 @@ function makeBridge(t, s, extra = {}) {
   const control = async (method, route, body) => {
     if (route === PLANS_ROUTE) puts.push(JSON.parse(JSON.stringify(body)))
     if (route.endsWith('/legacy-key')) return { status: 200, body: { apiKey: '', baseUrl: '' } }
+    if (route === PLANS_ROUTE && body?.suspension) {
+      return {
+        status: 200,
+        body: { suspensionReceipt: { ...body.suspension, id: body.suspension.profileId, ackStatus: 'confirmed', confirmed: true } },
+      }
+    }
     return { status: 204, body: null }
   }
   const bridge = createOwnAiPlansBridge({

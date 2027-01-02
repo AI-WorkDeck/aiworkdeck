@@ -10,7 +10,7 @@
 
 ### 同一家保留多个登录
 
-设置页的「添加」走官方登录，单独分配目录。原目录继续使用，新增成功后由用户点选切换。主进程的 `plan-profiles.js` 只在应用索引里存各目录的随机编号和当前选择，邮箱只在内存，重启后未选账户先显示序号。切换前用对应的官方程序重新核验，失败不改变当前选择。新目录不能从渲染进程指定，索引坏了只停用对应一家。后端仍按供应商接收当前选中的一份配置，切换会使这一家的旧进程失效；按对话分别绑定账户另属账4。
+设置页的「添加」走官方登录，单独分配目录。原目录继续使用，新增成功后由用户点选切换。主进程的 `plan-profiles.js` 只在应用索引里存各目录的随机编号、登录代次（`loginGeneration`）、状态序号（`stateRevision`）、加盐身份校验与当前选择，邮箱只在内存，重启后未选账户先显示序号。切换前用对应的官方程序重新核验，失败不改变当前选择。新目录不能从渲染进程指定，索引坏了只停用对应一家。暂停/退出/重登前，桌面主进程先落盘 `.pausing` 意图文件并推进状态序号，向后端发送带 `suspension` 票据的 `PUT /api/desktop/own-ai/plans`，仅在收到与该次操作（`provider`、`profileId`、`loginGeneration`、`stateRevision`、`state`、`attempt`、`ackStatus=confirmed`）完全匹配的结构化回执后才清除身份校验与待办标记；后端 `PlanPrograms` 按 `(provider, profileId)` 维护单调水位（旧代次或乱序迟到 `ok` 不得重开权限），且 `PlanProfileAuthStore` 在每次 `requireReady`/`unusableReason` 时核验磁盘索引与 `.pausing` 文件，未知或未确认一律拒用（`signed_out`）。
 
 ## 一轮对话怎么走
 

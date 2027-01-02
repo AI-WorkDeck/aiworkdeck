@@ -172,7 +172,7 @@ rl.on('line', (line) => {
 
   const expectedHome = path.join(dataDir, 'ai-plans', 'codex')
   const mgr = createPlanSignInManager({
-    onStateChange: () => true,
+    onStateChange: (_, meta) => (meta?.reason === 'suspend' && meta.ticket ? { ...meta.ticket, ackStatus: 'confirmed', confirmed: true } : true),
     dataDir,
     probeOptions: { homePath: emptyHome, pathEnv: binDir, systemDirs: [], codexAppDirs: [] },
     env: { PATH: binDir },
@@ -408,6 +408,12 @@ rl.on('line', (line) => {
     dataDir,
     control: async (method, route, body) => {
       if (method === 'PUT' && route === PLANS_ROUTE) puts.push(body)
+      if (method === 'PUT' && route === PLANS_ROUTE && body?.suspension) {
+        return {
+          status: 200,
+          body: { suspensionReceipt: { ...body.suspension, id: body.suspension.profileId, ackStatus: 'confirmed', confirmed: true } },
+        }
+      }
       return { status: 204, body: null }
     },
     openExternal: () => {},
@@ -591,9 +597,9 @@ if (process.argv[2] === 'auth' && process.argv[3] === 'logout') {
   const reasons = []
   seedLogin(dataDir, 'claude', 'a@b.example')
   const mgr = createPlanSignInManager({
-    onStateChange: (_, { reason }) => {
+    onStateChange: (_, { reason, ticket }) => {
       reasons.push(reason)
-      return true
+      return reason === 'suspend' && ticket ? { ...ticket, ackStatus: 'confirmed', confirmed: true } : true
     },
     dataDir,
     probeOptions: { homePath: emptyHome, pathEnv: binDir, systemDirs: [], codexAppDirs: [] },
@@ -707,7 +713,7 @@ rl.on('line', (line) => {
   )
   seedLogin(dataDir, 'codex', '张三@firm.example')
   const mgr = createPlanSignInManager({
-    onStateChange: () => true,
+    onStateChange: (_, meta) => (meta?.reason === 'suspend' && meta.ticket ? { ...meta.ticket, ackStatus: 'confirmed', confirmed: true } : true),
     dataDir,
     probeOptions: { homePath: emptyHome, pathEnv: binDir, systemDirs: [], codexAppDirs: [] },
     env: { PATH: binDir },

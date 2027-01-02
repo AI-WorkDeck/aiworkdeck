@@ -133,6 +133,7 @@ function planProfiles(base) {
     unchanged,
     revision,
     pause,
+    selectedId: () => selected,
     current: () => home(selected),
     hasIdentity: () => Boolean(identities[selected]),
     clearVerified: () => emails.clear(),
@@ -147,13 +148,15 @@ function planProfiles(base) {
       const attempt = randomUUID()
       if (!pause(id, state, attempt)) return undefined
       interrupted.delete(id)
-      return Object.freeze({ provider, id, loginGeneration: generation(id),
+      return Object.freeze({ provider, id, profileId: id, loginGeneration: generation(id),
         stateRevision: revision(id, state), state, attempt })
     },
     acknowledgeSuspension(ticket, receipt) {
       // A whole-table success cannot establish which pause was applied.
-      if (!ticket || ticket.id !== selected || !ticket.attempt || interrupted.has(selected) || awaiting(selected) !== ticket.attempt
+      if (!ticket || ticket.id !== selected || (ticket.profileId !== undefined && ticket.profileId !== selected)
+        || !ticket.attempt || interrupted.has(selected) || awaiting(selected) !== ticket.attempt
         || !receipt || receipt.confirmed !== true
+        || (receipt.ackStatus !== undefined && receipt.ackStatus !== 'confirmed')
         || !Object.keys(ticket).every(key => receipt[key] === ticket[key])
         || ticket.loginGeneration !== generation() || ticket.stateRevision !== revision(selected, ticket.state)
         || pendingPauses.has(selected) || !unchanged()) return false
@@ -169,7 +172,7 @@ function planProfiles(base) {
       return true
     },
     confirm(id = selected, email) {
-      if (blocked(id) || !email || (Object.hasOwn(generations, id) && !generation(id))) return false
+      if (awaiting(id) !== undefined || !email || (Object.hasOwn(generations, id) && !generation(id))) return false
       const next = (generation(id) || 0) + 1
       if (!Number.isSafeInteger(next)) return false
       const previousIntent = generation(id) && intent(id)
@@ -210,7 +213,7 @@ function planProfiles(base) {
         if (id === selected || !generation(id)) continue
         const state = pendingPauses.get(id) || revisions[id]?.state
         if (!state || (state === 'ok' && !emails.has(id))) continue
-        rows.push({ home: home(id), loginGeneration: generation(id), state,
+        rows.push({ profileId: id, home: home(id), loginGeneration: generation(id), state,
           stateRevision: pendingPauses.has(id) ? undefined : revision(id, state) })
       }
       return rows

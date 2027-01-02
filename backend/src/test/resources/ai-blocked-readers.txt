@@ -85,6 +85,7 @@ PdfEditService 2
 Pdfbox3TikaPdfParser 1
 PkulawChannel 1
 PlanProcessSupport 2
+PlanProfileAuthStore 1
 PlatformAiChannel 1
 PlatformGatewayBidLeadAdapter 1
 PlatformOfferedModels 1

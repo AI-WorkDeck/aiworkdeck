@@ -244,7 +244,11 @@ function createHarness(t, opts = {}) {
       CLAUDE_CODE_USE_BEDROCK: '1',
     },
     openExternal: (url) => { openedUrls.push(url) },
-    onStateChange: (provider) => { stateChanges.push(provider); return true },
+    onStateChange: (provider, meta) => {
+      stateChanges.push(provider)
+      if (meta?.reason === 'suspend' && meta.ticket) return { ...meta.ticket, ackStatus: 'confirmed', confirmed: true }
+      return true
+    },
     ...opts,
   })
   t.after(() => manager.dispose())
@@ -620,6 +624,12 @@ for (const [provider, cli] of [['chatgpt-plan', 'codex'], ['claude-plan', 'claud
       signInOptions: { env: { PATH: bin }, probeOptions: { homePath, pathEnv: bin, systemDirs: [], codexAppDirs: [] } },
       control: async (method, route, payload) => {
         deliveries.push(payload)
+        if (payload?.suspension) {
+          return {
+            status: 200,
+            body: { suspensionReceipt: { ...payload.suspension, id: payload.suspension.profileId, ackStatus: 'confirmed', confirmed: true } },
+          }
+        }
         return { status: 204 }
       },
     })
@@ -782,9 +792,10 @@ test('routing guard: cancelling while withdrawal is pending never starts a secon
   ack.resolve(true)
   await pending
   assert.strictEqual(openedUrls.length, 1)
+  // M2: an unacknowledged/cancelled suspension stays blocked on recheck (fail-closed)
   await manager.recheck(provider)
   assert.strictEqual(manager.getBackendPayload().plans[provider].loginGeneration, 1)
-  assert.strictEqual(manager.getBackendPayload().plans[provider].state, 'ok')
+  assert.strictEqual(manager.getBackendPayload().plans[provider].state, 'signed_out')
 })
 
 test('routing guard: invalid or rolled-back counters never verify, other profiles stay available', t => {
@@ -861,13 +872,14 @@ for (const provider of ['chatgpt-plan', 'claude-plan']) {
           const result = await probePlanProgram(...args)
           return inject ? { ...result, program: scenario } : result
         },
-        onStateChange: (_, { reason }) => {
+        onStateChange: (_, { reason, ticket }) => {
           const { plans, otherProfiles } = manager.getBackendPayload()
           sent.push([plans[provider], otherProfiles?.[provider]?.[0]])
           if (reason === 'suspend' && scenario === 'cancel') {
             paused.resolve()
             return ack.promise
           }
+          if (reason === 'suspend' && ticket) return { ...ticket, ackStatus: 'confirmed', confirmed: true }
           return true
         },
       })
@@ -884,8 +896,9 @@ for (const provider of ['chatgpt-plan', 'claude-plan']) {
         ack.resolve(true)
         await pending
         assert.deepStrictEqual(states(), [['signed_out', 2], ['ok', 1]])
+        // M2: cancelled suspension stays blocked on recheck; other profile remains ok
         await manager.recheck(provider)
-        assert.deepStrictEqual(states(), [['ok', 3], ['ok', 1]])
+        assert.deepStrictEqual(states(), [['signed_out', 2], ['ok', 1]])
         const count = sent.length
         await manager.recheck(provider)
         assert.strictEqual(sent.length, count)
@@ -903,8 +916,9 @@ for (const provider of ['chatgpt-plan', 'claude-plan']) {
         await assert.rejects(action, { code: 'status_check_failed' })
         assert.deepStrictEqual(states(), [['signed_out', undefined], ['ok', 1]])
         assert.strictEqual(JSON.parse(fs.readFileSync(index)).generations.default, 1)
+        // M3: failed suspension write stays blocked on recheck (signed_out rev 2); other profile stays ok
         await manager.recheck(provider)
-        assert.deepStrictEqual(states(), [['ok', 3], ['ok', 1]])
+        assert.deepStrictEqual(states(), [['signed_out', 2], ['ok', 1]])
       } else {
         inject = true
         await manager.recheck(provider)
@@ -916,8 +930,11 @@ for (const provider of ['chatgpt-plan', 'claude-plan']) {
         }
       }
       const disk = JSON.parse(fs.readFileSync(index))
-      sent.at(-1).forEach((item, i) => assert.deepStrictEqual(disk.revisions[disk.ids[i]],
-        { state: item.state, value: item.stateRevision }))
+      sent.at(-1).forEach((item, i) => {
+        const actual = disk.revisions[disk.ids[i]]
+        assert.strictEqual(actual.state, item.state)
+        assert.strictEqual(actual.value, item.stateRevision)
+      })
     })
   }
 }

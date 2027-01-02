@@ -229,6 +229,7 @@ function createPlanSignInManager({
       Boolean(state.isBatchWrapper),
       state.home,
       backendStateOf(state),
+      profiles[provider]?.selectedId?.(),
       profiles[provider]?.generation(),
       profiles[provider]?.revision(undefined, backendStateOf(state)),
       state.otherProfiles,
@@ -289,6 +290,7 @@ function createPlanSignInManager({
         if (usable) plans[provider].state = 'signed_out'
         continue
       }
+      plans[provider].profileId = slots.selectedId()
       const generation = slots.generation()
       if (generation) plans[provider].loginGeneration = generation
       const revision = slots.revision(undefined, plans[provider].state)

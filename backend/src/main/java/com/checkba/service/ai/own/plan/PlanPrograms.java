@@ -63,10 +63,22 @@ public class PlanPrograms {
             boolean batch,
             String home,
             String version,
-            PlanState state) {
+            PlanState state,
+            String profileId,
+            Long loginGeneration,
+            Long stateRevision) {
 
         public ProgramInfo(List<String> command, String home, String version, PlanState state) {
-            this(command, Map.of(), false, home, version, state);
+            this(command, Map.of(), false, home, version, state, null, null, null);
+        }
+
+        public ProgramInfo(List<String> command,
+                           Map<String, String> env,
+                           boolean batch,
+                           String home,
+                           String version,
+                           PlanState state) {
+            this(command, env, batch, home, version, state, null, null, null);
         }
 
         public ProgramInfo {
@@ -87,6 +99,23 @@ public class PlanPrograms {
             home = home == null ? "" : home.trim();
             version = version == null ? "" : version.trim();
             state = state == null ? PlanState.BROKEN : state;
+            profileId = (profileId == null || profileId.isBlank()) ? null : profileId.trim();
+            loginGeneration = (loginGeneration != null && loginGeneration > 0L) ? loginGeneration : null;
+            stateRevision = (stateRevision != null && stateRevision > 0L) ? stateRevision : null;
+        }
+
+        public String effectiveProfileId() {
+            return profileId != null ? profileId : "default";
+        }
+
+        public boolean hasAuthWatermark() {
+            return loginGeneration != null && loginGeneration > 0L
+                    && stateRevision != null && stateRevision > 0L;
+        }
+
+        public ProgramInfo withState(PlanState nextState) {
+            return new ProgramInfo(command, env, batch, home, version, nextState,
+                    profileId, loginGeneration, stateRevision);
         }
 
         public boolean isUsable() {
@@ -99,8 +128,52 @@ public class PlanPrograms {
         @Override
         public String toString() {
             return "ProgramInfo[state=" + state.wire() + ", version=" + version
-                    + ", batch=" + batch + ", commandCount=" + command.size() + "]";
+                    + ", batch=" + batch + ", commandCount=" + command.size()
+                    + ", gen=" + loginGeneration + ", rev=" + stateRevision + "]";
         }
+    }
+
+    public record SuspensionSpec(
+            PlanProvider provider,
+            String profileId,
+            Long loginGeneration,
+            Long stateRevision,
+            PlanState state,
+            String attempt) {
+    }
+
+    public record SuspensionReceipt(
+            String provider,
+            String id,
+            String profileId,
+            Long loginGeneration,
+            Long stateRevision,
+            String state,
+            String attempt,
+            String ackStatus,
+            boolean confirmed) {
+
+        static SuspensionReceipt of(SuspensionSpec spec, String ackStatus, boolean confirmed) {
+            String p = spec != null && spec.provider() != null ? spec.provider().id() : null;
+            String pid = spec != null ? spec.profileId() : null;
+            String st = spec != null && spec.state() != null ? spec.state().wire() : null;
+            return new SuspensionReceipt(
+                    p,
+                    pid,
+                    pid,
+                    spec != null ? spec.loginGeneration() : null,
+                    spec != null ? spec.stateRevision() : null,
+                    st,
+                    spec != null ? spec.attempt() : null,
+                    ackStatus,
+                    confirmed);
+        }
+    }
+
+    private record ProfileKey(PlanProvider provider, String profileId) {
+    }
+
+    private record AuthWatermark(long loginGeneration, long stateRevision, PlanState state) {
     }
 
     public record UsageLimitStatus(boolean limited, Long resetAtEpochSeconds) {
@@ -114,6 +187,7 @@ public class PlanPrograms {
     private final CopyOnWriteArrayList<Consumer<PlanProvider>> providerInvalidationListeners = new CopyOnWriteArrayList<>();
     private final ConcurrentHashMap<PlanProvider, UsageLimitStatus> usageLimits = new ConcurrentHashMap<>();
     private final Map<PlanProvider, AtomicLong> providerVersions = initProviderVersions();
+    private final ConcurrentHashMap<ProfileKey, AuthWatermark> authWatermarks = new ConcurrentHashMap<>();
 
     private static Map<PlanProvider, AtomicLong> initProviderVersions() {
         Map<PlanProvider, AtomicLong> map = new EnumMap<>(PlanProvider.class);
@@ -198,16 +272,39 @@ public class PlanPrograms {
     public void replaceAll(Map<PlanProvider, ProgramInfo> next,
                            Set<PlanProvider> restart,
                            Set<PlanProvider> rechecked) {
+        replaceAllInternal(next, restart, rechecked, null);
+    }
+
+    /**
+     * Replaces the plan snapshot while processing an explicit per-operation suspension ticket.
+     * All state updates, monotonic watermarks, permit invalidations, and change listeners
+     * (subprocess termination) complete BEFORE returning the structured {@link SuspensionReceipt}.
+     */
+    public SuspensionReceipt replaceAll(Map<PlanProvider, ProgramInfo> next,
+                                        Set<PlanProvider> restart,
+                                        Set<PlanProvider> rechecked,
+                                        SuspensionSpec suspension) {
+        return replaceAllInternal(next, restart, rechecked, suspension);
+    }
+
+    private SuspensionReceipt replaceAllInternal(Map<PlanProvider, ProgramInfo> next,
+                                                 Set<PlanProvider> restart,
+                                                 Set<PlanProvider> rechecked,
+                                                 SuspensionSpec suspension) {
         Set<PlanProvider> affected = EnumSet.noneOf(PlanProvider.class);
+        SuspensionReceipt receipt = null;
         synchronized (updateLock) {
             Map<PlanProvider, ProgramInfo> previous = this.programs;
             Map<PlanProvider, ProgramInfo> normalized = new EnumMap<>(PlanProvider.class);
             if (next != null) {
                 for (Map.Entry<PlanProvider, ProgramInfo> entry : next.entrySet()) {
                     if (entry.getKey() != null && entry.getValue() != null) {
-                        normalized.put(entry.getKey(), entry.getValue());
+                        normalized.put(entry.getKey(), enforceWatermark(entry.getKey(), entry.getValue()));
                     }
                 }
+            }
+            if (suspension != null) {
+                receipt = evaluateSuspension(suspension, normalized, affected);
             }
             for (PlanProvider provider : PlanProvider.values()) {
                 ProgramInfo before = previous.get(provider);
@@ -242,6 +339,79 @@ public class PlanPrograms {
                 }
             }
         }
+        return receipt;
+    }
+
+    /**
+     * Enforces monotonic {@code (loginGeneration, stateRevision)} progression per
+     * {@code (provider, profileId)} so that an older generation or out-of-order stale {@code ok}
+     * delivery can never reopen authorization after a pause, sign-out, or re-login.
+     */
+    private ProgramInfo enforceWatermark(PlanProvider provider, ProgramInfo incoming) {
+        ProfileKey key = new ProfileKey(provider, incoming.effectiveProfileId());
+        AuthWatermark seen = authWatermarks.get(key);
+        if (!incoming.hasAuthWatermark()) {
+            // Once a profile has been tracked with a watermark, an unstamped OK cannot bypass it.
+            if (seen != null && incoming.state() == PlanState.OK) {
+                return incoming.withState(PlanState.SIGNED_OUT);
+            }
+            return incoming;
+        }
+        long gen = incoming.loginGeneration();
+        long rev = incoming.stateRevision();
+        if (seen != null) {
+            if (gen < seen.loginGeneration()) {
+                return incoming.state() == PlanState.OK ? incoming.withState(PlanState.SIGNED_OUT) : incoming;
+            }
+            if (gen == seen.loginGeneration()) {
+                if (rev < seen.stateRevision()) {
+                    return incoming.state() == PlanState.OK ? incoming.withState(PlanState.SIGNED_OUT) : incoming;
+                }
+                if (rev == seen.stateRevision()) {
+                    if (seen.state() != PlanState.OK && incoming.state() == PlanState.OK) {
+                        return incoming.withState(PlanState.SIGNED_OUT);
+                    }
+                    if (incoming.state() != PlanState.OK) {
+                        authWatermarks.put(key, new AuthWatermark(gen, rev, incoming.state()));
+                    }
+                    return incoming;
+                }
+            }
+        }
+        authWatermarks.put(key, new AuthWatermark(gen, rev, incoming.state()));
+        return incoming;
+    }
+
+    private SuspensionReceipt evaluateSuspension(SuspensionSpec spec,
+                                                 Map<PlanProvider, ProgramInfo> normalized,
+                                                 Set<PlanProvider> affected) {
+        if (spec.provider() == null
+                || !PlanProfileAuthStore.isValidProfileId(spec.profileId())
+                || spec.loginGeneration() == null || spec.loginGeneration() <= 0L
+                || spec.stateRevision() == null || spec.stateRevision() <= 0L
+                || spec.state() == null || spec.state() == PlanState.OK
+                || spec.attempt() == null || spec.attempt().isBlank()) {
+            return SuspensionReceipt.of(spec, "rejected", false);
+        }
+        ProfileKey key = new ProfileKey(spec.provider(), spec.profileId());
+        AuthWatermark seen = authWatermarks.get(key);
+        if (seen != null && (spec.loginGeneration() < seen.loginGeneration()
+                || (spec.loginGeneration() == seen.loginGeneration()
+                && spec.stateRevision() < seen.stateRevision()))) {
+            return SuspensionReceipt.of(spec, "stale", false);
+        }
+        ProgramInfo active = normalized.get(spec.provider());
+        if (active == null
+                || active.state() != spec.state()
+                || !spec.profileId().equals(active.effectiveProfileId())
+                || !Objects.equals(active.loginGeneration(), spec.loginGeneration())
+                || !Objects.equals(active.stateRevision(), spec.stateRevision())) {
+            return SuspensionReceipt.of(spec, "rejected", false);
+        }
+        authWatermarks.put(key, new AuthWatermark(spec.loginGeneration(), spec.stateRevision(), spec.state()));
+        affected.add(spec.provider());
+        usageLimits.remove(spec.provider());
+        return SuspensionReceipt.of(spec, "confirmed", true);
     }
 
     private void fireProviderInvalidation(Set<PlanProvider> affected) {
@@ -309,6 +479,10 @@ public class PlanPrograms {
                 if (!info.isUsable()) {
                     throw new PlanErrorException(provider, PlanErrorReason.BROKEN);
                 }
+                Optional<PlanErrorReason> authProblem = PlanProfileAuthStore.verifyAuthorized(info);
+                if (authProblem.isPresent()) {
+                    throw new PlanErrorException(provider, authProblem.get());
+                }
                 yield info;
             }
             case NOT_INSTALLED -> throw new PlanErrorException(provider, PlanErrorReason.NOT_INSTALLED);
@@ -328,7 +502,9 @@ public class PlanPrograms {
         ProgramInfo info = programs.get(provider);
         if (info == null) return Optional.of(PlanErrorReason.NOT_INSTALLED);
         return switch (info.state()) {
-            case OK -> info.isUsable() ? Optional.empty() : Optional.of(PlanErrorReason.BROKEN);
+            case OK -> !info.isUsable()
+                    ? Optional.of(PlanErrorReason.BROKEN)
+                    : PlanProfileAuthStore.verifyAuthorized(info);
             case NOT_INSTALLED -> Optional.of(PlanErrorReason.NOT_INSTALLED);
             case OUTDATED -> Optional.of(PlanErrorReason.OUTDATED);
             case BROKEN -> Optional.of(PlanErrorReason.BROKEN);

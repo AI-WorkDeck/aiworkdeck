@@ -55,10 +55,22 @@ public class PlanDesktopController {
             Boolean batch,
             String home,
             String version,
-            String state) {
+            String state,
+            String profileId,
+            Long loginGeneration,
+            Long stateRevision) {
 
         public PlanEntry(List<String> command, String home, String version, String state) {
-            this(command, Map.of(), Boolean.FALSE, home, version, state);
+            this(command, Map.of(), Boolean.FALSE, home, version, state, null, null, null);
+        }
+
+        public PlanEntry(List<String> command,
+                         Map<String, String> env,
+                         Boolean batch,
+                         String home,
+                         String version,
+                         String state) {
+            this(command, env, batch, home, version, state, null, null, null);
         }
 
         @Override
@@ -68,13 +80,37 @@ public class PlanDesktopController {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record PlansRequest(Map<String, PlanEntry> plans, List<String> restart, List<String> rechecked) {
+    public record SuspensionRequest(
+            String provider,
+            String profileId,
+            Long loginGeneration,
+            Long stateRevision,
+            String state,
+            String attempt) {
+
+        @Override
+        public String toString() {
+            return "SuspensionRequest[redacted]";
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record PlansRequest(
+            Map<String, PlanEntry> plans,
+            List<String> restart,
+            List<String> rechecked,
+            SuspensionRequest suspension) {
+
         public PlansRequest(Map<String, PlanEntry> plans) {
-            this(plans, List.of(), List.of());
+            this(plans, List.of(), List.of(), null);
         }
 
         public PlansRequest(Map<String, PlanEntry> plans, List<String> restart) {
-            this(plans, restart, List.of());
+            this(plans, restart, List.of(), null);
+        }
+
+        public PlansRequest(Map<String, PlanEntry> plans, List<String> restart, List<String> rechecked) {
+            this(plans, restart, rechecked, null);
         }
 
         @Override
@@ -84,7 +120,7 @@ public class PlanDesktopController {
     }
 
     @PutMapping("/plans")
-    public ResponseEntity<Void> replacePlans(
+    public ResponseEntity<?> replacePlans(
             @RequestHeader(value = TOKEN_HEADER, required = false) String token,
             @RequestBody(required = false) PlansRequest request) {
         if (!isOwner(token)) {
@@ -93,6 +129,7 @@ public class PlanDesktopController {
         Map<PlanProvider, PlanPrograms.ProgramInfo> next = new EnumMap<>(PlanProvider.class);
         Set<PlanProvider> restart = EnumSet.noneOf(PlanProvider.class);
         Set<PlanProvider> rechecked = EnumSet.noneOf(PlanProvider.class);
+        PlanPrograms.SuspensionSpec suspensionSpec = null;
         if (request != null) {
             if (request.plans() != null) {
                 for (Map.Entry<String, PlanEntry> entry : request.plans().entrySet()) {
@@ -105,7 +142,10 @@ public class PlanDesktopController {
                                     Boolean.TRUE.equals(raw.batch()),
                                     raw.home(),
                                     raw.version(),
-                                    PlanPrograms.PlanState.fromWire(raw.state())
+                                    PlanPrograms.PlanState.fromWire(raw.state()),
+                                    raw.profileId(),
+                                    raw.loginGeneration(),
+                                    raw.stateRevision()
                             ));
                         }
                     });
@@ -121,6 +161,22 @@ public class PlanDesktopController {
                     PlanProvider.fromId(rawProvider).ifPresent(rechecked::add);
                 }
             }
+            if (request.suspension() != null) {
+                SuspensionRequest s = request.suspension();
+                PlanProvider provider = PlanProvider.fromId(s.provider()).orElse(null);
+                PlanPrograms.PlanState state = s.state() == null ? null : PlanPrograms.PlanState.fromWire(s.state());
+                suspensionSpec = new PlanPrograms.SuspensionSpec(
+                        provider,
+                        s.profileId(),
+                        s.loginGeneration(),
+                        s.stateRevision(),
+                        state,
+                        s.attempt());
+            }
+        }
+        if (suspensionSpec != null) {
+            PlanPrograms.SuspensionReceipt receipt = planPrograms.replaceAll(next, restart, rechecked, suspensionSpec);
+            return ResponseEntity.ok(Map.of("suspensionReceipt", receipt));
         }
         planPrograms.replaceAll(next, restart, rechecked);
         return ResponseEntity.noContent().build();

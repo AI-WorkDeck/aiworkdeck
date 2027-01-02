@@ -146,6 +146,12 @@ function makeFakeBackend() {
     }
     if (method === 'PUT' && route === PLANS_ROUTE) {
       backend.planPuts.push(JSON.parse(JSON.stringify(body)))
+      if (body?.suspension) {
+        return {
+          status: 200,
+          body: { suspensionReceipt: { ...body.suspension, id: body.suspension.profileId, ackStatus: 'confirmed', confirmed: true } },
+        }
+      }
       return { status: 204, body: null }
     }
     throw new Error(`unexpected ${method} ${route}`)
