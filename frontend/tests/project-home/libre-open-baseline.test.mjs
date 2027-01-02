@@ -151,6 +151,16 @@ test('a lossy or none verdict is passed on as it is; no check, no parameter', as
   assert.doesNotMatch(uploads[0], /textBaseline|baselineSha/)
 })
 
+test('an edited formula the engine could not read in full goes to a copy, on a clean verdict too', async () => {
+  for (const [formulasLost, mode] of [[true, 'lossy'], [undefined, 'clean']]) {
+    const { vm, uploads } = makeVm(), run = vm.executor.executeCommand
+    vm.executor.executeCommand = async (action, ...rest) => ({ ...await run(action, ...rest), ...(action === 'export_document' ? { formulasLost } : {}) })
+    vm._baselineVerdict = { fileId: 7, settled: { verdict: 'clean', kinds: [], sha: SHA }, promise: Promise.resolve({ verdict: 'clean', kinds: [], sha: SHA }) }
+    await vm.saveDocument()
+    assert.equal(uploads.length, 1); assert.ok(uploads[0].includes('textBaseline=' + mode), uploads[0])
+  }
+})
+
 test('a later save, Cmd+S or a close joins the waiting save instead of overtaking it', async () => {
   const { vm, uploads } = makeVm()
   const later = deferred()
@@ -228,7 +238,7 @@ test('a save kept in a copy is named inside the open notice, and cleared by a la
   vm._baselineVerdict = { fileId: 7, settled: { verdict: 'lossy', kinds: ['link'], sha: SHA } }
   assert.equal(await vm.saveDocument(), false)
   assert.equal(options.computed.openNoticeHoldsCopy.call(vm), true, 'the separate copy banner is held back')
-  assert.equal(lines(vm).at(-1), 'editor.openLoss.copy{"name":"合同 (副本).docx"}')
+  assert.equal(lines(vm)[0], 'editor.openLoss.copy{"name":"合同 (副本).docx"}')
   answer = JSON.stringify({ code: 0 })
   vm.dirty = true
   assert.equal(await vm.saveDocument(), true)
@@ -326,7 +336,7 @@ test('a file the engine changes on open: the edit after it waits for the lossy v
   assert.equal(vm.textLossCopyName, '合同 (副本).docx')
   const said = lines(vm)
   assert.ok(said.some(l => l.startsWith('editor.openLoss.kinds')), 'the user is told what the open lost')
-  assert.equal(said.at(-1), 'editor.openLoss.copy{"name":"合同 (副本).docx"}', 'and where the save went')
+  assert.equal(said[0], 'editor.openLoss.copy{"name":"合同 (副本).docx"}', 'and where the save went')
 })
 
 // Review of the combined tree: a notice closed before the lossy answer must not hide it, and a save to a copy after
@@ -396,7 +406,7 @@ test('a loss the editor has no name for, as in the sections: told on opening, an
   assert.deepEqual(lines(vm), ['editor.openLoss.unverified', 'editor.openLoss.originalKept'])
   assert.equal(await vm.saveDocument(), false)
   assert.equal(options.computed.openNoticeHoldsCopy.call(vm), true)
-  assert.deepEqual(lines(vm), ['editor.openLoss.unverified', 'editor.openLoss.originalKept', 'editor.openLoss.copy{"name":"c.docx"}'])
+  assert.deepEqual(lines(vm), ['editor.openLoss.copy{"name":"c.docx"}', 'editor.openLoss.unverified', 'editor.openLoss.originalKept'])
   // the open notice closed first: the copy has a banner of its own
   const closed = await open()
   closed.closeOpenNotice()

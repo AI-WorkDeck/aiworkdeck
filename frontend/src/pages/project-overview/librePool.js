@@ -627,6 +627,11 @@ export const librePoolMethods = {
                 return
             }
         }
+        // Words may be missing and the user has not seen that yet: the notice would go with it, so it stays (dev-board#3178)
+        if (inst?.untoldLoss?.()) {
+            this.scheduleLibreEvictRetry(key)
+            return
+        }
         this.clearLibreEvictRetry(key)
         // 保存耗时期间可能又被激活/关闭：按此刻的名次重新核验，累计权重仍在预算内
         // 或已是活动文件则不淘汰（与旧版"idx < LIBRE_KEEPALIVE_MAX"同一防线，只是
@@ -659,9 +664,17 @@ export const librePoolMethods = {
     unloadInactiveLibreInstances(fileId) {
         const isActiveKey = (key) =>
             key === 'left:' + this.activeFileIdLeft || key === 'right:' + this.activeFileIdRight
+        // Not one that still has to tell the user about missing words: it takes the new content in place (dev-board#3178)
+        const keep = new Set(['left:', 'right:'].map(pane => pane + fileId).filter(isActiveKey))
+        for (const pane of ['left:', 'right:']) {
+            const inst = (this._libreRefs || {})[pane + fileId]
+            if (keep.has(pane + fileId) || !inst?.untoldLoss?.()) continue
+            keep.add(pane + fileId)
+            Promise.resolve(inst.reloadFromBackend()).catch(e => console.warn('[ProjectOverview] reload in place failed:', e))
+        }
         this.libreLruKeys = this.libreLruKeys.filter(
-            (k) => !k.endsWith(':' + fileId) || isActiveKey(k))
-        if (!isActiveKey('left:' + fileId)) this.pruneLibreSpare('left:' + fileId)
+            (k) => !k.endsWith(':' + fileId) || keep.has(k))
+        if (!keep.has('left:' + fileId)) this.pruneLibreSpare('left:' + fileId)
     },
 
     // 版本记录落了新的一版（结束工作/采纳/退回…）：打开中的编辑器要重新问一次溯源。

@@ -8,6 +8,7 @@
 import { activityTracker } from '@/utils/activityTracker.js'
 import { rightPanelMaxWidth, leftPanelMaxWidth } from './panelWidthLimits.js'
 import { bindHorizontalWheelAll } from '@/utils/horizontalWheel.js'
+import { tellLoss } from '@/utils/untoldLoss.js'
 
 // 取拖拽起手时有没有按住 Alt/Option。同 fileOpenTabs.js 的 mouseButtonOf：uni-h5 把
 // <view> 上的原生事件重建成普通对象，只给 click / mouse 系 / touch / 键盘四类补字段，
@@ -116,11 +117,13 @@ export const tabDragSplitMethods = {
         // still open or keys the engine has not taken yet must be collected first, as closeFile does (#2657).
         // a clean editor waiting to reload from disk has nothing of its own to save (flushSave answers false for it)
         if (inst && inst.ready && !inst.docLoadFailed && inst.file && !(inst._pendingReload && !inst.dirty && !inst.saving)) {
-          try { return (await inst.flushSave({ timeoutMs: 10000, final: true })) !== false } catch (e) {
+          try { if ((await inst.flushSave({ timeoutMs: 10000, final: true })) === false) return false } catch (e) {
             console.warn('[ProjectOverview] move flush-save failed:', e)
             return false
           }
         }
+        // the notice goes with this instance: say it first (dev-board#3178). The move loses nothing more, so no choice.
+        if (inst?.untoldLoss?.()) await tellLoss([inst], (k, p) => this.$t(k, p), { ask: false })
       } else if (this.isPlainTextFile(file)) {
         const inst = (this._plainTextRefs || {})[fromPane]
         if (inst && inst.file && inst.file.id === fileId && (inst.dirty || inst.saving)) {

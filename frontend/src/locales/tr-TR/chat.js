@@ -367,6 +367,7 @@ export default {
   "queueInstead": "Kuyruk",
   "steerInstead": "Hemen yönlendir",
   "sendFailedDraftKept": "Gönderilemedi. Taslağınız ve ekleriniz korundu.",
+  "openingHint": "Konuşma açılıyor. Açıldıktan sonra gönderebilirsiniz.",
   "inboxTitle": "Bekleyen mesajlar",
   "inboxSteer": "Hemen yönlendir",
   "inboxQueued": "Sırada",
