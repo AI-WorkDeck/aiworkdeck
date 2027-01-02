@@ -689,3 +689,17 @@ test('one late receipt cannot prove two overlapping presses after a timeout', as
   assert.equal((await t.type('x')).success, true)
   t.order.destroy()
 })
+
+test('retrying a refused click at the same place does not require the lost release to arrive', async () => {
+  let now = 0, arrived = 0
+  const t = setup({ now: () => now, seen: async count => {
+    now += 2100
+    return { success: true, count: arrived, matched: arrived >= count, missing: count - arrived }
+  } })
+  t.canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 800, height: 600 })
+  t.click(50)
+  assert.equal((await t.type('z')).code, 'INPUT_NOT_TAKEN')
+  arrived = 1; t.click(50)
+  assert.equal((await t.type('x')).success, true)
+  t.order.destroy()
+})

@@ -503,8 +503,9 @@ export function createInputOrder({ canvas, clickSeen, confirmKey, onPressHeld, o
     // A release that timed out can still increment the next count. Check the engine press too.
     const verify = !!unconfirmed || (!!lost && !lost.gone)
     const last = points[points.length - 1]
-    // At the same position the coordinate check cannot distinguish two releases.
-    const overlap = unconfirmed && unconfirmed.count > seen && last?.h &&
+    // Queued presses at one position, or a caret move between them, need distinct
+    // receipts. A fresh retry at the same place after refusal needs one matching press.
+    const overlap = unconfirmed && (!lost || lastDown.e.awdReplayed) && unconfirmed.count > seen && last?.h &&
       Math.hypot(last.x - unconfirmed.x, last.y - unconfirmed.y) * lastDown.box[2] <= 3
     if (verify && points.length) points[points.length - 1].verify = true
     const id = ++askId, at = now(), before = seen, count = seen + outstanding + (overlap ? 1 : 0), where = points.slice()
