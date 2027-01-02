@@ -285,6 +285,9 @@ jobs:
       - name: Text and tracked changes nobody touched survive opening and saving (every PR, dev-board#3141)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-untouched-text.mjs
+      - name: Controls bound to the data of a file keep it, and what was typed in them (every PR, dev-board#3222)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-custom-data.mjs
       - name: Formulas written in Word nobody edited are saved letter for letter (every PR, dev-board#3197)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-formulas.mjs

@@ -4,6 +4,7 @@ import JSZip from 'jszip'
 import { SaxesParser } from 'saxes'
 import { findStuckLink } from './docxStuckLink.js'
 import { rewriteEntry, showRevisionsInWord } from './docxAppProps.js'
+import { connectData, connectDataIn, dataNames, isDataName, releaseBindings } from './docxCustomData.js'
 import { fieldCodeCheck, releaseFields, repairFieldStart, withoutFieldMarks } from './docxFieldText.js'
 import { isHeaderPart, headerWraps, withoutWrapMarks } from './docxHeaderWraps.js'
 import { numberingNames } from './docxFieldNames.js'
@@ -197,8 +198,8 @@ function checkPart(entry, deadline, onTag, onText, onClose, onCdata) {
 // was already broken, the field codes that already had words in them, and the codes
 // of its index entries, numberings, page numbers, tables of contents and tables without cell margins. null means the
 // baseline could not be checked: a later save must not guess that damage is new.
-// Page number formats and those tables are read all the same, however long that takes, for without them a save
-// would change the numbers and the lines without a word: such a set is marked `unread`, and counts as null for the rest.
+// Page number formats, those tables and the data of bound controls are read all the same, however long that takes, for without them a save
+// would change the numbers, lines and what is shown without a word: such a set is marked `unread`, and counts as null for the rest.
 export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.warn } = {}) {
   const inherited = new Set(), deadline = Date.now() + budgetMs
   let zip = null
@@ -224,16 +225,20 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
         for (const place of [...contentsNames(xml), ...(comments ? commentLines(comments, xml) : [])]) inherited.add(place)
       }
     }
-    for (const place of [...await pageNames(zip, sections, paged), ...cellNames(cells)]) inherited.add(place)
+    for (const place of [...await pageNames(zip, sections, paged), ...cellNames(cells), ...await dataNames(zip)]) inherited.add(place)
     await watchUnwritten(inherited, zip, sections)
     if (await hasEmptyPicture(zip)) inherited.add(EMPTY_PICTURE)
     return inherited
   } catch (error) {
     log('[docx-save-check] Opened-file baseline unavailable: ' + String(error?.message || error))
     const own = zip && await ownOnly(zip).catch(() => null)
+    const data = zip ? await dataNames(zip).catch(() => []) : []
     const empty = zip && await hasEmptyPicture(zip).catch(() => false)
-    const merged = own || (empty ? new Set() : null)
-    if (empty) merged.add(EMPTY_PICTURE)
+    const merged = own || (data.length || empty ? new Set() : null)
+    if (merged) {
+      for (const place of data) merged.add(place)
+      if (empty) merged.add(EMPTY_PICTURE)
+    }
     return merged && Object.assign(merged, { unread: true })
   }
 }
@@ -264,8 +269,8 @@ async function ownOnly(zip) {
   return await watchUnwritten(own, zip, sections) || own.size ? own : null
 }
 
-/** One baseline for a comparison or merge of several files. Page number formats, headers, tables and lists such as a table of contents belong to one file: they count only if all had the same. */
-const ofOneFile = name => isPageName(name) || isCellName(name) || isContentsName(name) || isLinesName(name)
+/** One baseline for a comparison or merge of several files. Page number formats, headers, tables, bound data and lists such as a table of contents belong to one file: they count only if all had the same. */
+const ofOneFile = name => isPageName(name) || isCellName(name) || isContentsName(name) || isLinesName(name) || isDataName(name)
 export function mergeBaselines(baselines) {
   if (baselines.includes(null)) return null
   const all = new Set(baselines.flatMap(names => [...names].filter(name => !ofOneFile(name) || baselines.every(other => other.has(name)))))
@@ -289,7 +294,7 @@ export async function refusedWithCopy({ bytes, revisionsHiddenInSettings }, { li
     for (const entry of Object.values(zip.files)) {
       if (!corePart.test(entry.name)) continue
       if (/^word\/[^/]+\.xml$/.test(entry.name)) {
-        const xml = await entry.async('string'), plain = withoutDirections(withoutNumbers(withoutFieldMarks(isHeaderPart(entry.name) ? withoutWrapMarks(xml, baseline) : xml)))
+        const xml = await entry.async('string'), plain = withoutDirections(withoutNumbers(releaseBindings(withoutFieldMarks(isHeaderPart(entry.name) ? withoutWrapMarks(xml, baseline) : xml))))
           .replace(/[\u2062-\u2064]/g, '')
           .replace(/<w:bookmarkStart\s[^>]*w:name="_awd[a-z]+_[^>]*\/>/g, tag => (ends.push(/w:id="(\d+)"/.exec(tag)?.[1]), ''))
         const ids = new Set(ends.splice(0))
@@ -299,6 +304,7 @@ export async function refusedWithCopy({ bytes, revisionsHiddenInSettings }, { li
       const valid = await checkPart(zip.file(entry.name), Infinity, fields.onTag, fields.onText)
       if (!checked && (valid ? fields.found().some(place => !baseline?.has(place)) : !baseline?.has(entry.name))) return refused(link, null, reason)
     }
+    await connectData(zip, baseline, { copy: true }).catch(() => {})
     copy = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
     if (revisionsHiddenInSettings) copy = await showRevisionsInWord(copy)
   } catch (error) { console.warn('[docx-save-check] No copy:', error) }
@@ -349,7 +355,8 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     const checked = (bytes = await withoutUnwritten(bytes, opened)) === result.bytes ? result : { ...result, bytes, size: bytes.length }
     return reason ? refusedWithCopy(checked, { checked: true, reason }) : checked
   }
-  const mustReject = name => corePart.test(name) && baseline !== null && !baseline.has(name)
+  // What we wrote ourselves into a part that is only carried (bound data, document properties) has to be sound, too.
+  const mustReject = name => corePart.test(name) ? baseline !== null && !baseline.has(name) : rewritten.has(name)
   const losesWords = fields => fields.found().some(place => !baseline?.has(place))
   const preserved = name => log('[docx-save-check] Keeping carried or previously unverified XML part: ' + name)
   let restore = null
@@ -401,6 +408,7 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     if (!opened?.has(EMPTY_PICTURE) && await hasEmptyPicture(zip)) reason = 'emptyPicture'
     knownInvalid = true
     bytes = await releaseFields(zip, bytes, baseline, rewritten)
+    bytes = await connectDataIn(zip, bytes, opened, rewritten)
     knownInvalid = false
     // Ours first, whatever becomes of the rest: none of them goes out unchecked.
     unchecked = rewritten.size > 0 || [...opened || []].some(isPageName)
