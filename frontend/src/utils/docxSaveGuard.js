@@ -14,6 +14,7 @@ import { isPageName, pageNames, pageRestorer, pageWatch } from './docxPageFormat
 import { contentsNames, isContentsName, restoreContents } from './docxContents.js'
 import { commentLines, isLinesName } from './docxListComments.js'
 import { withoutNumbers } from './docxFormulas.js'
+import { shareUnwritten, watchUnwritten, withoutUnwritten } from './docxUnwrittenHeaders.js'
 
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types'
@@ -225,13 +226,20 @@ export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.w
       }
     }
     for (const place of [...await pageNames(zip, sections, paged), ...cellNames(cells), ...await dataNames(zip)]) inherited.add(place)
+    await watchUnwritten(inherited, zip, sections)
     if (await hasEmptyPicture(zip)) inherited.add(EMPTY_PICTURE)
     return inherited
   } catch (error) {
     log('[docx-save-check] Opened-file baseline unavailable: ' + String(error?.message || error))
-    const own = zip && [...await ownOnly(zip).catch(() => []), ...await dataNames(zip).catch(() => [])]
-    if (own && await hasEmptyPicture(zip).catch(() => false)) own.push(EMPTY_PICTURE)
-    return own?.length ? Object.assign(new Set(own), { unread: true }) : null
+    const own = zip && await ownOnly(zip).catch(() => null)
+    const data = zip ? await dataNames(zip).catch(() => []) : []
+    const empty = zip && await hasEmptyPicture(zip).catch(() => false)
+    const merged = own || (data.length || empty ? new Set() : null)
+    if (merged) {
+      for (const place of data) merged.add(place)
+      if (empty) merged.add(EMPTY_PICTURE)
+    }
+    return merged && Object.assign(merged, { unread: true })
   }
 }
 const watchers = (name, pages, cells) => !CELL_PARTS.has(name) ? pages : {
@@ -257,14 +265,16 @@ async function ownOnly(zip) {
     if (pages.paged()) paged.push(entry.name)
     if (entry.name === 'word/document.xml') sections = pages.sections
   }
-  return [...await pageNames(zip, sections, paged), ...cellNames(cells)]
+  const own = new Set([...await pageNames(zip, sections, paged), ...cellNames(cells)])
+  return await watchUnwritten(own, zip, sections) || own.size ? own : null
 }
 
-/** One baseline for a comparison or merge of several files. Page number formats, tables, bound data and lists such as a table of contents belong to one file: they count only if all had the same. */
+/** One baseline for a comparison or merge of several files. Page number formats, headers, tables, bound data and lists such as a table of contents belong to one file: they count only if all had the same. */
 const ofOneFile = name => isPageName(name) || isCellName(name) || isContentsName(name) || isLinesName(name) || isDataName(name)
 export function mergeBaselines(baselines) {
   if (baselines.includes(null)) return null
   const all = new Set(baselines.flatMap(names => [...names].filter(name => !ofOneFile(name) || baselines.every(other => other.has(name)))))
+  shareUnwritten(all, baselines)
   return baselines.some(names => names.unread) ? Object.assign(all, { unread: true }) : all
 }
 
@@ -320,7 +330,7 @@ export async function recheckRewritten(result, after, names) {
   return null
 }
 
-/** The result stays byte-identical unless an explicitly verified repair succeeds. */
+/** The result stays byte-identical unless an explicitly verified repair succeeds or it has headers the opened file has not. */
 export async function guardDocxExport(result, { budgetMs = 1500, log = console.warn, baseline = new Set() } = {}) {
   if (!result?.success || !result.bytes) return result
   const deadline = Date.now() + budgetMs, opened = baseline
@@ -341,8 +351,8 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
     if (Date.now() >= deadline) await checkPart(new JSZip().file(name, xml).file(name), Infinity, before.onTag, before.onText)
     return before.found().length + (xml.match(/ADDIN\s+awdl?w\s/g) || []).length
   }
-  const output = () => {
-    const checked = bytes === result.bytes ? result : { ...result, bytes, size: bytes.length }
+  const output = async () => {
+    const checked = (bytes = await withoutUnwritten(bytes, opened)) === result.bytes ? result : { ...result, bytes, size: bytes.length }
     return reason ? refusedWithCopy(checked, { checked: true, reason }) : checked
   }
   // What we wrote ourselves into a part that is only carried (bound data, document properties) has to be sound, too.

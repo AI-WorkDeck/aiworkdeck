@@ -447,5 +447,10 @@ export async function readZipEntryText(bytes, entryName) {
   }
 }
 
+/** The names of the parts of an OOXML package; null when the bytes cannot be read as one. */
+export function zipPartNames(bytes) {
+  try { return readCentral(bytes)?.entries.map(e => e.name) || null } catch (e) { return null }
+}
+
 /** rewriteEntry for other modules: one part replaced, every other entry byte for byte the same. */
 export const rewriteZipPart = rewriteEntry
