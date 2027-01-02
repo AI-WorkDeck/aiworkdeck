@@ -31,6 +31,8 @@ export async function docx(body, { headers = {}, footnotes = {}, endnotes = {}, 
     zip.file(`word/${name}.xml`, xml)
     types.push(`<Override PartName="/word/${name}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml"/>`)
     rels.push(`<Relationship Id="${name}" Type="${R}/${kind}" Target="${name}.xml"/>`)
+    // a picture is looked up in the relationships of its own part; without them its frame is saved empty
+    if (xml.includes('r:embed="img"')) zip.file(`word/_rels/${name}.xml.rels`, `<Relationships xmlns="${P}relationships"><Relationship Id="img" Type="${R}/image" Target="media/i.png"/></Relationships>`)
   }
   for (const [name, xml] of Object.entries(headers)) {
     const kind = name.startsWith('header') ? 'header' : 'footer', root = kind === 'header' ? 'w:hdr' : 'w:ftr'
@@ -77,13 +79,15 @@ function sections(types, { extra = '', evenAndOdd = false } = {}) {
 function varied(list, more = {}) {
   const headers = {}, last = list.length - 1
   const body = list.map(([type, extra = '', own = {}, count = 2, held = '', first = ''], i) => {
-    const refs = Object.entries(own).map(([key, words]) => { const [kind, when] = key.split(' '), id = kind + when + i; headers[id] = p(r(words)); return `<w:${kind}Reference w:type="${when}" r:id="${id}"/>` }).join('')
+    const refs = Object.entries(own).map(([key, words]) => { const [kind, when] = key.split(' '), id = kind + when + i; headers[id] = words === LINE ? LINE : p(r(words)); return `<w:${kind}Reference w:type="${when}" r:id="${id}"/>` }).join('')
     const properties = `<w:sectPr>${refs}${type && `<w:type w:val="${type}"/>`}${extra.includes('<w:pgSz') ? '' : UPRIGHT}${extra}</w:sectPr>`
     const words = Array.isArray(count) ? count.map(r) : Array.from({ length: count }, (_, n) => r(`第${i + 1}节第${n + 1}段`)), end = words.pop() || ''
     return first + words.map(inner => p(inner)).join('') + (i < last ? p(end + held, properties) : p(end) + properties)
   }).join('')
   return docx(body, { headers, ...more })
 }
+/** A header or footer of a drawn line and no words. */
+const LINE = p('', '<w:pBdr><w:bottom w:val="double" w:sz="12" w:space="1" w:color="FF0000"/></w:pBdr>')
 const UPRIGHT = '<w:pgSz w:w="11906" w:h="16838"/>', TURNED = '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>', FIRST = '<w:titlePg/>'
 const TABLE = `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>${p(r('表内文字'))}</w:tc></w:tr></w:tbl>`
 const BOX = `<w:r><w:pict><v:rect xmlns:v="urn:schemas-microsoft-com:vml" id="box" style="position:absolute;margin-left:200pt;margin-top:0;width:90pt;height:40pt;z-index:1"><v:textbox><w:txbxContent>${p(r('框内文字'))}</w:txbxContent></v:textbox></v:rect></w:pict></w:r>`
@@ -182,6 +186,26 @@ const settledAgain = async (action, left) => {
     [`insertion deleted again: ${action} at the end of the paragraph`, await file(() => again('先加后删')), true, [['resolve at the end', { text: '先加后删', action }]], await file(left)]]
 }
 
+/** An insertion inside the move that took it away; and that move settled. */
+const moved = (gone, before = r('前文')) => one(p(before + gone) + sentence(tracked('moveTo', r('挪到这里'))) + p(r('最后一段')))
+/** A move the way Word marks it, with where it starts and where it goes named. */
+const marked = (kind, inner, name = 'move7') => { const id = ++ids; return `<w:${kind}RangeStart w:id="${id}" w:author="张三" w:date="2026-12-01T00:00:00Z" w:name="${name}"/>${inner}<w:${kind}RangeEnd w:id="${id}"/>` }
+const came = (words, name, author) => marked('moveFrom', tracked('moveFrom', r(words), author), name)
+const wentAndGone = (words, name, by, author) => marked('moveTo', tracked('moveTo', tracked('del', d(words), by), author), name)
+/** A row of a table moved down, as Word writes it: each paragraph's end moved with its words, one range over the cells. */
+const rowsMoved = () => {
+  const end = kind => `<w:rPr><w:${kind} ${by()}/></w:rPr>`
+  const row = kind => `<w:tr><w:trPr><w:${kind === 'moveTo' ? 'ins' : 'del'} ${by()}/></w:trPr>${['移甲', '移乙'].map(words => cell(p(tracked(kind, r(words)), end(kind)))).join('')}</w:tr>`
+  const over = (kind, id) => row(kind).replace(`<w:${kind} `, '\0').replace('</w:pPr>', `</w:pPr><w:${kind}RangeStart w:id="${id}" w:author="张三" w:date="2026-12-01T00:00:00Z" w:name="move3"/>`).replace('\0', `<w:${kind} `) + `<w:${kind}RangeEnd w:id="${id}"/>`
+  return table([[p(r('留甲')), p(r('留乙'))]]).replace('<w:tr>', () => over('moveFrom', 71) + '<w:tr>').replace('</w:tbl>', () => over('moveTo', 72) + '</w:tbl>')
+}
+/** Three paragraphs in one range, the first and the last in part. */
+const acrossParagraphs = (kind, made = r) => { const end = `<w:rPr><w:${kind} ${by('李四')}/></w:rPr>`, part = words => tracked(kind, made(words), '李四'); return marked(kind, part('头段尾') + '\0' + part('中段') + '\0' + part('尾段头')).split('\0').map((inner, i) => [inner, i < 2 ? end : '']) }
+const settledMove = async (action, left) => {
+  const file = first => { ids = 900; return one(p(r('前文') + first()) + p(r('又一段') + tracked('moveFrom', tracked('ins', r('另一处')), '李四')) + p(r('最后一段'))) }
+  return [[`added and moved away: ${action}`, await file(() => tracked('moveFrom', tracked('ins', r('加了又挪')), '李四')), true, [['resolve', { text: '加了又挪', action }]], await file(left)]]
+}
+
 /** Rows marked as added or deleted, between two that are not. `marks` are [kind, author], `cells` what the row holds. */
 const markedRow = (marks, ...cells) => `<w:tr><w:trPr>${marks.map(([kind, author]) => `<w:${kind} ${by(author)}/>`).join('')}</w:trPr>${cells.map(cell).join('')}</w:tr>`
 const gridOf = (...rows) => table([[p(r('表头')), p(r('表头二'))], [p(r('表尾')), p(r('表尾二'))]]).replace('</w:tr>', () => '</w:tr>' + rows.join(''))
@@ -250,6 +274,14 @@ export const cases = async () => [
   ['sections cover with a header and no footer, more sections', await varied([['', FIRST, { 'footer default': '脚', 'header first': '首' }], ['', FIRST]]), true],
   ['sections cover with a footer and no header', await varied([['', FIRST, { 'footer first': '首', 'header default': '眉' }]]), true],
   ['sections first page left blank later', await varied([['', '', { 'header default': '常', 'footer default': '脚' }], ['', ''], ['', FIRST]]), true],
+  // The header or footer there is has no words (dev-board#3235): the engine puts that of the section before on the first page.
+  ['sections first page after a header of a drawn line', await varied([['', '', { 'header default': '甲' }], ['', FIRST, { 'header default': LINE }]]), true],
+  ['sections first page after an empty header', await varied([['', '', { 'header default': '甲' }], ['', FIRST, { 'header default': '' }]]), true],
+  ['sections first page after an empty header and footer', await varied([['', '', { 'header default': '甲', 'footer default': '脚' }], ['', FIRST, { 'header default': '', 'footer default': '' }]]), true],
+  ['sections first pages in both, an empty header in the later one', await varied([['', FIRST, { 'header default': '甲' }], ['', FIRST, { 'header default': '' }]]), false],
+  ['sections first page after a header with words of its own', await varied([['', '', { 'header default': '甲' }], ['', FIRST, { 'header default': '乙' }]]), true],
+  ['sections cover with a header and a drawn line for a footer', await varied([['', FIRST, { 'footer default': LINE, 'header first': '封面' }]]), true],
+  ['sections first page after an empty header, then one more', await varied([['', '', { 'header default': '甲', 'footer default': '脚' }], ['', FIRST, { 'header default': '' }], ['', '']]), true],
   ['sections number formats', await varied([['', numbered('w:fmt="numberInDash"')], ['', numbered('w:fmt="chineseCounting"')], ['', numbered('w:start="1" w:chapStyle="1" w:chapSep="hyphen"')]]), true],
   ['sections next column', await varied([['', '<w:cols w:num="2" w:space="425"/>'], ['nextColumn', '<w:cols w:num="2" w:space="425"/>'], ['', '']]), true],
   ['sections with a page setup of their own', await setUp(), true],
@@ -328,6 +360,31 @@ export const cases = async () => [
     + WHOLE('又一段', '张三') + p(tracked('ins', r('别人加的'), '李四') + r('原来就有')) + p(r('隔开')) + WHOLE('再一段', '张三') + p(tracked('del', d('删掉的')) + r('原来就有')) + p(r('最后一段'))), true],
   ['paragraphs added and deleted again before a table', await beforeTable(WHOLE('先加后删'), p(r('前文') + again('段尾')), p('', BOTH())), true],
   ['insertion with a note number, a tab and a break deleted again', await one(p(r('前文') + tracked('ins', tracked('del', d('注号') + cite(1), '李四'))) + p(r('前文') + tracked('ins', tracked('del', '<w:r><w:delText>制表</w:delText><w:tab/></w:r>', '李四'))) + p(r('前文') + tracked('ins', tracked('del', '<w:r><w:delText>换行</w:delText><w:br/></w:r>', '李四'))) + p(r('最后一段')), { footnotes: { 1: p(tracked('ins', tracked('del', FOOT + d('注一'), '李四'))) } }), true],
+  ['added and moved away, one author', await moved(tracked('moveFrom', tracked('ins', r('加了又挪')))), true],
+  ['added and moved away, the whole paragraph', await moved(tracked('moveFrom', tracked('ins', r('加了又挪'))), ''), true],
+  ['added and moved away by someone else', await moved(tracked('moveFrom', tracked('ins', r('加了又挪')), '李四')), true],
+  ['moved here and deleted, the deletion outside', await moved(tracked('del', tracked('moveTo', d('移来又删')), '李四')), true],
+  ['moved here and moved away again', await moved(tracked('moveFrom', tracked('moveTo', r('移来又挪')), '李四')), true],
+  ['added and moved away, a > in the name', await moved(tracked('moveFrom', tracked('ins', r('加了又挪'), '张>三'), '李四')), true],
+  ['added at the end of one paragraph, and moved away at the start of the next', await one(p(r('前文') + tracked('ins', r('段尾加的'))) + p(tracked('moveFrom', tracked('ins', r('加了又挪'))) + r('后文')) + p(tracked('moveTo', r('加了又挪'))) + p(r('最后一段'))), true],
+  ['added and moved away in a cell and a footnote', await one(p(r('前文') + cite(1)) + table([[p(tracked('moveFrom', tracked('ins', r('格里加了又挪')), '李四') + r('留下')), p(r('乙'))]]) + sentence(tracked('moveTo', r('格里加了又挪'), '李四')) + p(r('最后一段')), { footnotes: { 1: p(FOOT + r('注') + tracked('moveFrom', tracked('ins', r('注里加了又挪')), '李四')) } }), true],
+  // With the move marked between the two insertions: the end of the first paragraph must not count as added.
+  ['added at the end of one paragraph, and moved away at the start of the next, marked', await one(p(r('前文') + tracked('ins', r('段尾加的'))) + p(marked('moveFrom', tracked('moveFrom', tracked('ins', r('加了又挪')))) + r('后文')) + p(marked('moveTo', tracked('moveTo', r('加了又挪')))) + p(r('最后一段'))), true],
+  ['added and moved away, marked', await one(p(r('前文') + marked('moveFrom', tracked('moveFrom', tracked('ins', r('加了又挪')), '李四')) + r('后文')) + p(r('到') + marked('moveTo', tracked('moveTo', r('加了又挪'), '李四')) + r('尾')) + p(r('最后一段'))), true],
+  ['moved away and deleted there', await one(p(r('前文') + came('挪走的话') + r('后文')) + p(r('到') + wentAndGone('挪走的话') + r('尾')) + p(r('最后一段'))), true],
+  ['moved away and deleted there by someone else', await one(p(r('前文') + came('挪走的话') + r('后文')) + p(r('到') + wentAndGone('挪走的话', 'move7', '李四') + r('尾')) + p(r('最后一段'))), true],
+  ['two moved away and deleted there', await one(p(r('前文') + came('第一句', 'move1') + r('中间') + came('第二句', 'move2') + r('后文')) + p(r('到') + wentAndGone('第一句', 'move1') + r('间') + wentAndGone('第二句', 'move2') + r('尾')) + p(r('最后一段'))), true],
+  ['moved away and partly deleted there', await one(p(r('前文') + came('挪走的一整句') + r('后文')) + p(r('到') + marked('moveTo', tracked('moveTo', r('挪走的')) + tracked('moveTo', tracked('del', d('一整句')))) + r('尾')) + p(r('最后一段'))), true],
+  ['moved away and deleted there, words taken out since', await one(p(r('前文') + came('挪走的一整句话') + r('后文')) + p(r('到') + wentAndGone('挪走的一整句话', 'move7', '李四') + r('尾')) + p(r('最后一段'))), true,
+    [UNTRACKED, ['find_navigate', { keyword: '一整', occurrence: 2 }], ['delete_selection', {}]], await one(p(r('前文') + came('挪走的一整句话') + r('后文')) + p(r('到') + marked('moveTo', tracked('moveTo', tracked('del', d('挪走的句话'), '李四'))) + r('尾')) + p(r('最后一段')))],
+  ['moved away and deleted there, typed in between and words taken out since', await one(p(r('前文') + came('挪走的一整句话') + r('后文')) + p(r('到') + wentAndGone('挪走的一整句话', 'move7', '李四') + r('尾')) + p(r('最后一段'))), true,
+    [UNTRACKED, ['find_navigate', { keyword: '一整', occurrence: 2 }], ['collapse_selection', { to: 'end' }], ['insert_at_cursor', { text: '新' }],
+      ['find_navigate', { keyword: '走的', occurrence: 2 }], ['delete_selection', {}]], await one(p(r('前文') + came('挪走的一整句话') + r('后文')) + p(r('到') + marked('moveTo', tracked('moveTo', tracked('del', d('挪一整'), '李四')) + r('新') + tracked('moveTo', tracked('del', d('句话'), '李四'))) + r('尾')) + p(r('最后一段')))],
+  ['row of a table moved down', await one(rowsMoved() + p(r('最后一段'))), true],
+  ['added and moved away, three paragraphs in one range', await one(acrossParagraphs('moveFrom', words => tracked('ins', r(words))).map(([inner, end], i) => p((i ? '' : r('前')) + inner + (i < 2 ? '' : r('留')), end)).join('')
+    + p(r('隔')) + acrossParagraphs('moveTo').map(([inner, end], i) => p(inner + (i < 2 ? '' : r('处')), end)).join('') + p(r('最后一段'))), true],
+  ['added and moved away, other words deleted where it went', await one(p(tracked('del', d('删一')) + wentAndGone('。')) + p(marked('moveFrom', tracked('moveFrom', tracked('ins', r('加了又挪'))))) + p(r('最后一段'))), true],
+  ...await settledMove('accept', () => ''), ...await settledMove('reject', () => tracked('ins', r('加了又挪'))),
   ...await settledAgain('accept', () => ''), ...await settledAgain('reject', () => tracked('ins', r('先加后删'))),
   ['rows deleted whole, words in pieces and formatted', await withRows(markedRow(DEL, PIECES('删甲', '粗甲'), DELETED('删乙方')), markedRow(DEL, DELETED('删丙方'), DELETED('删丁方')), markedRow(DEL, PIECES('删戊', '粗戊'), DELETED('删己方'))), true],
   ['row deleted whole, cells of two paragraphs and a tab', await withRows(markedRow(DEL, whole('del', '一段') + whole('del', '二段'), p(tracked('del', '<w:r><w:delText>前</w:delText><w:tab/><w:delText>后</w:delText></w:r>')))), true],
@@ -365,6 +422,16 @@ export const cases = async () => [
   ['blanks to sign on, Word 2007 layout', await signature(12), true],
   ['blanks to sign on, Word 2010 layout', await signature(14), true],
   ['blanks to sign on, current layout', await signature(15), false],
+]
+
+/**
+ * A move of words of which only some were added. The file holds one mark for the words moved away; the engine, and every
+ * save, holds one for each stretch. So where such a move is settled before the first save, more marks are told of than are
+ * gone from the file it was opened from: "gone" and "told" are how many, held to by docx-settled-changes.mjs.
+ */
+export const partlyMoved = async () => [
+  ['partly added, moved away whole', await moved(tracked('moveFrom', r('原有的') + tracked('ins', r('加的')) + r('也是原有的'), '李四')), true, [], undefined, { gone: 3, told: 5 }],
+  ['added and moved away inside a content control', await moved(tracked('moveFrom', r('原有的') + controlled(tracked('ins', r('控件里加的'))), '李四')), true, [], undefined, { gone: 3, told: 4 }],
 ]
 
 /** Files with one paragraph changed as a whole, to be accepted or rejected alone: its words, and how many marks go with it. */
@@ -406,6 +473,21 @@ export async function ours(bytes) {
   return (await Promise.all(zip.file(/^word\/[^/]*\.xml$/).map(part => part.async('string')))).flatMap(xml => xml.match(/_awd(?:sec|frame|end|row)_[^"]*/g) || [])
 }
 
+/** The moves a file marks, each by the words at its two ends: the engine may give them other names. */
+export async function movesIn(bytes) {
+  const xml = await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')
+  const ends = {}, ranges = new Map(), inside = []
+  for (const [tag, close, kind, side, edge, words] of xml.matchAll(/<(\/?)w:(moveFrom|moveTo)(?:\s(?:[^>]*[^/>])?)?>|<w:move(From|To)Range(Start|End)\s[^>]*>|<w:(?:t|delText)(?:\s[^>]*)?>([^<]+)</g)) {
+    const named = name => tag.match(new RegExp(` w:${name}="([^"]*)"`))?.[1]
+    if (kind) { if (close) inside.pop(); else inside.push(kind.slice(4)) }
+    else if (edge === 'Start') { const range = (ends[named('name')] ||= {}); range[side] = ''; ranges.set(side + named('id'), [range, side]) }
+    else if (edge) ranges.delete(side + named('id'))
+    else for (const [range, at] of ranges.values()) if (inside.includes(at)) range[at] += words
+  }
+  for (const [range, at] of ranges.values()) range[at] += ' (no end)'
+  return Object.values(ends).map(({ From = '(nowhere)', To = '(nowhere)' }) => From + ' > ' + To).sort()
+}
+
 /** The file as text, for exact comparison; what is written differently but means the same reads the same. */
 export async function story(bytes) {
   const zip = await JSZip.loadAsync(bytes), read = async name => (await zip.file(name)?.async('string')) || ''
@@ -417,7 +499,7 @@ export async function story(bytes) {
     const ends = []
     let out = '', kind = ''
     const say = (words, next = within.at(-1) || '') => { if (kind !== next) out += (kind && '}') + (next && next + '{'); kind = next; out += words }
-    const within = [], who = tag => attr(tag, 'w:author') + ' ' + attr(tag, 'w:date')
+    const within = [], who = tag => attr(tag, 'w:author').replaceAll('&gt;', '>') + ' ' + attr(tag, 'w:date')
     let rowOf = ''
     let mark = ''
     const read = xml.replace(/<w:pPrChange [^>]*(?:\/>|>(?:<w:pPr>[^]*?<\/w:pPr>|<w:pPr\/>)?<\/w:pPrChange>)/g, '').replace(/<mc:Fallback>[^]*?<\/mc:Fallback>|<w:pPr>[^]*?<\/w:pPr>|<w:rPr>[^]*?<\/w:rPr>|<w:sectPr[ >][^]*?<\/w:sectPr>/g, part => part.startsWith('<w:pPr') ? (part.match(/<w:framePr [^>]*>/)?.[0].replace('w:framePr', 'w:framed') || '') + (part.match(/<w:(?:ins|del|moveFrom|moveTo) [^>]*>/g) || []).join('').replace(/w:(?:ins|moveTo) /g, 'w:markOf w:kind="ins" ').replace(/w:(?:del|moveFrom) /g, 'w:markOf w:kind="del" ') + (part.includes('<w:sectPr') ? '<w:lastOfSection/>' : '') : '')
@@ -428,7 +510,11 @@ export async function story(bytes) {
       if (rowOf) { if (/^w:(?:ins|del)$/.test(name)) say(`(row ${name.slice(2)} ${who(tag)})`, ''); continue }
       const change = name.match(/^(\/?)w:(ins|del|moveFrom|moveTo)$/)
       if (change?.[1]) within.pop()
-      else if (change) { if (!tag.includes('/>')) within.push((within.at(-1) || '') + (/^(?:del|moveFrom)$/.test(change[2]) ? 'del ' : 'ins ') + who(tag)) }
+      else if (change) {
+        const around = within.at(-1) || '', gone = /^(?:del|moveFrom)$/.test(change[2])
+        // Added and then deleted reads the same whichever of the two stands inside the other.
+        if (!tag.includes('/>')) within.push(!gone && around.startsWith('del ') ? 'ins ' + who(tag) + around : around + (gone ? 'del ' : 'ins ') + who(tag))
+      }
       else if (name === 'w:t' || name === 'w:delText') { if (words) say(decode(words), name === 'w:delText' ? within.at(-1) || kind : undefined) }
       else if (name === 'pic:pic') say('[picture]')
       else if (/^w:(?:foot|end)noteRef$/.test(name)) say('#')
@@ -452,10 +538,11 @@ export async function story(bytes) {
     for (const [, id, xml] of (await read(`word/${kind}s.xml`)).matchAll(new RegExp(`<w:${kind} [^>]*w:id="(-?\\d+)"[^>]*>([^]*?)</w:${kind}>`, 'g'))) notes[kind[0] + id] = text(xml).trim()
   }
   const xml = await read('word/document.xml'), evenAndOdd = /<w:evenAndOddHeaders\/>/.test(await read('word/settings.xml')), shown = {}, sections = []
+  const saidIn = async name => { const part = await read(name); return text(part).replace(/¶+$/, '') + (part.includes('w:val="double"') ? '(line)' : '') }
   // The first section has nothing to run on from.
   // Word itself puts an empty paragraph after a table that ends a header, so empty ones at the end do not count.
   for (const [, properties] of xml.matchAll(/<w:sectPr[ >]([^]*?)<\/w:sectPr>/g)) {
-    for (const [ref, kind] of properties.matchAll(/<w:(header|footer)Reference\s[^>]*>/g)) shown[`${kind} ${attr(ref, 'w:type')}`] = text(await read(rels[attr(ref, 'r:id')])).replace(/¶+$/, '')
+    for (const [ref, kind] of properties.matchAll(/<w:(header|footer)Reference\s[^>]*>/g)) shown[`${kind} ${attr(ref, 'w:type')}`] = await saidIn(rels[attr(ref, 'r:id')])
     const inUse = key => key.endsWith('default') || (key.endsWith('even') ? evenAndOdd : /<w:titlePg\/>/.test(properties))
     const [paper, numbers] = ['pgSz', 'pgNumType'].map(name => properties.match(new RegExp(`<w:${name} [^>]*>`))?.[0] || '')
     const own = { paper: `${attr(paper, 'w:w')} ${attr(paper, 'w:h')}`, first: /<w:titlePg\/>/.test(properties), numbers: [attr(numbers, 'w:start'), attr(numbers, 'w:fmt') || 'decimal', attr(numbers, 'w:chapStyle')].join(' ') }

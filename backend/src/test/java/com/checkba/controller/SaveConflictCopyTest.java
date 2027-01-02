@@ -349,6 +349,34 @@ class SaveConflictCopyTest {
         assertEquals("text", differences.get(0).get("kind"));
     }
 
+    @Test void noneSendsASaveWithoutTheMailMergeSettingsToACopy() throws Exception {
+        try (var d = new org.apache.poi.xwpf.usermodel.XWPFDocument(new java.io.ByteArrayInputStream(doc(CONTRACT))); var out = new java.io.ByteArrayOutputStream()) {
+            d.getSettings().setUpdateFields();      // makes POI write the part
+            d.write(out);
+            var merged = new java.io.ByteArrayOutputStream();
+            try (var in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(out.toByteArray())); var zip = new java.util.zip.ZipOutputStream(merged)) {
+                for (java.util.zip.ZipEntry entry; (entry = in.getNextEntry()) != null; ) {
+                    zip.putNextEntry(new java.util.zip.ZipEntry(entry.getName()));
+                    byte[] part = in.readAllBytes();
+                    if (entry.getName().equals("word/settings.xml")) part = new String(part, StandardCharsets.UTF_8).replaceFirst("(<(\\w+):settings[^>]*>)", "$1<$2:mailMerge/>").getBytes(StandardCharsets.UTF_8);
+                    zip.write(part);
+                }
+            }
+            docs.put("docx:letters", merged.toByteArray());
+        }
+        Files.write(document, doc("letters"));
+        var response = save(CONTRACT, sha("letters"), "editor-a", "1", "none", null);
+        assertEquals("letters", read(), "the original is not overwritten");
+        assertArrayEquals(doc(CONTRACT), Files.readAllBytes(copies.get(0)));
+        assertTrue(String.valueOf(response.getBody().get("textLoss")).contains("mailMerge"), String.valueOf(response.getBody()));
+        // lost words do not hide it: the editor goes by the kinds listed
+        response = save(EDITED, sha("letters"), "editor-b", "1", "none", null);
+        @SuppressWarnings("unchecked") var both = (List<Map<String, Object>>) ((Map<String, Object>) response.getBody().get("textLoss")).get("differences");
+        assertEquals("mailMerge", both.get(0).get("kind"));
+        assertEquals("text", both.get(1).get("kind"), both.toString());
+        assertTrue(both.size() <= 3, both.toString());
+    }
+
     @Test void noneSendsTheUsersOwnEditsToACopyToo() throws Exception {
         // Without a baseline nothing tells the user's edits from the engine's: any difference is kept aside.
         Files.write(document, doc(CONTRACT));

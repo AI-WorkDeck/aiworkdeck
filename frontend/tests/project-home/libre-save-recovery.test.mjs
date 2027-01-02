@@ -97,6 +97,26 @@ test('a refused save with a copy offers it in the bar, asks once when the user s
   } finally { delete globalThis.showDialog }
 })
 
+test('a copy with an empty picture frame is said to perhaps not open in Word, by every way to save (dev-board#3237)', async () => {
+  const copy = new Uint8Array([1]), asked = [], warning = ' editor.openLoss.copyMayNotOpen'
+  globalThis.showDialog = async options => { asked.push(options.content); return {} }
+  try {
+    for (const reason of ['emptyPicture', undefined]) for (const save of ['autoSave', 'retrySave', 'flushSave', 'saveCopyAs', 'saveProtectedCopy']) {
+      const vm = makeVm({ executor: { executeCommand: async () => ({ success: false, code: 'DOCX_INVALID_XML', message: 'DOCX_INVALID_XML', copy, reason }) }, $t: key => key, saveOfficeRecoveryCopy: async () => true })
+      Object.defineProperty(vm, 'localContentSaveText', { get: vm.saveText })
+      if (save === 'saveProtectedCopy') Object.assign(vm, { legacyImport: true, legacyProtected: 'docx' })
+      asked.length = 0
+      await vm[save](); await tick()
+      assert.equal(vm.saveText().endsWith(warning), !!reason, save + ': ' + vm.saveText())
+      for (const said of asked) assert.equal(said.endsWith(warning), !!reason, save)
+    }
+  } finally { delete globalThis.showDialog }
+  const { readdirSync } = await import('node:fs'), locales = new URL('../../src/locales/', import.meta.url)
+  for (const locale of readdirSync(locales).filter(name => /^[a-z]{2}-[A-Z]{2}$/.test(name))) {
+    assert.match((await import(new URL(locale + '/editor.js', locales).href)).default.openLoss.copyMayNotOpen, /Word/, locale)
+  }
+})
+
 test('a refused save without a copy says to copy the new text out, also when leaving', async () => {
   const answer = { success: false, code: 'DOCX_INVALID_XML', message: 'DOCX_INVALID_XML' }
   const vm = makeVm({ executor: { executeCommand: async () => answer }, $t: (key, params) => key + (params?.reason ? ':' + params.reason : '') })

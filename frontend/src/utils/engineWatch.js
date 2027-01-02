@@ -6,11 +6,25 @@
 // never asked. Time is counted in ticks, so a computer that slept or a page the browser slowed down adds at most one.
 import { actionBudgetMs, DEFAULT_ACTION_BUDGET_MS } from '../composables/zetaOfficeRelay.js'
 
-export const WATCH_TICK_MS = 5000
+export const WATCH_TICK_MS = 1000
+/** What one tick counts at most: the night a computer slept is not silence. */
+const COUNT_MAX_MS = 1500
 /** Silent this long: one small question, so a key that changed nothing does not look like a stop. */
-export const STALL_ASK_MS = 10000
-/** Nothing is taken for stopped earlier than this. Measured: see ref/doc-editor/engine-heap.md. */
-export const STALL_MIN_MS = 60000
+export const STALL_ASK_MS = 2000
+/** From here on "saved" is not said any more; from STALL_TELL_MS on, or later on a slow file, the user is told. */
+export const STALL_DOUBT_MS = 3000
+export const STALL_TELL_MS = 10000
+/** Telling asks for less than giving up does: it goes away by itself when the engine was only slow. */
+export const STALL_TELL_FACTOR = 2
+/** Still nothing: the notice adds that the user can close the file and open it again. */
+export const STALL_CLOSE_MS = 60000
+/**
+ * Only silence is taken for a stop, and not earlier than this: opening again loses what was not saved, and a long file
+ * can be silent for three minutes and come back. A crash is reported, and opened again at once.
+ */
+export const STALL_MIN_MS = 300000
+/** Opening again after a stop or a crash, and nothing moves: there is nothing typed to lose, so once more sooner. */
+export const REOPEN_MIN_MS = 60000
 /** The engine answers nothing while it opens or exports the file; other work on the same file is of that order. */
 export const STALL_WORK_FACTOR = 4
 /** Closing asks sooner: the answer is the user's, and staying loses nothing. */
@@ -26,7 +40,7 @@ export function createEngineWatch({ now = Date.now } = {}) {
   const owes = () => settled < given
   const count = () => {
     const at = now()
-    if (owes()) silent += Math.max(0, Math.min(at - last, WATCH_TICK_MS * 1.5))
+    if (owes()) silent += Math.max(0, Math.min(at - last, COUNT_MAX_MS))
     last = at
   }
   const heard = () => {
@@ -63,8 +77,12 @@ export function createEngineWatch({ now = Date.now } = {}) {
     silentMs: () => (owes() ? silent : 0),
     /** The longest wait for an answer that did end: this file does keep the engine that busy. A stop never ends, so never counts. */
     longestMs: () => longest,
+    /** How long a question has waited by now. A key alone asks nothing. */
+    waitedMs: () => (owes() && before !== null ? silent - before : 0),
     /** The longest wait the work in hand may take. */
     allowMs: () => Math.max(0, ...asked.map(c => c.ms)),
+    /** The same for the one command the engine is at: it works in order, so what waits behind it explains no silence. */
+    inHandMs: () => asked[0]?.ms || 0,
     tick: count,
   }
 }

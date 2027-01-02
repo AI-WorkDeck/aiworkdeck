@@ -27,7 +27,7 @@ const ctx = vm.createContext({ setTimeout: timer, clearTimeout, Promise, Date, J
 vm.runInContext(moduleSlice('const ENGINE_HEAP_HARD_AT', '\n}\n'), ctx)
 if (!vm.runInContext('typeof IME_LOST_END_MS !== "undefined"', ctx)) vm.runInContext(moduleSlice('const IME_LOST_END_MS', '\n'), ctx)
 const methods = vm.runInContext('({' + ['engineHeapPolicy', 'scheduleEngineHeapCheck', 'checkEngineHeap', 'watchEngineHeap', 'engineRenewBlocked', 'imeComposingNow',
-  'renewAtCeiling', 'finishCeilingRenew', 'afterEngineRenewed', 'currentRevisionView', 'noteViewPosition', 'onGuestProcessGone',
+  'renewAtCeiling', 'finishCeilingRenew', 'afterEngineRenewed', 'lostWordsSentences', 'currentRevisionView', 'noteViewPosition', 'onGuestProcessGone',
   'forgetTextLossCopy', 'dropSaveStateOfLostEngine', 'dropBaselineVerdict'].map(body).join(',\n') + '})', ctx)
 ctx.uni = { showToast() {} }
 

@@ -5,9 +5,9 @@
     <view class="prb-main">
       <view class="prb-dot"></view>
       <text class="prb-text">{{ $t('revision.bannerCount', { count: items.length }) }}</text>
-      <text class="prb-link" @tap="expanded = !expanded">{{ expanded ? $t('revision.collapse') : $t('revision.review') }}</text>
+      <text class="prb-link" @tap="listShown ? expanded = false : showList()">{{ listShown ? $t('revision.collapse') : $t('revision.review') }}</text>
     </view>
-    <view v-if="expanded" class="prb-list">
+    <view v-if="listShown" class="prb-list">
       <view v-for="r in items" :key="r.id" class="prb-item">
         <view class="prb-head">
           <text class="prb-source">{{ $t('revision.source', { source: sourceLabel(r.source) }) }}</text>
@@ -44,6 +44,8 @@ export default {
     // 编辑器的 executeCommand(action, params)；文档未就绪或只读时为 null，接受按钮不可用
     executor: { type: Function, default: null },
   },
+  // the row above the document this bar sits in; the list needs it opened
+  inject: { editorNotices: { default: null } },
   data() {
     return { expanded: false, busy: false, stopRefresh: null }
   },
@@ -51,6 +53,7 @@ export default {
     items() {
       return forFile(pendingRevisionsOf(this.projectId), this.fileId)
     },
+    listShown() { return this.expanded && (!this.editorNotices || this.editorNotices.open) },
     focusRequest() {
       return pendingRevisionStore.focusRequest
     },
@@ -76,11 +79,12 @@ export default {
       }
       return source
     },
+    showList() { this.expanded = true; this.editorNotices?.show() },
     consumeFocusRequest() {
       const req = this.focusRequest
       if (!req || this.fileId == null || String(req.fileId) !== String(this.fileId)) return
       if (Date.now() - Number(req.at || 0) > 60000) { clearRevisionFocus(); return }
-      this.expanded = true
+      this.showList()
       if (!req.autoApply) { clearRevisionFocus(); return }
       const target = req.revisionId
         ? this.items.find(r => String(r.id) === String(req.revisionId))
@@ -98,7 +102,7 @@ export default {
         const res = await acceptRevision(r, this.executor)
         if (res.ok) this.toast(this.$t('revision.applied'))
         else if (res.stale) this.toast(this.$t('revision.staleHint'))
-        else if (res.mismatch) { this.expanded = true; this.toast(this.$t('revision.noMatch', { index: res.mismatchIndex + 1 })) }
+        else if (res.mismatch) { this.showList(); this.toast(this.$t('revision.noMatch', { index: res.mismatchIndex + 1 })) }
         else if (res.applied > 0) this.toast(this.$t('revision.partial', { done: res.applied, total: res.total, message: res.message || '' }))
         else this.toast(this.$t('revision.failed', { message: res.message || '' }))
       } catch (e) {
