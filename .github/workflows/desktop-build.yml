@@ -474,7 +474,8 @@ jobs:
           # §4.1 与 backend-service.js javaLaunchArgs) — catches runtime/JRE/
           # signing breakage that packaging alone cannot. (Cannot be tested on
           # SIP-disabled dev machines: JDK-8326663.)
-          export AWD_BACKEND_ACCESS_TOKEN="$(node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("hex"))')"
+          # This start reaches nothing outside the runner: local addresses and the access token
+          settings="$(node "$GITHUB_WORKSPACE/scripts/testing/local-backend.mjs" --env 9696)" && eval "$settings"
           mkdir -p "$RUNNER_TEMP/awd-home"
           cd desktop/bundled/mac-arm64/backend
           ../jre/bin/java \
@@ -593,7 +594,8 @@ jobs:
         run: |
           # split 布局直启（相对路径 + 引号防 MSYS 路径转换与 bash glob 展开；
           # 通配符由 JVM 自己展开，分隔符 Windows 用分号）
-          export AWD_BACKEND_ACCESS_TOKEN="$(node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("hex"))')"
+          # This start reaches nothing outside the runner: local addresses and the access token
+          settings="$(node "$GITHUB_WORKSPACE/scripts/testing/local-backend.mjs" --env 9696)" && eval "$settings"
           mkdir -p "$RUNNER_TEMP/awd-home"
           cd desktop/bundled/win-x64/backend
           ../jre/bin/java.exe \

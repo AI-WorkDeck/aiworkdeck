@@ -10,7 +10,7 @@
 现在一律用 `AWD_HOME`（见 eng-infra.md「隔离实例：AWD_HOME」），不要再拼 `CFFIXED_USER_HOME` / `JAVA_TOOL_OPTIONS` 那套。
 ② 模拟断网别只给 JVM `-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=1`：`SystemProxyRefresher` 每 60 秒把代理属性改回
 机器真实系统代理（日志「检测到系统代理已变更 … 已就地更新」），之后请求真的出网、拿回 401 被分类成非网络错误，
-看起来像「断网提示没生效」。要加 `--network.proxy.auto-refresh=false`。
+看起来像「断网提示没生效」。要加 `--network.proxy.auto-refresh=false`。测试平时就不该出网：桌面壳的环境用 `localOnlyEnv()`（见 backend-tests.md「测试后端只连本机」）。
 ③ 主检出 `frontend/node_modules` 若是 `npm ci --ignore-scripts`/手工装的，uni-h5 的 scroll-view 空判补丁（6.5.3）没打上，
 `dev:h5` 控制台常驻 `setting 'scrollTop'` + 未处理 rejection，app-e2e 末尾护栏判死；判据 `grep -c` 三个锚点是否已 guarded，
 处置直接跑 `node frontend/scripts/patch-uni-h5-scrollview.mjs`。

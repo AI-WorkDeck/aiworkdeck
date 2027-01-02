@@ -3,24 +3,32 @@
 
 package com.checkba.service.site;
 
+import com.checkba.service.account.AccountService;
+import com.checkba.service.ai.PluginMarketService;
+import com.checkba.service.ai.PluginRevocationService;
+import com.checkba.service.ai.PluginService;
 import com.checkba.service.market.MarketPurchaseGate;
 import com.checkba.service.mobile.MobileRelayClientService;
 import com.checkba.service.pack.NativePackService;
 import com.checkba.service.pack.PackProperties;
-import com.checkba.version.OfficialCloudEndpoint;
+import com.checkba.testsupport.LocalAddressesEnvironmentPostProcessor;
+import com.checkba.version.OfficialCloudService;
 import org.mockito.Mockito;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -48,7 +56,7 @@ final class SiteProbe {
                 environment.getProperty("security.license.dir"), table,
                 Boolean.parseBoolean(environment.getProperty("ai.account.legacy-install", "false")));
         sites.setEnvironment(environment);
-        gate = new MarketPurchaseGate(null, null);
+        gate = new MarketPurchaseGate(Mockito.mock(AccountService.class), null);
         ReflectionTestUtils.setField(gate, "sites", sites);
         packs = new NativePackService(binder.bindOrCreate("ai.packs", PackProperties.class), "", "0.98.0");
         ReflectionTestUtils.setField(packs, "siteProfileService", sites);
@@ -71,6 +79,10 @@ final class SiteProbe {
         StandardEnvironment environment = new StandardEnvironment();
         environment.getPropertySources().replace(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
                 new SystemEnvironmentPropertySource(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, env));
+        // Like an installed app: the local addresses of the tests and the check only when asked for
+        environment.getPropertySources().addFirst(new MapPropertySource("probe", Map.of(
+                LocalAddressesEnvironmentPostProcessor.DEFAULTS, variables.getOrDefault("AWD_TEST_LOCAL_ADDRESSES", "false"),
+                LocalAddressesEnvironmentPostProcessor.SWITCH, variables.getOrDefault("AWD_TEST_LOCAL_ONLY", "false"))));
         SpringApplication app = new SpringApplication(Nothing.class);
         app.setWebApplicationType(WebApplicationType.NONE);
         app.setLogStartupInfo(false);
@@ -96,6 +108,20 @@ final class SiteProbe {
         }
     }
 
+    /** Where the app reads the list of withdrawn plugins, which it does by itself at every start. */
+    List<String> readsOfTheWithdrawnPlugins() {
+        List<String> read = new ArrayList<>();
+        PluginMarketService market = new PluginMarketService(environment.getProperty("ai.plugins.registry-url"), "", "plugins", null, gate) {
+            @Override
+            protected String httpGet(String url) {
+                read.add(url);
+                return "[]";
+            }
+        };
+        new PluginRevocationService(market, Mockito.mock(PluginService.class)).sync();
+        return read;
+    }
+
     Map<String, String> addresses() {
         Map<String, String> out = new TreeMap<>();
         String account = sites.baseUrl();
@@ -106,10 +132,12 @@ final class SiteProbe {
         out.put("revoked", String.valueOf((Object) ReflectionTestUtils.invokeMethod(packs, "packsRevokedUrl")));
         out.put("packs", String.valueOf((Object) ReflectionTestUtils.invokeMethod(packs, "packBaseUrls")));
         out.put("statistics", sites.statisticsAddress(null));
-        out.put("feedback", sites.profile().feedbackIngestUrl());
-        out.put("case library", String.valueOf(OfficialCloudEndpoint.resolve(environment.getProperty("cloud.collab.base-url", ""), account)));
+        out.put("feedback", sites.feedbackAddress());
+        out.put("case library", String.valueOf(new OfficialCloudService(environment.getProperty("cloud.collab.base-url", ""), account,
+                null, null, null, sites).officialBaseUrl()));
         MobileRelayClientService relay = Mockito.mock(MobileRelayClientService.class, Mockito.CALLS_REAL_METHODS);
         ReflectionTestUtils.setField(relay, "configuredBaseUrl", environment.getProperty("mobile.relay.base-url", ""));
+        ReflectionTestUtils.setField(relay, "localMode", Boolean.parseBoolean(environment.getProperty("security.local-mode", "false")));
         out.put("relay", String.valueOf((Object) ReflectionTestUtils.invokeMethod(relay, "relayBaseUrl", account)));
         return out;
     }

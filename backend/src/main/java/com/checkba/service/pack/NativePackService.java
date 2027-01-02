@@ -1978,17 +1978,7 @@ public class NativePackService {
 
     /** D37：封禁表若是某个站点的默认地址，跟当前站走；自定义地址原样用。 */
     String packsRevokedUrl() {
-        if (siteProfileService == null) return props.getRevokedUrl();
-        String configured = siteProfileService.address("ai.packs.revoked-url", props.getRevokedUrl());
-        if (configured == null || configured.isBlank()) return configured;
-        for (com.checkba.service.site.SiteProfile site : siteProfileService.availableSites()) {
-            String registry = site.registryBaseUrl();
-            if (registry != null && !registry.isBlank() && configured.equals(trimSlash(registry) + "/packs/revoked")) {
-                String current = siteProfileService.profile().registryBaseUrl();
-                return current == null || current.isBlank() ? "" : trimSlash(current) + "/packs/revoked";
-            }
-        }
-        return configured;
+        return siteProfileService == null ? props.getRevokedUrl() : siteProfileService.revokedPacksAddress(props.getRevokedUrl());
     }
 
     /** 小体量 GET（manifest / sig / 封禁表）；非 200 抛 IOException */

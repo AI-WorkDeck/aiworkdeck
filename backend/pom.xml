@@ -14,6 +14,9 @@
     <name>backend</name>
     <description>Backend for Checkba</description>
     <properties>
+        <!-- Tests reach only this computer: a backend with an address elsewhere does not start, the system proxy is not
+             used, and only localhost can be looked up (LocalOnlyTestJvmTest fails the build without it). -->
+        <test.local-only.args>-Dawd.test.local-only=true -Djava.net.useSystemProxies=false -Djdk.net.hosts.file=${project.basedir}/../scripts/testing/loopback-hosts -Dh2.bindAddress=127.0.0.1</test.local-only.args>
         <!-- The brand to build: AWD_BRAND_DIR (profile "brand"), else the default brand. -->
         <awd.brand.dir>${awd.brand.default.dir}</awd.brand.dir>
         <awd.brand.default.dir>${project.basedir}/../brand/aiworkdeck</awd.brand.default.dir> <!-- brand-ok: the default brand -->
@@ -143,6 +146,11 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency> <!-- NoProxyInTests -->
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-launcher</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -509,7 +517,7 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-failsafe-plugin</artifactId>
                     <configuration>
-                        <argLine>-Xmx7g -Duser.home=${project.build.directory}/test-home -Dfiles.ai-blocked.enabled=true</argLine>
+                        <argLine>-Xmx7g -Duser.home=${project.build.directory}/test-home -Dfiles.ai-blocked.enabled=true ${test.local-only.args}</argLine>
                     </configuration>
                 </plugin>
             </plugins>
@@ -527,7 +535,7 @@
                     <!-- 2026-11-28: desktop-profile tests default every data path to the data folder in ${user.home}; a local run
                          used the owner's real home and refreshed their account against production. Every test JVM gets an
                          isolated home under target/ (TestHomeIsolationTest fails the build without it). -->
-                    <argLine>-Xmx7g -Duser.home=${project.build.directory}/test-home -Dfiles.ai-blocked.enabled=true</argLine>
+                    <argLine>-Xmx7g -Duser.home=${project.build.directory}/test-home -Dfiles.ai-blocked.enabled=true ${test.local-only.args}</argLine>
                 </configuration>
             </plugin>
 

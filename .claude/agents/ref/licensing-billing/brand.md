@@ -26,3 +26,8 @@
   运维覆盖的结果必须与 0.97.2 一致：`SiteOverridesTest`（录制自 v0.97.2）；切站等于重新启动：`SiteSwitchAddressesTest`。
   账户地址或站点被写死时用户仍可切站（写死的正好是起始站点）：`site.json` 的 `insteadOf` 记下当时写死的值，重启后只要它没变就以用户的
   选择为准，否则写死的优先，与 0.97.2 相同（`SiteSwitchSequencesTest`）。
+- **桌面端的账户地址指到品牌不认识的服务器时，其余服务不退回官方地址**（`SiteProfileService.unknownServer`，判据 `BrandConfig.declaredSiteOf` 为空，它认账户地址、官网及其别名、`web.altHosts` 的附加域名和官方云端）：
+  手机同步、案件库、反馈上传、使用统计、插件与技能目录、安装包目录及撤销名单，没单独设地址的一律关闭，启动日志每项写一行「没有设置，已关闭」，
+  其他功能照常；单独设了的照设的连。只在站点表里改了某站的账户地址时，几个目录算在那台服务器的 `/api/registry` 下。地址为空就是「没有这项服务」，
+  新加随站点走的地址时，在 `OwnServices.ALL` 加一项，并让使用处把空地址当作关闭。服务器部署（非 local-mode）不受影响，品牌文件里写明的服务器都算认识。
+  守着的测试：`UnknownAccountServerTest`、`SiteOverridesTest`（与 0.97.2 的第二处有意差别）。

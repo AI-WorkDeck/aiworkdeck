@@ -3,6 +3,7 @@
 // Source Electron smoke; build H5/editor/backend first and supply local LOWA assets.
 // Uses a fresh HOME, profile, H2/storage and ports. No account or paid model calls.
 import { ownedFetch, tokenPublication } from '../_lib/owned-shell.mjs'
+import { localOnlyEnv } from '../../../scripts/testing/local-backend.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -63,7 +64,7 @@ const cmdFile=path.join(run,'command.json');let last='';fs.watchFile(cmdFile,{in
 `)
 const log = fs.openSync(path.join(run, 'electron.log'), 'w')
 const electron = path.join(root, 'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
-const isolatedEnv = { ...process.env, HOME: home, JAVA_TOOL_OPTIONS: `-Duser.home=${home}`, SPRING_PROFILES_ACTIVE: 'desktop',
+const isolatedEnv = { ...process.env, HOME: home, ...localOnlyEnv(`-Duser.home=${home}`), SPRING_PROFILES_ACTIVE: 'desktop',
   STORAGE_LOCAL_ROOT_PATH: path.join(home, 'storage'),
   SPRING_DATASOURCE_URL: `jdbc:h2:file:${home}/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE`,
   CHECKBA_BACKEND_PORT: String(backendPort), CHECKBA_PPTX_PORT: String(servicePorts[0]), CHECKBA_MINERU_PORT: String(servicePorts[1]), CHECKBA_KOKORO_PORT: String(servicePorts[2]), CHECKBA_ASR_PORT: String(servicePorts[3]),

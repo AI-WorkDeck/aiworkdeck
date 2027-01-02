@@ -80,7 +80,14 @@ public class OfficialCloudService {
 
     /** 官方案件库地址；null = 本站暂不提供（国际站）。 */
     public String officialBaseUrl() {
-        return OfficialCloudEndpoint.resolve(configuredBaseUrl, siteProfileService == null ? accountBaseUrl : siteProfileService.baseUrl());
+        return caseLibraryOf(siteProfileService == null ? accountBaseUrl : siteProfileService.baseUrl());
+    }
+
+    /** null = 没有官方案件库。账户在品牌不认识的服务器上、案件库又没单独设地址时也没有，不去连默认站点的。 */
+    private String caseLibraryOf(String account) {
+        if ((configuredBaseUrl == null || configuredBaseUrl.isBlank())
+                && siteProfileService != null && siteProfileService.unknownServer(account)) return null;
+        return OfficialCloudEndpoint.resolve(configuredBaseUrl, account);
     }
 
     public boolean available() {
@@ -124,7 +131,7 @@ public class OfficialCloudService {
 
     private CloudConnection connect(Long userId, boolean reconnect) {
         AccountService.ConnectionSnapshot snapshot = accountService.connectionSnapshot();
-        String base = OfficialCloudEndpoint.resolve(configuredBaseUrl, snapshot.baseUrl());
+        String base = caseLibraryOf(snapshot.baseUrl());
         if (userId == null) {
             throw new VersionException("connectOfficial 缺少本机用户 id");
         }
@@ -228,7 +235,7 @@ public class OfficialCloudService {
             if (!name.equals(accountService.currentDisplayNameOrNull())) return;
             snapshot = accountService.connectionSnapshot();
         }
-        String base = OfficialCloudEndpoint.resolve(configuredBaseUrl, snapshot.baseUrl());
+        String base = caseLibraryOf(snapshot.baseUrl());
         if (base == null) return;
         CloudConnection existing = connectionRepository.findFirstByUserIdAndServerUrl(userId, base).orElse(null);
         if (existing == null || name.equals(existing.getDisplayName())) return;

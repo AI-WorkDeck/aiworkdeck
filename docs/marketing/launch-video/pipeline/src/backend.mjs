@@ -8,6 +8,7 @@
 import { spawn, execSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { localOnlyEnv } from '../../../../../scripts/testing/local-backend.mjs'
 import { BACKEND_DIR, OUT_DIR } from './config.mjs'
 
 function findJar() {
@@ -112,7 +113,7 @@ export async function startIsolatedBackend({ port, tag = 'run' }) {
 
   const logPath = path.join(home, 'backend.log')
   const logStream = fs.createWriteStream(logPath)
-  const child = spawn(javaBin, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(javaBin, args, { cwd, env: { ...process.env, ...localOnlyEnv() }, stdio: ['ignore', 'pipe', 'pipe'] })
   child.stdout.pipe(logStream)
   child.stderr.pipe(logStream)
 

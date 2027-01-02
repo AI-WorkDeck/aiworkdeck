@@ -6,6 +6,7 @@
 // 不碰用户的生产实例：Electron/后端的 home、userData、端口全部在临时目录（同 office-interaction-latency.mjs）。
 // 先构建本树的 H5、zetaoffice（含 LOWA 资源与 cjk* 字体）与后端 JAR；JAVA_HOME 指向 JDK 21。
 import { ownedFetch, tokenPublication } from '../_lib/owned-shell.mjs'
+import { localOnlyEnv } from '../../../scripts/testing/local-backend.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -61,7 +62,7 @@ require(path.join(root,'desktop/main/main.js'));
 const cmdFile=path.join(run,'command.json');let last='';fs.watchFile(cmdFile,{interval:100},()=>{const s=fs.readFileSync(cmdFile,'utf8');if(s===last)return;last=s;const c=JSON.parse(s);if(c.quit){fs.unwatchFile(cmdFile);app.quit()}else if(c.anim){const {BrowserWindow}=require('electron');const [a,b]=c.anim;let i=0;const n=20;const t=setInterval(()=>{i++;const w=Math.round(a[0]+(b[0]-a[0])*i/n),h=Math.round(a[1]+(b[1]-a[1])*i/n);for(const x of BrowserWindow.getAllWindows())x.setContentSize(w,h);if(i>=n)clearInterval(t)},15)}else if(c.size){const {BrowserWindow}=require('electron');for(const w of BrowserWindow.getAllWindows())w.setContentSize(c.size[0],c.size[1])}else if(c.path)app.emit('open-file',{preventDefault(){}},c.path)});
 `)
 const env = Object.fromEntries(['PATH', 'LANG', 'LC_ALL', 'JAVA_HOME', 'TMPDIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]))
-Object.assign(env, { HOME: home, JAVA_TOOL_OPTIONS: `-Duser.home=${home}`, SPRING_PROFILES_ACTIVE: 'desktop', STORAGE_LOCAL_ROOT_PATH: path.join(home, 'storage'), SPRING_DATASOURCE_URL: `jdbc:h2:file:${home}/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE`, CHECKBA_BACKEND_PORT: String(backendPort), CHECKBA_PPTX_PORT: String(ports[0]), CHECKBA_MINERU_PORT: String(ports[1]), CHECKBA_KOKORO_PORT: String(ports[2]), CHECKBA_ASR_PORT: String(ports[3]), CHECKBA_UPDATE_MANIFEST_URL: `http://127.0.0.1:${cdpPort}/updates-disabled`, AIWORKDECK_DESKTOP_DEV: '0' })
+Object.assign(env, { HOME: home, ...localOnlyEnv(`-Duser.home=${home}`), SPRING_PROFILES_ACTIVE: 'desktop', STORAGE_LOCAL_ROOT_PATH: path.join(home, 'storage'), SPRING_DATASOURCE_URL: `jdbc:h2:file:${home}/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE`, CHECKBA_BACKEND_PORT: String(backendPort), CHECKBA_PPTX_PORT: String(ports[0]), CHECKBA_MINERU_PORT: String(ports[1]), CHECKBA_KOKORO_PORT: String(ports[2]), CHECKBA_ASR_PORT: String(ports[3]), CHECKBA_UPDATE_MANIFEST_URL: `http://127.0.0.1:${cdpPort}/updates-disabled`, AIWORKDECK_DESKTOP_DEV: '0' })
 assert.ok(env.JAVA_HOME, 'JAVA_HOME must select JDK 21')
 // Production serves cjk* fonts next to editor.html; without them CJK text takes
 // the fallback path and every timing inflates (seen 5x on xlsx).

@@ -4,7 +4,7 @@
 # fixtures/marketing-demo — 产品截图用的在线广场夹具
 
 `frontend/tests/marketing-screenshots/run.mjs` 在本机静态服务里把这两份 JSON 当作在线广场注册表返回，
-后端用 `AI_SKILLS_REGISTRYURL` / `AI_PLUGINS_REGISTRYURL` 指过来，截图不依赖官网实时数据（下载数、上架条目会变）。
+后端用 `AI_SKILLS_REGISTRY_URL` / `AI_PLUGINS_REGISTRY_URL` 指过来，截图不依赖官网实时数据（下载数、上架条目会变）。
 
 | 文件 | 内容 |
 |---|---|

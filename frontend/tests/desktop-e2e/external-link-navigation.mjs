@@ -9,6 +9,7 @@
 //   JAVA_HOME=<jdk21> node frontend/tests/desktop-e2e/external-link-navigation.mjs
 // 可用 AWD_E2E_BACKEND_JAR 指定后端 JAR（默认 backend/target/backend-0.0.1-SNAPSHOT.jar）。
 import { ownedFetch, tokenPublication } from '../_lib/owned-shell.mjs'
+import { localOnlyEnv } from '../../../scripts/testing/local-backend.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import net from 'node:net'
@@ -79,7 +80,7 @@ require(${JSON.stringify(path.join(root, 'desktop/main/main.js'))});
 const log = fs.openSync(path.join(run, 'electron.log'), 'w')
 const javaLog = fs.openSync(path.join(run, 'backend.log'), 'w')
 const electron = path.join(root, 'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
-const env = { ...process.env, AWD_HOME: home, AWD_DISABLE_UPDATES: '1', AI_ACCOUNT_BASE_URL: `http://127.0.0.1:${modelPort}`, AI_MODEL_OPEN_ROUTER_BASE_URL: `http://127.0.0.1:${modelPort}/v1`, SPRING_PROFILES_ACTIVE: 'desktop',
+const env = { ...process.env, ...localOnlyEnv(), AWD_HOME: home, AWD_DISABLE_UPDATES: '1', AI_ACCOUNT_BASE_URL: `http://127.0.0.1:${modelPort}`, AI_MODEL_OPEN_ROUTER_BASE_URL: `http://127.0.0.1:${modelPort}/v1`, SPRING_PROFILES_ACTIVE: 'desktop',
   STORAGE_LOCAL_ROOT_PATH: path.join(home, 'storage'),
   SPRING_DATASOURCE_URL: `jdbc:h2:file:${home}/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE`,
   CHECKBA_BACKEND_PORT: String(backendPort), CHECKBA_PPTX_PORT: String(servicePorts[0]), CHECKBA_MINERU_PORT: String(servicePorts[1]), CHECKBA_KOKORO_PORT: String(servicePorts[2]), CHECKBA_ASR_PORT: String(servicePorts[3]),

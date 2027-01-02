@@ -117,7 +117,7 @@ class StatisticsSiteTest {
         app.setRegisterShutdownHook(false);
         app.setEnvironment(environment);
         app.setAdditionalProfiles(profile);
-        app.run().close();
+        app.run("--awd.test.local-only=false").close(); // the addresses of an installed app
         SiteProfileService sites = new SiteProfileService(Boolean.parseBoolean(environment.getProperty("security.local-mode", "false")),
                 environment.getProperty("ai.account.base-url"), environment.getProperty("ai.account.resolved-site", ""), dir.toString(),
                 Binder.get(environment).bindOrCreate("ai.account", SiteProperties.class), false);

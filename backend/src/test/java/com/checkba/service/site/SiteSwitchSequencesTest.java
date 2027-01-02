@@ -33,6 +33,16 @@ class SiteSwitchSequencesTest {
         Map<String, Map<String, String>> expected = new ObjectMapper().readValue(
                 Path.of("src/test/resources/brand/site-switches.json").toFile(), new TypeReference<>() { });
         expected.keySet().removeIf(order -> order.matches(".*[ic]r.*")); // a switch, then a restart: the next test
+        // One deliberate difference: with the account on a server the brand does not know, what has no address of its own is off
+        int off = 0;
+        for (Map<String, String> state : expected.values()) {
+            if (!state.get("account").equals("http://localhost:3000")) continue;
+            off++;
+            for (String service : new String[]{"relay", "feedback", "plugins", "skills", "revoked"}) state.put(service, "");
+            state.put("case library", "null"); // not there at all
+            state.put("packs", "[]");
+        }
+        assertEquals(14, off);
         assertEquals(expected, new TreeMap<>(current(List.of("i", "ic", "ici", "c", "ci", "cic", "r"))));
     }
 

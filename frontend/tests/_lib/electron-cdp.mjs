@@ -14,6 +14,7 @@
 import { spawn, execSync } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
+import { localOnlyEnv } from '../../../scripts/testing/local-backend.mjs'
 
 // 驱动一个"不在最前面"的窗口时，必须关掉 Chromium 的后台降级。被遮挡/非活动的
 // 窗口一旦被降级，**跟焦点绑定的输入**（mousePressed / mouseReleased / keyDown）
@@ -55,7 +56,7 @@ export const spawnElectron = ({ desktopDir, cdpPort, env, extraArgs = [], mainPa
   const elec = spawn('npx', ['electron', mainPath, '--remote-debugging-port=' + cdpPort,
     '--user-data-dir=' + devProfileDir(cdpPort), ...INPUT_FLAGS, ...extraArgs], {
     cwd: desktopDir,
-    env: { ...process.env, ...env },
+    env: { ...process.env, ...localOnlyEnv(), ...env }, // 壳起的后端不连外部地址，套件自己的假服务地址在后面盖过
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   })

@@ -16,6 +16,7 @@ import org.springframework.core.env.StandardEnvironment;
 
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -67,6 +68,43 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
         } catch (Exception e) {
             // 起不来比站点错更糟。这里不打日志：日志系统此刻尚未初始化
         }
+        closeUnset(environment);
+    }
+
+    /** 账户地址不属于任何站点时，没单独设地址的几项写成空（= 没有这项服务），排在站点的地址之前。 */
+    static final String CLOSED_SOURCE_NAME = "awdClosedServices";
+
+    /**
+     * 账户地址指到品牌不认识的服务器（测试或私有的）时，统计、插件与技能目录、安装包目录没单独设就不连，
+     * 不退回官方地址。单独设了的照设的用：总设置，其次站点表里的（{@code ai.account.sites.<id>.*}）。
+     * 手机同步、案件库、反馈没有写进配置的默认值，由各自的服务按同一条规则关（{@link SiteProfileService#unknownServer}）。
+     */
+    private static void closeUnset(ConfigurableEnvironment environment) {
+        String account = environment.getProperty("ai.account.base-url");
+        if (!Boolean.parseBoolean(environment.getProperty("security.local-mode", "false"))
+                || account == null || BrandConfig.get().declaredSiteOf(account) != null) {
+            environment.getPropertySources().remove(CLOSED_SOURCE_NAME);
+            return;
+        }
+        String siteId = environment.getProperty(RESOLVED_SITE_KEY, "");
+        String site = "ai.account.sites." + siteId + ".";
+        // 站点表里设了目录地址用它；只设了账户地址，目录就在那台服务器上。品牌自带的目录地址是官方的，这里不能用
+        String registry = set(environment, site + "registry-base-url");
+        if (!registry.isEmpty() || OwnServices.set(environment, site + "base-url") != null)
+            registry = SiteAddresses.registry(siteId, environment.getProperty(site + "base-url"), registry);
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put(OwnServices.STATISTICS.key(), set(environment, site + "telemetry-ingest-url"));
+        values.put(OwnServices.PLUGINS.key(), SiteAddresses.below(registry, "/plugins"));
+        values.put(OwnServices.SKILLS.key(), SiteAddresses.below(registry, "/skills"));
+        values.put(OwnServices.REVOKED_PACKS.key(), SiteAddresses.below(registry, "/packs/revoked"));
+        values.put(OwnServices.PACKS.key(), set(environment, site + "packs-base-url"));
+        values.replaceAll((key, address) -> OwnServices.set(environment, key) == null ? address : set(environment, key));
+        put(environment, new MapPropertySource(CLOSED_SOURCE_NAME, values), false);
+    }
+
+    private static String set(ConfigurableEnvironment environment, String key) {
+        List<String> set = OwnServices.set(environment, key);
+        return set == null ? "" : String.join(",", set);
     }
 
     /** 启动时与切站后走同一段：把所选站点的地址放进配置，切站后的状态因此与在该站点上重新启动一致。 */
@@ -74,10 +112,12 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
         if (!Boolean.parseBoolean(environment.getProperty("security.local-mode", "false"))) {
             return;
         }
-        boolean legacy = legacyInstall(environment);
         String siteId = resolveSiteId(environment);
-        if (siteId == null) return;
+        if (siteId != null) apply(environment, siteId);
+    }
 
+    private static void apply(ConfigurableEnvironment environment, String siteId) {
+        boolean legacy = legacyInstall(environment);
         if (environment.getProperty("ai.account.sites." + siteId + ".base-url") == null) return; // 站点表没配，别插一个空源
 
         Map<String, Object> values = new LinkedHashMap<>();
@@ -102,8 +142,21 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
      * 只在允许切站时调用（{@link SiteProfileService#isPinned()} 为 false）。
      */
     static void switchTo(ConfigurableEnvironment environment, String siteId) {
-        apply(environment);
+        apply(environment, siteId);
         choose(environment, siteId);
+        closeUnset(environment);
+    }
+
+    /** The configuration as it will be after the switch, without touching the one in use. */
+    static ConfigurableEnvironment afterSwitch(ConfigurableEnvironment environment, String siteId) {
+        StandardEnvironment after = new StandardEnvironment();
+        after.getPropertySources().forEach(source -> after.getPropertySources().remove(source.getName()));
+        for (PropertySource<?> source : environment.getPropertySources()) {
+            if (!ConfigurationPropertySources.isAttachedConfigurationPropertySource(source)) after.getPropertySources().addLast(source);
+        }
+        ConfigurationPropertySources.attach(after);
+        switchTo(after, siteId);
+        return after;
     }
 
     private static void choose(ConfigurableEnvironment environment, String siteId) {

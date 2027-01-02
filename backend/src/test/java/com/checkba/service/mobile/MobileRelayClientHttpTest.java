@@ -364,7 +364,7 @@ class MobileRelayClientHttpTest {
                 projectFileService, storageServiceFactory, projectAiMessageService, desktopRefHandler));
         assertEquals("https://addin.aiworkdeck.com", org.springframework.test.util.ReflectionTestUtils.invokeMethod(client, "relayBaseUrl", "https://www.aiworkdeck.com"));
         assertEquals("https://addin.workdeck.ai", org.springframework.test.util.ReflectionTestUtils.invokeMethod(client, "relayBaseUrl", "https://workdeck.ai"));
-        assertEquals("https://addin.aiworkdeck.com", org.springframework.test.util.ReflectionTestUtils.invokeMethod(client, "relayBaseUrl", "https://workdeck.ai.evil.test"));
+        assertEquals("", org.springframework.test.util.ReflectionTestUtils.invokeMethod(client, "relayBaseUrl", "https://workdeck.ai.evil.test"));
     }
 
     @Test

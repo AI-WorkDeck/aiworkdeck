@@ -229,8 +229,8 @@ public final class BrandConfig {
     /**
      * The site an account address belongs to; everybody who needs an address of "the user's site" asks here first. An
      * address belongs to a site when its origin (scheme, host and port) is the account address of the site, its website, an
-     * alias of the website or its hosted backend. Nothing is guessed from a part of a domain: any other address, for example a private
-     * or staging server, belongs to the default site.
+     * alias or extra domain of the website or its hosted backend. Nothing is guessed from a part of a domain: any other address,
+     * for example a private or staging server, belongs to the default site.
      */
     public String siteOf(String accountUrl) {
         String site = declaredSiteOf(accountUrl);
@@ -243,7 +243,7 @@ public final class BrandConfig {
         if (origin != null) {
             for (String site : sitesDefaultFirst()) if (origin.equals(origin(host(site, "account")))) return site;
             for (String site : sitesDefaultFirst()) {
-                if (webOrigins(site).stream().anyMatch(web -> origin.equals(origin(web)))) return site;
+                if (Stream.concat(webOrigins(site).stream(), altOrigins(site).stream()).anyMatch(web -> origin.equals(origin(web)))) return site;
             }
             for (String site : sitesDefaultFirst()) if (origin.equals(origin(host(site, "cloudBackend")))) return site;
         }
@@ -341,6 +341,17 @@ public final class BrandConfig {
         List<String> out = new ArrayList<>();
         if (text("sites." + siteId + ".web.origin") != null) out.add(text("sites." + siteId + ".web.origin"));
         out.addAll(list("sites." + siteId + ".web.aliases"));
+        return out;
+    }
+
+    /** The extra domains that serve a site, each with its aliases. */
+    private List<String> altOrigins(String siteId) {
+        List<String> out = new ArrayList<>();
+        String hosts = "sites." + siteId + ".web.altHosts.";
+        for (int i = 0; text(hosts + i + ".origin") != null; i++) {
+            out.add(text(hosts + i + ".origin"));
+            out.addAll(list(hosts + i + ".aliases"));
+        }
         return out;
     }
 

@@ -44,7 +44,7 @@ class SiteEnvironmentPostProcessorRegistrationTest {
         app.addListeners((org.springframework.context.ApplicationListener<org.springframework.boot.context.event.ApplicationContextInitializedEvent>)
                 e -> { throw new StopHere(); });
         try {
-            app.run("--security.license.dir=" + home, "--spring.main.banner-mode=off", "--logging.level.root=OFF");
+            app.run("--security.license.dir=" + home, "--spring.main.banner-mode=off", "--logging.level.root=OFF", "--awd.test.local-only=false");
         } catch (StopHere expected) {
             // 环境已准备好
         }

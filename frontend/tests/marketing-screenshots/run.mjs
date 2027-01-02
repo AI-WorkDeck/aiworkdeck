@@ -8,8 +8,8 @@
 //   1. cd frontend && npm run build:h5（含 build:plugins，会重写 official-plugins/*/web/；后端启动时校验它，先构建再起后端）
 //   2. 一个全新 user.home 的 local-mode 后端（SPRING_PROFILES_ACTIVE=desktop，带
 //      AI_SKILLS_BUILTIN_DIR / AI_PLUGINS_BUNDLED_DIR / AWD_APP_VERSION），并把在线广场指向本脚本的夹具：
-//        AI_SKILLS_REGISTRYURL=http://127.0.0.1:<SHOTS_PORT>/registry/skills
-//        AI_PLUGINS_REGISTRYURL=http://127.0.0.1:<SHOTS_PORT>/registry/plugins
+//        AI_SKILLS_REGISTRY_URL=http://127.0.0.1:<SHOTS_PORT>/registry/skills
+//        AI_PLUGINS_REGISTRY_URL=http://127.0.0.1:<SHOTS_PORT>/registry/plugins
 //      复用旧 user.home 会让「最近项目」等列表多出历史条目，截图对不上基线。
 //   本脚本自己在 SHOTS_PORT 起静态服务（托管 H5 产物 + 广场夹具），只建一个演示项目，不写全局配置。
 //
