@@ -1,0 +1,228 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Linux backend tests
+
+# Runs chosen backend tests (or all of them) of pushed commits on a GitHub Linux machine, so they do not have to run on a
+# Mac. Not a merge check: nothing requires it.
+# Before you push: look at the Actions page. If a release check is running, or any job is queued, wait.
+# How to run it:
+# 1. From master, create a branch named linux-try/<anything> and commit .github/linux-try.json to it, 1 to 10 items:
+#      {"items": [{"commit": "<40 hex characters>", "tests": "FooTest,BarTest#method"}]}
+#    "tests": "" means every backend test, about 40 minutes.
+# 2. Push the branch. The result is in the summary of the run.
+# 3. Delete the branch when you are done. Do not merge it.
+# Do not add a manual start (workflow_dispatch): it would run on master, where the code under test could write to the
+# Actions cache that the other workflows restore. What a linux-try branch writes to the cache stays on that branch.
+# The tests run without a network (loopback only): a test that starts the whole backend would otherwise call the
+# production site. Only the download and compile step before them is online.
+# Not run here, unlike the Backend job in ci.yml: the builds of the official plugins with their own tests, the packaged
+# contract check and the brand build check. The only backend test that reads the output of a plugin build is
+# DpiaPluginInstallationTest, which looks for version 1.0.0 and is skipped in ci.yml too.
+on:
+  push:
+    branches: ['linux-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Check the request
+    # Deleting the branch starts a run too, on the newest commit of master.
+    if: '!github.event.deleted'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      items: ${{ steps.plan.outputs.items }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - id: plan
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          with open('.github/linux-try.json', encoding='utf-8') as file:
+              items = json.load(file)['items']
+          if not isinstance(items, list) or not 1 <= len(items) <= 10:
+              raise SystemExit('Expected 1 to 10 items')
+          plan = []
+          for number, item in enumerate(items, 1):
+              # No default for "tests": a misspelled key must not start the whole suite.
+              commit, tests = item['commit'], item['tests']
+              if not isinstance(commit, str) or not re.fullmatch(r'[0-9a-f]{40}', commit):
+                  raise SystemExit(f'Item {number}: the commit must be 40 lowercase hex characters')
+              if not isinstance(tests, str) or not re.fullmatch(r'[A-Za-z0-9._#,*]{0,4000}', tests):
+                  raise SystemExit(f'Item {number}: test classes may only hold letters, digits and . _ # , *')
+              # Three slots, shared by all runs of this workflow: see "concurrency" below.
+              plan.append({'n': number, 'commit': commit, 'tests': tests,
+                           'slot': (int(os.environ['RUN_NUMBER']) + number) % 3})
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as file:
+              file.write('items=' + json.dumps(plan) + '\n')
+          print(json.dumps(plan, indent=1))
+          PY
+
+  test:
+    name: Item ${{ matrix.item.n }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.item.tests == '' && 120 || 45 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        item: ${{ fromJSON(needs.plan.outputs.items) }}
+    # At most three at once over all runs, so that the merge checks keep their machines. The others wait in line.
+    concurrency:
+      group: linux-backend-tests-${{ matrix.item.slot }}
+      queue: max
+    env:
+      COMMIT: ${{ matrix.item.commit }}
+      TESTS: ${{ matrix.item.tests }}
+      ITEM: ${{ matrix.item.n }}
+    steps:
+      - name: Note the start time
+        run: echo "T_START=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.item.commit }}
+          persist-credentials: false
+      - name: This is the commit that was asked for
+        run: test "$(git rev-parse HEAD)" = "$COMMIT"
+      # From here to "Compile": the same preparation as the Backend job in ci.yml.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Maven setup (warm cache read-only, Central fallback mirror, short retries)
+        uses: ./.github/actions/maven-setup
+      - name: Install plugin-api (host SPI, local artifact)
+        run: mvn -B -q -f backend/plugin-api/pom.xml install -DskipTests
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Download and compile (the last step with a network)
+        working-directory: backend
+        run: |
+          echo "T_COMPILE=$(date +%s)" >> "$GITHUB_ENV"
+          # Not test-compile: a later phase writes the persistence contract that the LocalCore tests read.
+          mvn -B process-test-classes
+      - name: Cut off the network and prove it
+        run: |
+          cat > "$RUNNER_TEMP/offline.sh" <<'SH'
+          #!/usr/bin/env bash
+          # Runs a command as the current user in a network namespace that has nothing but loopback. The runner itself
+          # stays outside, so it can still report to GitHub. Before the command it tries to reach the outside, by
+          # address, so that failing name lookups alone do not count as blocked.
+          set -euo pipefail
+          export -p > "$RUNNER_TEMP/offline.env"
+          exec sudo unshare --net --mount -- bash -c '
+            set -e
+            ip link set lo up
+            # Java connects to the address of this host name when a test asks for 0.0.0.0, so it must be loopback here.
+            hosts="$(mktemp)"
+            { echo "127.0.0.1 localhost $(hostname)"; echo "::1 localhost"; } > "$hosts"
+            chmod 644 "$hosts"
+            mount --bind "$hosts" /etc/hosts
+            exec setpriv --reuid "$1" --regid "$2" --init-groups bash "${@:3}"
+          ' _ "$(id -u)" "$(id -g)" "$RUNNER_TEMP/offline-inner.sh" "$RUNNER_TEMP/offline.env" "$@"
+          SH
+          cat > "$RUNNER_TEMP/offline-inner.sh" <<'SH'
+          source "$1"
+          shift
+          if curl -sS -o /dev/null --max-time 10 --resolve "github.com:443:$OUTSIDE_IP" https://github.com/; then
+            echo '::error::The outside can still be reached; no test was started.'
+            exit 97
+          fi
+          echo "Blocked: no connection to github.com ($OUTSIDE_IP). Interfaces here: $(ip -br address | tr -s ' ' | tr '\n' ';')"
+          exec "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/offline.sh"
+          OUTSIDE_IP="$(getent ahostsv4 github.com | awk 'NR == 1 { print $1 }')"
+          export OUTSIDE_IP
+          echo "OUTSIDE_IP=$OUTSIDE_IP" >> "$GITHUB_ENV"
+          curl -sS -o /dev/null --max-time 20 --resolve "github.com:443:$OUTSIDE_IP" https://github.com/
+          echo "Outside the block the same request works."
+          "$RUNNER_TEMP/offline.sh" python3 -c '
+          import socket
+          for family, address in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+              server = socket.create_server((address, 0), family=family)
+              socket.create_connection(server.getsockname()[:2], 5).close()
+              print("Loopback works:", address)
+          try:
+              print("Warning: names still resolve:", socket.gethostbyname("github.com"))
+          except OSError as error:
+              print("Names do not resolve:", error)
+          '
+          echo "BLOCKED=yes" >> "$GITHUB_ENV"
+      - name: Test (no network)
+        id: test
+        working-directory: backend
+        run: |
+          echo "T_TEST=$(date +%s)" >> "$GITHUB_ENV"
+          args=(-o -B surefire:test)
+          if [ -n "$TESTS" ]; then args+=("-Dtest=$TESTS"); fi
+          "$RUNNER_TEMP/offline.sh" mvn "${args[@]}"
+      - name: Result
+        if: '!cancelled()'
+        env:
+          OUTCOME: ${{ steps.test.outcome }}
+        run: |
+          python3 - <<'PY'
+          import fnmatch, json, os, pathlib, time, xml.etree.ElementTree as ET
+          env, now = os.environ, int(time.time())
+          cases = []
+          for path in sorted(pathlib.Path('backend/target/surefire-reports').glob('TEST-*.xml')):
+              for case in ET.parse(path).getroot().findall('testcase'):
+                  result = next((tag for tag in ('failure', 'error', 'skipped') if case.find(tag) is not None), 'passed')
+                  cases.append({'class': case.get('classname', ''), 'name': case.get('name', ''), 'result': result})
+          skipped = [c for c in cases if c['result'] == 'skipped']
+          failed = [c for c in cases if c['result'] in ('failure', 'error')]
+          ran = len(cases) - len(skipped)
+          classes = {c['class'].split('$')[0] for c in cases}
+          classes |= {name.rsplit('.', 1)[-1] for name in classes}
+          asked = [part for part in env['TESTS'].split(',') if part]
+          missing = [part for part in asked if not fnmatch.filter(classes, part.split('#')[0])]
+          problems = []
+          if ran == 0:
+              problems.append('一条测试都没跑到')
+          if missing:
+              problems.append('点了名但没跑到的类：' + '、'.join(missing))
+          if env['OUTCOME'] != 'success' and not failed:
+              problems.append('测试这一步没有正常结束（%s），看日志' % env['OUTCOME'])
+          ok = not failed and not problems and env['OUTCOME'] == 'success'
+
+          def minutes(start, end):
+              begin, finish = env.get(start), env.get(end, now) if end else now
+              return '没走到' if begin is None else '%.1f 分钟' % ((int(finish) - int(begin)) / 60)
+
+          def listed(title, rows):
+              return ['', title, ''] + ['- `%s` %s' % (c['class'], c['name'].replace('\n', ' ')[:200]) for c in rows[:100]] \
+                  + (['- 另有 %d 条，见附件' % (len(rows) - 100)] if len(rows) > 100 else []) if rows else []
+          lines = ['### 第 %s 件：%s' % (env['ITEM'], '通过' if ok else '没通过'), '',
+              '- 提交：`%s`' % env['COMMIT'], '- 要跑的类：`%s`' % (env['TESTS'] or '整套'),
+              '- 跑了 %d 条，没过 %d 条，跳过 %d 条' % (ran, len(failed), len(skipped)),
+              '- 用时：准备 %s，下载和编译 %s，测试 %s' % (minutes('T_START', 'T_COMPILE'), minutes('T_COMPILE', 'T_TEST'),
+                                                 minutes('T_TEST', None)),
+              '- 测试期间外网：%s' % ('已拦住，实连过一次确认不通' if env.get('BLOCKED') else '没走到这一步')]
+          lines += ['- **%s**' % problem for problem in problems]
+          lines += listed('没过的：', failed) + listed('跳过的：', skipped)
+          text = '\n'.join(lines) + '\n'
+          print(text)
+          with open(env['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as file:
+              file.write(text)
+          with open('linux-backend-result.json', 'w', encoding='utf-8') as file:
+              json.dump({'commit': env['COMMIT'], 'tests': env['TESTS'], 'ran': ran, 'failed': len(failed),
+                         'skipped': len(skipped), 'problems': problems, 'cases': cases}, file, ensure_ascii=False, indent=1)
+          raise SystemExit(0 if ok else 1)
+          PY
+      - name: Save the result of every test (names only)
+        if: '!cancelled()'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-backend-result-${{ matrix.item.n }}
+          path: linux-backend-result.json
+          if-no-files-found: ignore
+          retention-days: 14
