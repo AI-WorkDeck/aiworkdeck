@@ -262,3 +262,77 @@ test('a timeout, wrong identity or deactivation cancels only this modal', async 
     view.end()
   }
 })
+
+test('M1 resolved timeouts retry the identical close, then offer a document press to recover', async t => {
+  const closes = []
+  let failed = 0, available = false
+  doc.protect = () => ({ generation: 'a', failed: () => failed++, send: async p => {
+    if (p.open) return { ...p, success: true }
+    closes.push(p)
+    return available ? { ...p, success: true } : { success: false, code: 'EDITOR_RESULT_TIMEOUT', outcomeUnknown: true }
+  } })
+  const view = mount(t, { template: '<div v-awd-modal class="cover"></div>' })
+  await wait()
+  view.end()
+  await wait()
+  assert.equal(closes.length, 3)
+  assert.equal(failed, 1)
+  available = true
+  documentPressed(doc)
+  await wait()
+  documentPressed(doc)
+  assert.equal(closes.length, 4)
+  for (const p of closes) assert.deepEqual(p, closes[0])
+})
+
+test('M2 project and recycle overlays arm before display and loading has a failure path', async t => {
+  const { documentMask } = await import('../../src/utils/outsidePress.js')
+  const source = file => readFileSync(new URL('../../src/components/' + file + '.vue', import.meta.url), 'utf8')
+  for (const path of ['version/MatterArchiveDialog', 'version/ProjectExitDialog', 'project-home/ScratchTransferDialog']) {
+    const root = sfc.parse(source(path)).descriptor.template.content.trim().match(/^<div[^>]+>/)?.[0]
+    assert.ok(root, path)
+    const sent = []
+    doc.protect = () => ({ generation: 'a', send: async p => {
+      sent.push(p)
+      return { ...p, success: true }
+    } })
+    const view = mount(t, { directives: { documentMask }, template: root + '<section ref="panel" tabindex="-1"></section></div>' })
+    assert.equal(view.vm.$el.inert, true, path)
+    await wait()
+    assert.equal(view.vm.$el.inert, false, path)
+    assert.equal(document.activeElement, view.vm.$refs.panel)
+    view.end()
+    assert.deepEqual(sent.map(p => p.open), [true, false])
+    assert.match(root, /@awd-mask-failed/)
+  }
+  assert.ok(source('FileTree').includes('v-if="showRecycleBin" v-awd-modal'))
+  assert.ok(source('AwdToastHost').includes('@awd-mask-failed'))
+})
+
+test('M2 a previous clear view does not attest to a later unregistered cover', async () => {
+  const { documentUncovered } = await import('../../src/utils/outsidePress.js')
+  assert.equal(documentUncovered(doc), true)
+  const cover = document.createElement('div')
+  cover.style.position = 'fixed'
+  document.body.appendChild(cover)
+  assert.equal(documentUncovered(doc), false)
+  cover.remove()
+  assert.equal(documentUncovered(doc), true)
+})
+
+test('M4 a missed press retains its own generation even when the mask closes later', async t => {
+  const sent = []
+  let generation = 'a'
+  doc.protect = () => ({ generation, generationNow: () => generation, send: async p => {
+    sent.push(p)
+    return { ...p, success: true }
+  } })
+  const view = mount(t, { template: '<div v-awd-modal class="cover"></div>' })
+  await wait()
+  generation = 'b'
+  document.querySelector('.cover').dispatchEvent(new win.MouseEvent('pointerdown', { bubbles: true, clientX: 400, clientY: 300 }))
+  generation = 'c'
+  view.end()
+  assert.equal(sent.at(-1).documentGeneration, 'a')
+  assert.equal(sent.at(-1).missedGeneration, 'b')
+})

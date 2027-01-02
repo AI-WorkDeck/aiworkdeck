@@ -2240,3 +2240,39 @@ test('mask cancellation fences delayed opens and old documents cannot unlock nes
   assert.equal(guest.activeMasks.size, 0)
   assert.equal(misses, 1)
 })
+
+test('M4 only a backdrop press belonging to the new document requires relocation, even on retry', () => {
+  const handler = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf("if (action === 'editor_mask')"), EDITOR_MAIN.indexOf('// A name-only author update'))
+  const loaded = EDITOR_MAIN.slice(EDITOR_MAIN.indexOf('inputOrder.loaded()'), EDITOR_MAIN.indexOf("impress = res.kind"))
+  for (const hit of [null, 'a', 'b']) {
+    let misses = 0
+    const guest = new Function('inputOrder', PRESS_CANCELLATION + `
+      documentGeneration = 'a'
+      let editorActive = true, overlay
+      return { activeMasks, load(res) { ${loaded} }, send(params) { const action = 'editor_mask'; ${handler} } }
+    `)({ loaded() {}, requirePress() { misses++ } })
+    const p = { id: 'one', sequence: 1, documentGeneration: 'a' }
+    guest.send({ ...p, open: true })
+    guest.load({ documentGeneration: 'b' })
+    assert.equal(misses, 0)
+    assert.equal(guest.activeMasks.size, 1)
+    const close = { ...p, open: false, missed: !!hit, missedGeneration: hit }
+    assert.equal(guest.send(close).success, true)
+    assert.equal(guest.send(close).success, true)
+    assert.equal(guest.activeMasks.size, 0)
+    assert.equal(misses, hit === 'b' ? 1 : 0)
+  }
+})
+
+test('M4 explicit inactive generation cannot inherit an earlier recovery context', () => {
+  const method = EDITOR_VUE.match(/    inputDocumentGeneration\(\) \{[^}]+\}/)[0]
+  const generation = new Function('return ({' + method + '}).inputDocumentGeneration')()
+  const host = { _inputRecoveryContext: 'old' }
+  assert.equal(generation.call(host), 'old')
+  host.activateDocumentGeneration = () => {}
+  assert.equal(generation.call(host), undefined)
+  for (const id of [null, '', 'active']) {
+    host._documentGeneration = id
+    assert.equal(generation.call(host), id)
+  }
+})

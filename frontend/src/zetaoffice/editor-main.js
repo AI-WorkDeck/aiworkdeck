@@ -428,7 +428,7 @@ let takeHostKey = (msg) => { if (msg.ask) tellKeyOwner(msg.ask, {}); else refuse
 let documentGeneration = ''
 let loadAttempt = 0, loading = false, inputEpoch = 0
 let invalidateWorkerInput = () => {}
-let masksManaged = false
+const closedMasks = new Map()
 const activeMasks = new Map()
 let newestMask = 0
 let pressQuery = 0
@@ -453,7 +453,6 @@ function confirmPress(at) {
       // Protocol negotiation is not a press receipt. An armed host has to
       // lock this guest before exposing the mask; it cannot grant a key.
       if (current && msg.type === 'mask-managed') {
-        masksManaged = true
         resolve({ protectedByMask: !activeMasks.size })
       } else resolve({ ordered: !!current && (local || (msg.ordered === true && msg.at === 0)) })
     })
@@ -808,7 +807,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
   let waitingGeneration
   const inputOrder = createInputOrder({
     canvas: document.getElementById('qtcanvas'),
-    confirmKey: at => impress && !masksManaged && confirmPress(at),
+    confirmKey: at => impress && confirmPress(at),
     clickSeen: (count, points) => executeWithReview('get_click_seen', { count, points }),
     onPressHeld: () => {
       if (overlay?.isComposing?.()) overlay.element.blur() // the open composition was typed before this click
@@ -868,21 +867,30 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
     }
     if (action === 'editor_mask') {
       const { id, sequence, documentGeneration: generation, open, missed } = params
-      if (!id || !Number.isSafeInteger(sequence) || !generation || generation !== documentGeneration) return { success: false }
+      if (!id || !Number.isSafeInteger(sequence) || !generation) return { success: false }
+      // A physical cover can span a load. Only its exact original lease may
+      // close it, even when the active document has since changed.
+      const lease = activeMasks.get(id) || closedMasks.get(id)
+      if (lease && (lease.generation !== generation || lease.sequence !== sequence)) return { success: false }
+      if (generation !== documentGeneration && (open || !lease)) return { success: false }
       // Retire a cancelled request even when its close overtakes its open.
       if (open && sequence <= newestMask) return { success: false }
       newestMask = Math.max(newestMask, sequence)
       if (open) {
         if (!editorActive || loading) return { success: false }
-        activeMasks.set(id, generation)
+        activeMasks.set(id, { generation, sequence })
         cancelPressQueries()
-      } else if (activeMasks.get(id) === generation) {
+      } else if (activeMasks.has(id)) {
         activeMasks.delete(id)
-        if (missed) inputOrder.requirePress()
+        closedMasks.set(id, lease)
+        if (closedMasks.size > 32) closedMasks.delete(closedMasks.keys().next().value)
+        const hit = 'missedGeneration' in params ? params.missedGeneration : generation
+        if (missed && hit === documentGeneration) inputOrder.requirePress()
       }
       return { success: true, id, documentGeneration: generation }
     }
     // A name-only author update also uses load_document, but keeps the current model.
+    if (action === 'load_document' && params && 'documentGeneration' in params && !params.documentGeneration) return { success: false }
     const attempt = action === 'load_document' && (params?.bytes !== undefined || params?.blank) ? ++loadAttempt : 0
     if (attempt) {
       loading = true
@@ -915,11 +923,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       if (attempt && res?.success) {
         if (res.documentGeneration !== params.documentGeneration) return { success: false, superseded: true }
         cancelInputChecks()
-        masksManaged = false
         inputOrder.loaded()
-        if (activeMasks.size) inputOrder.requirePress()
-        activeMasks.clear()
-        newestMask = 0
         overlay?.documentChanged?.()
         documentGeneration = res.documentGeneration
         impress = res.kind === 'impress'

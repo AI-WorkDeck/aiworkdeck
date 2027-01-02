@@ -11,7 +11,7 @@
 -->
 <template>
   <div>
-    <div v-if="showMask" v-document-mask class="awd-toast-mask" aria-hidden="true"></div>
+    <div v-if="showMask && !maskFailed" v-document-mask @awd-mask-failed="maskFailed = true" class="awd-toast-mask" aria-hidden="true"></div>
     <transition-group tag="div" name="awd-toast" class="awd-toast-stack" role="status" aria-live="polite">
       <div
         v-for="item in state.items"
@@ -78,6 +78,7 @@ export default {
     return {
       // id -> setTimeout 句柄，纯 JS 侧记账，不进 Vue 响应式（不靠它渲染任何东西）
       timers: {},
+      maskFailed: false,
     }
   },
   computed: {
@@ -86,6 +87,7 @@ export default {
     },
   },
   watch: {
+    showMask(on) { if (!on) this.maskFailed = false },
     // 特意不用 deep：新增/hideToast 整体清空都是重新赋值（见 utils/toast.js 的
     // pushToastItem / hideAll），引用一定变化，浅监听就够；单条到时的 splice 由
     // dismiss() 自己管定时器账目，不需要靠这里的 watcher 兜底。

@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="archive-dialog-mask awd-scrim" @tap.self="close">
+  <div v-document-mask @awd-mask-ready="$refs.panel?.focus?.()" @awd-mask-failed="$emit('close')" class="archive-dialog-mask awd-scrim" @click.self="close">
     <section
       ref="panel"
       class="archive-dialog"
@@ -274,10 +274,11 @@
         </footer>
       </view>
     </section>
-  </view>
+  </div>
 </template>
 
 <script>
+import { documentMask } from '@/utils/outsidePress.js'
 import {
   getMatterArchiveSigningStatus,
   generateMatterArchiveSigningKey,
@@ -287,6 +288,7 @@ import {
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 
 export default {
+  directives: { documentMask },
   name: 'MatterArchiveDialog',
   props: {
     projectId: { type: [Number, String], default: null },

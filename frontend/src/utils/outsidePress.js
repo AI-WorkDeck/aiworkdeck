@@ -141,6 +141,9 @@ if (typeof window !== 'undefined') {
 
 /** The editor page says it was pressed. */
 export function documentPressed(doc) {
+  const pending = failedReleases.get(doc)
+  failedReleases.delete(doc)
+  pending?.forEach(retry => retry())
   doc.plugins = new Set([...document.querySelectorAll('iframe.plugin-iframe')].filter(f => f.getClientRects().length))
   doc.backs = 0
   close([...masks.keys()], doc)
@@ -165,6 +168,31 @@ export function pressMissedDocument(e, doc) {
 
 // A modal can take a press before its host even dispatches pointerdown. Keep
 // it out of hit testing until every intersecting editor has closed its gate.
+export function documentUncovered(doc) {
+  const frame = doc && shownFrame(doc)
+  return !!frame && !covered(frame, rectOf(frame))
+}
+
+const failedReleases = new WeakMap()
+async function releaseMask({ doc, owner, request, missed, missedGeneration }) {
+  const close = { ...request, open: false, missed, missedGeneration }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (owner.attached?.() === false) return false
+    try {
+      const reply = await owner.send(close)
+      if (reply?.success) {
+        if (reply.id === request.id && reply.documentGeneration === request.documentGeneration) return true
+        break
+      }
+    } catch (_) { /* transport lost the reply */ }
+  }
+  const pending = failedReleases.get(doc) || new Set()
+  pending.add(() => releaseMask({ doc, owner, request, missed, missedGeneration }))
+  failedReleases.set(doc, pending)
+  owner.failed?.()
+  return false
+}
+
 const coversInFlight = new WeakMap()
 let maskSequence = 0
 export const documentMask = {
@@ -193,12 +221,15 @@ export const documentMask = {
       const owner = doc.protect()
       if (!owner) continue
       const request = { id: crypto.randomUUID(), sequence: ++maskSequence, documentGeneration: owner.generation }
-      const lock = { owner, request, missed: false, restore: document.activeElement === frame }
+      const lock = { doc, owner, request, missed: false, restore: document.activeElement === frame }
       state.locks.push(lock)
       el.addEventListener('pointerdown', e => {
         if (e.target !== el || e.button !== 0) return
         const box = rectOf(frame)
-        if (e.clientX >= box.left && e.clientX < box.right && e.clientY >= box.top && e.clientY < box.bottom) lock.missed = true
+        if (e.clientX >= box.left && e.clientX < box.right && e.clientY >= box.top && e.clientY < box.bottom) {
+          lock.missed = true
+          lock.missedGeneration = owner.generationNow ? owner.generationNow() : owner.generation
+        }
       }, true)
     }
     if (!state.locks.length) { reveal(); return }
@@ -207,6 +238,7 @@ export const documentMask = {
       if (owner.current?.() === false || !reply?.success || reply.id !== request.id || reply.documentGeneration !== request.documentGeneration) throw Error('mask not armed')
     })).then(reveal, () => {
       if (coversInFlight.get(el) !== state) return
+      for (const { owner } of state.locks) owner.failed?.()
       documentMask.beforeUnmount(el)
       el.dispatchEvent(new Event('awd-mask-failed'))
     })
@@ -218,10 +250,9 @@ export const documentMask = {
     const state = coversInFlight.get(el)
     if (!state) return
     coversInFlight.delete(el)
-    for (const { owner, request, missed, restore } of state.locks) {
-      const close = async () => owner.send({ ...request, open: false, missed })
-      const released = close().catch(close).then(reply => !!reply?.success && reply.id === request.id &&
-        reply.documentGeneration === request.documentGeneration, () => false)
+    for (const lock of state.locks) {
+      const { owner, missed, restore } = lock
+      const released = releaseMask(lock)
       // Vue removes the focused button after beforeUnmount. Give the keyboard
       // back before the next host keydown, but never steal it from another box.
       if (restore && !missed) queueMicrotask(() => {

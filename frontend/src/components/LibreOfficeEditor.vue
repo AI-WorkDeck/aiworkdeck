@@ -387,7 +387,7 @@ import { resolveDocumentSaveOperation } from '@/utils/checkpointSaveBarrier.js'
 import { runCommandById } from '@/utils/appMenuBridge.js'
 import { charactersOf, createTypingLedger, keyMayChangeText } from '@/utils/unsavedTyping.js'
 import { createHostPressWatch, eventWall, keyAtControl, onNotice } from '@/utils/hostKeyOwner.js'
-import { addDocument, documentPressed, pressMissedDocument } from '@/utils/outsidePress.js'
+import { addDocument, documentPressed, documentUncovered, pressMissedDocument } from '@/utils/outsidePress.js'
 import { createEditorKeyCounts, keyCountsOn } from '@/utils/editorKeyCounts.js'
 import { createEngineWatch, commandAllowanceMs, isWholeRead, WATCH_TICK_MS, STALL_ASK_MS, STALL_DOUBT_MS, STALL_TELL_MS, STALL_TELL_FACTOR, STALL_CLOSE_MS, STALL_MIN_MS, REOPEN_MIN_MS, STALL_WORK_FACTOR, CLOSE_MIN_MS } from '@/utils/engineWatch.js'
 
@@ -1125,11 +1125,14 @@ export default {
         frame: () => this.webviewEl,
         protect: () => {
           const executor = this.executor, epoch = this._activeEpoch
-          const generation = this._documentGeneration || this._inputRecoveryContext
+          const generation = this.inputDocumentGeneration()
           if (!executor || !generation || !this.canWrite || this.formatReadOnly) return null
-          const current = () => epoch === this._activeEpoch && executor === this.executor && generation === (this._documentGeneration || this._inputRecoveryContext) && this.isEditorInputActive()
+          const current = () => epoch === this._activeEpoch && executor === this.executor && generation === this.inputDocumentGeneration() && this.isEditorInputActive()
           return {
             generation, current,
+            attached: () => executor === this.executor,
+            generationNow: () => executor === this.executor ? this.inputDocumentGeneration() : null,
+            failed: () => { if (current()) this.notifyClickLost() },
             restore: released => {
               if (!current()) return
               const owner = this._returnToDocument = { generation, released }
@@ -1265,6 +1268,10 @@ export default {
     this.executor = null
   },
   methods: {
+    inputDocumentGeneration() {
+      return typeof this.activateDocumentGeneration === 'function' || '_documentGeneration' in this
+        ? this._documentGeneration : this._inputRecoveryContext
+    },
     // C52: typing in the editor never reaches the workbench window's key events; tell the page (at most once a
     // minute) that the lawyer is working, so its team check doesn't treat the window as unattended.
     announceDocActivity() {
@@ -2317,14 +2324,14 @@ export default {
         // activation replay would discard it for lack of a Writer bookmark.
         if (event.key === 'Tab') this._returnToDocument = null
         if (editorReady && !external && this._returnToDocument?.generation && !this._awaitingActiveAck &&
-            this._returnToDocument.generation === (this._documentGeneration || this._inputRecoveryContext) &&
+            this._returnToDocument.generation === this.inputDocumentGeneration() &&
             !this._inputHandoff.isReplaying() && this.strayCharacter(event, target)) {
           event.preventDefault()
           event.stopPropagation()
           const owner = this._returnToDocument
           if (owner.released) {
             owner.released.then(ok => {
-              if (ok && this._returnToDocument === owner && owner.generation === (this._documentGeneration || this._inputRecoveryContext)) this.passStrayKey(event)
+              if (ok && this._returnToDocument === owner && owner.generation === this.inputDocumentGeneration()) this.passStrayKey(event)
               else this.notifyDroppedHandoffInput({ reason: 'notTaken', text: event.key })
             })
           } else {
@@ -2378,7 +2385,7 @@ export default {
       if (text) this._strayAt = Date.now()
       this.handedOver(text)
       this.noteTyping(charactersOf(event), text)
-      try { this._transportSend({ __lo: 'lo-relay', type: 'host-key', documentGeneration: this._documentGeneration || this._inputRecoveryContext, key: event.key, text, at: eventWall(event), press: (this._returnToDocument || this._noticePressed) && !this._missedPress ? undefined : this._hostPressAt || 0 }) }
+      try { this._transportSend({ __lo: 'lo-relay', type: 'host-key', documentGeneration: this.inputDocumentGeneration(), key: event.key, text, at: eventWall(event), press: (this._returnToDocument || this._noticePressed) && !this._missedPress ? undefined : this._hostPressAt || 0 }) }
       catch (e) { this.notifyDroppedHandoffInput({ reason: 'notTaken', text }) }
     },
     // The key landed on something here that takes keys (the file list, a button, a box), perhaps because a click on the
@@ -2388,7 +2395,7 @@ export default {
     askWhoseKey(event) {
       if (!this._hostPressWatch || !keyMayChangeText(event) || !this.isEditorInputActive() || this.isEditorOpenFailed()) return
       if (!this.ready || this.loadingOverlayVisible || this.docLoadFailed || !this.canWrite || this.formatReadOnly || this.presenting || this._nativeSurface) return
-      const message = { __lo: 'lo-relay', type: 'host-key', documentGeneration: this._documentGeneration || this._inputRecoveryContext, ask: this._askSeq = (this._askSeq || 0) + 1, at: eventWall(event), ...this._hostPressWatch.times() }
+      const message = { __lo: 'lo-relay', type: 'host-key', documentGeneration: this.inputDocumentGeneration(), ask: this._askSeq = (this._askSeq || 0) + 1, at: eventWall(event), ...this._hostPressWatch.times() }
       const plain = !event.isComposing && event.keyCode !== 229 && !event.ctrlKey && !event.metaKey && !event.altKey
       const text = plain && Array.from(event.key).length === 1 ? event.key : ''
       const asked = this._askedKeys ||= new Map()
@@ -2446,7 +2453,7 @@ export default {
       if (pressMissedDocument(event, this._onDocumentPage)) this._missedPress = event.target
       else if (this._missedPress && this.isControl(event.target)) this._missedPress = null
       else return
-      try { this._transportSend?.({ __lo: 'lo-relay', type: 'press-missed', documentGeneration: this._documentGeneration || this._inputRecoveryContext, at: this._missedPress ? this._hostPressAt : 0 }) } catch (e) { /* the frame is gone */ }
+      try { this._transportSend?.({ __lo: 'lo-relay', type: 'press-missed', documentGeneration: this.inputDocumentGeneration(), at: this._missedPress ? this._hostPressAt : 0 }) } catch (e) { /* the frame is gone */ }
     },
     ownNotice(el) { return onNotice(el) && !!this.$el?.contains?.(el) },
     isControl(el) {
@@ -2459,7 +2466,7 @@ export default {
       const notice = event?.button === 0 && this.ownNotice(event.target)
       if (notice && this.webviewEl && document.activeElement === this.webviewEl &&
           event.target.closest?.('.libre-not-applied button, .libre-not-applied uni-button')) event.preventDefault()
-      this._returnToDocument = notice ? { generation: this._documentGeneration || this._inputRecoveryContext } : null
+      this._returnToDocument = notice ? { generation: this.inputDocumentGeneration() } : null
       if (event && event.button === 0 && !(this._noticePressed = notice)) { this._hostPressAt = eventWall(event); this.noteMissedPress(event) }
       if (!event || event.button !== 0 || this._nativeSurface || !this.isEditorInputActive()) return
       if (!this.ready || this.loadingOverlayVisible || this.docLoadFailed || !this.webviewEl) return
@@ -3190,8 +3197,8 @@ export default {
           this.clickToType = msg.held === true
         } else if (msg.type === 'check-press') {
           // Announce the pre-armed mask protocol, never attest to an unseen pointer event.
-          const generation = this._documentGeneration || this._inputRecoveryContext
-          if (generation && msg.documentGeneration === generation && this._onDocumentPage?.protect)
+          const generation = this.inputDocumentGeneration()
+          if (generation && msg.documentGeneration === generation && this._onDocumentPage?.protect && documentUncovered(this._onDocumentPage))
             this._transportSend({ __lo: 'lo-relay', type: 'mask-managed', documentGeneration: generation, ask: msg.ask, keyAt: msg.keyAt })
         } else if (msg.type === 'host-key-owner') {
           this.onKeyOwner(msg)

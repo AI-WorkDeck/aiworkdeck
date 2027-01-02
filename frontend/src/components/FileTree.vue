@@ -871,7 +871,7 @@
     </view>
 
     <!-- Recycle Bin Dialog -->
-    <view v-if="showRecycleBin" class="form-dialog-mask awd-scrim" @tap="showRecycleBin = false">
+    <view v-if="showRecycleBin" v-awd-modal="() => (showRecycleBin = false)" class="form-dialog-mask awd-scrim" @tap="showRecycleBin = false">
       <view class="form-dialog-modal" @tap.stop>
          <view class="form-dialog-header">
            <text class="form-dialog-title">{{ $t('fileTree.recycleBin') }}</text>
