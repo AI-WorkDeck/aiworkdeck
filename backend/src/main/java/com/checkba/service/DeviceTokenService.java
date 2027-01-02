@@ -38,9 +38,38 @@ public class DeviceTokenService {
 
     private final DeviceTokenRepository repository;
 
+    /**
+     * 官网登录变更撤销同步钩子：由开启了账户桥接（{@code security.awdk-login-enabled=true}）的
+     * 云端/案件服务 {@code SignInChangeService} 注册。未开启桥接的桌面端与自部署服务器为 null，
+     * 保持原有本地查库行为向后兼容。
+     */
+    public interface RevocationSync {
+        /** 已落库的撤销同步代次，用于在查库前后识别并发同步是否刚作废过令牌。 */
+        long appliedGeneration();
+
+        /**
+         * 若距上次同步已超过新鲜度窗口则按需拉取官网 {@code sign-in-changes}；
+         * 在查库之前调用以避免在持有 OSIV 数据库连接时等待同步锁。
+         */
+        void syncIfStale();
+    }
+
+    private volatile RevocationSync revocationSync;
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
     public DeviceTokenService(DeviceTokenRepository repository) {
         this.repository = repository;
         AuthController.registerDeviceTokenService(this);
+    }
+
+    void setEntityManager(jakarta.persistence.EntityManager entityManager) {
+        this.entityManager = entityManager;
+    }
+
+    public void registerRevocationSync(RevocationSync sync) {
+        this.revocationSync = sync;
     }
 
     public record IssuedToken(Long id, String plaintext) {}
@@ -90,28 +119,60 @@ public class DeviceTokenService {
         return resolved == null ? null : resolved.userId();
     }
 
-    /** 解析本体，未命中返回 null。顺带按节流窗口补一次 lastUsedAt。 */
+    /** 解析本体，未命中或已撤销返回 null。顺带按节流窗口条件更新 lastUsedAt（已撤销令牌绝不更新 lastUsedAt）。 */
     public ResolvedToken resolve(String plaintext) {
         if (plaintext == null || !plaintext.startsWith(TOKEN_PREFIX)) return null;
-        return repository.findByTokenHash(sha256(plaintext))
-                .map(t -> {
-                    LocalDateTime now = LocalDateTime.now();
-                    // 节流：lastUsedAt 从未写过，或已超过节流窗口，才补一次写；
-                    // 窗口内的重复请求（同一设备的高频轮询）不再逐请求落库。
-                    if (t.getLastUsedAt() == null || t.getLastUsedAt().plus(TOUCH_INTERVAL).isBefore(now)) {
-                        t.setLastUsedAt(now);
-                        repository.save(t);
-                    }
-                    return new ResolvedToken(t.getUserId(), t.getId());
-                })
-                .orElse(null);
+        String tokenHash = sha256(plaintext);
+        RevocationSync sync = this.revocationSync;
+        // 先于 JPA 查库执行按需同步：避免在持有 OSIV Hikari 连接的状态下等待同步锁（防 AB-BA 死锁），
+        // 也避免同步提交前就把旧实体提前载入当前请求的 Hibernate 一级缓存。
+        if (sync != null) {
+            sync.syncIfStale();
+        }
+        long genBeforeLookup = sync != null ? sync.appliedGeneration() : 0L;
+        DeviceToken t = findFreshByTokenHash(tokenHash, false);
+        if (t == null || t.getRevokedAt() != null) return null;
+        if (sync != null && sync.appliedGeneration() != genBeforeLookup) {
+            t = findFreshByTokenHash(tokenHash, true);
+            if (t == null || t.getRevokedAt() != null) return null;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        // 节流：lastUsedAt 从未写过，或已超过节流窗口，才执行原子条件更新；
+        // 仅更新 WHERE id = :id AND revoked_at IS NULL，绝不走整行 save()，
+        // 返回 0 行表示并发刚被撤销，立即拒认且不污染 lastUsedAt / revoked_at。
+        if (t.getLastUsedAt() == null || t.getLastUsedAt().plus(TOUCH_INTERVAL).isBefore(now)) {
+            int updated = repository.touchLastUsedIfActive(t.getId(), now);
+            if (updated == 0) return null;
+        }
+        return new ResolvedToken(t.getUserId(), t.getId());
+    }
+
+    /**
+     * 绕过 OSIV 一级缓存读取最新令牌状态：读取后立即 detach，不让实体滞留在请求级 PersistenceContext 中；
+     * 若本请求别处此前已加载过同一行且需要强制重查，则先 refresh 再 detach。
+     */
+    private DeviceToken findFreshByTokenHash(String tokenHash, boolean forceRefresh) {
+        DeviceToken t = repository.findByTokenHash(tokenHash).orElse(null);
+        if (t != null && entityManager != null && entityManager.contains(t)) {
+            if (forceRefresh) {
+                try {
+                    entityManager.refresh(t);
+                } catch (jakarta.persistence.EntityNotFoundException gone) {
+                    return null;
+                }
+            }
+            entityManager.detach(t);
+        }
+        return t;
     }
 
     public void revoke(Long userId, Long tokenId) {
         repository.findById(tokenId)
-                .filter(t -> t.getUserId().equals(userId))
+                .filter(t -> t.getUserId().equals(userId) && t.getRevokedAt() == null)
                 .ifPresent(t -> {
-                    repository.delete(t);
+                    // 保全优先：软撤销置位 revokedAt，保留原行与历史 lastUsedAt/accountKeyHash 以备取证审计。
+                    t.setRevokedAt(LocalDateTime.now());
+                    repository.save(t);
                     if (firmAudit != null) {
                         firmAudit.record(com.checkba.service.audit.FirmAuditLog.event("DEVICES", "DEVICE_TOKEN_REVOKED").actor(userId)
                                 .target("DEVICE_TOKEN", t.getId(), t.getName()));
@@ -119,15 +180,19 @@ public class DeviceTokenService {
                 });
     }
 
-    /** 撤销该用户满足条件的全部令牌，返回条数。 */
+    /** 撤销该用户满足条件的全部未撤销令牌，返回条数。 */
     public int revokeWhere(Long userId, java.util.function.Predicate<DeviceToken> condition) {
-        List<DeviceToken> matched = repository.findByUserIdOrderByCreatedAtDesc(userId).stream().filter(condition).toList();
+        List<DeviceToken> matched = repository.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .filter(t -> t.getRevokedAt() == null && condition.test(t))
+                .toList();
         matched.forEach(t -> revoke(userId, t.getId()));
         return matched.size();
     }
 
     public List<DeviceToken> listMine(Long userId) {
-        return repository.findByUserIdOrderByCreatedAtDesc(userId);
+        return repository.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .filter(t -> t.getRevokedAt() == null)
+                .toList();
     }
 
     private static final long IDLE_EXPIRY_DAYS = 365;

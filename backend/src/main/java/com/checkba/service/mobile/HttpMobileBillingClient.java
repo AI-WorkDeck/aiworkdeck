@@ -55,6 +55,13 @@ public class HttpMobileBillingClient implements MobileBillingClient {
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
 
+    /** 认证热路径按需同步用的短连接超时客户端（1s），避免官网挂起时拖垮业务线程池。 */
+    private final HttpClient fastClient = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(1))
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .build();
+
     /** 读登录变更清单时报上自己是哪台服务器（cloud / case），官网据此判断注销行是否都已处理（dev-board#2372）。 */
     @Value("${account.sign-in-changes.reader:cloud}")
     private String reader = "cloud";
@@ -114,11 +121,16 @@ public class HttpMobileBillingClient implements MobileBillingClient {
 
     @Override
     public SignInChanges signInChanges(long after) {
+        return signInChanges(after, TIMEOUT);
+    }
+
+    @Override
+    public SignInChanges signInChanges(long after, Duration timeout) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("action", "sign-in-changes");
         body.put("after", after);
         body.put("reader", reader);
-        JsonNode json = call(body);
+        JsonNode json = call(body, timeout == null ? TIMEOUT : timeout);
         if (!json.path("changes").isArray() || !json.path("last").isIntegralNumber()) throw unavailable();
         try {
             List<SignInChange> changes = new java.util.ArrayList<>();
@@ -578,9 +590,13 @@ public class HttpMobileBillingClient implements MobileBillingClient {
 
     /** 只读动作用：单次调用，网络失败不重试。 */
     private JsonNode call(Map<String, Object> body) {
+        return call(body, TIMEOUT);
+    }
+
+    private JsonNode call(Map<String, Object> body, Duration timeout) {
         requireConfigured();
         try {
-            return parse(send(writeJson(body)));
+            return parse(send(writeJson(body), timeout));
         } catch (NetworkFailure e) {
             log.warn("统一账户记账口请求失败（网络）: {}", failureClass(e));
             throw unavailable();
@@ -612,15 +628,21 @@ public class HttpMobileBillingClient implements MobileBillingClient {
     }
 
     private HttpResponse<String> send(String json) {
+        return send(json, TIMEOUT);
+    }
+
+    private HttpResponse<String> send(String json, Duration timeout) {
+        Duration effective = (timeout == null || timeout.isNegative() || timeout.isZero()) ? TIMEOUT : timeout;
+        HttpClient http = effective.compareTo(CONNECT_TIMEOUT) < 0 ? fastClient : client;
         try {
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl + "/api/internal/account"))
-                    .timeout(TIMEOUT)
+                    .timeout(effective)
                     .header("Content-Type", "application/json")
                     .header("X-Internal-Secret", secret)
                     .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
                     .build();
-            return client.send(req, HttpResponse.BodyHandlers.ofString());
+            return http.send(req, HttpResponse.BodyHandlers.ofString());
         } catch (IOException e) {
             throw new NetworkFailure(e);
         } catch (InterruptedException e) {
