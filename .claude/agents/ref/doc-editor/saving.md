@@ -148,3 +148,7 @@ FileTree 移入回收站（单个/批量）前按 `allFiles` 的 parentId 链算
 
 
 页面销毁后丢失 reload/abort 时，恢复锁通过 `checkpoint-restore-state` 查询核对精确 conversationId/fileId/restoreId。服务端在 prepare 前登记“可能写存储”，仅在 prepare/storage.load/save 路径退出后移除，不以 run_state 或取消回执代替写入结束。新页面/普通重试确认 mayWrite=false 后失效旧实例、释放原操作并重新下载；查询失败或仍可能写入保持阻止。原 owner 正常 checkpoint reload 不走此对账；加载 seq 在首次 await 前捕获，迟到查询不能冒用后一次加载身份。该查询只用于已经收到 prepare 并持有本地精确锁的操作，不用于推断任意未知请求状态。同页残留的旧 pending entry 也走同一条对账：新 prepare 先用旧 barrier 自己的 conversationId/restoreId 查写入态，mayWrite=false 才 reconcile 旧操作（failCheckpointRestore 旧实例 + 清 pending）再走全新 prepare；同 restoreId 重复 prepare、查询失败/未知、mayWrite=true 或所有权已变一律保持阻止，不动旧 entry。对账成功不代表新 prepare 成功——旧实例被失效（ready=false/_checkpointInvalidated）后新 prepare 可能仍要在 `prepareCheckpointRestore` 处失败并给出重开指引。
+
+## Word 版面设置放回
+
+引擎不写的 Word 版面设置，存盘时放回（`docxWordSettings.js`）：标点压缩、`noPunctuationKerning`、两份禁则字表和 `w:compat` 里的开关，原件有、存出件没有的照原样放回；存出件有的以它为准。引擎打开时已经照着改了正文的开关不能放回：`splitPgBreakAndParaMark` 放回后，每开一次、存一次，分页符后就多一个空段（`DONE`）。往名单里加一项之前，用真引擎连开连存三遍，看段数和表格变不变。
