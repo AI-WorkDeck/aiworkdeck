@@ -5,10 +5,10 @@ export const STARTUP_ENTRY_MODE_KEY = 'awd_startup_entry_mode'
 export const VIEW_MODE_STORAGE_KEY = 'awd_last_view_mode'
 export const LAYOUT_DEFAULT_KEY = 'awd_layout_default'
 export const LAYOUT_NUDGED_KEY = 'awd_firm_nudged'
-/** 存着其中任何一样，就是用过的人：最近打开过的项目、上次的布局、首次任务 */
-export const USED_BEFORE_KEYS = ['checkba_last_project_id', 'checkba_recent_projects', VIEW_MODE_STORAGE_KEY, 'awd_first_tasks']
+/** 存着其中任何一样，就是用过的人：最近打开过的项目、启动偏好、上次的布局、首次任务 */
+export const USED_BEFORE_KEYS = ['checkba_last_project_id', 'checkba_recent_projects', STARTUP_ENTRY_MODE_KEY, VIEW_MODE_STORAGE_KEY, 'awd_first_tasks']
 
-/** 新用户默认事务所，用过的人还是工作台；判过的照旧（fresh = 这次才判，要存下来） */
+/** 新用户默认事务所，老用户保留原启动偏好和布局；判过的照旧（fresh = 这次才判，要存下来） */
 export function resolveLayoutDefault({ stored, used } = {}) {
   if (stored === 'firm' || stored === 'ide') return { value: stored, fresh: false }
   return { value: used ? 'ide' : 'firm', fresh: true }
@@ -27,6 +27,7 @@ export function resolveInitialViewMode({ queryMode, startupEntryMode, lastViewMo
   const startup = normalizeStartupEntryMode(startupEntryMode)
   if (startup === 'chat' || startup === 'firm') return startup
   if (startup === 'last') return normalizeViewMode(lastViewMode)
+  if (!startupEntryMode && lastViewMode === 'chat') return 'chat'
   // 用着事务所的人重开还是事务所；默认就是事务所的人，换过别的布局则照上次的
   if (lastViewMode === 'firm') return 'firm'
   if (layoutDefault === 'firm') return lastViewMode ? normalizeViewMode(lastViewMode) : 'firm'

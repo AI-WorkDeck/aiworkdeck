@@ -33,13 +33,30 @@ const planUsage = createPlanUsage({ ask: () => host.ownAi.planUsage(), wrap: rea
 export default {
   name: 'AiAccountSwitch',
   components: { TabContextMenu },
-  props: { compact: { type: Boolean, default: false } },
+  props: {
+    compact: { type: Boolean, default: false },
+    // 预留给按对话切换自有 AI 账户（dev-board / 事项 735）：传入时按当前对话解析/切换，未传走全局账户
+    conversationId: { type: String, default: null },
+    selectedProvider: { type: String, default: null },
+    onPick: { type: Function, default: null },
+  },
   // 去设置里的 AI 一页；带服务商时直接落到那一家
   // shown：这里能不能换账户（网页版、非管理员不能），取到了才报
-  emits: ['settings', 'shown'],
+  // select：按对话选择账户时向外通告（不阻塞全局默认切换）
+  emits: ['settings', 'shown', 'select'],
   data: () => ({ open: false, state: accounts.state, reading: planUsage.state, now: Date.now() }),
   computed: {
-    view() { return describeOwnAi(this.state) },
+    view() {
+      const base = describeOwnAi(this.state)
+      if (!this.selectedProvider || !base.connected) return base
+      const override = base.rows.find(row => row.provider === this.selectedProvider)
+      if (!override) return base
+      return {
+        ...base,
+        current: override,
+        rows: base.rows.map(row => ({ ...row, active: row.provider === override.provider })),
+      }
+    },
     visible() { return this.view.shown && (this.view.connected || !this.compact) },
     label() {
       if (!this.view.connected) return this.$t('workbench.firm.connectAi')
@@ -98,7 +115,15 @@ export default {
       if (rowNeeds(row, true) === 'fix' || this.lost(row)) return this.$emit('settings', row.provider)
       if (row.active) return
       try {
+        if (typeof this.onPick === 'function') {
+          const picked = await this.onPick({ provider: row.provider, conversationId: this.conversationId, row })
+          if (picked === false) return
+          this.$emit('select', { provider: row.provider, conversationId: this.conversationId })
+          uni.showToast({ title: this.$t('workbench.firm.aiSwitched', { name: this.nameOf(row) }), icon: 'none' })
+          return
+        }
         if (!await accounts.pick(row.provider)) return
+        this.$emit('select', { provider: row.provider, conversationId: this.conversationId })
         uni.$emit('awd:ai-config-changed')
         uni.showToast({ title: this.$t('workbench.firm.aiSwitched', { name: this.nameOf(row) }), icon: 'none' })
       } catch (error) {

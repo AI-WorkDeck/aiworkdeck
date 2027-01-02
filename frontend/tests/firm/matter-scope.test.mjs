@@ -123,3 +123,53 @@ test('能不能改与页面自己的判断逐项一致', () => {
   }
   assert.ok(yes > 20 && yes < all, `${yes}/${all}`)
 })
+
+function matterFiles(api = {}) {
+  const source = readFileSync(new URL('../../src/pages/project-overview/firmMatterFiles.js', import.meta.url), 'utf8')
+  const deps = { canWriteMatter, matterKey, matterFront, ...api }
+  const methods = new Function(...Object.keys(deps), source.replace(/^import .*$/gm, '').replaceAll('export const', 'const') + '\nreturn firmMatterFilesMethods')
+  return { ...methods(...Object.values(deps)), firmMatterAccess: {}, firmSelections: {}, permissionUserLoaded: true,
+    currentUser: { id: 7, role: 'USER' }, chatCanvasOpen: true, openFile() {}, $nextTick: async () => {} }
+}
+
+test('并排初次打开文件就按对应案件读取权限，不用先切出窗口', async () => {
+  const page = matterFiles({
+    getProject: async id => ({ id, userId: 7 }),
+    getProjectMembers: async () => ({ code: 0, data: [] }),
+    getCloudStatus: async id => ({ data: { linked: true, myRole: id === '9' ? 'READ_ONLY' : 'PARTICIPANT' } }),
+    getProjectFiles: async () => [theirs], findChatFile: files => files[0],
+  })
+  for (const id of ['9', '11']) {
+    await page.openMatterFile({ id }, { fileId: 3 })
+  }
+  assert.deepEqual(page.firmMatterAccess, { 9: false, 11: true })
+})
+
+test('云端权限失效、案件号不符或成员清单读不到，不沿用可写状态', async () => {
+  const page = matterFiles({
+    getProject: async id => ({ id: id === '11' ? 9 : id, userId: 7 }),
+    getProjectMembers: async id => id === '12' ? { code: 1 } : { code: 0, data: [] },
+    getCloudStatus: async id => {
+      if (id === '9') throw Object.assign(new Error(), { statusCode: 403 })
+      return { data: { linked: false } }
+    },
+  })
+  for (const id of ['9', '11', '12']) {
+    page.firmMatterAccess[id] = true
+    await page.readMatterAccess(id)
+    assert.equal(page.firmMatterAccess[id], false, id)
+  }
+})
+
+test('同一案件两条对话并排，编辑器选区只送往聚焦的对话，带上原文件', async () => {
+  const page = matterFiles()
+  const sent = []
+  page.firmPanes = ['a', 'b'].map(conversationId => ({ conversationId, matter: { id: '9' } }))
+  page.firmFrontPane = page.firmPanes[1]
+  page.firmPaneChat = pane => ({ sendExternalPrompt: (prompt, opts) => sent.push([pane.conversationId, opts.tab?.id, opts.pane, opts.selectionText]) })
+  page.rightFiles = [theirs]
+  page.activeFileRight = theirs
+  page.focusedPane = 'right'
+  await page.sendMatterPrompt(theirs, { prompt: '修改', selectionText: '原文' })
+  assert.deepEqual(sent, [['b', 3, 'right', '原文']])
+})

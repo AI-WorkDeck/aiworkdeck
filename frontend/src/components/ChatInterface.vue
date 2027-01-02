@@ -812,7 +812,7 @@
                     <view v-if="isStreaming && inputPrompt.trim() && !conversationOpening" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
                        {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                     </view>
-                    <AiAccountSwitch v-if="pane" compact @settings="openAiAccountSettings" />
+                    <AiAccountSwitch v-if="pane" compact :conversation-id="currentConversationId" @settings="openAiAccountSettings" />
                     <ComposerModel v-if="pane" placement="down" :name="currentModelName" :efforts="currentModelEfforts" :effort="currentEffort" :groups="modelGroups" :current-model-id="currentModelId"
                       :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :empty-state="modelsState"
                       @open="refreshAiState" @select="selectModel" @effort="pickEffort" @retry="refreshChangedAiState" />
@@ -1087,7 +1087,7 @@
                 <view v-if="isStreaming && inputPrompt.trim() && !conversationOpening" class="alternate-send" @tap="handleSubmit(followUpMode === 'steer' ? 'queue' : 'steer')">
                    {{ followUpMode === 'steer' ? $t('chat.queueInstead') : $t('chat.steerInstead') }}
                 </view>
-                <AiAccountSwitch v-if="pane" compact @settings="openAiAccountSettings" />
+                <AiAccountSwitch v-if="pane" compact :conversation-id="currentConversationId" @settings="openAiAccountSettings" />
                 <ComposerModel v-if="pane" placement="up" :name="currentModelName" :efforts="currentModelEfforts" :effort="currentEffort" :groups="modelGroups" :current-model-id="currentModelId"
                   :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :empty-state="modelsState"
                   @open="refreshAiState" @select="selectModel" @effort="pickEffort" @retry="refreshChangedAiState" />

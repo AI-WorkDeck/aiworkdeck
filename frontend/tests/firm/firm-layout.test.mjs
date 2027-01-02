@@ -35,12 +35,26 @@ test('新用户默认事务所，用过的人不动，判过的不再改', () =>
   assert.deepEqual(resolveLayoutDefault({ stored: 'ide' }), { value: 'ide', fresh: false })
 })
 
-test('重开时：默认事务所的人照上次的布局，老用户仍是工作台', () => {
+test('重开时：升级保留原布局，明确指定的启动页优先', () => {
   assert.equal(resolveInitialViewMode({ layoutDefault: 'firm' }), 'firm')
   assert.equal(resolveInitialViewMode({ layoutDefault: 'firm', lastViewMode: 'ide' }), 'ide')
-  assert.equal(resolveInitialViewMode({ layoutDefault: 'ide', lastViewMode: 'chat' }), 'ide')
+  assert.equal(resolveInitialViewMode({ layoutDefault: 'ide', lastViewMode: 'chat' }), 'chat')
+  assert.equal(resolveInitialViewMode({ layoutDefault: 'ide', startupEntryMode: 'welcome', lastViewMode: 'chat' }), 'ide')
+  assert.equal(resolveInitialViewMode({ layoutDefault: 'ide', lastViewMode: 'ide' }), 'ide')
   assert.equal(resolveInitialViewMode({ layoutDefault: 'ide', lastViewMode: 'firm' }), 'firm')
   assert.equal(resolveInitialViewMode({ layoutDefault: 'firm', startupEntryMode: 'chat' }), 'chat')
+})
+
+test('升级只留下启动偏好时也算用过，只提示一次', () => {
+  withStorage({ awd_startup_entry_mode: 'chat' }, () => {
+    const old = pageOf({ isFirmMode: false })
+    assert.equal(old.layoutDefault(), 'ide')
+    old.nudgeFirmLayout()
+    assert.equal(old.firmNudge, true)
+    const next = pageOf({ isFirmMode: false })
+    next.nudgeFirmLayout()
+    assert.equal(next.firmNudge, false)
+  })
 })
 
 test('新用户第一次开就记下来，开过项目之后也还是事务所', () => {

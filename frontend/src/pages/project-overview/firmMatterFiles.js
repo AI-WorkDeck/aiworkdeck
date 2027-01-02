@@ -9,8 +9,6 @@ import { flushActiveDocument } from './flushActiveDocument.js'
 import { agentClientActionMethods } from './agentClientActions.js'
 import { canWriteMatter, createMatterScope, isMatterTab, matterFront, matterKey, paneForFile } from './matterScope.js'
 
-const GONE = [401, 403, 404]
-
 export const firmMatterFilesData = () => ({
   firmMatterAccess: {}, // 案件号 → 能不能改；没有这一项＝还没读到，按不能改算
   firmSelections: {}, // 别的案件的文件号 → 此刻选中的文字
@@ -59,15 +57,18 @@ export const firmMatterFilesMethods = {
     return pending.get(key)
   },
   async readMatterAccess(id) {
+    const userId = this.currentUser?.id
     try {
       const [project, members, cloud] = await Promise.all([
-        getProject(id), getProjectMembers(id), getCloudStatus(id).catch(() => null),
+        getProject(id), getProjectMembers(id), getCloudStatus(id),
       ])
-      if (!this.permissionUserLoaded || !Array.isArray(members?.data) || members.code !== 0) return
-      this.firmMatterAccess[id] = canWriteMatter({ user: this.currentUser, project, members: members.data, cloud: cloud?.data })
-    } catch (e) {
-      // 已经不在这个案件里了就收回；别的读不到先照上次的
-      if (GONE.includes(Number(e?.statusCode))) this.firmMatterAccess[id] = false
+      const valid = this.permissionUserLoaded && this.currentUser?.id === userId && String(project?.id) === String(id)
+        && Array.isArray(members?.data) && (members.code == null || members.code === 0)
+        && typeof cloud?.data?.linked === 'boolean' && (cloud.code == null || cloud.code === 0)
+      this.firmMatterAccess[id] = !!valid && canWriteMatter({ user: this.currentUser, project, members: members.data, cloud: cloud.data })
+    } catch {
+      // 权限没有核实，不能凭上一次的可写状态继续改。
+      this.firmMatterAccess[id] = false
     }
   },
   /** 窗口重新到前台：开着文件的别的案件都重读一次，中途被移出的当场变只读 */
@@ -78,6 +79,7 @@ export const firmMatterFilesMethods = {
 
   async openMatterFile(matter, { name, fileId, locator, review } = {}) {
     this.firmFilesOpen = false
+    await this.loadMatterAccess(matter.id)
     const front = matterFront(this, matter.id)
     const byName = fileId == null || fileId === ''
     if (front && !locator && !review && matchesActiveTab({ name, fileId }, front.tab)) {
@@ -147,11 +149,13 @@ export const firmMatterFilesMethods = {
   },
   /** 在别的案件的文件里把一段话交给 AI：发给那个案件并排开着的对话 */
   async sendMatterPrompt(tab, { prompt, selectionText }) {
-    const pane = this.firmPanes.find(item => item.matter && String(item.matter.id) === matterKey(tab))
+    const belongs = item => item?.matter && String(item.matter.id) === matterKey(tab)
+    const pane = belongs(this.firmFrontPane) ? this.firmFrontPane : this.firmPanes.find(belongs)
     const chat = this.firmPaneChat(pane)
     if (!chat) return uni.showToast({ title: this.$t('workbench.firm.openMatterChat', { name: tab.matterName }), icon: 'none' })
     if (selectionText) this.firmSelections[String(tab.id)] = String(selectionText)
-    await this.$nextTick()
-    await chat.sendExternalPrompt(prompt, { fileId: tab.id, selectionText })
+    const { workspaceProjectId, matterName, ...file } = tab
+    const side = this.rightFiles?.includes(tab) ? 'right' : 'left'
+    await chat.sendExternalPrompt(prompt, { tab: file, pane: side, fileId: tab.id, selectionText })
   },
 }

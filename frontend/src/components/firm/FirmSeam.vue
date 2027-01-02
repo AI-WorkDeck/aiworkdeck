@@ -33,13 +33,21 @@ export default {
         at = next.clientX
         if (!frame) frame = requestAnimationFrame(apply)
       }
-      const up = (next) => { if (next.pointerId === pointerId) this._release() }
+      const up = (next) => {
+        if (next.pointerId !== pointerId) return
+        if (next.type === 'pointerup' && next.clientX !== at) {
+          at = next.clientX
+          if (!frame) apply()
+        }
+        this._release()
+      }
       this._release = () => {
         this._release = null
         if (frame) { cancelAnimationFrame(frame); apply() }
         seam.removeEventListener('pointermove', move)
         seam.removeEventListener('pointerup', up)
         seam.removeEventListener('pointercancel', up)
+        seam.removeEventListener('lostpointercapture', up)
         window.removeEventListener('blur', this._blur)
         this.held = false
         this.$emit('end')
@@ -49,6 +57,7 @@ export default {
       seam.addEventListener('pointermove', move)
       seam.addEventListener('pointerup', up)
       seam.addEventListener('pointercancel', up)
+      seam.addEventListener('lostpointercapture', up)
       window.addEventListener('blur', this._blur)
       this.held = true
       this.$emit('start')

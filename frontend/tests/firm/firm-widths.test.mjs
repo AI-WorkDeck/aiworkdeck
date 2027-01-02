@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { FILES_SHARE, chatShares, dragColumns, firmWidthComputed, firmWidthData, firmWidthMethods, listWidth, sideWidth, toShares } from '../../src/pages/project-overview/firmWidths.js'
 
@@ -101,4 +102,21 @@ test('拖过头停在最窄、最宽；途中页面重画写回旧宽，马上�
   self.moveFirmDrag(-700)
   self.endFirmDrag()
   assert.deepEqual([watching, self.firmWidths.side], [false, 220])
+})
+
+test('分隔线按松手位置落下，丢失指针捕获后能继续拖动', () => {
+  const source = readFileSync(new URL('../../src/components/firm/FirmSeam.vue', import.meta.url), 'utf8')
+  const events = []
+  const seam = new EventTarget()
+  seam.setPointerCapture = () => {}
+  const component = new Function('window', source.split('<script>')[1].split('</script>')[0].replace('export default', 'return'))(new EventTarget())
+  const vm = { ...component.methods, direction: () => -1, $emit: (...args) => events.push(args) }
+  const down = () => vm.hold({ pointerId: 1, clientX: 90, currentTarget: seam, preventDefault() {} })
+  const fire = type => seam.dispatchEvent(Object.assign(new Event(type), { pointerId: 1, clientX: 60 }))
+  down()
+  fire('lostpointercapture')
+  assert.equal(vm.held, false)
+  down()
+  fire('pointerup')
+  assert.deepEqual(events, [['start'], ['end'], ['start'], ['move', 30], ['end']])
 })

@@ -541,7 +541,21 @@ check('账户入口在顶栏右上角（AccountEntry），rail 没有账户或�
   if (tagAt < 0) return '顶栏右上角没有 <AccountEntry>'
   if (tagAt < header.indexOf('toggleRecording')) return '账户入口应在「活动记录」右侧'
   const tag = header.slice(tagAt, header.indexOf('/>', tagAt))
-  if (/\bv-if=/.test(tag)) return '账户入口有无项目两态都渲染、不按 isClientView 收（客户也有自己的个人组）'
+  const vIfMatch = tag.match(/\bv-if="([^"]*)"/)
+  if (vIfMatch) {
+    // 事务所布局（dev-board#3182）把账户入口放到最左窄图标栏 FirmRail 底部，顶栏只在非事务所时渲染；
+    // 仍严禁按 hasProject / isClientView 隐藏账户入口。
+    if (vIfMatch[1].trim() !== '!isFirmMode') {
+      return '账户入口有无项目两态都渲染、不按 isClientView 收（客户也有自己的个人组）'
+    }
+    const firmRailAt = src.indexOf('<FirmRail v-if="isFirmMode"')
+    const firmRailEnd = firmRailAt >= 0 ? src.indexOf('</FirmRail>', firmRailAt) : -1
+    const firmRail = firmRailAt >= 0 && firmRailEnd > firmRailAt ? src.slice(firmRailAt, firmRailEnd) : ''
+    const railAccAt = firmRail.indexOf('<AccountEntry')
+    if (railAccAt < 0) return '顶栏账户入口写了 v-if="!isFirmMode"，但 FirmRail 里没有对应的 <AccountEntry>'
+    const railAccTag = firmRail.slice(railAccAt, firmRail.indexOf('/>', railAccAt))
+    if (/\bv-if=/.test(railAccTag)) return 'FirmRail 里的账户入口也不许按 hasProject / isClientView 收起'
+  }
   for (const [ev, handler] of [['@messages', 'openMessageCenterTab'], ['@schedule', 'onAvatarMenuSchedule'], ['@settings', 'onAvatarMenuSettings'], ['@sign-out', 'onAvatarMenuSignOut'], ['@login', 'onAccountLogin']]) {
     // 带参数调用同一个处理函数也算接上（消息中心从待处理开始，dev-board#2509）
     if (!tag.includes(`${ev}="${handler}"`) && !tag.includes(`${ev}="${handler}(`)) return `账户入口没有把 ${ev} 接到 ${handler}`
