@@ -3,12 +3,16 @@
 
 package com.checkba.version;
 
+import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.UserRepository;
 import com.checkba.storage.StorageProperties;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.transport.RefSpec;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +28,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -79,8 +84,13 @@ class SessionEndConflictTest {
             db.put(p.getId(), p);
             return p;
         });
+        ProjectRepository projectRepo = mock(ProjectRepository.class);
+        Project project = new Project();
+        project.setId(7L);
+        project.setUserId(1L);
+        when(projectRepo.findById(7L)).thenReturn(Optional.of(project));
         manifestSvc = new ProjectTreeManifestService(fileRepo, repoSvc, new ObjectMapper(),
-                mock(UserRepository.class), mock(ProjectRepository.class));
+                mock(UserRepository.class), projectRepo);
 
         sessions = new HashMap<>();
         nextSessionId = 1L;
@@ -252,6 +262,262 @@ class SessionEndConflictTest {
         WorkSession s = sessionOf(r.conflict().sessionId());
         assertEquals(WorkSession.Status.ACTIVE, s.getStatus());
         assertEquals(s.getBranchName(), repoSvc.currentBranch(7L));
+        assertEquals("我这边的第二稿", Files.readString(root.resolve("projects/7/合同.txt")));
+    }
+
+    // ---- dev-board#3087：结束工作时 .awd/tree.json 冲突自动合并与降级提示 --------
+
+    /**
+     * 模拟真实桌面版：主线初始提交就带着 .awd/tree.json，然后再开启工作段。
+     * （setUp 直接调 repoSvc.init 绕过了 enableVersionRecording 里的首笔清单写入，
+     * 所以需要先把基线清单落到 master，才能复现两分支同时改动 .awd/tree.json 的真实冲突。）
+     */
+    private void startSessionWithBaselineManifest() {
+        manifestSvc.writeToWorkTree(7L, manifestSvc.capture(7L));
+        repoSvc.commitAll(7L, "基线清单", "session", null, "陆知微", "lawyer@example.test");
+        svc.onChangeSignal(7L, 1L, "陆知微");
+        svc.commitNow(7L, 1L, "陆知微", null);
+    }
+
+    /** 同事在 master 上带文件与清单一起推进；treeMutation 为 null 表示清单损坏。 */
+    private void advanceMasterWithManifest(Path peerDir, Map<String, String> filesToWrite,
+                                           Consumer<ObjectNode> treeMutation) throws Exception {
+        ObjectMapper om = new ObjectMapper();
+        String url = repoSvc.gitDir(7L).toUri().toString();
+        try (Git peer = Git.cloneRepository().setURI(url).setDirectory(peerDir.toFile())
+                .setBranch("master").call()) {
+            BareHub.quiesceAutoGc(peer.getRepository());
+            for (var e : filesToWrite.entrySet()) {
+                Path target = peerDir.resolve(e.getKey());
+                if (target.getParent() != null) Files.createDirectories(target.getParent());
+                Files.writeString(target, e.getValue());
+            }
+            Path tree = peerDir.resolve(".awd/tree.json");
+            if (treeMutation == null) {
+                Files.writeString(tree, "{坏了");
+            } else {
+                ObjectNode json = (ObjectNode) om.readTree(Files.readAllBytes(tree));
+                treeMutation.accept(json);
+                Files.writeString(tree, om.writerWithDefaultPrettyPrinter().writeValueAsString(json));
+            }
+            peer.add().addFilepattern(".").call();
+            peer.commit().setMessage("同事的工作\n\nX-AWD-Kind: session")
+                    .setAuthor("同事", "peer@example.com").call();
+            peer.push().setRefSpecs(new RefSpec("refs/heads/master:refs/heads/master")).call();
+        }
+    }
+
+    private void addManifestNode(ObjectNode tree, String name, String uid, Boolean aiBlocked) {
+        ArrayNode nodes = tree.withArray("nodes");
+        ObjectNode node = nodes.addObject();
+        node.putNull("id");
+        node.putNull("parentId");
+        node.put("name", name);
+        node.put("isFolder", false);
+        node.put("fileType", "txt");
+        node.put("sortOrder", nodes.size());
+        node.putNull("filePath");
+        node.put("isDeleted", false);
+        node.putNull("userId");
+        node.put("uid", uid);
+        node.putNull("parentUid");
+        node.put("relPath", name);
+        node.put("author", "peer");
+        if (aiBlocked != null) node.put("aiBlocked", aiBlocked);
+        else node.putNull("aiBlocked");
+    }
+
+    private ProjectFile findRowByName(String name) {
+        return db.values().stream()
+                .filter(f -> name.equals(f.getName()) && !Boolean.TRUE.equals(f.getIsDeleted()))
+                .findFirst().orElse(null);
+    }
+
+    /**
+     * dev-board#3087 场景 (a)：结束工作时只有 .awd/tree.json 冲突（两边各新增不同文件，
+     * 均修改清单且各自带「不给 AI 看」标记）。程序必须自动合并清单直接收尾，
+     * 不弹窗、不卡在 MERGING、不丢任何一边的文件与「不给 AI 看」标记。
+     */
+    @Test
+    void endSessionAutoMergesManifestOnlyConflictWithoutLosingFilesOrAiMarks(@TempDir Path peer)
+            throws Exception {
+        ProjectFile contract = row(501L, "合同.txt");
+        contract.setUid("u-contract");
+        startSessionWithBaselineManifest();
+
+        // 我这边新增普通文件 + 密件，写入数据库与工作段提交（改动 .awd/tree.json）
+        ProjectFile myDoc = row(502L, "我的文件.txt");
+        myDoc.setUid("u-my-doc");
+        ProjectFile mySecret = row(503L, "我的密件.txt");
+        mySecret.setUid("u-my-secret");
+        mySecret.setAiBlocked(true);
+        write("我的文件.txt", "我的普通内容");
+        writeAndCommit("我的密件.txt", "我的保密内容");
+
+        // 同事在 master 上新增不同文件 + 密件，并把共享的合同标为不给 AI 看（同时改动 .awd/tree.json）
+        advanceMasterWithManifest(peer,
+                Map.of("同事文件.txt", "同事的普通内容", "同事密件.txt", "同事的保密内容"),
+                tree -> {
+                    for (JsonNode n : tree.withArray("nodes")) {
+                        if ("合同.txt".equals(n.path("relPath").asText())) {
+                            ((ObjectNode) n).put("aiBlocked", true);
+                        }
+                    }
+                    addManifestNode(tree, "同事文件.txt", "u-peer-doc", null);
+                    addManifestNode(tree, "同事密件.txt", "u-peer-secret", true);
+                });
+
+        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "陆知微", "仅清单冲突收尾");
+
+        assertNull(r.conflict(), "只有内部清单冲突时不能弹空裁决窗");
+        assertNotNull(r.sha(), "应自动合并清单并生成双亲合并提交");
+        assertFalse(repoSvc.repositoryMerging(7L), "收尾后不能停在 MERGING");
+        assertEquals(WorkSession.Status.MERGED, sessions.values().iterator().next().getStatus());
+
+        // 两边文件全部在盘上且在库里
+        assertEquals("初稿", Files.readString(root.resolve("projects/7/合同.txt")));
+        assertEquals("我的普通内容", Files.readString(root.resolve("projects/7/我的文件.txt")));
+        assertEquals("我的保密内容", Files.readString(root.resolve("projects/7/我的密件.txt")));
+        assertEquals("同事的普通内容", Files.readString(root.resolve("projects/7/同事文件.txt")));
+        assertEquals("同事的保密内容", Files.readString(root.resolve("projects/7/同事密件.txt")));
+
+        assertNotNull(findRowByName("合同.txt"));
+        assertNotNull(findRowByName("我的文件.txt"));
+        assertNotNull(findRowByName("我的密件.txt"));
+        assertNotNull(findRowByName("同事文件.txt"));
+        assertNotNull(findRowByName("同事密件.txt"));
+
+        // 两边的「不给 AI 看」标记在数据库和合并后的清单里都保留，未标记文件不误标
+        assertEquals(Boolean.TRUE, findRowByName("我的密件.txt").getAiBlocked());
+        assertEquals(Boolean.TRUE, findRowByName("同事密件.txt").getAiBlocked());
+        assertEquals(Boolean.TRUE, findRowByName("合同.txt").getAiBlocked());
+        assertNull(findRowByName("我的文件.txt").getAiBlocked());
+        assertNull(findRowByName("同事文件.txt").getAiBlocked());
+
+        TreeManifest merged = manifestSvc.readAtRef(7L, r.sha());
+        assertNotNull(merged);
+        Map<String, TreeManifest.Node> byRel = new HashMap<>();
+        for (TreeManifest.Node n : merged.nodes()) byRel.put(n.relPath(), n);
+        assertEquals(Boolean.TRUE, byRel.get("我的密件.txt").aiBlocked());
+        assertEquals(Boolean.TRUE, byRel.get("同事密件.txt").aiBlocked());
+        assertEquals(Boolean.TRUE, byRel.get("合同.txt").aiBlocked());
+        assertNotEquals(Boolean.TRUE, byRel.get("我的文件.txt").aiBlocked());
+        assertNotEquals(Boolean.TRUE, byRel.get("同事文件.txt").aiBlocked());
+    }
+
+    /**
+     * dev-board#3087 场景 (b)：.awd/tree.json 与普通文件同时冲突。
+     * 裁决窗只列出普通文件（不露 .awd/tree.json），用户裁决后清单自动合并收尾，
+     * 两边非冲突文件与「不给 AI 看」标记全部保留。
+     */
+    @Test
+    void endSessionWithManifestAndNormalFileConflictResolvesCleanlyAndKeepsAllFilesAndAiMarks(@TempDir Path peer)
+            throws Exception {
+        ProjectFile contract = row(501L, "合同.txt");
+        contract.setUid("u-contract");
+        startSessionWithBaselineManifest();
+
+        ProjectFile mySecret = row(502L, "我的密件.txt");
+        mySecret.setUid("u-my-secret");
+        mySecret.setAiBlocked(true);
+        write("合同.txt", "我这边的第二稿");
+        writeAndCommit("我的密件.txt", "我的保密内容");
+
+        advanceMasterWithManifest(peer,
+                Map.of("合同.txt", "同事的第二稿", "同事密件.txt", "同事的保密内容"),
+                tree -> addManifestNode(tree, "同事密件.txt", "u-peer-secret", true));
+
+        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "陆知微", "混合冲突收尾");
+
+        assertNull(r.sha());
+        assertNotNull(r.conflict());
+        assertTrue(repoSvc.conflictingPaths(7L).contains(ProjectTreeManifestService.MANIFEST_PATH),
+                "防假阳性：索引里 .awd/tree.json 确实同时冲突");
+        assertEquals(List.of("合同.txt"), r.conflict().conflictingPaths(),
+                "裁决清单只展示普通文件，不展示内部清单");
+
+        WorkSessionService.SessionEndResult done = svc.resolveSessionEnd(7L,
+                r.conflict().sessionId(),
+                Map.of("合同.txt", WorkSessionService.Resolution.BOTH), 1L, "陆知微");
+
+        assertNotNull(done.sha());
+        assertFalse(repoSvc.repositoryMerging(7L));
+        assertEquals(WorkSession.Status.MERGED, sessionOf(r.conflict().sessionId()).getStatus());
+        assertEquals("同事的第二稿", Files.readString(root.resolve("projects/7/合同.txt")));
+        assertEquals("我的保密内容", Files.readString(root.resolve("projects/7/我的密件.txt")));
+        assertEquals("同事的保密内容", Files.readString(root.resolve("projects/7/同事密件.txt")));
+        assertEquals(Boolean.TRUE, findRowByName("我的密件.txt").getAiBlocked());
+        assertEquals(Boolean.TRUE, findRowByName("同事密件.txt").getAiBlocked());
+    }
+
+    /**
+     * dev-board#3087：仅内部清单冲突但对方清单损坏无法自动合并时，
+     * 必须安全退回工作分支（不卡在空裁决窗口的 MERGING 态），并给出用户看得懂的说明和继续办法（无工程术语）。
+     */
+    @Test
+    void endSessionRestoresBranchAndGivesPlainGuidanceWhenManifestCannotBeAutoMerged(@TempDir Path peer)
+            throws Exception {
+        ProjectFile contract = row(501L, "合同.txt");
+        contract.setUid("u-contract");
+        startSessionWithBaselineManifest();
+
+        WorkSession active = sessions.values().iterator().next();
+        ProjectFile myDoc = row(502L, "我的文件.txt");
+        myDoc.setUid("u-my-doc");
+        writeAndCommit("我的文件.txt", "我的内容");
+
+        advanceMasterWithManifest(peer, Map.of("同事文件.txt", "同事内容"), null);
+
+        VersionException e = assertThrows(VersionException.class,
+                () -> svc.endSession(7L, 1L, "陆知微", "清单损坏收尾"));
+
+        assertTrue(e.isUserFacing(), "合并不了时必须给用户看得懂的提示，不能退化成通用技术报错");
+        String msg = e.getMessage();
+        assertFalse(msg.contains(".awd") || msg.contains("tree.json") || msg.toLowerCase().contains("json")
+                || msg.toLowerCase().contains("git") || msg.contains("清单") || msg.contains("分支")
+                || msg.contains("主线"), "提示不能包含工程术语: " + msg);
+        assertTrue(msg.contains("改动都还在") && (msg.contains("重试") || msg.contains("继续")),
+                "提示要说明改动安全并给出继续办法: " + msg);
+
+        assertFalse(repoSvc.repositoryMerging(7L), "不能把仓库留在空的 MERGING 态");
+        assertEquals(active.getBranchName(), repoSvc.currentBranch(7L), "必须切回用户自己的工作分支");
+        assertEquals(WorkSession.Status.ACTIVE, sessions.get(active.getId()).getStatus());
+        assertEquals("我的内容", Files.readString(root.resolve("projects/7/我的文件.txt")));
+    }
+
+    /**
+     * dev-board#3087：普通文件 + 损坏的内部清单同时冲突，用户做完普通文件裁决后清单合并不了时，
+     * 给出看得懂的说明和继续办法，用户点「先不收尾」可无损退回工作分支。
+     */
+    @Test
+    void resolveSessionEndGivesPlainGuidanceWhenManifestIsCorrupted(@TempDir Path peer) throws Exception {
+        ProjectFile contract = row(501L, "合同.txt");
+        contract.setUid("u-contract");
+        startSessionWithBaselineManifest();
+
+        WorkSession active = sessions.values().iterator().next();
+        writeAndCommit("合同.txt", "我这边的第二稿");
+        advanceMasterWithManifest(peer, Map.of("合同.txt", "同事的第二稿"), null);
+
+        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "陆知微", "损坏清单混合冲突");
+        assertNotNull(r.conflict());
+        assertEquals(List.of("合同.txt"), r.conflict().conflictingPaths());
+
+        VersionException e = assertThrows(VersionException.class,
+                () -> svc.resolveSessionEnd(7L, r.conflict().sessionId(),
+                        Map.of("合同.txt", WorkSessionService.Resolution.DRAFT), 1L, "陆知微"));
+
+        assertTrue(e.isUserFacing());
+        String msg = e.getMessage();
+        assertFalse(msg.contains(".awd") || msg.contains("tree.json") || msg.toLowerCase().contains("json")
+                || msg.toLowerCase().contains("git") || msg.contains("清单") || msg.contains("分支")
+                || msg.contains("主线"), "提示不能包含工程术语: " + msg);
+        assertTrue(msg.contains("先不收尾"), "裁决窗里失败时要告诉用户可点先不收尾退出来: " + msg);
+
+        // 用户按提示点「先不收尾」能无损回到工作分支
+        svc.abortSessionEnd(7L);
+        assertFalse(repoSvc.repositoryMerging(7L));
+        assertEquals(active.getBranchName(), repoSvc.currentBranch(7L));
         assertEquals("我这边的第二稿", Files.readString(root.resolve("projects/7/合同.txt")));
     }
 }

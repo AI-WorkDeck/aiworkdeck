@@ -151,6 +151,8 @@ export default {
   "teamCaseLibrary": "Perpustakaan Kasus Tim",
   "anotherCopy": "salinan lain",
   "conflictOrphanHint": "Detail untuk adopsi ini tidak dapat dimuat sepenuhnya — silakan klik \"Nanti Saja\" untuk keluar, lalu coba lagi nanti",
+  "conflictNoFilesHint": "Tidak ada file yang perlu Anda pilih — hanya daftar file proyek yang tidak dapat digabungkan secara otomatis. Anda dapat langsung melanjutkan hingga selesai, atau keluar dan coba lagi nanti; perubahan Anda tetap aman.",
+  "conflictContinueFinish": "Lanjutkan",
   "abortCloud": "Nanti Saja",
   "abortSessionEnd": "Nanti Saja",
   "abortAdopt": "Nanti Saja",

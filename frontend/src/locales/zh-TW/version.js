@@ -151,6 +151,8 @@ export default {
   "teamCaseLibrary": "團隊案件庫",
   "anotherCopy": "另一份",
   "conflictOrphanHint": "這次採納的資訊讀不全了，請點「先不採納」退出來，稍後再試一次",
+  "conflictNoFilesHint": "沒有需要你挑選的檔案，這次只是專案檔案目錄沒能自動合到一起。你可以直接繼續完成，也可以先退出來稍後再試，你的改動都還在。",
+  "conflictContinueFinish": "繼續完成",
   "abortCloud": "先不取回",
   "abortSessionEnd": "先不收尾",
   "abortAdopt": "先不採納",

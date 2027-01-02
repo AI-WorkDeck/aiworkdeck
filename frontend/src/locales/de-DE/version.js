@@ -151,6 +151,8 @@ export default {
   "teamCaseLibrary": "Team-Fallbibliothek",
   "anotherCopy": "die andere Kopie",
   "conflictOrphanHint": "Die Details für diese Übernahme konnten nicht vollständig geladen werden — bitte klicken Sie auf „Später“ und versuchen Sie es später erneut",
+  "conflictNoFilesHint": "Es gibt keine Dateien, für die Sie sich entscheiden müssen – nur die Projektdateiliste konnte nicht automatisch zusammengeführt werden. Sie können jetzt direkt abschließen oder abbrechen und es später erneut versuchen; Ihre Änderungen bleiben erhalten.",
+  "conflictContinueFinish": "Weiter",
   "abortCloud": "Später",
   "abortSessionEnd": "Später",
   "abortAdopt": "Später",

@@ -151,6 +151,8 @@ export default {
   "teamCaseLibrary": "Thư viện vụ việc của nhóm",
   "anotherCopy": "bản sao còn lại",
   "conflictOrphanHint": "Không thể tải đầy đủ chi tiết cho việc áp dụng này — vui lòng nhấp \"Để sau\" để thoát, sau đó thử lại sau",
+  "conflictNoFilesHint": "Không có tệp nào cần bạn chọn — chỉ có danh sách tệp dự án không thể tự động gộp lại. Bạn có thể tiếp tục hoàn tất ngay, hoặc thoát ra thử lại sau; các thay đổi của bạn vẫn còn nguyên.",
+  "conflictContinueFinish": "Tiếp tục",
   "abortCloud": "Để sau",
   "abortSessionEnd": "Để sau",
   "abortAdopt": "Để sau",

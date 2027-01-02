@@ -151,6 +151,8 @@ export default {
   "teamCaseLibrary": "Takım Dosya Kitaplığı",
   "anotherCopy": "diğer kopya",
   "conflictOrphanHint": "Bu benimsemeyle ilgili ayrıntılar tam olarak yüklenemedi — çıkmak için «Şimdi Değil»e tıklayın ve daha sonra tekrar deneyin",
+  "conflictNoFilesHint": "Seçiminizi gerektiren dosya yok — yalnızca proje dosya listesi otomatik olarak birleştirilemedi. Şimdi devam edip tamamlayabilir veya çıkıp daha sonra tekrar deneyebilirsiniz; değişiklikleriniz güvende.",
+  "conflictContinueFinish": "Devam et",
   "abortCloud": "Şimdi Değil",
   "abortSessionEnd": "Şimdi Değil",
   "abortAdopt": "Şimdi Değil",

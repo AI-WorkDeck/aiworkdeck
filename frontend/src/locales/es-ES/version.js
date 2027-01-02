@@ -151,6 +151,8 @@ export default {
   "teamCaseLibrary": "Biblioteca de expedientes del equipo",
   "anotherCopy": "la otra copia",
   "conflictOrphanHint": "No se pudieron cargar por completo los detalles de esta adopción; haga clic en «Ahora no» para salir e inténtelo de nuevo más tarde",
+  "conflictNoFilesHint": "No hay archivos que requieran tu elección; solo la lista de archivos del proyecto no se pudo combinar automáticamente. Puedes continuar para terminar ahora o salir e intentarlo más tarde; tus cambios siguen a salvo.",
+  "conflictContinueFinish": "Continuar",
   "abortCloud": "Ahora no",
   "abortSessionEnd": "Ahora no",
   "abortAdopt": "Ahora no",

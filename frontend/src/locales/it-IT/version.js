@@ -151,6 +151,8 @@ export default {
   "teamCaseLibrary": "Raccolta fascicoli del team",
   "anotherCopy": "l'altra copia",
   "conflictOrphanHint": "Non è stato possibile caricare completamente i dettagli per questa adozione — fai clic su “Non ora” per uscire, poi riprova più tardi",
+  "conflictNoFilesHint": "Non ci sono file che richiedono una tua scelta: solo l’elenco dei file del progetto non è stato combinato automaticamente. Puoi continuare per completare ora oppure uscire e riprovare più tardi; le tue modifiche sono al sicuro.",
+  "conflictContinueFinish": "Continua",
   "abortCloud": "Non ora",
   "abortSessionEnd": "Non ora",
   "abortAdopt": "Non ora",

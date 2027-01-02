@@ -151,6 +151,8 @@ export default {
   "teamCaseLibrary": "팀 사례 라이브러리",
   "anotherCopy": "다른 사본",
   "conflictOrphanHint": "이 적용에 대한 세부 정보를 완전히 불러올 수 없습니다. \"나중에\"를 클릭하여 종료한 후 나중에 다시 시도해 주세요",
+  "conflictNoFilesHint": "선택해야 할 파일은 없습니다. 프로젝트 파일 목록만 자동으로 합치지 못했습니다. 바로 계속 완료하거나 나가서 나중에 다시 시도할 수 있으며 변경 내용은 그대로 유지됩니다.",
+  "conflictContinueFinish": "계속 완료",
   "abortCloud": "나중에",
   "abortSessionEnd": "나중에",
   "abortAdopt": "나중에",
