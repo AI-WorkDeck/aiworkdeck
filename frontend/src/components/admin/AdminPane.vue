@@ -111,6 +111,7 @@
         >
           <OwnAiAccountsSection
             :focus-provider="ownAiFocusProvider"
+            :site="siteInUse"
             @active-changed="onOwnAiActiveChanged"
             @availability-changed="ownAiAvailable = $event"
           >

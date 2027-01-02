@@ -33,9 +33,12 @@ import static org.mockito.Mockito.when;
  */
 class AiConfigContextLimitsTest {
 
-    @SuppressWarnings("unchecked")
     private Map<String, Object> config(AiContextProperties properties) {
-        ChatModelFactory factory = mock(ChatModelFactory.class);
+        return config(properties, mock(ChatModelFactory.class));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> config(AiContextProperties properties, ChatModelFactory factory) {
         when(factory.resolveProvider()).thenReturn(AiModelProperties.Provider.OPENROUTER);
         com.checkba.service.ai.PlatformAiChannel channel =
                 mock(com.checkba.service.ai.PlatformAiChannel.class);
@@ -85,6 +88,18 @@ class AiConfigContextLimitsTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> limits = (Map<String, Object>) config(new AiContextProperties()).get("contextLimits");
         assertEquals(Boolean.TRUE, limits.get("visionCountsTowardFileQuota"));
+    }
+
+    @Test
+    @DisplayName("自己的账户：说明是包月套餐还是按量计费的密钥；用官方 AI 时不下发")
+    void saysWhetherTheOwnAccountIsAMonthlyPlan() {
+        for (boolean plan : new boolean[]{true, false}) {
+            ChatModelFactory factory = mock(ChatModelFactory.class);
+            when(factory.usesOwnAccount()).thenReturn(true);
+            when(factory.ownAccountIsPlan()).thenReturn(plan);
+            assertEquals(plan, config(new AiContextProperties(), factory).get("ownAccountPlan"));
+        }
+        assertFalse(config(new AiContextProperties()).containsKey("ownAccountPlan"));
     }
 
     @Test

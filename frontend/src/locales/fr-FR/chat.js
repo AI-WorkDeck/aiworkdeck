@@ -276,6 +276,8 @@ export default {
   "modelPriceUpdatedOn": "mis à jour le {date}",
   "modelPriceListPlatform": "Tarif catalogue USD du fournisseur ; les frais réels sont déduits du solde du compte (taux de facturation du compte indisponible)",
   "modelPriceListByok": "Tarif catalogue USD du fournisseur : cet appareil utilise encore l’ancien paramètre de clé personnelle, facturé directement sur votre compte OpenRouter ; revenez au canal officiel [[brand]] pour être facturé sur le solde du compte",
+  "turnCostUserPlan": "Avec votre forfait",
+  "modelPriceListPlan": "Utilise votre propre quota de forfait ; aucun tarif à la requête n’est affiché",
   "modelPriceListLocal": "Tarif catalogue USD du fournisseur à titre indicatif ; les modèles locaux sont gratuits",
   "modelPriceListUnknown": "Tarif catalogue USD du fournisseur",
   "modelPriceLevelLegend": "Plus c’est foncé, plus c’est cher : Économique, Classique, Supérieur, Prestige (selon le tarif pondéré 80 % entrée + 20 % sortie)",

@@ -295,6 +295,8 @@ export default {
   modelPriceUpdatedOn: '更新于 {date}',
   modelPriceListPlatform: '厂商美元标价，实际从账户余额扣费（暂未取到账户扣费汇率）',
   modelPriceListByok: '厂商美元标价：这台机器仍在用旧的自备 Key 设置，由你自己的 OpenRouter 账户直接付费；切回 [[brand]] 官方通道后从账户余额扣费',
+  "turnCostUserPlan": "用你的套餐",
+  "modelPriceListPlan": "使用您自己的套餐用量，不显示单次金额",
   modelPriceListLocal: '厂商美元标价，仅供参考；本地模型不计费',
   modelPriceListUnknown: '厂商美元标价',
   modelPriceLevelLegend: '颜色越深越贵：经济、标准、高端、旗舰四档（按 80% 输入 + 20% 输出的综合单价分档）',

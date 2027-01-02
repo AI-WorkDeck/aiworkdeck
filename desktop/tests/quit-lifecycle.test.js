@@ -150,7 +150,7 @@ function section(from, to) {
   return MAIN_SRC.slice(start, end)
 }
 
-function quitHarness({ stopAll, forceKillAll, prepare = async () => {}, fullUpdate = null, restart = false, noServices = false, relaunch, guestWebContents = [], processExit, setTimeoutImpl }) {
+function quitHarness({ stopAll, forceKillAll, prepare = async () => {}, fullUpdate = null, restart = false, noServices = false, relaunch, guestWebContents = [], processExit, setTimeoutImpl, ownAi = null }) {
   const events = []
   const windows = []
   class Window extends EventEmitter {
@@ -191,13 +191,14 @@ function quitHarness({ stopAll, forceKillAll, prepare = async () => {}, fullUpda
     let quitInProgress = false
     let quitPreparation = null
     let backendSupervisor = null
+    let ownAi = globalThis.__ownAi
     let keepAwake = { dispose: () => globalThis.__events.push('keepAwakeDispose') }
     let nativeEditorManager = null
     let services = globalThis.__noServices ? null : { stopAll: globalThis.__stopAll, forceKillAll: globalThis.__forceKillAll }
     let modelManager = { killAllActive: () => globalThis.__events.push('killAllActive') }
     ${section("app.on('activate'", '// 后端有 45s')}
     ${section('const QUIT_STOP_TIMEOUT_MS', "ipcMain.handle('checkba:backend-restart'")}
-  `, Object.assign(context, { __stopAll: stopAll, __forceKillAll: forceKillAll, __events: events, __noServices: noServices }))
+  `, Object.assign(context, { __stopAll: stopAll, __forceKillAll: forceKillAll, __events: events, __noServices: noServices, __ownAi: ownAi }))
   return { app, proc, windows, events, quitting: () => vm.runInContext('quitInProgress', context) }
 }
 
@@ -228,6 +229,35 @@ test('before-quit：stopAll 卡死时有墙钟上限兜底，不会永远不退�
   assert.ok(h.events.includes('exit:0'),
     'stopAll 卡住时必须有总墙钟上限，到点直接 app.exit(0)；否则应用既没窗口也不退出')
   assert.ok(h.windows.every((w) => w.hidden), '卡死路径同样先藏窗口')
+})
+
+test('before-quit：先收掉自己的 AI 起着的官方程序，再停服务', async () => {
+  const order = []
+  const h = quitHarness({
+    stopAll: async () => { order.push('stopAll') },
+    ownAi: { dispose: async () => { order.push('dispose') } },
+  })
+  h.app.emit('before-quit', { preventDefault() {} })
+  await new Promise((r) => setTimeout(r, 50))
+  assert.deepStrictEqual(order, ['dispose', 'stopAll'])
+  assert.ok(h.events.includes('exit:0'))
+})
+
+test('before-quit：官方程序收不掉或报错时，照样停服务并退出', async () => {
+  for (const dispose of [() => new Promise(() => {}), () => Promise.reject(new Error('stuck'))]) {
+    const waits = []
+    let stopped = false
+    const h = quitHarness({
+      stopAll: async () => { stopped = true },
+      ownAi: { dispose },
+      setTimeoutImpl: (fn, ms) => { waits.push(ms); Promise.resolve().then(fn); return 0 },
+    })
+    h.app.emit('before-quit', { preventDefault() {} })
+    await new Promise((r) => setTimeout(r, 50))
+    assert.ok(waits.includes(1500), '最多只等 1.5 秒')
+    assert.ok(stopped, '服务要照样停')
+    assert.ok(h.events.includes('exit:0'), '最终仍然要退出')
+  }
 })
 
 test('before-quit 起因与耗时进日志（下次复现能直接读出是谁发起的退出）', async () => {

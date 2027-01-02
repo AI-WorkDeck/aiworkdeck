@@ -597,5 +597,13 @@ export default {
   "consentCardOutdated": "บัญชี AI หรือรายการโมเดลของคุณเปลี่ยนไปแล้ว จึงยังไม่ได้ดำเนินการใด ๆ หากยังต้องการ โปรดลองอีกครั้ง",
   "consentCheckFailed": "ไม่สามารถตรวจสอบบัญชี AI ปัจจุบันและรายการโมเดลได้ จึงยังไม่ได้ดำเนินการใด ๆ โปรดคลิกอีกครั้ง",
   "modelConsentOnce": "ถามเพียงครั้งเดียว ถอนได้ที่เมนูบัญชี",
-  "consentWithdraw": "ถอนความยินยอม"
+  "consentWithdraw": "ถอนความยินยอม",
+  "ownAiProviderChatgptPlan": "แพ็กเกจ ChatGPT",
+  "ownAiProviderClaudePlan": "แพ็กเกจ Claude",
+  "ownAiPlanSignedOut": "การลงชื่อเข้าใช้{provider} หมดอายุแล้ว โปรดเปิด [[brand]] บนเดสก์ท็อปเพื่อลงชื่อเข้าใช้อีกครั้ง หรือเปลี่ยนบัญชี",
+  "ownAiPlanUsageLimit": "โควตา{provider} เต็มแล้ว AI ทางการจะไม่ทำงานแทนโดยอัตโนมัติ โปรดลองใหม่ภายหลังหรือเปลี่ยนบัญชี",
+  "ownAiPlanUsageLimitUntil": "โควตา{provider} เต็มแล้ว คาดว่าจะรีเซ็ตประมาณ {resetAt} AI ทางการจะไม่ทำงานแทนโดยอัตโนมัติ โปรดลองใหม่ภายหลังหรือเปลี่ยนบัญชี",
+  "ownAiPlanNotInstalled": "ไม่พบโปรแกรมทางการ {program} ที่จำเป็นสำหรับ{provider} โปรดติดตั้งจากหน้าทางการ: {installUrl}",
+  "ownAiPlanOutdated": "โปรแกรม {program} บนเครื่องนี้เก่าเกินไปสำหรับ{provider} โปรดอัปเดตจากหน้าทางการ: {installUrl}",
+  "ownAiPlanBroken": "เปิดโปรแกรมทางการ {program} ไม่ได้ (มักขาด Node) จึงใช้งาน{provider} ไม่ได้ โปรดดูหน้าติดตั้งทางการ: {installUrl}",
 }

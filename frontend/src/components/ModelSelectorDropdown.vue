@@ -12,7 +12,7 @@
 -->
 <template>
   <view class="model-dropdown awd-float" :class="placement" role="listbox">
-    <view v-if="groups.length && display.channel !== 'byok'"
+    <view v-if="groups.length && display.channel !== 'byok' && display.channel !== 'plan'"
           class="model-auto-option"
           :class="{ active: currentModelId === 'auto' }"
           role="option" tabindex="0" :aria-selected="currentModelId === 'auto' ? 'true' : 'false'"
@@ -155,6 +155,7 @@ export default {
       const listKey = {
         platform: 'chat.modelPriceListPlatform',
         byok: 'chat.modelPriceListByok',
+        plan: 'chat.modelPriceListPlan',
         local: 'chat.modelPriceListLocal',
       }[d.channel] || 'chat.modelPriceListUnknown'
       return this.$t(listKey)

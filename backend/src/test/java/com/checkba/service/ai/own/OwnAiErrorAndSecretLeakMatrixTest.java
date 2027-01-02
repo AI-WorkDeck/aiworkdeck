@@ -119,6 +119,7 @@ class OwnAiErrorAndSecretLeakMatrixTest {
             case DEEPSEEK -> new OpenAiFormatChatModel(OwnAiProvider.DEEPSEEK, ARBITRARY_KEY, url, "deepseek-v4-pro", Duration.ofSeconds(5));
             case OPENROUTER -> new OpenAiFormatChatModel(OwnAiProvider.OPENROUTER, ARBITRARY_KEY, url, "deepseek/deepseek-v4-pro", Duration.ofSeconds(5));
             case CUSTOM -> new OpenAiFormatChatModel(OwnAiProvider.CUSTOM, ARBITRARY_KEY, url, "local-model", Duration.ofSeconds(5));
+            case CHATGPT_PLAN, CLAUDE_PLAN -> throw new IllegalArgumentException("Plan providers use CLI transport");
         };
     }
 
@@ -166,6 +167,7 @@ class OwnAiErrorAndSecretLeakMatrixTest {
         List<Throwable> allThrowables = new ArrayList<>();
 
         for (OwnAiProvider provider : OwnAiProvider.values()) {
+            if (provider.isPlan()) continue;
             // 1. HTTP 401, 402, 403, 404, 429, 500, 529 (single attempt each)
             for (var entry : statusToType.entrySet()) {
                 bodies.clear();
@@ -200,6 +202,7 @@ class OwnAiErrorAndSecretLeakMatrixTest {
                 case CLAUDE -> ev("error", "{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"x " + ARBITRARY_KEY + "\"}}");
                 case OPENAI -> ev("error", "{\"type\":\"error\",\"code\":\"server_error\",\"message\":\"x " + ARBITRARY_KEY + "\"}");
                 case DEEPSEEK, OPENROUTER, CUSTOM -> "data: " + errBodyFmt.formatted("overloaded_error") + "\n\n";
+                case CHATGPT_PLAN, CLAUDE_PLAN -> throw new IllegalArgumentException("Plan providers use CLI transport");
             };
             action.set(x -> send(x, 200, "text/event-stream", sseError));
             Object rSseErr = execute(buildModel(provider, baseUrl));
@@ -243,6 +246,7 @@ class OwnAiErrorAndSecretLeakMatrixTest {
                             + ev("content_block_delta", "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"half\"}}");
                     case OPENAI -> ev("response.output_text.delta", "{\"type\":\"response.output_text.delta\",\"delta\":\"half\"}");
                     case DEEPSEEK, OPENROUTER, CUSTOM -> "data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"half\"}}]}\n\n";
+                    case CHATGPT_PLAN, CLAUDE_PLAN -> throw new IllegalArgumentException("Plan providers use CLI transport");
                 };
                 x.getResponseBody().write(partial.getBytes(StandardCharsets.UTF_8));
                 x.getResponseBody().flush();

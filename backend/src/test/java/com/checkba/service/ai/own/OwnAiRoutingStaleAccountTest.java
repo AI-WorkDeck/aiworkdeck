@@ -106,7 +106,7 @@ class OwnAiRoutingStaleAccountTest {
     }
 
     @ParameterizedTest
-    @EnumSource(OwnAiProvider.class)
+    @EnumSource(value = OwnAiProvider.class, mode = EnumSource.Mode.EXCLUDE, names = {"CHATGPT_PLAN", "CLAUDE_PLAN"})
     void aRemovedOrChangedAccountSendsNothingMore(OwnAiProvider provider) throws Exception {
         selection.setActive(provider.id());
         CancellableStreamingChatModel streaming = routing.streaming(null, Duration.ofSeconds(5));
@@ -144,7 +144,7 @@ class OwnAiRoutingStaleAccountTest {
     }
 
     @ParameterizedTest
-    @EnumSource(OwnAiProvider.class)
+    @EnumSource(value = OwnAiProvider.class, mode = EnumSource.Mode.EXCLUDE, names = {"CHATGPT_PLAN", "CLAUDE_PLAN"})
     void switchingTheCurrentAccountOrSavingAnotherLeavesARunningTaskAlone(OwnAiProvider provider) throws Exception {
         selection.setActive(provider.id());
         CancellableStreamingChatModel model = routing.streaming(null, Duration.ofSeconds(5));
