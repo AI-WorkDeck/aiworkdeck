@@ -135,7 +135,8 @@ test('the engine is given a gradient with the positive angle that means the same
   const file = await given(await docx(p(BAND(-90), BAND(-45.5), BAND(-180), BAND(30)), { headers: { header1: p(BAND(-90)) } }))
   assert.deepEqual(await angles(file, 'word/document.xml'), ['90', '134.5', '0', '30'])
   assert.deepEqual(await angles(file, 'word/header1.xml'), ['90'])
-  const plain = await docx(p(BAND(90), BAND(0)))
+  // With a width for its line: one without gets it (docx-shape-lines.test.mjs).
+  const plain = await docx(p(BAND(90), BAND(0)).replace(/<v:(rect|shape|roundrect|oval)\s/g, '<v:$1 strokeweight="1pt" '))
   assert.equal(await given(plain), plain)
 })
 
