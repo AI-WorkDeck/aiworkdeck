@@ -135,7 +135,7 @@ class MobileAssistantServiceTest {
         when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(),null,spec,null,false)));
         var lookup=ToolExecutionRequest.builder().id("law").name("get_law_article").arguments("{\"title\":\"民法典\",\"number\":\"585\"}").build();
         for(boolean found:new boolean[]{true,false}) {
-            when(tools.execute(anyString(),anyString(),any())).thenReturn(new ToolRegistry.ToolResult(found ? "当事人可以约定违约金。" : "未找到该条文",null,true));
+            when(tools.execute(anyString(),anyString(),any())).thenReturn(new ToolRegistry.ToolResult(found ? "《中华人民共和国民法典》第五百八十五条 当事人可以约定违约金。" : "未找到该条文",null,true)); // #2924 r11 BLOCKING 1：回执带法名才算出处
             when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(lookup))),Response.from(AiMessage.from(raw)));
             assertEquals(found ? raw : raw+note,service.chat(user,chat("违约金能调低吗")).get("answer"));
         }
@@ -179,7 +179,7 @@ class MobileAssistantServiceTest {
         assertEquals(raw+note,service.chat(user,chat("违约金能调低吗")).get("answer"),"无错误标记的法宝 900001 也应附未核实");
 
         // 对照：正常查到不误标
-        when(tools.execute(anyString(),anyString(),any())).thenReturn(new ToolRegistry.ToolResult("当事人可以约定违约金。",null,true));
+        when(tools.execute(anyString(),anyString(),any())).thenReturn(new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十五条 当事人可以约定违约金。",null,true)); // #2924 r11 BLOCKING 1：回执带法名才算出处
         when(model.generate(anyList(),anyList())).thenReturn(Response.from(AiMessage.from(List.of(lookup))),Response.from(AiMessage.from(raw)));
         assertEquals(raw,service.chat(user,chat("违约金能调低吗")).get("answer"),"正常查到不能误标");
     }
@@ -221,7 +221,8 @@ class MobileAssistantServiceTest {
                 .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build();
         when(tools.execute(eq("get_law_article"), anyString(), any())).thenAnswer(inv -> {
             String a = inv.getArgument(1, String.class);
-            if (a.contains("584")) return new ToolRegistry.ToolResult("第五百八十四条 损失赔偿额应当相当于因违约所造成的损失（参见第五百八十五条）。", null, true);
+            // #2924 r11 BLOCKING 1：输入补上回执里这一条的法名抬头（真实回执 get_article.raw 就带），断言不变
+            if (a.contains("584")) return new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十四条 损失赔偿额应当相当于因违约所造成的损失（参见第五百八十五条）。", null, true);
             return new ToolRegistry.ToolResult("Error: [pkulaw_unavailable] 暂不可用", null, false);
         });
         when(model.generate(anyList(), anyList())).thenReturn(
@@ -254,6 +255,83 @@ class MobileAssistantServiceTest {
         when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(claimOnly)));
         String claimOut = service.chat(user, chat("违约金过高怎么办")).get("answer").toString();
         assertTrue(claimOut.contains("未核实"), "手机端没查却写经核实+法律结论也应标未核实：" + claimOut);
+    }
+
+    /** dev-board#3050（手机端）：一条查到、另一条没查成，不带条号写「经核实」要标；两条都查到的不标。 */
+    @Test void mobileClaimWithoutArticleMarkedWhenOnlyOneOfTwoLookupsSucceeded() throws Exception {
+        enable();
+        var spec = ToolSpecification.builder().name("get_law_article").description("Synthetic").build();
+        when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, spec, null, false)));
+        var call584 = ToolExecutionRequest.builder().id("one584").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"584\"}").build();
+        var call585 = ToolExecutionRequest.builder().id("one585").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build();
+        for (boolean bothFound : new boolean[]{false, true}) {
+            when(tools.execute(eq("get_law_article"), anyString(), any())).thenAnswer(inv ->
+                    inv.getArgument(1, String.class).contains("584") ? new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十四条 损失赔偿额应当相当于因违约所造成的损失。", null, true)
+                            : bothFound ? new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十五条 约定的违约金过分高于造成的损失的，可以适当减少。", null, true)
+                            : new ToolRegistry.ToolResult("Error: [pkulaw_unavailable] 积分不足", null, false));
+            for (String answer : List.of("经核实，违约金过高的，可以请求法院酌减。",
+                    "根据《民法典》第584条，可以要求赔偿损失，经核实，违约金过高的，可以请求法院酌减。",
+                    "Verified: under Chinese law, excessive liquidated damages may be reduced by a court.")) {
+                when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(List.of(call584, call585))), Response.from(AiMessage.from(answer)));
+                String out = service.chat(user, chat("查584和585")).get("answer").toString();
+                if (bothFound) assertEquals(answer, out, "两条都查到不应误标");
+                else assertTrue(out.contains("未核实") || out.contains("Unverified"), "有一条没查成应标未核实：" + out);
+            }
+        }
+    }
+
+    /** dev-board#3050（手机端）：规章按条号没查成的照样点名；答案没提到、也没查成的那一条在末尾写明；后来查成的都不说。 */
+    @Test void mobileNamesRegulationsAndProvisionsThatWereNeverRetrieved() throws Exception {
+        enable();
+        var spec = ToolSpecification.builder().name("get_law_article").description("Synthetic").build();
+        when(tools.resolve("get_law_article")).thenReturn(Optional.of(new ToolRegistry.RegisteredTool(new Object(), null, spec, null, false)));
+        var call584 = ToolExecutionRequest.builder().id("n584").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"584\"}").build();
+        var call585 = ToolExecutionRequest.builder().id("n585").name("get_law_article")
+                .arguments("{\"title\":\"中华人民共和国民法典\",\"number\":\"585\"}").build();
+        var lease6 = ToolExecutionRequest.builder().id("lease6").name("get_law_article")
+                .arguments("{\"title\":\"商品房屋租赁管理办法\",\"number\":\"6\"}").build();
+        String lease = "依《商品房屋租赁管理办法》第六条，违法建筑不得出租。", advice = "根据《民法典》第584条，可以要求赔偿损失。违约金过高的，法院会酌减。";
+        String below = "这次没能查成下列法条，请自行核实后再引用：《中华人民共和国民法典》第585条。";
+        for (boolean found : new boolean[]{false, true}) {
+            when(tools.execute(eq("get_law_article"), anyString(), any())).thenAnswer(inv -> {
+                String a = inv.getArgument(1, String.class);
+                if (a.contains("584")) return new ToolRegistry.ToolResult("《中华人民共和国民法典》第五百八十四条 损失赔偿额应当相当于因违约所造成的损失。", null, true);
+                if (!found) return new ToolRegistry.ToolResult("Error: [pkulaw_unavailable] 积分不足", null, false);
+                return new ToolRegistry.ToolResult(a.contains("585") ? "《中华人民共和国民法典》第五百八十五条 约定的违约金过分高于造成的损失的，可以适当减少。"
+                        : "《商品房屋租赁管理办法》第六条 有下列情形之一的房屋不得出租：（一）属于违法建筑的。", null, true);
+            });
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(List.of(lease6))), Response.from(AiMessage.from(lease)));
+            String named = service.chat(user, chat("违法建筑能出租吗")).get("answer").toString();
+            if (found) assertEquals(lease, named);
+            else assertTrue(named.contains("未核实") && named.substring(named.lastIndexOf("未核实")).contains("《商品房屋租赁管理办法》第六条"), named);
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(List.of(call584, call585))), Response.from(AiMessage.from(advice)));
+            assertEquals(found ? advice : advice + "\n\n" + below, service.chat(user, chat("违约金过高怎么办")).get("answer"));
+        }
+        String own = "公司《差旅费管理办法》第六条写明住宿费凭票报销。";
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(own)));
+        assertEquals(own, service.chat(user, chat("住宿费怎么报销")).get("answer"));
+    }
+
+    /** dev-board#3050（手机端）：回答太长放不下提醒时先截短回答，提醒不能丢；不用提醒的长回答不动。 */
+    @Test void mobileLongAnswerIsCutSoTheUnverifiedNoteStillFits() throws Exception {
+        enable();
+        for (String claim : List.of("按《民法典》第585条，违约金过高的，可以请求法院酌减。",
+                "Under Article 585 of the Civil Code, excessive liquidated damages may be reduced by a court.")) {
+            boolean en = claim.startsWith("Under");
+            String answer = claim + (en ? " Keep the delivery records." : "请保留送货记录。").repeat(4_000);
+            when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(answer.substring(0, 23_995))));
+            String out = service.chat(user, chat("违约金过高怎么办")).get("answer").toString();
+            assertTrue(out.length() <= 24_000, "" + out.length());
+            assertTrue(out.startsWith(claim), out.substring(0, 80));
+            String tail = out.substring(out.length() - 400);
+            assertTrue(tail.contains(en ? "Not verified" : "未核实") && tail.contains("585"), tail);
+        }
+        String plain = "请保留送货记录。".repeat(2_990);
+        when(model.generate(anyList(), anyList())).thenReturn(Response.from(AiMessage.from(plain)));
+        assertEquals(plain, service.chat(user, chat("送货记录怎么留")).get("answer"));
     }
 
     /** 正式复核必改 3 + 必改 2 + 小问题 4/6（手机端）：无条号「经核实」在未登录/余额用完/查无时全标（中英文），用户材料全不误标。 */
@@ -1260,5 +1338,197 @@ class MobileAssistantServiceTest {
         assertThrows(IllegalArgumentException.class,() -> service.snapshot(user,snapshot("项目资料")));
         verify(safety).checkOutput(any(),any(),any(),any(),any());
         assertTrue(summaries.findByUserIdAndDeviceIdAndProjectKey(user,device,key).isEmpty());
+    }
+
+    /** dev-board#3172 Item 10: reproducing the 10-minute repeating model call loop on website gateway. */
+    private interface FakeGatewayModel extends dev.langchain4j.model.chat.ChatLanguageModel, WebsiteGatewayModel {}
+
+    @Test void websiteGatewaySummaryFailureIsRecordedAndStopsTenMinuteSyncLoopUntilChangedOrForced() {
+        enable();
+        var gatewayModel = mock(FakeGatewayModel.class);
+        doReturn(new ChatModelFactory.PlatformChatModel(gatewayModel, "gateway-model"))
+                .when(models).getPlatformChatModel(any(), eq(2200));
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new RuntimeException(new java.io.InterruptedIOException("timeout")));
+
+        Instant t0 = Instant.now().minus(Duration.ofMinutes(25));
+        assertThrows(IllegalArgumentException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.toString(), "未变更的案卷资料")));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        var cycle2 = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(10)).toString(), "未变更的案卷资料"));
+        var cycle3 = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(20)).toString(), "未变更的案卷资料"));
+        assertEquals("failed", cycle2.get("status"));
+        assertEquals("failed", cycle3.get("status"));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        doReturn(Response.from(AiMessage.from("用户手动触发后生成的摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var forced = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(21)).toString(), "未变更的案卷资料", true));
+        assertEquals("ready", forced.get("status"));
+        assertEquals("用户手动触发后生成的摘要", forced.get("summary"));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenReturn(Response.from(AiMessage.from("   ")));
+        assertThrows(IllegalArgumentException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(22)).toString(), "第二版资料")));
+        verify(gatewayModel, times(3)).generate(any(ChatMessage[].class));
+        var skippedBlank = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(23)).toString(), "第二版资料"));
+        assertEquals("ready", skippedBlank.get("status"));
+        assertEquals("用户手动触发后生成的摘要", skippedBlank.get("summary"));
+        verify(gatewayModel, times(3)).generate(any(ChatMessage[].class));
+
+        doReturn(Response.from(AiMessage.from("第三版资料的新摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var changed = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(24)).toString(), "第三版资料"));
+        assertEquals("ready", changed.get("status"));
+        assertEquals("第三版资料的新摘要", changed.get("summary"));
+        verify(gatewayModel, times(4)).generate(any(ChatMessage[].class));
+    }
+
+    @Test void websiteGatewaySummaryFailurePreservesPriorReadySummaryAndSources() throws Exception {
+        enable();
+        var file = source("证据材料正文：合同约定违约金为总价10%。");
+        var gatewayModel = mock(FakeGatewayModel.class);
+        doReturn(new ChatModelFactory.PlatformChatModel(gatewayModel, "gateway-model"))
+                .when(models).getPlatformChatModel(any(), eq(2200));
+        doReturn(Response.from(AiMessage.from("旧的可用摘要：已读证据.txt")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+
+        Instant t0 = Instant.now().minus(Duration.ofMinutes(30));
+        var first = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.toString(), "第一版资料"));
+        assertEquals("ready", first.get("status"));
+        assertEquals("旧的可用摘要：已读证据.txt", first.get("summary"));
+
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new RuntimeException(new java.io.InterruptedIOException("timeout")));
+        var timeoutEx = assertThrows(IllegalArgumentException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(5)).toString(), "第二版资料")));
+        assertFalse(timeoutEx.getMessage().contains("手动重试"), "must not promise nonexistent manual retry button: " + timeoutEx.getMessage());
+
+        var listed = service.search(user, "");
+        assertEquals(1, listed.size());
+        assertEquals("ready", listed.get(0).get("status"));
+        assertEquals("旧的可用摘要：已读证据.txt", listed.get(0).get("summary"));
+        @SuppressWarnings("unchecked")
+        var sources = (List<Map<String, Object>>) listed.get(0).get("sources");
+        assertTrue(sources.stream().anyMatch(s -> file.getUid().equals(s.get("id")) && Boolean.TRUE.equals(s.get("readForSummary"))),
+                "prior summary sources must stay intact: " + sources);
+
+        var skipped = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(15)).toString(), "第二版资料"));
+        assertEquals("ready", skipped.get("status"));
+        assertEquals("旧的可用摘要：已读证据.txt", skipped.get("summary"));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+    }
+
+    @Test void websiteGatewaySummaryNoCreditsRetriesWhenBalanceChangesAndHasNoManualRetryCopy() {
+        enable();
+        var billing = mock(MobileBillingService.class);
+        service.setSummaryBilling(billing);
+        var gatewayModel = mock(FakeGatewayModel.class);
+        doReturn(new ChatModelFactory.PlatformChatModel(gatewayModel, "gateway-model"))
+                .when(models).getPlatformChatModel(any(), eq(2200));
+        when(billing.balance(user)).thenReturn(new MobileBillingClient.BalanceResult(0, "CNY", "free"));
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(
+                        402, "{\"error\":{\"code\":\"no_credits\",\"type\":\"no_credits\",\"message\":\"平台 AI 可用额度不足\"}}"));
+
+        Instant t0 = Instant.now().minus(Duration.ofMinutes(30));
+        assertThrows(dev.ai4j.openai4j.OpenAiHttpException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.toString(), "固定案卷资料")));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        var skipped = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(10)).toString(), "固定案卷资料"));
+        assertEquals("failed", skipped.get("status"));
+        assertFalse(String.valueOf(skipped.get("summary")).contains("手动重试"), String.valueOf(skipped.get("summary")));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        when(billing.balance(user)).thenReturn(new MobileBillingClient.BalanceResult(1000, "CNY", "paid"));
+        doReturn(Response.from(AiMessage.from("充值后自动重新生成的摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var retried = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", t0.plus(Duration.ofMinutes(20)).toString(), "固定案卷资料"));
+        assertEquals("ready", retried.get("status"));
+        assertEquals("充值后自动重新生成的摘要", retried.get("summary"));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+    }
+
+    @Test void websiteGatewayNetworkAndRateLimitFailuresBackOffExponentiallyAndAutoRetryUnchangedContent() {
+        enable();
+        var gatewayModel = mock(FakeGatewayModel.class);
+        doReturn(new ChatModelFactory.PlatformChatModel(gatewayModel, "gateway-model"))
+                .when(models).getPlatformChatModel(any(), eq(2200));
+
+        var clockNow = new java.util.concurrent.atomic.AtomicReference<>(Instant.now().minus(Duration.ofHours(3)));
+        service.setClock(new Clock() {
+            @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(ZoneId zone) { return this; }
+            @Override public Instant instant() { return clockNow.get(); }
+        });
+
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new RuntimeException(new java.net.ConnectException("Connection refused")));
+        assertThrows(RuntimeException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "断网案卷资料")));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(10)));
+        var duringFirstBackoff = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "断网案卷资料"));
+        assertEquals("failed", duringFirstBackoff.get("status"));
+        assertFalse(String.valueOf(duringFirstBackoff.get("summary")).contains("手动重试"));
+        verify(gatewayModel, times(1)).generate(any(ChatMessage[].class));
+
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(6)));
+        assertThrows(RuntimeException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "断网案卷资料")));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(20)));
+        service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "断网案卷资料"));
+        verify(gatewayModel, times(2)).generate(any(ChatMessage[].class));
+
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(11)));
+        doReturn(Response.from(AiMessage.from("网络恢复后自动生成的摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var recoveredNet = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "断网案卷资料"));
+        assertEquals("ready", recoveredNet.get("status"));
+        assertEquals("网络恢复后自动生成的摘要", recoveredNet.get("summary"));
+        verify(gatewayModel, times(3)).generate(any(ChatMessage[].class));
+
+        when(gatewayModel.generate(any(ChatMessage[].class)))
+                .thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(
+                        429, "{\"error\":{\"code\":\"busy\",\"type\":\"busy\",\"message\":\"并发请求较多，请稍后重试\"}}"));
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(5)));
+        assertThrows(dev.ai4j.openai4j.OpenAiHttpException.class, () -> service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "限流后新版资料")));
+        verify(gatewayModel, times(4)).generate(any(ChatMessage[].class));
+
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(10)));
+        var during429Backoff = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "限流后新版资料"));
+        assertEquals("ready", during429Backoff.get("status"));
+        assertEquals("网络恢复后自动生成的摘要", during429Backoff.get("summary"));
+        verify(gatewayModel, times(4)).generate(any(ChatMessage[].class));
+
+        clockNow.set(clockNow.get().plus(Duration.ofMinutes(6)));
+        doReturn(Response.from(AiMessage.from("限流解除后自动更新的摘要")))
+                .when(gatewayModel).generate(any(ChatMessage[].class));
+        var recovered429 = service.snapshot(user,
+                new MobileAssistantService.Snapshot(device, key, "合成案卷", clockNow.get().toString(), "限流后新版资料"));
+        assertEquals("ready", recovered429.get("status"));
+        assertEquals("限流解除后自动更新的摘要", recovered429.get("summary"));
+        verify(gatewayModel, times(5)).generate(any(ChatMessage[].class));
     }
 }

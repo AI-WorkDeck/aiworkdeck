@@ -136,6 +136,14 @@ export function loadBudgetMs(byteLength) {
 }
 
 /**
+ * Opening a file again after the engine stopped: it did open before, so a load that runs out of time is more likely a
+ * busy computer than a bad file. At least four times what it took before; the second try three times as long (dev-board#3178).
+ */
+export function reopenBudgetMs(byteLength, tookMs = 0, secondTry = false) {
+  return Math.min(LOAD_BUDGET_MAX_MS, Math.max(loadBudgetMs(byteLength), 4 * (Number(tookMs) || 0)) * (secondTry ? 3 : 1))
+}
+
+/**
  * 这次失败要不要落「文档无法打开」终态，以及诊断码。null = 不是这一类（走 classifyLoadFailure）。
  * - 引擎明确拒收（worker 回 code DOC_REJECTED）：重试/重启都没用，直接落终态；
  * - relay 超时且本轮已经自愈过一次：引擎无响应，落终态。

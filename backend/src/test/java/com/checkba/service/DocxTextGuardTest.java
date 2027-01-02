@@ -542,6 +542,83 @@ class DocxTextGuardTest {
         assertFalse(compare(before, noEnd, "{}").isEmpty(), "end marker gone");
     }
 
+    // ---- dev-board#3197: comments on no words; the engine leaves out the empty range and keeps the reference ----
+
+    private static String start(int id) { return "<w:commentRangeStart w:id=\"" + id + "\"/>"; }
+
+    private static String end(int id) { return "<w:commentRangeEnd w:id=\"" + id + "\"/>"; }
+
+    private static String reference(int id) { return "<w:r><w:rPr/><w:commentReference w:id=\"" + id + "\"/></w:r>"; }
+
+    private static String point(int id) { return start(id) + end(id) + reference(id); }
+
+    private Path commented(String paragraph, String... texts) throws IOException {
+        return docxWith("<w:p>" + paragraph + "</w:p>" + p("Next clause."), "word/comments.xml", comments(texts));
+    }
+
+    @Test void emptyCommentRangeWrittenAsItsReferenceIsEqual() throws IOException {
+        // In the middle, at the start and at the end of a paragraph, and two in one place.
+        String[][] places = {{run("Price "), run("clause")}, {"", run("Price clause")}, {run("Price clause"), ""}};
+        for (String[] at : places) {
+            assertTrue(compare(commented(at[0] + point(1) + at[1], "Check"), commented(at[0] + reference(1) + at[1], "Check"), "{}").isEmpty());
+            assertTrue(compare(commented(at[0] + point(1) + point(2) + at[1], "Check", "Agreed"),
+                    commented(at[0] + reference(1) + reference(2) + at[1], "Check", "Agreed"), "{}").isEmpty());
+            assertTrue(compare(commented(at[0] + point(1) + at[1], "Check"), commented(at[0] + point(1) + at[1], "Check"), "{}").isEmpty());
+        }
+        // Beside tracked changes, and beside a comment that does mark words.
+        String tracked = ins("A", "new ") + del("B", "old ");
+        assertTrue(compare(commented(tracked + point(1) + run("tail"), "Check"), commented(tracked + reference(1) + run("tail"), "Check"), "{}").isEmpty());
+        assertTrue(compare(commented(point(1) + comment(2, "Price clause"), "Check", "Words"),
+                commented(reference(1) + comment(2, "Price clause"), "Check", "Words"), "{}").isEmpty());
+        // A range of the next paragraph that starts at the end of this one, beside the point.
+        String next = "<w:p>" + run("Term") + end(2) + reference(2) + "</w:p>";
+        Path before = docxWith("<w:p>" + run("Price") + start(2) + point(1) + "</w:p>" + next, "word/comments.xml", comments("Check", "Words"));
+        Path after = docxWith("<w:p>" + run("Price") + reference(1) + "</w:p>" + next.replace("<w:p>", "<w:p>" + start(2)), "word/comments.xml", comments("Check", "Words"));
+        assertTrue(compare(before, after, "{}").isEmpty());
+    }
+
+    @Test void emptyCommentRangeWhoseCommentIsGoneIsALoss() throws IOException {
+        Path before = commented(run("Price ") + point(1) + run("clause"), "Check");
+        assertFalse(compare(before, commented(run("Price clause"), "Check"), "{}").isEmpty(), "reference gone");
+        assertFalse(compare(before, commented(run("Price ") + reference(1) + run("clause"), "Other"), "{}").isEmpty(), "another comment");
+        Path two = commented(run("Price ") + point(1) + point(2) + run("clause"), "Check", "Check");
+        assertFalse(compare(two, commented(run("Price ") + reference(1) + run("clause"), "Check"), "{}").isEmpty(), "one of two gone");
+    }
+
+    @Test void emptyCommentRangeWhoseReferenceMovedIsALoss() throws IOException {
+        Path before = commented(run("Price ") + point(1) + run("clause"), "Check");
+        assertEquals(java.util.Set.of("comment"), kinds(compare(before, commented(run("Price clause") + reference(1), "Check"), "{}")));
+        assertEquals(java.util.Set.of("comment"), kinds(compare(before, commented(reference(1) + run("Price clause"), "Check"), "{}")));
+        // Two comments that changed places.
+        assertFalse(compare(commented(point(1) + run("Price") + point(2), "One", "Two"),
+                commented(reference(2) + run("Price") + reference(1), "One", "Two"), "{}").isEmpty());
+        // The range is empty but its reference was not beside it in the file.
+        Path apart = commented(run("Price ") + start(1) + end(1) + run("clause") + reference(1), "Check");
+        assertFalse(compare(apart, commented(run("Price clause") + reference(1), "Check"), "{}").isEmpty());
+        assertFalse(compare(apart, commented(run("Price ") + reference(1) + run("clause"), "Check"), "{}").isEmpty());
+    }
+
+    @Test void wordsLostBesideAnEmptyCommentRangeIsALoss() throws IOException {
+        assertEquals(java.util.Set.of("text"), kinds(compare(commented(run("Price ") + point(1) + run("clause"), "Check"),
+                commented(run("Price ") + reference(1), "Check"), "{}")));
+    }
+
+    @Test void rangeWithContentWrittenAsItsReferenceIsALoss() throws IOException {
+        for (String held : new String[]{run("clause"), run(" "), "<w:r><w:br/></w:r>", "<w:r><w:tab/></w:r>", PICTURE, ins("A", "new"), del("B", "old")}) {
+            assertEquals(java.util.Set.of("comment"), kinds(compare(commented(run("Price") + start(1) + held + end(1) + reference(1), "Check"),
+                    commented(run("Price") + held + reference(1), "Check"), "{}")), held);
+        }
+        // Over a paragraph end.
+        assertFalse(compare(docxWith("<w:p>" + run("One") + start(1) + "</w:p><w:p>" + end(1) + reference(1) + run("Two") + "</w:p>", "word/comments.xml", comments("Check")),
+                docxWith(p("One") + "<w:p>" + reference(1) + run("Two") + "</w:p>", "word/comments.xml", comments("Check")), "{}").isEmpty());
+    }
+
+    @Test void placeOfAReferenceThatNeverHadARangeIsNotCompared() throws IOException {
+        // As before #3197.
+        assertTrue(compare(commented(run("Price ") + reference(1) + run("clause"), "Check"),
+                commented(run("Price clause") + reference(1), "Check"), "{}").isEmpty());
+    }
+
     @Test void deletedParagraphWithAFormatChangeRevivedIsALoss() throws IOException {
         // redline-para-join / forum-mso-en-13192-min / synthetic 02b: a whole paragraph deleted as a tracked change that
         // also carries a paragraph-format change comes back as ordinary text; the edit elsewhere is the session's.
@@ -909,6 +986,32 @@ class DocxTextGuardTest {
                 p("Body.") + "<w:tbl><w:tr><w:tc>" + line() + "</w:tc></w:tr></w:tbl>", "{}").isEmpty(), "in a table");
     }
 
+    @Test void aSymbolFieldWithoutAStoredResultThatIsGoneIsReported() throws IOException {
+        for (boolean separate : new boolean[]{false, true}) for (String code : List.of(" SYMBOL 94 \\f &quot;Symbol&quot; \\h ", " SYMBOL 9746 \\u ")) {
+            String symbol = equation(separate, code);
+            assertFalse(compare(line(symbol), line(), "{}").isEmpty(), code);
+            assertTrue(compare(line(symbol), line(symbol), "{}").isEmpty(), code);
+        }
+        String full = field("<w:r><w:instrText> SYMBOL 94 \\f &quot;Symbol&quot; </w:instrText></w:r>", "<w:r><w:sym w:font=\"Symbol\" w:char=\"F05E\"/></w:r>");
+        assertTrue(compare(line(full), line(full), "{}").isEmpty());
+    }
+
+    @Test void anEquationOrSymbolFieldThatIsGoneFromACommentIsReported() throws IOException {
+        String body = "<w:p>" + comment(1, "Price clause") + "</w:p>";
+        for (String field : List.of(CIRCLED, FRACTION, equation(false, " SYMBOL 94 \\f &quot;Symbol&quot; "), equation(true, " SYMBOL 94 \\f &quot;Symbol&quot; "))) {
+            String with = comments("Check").replace("</w:p>", field + "</w:p>");
+            assertTrue(with.contains(field));
+            assertFalse(compare(docxWith(body, "word/comments.xml", with), docxWith(body, "word/comments.xml", comments("Check")), "{}").isEmpty(), field);
+            assertTrue(compare(docxWith(body, "word/comments.xml", with), docxWith(body, "word/comments.xml", with), "{}").isEmpty(), field);
+        }
+    }
+
+    @Test void aDeletedEquationFieldThatComesBackIsReported() throws IOException {
+        String deleted = "<w:del w:id=\"1\" w:author=\"A\">" + FRACTION.replace("instrText", "delInstrText") + "</w:del>";
+        assertFalse(compare(line(deleted), line(FRACTION), "{}").isEmpty());
+        assertFalse(compare(line(deleted), line(), "{}").isEmpty());
+    }
+
     @Test void editingBesideOrDeletingAnEquationFieldIsNotHeldBack() throws IOException {
         // The editor shows characters for the code (docxFieldShown.js): they are in what the session touched.
         String shown = "Item \u2460 applies.";
@@ -935,6 +1038,151 @@ class DocxTextGuardTest {
         // A VML picture with no OLE object is a picture.
         String vml = "<w:p><w:r><w:pict " + V + "><v:shape><v:imagedata r:id=\"rId9\"/></v:shape></w:pict></w:r></w:p>";
         assertEquals(java.util.Set.of("picture"), kinds(compare(p("E") + vml, p("E") + formula, "{}")));
+    }
+
+    // dev-board#3201: Word move-range marks around whole paragraphs (LibreOffice's tdf150166 sample) are pending
+    // moves; the engine drops them on save while the paragraphs stay.
+    private static final String MOVE_MARKS = "<w:customXmlMoveFromRangeStart w:id=\"4\" w:author=\"Synthetic Reviewer\" w:date=\"2026-01-01T00:00:00Z\"/>"
+            + p("Moved clause") + "<w:customXmlMoveFromRangeEnd w:id=\"4\"/>"
+            + "<w:customXmlMoveToRangeStart w:id=\"17\" w:author=\"Synthetic Reviewer\" w:date=\"2026-01-01T00:00:00Z\"/><w:p/><w:customXmlMoveToRangeEnd w:id=\"17\"/>";
+
+    @Test void customXmlMoveMarksLostIsKindRevision() throws IOException {
+        List<DocxTextGuard.Loss> lost = compare(p("Contract") + MOVE_MARKS, p("Contract") + p("Moved clause") + "<w:p/>", "{}");
+        assertEquals(java.util.Set.of("revision"), kinds(lost));
+        assertEquals(List.of(new DocxTextGuard.Loss("body", "", "", "revision")), lost);
+        assertTrue(compare(p("Contract") + MOVE_MARKS, p("Contract") + MOVE_MARKS, "{}").isEmpty());
+        assertTrue(compare(p("Contract") + p("Moved clause"), p("Contract") + MOVE_MARKS, "{}").isEmpty(), "marks added by the save are not a loss");
+        assertTrue(compare(p("Contract") + MOVE_MARKS, p("Contract") + p("Moved clause") + "<w:p/>", "{\"revisionsResolved\":true}").isEmpty(),
+                "accepting or rejecting every tracked change may remove them");
+    }
+
+    @Test void customXmlInsAndDelMarksLostIsKindRevision() throws IOException {
+        String marks = "<w:customXmlInsRangeStart w:id=\"21\" w:author=\"Synthetic Reviewer\" w:date=\"2026-01-01T00:00:00Z\"/>" + p("Added clause")
+                + "<w:customXmlInsRangeEnd w:id=\"21\"/><w:customXmlDelRangeStart w:id=\"22\" w:author=\"Synthetic Reviewer\" w:date=\"2026-01-01T00:00:00Z\"/><w:p/><w:customXmlDelRangeEnd w:id=\"22\"/>";
+        assertEquals(java.util.Set.of("revision"), kinds(compare(p("Contract") + marks, p("Contract") + p("Added clause") + "<w:p/>", "{}")));
+        assertTrue(compare(p("Contract") + marks, p("Contract") + marks, "{}").isEmpty());
+    }
+
+    // ---- dev-board#3201 review round 2: marks belong to a paragraph, per story and tag ----
+
+    private static final String[] RANGE_FAMILIES = {"customXmlMoveFromRange", "customXmlMoveToRange", "customXmlInsRange", "customXmlDelRange"};
+
+    /** A paragraph wrapped in one range of this family (Start before it, End after it, as Word writes them). */
+    private static String ranged(String family, int id, String text) {
+        return "<w:" + family + "Start w:id=\"" + id + "\" w:author=\"Synthetic Reviewer\" w:date=\"2026-01-01T00:00:00Z\"/>"
+                + p(text) + "<w:" + family + "End w:id=\"" + id + "\"/>";
+    }
+
+    /** Leaves out the one element {@code tag} (e.g. customXmlMoveFromRangeEnd) from {@code xml}. */
+    private static String without(String xml, String tag) {
+        return xml.replaceAll("<w:" + tag + " [^>]*/>", "");
+    }
+
+    /**
+     * A .docx whose {@code story} (body, header, footer, footnotes, endnotes, comments) holds {@code inner}
+     * (paragraphs), after a body paragraph "Contract". The header holds {@code header} unless it is the story.
+     */
+    private Path inStory(String story, String inner, String header) throws IOException {
+        Path out = dir.resolve("s" + (files++) + ".docx");
+        String body = switch (story) {
+            case "body" -> p("Contract") + inner;
+            case "footnotes" -> "<w:p>" + run("Contract") + noteRef(2) + "</w:p>";
+            case "endnotes" -> "<w:p>" + run("Contract") + "<w:r><w:endnoteReference w:id=\"2\"/></w:r></w:p>";
+            case "comments" -> "<w:p>" + comment(1, "Contract") + "</w:p>";
+            default -> p("Contract");
+        };
+        String sect = "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rId30\"/><w:footerReference w:type=\"default\" r:id=\"rId31\"/></w:sectPr>";
+        String headerXml = story.equals("header") ? inner : header, footerXml = story.equals("footer") ? inner : p("Page");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(out))) {
+            put(zip, "word/document.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:document " + W + "><w:body>" + body + sect + "</w:body></w:document>");
+            put(zip, "word/_rels/document.xml.rels", "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                    + "<Relationship Id=\"rId30\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/>"
+                    + "<Relationship Id=\"rId31\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer\" Target=\"footer1.xml\"/>"
+                    + "</Relationships>");
+            put(zip, "word/header1.xml", "<?xml version=\"1.0\"?><w:hdr " + W + ">" + headerXml + "</w:hdr>");
+            put(zip, "word/footer1.xml", "<?xml version=\"1.0\"?><w:ftr " + W + ">" + footerXml + "</w:ftr>");
+            if (story.equals("footnotes")) put(zip, "word/footnotes.xml", "<?xml version=\"1.0\"?><w:footnotes " + W + "><w:footnote w:id=\"2\">" + inner + "</w:footnote></w:footnotes>");
+            if (story.equals("endnotes")) put(zip, "word/endnotes.xml", "<?xml version=\"1.0\"?><w:endnotes " + W + "><w:endnote w:id=\"2\">" + inner + "</w:endnote></w:endnotes>");
+            if (story.equals("comments")) put(zip, "word/comments.xml", "<?xml version=\"1.0\"?><w:comments " + W + "><w:comment w:id=\"1\" w:author=\"C\">" + inner + "</w:comment></w:comments>");
+        }
+        return out;
+    }
+
+    private Path inStory(String story, String inner) throws IOException { return inStory(story, inner, p("Title")); }
+
+    @Test void deletingAWholeParagraphWithRangeMarksIsNotARevisionLoss() throws IOException {
+        // ITEM2_DELETE_WHOLE_PARA_GUARD
+        String marked = ranged("customXmlMoveFromRange", 1, "Moved clause");
+        assertTrue(compare(docx(p("Contract") + marked + p("End")), docx(p("Contract") + p("End")),
+                "{\"removed\":[\"Moved clause\"]}").isEmpty());
+        // Not reported by the session: the words are gone, and that is what is named (not the revision).
+        assertEquals(java.util.Set.of("text"), kinds(compare(docx(p("Contract") + marked + p("End")), docx(p("Contract") + p("End")), "{}")));
+    }
+
+    @Test void marksAddedOfAnotherTagDoNotHideLostOnes() throws IOException {
+        // ITEM3B: the MoveFrom marks go, the same save adds Ins marks around another paragraph.
+        String before = p("Contract") + ranged("customXmlMoveFromRange", 1, "Moved") + p("Added");
+        String after = p("Contract") + p("Moved") + ranged("customXmlInsRange", 99, "Added");
+        assertEquals(List.of(new DocxTextGuard.Loss("body", "", "", "revision")), compare(docx(before), docx(after), "{}"));
+    }
+
+    @Test void marksAddedInAnotherStoryDoNotHideLostOnes() throws IOException {
+        // ITEM3C: the body's MoveFrom marks go, the header gains a MoveFrom range.
+        Path before = inStory("body", ranged("customXmlMoveFromRange", 1, "Moved"), p("Title"));
+        Path after = inStory("body", p("Moved"), ranged("customXmlMoveFromRange", 1, "Title"));
+        assertEquals(List.of(new DocxTextGuard.Loss("body", "", "", "revision")), compare(before, after, "{}"));
+    }
+
+    @Test void marksAddedAroundAnotherParagraphDoNotHideLostOnes() throws IOException {
+        // ITEM3D: same story, same tag, another paragraph.
+        String before = p("Contract") + ranged("customXmlMoveFromRange", 1, "A clause") + p("B clause");
+        String after = p("Contract") + p("A clause") + ranged("customXmlMoveFromRange", 1, "B clause");
+        assertEquals(List.of(new DocxTextGuard.Loss("body", "", "", "revision")), compare(docx(before), docx(after), "{}"));
+    }
+
+    @Test void revisionMarksLostInAHeaderNameTheHeader() throws IOException {
+        Path before = inStory("header", ranged("customXmlMoveFromRange", 1, "Title"));
+        assertEquals(List.of(new DocxTextGuard.Loss("header", "", "", "revision")), compare(before, inStory("header", p("Title")), "{}"));
+    }
+
+    @Test void marksInsideAFallbackAreNotCounted() throws IOException {
+        // A compatibility copy: the save may drop the whole fallback; what Word shows (the choice) is unchanged.
+        String mc = "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice Requires=\"w14\">" + p("Shape text") + "</mc:Choice>";
+        String before = p("Contract") + "<w:p><w:r>" + mc + "<mc:Fallback>" + ranged("customXmlMoveFromRange", 5, "Shape text") + "</mc:Fallback></mc:AlternateContent></w:r></w:p>";
+        String after = p("Contract") + "<w:p><w:r>" + mc + "</mc:AlternateContent></w:r></w:p>";
+        assertTrue(compare(docx(before), docx(after), "{}").isEmpty());
+    }
+
+    @Test void everyRangeMarkLostInEveryStoryIsNamedWithItsStory() throws IOException {
+        int found = 0;
+        for (String story : List.of("body", "header", "footnotes", "endnotes", "comments")) {
+            for (String family : RANGE_FAMILIES) for (String end : List.of("Start", "End")) {
+                String marked = p("Clause one") + ranged(family, 3, "Clause two");
+                Path before = inStory(story, marked), after = inStory(story, without(marked, family + end));
+                assertEquals(List.of(new DocxTextGuard.Loss(story, "", "", "revision")), compare(before, after, "{}"), story + " " + family + end);
+                found++;
+                // Kept, renumbered, or moved into the paragraph it wraps: no loss.
+                assertTrue(compare(before, inStory(story, marked), "{}").isEmpty(), story + " " + family);
+                assertTrue(compare(before, inStory(story, marked.replace("w:id=\"3\"", "w:id=\"41\"")), "{}").isEmpty(), story + " " + family + " id");
+                String inside = p("Clause one") + "<w:p><w:" + family + "Start w:id=\"3\" w:author=\"Synthetic Reviewer\"/>" + run("Clause two")
+                        + "<w:" + family + "End w:id=\"3\"/></w:p>";
+                assertTrue(compare(before, inStory(story, inside), "{}").isEmpty(), story + " " + family + " inside");
+                // An ordinary tracked insertion added by the save does not make up for them.
+                String plusIns = without(marked, family + end).replace(p("Clause one"), "<w:p>" + ins("A", "Clause one") + "</w:p>");
+                assertEquals(List.of(new DocxTextGuard.Loss(story, "", "", "revision")),
+                        compare(before, inStory(story, plusIns), "{\"touched\":[\"Clause one\"]}").stream().filter(l -> l.kind().equals("revision")).toList(),
+                        story + " " + family + end + " ins");
+            }
+        }
+        assertEquals(40, found);
+        // The footer is read the same way.
+        String marked = ranged("customXmlInsRange", 3, "Page");
+        assertEquals(List.of(new DocxTextGuard.Loss("footer", "", "", "revision")), compare(inStory("footer", marked), inStory("footer", p("Page")), "{}"));
+    }
+
+    @Test void acceptingOrRejectingEveryRevisionMayDropMarksAnywhere() throws IOException {
+        Path before = inStory("header", ranged("customXmlMoveFromRange", 1, "Title"));
+        assertTrue(compare(before, inStory("header", p("Title")), "{\"revisionsResolved\":true}").isEmpty());
     }
 
     @Test void pictureLostIsKindPicture() throws IOException {

@@ -29,14 +29,15 @@ const p = xml => `<w:p>${xml}</w:p>`
 const cell = xml => `<w:tc><w:tcPr><w:tcW w:w="2800" w:type="dxa"/></w:tcPr>${p(xml)}</w:tc>`
 const table = rows => `<w:tbl><w:tblPr><w:tblW w:w="5600" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2800"/><w:gridCol w:w="2800"/></w:tblGrid>${rows.map(r => `<w:tr>${r.map(cell).join('')}</w:tr>`).join('')}</w:tbl>`
 
-async function docx(body, { header, footer } = {}) {
-  const zip = new JSZip(), parts = [['header1', 'header', header], ['footer1', 'footer', footer]].filter(part => part[2])
+async function docx(body, { header, footer, comments } = {}) {
+  const zip = new JSZip(), parts = [['header1', 'header', header], ['footer1', 'footer', footer], ['comments', 'comments', comments]].filter(part => part[2])
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${MIME}document.main+xml"/>${parts.map(([name, kind]) => `<Override PartName="/word/${name}.xml" ContentType="${MIME}${kind}+xml"/>`).join('')}</Types>`)
   const relations = items => `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${items.map(([id, type, target]) => `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/>`).join('')}</Relationships>`
   zip.file('_rels/.rels', relations([['rId1', 'officeDocument', 'word/document.xml']]))
   zip.file('word/_rels/document.xml.rels', relations(parts.map(([name, kind]) => [name, kind, name + '.xml'])))
-  for (const [name, kind, xml] of parts) zip.file(`word/${name}.xml`, `<?xml version="1.0" encoding="UTF-8"?><w:${kind === 'header' ? 'hdr' : 'ftr'} ${NS}>${xml}</w:${kind === 'header' ? 'hdr' : 'ftr'}>`)
-  zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8"?><w:document ${NS}><w:body>${body}<w:sectPr>${parts.map(([name, kind]) => `<w:${kind}Reference w:type="default" r:id="${name}"/>`).join('')}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`)
+  const root = { header: 'hdr', footer: 'ftr', comments: 'comments' }
+  for (const [name, kind, xml] of parts) zip.file(`word/${name}.xml`, `<?xml version="1.0" encoding="UTF-8"?><w:${root[kind]} ${NS}>${xml}</w:${root[kind]}>`)
+  zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8"?><w:document ${NS}><w:body>${body}<w:sectPr>${parts.filter(([, kind]) => kind !== 'comments').map(([name, kind]) => `<w:${kind}Reference w:type="default" r:id="${name}"/>`).join('')}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`)
   return zip.generateAsync({ type: 'uint8array' })
 }
 
@@ -56,7 +57,17 @@ async function read(bytes) {
   return out
 }
 
-const server = await startServer(), browser = await launchBrowser(await loadPuppeteer())
+// The product has no command of its own that updates a table of contents: the native menu does it. A test asks the engine.
+const updateIndex = `update_index(q) {
+  const cursor = ctrl.getViewCursor(), text = xModel.getText();
+  if (q.take) { cursor.gotoRange(text.getStart(), false); cursor.gotoRange(text.getEnd(), true); globalThis.taken = ctrl.getTransferable(); return { success: true } }
+  if (q.put) { if (q.over) { cursor.gotoRange(text.getStart(), false); cursor.gotoRange(text.getEnd(), true) } else cursor.gotoEnd(false); ctrl.insertTransferable(globalThis.taken); return { success: true } }
+  const lists = xModel.getDocumentIndexes(), all = Array.from({ length: lists.getCount() }, (_, i) => lists.getByIndex(i));
+  const index = q.without ? all.find(one => !one.getAnchor().getString().includes(q.without)) : all[0];
+  if (q.cut) { const entries = index.getAnchor().createEnumeration(); while (entries.hasMoreElements()) { const entry = entries.nextElement(); if (entry.getString().includes(q.cut)) { const line = entry.getText().createTextCursorByRange(entry.getStart()); line.gotoRange(entries.nextElement().getStart(), true); line.setString(''); return { success: true, text: index.getAnchor().getString() } } } return { success: false } }
+  if (q.remove) { index.dispose(); return { success: true } } if (q.level) index.setPropertyValue('Level', shortAny(q.level)); index.update(); return { success: true, text: index.getAnchor().getString() }; },`
+const server = await startServer({ patchServed: (url, body) => url.endsWith('/office_thread.js') ? Buffer.from(body.toString().replace('const EXEC = {', 'const EXEC = {\n' + updateIndex))
+  : /^\/assets\/editor-.*\.js$/.test(url) ? Buffer.from(body.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"update_index"')) : body }), browser = await launchBrowser(await loadPuppeteer())
 let failed = 0
 try {
   let page = await openEditor(browser, { clipboard: false })
@@ -452,6 +463,134 @@ try {
     same(after.words, before.words.map(w => w.replace('别的', '改过的')), 'words')
     same((after.xml.match(/<wp:anchor/g) || []).length, 1, 'shapes')
   })
+  // ---- fields without a stored result, and locked ones ----
+  // Word 16 writes an enclosed character without a result at all, the other equations and SYMBOL with an empty one.
+  const bare = (...codes) => mark('begin') + codes.map(code).join('') + mark('end')
+  const empty = (...codes) => mark('begin') + codes.map(code).join('') + mark('separate') + mark('end')
+  const locked = (instruction, result) => field(instruction, result).replace('w:fldCharType="begin"', '$& w:fldLock="true"')
+  const circled = bare(' eq \\o\\ac(', '○', ',', '甲', ')')
+  const silent = [
+    p(text('带圈') + circled + text('之后')),
+    p(text('分数') + empty(' EQ \\f(1,2) ') + text('根号') + empty(' EQ \\r(3,x) ') + text('方框') + empty(' EQ \\x(', '方框', ') ') + text('之后')),
+    p(text('符号') + empty(' SYMBOL 94 \\f &quot;Symbol&quot; ') + text('之后')),
+    p(text('锁定') + locked(' DATE \\@ &quot;yyyy-M-d&quot; ', '2019-3-4') + text('之后')),
+    p(text('其他') + bare(' AUTONUM ') + bare(' IF 1 = 1 &quot;是&quot; &quot;否&quot; ') + bare(' MERGEREC ') + bare(' NEXT ') + text('之后')),
+  ].join('')
+  const kinds = file => [...file.xml.matchAll(/w:fldCharType="(\w+)"/g)].map(m => m[1]).join(' ')
+  const locks = file => (file.xml.match(/w:fldLock="(?:true|1)"/g) || []).length
+  const asOpened = (after, before, step) => {
+    same([...new Set(after.words)], before.words.map(w => w.replace('别的', '改过的')), 'words ' + step)
+    same([...new Set(after.codes)], [...new Set(before.codes)], 'codes ' + step)
+    same(locks(after), locks(before), 'locks ' + step)
+    must(!/ADDIN\s*awd/.test(after.xml), 'mark left ' + step)
+  }
+  await check('fields without a stored result and locked ones are shown and saved as they were', async () => {
+    const bytes = await docx(silent + other), before = await read(bytes)
+    await open(bytes)
+    const seen = JSON.stringify(await call('get_document_text', {}))
+    for (const words of ['带圈○甲之后', '分数1/2', '3√x', '方框方框', '2019-3-4']) must(seen.includes(words), words + ' in ' + seen)
+    await change('别的段落', '改过的段落')
+    const saved = await save()
+    asOpened(saved, before, 'after a save')
+    same(kinds(saved), kinds(before), 'no result added')
+    await open(saved.bytes)
+    asOpened(await save(), await read(saved.bytes), 'after a second save')
+  })
+  await check('fields without a stored result and locked ones in a header', async () => {
+    const bytes = await docx(other, { header: p(text('页眉') + circled + locked(' DATE \\@ &quot;yyyy&quot; ', '2019') + text('之后')) }), before = await read(bytes)
+    await open(bytes)
+    await change('别的段落', '改过的段落')
+    const saved = await save()
+    same([...new Set(saved.words)], before.words.map(w => w.replace('别的', '改过的')), 'words')
+    same([...new Set(saved.codes)], [...new Set(before.codes)], 'codes')
+    must(locks(saved) >= 1, 'lock lost')
+  })
+  await check('F9 on everything leaves equations and locked fields as they were', async () => {
+    const bytes = await docx(silent + p(text('手填') + field(' DATE \\@ &quot;yyyy&quot; ', '2018')) + other), before = await read(bytes)
+    await open(bytes)
+    await f9(all)
+    const saved = await save()
+    same(saved.words.slice(0, 5), before.words.slice(0, 5), 'words')
+    must(!saved.words.includes('手填2018'), 'the date without a lock is not updated')
+    same(kinds(saved), kinds(before), 'no result added')
+    same(locks(saved), locks(before), 'locks')
+  })
+  await check('an equation deleted with revisions on is saved as deleted, and comes back when that is rejected', async () => {
+    const bytes = await docx(silent + other), before = await read(bytes)
+    await open(bytes)
+    must((await call('set_track_changes', { on: true })).success, 'revisions not on')
+    await behind('别的')() // the keyboard goes to the document
+    await select('带圈')() // the engine's search does not run across a field: the line is selected with the keyboard
+    await input()
+    await page.keyboard.press('Home')
+    await page.keyboard.down('Shift')
+    await page.keyboard.press('End')
+    await page.keyboard.up('Shift')
+    await page.keyboard.press('Delete')
+    await wait(800)
+    const gone = await save()
+    must(/<w:delInstrText[^>]*> ?eq /.test(gone.xml), 'the deleted code is not in the file: ' + gone.xml.slice(0, 1500))
+    must(gone.deleted.includes('之后'), 'deleted ' + gone.deleted)
+    must((await call('resolve_all_revisions', { action: 'reject' })).success, 'not rejected')
+    const back = await save()
+    same(back.words, before.words, 'words')
+    same(back.codes, before.codes, 'codes')
+  })
+  // Marks, codes, words and what encloses them, one line for each paragraph. Neighbours of the same kind count as one, an empty simple field as its marks.
+  const shape = xml => [...xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)].map(([paragraph]) => {
+    let line = ''
+    const spelled = paragraph.replace(/<w:fldSimple[^>]*?w:instr="([^"]*)"[^>]*?(?:\/>|><\/w:fldSimple>)/g, (all, c) => bare(c))
+    for (const [, close, name, attributes, empty, words] of spelled.matchAll(/<(\/?)w:(hyperlink|ins|del|fldChar|t|delText|instrText|delInstrText|sym)\b([^>]*?)(\/?)>([^<]*)/g)) {
+      if (name === 'fldChar') { if (!close) line += `{${attributes.match(/fldCharType="(\w+)"/)[1]}}` }
+      else if (name === 'sym') line += '{sym}'
+      else if (/^(?:hyperlink|ins|del)$/.test(name)) line += close ? `</${name}>` : empty ? '' : `<${name}>`
+      else if (!close && words) line += /nstr/.test(name) ? `[${words.replace(/&quot;/g, '"').trim()}]` : words
+    }
+    return line.replace(/<\/(ins|del)><\1>/g, '').replaceAll('][', '')
+  }).filter(Boolean)
+  const EQ = ' EQ \\f(1,2) ', SYMBOL = ' SYMBOL 94 \\f &quot;Symbol&quot; '
+  const link = xml => `<w:hyperlink w:anchor="_R5">${xml}</w:hyperlink>`, simple = (c, rest = '/>') => `<w:fldSimple w:instr="${c}"${rest}`
+  const target = p(named(90, '_R5', text('链接目标')))
+  const twice = async (body, step) => {
+    const bytes = await docx(target + body + other), before = await read(bytes), expected = shape(before.xml).map(line => line.replace('别的', '<ins>改过</ins><del>别</del>的'))
+    await open(bytes)
+    await change('别的段落', '改过的段落')
+    let saved = await save()
+    same(shape(saved.xml), expected, step + ' after a save')
+    must(!/ADDIN\s*awd|\u2060/.test(saved.xml), 'mark left')
+    await open(saved.bytes)
+    saved = await save()
+    same(shape(saved.xml), expected, step + ' after a second save')
+  }
+  await check('a section number that opens a link is saved twice', () => twice(p(link(field(' SECTION ', '1') + text('条'))), 'section'))
+  const groups = {
+    'in a link': [link(empty(EQ) + text('条')), link(bare(EQ) + text('条')), link(text('第') + empty(EQ) + text('条')), link(text('第') + empty(EQ)), link(empty(EQ)), link(empty(SYMBOL) + text('条')), link(empty(EQ) + empty(EQ) + text('条'))],
+    'in a link, with other codes': [link(bare(' AUTONUM ') + text('条')), link(text('第') + bare(' MERGEREC ') + text('条'))],
+    'in a deletion': [del(1, empty(EQ)), del(2, text('甲') + bare(EQ) + text('乙')), del(3, empty(SYMBOL)), del(4, text('甲') + empty(SYMBOL) + text('乙')), link(del(5, empty(EQ) + text('条'))), del(6, bare(' MERGEREC ')), del(7, text('甲') + bare(' AUTONUM ') + text('乙'))],
+    'in an insertion': [ins(8, empty(EQ)), ins(9, text('甲') + bare(EQ) + text('乙')), ins(10, bare(' MERGEREC ')), ins(11, text('甲') + bare(' AUTONUM ') + text('乙')), ins(12, empty(SYMBOL)), link(ins(13, empty(EQ) + text('条')))],
+    'as one element': [simple(EQ), simple(EQ, '></w:fldSimple>'), simple(SYMBOL), simple(' MERGEREC '), simple(' AUTONUM '), simple(' SET 甲 乙 ', '></w:fldSimple>')],
+    'with other switches': ['SYMBOL 94 \\f &quot;Symbol&quot; \\h', 'SYMBOL 94 \\f &quot;Symbol&quot; \\s 10.5', 'SYMBOL 94 \\f Symbol', 'SYMBOL 94 \\f &quot;Symbol&quot; \\* MERGEFORMAT', 'SYMBOL 9746 \\u', 'SYMBOL 94 \\a'].flatMap(c => [bare(c), empty(c)]),
+  }
+  for (const [name, bodies] of Object.entries(groups)) await check('fields without a stored result are saved as they were: ' + name, () => twice(bodies.map((xml, i) => p(text(`第${i}行前`) + xml + text('之后'))).join(''), name))
+  for (const [kind, change] of [['deletion', del], ['insertion', ins]]) for (const action of ['accept', 'reject']) await check(`fields the file has in a revision: ${action} the ${kind}`, async () => {
+    await open(await docx(p(text('前') + change(1, empty(EQ)) + text('后')) + p(text('前') + change(2, text('甲') + bare(EQ) + text('乙')) + text('后')) + p(text('前') + change(3, bare(' MERGEREC ')) + text('后')) + other))
+    must((await call('resolve_all_revisions', { action })).success, 'not done')
+    const saved = await save()
+    same(shape(saved.xml).slice(0, 3), (action === 'accept') === (kind === 'deletion') ? ['前后', '前后', '前后'] : ['前{begin}[EQ \\f(1,2)]{separate}{end}后', '前甲{begin}[EQ \\f(1,2)]{end}乙后', '前{begin}[MERGEREC]{end}后'], action)
+    must(!/ADDIN\s*awd|\u2060/.test(saved.xml), 'mark left')
+  })
+  await check('a comment with fields without a result gets no characters it did not have', async () => {
+    const zip = await JSZip.loadAsync(await docx(p('<w:commentRangeStart w:id="1"/>' + text('有批注的字') + '<w:commentRangeEnd w:id="1"/>' + run('<w:commentReference w:id="1"/>')) + other))
+    const part = async (name, from, to) => zip.file(name, (await zip.file(name).async('string')).replace(from, to))
+    await part('[Content_Types].xml', '</Types>', `<Override PartName="/word/comments.xml" ContentType="${MIME}comments+xml"/></Types>`)
+    await part('word/_rels/document.xml.rels', '</Relationships>', '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/></Relationships>')
+    zip.file('word/comments.xml', `<?xml version="1.0" encoding="UTF-8"?><w:comments ${NS}><w:comment ${who(1)}>${p(text('批注前') + circled + empty(EQ) + empty(SYMBOL) + bare(' AUTONUM ') + text('批注后'))}</w:comment></w:comments>`)
+    await open(await zip.generateAsync({ type: 'uint8array' }))
+    await change('别的段落', '改过的段落')
+    const saved = await save(), xml = await (await JSZip.loadAsync(saved.bytes)).file('word/comments.xml').async('string')
+    same([...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)</g)].map(m => m[1]).join(''), '批注前批注后', 'comment')
+    must(!/<w:sym\b|ADDIN/.test(xml), 'left in the comment ' + xml.slice(-900))
+  })
   // ---- names and index entries, which the engine writes in its own way and in the language of its interface ----
   const entry = c => mark('begin') + code(` ${c} `) + mark('end')
   const captions = [
@@ -524,6 +663,122 @@ try {
       same(await pagesOf(saved.bytes), before, 'page numbers')
       await open(saved.bytes)
       same(await pagesOf((await save()).bytes), before, 'page numbers after a second save')
+    })
+  }
+
+  // ---- tables of contents: the codes and fields around words that stay ----
+  {
+    // A document as its words with every field where it stands: {code|result}, <target:link>.
+    const shape = async bytes => (await (await JSZip.loadAsync(bytes)).file('word/document.xml').async('string')).split('</w:p>').map(paragraph => {
+      let out = '', inside = false
+      for (const [, kind, code, words, tab, link, close] of paragraph.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/g, '').matchAll(/<w:fldChar\b[^>]*?w:fldCharType="(\w+)"|<w:instrText\b[^>]*>([^<]*)|<w:t(?: [^>]*)?>([^<]*)|<w:(tab)\/>|<w:hyperlink\b[^>]*?w:anchor="([^"]*)"|(<\/w:hyperlink>)/g)) {
+        if (kind) { inside = kind === 'begin'; out += { begin: '{', separate: '|', end: '}' }[kind] }
+        else if (link !== undefined) out += '<' + link + ':'
+        else out += close ? '>' : tab ? '\t' : inside ? code?.replaceAll('&quot;', '"') ?? '' : words ?? ''
+      }
+      return out.replace(/ *([{|}]) */g, '$1')
+    }).filter(Boolean)
+    const tab = run('<w:tab/>'), styled = (level, xml) => `<w:p><w:pPr><w:outlineLvl w:val="${level}"/></w:pPr>${xml}</w:p>`
+    const link = (target, xml) => `<w:hyperlink w:anchor="${target}" w:history="1">${xml}</w:hyperlink>`, page9 = target => field(` PAGEREF ${target} \\h `, '9')
+    const list = (code, entries) => entries.map((entry, i) => p((i ? '' : mark('begin') + code_(code) + mark('separate')) + entry)).join('') + p(mark('end'))
+    const code_ = code
+    // The paragraph with nothing but the end of the field is gone once the engine has read the file, unless it is in a content control.
+    const ended = shapes => shapes.join('\n').replace(/\n}/g, '}').split('\n')
+    const headings = styled(0, named(1, '_Toc1', text('第一章 总则'))) + styled(1, named(2, '_Toc2', text('第一条 定义'))) + styled(1, named(3, '_Toc3', text('第二条 价款'))) + other
+    const contents = {
+      'as Word writes it': list(' TOC \\o &quot;1-3&quot; \\h \\z \\u ', [link('_Toc1', text('第一章 总则') + tab + page9('_Toc1')), link('_Toc2', text('第一条 定义') + tab + page9('_Toc2')), link('_Toc3', text('第二条 价款') + tab + page9('_Toc3'))]),
+      'without links': list(' TOC \\o &quot;1-3&quot; ', [text('第一章 总则') + tab + page9('_Toc1'), text('第一条 定义') + tab + page9('_Toc2')]),
+      'other levels, some entries without a page': list(' TOC \\o &quot;2-3&quot; \\n &quot;2-2&quot; \\h \\z ', [link('_Toc2', text('第一条 定义')), link('_Toc3', text('第二条 价款') + tab + page9('_Toc3'))]),
+      'numbers of chapters': list(' TOC \\o &quot;1-3&quot; \\h \\s chapter \\d &quot;-&quot; ', [link('_Toc1', text('第一章 总则') + tab + field(' SEQ chapter _Toc1 \\* ARABIC ', '1') + text('-') + page9('_Toc1')), link('_Toc2', text('第一条 定义') + tab + field(' SEQ chapter _Toc2 \\* ARABIC ', '1') + text('-') + page9('_Toc2'))]),
+      'figures': list(' TOC \\h \\z \\c &quot;图&quot; ', [link('_Toc1', text('图 1 流程') + tab + page9('_Toc1')), link('_Toc2', text('图 2 架构') + tab + page9('_Toc2'))]),
+      'index': list(' INDEX \\e &quot; &quot; \\c &quot;2&quot; \\z &quot;2052&quot; ', [text('保密, 3'), text('违约, 5')]),
+    }
+    await page.close()
+    page = await openEditor(browser, { clipboard: false })
+    for (const [name, body] of Object.entries(contents)) await check('a table of contents stays as it is: ' + name, async () => {
+      const bytes = await docx(body + headings), before = ended(await shape(bytes)).map(w => w.replace('别的', '改过的'))
+      await open(bytes)
+      await change('别的段落', '改过的段落')
+      const saved = await save()
+      same(await shape(saved.bytes), before, 'document')
+      await open(saved.bytes)
+      same(await shape((await save()).bytes), before, 'after a second save')
+    })
+    // Writer opens these comments without their words.
+    const remark = (id, ...lines) => `<w:comment ${who(id)} w:initials="J">${lines.map(line => p(text(line))).join('')}</w:comment>`
+    const on = (id, xml) => `<w:commentRangeStart w:id="${id}"/>${xml}<w:commentRangeEnd w:id="${id}"/>${run(`<w:commentReference w:id="${id}"/>`)}`
+    const remarks = async bytes => (await (await JSZip.loadAsync(bytes)).file('word/comments.xml').async('string')).split('</w:comment>').slice(0, -1)
+      .map(one => [one.match(/w:initials="([^"]*)"/)?.[1], ...one.split('</w:p>').slice(0, -1).map(line => [...line.matchAll(/<w:t(?: [^>]*)?>([^<]*)/g)].map(m => m[1]).join(''))].join('\n')).sort()
+    const commented = {
+      'in a table of contents': list(' TOC \\o &quot;1-3&quot; \\h \\z ', [link('_Toc1', on(0, text('第一章 总则')) + tab + page9('_Toc1')), on(1, link('_Toc2', text('第一条 定义') + tab + page9('_Toc2'))), link('_Toc3', text('第二条 价款') + tab + page9('_Toc3'))]),
+      'in one without links': list(' TOC \\o &quot;1-3&quot; ', [on(0, text('第一章 总则')) + tab + page9('_Toc1'), text('第一条 定义') + tab + page9('_Toc2') + on(1, ''), text('第二条 价款') + tab + page9('_Toc3')]),
+      'in an index': list(' INDEX \\e &quot; &quot; ', [on(0, text('保密, 3')), on(1, text('违约, 5')), text('争议, 7')]),
+    }
+    for (const [name, body] of Object.entries(commented)) await check('comments keep their words: ' + name, async () => {
+      const bytes = await docx(body + headings + p(on(2, text('正文'))), { comments: remark(0, '甲说：&lt;改&gt;', '第二行') + remark(1, '批注乙') + remark(2, '目录外') }), before = await remarks(bytes)
+      await open(bytes)
+      const shown = async () => (await call('list_comments')).comments.map(one => one.content.replace(/\r?\n/g, '\n')).sort()
+      same(await shown(), ['甲说：<改>\n第二行', '批注乙', '目录外'].sort(), 'on screen')
+      await change('别的段落', '改过的段落')
+      const saved = await save()
+      same(await remarks(saved.bytes), before, 'saved')
+      await open(saved.bytes)
+      same(await shown(), ['甲说：<改>\n第二行', '批注乙', '目录外'].sort(), 'opened again')
+      same(await remarks((await save()).bytes), before, 'after a second save')
+    })
+    // The targets are Writer's own by then, so the entries alone do not tell an update from a file nobody touched.
+    await check('other levels for a table of contents this editor saved before are kept', async () => {
+      await open(await docx(contents['as Word writes it'] + headings))
+      must((await call('update_index', { level: 1 })).success, 'not updated')
+      await open((await save()).bytes)
+      must((await call('update_index', { level: 2 })).success, 'not updated again')
+      const saved = await shape((await save()).bytes)
+      must(saved[0].startsWith('{TOC \\z \\o "1-2"'), 'saved ' + saved)
+    })
+    await check('a table of contents the user updates shows and keeps the new entries', async () => {
+      await open(await docx(contents['as Word writes it'] + headings))
+      await change('第二条 价款', '第二条 价款')
+      must((await call('update_index', { level: 1 })).success, 'not updated')
+      const saved = await shape((await save()).bytes)
+      must(saved[0].startsWith('{TOC \\z \\o "1-1"') && /^[^\n]*:第一章 总则\t1>}$/.test(saved[0]) && !saved[1].includes('{'), 'saved ' + saved)
+    })
+    // The code of the old one is not for the new one, whether the old one is still there or not. Once one is inserted, the
+    // old one is saved as the engine writes it: which of them is the opened one is not guessed.
+    for (const remove of [false, true]) await check('a new table of contents keeps its own levels' + (remove ? ', the old one gone' : ' in front of the old one'), async () => {
+      await open(await docx(p(text('封面')) + contents['other levels, some entries without a page'] + headings))
+      if (remove) must((await call('update_index', { remove })).success, 'not removed')
+      const made = await call('insert_toc', { levels: 1, title: '', position: 'start' })
+      must(made.success && made.text.includes('第一章 总则'), 'not inserted ' + JSON.stringify(made))
+      const codes = async bytes => [...(await shape(bytes)).join('\n').matchAll(/\{(TOC[^:|}]*)/g)].map(m => m[1].match(/\\o "([^"]*)"/)?.[1])
+      const own = codes => { same(codes.length, remove ? 1 : 2, 'lists'); return codes[0] }
+      const saved = await save()
+      same(own(await codes(saved.bytes)), '1-1', 'saved')
+      await open(saved.bytes)
+      same(own(await codes((await save()).bytes)), '1-1', 'after a second save')
+    })
+    // With changes not recorded the opened list is gone at once, and its name is free for the next one.
+    const levels = async bytes => [...(await shape(bytes)).join('\n').matchAll(/\{(TOC[^:|}]*)/g)].map(m => m[1].match(/\\o "([^"]*)"/)?.[1]).join()
+    const low = list(' TOC \\o &quot;2-3&quot; \\h \\z ', [link('_Toc2', text('第一条 定义') + tab + page9('_Toc2')), link('_Toc3', text('第二条 价款') + tab + page9('_Toc3'))])
+    const around = xml => p(text('封面')) + xml + headings
+    for (const over of [true, false]) await check('a table of contents pasted ' + (over ? 'with the rest of another version over everything' : 'after the opened one was deleted') + ' keeps its own levels', async () => {
+      await open(await docx(around(contents['as Word writes it'])))
+      must((await call('update_index', { take: true })).success, 'not taken')
+      await open(await docx(around(low)))
+      await call('set_track_changes', { on: false })
+      if (!over) must((await call('update_index', { remove: true })).success, 'not removed')
+      must((await call('update_index', { put: true, over })).success, 'not pasted')
+      const saved = await save()
+      same(await levels(saved.bytes), '1-3', 'saved')
+      await open(saved.bytes)
+      same(await levels((await save()).bytes), '1-3', 'after a second save')
+    })
+    await check('the code of a deleted table of contents is not for the one that is left', async () => {
+      await open(await docx(around(list(' TOC \\o &quot;1-1&quot; \\h \\z ', [link('_Toc1', text('第一章 总则') + tab + page9('_Toc1'))]) + p(text('隔开')) + contents['as Word writes it'])))
+      await call('set_track_changes', { on: false })
+      must((await call('update_index', { remove: true, without: '第二条' })).success, 'not removed')
+      const left = await call('update_index', { cut: '第一条' })
+      must(left.success && /第一章/.test(left.text) && !/第一条/.test(left.text) && /第二条/.test(left.text), 'not cut ' + JSON.stringify(left))
+      same(await levels((await save()).bytes), '1-3', 'saved')
     })
   }
 } finally { await browser.close(); server.close() }

@@ -160,16 +160,20 @@ export function createInlineReviewHost({ projectId, fileId, userId, execute, sen
   async function run(deep, { auto = false } = {}) {
     if (disposed || !active || (deep ? !writable || deepBusy : localBusy)) return false
     const gen = generation
+    let attemptedBodyHash = ''
+    let deepCalled = false
     if (deep) { deepBusy = true; clearAiTimer(); publish({ deepStatus: 'checking', message: '' }) }
     else { localBusy = true; dirty = false; publish({ status: 'checking', message: '' }) }
     try {
       const snap = await snapshot(gen)
       if (!snap || !current(gen)) return false
       const hash = snapshotHash(snap)
+      attemptedBodyHash = bodyHash(snap)
       const reuse = !deep && cachedHash === hash && cachedResult
       // 整篇送：这一条 POST 里的规则检查是跨段落的（交叉引用、前后数量、算式），
       // 只送改动段会让它们算错，而返回的 findings 是整份清单、不是增量补丁。
       // 增量要动后端的检查口径，不在本卡范围。
+      if (deep) deepCalled = true
       const result = reuse ? cachedResult : unwrap(await review(projectId, { docFileId: fileId, paragraphs: snap.paragraphs, truncated: snap.truncated, deep }, { auto }))
       if (!current(gen)) return false
       // The worker revision also covers edits whose host modified relay has not arrived yet.
@@ -179,10 +183,16 @@ export function createInlineReviewHost({ projectId, fileId, userId, execute, sen
       if (context.reason === 'inline-revisions') throw new Error('REVIEW_INLINE_REVISIONS')
       if (context?.revision !== snap.revision) { invalidate(); return false }
       if (!result || !Array.isArray(result.findings)) throw new Error('REVIEW_FAILED')
-      if (!deep) { cachedHash = hash; cachedBodyHash = bodyHash(snap); cachedResult = result }
+      if (!deep) { cachedHash = hash; cachedBodyHash = attemptedBodyHash; cachedResult = result }
       if (!deep && deepRevision === snap.revision) return true
       const deepComplete = !deep || result.summary?.deepComplete !== false
-      if (deep && deepComplete) { deepRevision = snap.revision; deepHash = bodyHash(snap) }
+      // Record deepHash on any finished deep attempt (even when deepComplete is false) so switching tabs
+      // does not automatically send another paid request for unchanged text (dev-board#3172).
+      // Editing text changes cachedBodyHash, and clicking Retry calls run(true) directly.
+      if (deep) {
+        deepHash = attemptedBodyHash
+        if (deepComplete) deepRevision = snap.revision
+      }
       const reason = deep && !deepComplete ? String(result.summary?.deepReason || '') : ''
       if (AUTO_AI_BLOCKING.has(reason)) autoBlocked = reason
       // 登录后手动跑通了一次：未登录那条暂停自然解除，自动审校恢复。
@@ -219,6 +229,11 @@ export function createInlineReviewHost({ projectId, fileId, userId, execute, sen
         autoBlocked = SIGNED_OUT
         if (current(gen)) publish({ deepStatus: 'idle', message: '', deepReason: '', deepRetried: false })
         return false
+      }
+      // Once a deep request was sent and failed, remember this body hash so tab switches do not auto-retry
+      // unchanged text; text edits or explicit Retry still run normally (dev-board#3172).
+      if (deep && deepCalled && attemptedBodyHash && current(gen)) {
+        deepHash = attemptedBodyHash
       }
       if (current(gen) && (deep || deepRevision == null)) publish(deep
         ? { deepStatus: 'error', message: String(error?.message || 'REVIEW_FAILED'), deepReason: '', deepRetried: false }

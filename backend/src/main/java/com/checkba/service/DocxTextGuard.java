@@ -90,12 +90,23 @@ public final class DocxTextGuard {
      * fields left held by the editor; formatRevisions: tracked formatting changes (only logged); drawings: per story
      * (body, header, footer, footnotes, endnotes, comments), {pictures + charts + SmartArt, drawing shapes};
      * tocs: tables of contents that show something, chapterTocs: those with chapter numbers before the page numbers;
+     * rangeMarks: per story, Word whole-paragraph revision range marks (customXmlMoveFrom/To, Ins, Del RangeStart/End,
+     * dev-board#3201) by the paragraph they belong to: tag + U+0001 + the paragraph's text -> count; rangeTexts: per story,
+     * every paragraph's text -> count (is that paragraph still there);
      * looks: what decides whether Word shows certain words ({@link DocxLookGuard}).
      */
     public record Snapshot(Map<String, List<Para>> stories, String broken, int noteRefs, int orphanNotes, int heldFields,
-                           int formatRevisions, Map<String, int[]> drawings, int tocs, int chapterTocs, DocxLookGuard.Looks looks) {
-        Snapshot(Map<String, List<Para>> stories) { this(stories, null, 0, 0, 0, 0, Map.of(), 0, 0, DocxLookGuard.Looks.NONE); }
-        Snapshot(Map<String, List<Para>> stories, String broken) { this(stories, broken, 0, 0, 0, 0, Map.of(), 0, 0, DocxLookGuard.Looks.NONE); }
+                           int formatRevisions, Map<String, int[]> drawings, int tocs, int chapterTocs,
+                           Map<String, Map<String, Integer>> rangeMarks, Map<String, Map<String, Integer>> rangeTexts,
+                           DocxLookGuard.Looks looks) {
+        Snapshot(Map<String, List<Para>> stories) { this(stories, null, 0, 0, 0, 0, Map.of(), 0, 0, Map.of(), Map.of(), DocxLookGuard.Looks.NONE); }
+        Snapshot(Map<String, List<Para>> stories, String broken) { this(stories, broken, 0, 0, 0, 0, Map.of(), 0, 0, Map.of(), Map.of(), DocxLookGuard.Looks.NONE); }
+    }
+
+    /** Adds a part's range marks and paragraph texts to its story. */
+    private static void addRangeMarks(Map<String, Map<String, Integer>> marks, Map<String, Map<String, Integer>> texts, String story, Reader reader) {
+        reader.rangeMarks.forEach((key, n) -> marks.computeIfAbsent(story, k -> new HashMap<>()).merge(key, n, Integer::sum));
+        reader.paraTexts.forEach((key, n) -> texts.computeIfAbsent(story, k -> new HashMap<>()).merge(key, n, Integer::sum));
     }
 
     /** One place where text of the original is gone or different. before/after are readable excerpts. */
@@ -183,6 +194,8 @@ public final class DocxTextGuard {
                 try (InputStream in = zip.getInputStream(main)) { body.read(in); }
                 Map<String, String> commentKeys = new HashMap<>();
                 int held = body.held, formatRevisions = body.formatRevisions, orphanNotes = 0;
+                Map<String, Map<String, Integer>> rangeMarks = new HashMap<>(), rangeTexts = new HashMap<>();
+                addRangeMarks(rangeMarks, rangeTexts, "body", body);
                 Map<String, int[]> drawings = new LinkedHashMap<>();
                 drawings.put("body", new int[]{body.pictures, body.shapes});
                 Set<String> parsed = new java.util.HashSet<>(Set.of("word/document.xml"));
@@ -206,6 +219,7 @@ public final class DocxTextGuard {
                         try (InputStream in = zip.getInputStream(part)) { reader.read(in); }
                         parsed.add(target);
                         held += reader.held; formatRevisions += reader.formatRevisions;
+                        addRangeMarks(rangeMarks, rangeTexts, section, reader);
                         int[] count = drawings.computeIfAbsent(section, k -> new int[2]);
                         count[0] += reader.pictures; count[1] += reader.shapes;
                         Para joined = join(reader.paragraphs);
@@ -228,6 +242,7 @@ public final class DocxTextGuard {
                         try (InputStream in = zip.getInputStream(part)) { reader.read(in); }
                         parsed.add("word/" + notes[0] + ".xml");
                         held += reader.held; formatRevisions += reader.formatRevisions;
+                        addRangeMarks(rangeMarks, rangeTexts, notes[0], reader);
                         drawings.put(notes[0], new int[]{reader.pictures, reader.shapes});
                         Map<String, Integer> sameText = new HashMap<>();
                         for (String id : used) {
@@ -258,7 +273,7 @@ public final class DocxTextGuard {
                     try (InputStream in = zip.getInputStream(entry)) { wellFormed(in); }
                     catch (XMLStreamException bad) { return new Snapshot(Map.of(), name + ": " + where(bad)); }
                 }
-                return new Snapshot(stories, null, noteRefs, orphanNotes, held, formatRevisions, drawings, body.tocs, body.chapterTocs, DocxLookGuard.read(zip));
+                return new Snapshot(stories, null, noteRefs, orphanNotes, held, formatRevisions, drawings, body.tocs, body.chapterTocs, rangeMarks, rangeTexts, DocxLookGuard.read(zip));
             }
         } catch (XMLStreamException bad) {
             return new Snapshot(Map.of(), reading[0] + ": " + where(bad));
@@ -298,8 +313,9 @@ public final class DocxTextGuard {
     /**
      * Revision views of paragraphs, joined. A rev holds the paragraph's words, each run of them after a mark
      * \uE006state\uE007 (revision kinds and authors, "" outside tracked changes); \uE00A..\uE00B marks the paragraph
-     * mark's or the table row's insertion/deletion, \uE008S|E n\uE009 the start or end of comment n's range. A mark
-     * repeating the state already in force, or marking nothing, is left out, so one revision split or merged reads the same.
+     * mark's or the table row's insertion/deletion, \uE008S|E n\uE009 the start or end of comment n's range,
+     * \uE008P n\uE009 a comment on no words. A mark repeating the state already in force, or marking nothing, is left out,
+     * so one revision split or merged reads the same.
      */
     static String joinRev(List<String> revs) {
         StringBuilder out = new StringBuilder();
@@ -428,6 +444,14 @@ public final class DocxTextGuard {
         /** Body only: write comment range starts and ends into rev. */
         boolean anchors;
         int held, formatRevisions;
+        /**
+         * dev-board#3201: range marks by the paragraph they belong to (tag + U+0001 + its text -> count), and the texts of
+         * all paragraphs read. A mark inside a paragraph belongs to it; a start between paragraphs to the next one, an
+         * end to the previous one (the next one when there is none); one with no paragraph to END_OF_PART.
+         */
+        final Map<String, Integer> rangeMarks = new HashMap<>(), paraTexts = new HashMap<>();
+        private final List<String> marksForNext = new ArrayList<>();
+        private String lastParaText;
         /** Tables of contents that show something, and those of them with chapter numbers before the page numbers. */
         int tocs, chapterTocs;
         /** Pictures, charts and SmartArt whose parts exist; drawing shapes (text box shapes, canvas leaves). */
@@ -468,6 +492,8 @@ public final class DocxTextGuard {
             final StringBuilder raw = new StringBuilder(), all = new StringBuilder(), base = new StringBuilder(), rev = new StringBuilder();
             String state, mark = "";
             boolean hasChar;
+            /** Range marks (dev-board#3201) that belong to this paragraph. */
+            final List<String> rangeMarks = new ArrayList<>();
             /** Link addresses in this paragraph (field or element), written sorted at its end. */
             final List<String> links = new ArrayList<>();
             /** The last link and where its text ended: a link with the same address right after it is the same link. */
@@ -510,12 +536,25 @@ public final class DocxTextGuard {
         private static final java.util.regex.Pattern QUOTED = java.util.regex.Pattern.compile("\"(?:\\\\.|[^\"\\\\])*\"");
         private static final java.util.regex.Pattern CHAPTER_SWITCH = java.util.regex.Pattern.compile("\\\\s", java.util.regex.Pattern.CASE_INSENSITIVE);
 
+        /** The paragraph text a range mark with no paragraph to belong to is counted under. */
+        static final String END_OF_PART = "\u0000";
+        private static final Set<String> MOVE_MARKS = Set.of("customXmlMoveFromRangeStart", "customXmlMoveFromRangeEnd",
+                "customXmlMoveToRangeStart", "customXmlMoveToRangeEnd",
+                "customXmlInsRangeStart", "customXmlInsRangeEnd", "customXmlDelRangeStart", "customXmlDelRangeEnd");
+
         private static String revKind(String name) {
             return switch (name) {
                 case "ins", "cellIns" -> "I"; case "del", "cellDel" -> "D"; case "moveTo" -> "MT"; case "moveFrom" -> "MF";
                 default -> null;
             };
         }
+
+        /** Elements that show nothing themselves: a comment range with only these inside is empty. */
+        private static final Set<String> NO_CONTENT = Set.of("r", "ins", "del", "commentRangeStart", "commentRangeEnd",
+                "commentReference", "bookmarkStart", "bookmarkEnd", "proofErr", "lastRenderedPageBreak");
+        private int contentSeen;                                                       // elements with content read so far
+        private final Set<String> ranged = new java.util.HashSet<>();                  // comments with a range marker
+        private final Map<String, Integer> startedAt = new HashMap<>(), emptyEndedAt = new HashMap<>();
 
         void read(InputStream in) throws XMLStreamException {
             XMLStreamReader r = XML.createXMLStreamReader(in);
@@ -549,6 +588,7 @@ public final class DocxTextGuard {
                         if (!wordNamespace(r)) {
                             // Pictures, charts, SmartArt and formulas: what the user would miss. Plain shapes are
                             // not counted (the engine regroups them); text in text boxes is read as text.
+                            contentSeen++;
                             countDrawing(r, name);
                             if (name.equals("oMath") && inObject == 0) emitObject();
                             else if ((name.equals("imagedata") || name.equals("blip") || name.equals("chart") || name.equals("relIds")
@@ -586,6 +626,8 @@ public final class DocxTextGuard {
                         else emit(text, textElement.equals("delText"));
                     }
                 }
+                for (String mark : marksForNext) rangeMarks.merge(mark + "\u0001" + END_OF_PART, 1, Integer::sum);
+                marksForNext.clear();
             } finally { r.close(); }
         }
 
@@ -608,10 +650,18 @@ public final class DocxTextGuard {
         }
 
         private void start(XMLStreamReader r, String name) {
+            if (!NO_CONTENT.contains(name)) contentSeen++;
+            if (MOVE_MARKS.contains(name)) {                                       // not reached inside mc:Fallback (skipped)
+                if (!stack.isEmpty()) stack.peek().rangeMarks.add(name);
+                else if (name.endsWith("End") && lastParaText != null) rangeMarks.merge(name + "\u0001" + lastParaText, 1, Integer::sum);
+                else marksForNext.add(name);
+            }
             switch (name) {
                 case "sectPr" -> { inSect = true; titlePg = false; sectRefs.clear(); }
                 case "p" -> {
                     Frame frame = new Frame();
+                    frame.rangeMarks.addAll(marksForNext);
+                    marksForNext.clear();
                     if (anchors && pendingStarts.length() > 0) { frame.rev.append(pendingStarts); pendingStarts.setLength(0); }
                     stack.push(frame);
                 }
@@ -639,7 +689,7 @@ public final class DocxTextGuard {
                 }
                 case "footnoteReference" -> ref(footnoteRefs, r);
                 case "endnoteReference" -> ref(endnoteRefs, r);
-                case "commentReference" -> ref(commentRefs, r);
+                case "commentReference" -> { ref(commentRefs, r); if (anchors) anchorReference(attr(r, "id")); }
                 case "commentRangeStart" -> { if (anchors) anchorStart(attr(r, "id")); }
                 case "commentRangeEnd" -> { if (anchors) anchorEnd(attr(r, "id")); }
                 case "fldChar" -> {
@@ -684,7 +734,12 @@ public final class DocxTextGuard {
                     // A range start at the end of a paragraph belongs to the next one (engines move it there).
                     if (anchors) {
                         java.util.regex.Matcher tail = TRAILING_STARTS.matcher(p.rev);
-                        if (tail.find()) { pendingStarts.insert(0, tail.group()); p.rev.setLength(tail.start()); }
+                        if (tail.find()) {
+                            String points = START.matcher(tail.group()).replaceAll("");
+                            pendingStarts.insert(0, POINT.matcher(tail.group()).replaceAll(""));
+                            p.rev.setLength(tail.start());
+                            p.rev.append(points);
+                        }
                     }
                     // In a row or a column inserted/deleted as a whole the paragraph's own mark repeats the row's or
                     // the cell's: the engine writes only the row/cell mark, which still has to be there.
@@ -697,6 +752,9 @@ public final class DocxTextGuard {
                     Para para = new Para(p.raw.toString().strip(), norm(p.all), norm(p.base), p.rev.toString());
                     if (currentItem != null && items.containsKey(currentItem)) items.get(currentItem).add(para);
                     else paragraphs.add(para);
+                    for (String mark : p.rangeMarks) rangeMarks.merge(mark + "\u0001" + para.all(), 1, Integer::sum);
+                    paraTexts.merge(para.all(), 1, Integer::sum);
+                    lastParaText = para.all();
                 }
                 case "pPr" -> pPrDepth = Math.max(0, pPrDepth - 1);
                 case "tr" -> { if (!rowMarks.isEmpty()) rowMarks.pop(); }
@@ -714,16 +772,49 @@ public final class DocxTextGuard {
 
         private void anchorStart(String id) {
             String token = "\uE008S" + id + "\uE009";
+            ranged.add(id);
+            startedAt.put(id, contentSeen);
             if (stack.isEmpty()) pendingStarts.append(token);
             else stack.peek().rev.append(token);
         }
 
-        /** An end before any text of a paragraph, or outside one, closes the range in the paragraph before. */
+        /**
+         * An end before any text of a paragraph, or outside one, closes the range in the paragraph before. A range that
+         * holds nothing is one mark (Z) where it stands.
+         */
         private void anchorEnd(String id) {
             String token = "\uE008E" + id + "\uE009";
+            ranged.add(id);
+            Integer started = startedAt.remove(id);
+            if (started != null && started == contentSeen && !stack.isEmpty()) {
+                StringBuilder rev = stack.peek().rev;
+                String start = "\uE008S" + id + "\uE009";
+                int at = rev.lastIndexOf(start);
+                if (at >= 0) {
+                    rev.replace(at, at + start.length(), "\uE008Z" + id + "\uE009");
+                    emptyEndedAt.put(id, contentSeen);
+                    return;
+                }
+            }
             if (!stack.isEmpty() && stack.peek().hasChar) { stack.peek().rev.append(token); return; }
             if (!stack.isEmpty() && paragraphs.isEmpty()) { stack.peek().rev.append(token); return; }
             appendToLast(token);
+        }
+
+        /**
+         * The mark of a comment whose range holds nothing and ends right where its reference stands (Z becomes P),
+         * or of a comment with a reference only (R). The engine writes the first as the second; {@link #samePoints}
+         * lines them up. An empty range whose reference is elsewhere stays a range.
+         */
+        private void anchorReference(String id) {
+            if (id == null || stack.isEmpty()) return;
+            StringBuilder rev = stack.peek().rev;
+            Integer ended = emptyEndedAt.remove(id);
+            if (ended != null && ended == contentSeen) {
+                String empty = "\uE008Z" + id + "\uE009";
+                int at = rev.lastIndexOf(empty);
+                if (at >= 0) rev.setCharAt(at + 1, 'P');
+            } else if (!ranged.contains(id)) rev.append("\uE008R").append(id).append('\uE009');
         }
 
         private void appendToLast(String token) {
@@ -753,7 +844,10 @@ public final class DocxTextGuard {
                 while (m.find()) {
                     // A range whose comment is gone from the body shows nothing; the comment itself is compared apart.
                     String at = referenced.contains(m.group(2)) ? commentKeys.getOrDefault(m.group(2), "?") : null;
-                    m.appendReplacement(out, at == null ? "" : java.util.regex.Matcher.quoteReplacement("\uE008" + m.group(1) + at + "\uE009"));
+                    String kind = m.group(1), mark = "";
+                    if (at != null && kind.equals("Z")) mark = "\uE008E" + at + "\uE009\uE008S" + at + "\uE009";
+                    else if (at != null && !(kind.equals("R") && ranged.contains(m.group(2)))) mark = "\uE008" + kind + at + "\uE009";
+                    m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(mark));
                 }
                 m.appendTail(out);
                 paragraphs.set(i, new Para(p.raw(), p.all(), p.base(), sortCoincident(out.toString())));
@@ -823,9 +917,12 @@ public final class DocxTextGuard {
             if (!field.marked || stack.isEmpty()) return;
             Frame p = stack.peek();
             p.all.append(RESULT_END); p.base.append(RESULT_END); p.rev.append(RESULT_END);
-            // Word draws an EQ field (a circled number, a fraction) from its code and stores no result: the field is
-            // all there is of it, so it counts as a formula does. The engine drops such a field on opening.
-            if (field.kind.equals("EQ") && !field.showed) emitObject();
+            // Word draws an EQ (a circled number, a fraction) or SYMBOL field from its code and stores no result: the
+            // field is all there is of it, so it counts as a formula does. The engine drops such a field on opening.
+            if (field.showed || !field.kind.equals("EQ") && !field.kind.equals("SYMBOL")) return;
+            emitObject();
+            // It has no words to carry the mark of a deletion: without it, a deleted field that comes back looks the same.
+            if (deleted > 0) p.rev.append(FIELD_REV_START).append('F').append(revState()).append(FIELD_REV_END);
         }
 
         /** A field Word shows nothing of (or only its code): the editor may write a result for it. */
@@ -961,9 +1058,11 @@ public final class DocxTextGuard {
         }
     }
 
-    private static final java.util.regex.Pattern TRAILING_STARTS = java.util.regex.Pattern.compile("(\uE008S[^\uE009]*\uE009)+$");
-    private static final java.util.regex.Pattern ANCHOR = java.util.regex.Pattern.compile("\uE008([SE])([^\uE009]*)\uE009");
-    private static final java.util.regex.Pattern ANCHOR_RUN = java.util.regex.Pattern.compile("(\uE008[SE][^\uE009]*\uE009){2,}");
+    private static final java.util.regex.Pattern TRAILING_STARTS = java.util.regex.Pattern.compile("(\uE008[SPRZ][^\uE009]*\uE009)+$");
+    private static final java.util.regex.Pattern START = java.util.regex.Pattern.compile("\uE008S[^\uE009]*\uE009");
+    private static final java.util.regex.Pattern POINT = java.util.regex.Pattern.compile("\uE008[PRZ][^\uE009]*\uE009");
+    private static final java.util.regex.Pattern ANCHOR = java.util.regex.Pattern.compile("\uE008([SEPRZ])([^\uE009]*)\uE009");
+    private static final java.util.regex.Pattern ANCHOR_RUN = java.util.regex.Pattern.compile("(\uE008[SEPRZ][^\uE009]*\uE009){2,}");
 
     static boolean ignorable(char c) {
         return Character.isWhitespace(c) || Character.isSpaceChar(c) || c == '\u00AD' || c == '\uFEFF'
@@ -1102,6 +1201,30 @@ public final class DocxTextGuard {
                     "pictures " + d.getValue()[0] + ", shapes " + d.getValue()[1], "pictures " + now[0] + ", shapes " + now[1], "picture"));
         }
         losses.addAll(DocxLookGuard.compare(before.looks(), after.looks()));
+        // dev-board#3201: the engine drops Word range marks around whole paragraphs (moves, tdf150166; inserts and
+        // deletes) while the paragraphs stay, so the text compare does not see that the pending revision is gone.
+        // Compared per story and per paragraph, so marks the same save added elsewhere (another tag, story or
+        // paragraph) do not make up for lost ones. A mark whose paragraph is gone or reads differently is left to the
+        // text compare: the user deleted or edited that paragraph (session.removed/touched), or the words are lost.
+        if (!session.revisionsResolved()) {
+            for (Map.Entry<String, Map<String, Integer>> story : before.rangeMarks().entrySet()) {
+                Map<String, Integer> now = after.rangeMarks().getOrDefault(story.getKey(), Map.of());
+                Map<String, Integer> textsBefore = before.rangeTexts().getOrDefault(story.getKey(), Map.of());
+                Map<String, Integer> textsAfter = after.rangeTexts().getOrDefault(story.getKey(), Map.of());
+                int lost = 0;
+                for (Map.Entry<String, Integer> mark : story.getValue().entrySet()) {
+                    int gone = mark.getValue() - now.getOrDefault(mark.getKey(), 0);
+                    if (gone <= 0) continue;
+                    String text = mark.getKey().substring(mark.getKey().indexOf('\u0001') + 1);
+                    if (!text.equals(Reader.END_OF_PART) && textsAfter.getOrDefault(text, 0) < textsBefore.getOrDefault(text, 0)) continue;
+                    lost += gone;
+                }
+                if (lost == 0) continue;
+                // No excerpt: the paragraphs are still there; the editor names the kind ("修订") and the story instead.
+                losses.add(new Loss(story.getKey(), "", "", "revision"));
+                log.info("[docx-guard] Word revision range marks lost in {}: {}", story.getKey(), lost);
+            }
+        }
         if (after.formatRevisions() < before.formatRevisions()) {
             log.info("[docx-guard] tracked formatting changes {} -> {} (not blocking)", before.formatRevisions(), after.formatRevisions());
         }
@@ -1109,10 +1232,44 @@ public final class DocxTextGuard {
         Set<String> fileAuthors = authors(before);
         for (Map.Entry<String, List<Para>> entry : before.stories().entrySet()) {
             List<Para> old = entry.getValue(), now = after.stories().getOrDefault(entry.getKey(), List.of());
+            if (entry.getKey().equals("body")) {
+                Set<String> points = new java.util.HashSet<>();
+                points(old, points); points(now, points);
+                old = samePoints(old, points); now = samePoints(now, points);
+            }
             compareStory(entry.getKey(), old, now, session.inStory(entry.getKey()), touched, removed, unchanged, fileAuthors, losses, max);
             if (losses.size() >= max) break;
         }
         return losses;
+    }
+
+    /** The comments whose range holds nothing and ends at its reference (see {@code anchorReference}). */
+    private static void points(List<Para> paras, Set<String> out) {
+        for (Para p : paras) {
+            java.util.regex.Matcher m = ANCHOR.matcher(p.rev());
+            while (m.find()) if (m.group(1).equals("P")) out.add(m.group(2));
+        }
+    }
+
+    /**
+     * dev-board#3197: the engine leaves out the empty range of a comment that marks no words and keeps its
+     * reference in the same place. For a comment that is such a point on either side, a reference alone is the same
+     * mark. Other references without a range are left out: the place of those is not compared.
+     */
+    private static List<Para> samePoints(List<Para> paras, Set<String> points) {
+        List<Para> out = new ArrayList<>(paras.size());
+        for (Para p : paras) {
+            if (p.rev().indexOf("\uE008R") < 0) { out.add(p); continue; }
+            java.util.regex.Matcher m = ANCHOR.matcher(p.rev());
+            StringBuilder rev = new StringBuilder();
+            while (m.find()) {
+                String mark = !m.group(1).equals("R") ? m.group() : points.contains(m.group(2)) ? "\uE008P" + m.group(2) + "\uE009" : "";
+                m.appendReplacement(rev, java.util.regex.Matcher.quoteReplacement(mark));
+            }
+            m.appendTail(rev);
+            out.add(new Para(p.raw(), p.all(), p.base(), Reader.sortCoincident(rev.toString())));
+        }
+        return out;
     }
 
     /**

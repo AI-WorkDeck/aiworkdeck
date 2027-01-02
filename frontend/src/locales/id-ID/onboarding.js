@@ -127,6 +127,10 @@ export default {
     "databaseUnreadable": "Basis data di komputer ini tidak dapat dibuka. Aplikasi tidak mengosongkan atau mengganti file aslinya.",
     "databaseFile": "Lokasi basis data:",
     "databaseBackups": "Lokasi cadangan:",
-    "databaseNoBackup": "Belum ada cadangan."
+    "databaseNoBackup": "Belum ada cadangan.",
+    "databaseCopying": "Data Anda sedang dicadangkan. Jangan tutup aplikasi",
+    "databaseNoSpace": "Data Anda harus dicadangkan sebelum dibuka, tetapi ruang kosong di disk masih kurang {size}. Kosongkan ruang, lalu buka kembali aplikasi. Data Anda tidak berubah.",
+    "databaseCopyFailed": "Data Anda harus dicadangkan sebelum dibuka, tetapi pencadangan kali ini gagal. Data Anda tidak berubah. Anda dapat mencoba lagi.",
+    "databaseFolder": "Data Anda harus dicadangkan sebelum dibuka, tetapi folder cadangan tidak dapat digunakan. Ganti nama atau pindahkan item di lokasi di bawah ini, lalu buka kembali aplikasi. Aplikasi akan membuat folder baru. Data Anda tidak berubah."
   }
 }

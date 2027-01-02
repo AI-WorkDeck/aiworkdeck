@@ -17,7 +17,7 @@ async function localActor() {
 export function officeInputStore(projectId, file, metadata = null) {
   const signedIn = signedInId(), known = metadata?.actorId || signedIn, uid = metadata?.uid || file?.uid
   if (!uid || !projectId || !file?.id) throw Error('INPUT_RECOVERY_IDENTITY_REQUIRED')
-  const download = getFileBytesUrl(file.id), origin = new URL(download).origin
+  const download = getFileBytesUrl(file.id), origin = new URL(download, globalThis.location?.href).origin
   const local = localContentUrl(download, projectId, file.id)
   if (!known && !local) throw Error('INPUT_RECOVERY_IDENTITY_REQUIRED')
   const build = actor => {
@@ -25,7 +25,7 @@ export function officeInputStore(projectId, file, metadata = null) {
       const now = signedInId()
       // Signed-out desktop: settings pages may later cache this same local user; anyone else is refused.
       const same = signedIn ? now === signedIn && String(actor) === signedIn : !now || (!!local && now === String(actor))
-      if (!same || new URL(getFileBytesUrl(file.id)).origin !== origin) throw Error('INPUT_RECOVERY_IDENTITY_CHANGED')
+      if (!same || new URL(getFileBytesUrl(file.id), globalThis.location?.href).origin !== origin) throw Error('INPUT_RECOVERY_IDENTITY_CHANGED')
     }
     const scope = JSON.stringify([origin, String(actor), String(projectId), uid])
     if (!local) {

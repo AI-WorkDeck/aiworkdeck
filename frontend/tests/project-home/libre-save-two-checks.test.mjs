@@ -4,6 +4,7 @@
 // and then the text check (text nobody edited, at upload, in the backend). One save shows one prompt; a blocked save
 // leaves the edits marked unsaved so switching, closing or quitting asks first.
 import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
+import { saveWithin } from '../../src/utils/engineWatch.js'
 import { observeLocalContentBackend } from '../../src/utils/localContentProtocol.js'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 import { test, afterEach } from 'node:test'
@@ -30,7 +31,7 @@ const tabsBody = tabsSource
   .replace(/^import .*$/gm, '').replace('export const fileOpenTabsMethods = {', 'return {')
 const dialogs = []
 const tabsUni = { showModal: (o) => { dialogs.push('modal'); o.success({ confirm: false }) }, showToast: () => dialogs.push('toast') }
-const tabMethods = new Function('__stubs', 'uni', tabsBody)(new Proxy({}, { get: () => () => {} }), tabsUni)
+const tabMethods = new Function('__stubs', 'uni', tabsBody)(new Proxy({ saveWithin }, { get: (own, name) => own[name] || (() => {}) }), tabsUni)
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 const GOOD = `<w:document xmlns:w="${W}"><w:body><w:p><w:r><w:t>1. The buyer pays 100.</w:t></w:r></w:p></w:body></w:document>`
@@ -267,6 +268,17 @@ test('the copy notice lists where the copy differs from the original, one line e
   }
 })
 
+test('dropped Word move marks (no excerpt) are named as a revision, not an empty quote (dev-board#3201)', () => {
+  const { vm } = makeVm({ exportXml: () => GOOD, upload: fine })
+  const reply = JSON.stringify({ code: 0, textLoss: { first: true, copy: { fileId: 8, name: '合同 (副本).docx' }, differences: [
+    { story: 'body', before: '', after: '', kind: 'revision' },
+  ] } })
+  assert.equal(vm.noteTextLossCopy(reply, 7), true)
+  assert.deepEqual(vm.textLossLines(), [
+    'editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.revision"}',
+  ])
+})
+
 // The save-to-copy path is a normal save as far as the user's text goes: every later edit reaches the same copy at the
 // usual autosave time, and the bar says where the text is, or that it is not there yet.
 const COPY = '合同 (副本).docx'
@@ -407,7 +419,7 @@ for (const [how, [outcome, named]] of Object.entries(ends)) {
       while (!release) await new Promise(resolve => setImmediate(resolve))
       await vm.onGuestProcessGone('crashed')
       const renewal = vm._engineRenewal
-      assert.equal(renewal.unsaved, true, 'not known yet whether the last edits were written')
+      assert.deepEqual([renewal.unsaved, renewal.unsure], [false, true], 'not known yet whether the last edits were written')
       restart(); vm.statusKey = 'ready'
       if (shown) { vm._engineRenewal = null; vm.engineNotice = 'recovered' } // the recovery notice is already on screen
       if (typed) vm.type()

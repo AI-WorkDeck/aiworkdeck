@@ -103,6 +103,18 @@ test('the proven deleted PAGE defect closes the wrapper and preserves following 
   assert.equal(await guardDocxExport(fixed), fixed, 'a repaired file is never rewritten again')
 })
 
+test('a theme font written twice in a table of figures is saved once, and nothing else in the file changes', async () => {
+  const fonts = again => `<w:rFonts w:ascii="Calibri" w:asciiTheme="minorHAnsi" w:cs="Calibri"${again} w:hAnsiTheme="minorHAnsi"/>`
+  const figures = again => document.replace('<w:r><w:t>', `<w:hyperlink w:anchor="_Toc1"><w:r><w:rPr>${fonts(again)}</w:rPr><w:t>图 1</w:t></w:r></w:hyperlink><w:r><w:t>`)
+  const twice = await exported({ 'word/document.xml': figures(' w:asciiTheme="minorHAnsi"'), 'word/embeddings/item.bin': Uint8Array.of(255, 0, 39) })
+  const saved = await guardDocxExport(twice)
+  assert.equal(saved.success, true)
+  const zip = await JSZip.loadAsync(saved.bytes)
+  assert.equal(await zip.file('word/document.xml').async('string'), figures(''))
+  assert.deepEqual(await zip.file('word/embeddings/item.bin').async('uint8array'), Uint8Array.of(255, 0, 39))
+  assert.equal((await guardDocxExport(await exported({ 'word/document.xml': figures(' w:asciiTheme="majorHAnsi"') }))).code, INVALID_DOCX, 'two different fonts: which one is right is not known')
+})
+
 test('uncertain repair, namespace rebinding and unrelated malformed parts stay blocked', async () => {
   for (const xml of [brokenField.replace(deletion(2), deletion(2).replace('Reviewer', 'Other')),
     brokenField.replace('w:fldCharType="end"', 'w:fldCharType="begin"'),
@@ -364,4 +376,43 @@ test('the copy is not withheld for what the opened file had: words in a code, a 
   assert.equal(code, INVALID_DOCX)
   const xml = await (await JSZip.loadAsync(copy)).file('word/document.xml').async('string')
   assert.ok(xml.includes(button) && xml.includes(set) && !/awd/.test(xml), xml)
+})
+
+// dev-board#3237: a picture that has no file in the document comes back from the engine as a frame with nothing in it.
+const PICTURE = 'http://schemas.openxmlformats.org/drawingml/2006/picture'
+const graphic = (inside, uri = PICTURE) => `<w:drawing><wp:inline xmlns:wp="urn:wp"><a:graphic xmlns:a="urn:a"><a:graphicData uri="${uri}">${inside}</a:graphicData></a:graphic></wp:inline></w:drawing>`
+const EMPTY = graphic(''), WHOLE = graphic('<pic:pic xmlns:pic="urn:pic"/>')
+const choice = (first, second) => `<mc:AlternateContent xmlns:mc="urn:mc"><mc:Choice Requires="wps">${first}</mc:Choice><mc:Fallback>${second}</mc:Fallback></mc:AlternateContent>`
+const story = (root, drawing) => `<w:${root} xmlns:w="${W}"><w:p><w:r><w:t>甲方</w:t></w:r><w:r>${drawing}</w:r></w:p></w:${root}>`
+const drawn = drawing => document.replace('</w:t></w:r>', '</w:t></w:r><w:r>' + drawing + '</w:r>')
+
+test('an empty picture frame that the opened file had not is refused with a copy, wherever it stands and however it is written', async () => {
+  const opened = await readDocxBaseline((await exported({ 'word/document.xml': drawn(WHOLE), 'word/header1.xml': story('hdr', WHOLE) })).bytes)
+  const places = {
+    'word/document.xml': drawn(EMPTY), 'word/header1.xml': story('hdr', EMPTY), 'word/footer2.xml': story('ftr', EMPTY),
+    'word/footnotes.xml': story('footnotes', EMPTY), 'word/endnotes.xml': story('endnotes', EMPTY), 'word/comments.xml': story('comments', EMPTY),
+  }
+  const ways = [EMPTY, EMPTY.replace('></a:graphicData>', '/>'), EMPTY.replace('></a:graphicData>', '>\n </a:graphicData>'),
+    EMPTY.replaceAll('a:graphicData', 'graphicData'), graphic('', 'http://schemas.openxmlformats.org/drawingml/2006/chart'),
+    choice(EMPTY, '<w:pict/>'), choice(WHOLE, EMPTY), WHOLE + EMPTY]
+  const cases = [...Object.entries(places), ...ways.map(way => ['word/document.xml', drawn(way)])]
+  for (const [name, xml] of cases) for (const baseline of [opened, null, undefined]) for (const budgetMs of [1500, 0]) {
+    const result = await guardDocxExport(await exported({ [name]: xml }), { baseline, budgetMs, log() {} }), label = name + ' ' + xml + ' ' + budgetMs
+    assert.deepEqual([result.success, result.code, result.reason, result.bytes], [false, INVALID_DOCX, 'emptyPicture', undefined], label)
+    assert.equal(await (await JSZip.loadAsync(result.copy)).file(name).async('string'), xml, 'the copy has what was written')
+  }
+})
+
+test('whole pictures, one more and one less are saved, and so is an empty frame the opened file had', async () => {
+  const file = async (...drawings) => exported({ 'word/document.xml': drawn(drawings.join('')), 'word/header1.xml': story('hdr', WHOLE) })
+  const two = await readDocxBaseline((await file(WHOLE, WHOLE)).bytes), had = await file(WHOLE, EMPTY)
+  for (const now of [await file(WHOLE, WHOLE), await file(WHOLE, WHOLE, WHOLE), await file(WHOLE), await file(choice(WHOLE, '<w:pict/>'))]) {
+    assert.equal(await guardDocxExport(now, { baseline: two }), now)
+  }
+  // The time limit of the opening check must not turn what the file had into something new.
+  for (const budgetMs of [1500, 0]) {
+    const baseline = await readDocxBaseline(had.bytes, { budgetMs, log() {} })
+    assert.equal(await guardDocxExport(had, { baseline, log() {} }), had)
+  }
+  assert.equal((await guardDocxExport(had, { baseline: two })).reason, 'emptyPicture')
 })

@@ -285,6 +285,12 @@ jobs:
       - name: Text and tracked changes nobody touched survive opening and saving (every PR, dev-board#3141)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-untouched-text.mjs
+      - name: Formulas written in Word nobody edited are saved letter for letter (every PR, dev-board#3197)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-formulas.mjs
+      - name: Marks that go with an accepted or rejected change are counted alike on both sides (every PR, dev-board#3141)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-settled-changes.mjs
       - name: Reading leaves pictures and deleted notes alone (every PR, dev-board#3162)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-read-keeps-content.mjs
@@ -292,6 +298,15 @@ jobs:
       - name: Our own marks taken out on saving, or a refusal with a copy
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-restore-check.mjs
+      - name: Text typed beside a symbol stays readable, note signs keep their font (every PR, dev-board#3200)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-symbol-fonts.mjs
+      - name: Vertical text boxes still look the same in Word after three saves (every PR, dev-board#3200)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-visible-words.mjs
+      - name: Tables without cell margins are saved without them
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-cell-margins.mjs
       - name: A tall wrapped picture in the page header does not stop the save (every PR, dev-board#3164)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" node tests/lowa-e2e/docx-header-wrap.mjs
@@ -494,6 +509,20 @@ jobs:
       - name: Text typed after a click in the file list reaches the document on screen (dev-board#3089)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-list-click
+      - name: Notices above a Word, Excel or PowerPoint file never move it under the mouse
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        env:
+          NOTICES_OUT: ${{ runner.temp }}/notices
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-notices
+      - name: Keep the pictures of the notices
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: notices-${{ github.sha }}
+          path: ${{ runner.temp }}/notices/*.png
+          if-no-files-found: warn
+          retention-days: 14
 
   frontend:
     name: Frontend (build:h5)
@@ -698,6 +727,9 @@ jobs:
       - name: Build H5
         working-directory: frontend
         run: npm run build:h5
+      - name: Nothing is sent while a conversation is still opening, in a real browser (dev-board#3170)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:chat-opening-e2e
       - name: No remote resources fetched by the built app at launch (D7)
         working-directory: frontend
         run: node scripts/check-dist-egress.mjs
