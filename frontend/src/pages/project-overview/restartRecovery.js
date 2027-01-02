@@ -95,8 +95,9 @@ export function createRestartRecovery(vm, {
       }
       if (!live()) return false
       const loaded = await vm.loadHistoryChat({ conversationId: task.conversationId, restartRecovery: true })
-      if (!live() || !same(vm.currentConversationId, task.conversationId)) return false
-      if (!loaded) { vm.restartRecoveryFailed = true; return false }
+      if (!live()) return false
+      if (!loaded) { vm.restartRecoveryFailed = true; return false } // 没载入成功时页面会退回原来那条，先看这个
+      if (!same(vm.currentConversationId, task.conversationId)) return false
       if (task.activeFileId != null) {
         const file = await fileDetail(Number(task.projectId), task.activeFileId)
         if (!live() || !same(vm.currentConversationId, task.conversationId)) return false

@@ -141,7 +141,7 @@ for (const name of ['leaveWorkbench', 'handleLogout']) {
         async () => { if (outcome === 'throws') throw new Error('offline'); return { failed: outcome === 'failed' ? 1 : 0 } },
         { showToast: () => calls.push('toast'), reLaunch: ({ success }) => { calls.push('navigate'); success?.() } },
         () => calls.push('clear'), async () => true, () => ({}))
-      await methods[name].call({ $t: k => k, confirmVersionBeforeLeaving: async () => outcome !== 'cancelled' }, '/target', { canNavigate: () => outcome !== 'cancelled' })
+      await methods[name].call({ leaveChat() {}, stayInChat() {}, $t: k => k, confirmVersionBeforeLeaving: async () => outcome !== 'cancelled' }, '/target', { canNavigate: () => outcome !== 'cancelled' })
       if (outcome === 'saved') assert.deepEqual(calls, name === 'handleLogout' ? ['clear', 'navigate'] : ['navigate'])
       else if (outcome === 'cancelled') assert.deepEqual(calls, [], '取消后不导航也不清除会话')
       else assert.deepEqual(calls, ['toast'], '失败必须留在工作台并保留会话')
@@ -192,3 +192,18 @@ for (const name of ['leaveWorkbench', 'handleLogout']) {
     assert.equal(vm._libreRefs['right:2'].dirty, true)
   })
 }
+
+// dev-board#3178: the engine stopped, words may be missing and the user has not seen that yet
+test('leaving: an editor with untold missing words is handed over, saved or not, ready or not; a save alone is not stopped', async () => {
+  for (const ready of [false, true]) {
+    const inst = { ...libre({ ready }), untoldLoss: () => 'may be missing' }
+    const untold = new Set()
+    const res = await flushDirtyEditors({ 'left:1': inst }, {}, { final: true, untold })
+    assert.deepEqual([...untold], [inst])
+    assert.equal(res.failed, 0)
+    assert.equal((await flushDirtyEditors({ 'left:1': inst }, {})).failed, 0)
+  }
+  const seen = new Set()
+  await flushDirtyEditors({ 'left:1': { ...libre(), untoldLoss: () => '' } }, {}, { final: true, untold: seen })
+  assert.equal(seen.size, 0)
+})

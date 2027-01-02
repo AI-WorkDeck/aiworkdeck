@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import JSZip from 'jszip'
-import { showRevisionsInWord, stampApplication } from '../../src/utils/docxAppProps.js'
+import { addZipPart, showRevisionsInWord, stampApplication } from '../../src/utils/docxAppProps.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const fixture = (n) => new Uint8Array(fs.readFileSync(path.join(here, '../lowa-e2e/fixtures', n)))
@@ -174,4 +174,17 @@ test('showRevisionsInWord returns the same bytes when there is nothing to take o
   for (const input of [await docxWithSettings('<w:settings xmlns:w="w"><w:trackRevisions/></w:settings>'), await docxWithSettings(null), new Uint8Array([1, 2, 3])]) {
     assert.equal(await showRevisionsInWord(input), input)
   }
+})
+
+test('addZipPart adds one part and leaves every other part alone', async () => {
+  const input = fixture('impress-smoke.pptx')
+  const before = await entriesOf(input), out = await entriesOf(addZipPart(input, 'word/空白.xml', '<a>空</a>'))
+  assert.equal(new TextDecoder().decode(out.get('word/空白.xml')), '<a>空</a>')
+  assert.equal(out.size, before.size + 1)
+  for (const [name, data] of before) assert.deepEqual(out.get(name), data, name)
+})
+
+test('addZipPart refuses a name already there and bytes it cannot read', () => {
+  assert.throws(() => addZipPart(fixture('impress-smoke.pptx'), 'docProps/app.xml', ''))
+  assert.throws(() => addZipPart(new Uint8Array(40), 'a.xml', ''))
 })

@@ -18,6 +18,8 @@ import java.util.Set;
 /** Called inside the publication lock, with a complete export and freshly authorized source. */
 public final class OfficeSaveGuard {
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+    /** Marks of tracked changes the editor itself says are missing from the export: changes made since can hide them from a count. */
+    private static final String UNPLACED = "unplacedRevisions";
     private final PendingOfficeDraftStore drafts;
     private final RetainedOriginalStore originals;
 
@@ -44,7 +46,7 @@ public final class OfficeSaveGuard {
             var fields = value.fields();
             while (fields.hasNext()) {
                 var field = fields.next();
-                if (!Set.of("comments", "revisions").contains(field.getKey()) || !field.getValue().isIntegralNumber()
+                if (!Set.of("comments", "revisions", UNPLACED).contains(field.getKey()) || !field.getValue().isIntegralNumber()
                         || !field.getValue().canConvertToInt() || field.getValue().asInt() < 0 || field.getValue().asInt() > 1000000)
                     throw new IllegalArgumentException();
                 result.put(field.getKey(), field.getValue().asInt());
@@ -84,12 +86,16 @@ public final class OfficeSaveGuard {
         }
         if (supports(fileType) && Files.size(source) > 0) {
             try {
+                int unplaced = intentionalRemovals.getOrDefault(UNPLACED, 0);
                 for (var loss : OfficePackageLoss.compare(source, candidate)) {
                     // Only model-observed removals of comments/revisions may account for deliberate edits.
                     int removed = Set.of("comments", "revisions").contains(loss.kind())
                             ? Math.max(0, intentionalRemovals.getOrDefault(loss.kind(), 0)) : 0;
-                    if (loss.count() > removed) findings.add(finding(context, loss.kind(), loss.count() - removed));
+                    int missing = loss.count() - removed;
+                    if ("revisions".equals(loss.kind())) { missing = Math.max(missing, unplaced); unplaced = 0; }
+                    if (missing > 0) findings.add(finding(context, loss.kind(), missing));
                 }
+                if (unplaced > 0) findings.add(finding(context, "revisions", unplaced));
             } catch (IOException failed) {
                 findings.add(finding(context, encrypted(source) && !encrypted(candidate) ? "passwordRemoved" : "inspectionFailed", 1));
             }

@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-if="original || drafts.length || inputRecords.length || error || managerOpen" class="office-recovery" @tap.stop>
+  <view v-if="original || drafts.length || inputRecords.length || error || inputError || managerOpen" class="office-recovery" @tap.stop>
     <view v-if="original && !originalCollapsed" class="office-recovery-row">
       <text>{{ $t('editor.officeRecovery.originalKept') }} · {{ new Date(original.keptAt).toLocaleString() }}</text>
       <component :is="'button'" type="button" class="office-recovery-btn" :aria-label="$t('common.close')" @click="originalCollapsed = true">×</component>
@@ -32,8 +32,8 @@
       <text v-if="record.active">{{ $t('editor.officeRecovery.activeInput') }}</text>
       <text class="office-input-text" selectable>{{ record.text }}</text>
     </view>
-    <view v-if="error" class="office-recovery-row" role="status">
-      <text>{{ $t(error) }}</text>
+    <view v-if="error || inputError" class="office-recovery-row" role="status">
+      <text>{{ $t(error || inputError) }}</text>
       <component :is="'button'" type="button" class="office-recovery-btn" :disabled="busy" @click="refresh">{{ $t('common.retry') }}</component>
     </view>
   </view>
@@ -45,6 +45,8 @@ import { getRetainedOfficeOriginal, listOfficeRecoveryDrafts, readOfficeRecovery
 export default {
   name: 'OfficeRecoveryBar',
   emits: ['restore', 'resume', 'copy'],
+  // the row above the document this bar sits in; the list of kept files needs it opened
+  inject: { editorNotices: { default: null } },
   props: {
     projectId: { type: [Number, String], default: null },
     file: { type: Object, default: null },
@@ -53,7 +55,7 @@ export default {
     inputSession: { type: String, default: '' },
     refreshSignal: { type: Number, default: 0 },
   },
-  data() { return { managerOpen: false, keptFiles: [], restoration: null, originalCollapsed: false, original: null, drafts: [], inputRecords: [], currentSha256: '', busy: false, error: '', refreshId: 0 } },
+  data() { return { managerOpen: false, keptFiles: [], restoration: null, originalCollapsed: false, original: null, drafts: [], inputRecords: [], currentSha256: '', busy: false, error: '', inputError: '', refreshId: 0 } },
   watch: {
     'file.id': { immediate: true, handler() { this.originalCollapsed = false; this.refresh() } },
     // A restored tab may mount before its uid; openFile then adds it to the same object (dev-board#2891).
@@ -73,6 +75,7 @@ export default {
     async openManager() {
       const projectId = this.projectId
       this.managerOpen = true
+      this.editorNotices?.show()
       try {
         const response = await listKeptOfficeFiles(projectId)
         if (projectId === this.projectId) this.keptFiles = response.data || []
@@ -89,17 +92,27 @@ export default {
       catch (_) { this.error = 'editor.officeRecovery.recoveryUnavailable' }
       finally { this.busy = false }
     },
+    clearKept() { this.restoration = null; this.original = null; this.drafts = []; this.currentSha256 = '' },
     async refresh() {
-      const id = ++this.refreshId, projectId = this.projectId, fileId = this.file?.id
-      this.restoration = null; this.original = null; this.drafts = []; this.inputRecords = []; this.currentSha256 = ''; this.error = ''
-      if (!projectId || !fileId || !this.active) return
+      const id = ++this.refreshId, projectId = this.projectId, fileId = this.file?.id, uid = this.file?.uid
+      // Every refused save refreshes this bar. The same file's notices stay up until the answer replaces them:
+      // taking the bar down and putting it back moved the editor below it under a pressed mouse.
+      const shown = this._shown, open = projectId && fileId && this.active
+      if (!open || shown?.projectId !== projectId || shown.fileId !== fileId || (uid && shown.uid && uid !== shown.uid)) {
+        this.clearKept(); this.inputRecords = []; this.error = ''; this.inputError = ''
+      }
+      this._shown = open ? { projectId, fileId, uid } : null
+      if (!open) return
+      const previousError = this.error
       const inputRead = this.refreshInputs(id, projectId, fileId)
       try {
         const [state, pending] = await Promise.all([
           getRetainedOfficeOriginal(projectId, fileId), listOfficeRecoveryDrafts(projectId, fileId),
         ])
         if (id !== this.refreshId || fileId !== this.file?.id || projectId !== this.projectId) return
-        if (this.file?.uid && state.data.fileUid !== this.file.uid) return
+        // The answer settles an earlier failure, not one from a button pressed meanwhile.
+        if (this.error === previousError) this.error = ''
+        if (this.file?.uid && state.data.fileUid !== this.file.uid) { this.clearKept(); return }
         this.restoration = state.data.restoration || null
         this.original = state.data.original
         this.currentSha256 = state.data.currentSha256
@@ -108,12 +121,14 @@ export default {
         // Still no uid on the tab: the server's answer for this same file supplies it.
         if (!this.file?.uid && state.data.fileUid) await this.refreshInputs(id, projectId, fileId, state.data.fileUid)
       } catch (error) {
-        if (Number(error?.statusCode ?? error?.status) === 404) return
-        if (id === this.refreshId && fileId === this.file?.id && projectId === this.projectId)
-          this.error = 'editor.officeRecovery.recoveryUnavailable'
+        if (id !== this.refreshId || fileId !== this.file?.id || projectId !== this.projectId) return
+        this.clearKept()
+        if (!this.file?.uid) this.inputRecords = [] // only the answer that just failed could say whose input this is
+        if (Number(error?.statusCode ?? error?.status) !== 404) this.error = 'editor.officeRecovery.recoveryUnavailable'
+        else if (this.error === previousError) this.error = ''
       }
     },
-    async refreshInputs(id, projectId, fileId, fallbackUid = '') {
+    async refreshInputs(id, projectId, fileId, fallbackUid = '', polling = false) {
       // A stale call must not touch the current file's poll timer.
       if (id !== this.refreshId || fileId !== this.file?.id || projectId !== this.projectId) return
       clearTimeout(this._inputRefreshTimer)
@@ -125,14 +140,17 @@ export default {
         if (id === this.refreshId && fileId === this.file?.id && projectId === this.projectId) {
           this._inputStore = store
           this.inputRecords = records.filter(record => record.sessionId !== this.inputSession)
+          this.inputError = ''
           if (this.inputRecords.some(record => record.active)) {
             clearTimeout(this._inputRefreshTimer)
-            this._inputRefreshTimer = setTimeout(() => this.refreshInputs(id, projectId, fileId, fallbackUid), 31000)
+            this._inputRefreshTimer = setTimeout(() => this.refreshInputs(id, projectId, fileId, fallbackUid, true), 31000)
             this._inputRefreshTimer.unref?.()
           }
         }
       } catch (_) {
-        if (id === this.refreshId && fileId === this.file?.id && projectId === this.projectId) this.error = 'editor.officeRecovery.inputActionFailed'
+        if (id !== this.refreshId || fileId !== this.file?.id || projectId !== this.projectId) return
+        if (!polling) this.inputRecords = []
+        this.inputError = 'editor.officeRecovery.inputActionFailed'
       }
     },
     async copyInput(record) {
@@ -145,7 +163,7 @@ export default {
       this.busy = true
       try {
         await store.write({ action: 'discard', sessionId: record.sessionId, entryId: record.entryId, revision: record.revision })
-        if (id === this.refreshId) this.inputRecords = this.inputRecords.filter(item => item !== record)
+        if (id === this.refreshId) this.inputRecords = this.inputRecords.filter(item => item.sessionId !== record.sessionId || item.entryId !== record.entryId)
       } catch (_) { if (id === this.refreshId) this.error = 'editor.officeRecovery.inputActionFailed' }
       finally { this.busy = false }
     },
