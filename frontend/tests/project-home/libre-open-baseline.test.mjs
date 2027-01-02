@@ -7,7 +7,7 @@ import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
 import { observeLocalContentBackend, createLocalContentSave, saveLocalContent } from '../../src/utils/localContentProtocol.js'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 import { withEngineShape } from '../../src/utils/docxEngineShape.js'
-import { INVALID_DOCX } from '../../src/utils/docxSaveGuard.js'
+import { INVALID_DOCX, refusedWithCopy } from '../../src/utils/docxSaveGuard.js'
 import { docx } from '../lowa-e2e/fixtures/untouched-text-docx.mjs'
 import { test, afterEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
@@ -151,6 +151,16 @@ test('a lossy or none verdict is passed on as it is; no check, no parameter', as
   assert.doesNotMatch(uploads[0], /textBaseline|baselineSha/)
 })
 
+test('an edited formula the engine could not read in full goes to a copy, on a clean verdict too', async () => {
+  for (const [formulasLost, mode] of [[true, 'lossy'], [undefined, 'clean']]) {
+    const { vm, uploads } = makeVm(), run = vm.executor.executeCommand
+    vm.executor.executeCommand = async (action, ...rest) => ({ ...await run(action, ...rest), ...(action === 'export_document' ? { formulasLost } : {}) })
+    vm._baselineVerdict = { fileId: 7, settled: { verdict: 'clean', kinds: [], sha: SHA }, promise: Promise.resolve({ verdict: 'clean', kinds: [], sha: SHA }) }
+    await vm.saveDocument()
+    assert.equal(uploads.length, 1); assert.ok(uploads[0].includes('textBaseline=' + mode), uploads[0])
+  }
+})
+
 test('a later save, Cmd+S or a close joins the waiting save instead of overtaking it', async () => {
   const { vm, uploads } = makeVm()
   const later = deferred()
@@ -228,7 +238,7 @@ test('a save kept in a copy is named inside the open notice, and cleared by a la
   vm._baselineVerdict = { fileId: 7, settled: { verdict: 'lossy', kinds: ['link'], sha: SHA } }
   assert.equal(await vm.saveDocument(), false)
   assert.equal(options.computed.openNoticeHoldsCopy.call(vm), true, 'the separate copy banner is held back')
-  assert.equal(lines(vm).at(-1), 'editor.openLoss.copy{"name":"合同 (副本).docx"}')
+  assert.equal(lines(vm)[0], 'editor.openLoss.copy{"name":"合同 (副本).docx"}')
   answer = JSON.stringify({ code: 0 })
   vm.dirty = true
   assert.equal(await vm.saveDocument(), true)
@@ -326,7 +336,7 @@ test('a file the engine changes on open: the edit after it waits for the lossy v
   assert.equal(vm.textLossCopyName, '合同 (副本).docx')
   const said = lines(vm)
   assert.ok(said.some(l => l.startsWith('editor.openLoss.kinds')), 'the user is told what the open lost')
-  assert.equal(said.at(-1), 'editor.openLoss.copy{"name":"合同 (副本).docx"}', 'and where the save went')
+  assert.equal(said[0], 'editor.openLoss.copy{"name":"合同 (副本).docx"}', 'and where the save went')
 })
 
 // Review of the combined tree: a notice closed before the lossy answer must not hide it, and a save to a copy after
@@ -382,6 +392,37 @@ test('the open notice closed, then a save goes to a copy: one message naming the
   assert.match(source, /<text class="libre-not-applied-reason" user-select>\{\{ textLossMessage\(\) \}\}<\/text>/, 'the banner shows this message')
 })
 
+test('a loss the editor has no name for, as in the sections: told on opening, and again when the save goes to a copy', async () => {
+  const upload = () => JSON.stringify({ code: 0, textLoss: { first: true, copy: { fileId: 8, name: 'c.docx' }, differences: [{ story: 'open', kind: 'open' }] } })
+  const open = async () => {
+    const { vm } = makeVm({ upload })
+    vm.toSaveBytes = async bytes => bytes
+    vm.postBaseline = async () => ({ verdict: 'lossy', kinds: ['section'] })
+    vm.startBaselineVerdict({ via: 'file', baselineBytes: new Uint8Array([80, 75, 3, 4]) }, { fileId: 7, diskShaP: Promise.resolve(SHA) })
+    await vm._baselineVerdict.promise
+    return vm
+  }
+  const vm = await open()
+  assert.deepEqual(lines(vm), ['editor.openLoss.unverified', 'editor.openLoss.originalKept'])
+  assert.equal(await vm.saveDocument(), false)
+  assert.equal(options.computed.openNoticeHoldsCopy.call(vm), true)
+  assert.deepEqual(lines(vm), ['editor.openLoss.copy{"name":"c.docx"}', 'editor.openLoss.unverified', 'editor.openLoss.originalKept'])
+  // the open notice closed first: the copy has a banner of its own
+  const closed = await open()
+  closed.closeOpenNotice()
+  assert.equal(await closed.saveDocument(), false)
+  assert.equal(options.computed.openNoticeHoldsCopy.call(closed), false)
+  assert.equal(closed.textLossMessage(), 'editor.textLoss.copySavedOpenUnnamed{"name":"c.docx"}')
+  // whatever the notice holds, one of the two shows the copy
+  for (const kinds of [[], ['section'], ['section', 'text']]) {
+    closed.openNotice = { kinds, copyName: '' }; closed.openNoticeClosed = false
+    assert.ok(lines(closed).includes('editor.openLoss.copy{"name":"c.docx"}'))
+  }
+  // a check that could not judge never claims the copy
+  closed.openNotice = { kinds: [], unverified: true }
+  assert.equal(options.computed.openNoticeHoldsCopy.call(closed), false)
+})
+
 test('a table of contents that loses its chapter numbers: the open notice and the copy message both say so', async () => {
   const { vm } = makeVm({ upload: () => JSON.stringify({ code: 0, textLoss: { first: true, copy: { fileId: 8, name: 'c.docx' },
     differences: [{ story: 'body', before: 'TOC \\s', after: '', kind: 'toc' }] } }) })
@@ -389,4 +430,103 @@ test('a table of contents that loses its chapter numbers: the open notice and th
   assert.equal(lines(vm)[0], 'editor.openLoss.kinds{"kinds":"editor.openLoss.kind.toc"}')
   assert.equal(await vm.saveDocument(), false)
   assert.deepEqual(vm.textLossLines(), ['editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.toc"}'])
+})
+
+test('a loss without excerpts is named by its kind: a graphic that moved, mail merge settings, a date control', async () => {
+  const { vm } = makeVm({ upload: () => JSON.stringify({ code: 0, textLoss: { first: true, copy: { fileId: 8, name: 'c.docx' },
+    differences: [{ story: 'header', before: '', after: '', kind: 'picture' }, { story: 'settings', before: '', after: '', kind: 'mailMerge' }, { story: 'body', before: '', after: '', kind: 'date' }, { story: 'body', before: '', after: '', kind: 'control' }, { story: 'body', before: '', after: '', kind: 'chart' }, { story: 'body', before: '', after: '', kind: 'frame' }, { story: 'body', before: '', after: '', kind: 'wordArt' }] } }) })
+  vm.openNotice = { kinds: ['mailMerge'], copyName: '' }
+  assert.equal(lines(vm)[0], 'editor.openLoss.kinds{"kinds":"editor.openLoss.kind.mailMerge"}')
+  assert.equal(await vm.saveDocument(), false)
+  assert.deepEqual(vm.textLossLines(), ['editor.textLoss.excerptGone{"place":"editor.textLoss.place.header","before":"editor.openLoss.kind.picture"}',
+    'editor.textLoss.excerptGone{"place":"editor.textLoss.place.other","before":"editor.openLoss.kind.mailMerge"}',
+    'editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.date"}',
+    'editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.control"}',
+    'editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.chart"}',
+    'editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.frame"}',
+    'editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.wordArt"}'])
+})
+
+// ---- a copy that Word may not open
+
+const WARNING = 'editor.openLoss.copyMayNotOpen', WARNING_ONLY = 'editor.openLoss.copyMayNotOpenOnly'
+const keptWith = kinds => () => JSON.stringify({ code: 0, textLoss: { first: true, copy: { fileId: 8, name: 'c.docx' },
+  differences: kinds.map(kind => ({ story: kind === 'open' ? 'open' : 'body', before: '', after: '', kind })) } })
+
+test('a copy that Word may not open says so, in the open notice and in the copy message; one that Word opens does not', async () => {
+  const mayNotOpen = { control: 'a content control with something it may not hold', chart: 'a chart without its type', date: 'a date Word cannot read', commentRef: 'the mark of a comment that is not there' }
+  const opens = ['mailMerge', 'frame', 'wordArt', 'text', 'revision', 'comment', 'link', 'picture', 'toc']
+  for (const kind of [...Object.keys(mayNotOpen), ...opens]) {
+    const says = kind in mayNotOpen ? [WARNING] : []
+    const warned = list => list.filter(line => line.startsWith(WARNING))
+    // found when the file was opened
+    const { vm } = makeVm({ upload: keptWith(['open']) })
+    vm.openNotice = { kinds: [kind], copyName: '' }
+    vm._baselineVerdict = { fileId: 7, settled: { verdict: 'lossy', kinds: [kind], sha: SHA } }
+    assert.deepEqual(warned(lines(vm)), [], kind + ': no copy yet')
+    assert.equal(await vm.saveDocument(), false)
+    assert.deepEqual(warned(lines(vm)), says, kind)
+    vm.closeOpenNotice()
+    assert.deepEqual([vm.copyMayNotOpenText()].filter(Boolean), says, kind + ': the banner')
+    // found at a save without an answer from the open check
+    const { vm: later } = makeVm({ upload: keptWith(['text', kind]) })
+    assert.equal(await later.saveDocument(), false)
+    assert.deepEqual([later.copyMayNotOpenText()].filter(Boolean), says, kind + ': at a save')
+  }
+  assert.match(source, /<text v-if="copyMayNotOpenText\(\)" [^>]*>\{\{ copyMayNotOpenText\(\) \}\}<\/text>/, 'the banner shows it')
+})
+
+test('after a save that had already written the original, the copy is not said to have left it unchanged', async () => {
+  const { vm } = makeVm({ upload: keptWith(['open']) })
+  vm.openNotice = { kinds: ['control'], copyName: '', savedBefore: true }
+  vm._baselineVerdict = { fileId: 7, wroteFile: true, settled: { verdict: 'lossy', kinds: ['control'], sha: SHA } }
+  assert.equal(await vm.saveDocument(), false)
+  assert.equal(lines(vm).at(-1), WARNING_ONLY)
+  vm.closeOpenNotice()
+  assert.equal(vm.copyMayNotOpenText(), WARNING_ONLY)
+})
+
+test('the mark of a comment that is not there is named as comments, once', () => {
+  const { vm } = makeVm()
+  vm.openNotice = { kinds: ['comment', 'commentRef'], copyName: '' }
+  assert.equal(lines(vm)[0], 'editor.openLoss.kinds{"kinds":"editor.openLoss.kind.comment"}')
+  vm.textLossDifferences = [{ story: 'body', before: '', after: '', kind: 'commentRef' }]
+  assert.deepEqual(vm.textLossLines(), ['editor.textLoss.excerptGone{"place":"editor.textLoss.place.body","before":"editor.openLoss.kind.comment"}'])
+})
+
+test('a refused save: only a reason in the table adds the sentence, and only with a copy', async t => {
+  const good = { bytes: await docx(GOOD) }, asked = []
+  globalThis.showDialog = async question => { asked.push(question.content); return {} }
+  t.after(() => { delete globalThis.showDialog })
+  for (const reason of ['hugeDrawing', 'other', undefined]) {
+    const answer = await refusedWithCopy(good, { checked: true, reason })
+    assert.equal(answer.reason, reason); assert.ok(answer.copy)
+    for (const save of ['saveDocument', 'saveCopyAs', 'flushSave']) {
+      const { vm } = makeVm()
+      Object.defineProperty(vm, 'localContentSaveText', { get: options.computed.localContentSaveText })
+      asked.length = 0
+      vm.executor = { executeCommand: async () => answer }
+      vm.saveInvalidDocxCopy = async () => true
+      await vm[save]()
+      const said = options.computed.localContentSaveText.call(vm)
+      assert.match(said, /^editor\.invalidDocxCopied/, save)
+      assert.equal(said.endsWith(' ' + WARNING), reason === 'hugeDrawing', save + ' ' + reason)
+      assert.deepEqual(asked, save === 'saveDocument' ? [said] : [], 'the question says the same')
+      vm.noteInvalidDocxSave(null, null, false, reason)
+      assert.match(options.computed.localContentSaveText.call(vm), /^editor\.invalidDocxNoCopy\{[^}]*\}$/)
+    }
+  }
+})
+
+test('every language has both sentences, and names Word in them', async () => {
+  const { readdirSync } = await import('node:fs'), dir = new URL('../../src/locales/', import.meta.url), seen = new Set()
+  for (const locale of readdirSync(dir).filter(name => /^[a-z]{2}-[A-Z]{2}$/.test(name))) {
+    const { openLoss } = (await import(new URL(locale + '/editor.js', dir).href)).default
+    assert.match(openLoss.copyMayNotOpenOnly, /Word/, locale)
+    assert.ok(openLoss.copyMayNotOpen.startsWith(openLoss.copyMayNotOpenOnly.slice(0, -1)) && openLoss.copyMayNotOpen.length > openLoss.copyMayNotOpenOnly.length, locale)
+    seen.add(openLoss.copyMayNotOpen)
+  }
+  assert.equal(seen.size, 20)
+  const { openLoss } = (await import(new URL('zh-CN/editor.js', dir).href)).default
+  assert.equal(openLoss.copyMayNotOpen, '这份副本用 Word 可能打不开，原文件没有改动。')
 })

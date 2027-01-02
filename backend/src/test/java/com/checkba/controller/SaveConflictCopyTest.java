@@ -349,6 +349,34 @@ class SaveConflictCopyTest {
         assertEquals("text", differences.get(0).get("kind"));
     }
 
+    @Test void noneSendsASaveWithoutTheMailMergeSettingsToACopy() throws Exception {
+        try (var d = new org.apache.poi.xwpf.usermodel.XWPFDocument(new java.io.ByteArrayInputStream(doc(CONTRACT))); var out = new java.io.ByteArrayOutputStream()) {
+            d.getSettings().setUpdateFields();      // makes POI write the part
+            d.write(out);
+            var merged = new java.io.ByteArrayOutputStream();
+            try (var in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(out.toByteArray())); var zip = new java.util.zip.ZipOutputStream(merged)) {
+                for (java.util.zip.ZipEntry entry; (entry = in.getNextEntry()) != null; ) {
+                    zip.putNextEntry(new java.util.zip.ZipEntry(entry.getName()));
+                    byte[] part = in.readAllBytes();
+                    if (entry.getName().equals("word/settings.xml")) part = new String(part, StandardCharsets.UTF_8).replaceFirst("(<(\\w+):settings[^>]*>)", "$1<$2:mailMerge/>").getBytes(StandardCharsets.UTF_8);
+                    zip.write(part);
+                }
+            }
+            docs.put("docx:letters", merged.toByteArray());
+        }
+        Files.write(document, doc("letters"));
+        var response = save(CONTRACT, sha("letters"), "editor-a", "1", "none", null);
+        assertEquals("letters", read(), "the original is not overwritten");
+        assertArrayEquals(doc(CONTRACT), Files.readAllBytes(copies.get(0)));
+        assertTrue(String.valueOf(response.getBody().get("textLoss")).contains("mailMerge"), String.valueOf(response.getBody()));
+        // lost words do not hide it: the editor goes by the kinds listed
+        response = save(EDITED, sha("letters"), "editor-b", "1", "none", null);
+        @SuppressWarnings("unchecked") var both = (List<Map<String, Object>>) ((Map<String, Object>) response.getBody().get("textLoss")).get("differences");
+        assertEquals("mailMerge", both.get(0).get("kind"));
+        assertEquals("text", both.get(1).get("kind"), both.toString());
+        assertTrue(both.size() <= 3, both.toString());
+    }
+
     @Test void noneSendsTheUsersOwnEditsToACopyToo() throws Exception {
         // Without a baseline nothing tells the user's edits from the engine's: any difference is kept aside.
         Files.write(document, doc(CONTRACT));
@@ -861,6 +889,41 @@ class SaveConflictCopyTest {
         assertNull(response.getBody().get("textLoss"), String.valueOf(response.getBody()));
         assertEquals(sha(saved), response.getBody().get("sha256"));
         assertEquals(saved, read());
+        assertTrue(copies.isEmpty());
+    }
+
+    // ---- Sections (dev-board#2775): the words are the same, the pages are not ----
+
+    private static final String TURNED = "<w:p>" + wrun("Terms") + "</w:p><w:p><w:pPr><w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr></w:pPr></w:p><w:p>" + wrun("Table") + "</w:p>"
+            + "<w:sectPr><w:type w:val=\"%s\"/><w:pgSz w:w=\"%s\" w:h=\"%s\"/></w:sectPr>";
+
+    @Test void noneSendsASaveThatChangesTheSectionsToACopy() throws Exception {
+        String opened = raw("s-opened", TURNED.formatted("nextPage", 16838, 11906), ""), saved = raw("s-saved", TURNED.formatted("nextPage", 11906, 16838), "");
+        Files.write(document, doc(opened));
+        assertKeptInCopy(opened, saved, save(saved, sha(opened), "editor-a", "1", "none", null));
+    }
+
+    @Test void noneWritesAnOddPageStartThatBecameTheNextPage() throws Exception {
+        String opened = raw("o-opened", TURNED.formatted("oddPage", 16838, 11906), ""), saved = raw("o-saved", TURNED.formatted("nextPage", 16838, 11906), "");
+        Files.write(document, doc(opened));
+        var response = save(saved, sha(opened), "editor-a", "1", "none", null);
+        assertNull(response.getBody().get("textLoss"), String.valueOf(response.getBody()));
+        assertEquals(saved, read());
+    }
+
+    @Test void sectionsTheUserAddedTurnedOrDeletedAreSavedOverTheFile() throws Exception {
+        String opened = raw("u-opened", TURNED.formatted("nextPage", 16838, 11906), "");
+        String turned = raw("u-turned", TURNED.formatted("continuous", 11906, 16838), "");
+        String joined = raw("u-joined", "<w:p>" + wrun("Terms") + "</w:p><w:p>" + wrun("Table") + "</w:p><w:sectPr><w:pgSz w:w=\"16838\" w:h=\"11906\"/></w:sectPr>", "");
+        Files.write(document, doc(opened));
+        String base = opened;
+        int seq = 0;
+        for (String saved : List.of(turned, joined, opened)) {
+            var response = save(saved, sha(base), "editor-a", String.valueOf(++seq), "clean", sha(opened));
+            assertNull(response.getBody().get("textLoss"), String.valueOf(response.getBody()));
+            assertEquals(saved, read());
+            base = saved;
+        }
         assertTrue(copies.isEmpty());
     }
 

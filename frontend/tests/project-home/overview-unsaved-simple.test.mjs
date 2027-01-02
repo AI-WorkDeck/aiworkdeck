@@ -10,6 +10,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { chatOpeningMethods } from '../../src/pages/project-overview/chatOpening.js'
 import { t } from './_overview-mount.mjs'
 import { COLLEAGUE, FILLED, TASKS, person, quiet, world } from './_slip-matrix.mjs'
 
@@ -196,7 +197,7 @@ run('3 所有离开出口都过这一道：关项目（切换器、菜单）、�
     const methods = new Function('flushDirtyEditors', 'uni', 'confirmLeaveWithDrafts', 'leaveAttempt', 'return {' + slice('    async leaveWorkbench(url, options) {', '    // 「全部项目…」') + '}')(
       async () => ({ failed: 0 }), { showToast() {}, reLaunch: ({ success }) => { calls.push('navigate'); success() } },
       async (pid) => { calls.push('ask:' + pid); return answer }, () => ({}))
-    const left = await methods.leaveWorkbench.call({ projectId: 3, $t: (k) => k }, '/pages/project-overview/project-overview?id=4')
+    const left = await methods.leaveWorkbench.call({ ...chatOpeningMethods, $refs: {}, projectId: 3, $t: (k) => k }, '/pages/project-overview/project-overview?id=4')
     assert.deepEqual([left, calls], [answer, answer ? ['ask:3', 'navigate'] : ['ask:3']])
   }
   // 切换器「关闭项目」走 leaveWorkbench

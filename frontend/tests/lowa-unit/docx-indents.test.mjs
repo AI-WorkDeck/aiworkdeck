@@ -31,7 +31,7 @@ async function engineSaves(bytes, edit = x => x) {
 /** Opens `source`, takes the engine's own export as the baseline, edits, saves. */
 async function edited(source, edit, baseline = true) {
   const { bytes, state } = await shapeForEngine(source)
-  if (baseline) await restoreFromEngine(await engineSaves(bytes), state, [], new Set(), true)
+  if (baseline) await restoreFromEngine(await engineSaves(bytes), state, [], new Set(), undefined, true)
   return restoreFromEngine(await engineSaves(bytes, edit), state)
 }
 const inds = xml => [...xml.matchAll(/<w:p>.*?<\/w:p>/g)].map(([p]) => [[...p.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)/g)].map(m => m[1]).join(''), p.match(/<w:ind [^>]*>/)?.[0].slice(7, -2) || ''])
@@ -54,7 +54,7 @@ test('indents switched off in characters come back, three times, in the text, a 
 test('a file without them passes as the same object', async () => {
   const source = await docx(P('一') + P('二', 'w:left="0"'), { styles: style('A1', 'w:leftChars="200" w:left="480"') }), { bytes, state } = await shapeForEngine(source)
   assert.equal(bytes, source)
-  assert.equal(state, null)
+  assert.ok(!state || state.charIndents.every(one => !one.kept.size && !one.styles.size))
 })
 test('an indent, style or list the user has changed is the one saved', async () => {
   const source = await docx(P('一') + P('二', ZERO))
@@ -84,7 +84,7 @@ test('a paragraph broken in two by the engine, which then leaves out an indent e
   const same = '<w:ind w:firstLine="480" w:start="1680"/>', engine = xml => xml.replace(/(<w:pStyle w:val="A1"\/>)(?!<w:ind)/g, '$1' + same)
   const { bytes, state } = await shapeForEngine(await docx(P('一') + P('二二', ZERO) + P('三')))
   const export_ = change => engineSaves(bytes, (xml, name) => name.endsWith('document.xml') ? change(engine(xml)) : xml)
-  await restoreFromEngine(await export_(x => x), state, [], new Set(), true)
+  await restoreFromEngine(await export_(x => x), state, [], new Set(), undefined, true)
   const saved = async change => inds(await read(await restoreFromEngine(await export_(change), state)))
   const second = /<w:p>(?:(?!<\/w:p>).)*二二.*?<\/w:p>/, bare = p => p.replace(same, '').replace('二二', '二')
   const broken = xml => xml.replace(second, p => bare(p).replace(/<w:bookmarkEnd[^>]*>/g, '') + bare(p).replaceAll('w:id="', 'w:id="7'))
