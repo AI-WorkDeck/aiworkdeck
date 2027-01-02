@@ -39,4 +39,7 @@ public class DeviceToken {
     /** 换出本令牌的官网账户 Key 的 SHA-256（不可逆）；非账户桥接签发、或本列上线前签发的为 null。 */
     @Column(length = 64)
     private String accountKeyHash;
+
+    /** 撤销时间（非空 = 已撤销；保留行与历史字段用于审计取证，认证一律拒认且不再更新 lastUsedAt）。 */
+    private LocalDateTime revokedAt;
 }

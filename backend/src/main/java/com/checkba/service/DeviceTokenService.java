@@ -38,9 +38,31 @@ public class DeviceTokenService {
 
     private final DeviceTokenRepository repository;
 
+    /**
+     * 官网登录变更撤销同步钩子：由开启了账户桥接（{@code security.awdk-login-enabled=true}）的
+     * 云端/案件服务 {@code SignInChangeService} 注册。未开启桥接的桌面端与自部署服务器为 null，
+     * 保持原有本地查库行为向后兼容。
+     */
+    public interface RevocationSync {
+        /** 已落库的撤销同步代次，用于在查库前后识别并发同步是否刚作废过令牌。 */
+        long appliedGeneration();
+
+        /**
+         * 若距上次同步已超过新鲜度窗口则按需拉取官网 {@code sign-in-changes}；
+         * 返回 {@code true} 表示自 {@code generationBeforeLookup} 以来已有变更落库，需重查该令牌。
+         */
+        boolean syncIfStale(long generationBeforeLookup);
+    }
+
+    private volatile RevocationSync revocationSync;
+
     public DeviceTokenService(DeviceTokenRepository repository) {
         this.repository = repository;
         AuthController.registerDeviceTokenService(this);
+    }
+
+    public void registerRevocationSync(RevocationSync sync) {
+        this.revocationSync = sync;
     }
 
     public record IssuedToken(Long id, String plaintext) {}
@@ -90,28 +112,35 @@ public class DeviceTokenService {
         return resolved == null ? null : resolved.userId();
     }
 
-    /** 解析本体，未命中返回 null。顺带按节流窗口补一次 lastUsedAt。 */
+    /** 解析本体，未命中或已撤销返回 null。顺带按节流窗口补一次 lastUsedAt（已撤销令牌绝不更新 lastUsedAt）。 */
     public ResolvedToken resolve(String plaintext) {
         if (plaintext == null || !plaintext.startsWith(TOKEN_PREFIX)) return null;
-        return repository.findByTokenHash(sha256(plaintext))
-                .map(t -> {
-                    LocalDateTime now = LocalDateTime.now();
-                    // 节流：lastUsedAt 从未写过，或已超过节流窗口，才补一次写；
-                    // 窗口内的重复请求（同一设备的高频轮询）不再逐请求落库。
-                    if (t.getLastUsedAt() == null || t.getLastUsedAt().plus(TOUCH_INTERVAL).isBefore(now)) {
-                        t.setLastUsedAt(now);
-                        repository.save(t);
-                    }
-                    return new ResolvedToken(t.getUserId(), t.getId());
-                })
-                .orElse(null);
+        String tokenHash = sha256(plaintext);
+        RevocationSync sync = this.revocationSync;
+        long genBefore = sync != null ? sync.appliedGeneration() : 0L;
+        DeviceToken t = repository.findByTokenHash(tokenHash).orElse(null);
+        if (t == null || t.getRevokedAt() != null) return null;
+        if (sync != null && sync.syncIfStale(genBefore)) {
+            t = repository.findByTokenHash(tokenHash).orElse(null);
+            if (t == null || t.getRevokedAt() != null) return null;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        // 节流：lastUsedAt 从未写过，或已超过节流窗口，才补一次写；
+        // 窗口内的重复请求（同一设备的高频轮询）不再逐请求落库。
+        if (t.getLastUsedAt() == null || t.getLastUsedAt().plus(TOUCH_INTERVAL).isBefore(now)) {
+            t.setLastUsedAt(now);
+            repository.save(t);
+        }
+        return new ResolvedToken(t.getUserId(), t.getId());
     }
 
     public void revoke(Long userId, Long tokenId) {
         repository.findById(tokenId)
-                .filter(t -> t.getUserId().equals(userId))
+                .filter(t -> t.getUserId().equals(userId) && t.getRevokedAt() == null)
                 .ifPresent(t -> {
-                    repository.delete(t);
+                    // 保全优先：软撤销置位 revokedAt，保留原行与历史 lastUsedAt/accountKeyHash 以备取证审计。
+                    t.setRevokedAt(LocalDateTime.now());
+                    repository.save(t);
                     if (firmAudit != null) {
                         firmAudit.record(com.checkba.service.audit.FirmAuditLog.event("DEVICES", "DEVICE_TOKEN_REVOKED").actor(userId)
                                 .target("DEVICE_TOKEN", t.getId(), t.getName()));
@@ -119,15 +148,19 @@ public class DeviceTokenService {
                 });
     }
 
-    /** 撤销该用户满足条件的全部令牌，返回条数。 */
+    /** 撤销该用户满足条件的全部未撤销令牌，返回条数。 */
     public int revokeWhere(Long userId, java.util.function.Predicate<DeviceToken> condition) {
-        List<DeviceToken> matched = repository.findByUserIdOrderByCreatedAtDesc(userId).stream().filter(condition).toList();
+        List<DeviceToken> matched = repository.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .filter(t -> t.getRevokedAt() == null && condition.test(t))
+                .toList();
         matched.forEach(t -> revoke(userId, t.getId()));
         return matched.size();
     }
 
     public List<DeviceToken> listMine(Long userId) {
-        return repository.findByUserIdOrderByCreatedAtDesc(userId);
+        return repository.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .filter(t -> t.getRevokedAt() == null)
+                .toList();
     }
 
     private static final long IDLE_EXPIRY_DAYS = 365;

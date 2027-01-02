@@ -19,10 +19,11 @@ public interface DeviceTokenRepository extends JpaRepository<DeviceToken, Long> 
 
     // 空转设备令牌清理用：见 DeviceTokenService.purgeIdleTokens。lastUsedAt 从未用过时为
     // null（issue() 不写它），此时按 createdAt 兜底判定，否则永久发出一次就再也不清理。
+    // 已软撤销的行（revokedAt IS NOT NULL）保留用于审计取证，不随空转清理删除。
     @Modifying
-    @Query("DELETE FROM DeviceToken t WHERE " +
+    @Query("DELETE FROM DeviceToken t WHERE t.revokedAt IS NULL AND (" +
             "(t.lastUsedAt IS NOT NULL AND t.lastUsedAt < :cutoff) OR " +
-            "(t.lastUsedAt IS NULL AND t.createdAt < :cutoff)")
+            "(t.lastUsedAt IS NULL AND t.createdAt < :cutoff))")
     int deleteIdleBefore(@Param("cutoff") LocalDateTime cutoff);
 
     long deleteByUserId(Long userId);

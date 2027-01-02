@@ -100,10 +100,20 @@ class DeviceTokenServiceTest {
     }
 
     @Test
-    void revokeDeletesOwnToken() {
+    void revokeSoftRevokesOwnTokenPreservingRowAndNotTouchingLastUsedAt() {
         DeviceTokenService.IssuedToken issued = svc.issue(42L, "MacBook");
+        assertEquals(42L, svc.resolveUserId(issued.plaintext()));
+        DeviceToken row = byHash.values().iterator().next();
+        LocalDateTime lastUsedBefore = row.getLastUsedAt();
+        assertNotNull(lastUsedBefore);
+
         svc.revoke(42L, issued.id());
+
         assertNull(svc.resolveUserId(issued.plaintext()));
+        assertNotNull(row.getRevokedAt(), "软撤销应置位 revokedAt 并保留记录备查");
+        assertEquals(lastUsedBefore, row.getLastUsedAt(), "已撤销令牌被拒认时不应再更新 lastUsedAt");
+        assertTrue(svc.listMine(42L).isEmpty(), "已撤销令牌不再出现在有效设备列表中");
+        verify(repo, org.mockito.Mockito.never()).delete(any());
     }
 
     @Test

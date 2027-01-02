@@ -190,6 +190,39 @@ class SignInChangeServiceTest {
     }
 
     @Test
+    void resolveRejectsSignOutAndLegacyRevokedTokensWithoutWaitingForPollAndPreservesRows() {
+        service.setResolveSyncIntervalMs(0);
+        String active = login.login("awdk_laptop", "MacBook").token();
+        String untouched = login.login("awdk_phone", "iPhone").token();
+        Instant legacyKeyTime = Instant.now().minusSeconds(86_400);
+        String legacy = oldToken(legacyKeyTime.plusSeconds(3));
+
+        assertNotNull(tokens.resolve(active));
+        assertNotNull(tokens.resolve(legacy));
+        LocalDateTime activeLastUsed = tokenRepository.findAll().stream()
+                .filter(t -> "MacBook".equals(t.getName())).findFirst().orElseThrow().getLastUsedAt();
+        LocalDateTime legacyLastUsed = tokenRepository.findAll().stream()
+                .filter(t -> "old".equals(t.getName())).findFirst().orElseThrow().getLastUsedAt();
+
+        // 不调用 service.poll()：仅往官网变更清单写入退出与无指纹老令牌撤销，验证 resolve() 直接同步拒认
+        list.add(new SignInChange(1, "acc-owner", false, Instant.now(), List.of(key("awdk_laptop", Instant.now()))));
+        list.add(new SignInChange(2, "acc-owner", false, Instant.now(), List.of(key("awdk_legacy", legacyKeyTime))));
+
+        assertNull(tokens.resolve(active));
+        assertNull(tokens.resolve(legacy));
+        assertNotNull(tokens.resolve(untouched));
+
+        DeviceToken activeRow = tokenRepository.findAll().stream()
+                .filter(t -> "MacBook".equals(t.getName())).findFirst().orElseThrow();
+        DeviceToken legacyRow = tokenRepository.findAll().stream()
+                .filter(t -> "old".equals(t.getName())).findFirst().orElseThrow();
+        assertNotNull(activeRow.getRevokedAt(), "软撤销应保留行以备取证");
+        assertNotNull(legacyRow.getRevokedAt(), "无指纹老令牌软撤销同样保留行以备取证");
+        assertEquals(activeLastUsed, activeRow.getLastUsedAt(), "已撤销令牌不更新 lastUsedAt");
+        assertEquals(legacyLastUsed, legacyRow.getLastUsedAt(), "已撤销无指纹老令牌不更新 lastUsedAt");
+    }
+
+    @Test
     void removingADeviceSignedInBeforeHashesExistedMatchesByTime() {
         Instant issued = Instant.now().minusSeconds(86_400);
         String phone = oldToken(issued.plusSeconds(3));

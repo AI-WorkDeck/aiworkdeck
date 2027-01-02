@@ -92,9 +92,24 @@ public class SignInChangeService {
     /** 默认关：第一次会把官网历史上注销过的账户全过一遍，先用 {@link #countClosedAccounts} 数清楚再开。留空（null）也是关。 */
     @org.springframework.beans.factory.annotation.Value("${account.closed-list-enabled:}")
     private Boolean closedListOn;
+    /** 认证时按需核对官网撤销清单的新鲜度窗口（毫秒）：窗口内复用最近一次同步结果，既把失效窗口压到秒级又避免高频请求打爆官网。 */
+    static final long DEFAULT_RESOLVE_SYNC_INTERVAL_MS = 1_000L;
+    /** 官网暂时不可达时的认证侧退避窗口（毫秒）：不阻塞或误伤正常在线登录，过窗或定时轮询自动恢复。 */
+    static final long DEFAULT_RESOLVE_FAILURE_BACKOFF_MS = 5_000L;
+    /** 内部记账口未配置（DISABLED）时的退避窗口（毫秒）。 */
+    static final long DISABLED_BACKOFF_MS = 60_000L;
+    @org.springframework.beans.factory.annotation.Value("${account.sign-in-changes.resolve-sync-interval-ms:1000}")
+    private long resolveSyncIntervalMs = DEFAULT_RESOLVE_SYNC_INTERVAL_MS;
+    @org.springframework.beans.factory.annotation.Value("${account.sign-in-changes.resolve-failure-backoff-ms:5000}")
+    private long resolveFailureBackoffMs = DEFAULT_RESOLVE_FAILURE_BACKOFF_MS;
     private final AccountDeletionService accounts;
     private final TransactionTemplate transaction;
-    private boolean failing;
+    private final Object syncLock = new Object();
+    private final java.util.concurrent.atomic.AtomicLong appliedGeneration = new java.util.concurrent.atomic.AtomicLong(0);
+    private volatile long lastSyncedAtMs = Long.MIN_VALUE;
+    private volatile long backoffUntilMs = Long.MIN_VALUE;
+    private volatile java.time.Clock clock = java.time.Clock.systemUTC();
+    private volatile boolean failing;
     private boolean closedFailing;
 
     public SignInChangeService(MobileBillingClient website, SystemSettingService settings, AwdkLoginService login,
@@ -113,19 +128,85 @@ public class SignInChangeService {
         this.deliveries = deliveries;
         this.accounts = accounts;
         this.transaction = new TransactionTemplate(transactions);
+        this.deviceTokens.registerRevocationSync(new DeviceTokenService.RevocationSync() {
+            @Override
+            public long appliedGeneration() {
+                return appliedGeneration.get();
+            }
+
+            @Override
+            public boolean syncIfStale(long generationBeforeLookup) {
+                return SignInChangeService.this.syncIfStale(generationBeforeLookup);
+            }
+        });
+    }
+
+    void setClock(java.time.Clock clock) {
+        this.clock = Objects.requireNonNull(clock);
+    }
+
+    void setResolveSyncIntervalMs(long ms) {
+        this.resolveSyncIntervalMs = ms;
+    }
+
+    void setResolveFailureBackoffMs(long ms) {
+        this.resolveFailureBackoffMs = ms;
     }
 
     @Scheduled(fixedDelay = 15_000, initialDelay = 5_000)
     public void poll() {
+        synchronized (syncLock) {
+            syncOnceLocked();
+        }
+    }
+
+    /**
+     * 供 {@link DeviceTokenService#resolve} 调用：在新鲜度窗口外按需拉取官网撤销清单，
+     * 并发请求经 {@link #syncLock} 合并为单次出站；返回 {@code true} 表示自查库前已有变更落库。
+     */
+    boolean syncIfStale(long generationBeforeLookup) {
+        long now = clock.millis();
+        if (isFreshOrBackingOff(now)) {
+            return appliedGeneration.get() != generationBeforeLookup;
+        }
+        synchronized (syncLock) {
+            now = clock.millis();
+            if (isFreshOrBackingOff(now)) {
+                return appliedGeneration.get() != generationBeforeLookup;
+            }
+            syncOnceLocked();
+            return appliedGeneration.get() != generationBeforeLookup;
+        }
+    }
+
+    private boolean isFreshOrBackingOff(long now) {
+        long backoff = backoffUntilMs;
+        if (backoff != Long.MIN_VALUE && now < backoff) return true;
+        long synced = lastSyncedAtMs;
+        long interval = Math.max(0L, resolveSyncIntervalMs);
+        return synced != Long.MIN_VALUE && interval > 0L && (now - synced) < interval;
+    }
+
+    private boolean syncOnceLocked() {
         try {
-            catchUp();
+            boolean applied = catchUp();
+            if (applied) appliedGeneration.incrementAndGet();
+            lastSyncedAtMs = clock.millis();
+            backoffUntilMs = Long.MIN_VALUE;
             if (failing) log.info("官网登录变更同步已恢复");
             failing = false;
+            return applied;
         } catch (RuntimeException e) {
+            long backoff = (e instanceof MobileBillingClient.MobileBillingException mbe
+                    && mbe.getKind() == com.checkba.service.mobile.MobileBillingKind.DISABLED)
+                    ? DISABLED_BACKOFF_MS
+                    : Math.max(0L, resolveFailureBackoffMs);
+            backoffUntilMs = clock.millis() + backoff;
             // 持续失败只在进入失败状态时记一次，免得每 15 秒一行
             // 只记异常类名：消息里可能带官网回包或标识（复审第 4 轮 F5）
             if (!failing) log.warn("官网登录变更同步失败，将持续重试: {}", e.getClass().getSimpleName());
             failing = true;
+            return false;
         }
     }
 
@@ -215,9 +296,9 @@ public class SignInChangeService {
         });
     }
 
-    void catchUp() {
+    boolean catchUp() {
         closeConsentsOfEarlierDeletions();
-        replayForNewLinks();
+        boolean applied = replayForNewLinks();
         long cursor = Long.parseLong(settings.get(CURSOR, "0"));
         SignInChanges page;
         do {
@@ -229,16 +310,18 @@ public class SignInChangeService {
                 settings.set(CURSOR, "0");
                 continue;
             }
-            if (page.changes().isEmpty()) return;
+            if (page.changes().isEmpty()) return applied;
             for (SignInChange change : page.changes()) {
                 login.exclusively(() -> transaction.executeWithoutResult(status -> {
                     apply(change);
                     settings.set(CURSOR, String.valueOf(change.id()));
                 }));
                 if (change.deleted() && ledger != null) ledger.write();
+                applied = true;
                 cursor = change.id();
             }
         } while (cursor < page.last());
+        return applied;
     }
 
     /**
@@ -262,18 +345,19 @@ public class SignInChangeService {
         settings.set(CONSENTS_CLOSED, "1");
     }
 
-    private void replayForNewLinks() {
+    private boolean replayForNewLinks() {
         String seen = settings.get(LINKED, null);
         if (seen == null) {
             // 第一次运行：游标从 0 开始，已有的关联都会走一遍正常流程
             settings.set(LINKED, String.valueOf(bindings.findAll().stream().mapToLong(AccountBinding::getId).max().orElse(0)));
-            return;
+            return false;
         }
         List<AccountBinding> linked = bindings.findByIdGreaterThan(Long.parseLong(seen));
-        if (linked.isEmpty()) return;
+        if (linked.isEmpty()) return false;
         Set<String> accounts = linked.stream().map(AccountBinding::getExternalAccountId).collect(Collectors.toSet());
         long upTo = Long.parseLong(settings.get(CURSOR, "0"));
         long at = 0;
+        boolean applied = false;
         while (at < upTo) {
             List<SignInChange> changes = website.signInChanges(at).changes();
             if (changes.isEmpty()) break;
@@ -282,12 +366,14 @@ public class SignInChangeService {
                 if (accounts.contains(change.accountId())) {
                     login.exclusively(() -> transaction.executeWithoutResult(status -> apply(change)));
                     if (change.deleted() && ledger != null) ledger.write();
+                    applied = true;
                 }
                 at = change.id();
             }
             if (changes.get(changes.size() - 1).id() > upTo) break;
         }
         settings.set(LINKED, String.valueOf(linked.stream().mapToLong(AccountBinding::getId).max().orElseThrow()));
+        return applied;
     }
 
     private void close(AccountBinding binding, SignInChange change) {
@@ -442,7 +528,8 @@ public class SignInChangeService {
     }
 
     private static boolean issuedWith(DeviceToken token, AccountKeyRef key) {
-        return !token.getCreatedAt().isBefore(local(key.createdAt().minus(ISSUE_SKEW)))
+        return token.getCreatedAt() != null
+                && !token.getCreatedAt().isBefore(local(key.createdAt().minus(ISSUE_SKEW)))
                 && !token.getCreatedAt().isAfter(local(key.createdAt().plus(ISSUE_WINDOW)));
     }
 

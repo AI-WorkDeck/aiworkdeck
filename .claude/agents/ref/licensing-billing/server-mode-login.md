@@ -25,6 +25,7 @@
   不比两台机器的时钟；该列上线前的旧令牌、`session_` 与 AI 密钥行按时间配对。本机老用户后来才关联官网账户时（`AwdkLoginService` 认领手机号 /
   邮箱用户、`MobileBillingService.saveBinding`），按 SystemSetting `account.sign-in-changes.linked-id`（已补过的关联行 id）为新关联的账户从头补一遍清单，每条关联只补一次。
   处理时经 `AwdkLoginService.exclusively` 与登录互斥，新增签发 `awdt_` 的桥接路径必须带上 Key 指纹并走同一把锁。
+  **认证侧按需核对与软撤销保全（dev-board#3274）**：`SignInChangeService` 构造时向 `DeviceTokenService` 注册 `RevocationSync`，`DeviceTokenService.resolve` 在查到未撤销令牌后按新鲜度窗口（`account.sign-in-changes.resolve-sync-interval-ms`，默认 1000ms，并发合并、官网不可达退避 5000ms fail-open）触发 `syncIfStale`，把退出/撤销后的失效窗口从 15 秒压到 ≤1 秒；同时 `DeviceToken.revokedAt` 改为软撤销（保留原行及 `lastUsedAt`/`accountKeyHash` 备查，认证拒认且不更新 `lastUsedAt`，`listMine` 与空转清理均跳过已撤销行；账号注销仍由 `AccountDeletionService` 按策略删行）。
   另有每小时一轮的 `pollClosedAccounts()`（dev-board#2970，开关 `account.closed-list-enabled`，**默认关**）：读官网「已注销账户清单」（`closed-accounts`，只有账户号、时间、状态），补上停机太久而错过的注销通知，
   逐个走同一个 `closeAccount`、同一把锁。进度在 `account.closed-accounts.up-to`，一页全部处理完才推进，每次往前多读一天；第一次从头读，会把历史上注销过的账户全过一遍，
   所以开之前先用 `GET /api/admin/closed-accounts/website-list`（`countClosedAccounts()`，只数不动，与开关无关）数清影响。`closeAccount` 的判断改了，这里的数法要一起改。
