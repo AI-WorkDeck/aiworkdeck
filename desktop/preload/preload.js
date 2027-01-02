@@ -406,12 +406,17 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
   captchaEmbed: {
     getConfig: () => ipcRenderer.invoke('checkba:captcha-embed')
   },
-  // The user's own AI accounts (dev-board#2863). A saved key can be replaced or removed, never read back.
-  // status() -> { ok, accounts: { deepseek: { saved, problem? }, ... }, legacy: 'none'|'moved'|'kept' } or { ok: false, code }
+  // The user's own AI accounts and ChatGPT / Claude plans (dev-board#2863).
+  // A saved key can be replaced or removed, never read back; plan sign-ins run official CLIs in isolated folders.
   ownAi: {
     status: () => ipcRenderer.invoke('checkba:own-ai-status'),
     save: (provider, { apiKey, baseUrl } = {}) => ipcRenderer.invoke('checkba:own-ai-save', { provider, apiKey, baseUrl }),
-    clear: (provider) => ipcRenderer.invoke('checkba:own-ai-clear', { provider })
+    clear: (provider) => ipcRenderer.invoke('checkba:own-ai-clear', { provider }),
+    planSignIn: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-sign-in', { provider }),
+    planCancelSignIn: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-cancel-sign-in', { provider }),
+    planSignOut: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-sign-out', { provider }),
+    planRecheck: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-recheck', { provider }),
+    planUsage: () => ipcRenderer.invoke('checkba:own-ai-plan-usage')
   },
   // Keep this computer awake (dev-board#1918): apply a changed setting now -> { mode, active }, active = really held
   keepAwake: {

@@ -1299,12 +1299,23 @@ public class AgentOrchestrator {
     private void endRun(RunGuard guard) {
         if (guard == null) return;
         guard.abandonDecision();
+        releasePlanSession(guard);
         boolean wasCurrent = activeRuns.remove(guard.conversationId, guard);
         if (wasCurrent && editorBridgeService != null) {
             editorBridgeService.cleanupAfterRun(guard.conversationId);
         }
         skillRouter.clearRun(guard.runId);
         if (wasCurrent) scheduleWebAdmission(guard);
+    }
+
+    /**
+     * 套餐账户：官方程序那边的会话只活到本轮结束，不留给下一轮。必须在摘掉登记之前调，
+     * 且只有当前轮次能关：被取代的旧轮收尾时，同一个对话编号上挂的已经是新一轮的会话。
+     */
+    private void releasePlanSession(RunGuard guard) {
+        if (ownAiRouting != null && isCurrentRun(guard)) {
+            ownAiRouting.releasePlanConversation(guard.userId, guard.conversationId);
+        }
     }
 
     /** 本用户此刻登记在册的网页版轮次数。调用方持有 {@link #restartAdmission}。 */
@@ -1374,6 +1385,7 @@ public class AgentOrchestrator {
             // 必须在摘掉本轮登记之前判断：closeSse 只对当前轮次生效。
             if (next.isEmpty()) closeSse(guard);
             guard.abandonDecision();
+            releasePlanSession(guard);
             boolean wasCurrent = activeRuns.remove(guard.conversationId, guard);
             if (wasCurrent && editorBridgeService != null) {
                 editorBridgeService.cleanupAfterRun(guard.conversationId);
@@ -7262,7 +7274,13 @@ public class AgentOrchestrator {
             if (guard.assignmentRun && guard.conversationId != null) {
                 assignmentModelRequests.merge(guard.conversationId, 1, Integer::sum);
             }
-            guard.trackInflight(startGeneration(currentModel, messages, visible, handler));
+            // 套餐账户靠这个范围认出同一个对话，好把工具结果交回等着的官方程序。线程上下文不能当依据：
+            // 工具跑完会清空它，子任务的线程上又带着父对话的编号。
+            List<ToolSpecification> offered = visible;
+            guard.trackInflight(com.checkba.service.ai.own.plan.PlanConversationManager.inConversation(
+                    guard.userId, conversationId,
+                    projectId != null && projectId.matches("\\d{1,18}") ? Long.valueOf(projectId) : null,
+                    () -> startGeneration(currentModel, messages, offered, handler)));
         } catch (Exception e) {
             // 同步抛错与异步失败共用终态闸：取消看门狗并执行有限重试 / 模型切换。
             handler.onError(e);

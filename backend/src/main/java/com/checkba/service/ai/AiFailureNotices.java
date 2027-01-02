@@ -71,7 +71,8 @@ public final class AiFailureNotices {
                 case MODEL_UNAVAILABLE -> "modelUnavailable";
                 // The texts for a bad key, an empty balance and a blocked region tell people to use the official AI, and
                 // the quota key means "the official balance ran out" to assignments and the phone. None is true here.
-                case NO_KEY, INVALID_KEY, NO_ACCESS, REGION, NO_BALANCE, NOT_READY, REFUSED, OTHER -> "unknown";
+                case NO_KEY, INVALID_KEY, NO_ACCESS, REGION, NO_BALANCE, NOT_READY,
+                        SIGNED_OUT, USAGE_LIMIT, NOT_INSTALLED, OUTDATED, BROKEN, REFUSED, OTHER -> "unknown";
             };
         }
         // 没配模型（dev-board#2611）先认：重试不会好，不能落到「操作没有完成，请重试」

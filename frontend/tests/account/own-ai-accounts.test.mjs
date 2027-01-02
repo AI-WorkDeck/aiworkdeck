@@ -23,11 +23,15 @@ const Vue = await import('vue')
 const { buildAgentStreamFactory } = await import('../_lib/agent-stream-factory.mjs')
 import {
   OWN_AI_PROVIDERS,
+  OWN_AI_PLAN_PROVIDERS,
+  ALL_OWN_AI_PROVIDERS,
   OWN_AI_ERROR_SPEC,
   OWN_AI_ERROR_KEYS,
   DEFAULT_OLLAMA_BASE_URL,
   completeOllamaBaseUrl,
   isLoopbackBaseUrl,
+  isPlanProvider,
+  formatPlanResetTime,
   normalizeBaseUrl,
   validateOwnAiDraft,
   buildOwnAiRows,
@@ -37,6 +41,7 @@ import {
   desktopCodeToErrorKey,
   backendReasonToErrorKey,
 } from '../../src/utils/ownAiAccounts.js'
+import { readWritingPreferences, writeWritingPreferences } from '../../src/utils/planAutocompletePreference.js'
 import { requiresAiAccount } from '../../src/utils/requireAccountCore.js'
 import { toUserMessage, ERROR_KEYS } from '../../src/utils/userMessage.js'
 import { showRegionNotice, announceSavedModelFallback } from '../../src/utils/modelRegion.js'
@@ -417,6 +422,7 @@ test('OwnAiAccountRow clears draft key immediately on save/cancel/unmount and ne
     completeOllamaBaseUrl,
     PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
     desktopCodeToErrorKey,
+    formatPlanResetTime,
     isLoopbackBaseUrl,
     normalizeBaseUrl,
     validateOwnAiDraft,
@@ -534,24 +540,35 @@ test('OwnAiAccountsSection: save never auto-switches; removing active switches f
     completeOllamaBaseUrl,
     PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
     desktopCodeToErrorKey,
+    formatPlanResetTime,
     isLoopbackBaseUrl,
     normalizeBaseUrl,
     validateOwnAiDraft,
   })
   const AwdSelectStub = { name: 'AwdSelect', props: ['range', 'value', 'disabled'], template: '<div />' }
+  const AwdSwitchStub = { name: 'AwdSwitch', props: ['checked'], template: '<div />' }
   const SectionComp = compileSfcComponent('components/admin/OwnAiAccountsSection.vue', {
+    CN_PLAN_ACCOUNTS: true,
     host,
     getOwnAiAccount,
     setOwnAiActive,
     saveOwnAiModels,
+    saveOwnAiPlanAutocomplete: async () => ({}),
+    getCurrentUser: () => ({ id: 'u1' }),
     AwdSelect: AwdSelectStub,
+    AwdSwitch: AwdSwitchStub,
     OwnAiAccountRow: RowComp,
+    ALL_OWN_AI_PROVIDERS,
+    OWN_AI_PLAN_PROVIDERS,
     OWN_AI_PROVIDERS,
     PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
     backendReasonToErrorKey,
     buildOwnAiRows,
     desktopCodeToErrorKey,
+    isPlanProvider,
     removalReplacementTargets,
+    readWritingPreferences,
+    writeWritingPreferences,
   })
 
   const app = Vue.createApp({
@@ -586,18 +603,26 @@ test('OwnAiAccountsSection: save never auto-switches; removing active switches f
 
   // 3. Backend 404 hides own-AI section and keeps official-models slot visible
   const Section404 = compileSfcComponent('components/admin/OwnAiAccountsSection.vue', {
+    CN_PLAN_ACCOUNTS: true,
     host,
     getOwnAiAccount: async () => { throw Object.assign(new Error('Not Found'), { status: 404 }) },
     setOwnAiActive,
     saveOwnAiModels,
+    getCurrentUser: () => ({ id: 'u1' }),
     AwdSelect: AwdSelectStub,
+    AwdSwitch: AwdSwitchStub,
     OwnAiAccountRow: RowComp,
+    ALL_OWN_AI_PROVIDERS,
+    OWN_AI_PLAN_PROVIDERS,
     OWN_AI_PROVIDERS,
     PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
     backendReasonToErrorKey,
     buildOwnAiRows,
     desktopCodeToErrorKey,
+    isPlanProvider,
     removalReplacementTargets,
+    readWritingPreferences,
+    writeWritingPreferences,
   })
   const app2 = Vue.createApp({
     render() {
@@ -624,7 +649,7 @@ test('AwdInlineError renders both Retry and Switch account buttons for own-AI fa
   const root = dom.window.document.createElement('div')
   dom.window.document.body.appendChild(root)
 
-  const InlineErr = compileSfcComponent('components/AwdInlineError.vue', { toUserMessage })
+  const InlineErr = compileSfcComponent('components/AwdInlineError.vue', { toUserMessage, host: {} })
   const emitted = []
   const errObj = toUserMessage('Stream Error: AI_OWN_ACCOUNT:deepseek:no_balance: 余额不足')
 
@@ -665,24 +690,34 @@ function mountOwnAiSection({ host, getOwnAiAccount, setOwnAiActive, saveOwnAiMod
     completeOllamaBaseUrl,
     PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
     desktopCodeToErrorKey,
+    formatPlanResetTime,
     isLoopbackBaseUrl,
     normalizeBaseUrl,
     validateOwnAiDraft,
   })
   const AwdSelectStub = { name: 'AwdSelect', props: ['range', 'value', 'disabled'], template: '<div />' }
+  const AwdSwitchStub = { name: 'AwdSwitch', props: ['checked'], template: '<div />' }
   const SectionComp = compileSfcComponent('components/admin/OwnAiAccountsSection.vue', {
+    CN_PLAN_ACCOUNTS: true,
     host,
     getOwnAiAccount,
     setOwnAiActive,
     saveOwnAiModels,
+    getCurrentUser: () => ({ id: 'u1' }),
     AwdSelect: AwdSelectStub,
+    AwdSwitch: AwdSwitchStub,
     OwnAiAccountRow: RowComp,
+    ALL_OWN_AI_PROVIDERS,
+    OWN_AI_PLAN_PROVIDERS,
     OWN_AI_PROVIDERS,
     PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
     backendReasonToErrorKey,
     buildOwnAiRows,
     desktopCodeToErrorKey,
+    isPlanProvider,
     removalReplacementTargets,
+    readWritingPreferences,
+    writeWritingPreferences,
   })
   const app = Vue.createApp({
     render() {
@@ -934,6 +969,7 @@ test('Extra #1 & #2: non-active removal requires confirmation; active removal st
     completeOllamaBaseUrl,
     PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
     desktopCodeToErrorKey,
+    formatPlanResetTime,
     isLoopbackBaseUrl,
     normalizeBaseUrl,
     validateOwnAiDraft,

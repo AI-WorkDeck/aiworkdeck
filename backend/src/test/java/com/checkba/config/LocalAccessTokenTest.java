@@ -103,6 +103,29 @@ class LocalAccessTokenTest {
         var r = request("POST", "/mcp", null); r.addHeader("Authorization", "Bearer awdm_wrong");
         assertAdmission(filter, r, false);
     }
+    @Test void planCredentialOpensOnlyThePlanToolEndpoint() throws Exception {
+        String plan = com.checkba.service.ai.own.plan.PlanMcpEndpoint.PATH;
+        var filter = filter(); filter.setMcpVerifier(value -> value.equals("awdm_synthetic"));
+        filter.setPlanVerifier(value -> value.equals("plan_synthetic"));
+        // GET 和 DELETE 也放行，由端点自己回 405；拦在门口官方程序会当成登录失效。
+        for (String method : new String[]{"POST", "GET", "DELETE"}) {
+            var r = request(method, plan, null); r.addHeader("Authorization", "Bearer plan_synthetic");
+            assertAdmission(filter, r, true);
+        }
+        for (String path : new String[]{"/mcp", "/api/projects/my", plan + "/", plan + "/other"}) {
+            var r = request("POST", path, null); r.addHeader("Authorization", "Bearer plan_synthetic");
+            assertAdmission(filter, r, false);
+        }
+        for (String value : new String[]{"Bearer plan_wrong", "Bearer awdm_synthetic", "Bearer ", "plan_synthetic"}) {
+            var r = request("POST", plan, null); r.addHeader("Authorization", value);
+            assertAdmission(filter, r, false);
+        }
+        for (String origin : new String[]{"null", "https://evil.example"}) {
+            var r = request("POST", plan, null); r.addHeader("Authorization", "Bearer plan_synthetic"); r.addHeader("Origin", origin);
+            assertAdmission(filter, r, false);
+        }
+        assertAdmission(filter, request("POST", plan, null), false);
+    }
     @Test void realDeviceResolverRejectsRevokedForeignProfileAndWrongCredentials() throws Exception {
         var repository = org.mockito.Mockito.mock(com.checkba.repository.DeviceTokenRepository.class);
         var records = new java.util.HashMap<String, com.checkba.model.entity.DeviceToken>();

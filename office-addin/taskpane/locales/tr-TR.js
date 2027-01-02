@@ -597,5 +597,13 @@ export default {
   "consentCardOutdated": "Yapay zekâ hesabınız veya model listesi değişti, bu yüzden hiçbir işlem yapılmadı. Hâlâ gerekiyorsa lütfen tekrar deneyin.",
   "consentCheckFailed": "Geçerli yapay zekâ hesabınız ve model listesi denetlenemedi, bu yüzden hiçbir işlem yapılmadı. Lütfen tekrar tıklayın.",
   "modelConsentOnce": "Yalnızca bir kez sorulur. Hesap menüsünden geri çekebilirsiniz.",
-  "consentWithdraw": "Onayı geri çek"
+  "consentWithdraw": "Onayı geri çek",
+  "ownAiProviderChatgptPlan": "ChatGPT Planı",
+  "ownAiProviderClaudePlan": "Claude Planı",
+  "ownAiPlanSignedOut": "{provider} oturum süresi doldu. Yeniden oturum açmak için [[brand]] masaüstü uygulamasını açın veya hesap değiştirin.",
+  "ownAiPlanUsageLimit": "{provider} kullanım limiti doldu. Resmi yapay zeka otomatik olarak devreye girmez; daha sonra tekrar deneyin veya hesap değiştirin.",
+  "ownAiPlanUsageLimitUntil": "{provider} kullanım limiti doldu; yaklaşık {resetAt} civarında yenilenmesi bekleniyor. Resmi yapay zeka otomatik olarak devreye girmez; daha sonra tekrar deneyin veya hesap değiştirin.",
+  "ownAiPlanNotInstalled": "{provider} için gereken resmi {program} programı bulunamadı. Resmi sayfadan kurun: {installUrl}",
+  "ownAiPlanOutdated": "Bu bilgisayardaki {program} sürümü {provider} için çok eski. Resmi sayfadan güncelleyin: {installUrl}",
+  "ownAiPlanBroken": "Resmi {program} programı başlatılamadı (genellikle Node eksik), bu nedenle {provider} kullanılamıyor. Resmi kurulum sayfasına bakın: {installUrl}",
 }

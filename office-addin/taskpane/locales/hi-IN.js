@@ -597,5 +597,13 @@ export default {
   "consentCardOutdated": "आपका AI खाता या मॉडल सूची बदल गई है, इसलिए कुछ नहीं किया गया। अब भी ज़रूरत हो तो कृपया फिर से प्रयास करें।",
   "consentCheckFailed": "आपके मौजूदा AI खाते और मॉडल सूची की जाँच नहीं हो सकी, इसलिए कुछ नहीं किया गया। कृपया फिर से क्लिक करें।",
   "modelConsentOnce": "केवल एक बार पूछा जाता है। इसे खाता मेनू में वापस ले सकते हैं।",
-  "consentWithdraw": "सहमति वापस लें"
+  "consentWithdraw": "सहमति वापस लें",
+  "ownAiProviderChatgptPlan": "ChatGPT प्लान",
+  "ownAiProviderClaudePlan": "Claude प्लान",
+  "ownAiPlanSignedOut": "{provider} का साइन-इन समाप्त हो गया है। फिर से साइन इन करने के लिए [[brand]] डेस्कटॉप खोलें या खाता बदलें।",
+  "ownAiPlanUsageLimit": "{provider} की उपयोग सीमा समाप्त हो गई है। आधिकारिक AI अपने आप नहीं चलेगा; बाद में प्रयास करें या खाता बदलें।",
+  "ownAiPlanUsageLimitUntil": "{provider} की उपयोग सीमा समाप्त हो गई है और लगभग {resetAt} पर रीसेट होने की उम्मीद है। आधिकारिक AI अपने आप नहीं चलेगा; बाद में प्रयास करें या खाता बदलें।",
+  "ownAiPlanNotInstalled": "{provider} के लिए आवश्यक आधिकारिक {program} प्रोग्राम नहीं मिला। आधिकारिक पेज से इंस्टॉल करें: {installUrl}",
+  "ownAiPlanOutdated": "इस कंप्यूटर पर {program} का संस्करण {provider} के लिए बहुत पुराना है। आधिकारिक पेज से अपडेट करें: {installUrl}",
+  "ownAiPlanBroken": "आधिकारिक {program} प्रोग्राम शुरू नहीं हो सका (अक्सर Node न होने के कारण), इसलिए {provider} का उपयोग नहीं हो सकता। आधिकारिक इंस्टॉल पेज देखें: {installUrl}",
 }

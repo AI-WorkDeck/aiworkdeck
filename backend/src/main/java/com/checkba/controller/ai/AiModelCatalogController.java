@@ -169,7 +169,10 @@ public class AiModelCatalogController {
         body.put("networkRegionMode", "provider");
         body.put("networkRegionBasis", "");
         body.put("defaultModel", models.isEmpty() ? "" : chatModelFactory.resolveDefaultModel());
-        body.put("priceDisplay", priceDisplay(AiModelProperties.Provider.OWN_ACCOUNT, null));
+        Map<String, Object> price = priceDisplay(AiModelProperties.Provider.OWN_ACCOUNT, null);
+        // 套餐按月付，没有单价。channel 照旧报 byok：已发布的界面靠它认出「不走官方 AI」
+        price.put("plan", chatModelFactory.ownAccountIsPlan());
+        body.put("priceDisplay", price);
         body.put("models", models);
         return ResponseEntity.ok(body);
     }

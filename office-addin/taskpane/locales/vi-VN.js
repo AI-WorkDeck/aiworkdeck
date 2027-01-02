@@ -597,5 +597,13 @@ export default {
   "consentCardOutdated": "Tài khoản AI hoặc danh sách mô hình của bạn đã thay đổi nên chưa thực hiện gì. Vui lòng thử lại nếu bạn vẫn cần.",
   "consentCheckFailed": "Không kiểm tra được tài khoản AI hiện tại và danh sách mô hình nên chưa thực hiện gì. Vui lòng nhấp lại.",
   "modelConsentOnce": "Chỉ hỏi một lần. Có thể rút lại trong menu tài khoản.",
-  "consentWithdraw": "Rút lại sự đồng ý"
+  "consentWithdraw": "Rút lại sự đồng ý",
+  "ownAiProviderChatgptPlan": "Gói ChatGPT",
+  "ownAiProviderClaudePlan": "Gói Claude",
+  "ownAiPlanSignedOut": "Phiên đăng nhập {provider} đã hết hạn. Mở ứng dụng [[brand]] trên máy tính để đăng nhập lại hoặc đổi tài khoản.",
+  "ownAiPlanUsageLimit": "Hạn mức {provider} đã dùng hết. AI chính thức sẽ không tự động thay thế; hãy thử lại sau hoặc đổi tài khoản.",
+  "ownAiPlanUsageLimitUntil": "Hạn mức {provider} đã dùng hết, dự kiến khôi phục khoảng {resetAt}. AI chính thức sẽ không tự động thay thế; hãy thử lại sau hoặc đổi tài khoản.",
+  "ownAiPlanNotInstalled": "Không tìm thấy chương trình chính thức {program} cho {provider}. Hãy cài từ trang chính thức: {installUrl}",
+  "ownAiPlanOutdated": "Phiên bản {program} trên máy quá cũ cho {provider}. Hãy cập nhật từ trang chính thức: {installUrl}",
+  "ownAiPlanBroken": "Chương trình chính thức {program} không mở được (thường do thiếu Node), nên không thể dùng {provider}. Xem trang cài đặt chính thức: {installUrl}",
 }

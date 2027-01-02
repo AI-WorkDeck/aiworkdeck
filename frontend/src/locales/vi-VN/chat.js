@@ -276,6 +276,8 @@ export default {
   "modelPriceUpdatedOn": "đã cập nhật {date}",
   "modelPriceListPlatform": "Giá niêm yết USD của nhà cung cấp; phí thực tế được khấu trừ từ số dư tài khoản (không có tỷ suất thanh toán tài khoản)",
   "modelPriceListByok": "Giá niêm yết USD của nhà cung cấp: máy này vẫn dùng cài đặt khóa riêng cũ, được tính trực tiếp vào tài khoản OpenRouter của bạn; chuyển lại kênh chính thức của [[brand]] để được trừ từ số dư tài khoản",
+  "turnCostUserPlan": "Dùng gói của bạn",
+  "modelPriceListPlan": "Sử dụng hạn mức gói của chính bạn; không hiển thị chi phí từng lượt",
   "modelPriceListLocal": "Giá niêm yết USD của nhà cung cấp chỉ để tham khảo; mô hình cục bộ miễn phí",
   "modelPriceListUnknown": "Giá niêm yết USD của nhà cung cấp",
   "modelPriceLevelLegend": "Màu càng đậm càng đắt: Economy, Standard, Premium, Flagship (theo giá hỗn hợp, 80% đầu vào + 20% đầu ra)",

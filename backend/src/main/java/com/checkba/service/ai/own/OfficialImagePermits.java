@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.own;
 
+import com.checkba.service.ai.own.plan.PlanPrograms;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -144,30 +145,45 @@ public class OfficialImagePermits {
 
     @Autowired
     public OfficialImagePermits(@Autowired(required = false) OwnAiAccounts ownAiAccounts,
-                                @Autowired(required = false) OwnAiSelection ownAiSelection) {
-        this(Clock.systemUTC(), DEFAULT_TTL, ownAiAccounts, ownAiSelection);
+                                @Autowired(required = false) OwnAiSelection ownAiSelection,
+                                @Autowired(required = false) PlanPrograms planPrograms) {
+        this(Clock.systemUTC(), DEFAULT_TTL, ownAiAccounts, ownAiSelection, planPrograms);
     }
 
     public OfficialImagePermits() {
-        this(Clock.systemUTC(), DEFAULT_TTL, null, null);
+        this(Clock.systemUTC(), DEFAULT_TTL, null, null, null);
     }
 
     public OfficialImagePermits(Clock clock) {
-        this(clock, DEFAULT_TTL, null, null);
+        this(clock, DEFAULT_TTL, null, null, null);
+    }
+
+    public OfficialImagePermits(Clock clock, PlanPrograms planPrograms) {
+        this(clock, DEFAULT_TTL, null, null, planPrograms);
     }
 
     public OfficialImagePermits(Clock clock, OwnAiAccounts ownAiAccounts, OwnAiSelection ownAiSelection) {
-        this(clock, DEFAULT_TTL, ownAiAccounts, ownAiSelection);
+        this(clock, DEFAULT_TTL, ownAiAccounts, ownAiSelection, null);
+    }
+
+    public OfficialImagePermits(Clock clock, OwnAiAccounts ownAiAccounts, OwnAiSelection ownAiSelection,
+                                PlanPrograms planPrograms) {
+        this(clock, DEFAULT_TTL, ownAiAccounts, ownAiSelection, planPrograms);
     }
 
     OfficialImagePermits(Clock clock, Duration ttl) {
-        this(clock, ttl, null, null);
+        this(clock, ttl, null, null, null);
     }
 
     OfficialImagePermits(Clock clock, Duration ttl, OwnAiAccounts ownAiAccounts, OwnAiSelection ownAiSelection) {
+        this(clock, ttl, ownAiAccounts, ownAiSelection, null);
+    }
+
+    OfficialImagePermits(Clock clock, Duration ttl, OwnAiAccounts ownAiAccounts, OwnAiSelection ownAiSelection,
+                         PlanPrograms planPrograms) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.ttl = (ttl == null || ttl.isZero() || ttl.isNegative()) ? DEFAULT_TTL : ttl;
-        bindAccountChangeSources(ownAiAccounts, ownAiSelection);
+        bindAccountChangeSources(ownAiAccounts, ownAiSelection, planPrograms);
     }
 
     /**
@@ -176,11 +192,23 @@ public class OfficialImagePermits {
      * {@link #invalidateProvider(String)}, while switching the active provider revokes all permits.
      */
     public void bindAccountChangeSources(OwnAiAccounts ownAiAccounts, OwnAiSelection ownAiSelection) {
+        bindAccountChangeSources(ownAiAccounts, ownAiSelection, null);
+    }
+
+    /**
+     * Subscribes to API-key account changes, active-provider switches, and subscription plan state
+     * changes using the single {@link #invalidateProvider(String)} / {@link #revokeAll()} path.
+     */
+    public void bindAccountChangeSources(OwnAiAccounts ownAiAccounts, OwnAiSelection ownAiSelection,
+                                         PlanPrograms planPrograms) {
         if (ownAiAccounts != null) {
             ownAiAccounts.addProviderChangeListener(this::invalidateProvider);
         }
         if (ownAiSelection != null) {
             ownAiSelection.addActiveChangeListener(this::revokeAll);
+        }
+        if (planPrograms != null) {
+            planPrograms.addProviderInvalidationListener(provider -> invalidateProvider(provider.id()));
         }
     }
 

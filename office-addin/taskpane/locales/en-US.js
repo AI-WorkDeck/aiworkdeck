@@ -654,5 +654,13 @@ export const EN = {
   consentCheckFailed: 'Your current AI account and model list could not be checked, so nothing was done. Please click again.',
   modelConsentOnce: 'Asked only once. You can withdraw this in the account menu.',
   consentWithdraw: 'Withdraw consent',
+  "ownAiProviderChatgptPlan": "ChatGPT Plan",
+  "ownAiProviderClaudePlan": "Claude Plan",
+  "ownAiPlanSignedOut": "{provider} sign-in expired. Open [[brand]] desktop to sign in again, or switch accounts.",
+  "ownAiPlanUsageLimit": "{provider} usage limit reached. Official AI will not take over automatically; try again later or switch accounts.",
+  "ownAiPlanUsageLimitUntil": "{provider} usage limit reached, expected to reset around {resetAt}. Official AI will not take over automatically; try again later or switch accounts.",
+  "ownAiPlanNotInstalled": "Could not find the official {program} program needed for {provider}. Install it from the official page: {installUrl}",
+  "ownAiPlanOutdated": "The {program} program on this computer is too old for {provider}. Update it from the official page: {installUrl}",
+  "ownAiPlanBroken": "The official {program} program could not start (often because Node is missing), so {provider} cannot be used. Check the official install page: {installUrl}",
 }
 export default EN
