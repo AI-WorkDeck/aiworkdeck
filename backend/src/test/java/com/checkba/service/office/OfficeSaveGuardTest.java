@@ -106,6 +106,16 @@ class OfficeSaveGuardTest {
         assertNull(guard.check(source, candidate, "docx", context, 4, Set.of(oneActualEdit.findings().get(0).fingerprint())));
     }
 
+    @Test void marksTheEditorCouldNotPutBackNeedADecisionEvenWhenTheCountsAgree() throws Exception {
+        Path source = fixture("source", "contract.docx"), candidate = fixture("exported", "contract.docx");
+        var guard = guard(1_000_000);
+        assertNull(guard.check(source, candidate, "docx", context, 1, Set.of(), false, java.util.Map.of("revisions", 1)));
+        var told = guard.check(source, candidate, "docx", context, 2, Set.of(), false, java.util.Map.of("revisions", 3, "unplacedRevisions", 2));
+        assertEquals(java.util.List.of(OfficeSaveGuard.finding(context, "revisions", 2)), told.findings());
+        assertTrue(told.retained());
+        assertNull(guard.check(source, candidate, "docx", context, 3, Set.of(told.findings().get(0).fingerprint()), false, java.util.Map.of("unplacedRevisions", 2)));
+    }
+
     @Test void oversizedBodyStillHasAnExplicitProtectedSaveChoice() throws Exception {
         Path source = Files.copy(fixture("source", "contract.docx"), root.resolve("large.docx"));
         try (var zip = java.nio.file.FileSystems.newFileSystem(source)) {
@@ -122,6 +132,7 @@ class OfficeSaveGuardTest {
 
     @Test void intentTransportAcceptsOnlyBoundedKnownModelCounts() {
         assertEquals(java.util.Map.of("comments", 2), OfficeSaveGuard.parseIntent("{\"comments\":2}"));
+        assertEquals(java.util.Map.of("unplacedRevisions", 1), OfficeSaveGuard.parseIntent("{\"unplacedRevisions\":1}"));
         for (String invalid : java.util.List.of("{\"comments\":-1}", "{\"revisions\":1.5}", "{\"images\":2}", "[]", "{"))
             assertThrows(IllegalArgumentException.class, () -> OfficeSaveGuard.parseIntent(invalid));
     }

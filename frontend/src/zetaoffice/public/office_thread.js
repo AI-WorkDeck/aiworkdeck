@@ -209,15 +209,33 @@ function fieldsIn(range) {
 }
 function fieldTexts() { try { return (heldTexts.size && heldTexts.get(xModel.getPropertyValue('RuntimeUID'))) || []; } catch (e) { return []; } }
 function heldFields(model) {
-  const found = [], en = model.getTextFields().createEnumeration();
+  const found = [], comments = [], en = model.getTextFields().createEnumeration();
   while (en.hasMoreElements()) {
     const field = en.nextElement();
     try {
       const sequence = field.supportsService('com.sun.star.text.textfield.SetExpression') && field.getTextFieldMaster().getPropertyValue('SubType') === 1;
       if (sequence || field.supportsService('com.sun.star.text.textfield.GetReference')) found.push([field, String(field.getPropertyValue('CurrentPresentation'))]);
+      else if (field.supportsService('com.sun.star.text.textfield.Annotation') && String(field.getPropertyValue('Initials')).startsWith('awd:')) comments.push(field);
     } catch (e) { log('field text not read: ' + errStr(e)); }
   }
+  if (comments.length) fillComments(model, comments);
   return found;
+}
+// Writer opens a comment inside a table of contents without its words; the host sends them in the initials of the
+// comment (utils/docxListComments.js). Part of opening the file: no undo step.
+function fillComments(model, comments) {
+  const um = model.getUndoManager();
+  um.lock();
+  try {
+    for (const field of comments) try {
+      const mark = String(field.getPropertyValue('Initials')).slice(4);
+      const held = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(mark), function (c) { return c.charCodeAt(0); })));
+      if (!Array.isArray(held) || held.length !== 2 || !held.every(function (one) { return typeof one === 'string'; })) continue; // the user's own initials
+      const [initials, text] = held;
+      if (!String(field.getPropertyValue('Content')).trim()) field.setPropertyValue('Content', text);
+      field.setPropertyValue('Initials', initials);
+    } catch (e) { log('comment not filled: ' + errStr(e)); }
+  } finally { um.unlock(); }
 }
 function holdingFieldTexts(load) {
   let broadcaster = null, listener = null;
@@ -582,6 +600,8 @@ function fieldUpdateDispatch(native, url) {
         reportFieldUpdates(changed);
         return;
       }
+      if (openedLists.has(xModel)) openedLists.get(xModel).updated = true;
+      if (LIST_DIALOGS.indexOf(url.Complete) >= 0) return native.dispatch(command, args);
       native.dispatch(command, [mkProp('SynchronMode', true)]);
       if (url.Complete === '.uno:UpdateAll') {
         fieldTexts().splice(0, Infinity, ...heldFields(xModel));
@@ -594,12 +614,42 @@ function fieldUpdateDispatch(native, url) {
   });
 }
 
+// A save puts the code of an untouched table of contents or index back (dev-board#3118, docxContents.js). Not after the
+// user updated one or changed what it lists: the commands below, a dialog, an AI command. Read on opening and on saving.
+const openedLists = new WeakMap(); // model -> { settings: name -> what it lists, or null when not read, updated }
+function listSettings(model) {
+  const settings = new Map();
+  try {
+    const lists = model.getDocumentIndexes();
+    for (let i = 0; i < lists.getCount(); i++) {
+      const list = lists.getByIndex(i), kept = [];
+      for (const name of ['Level', 'CreateFromOutline', 'CreateFromMarks', 'CreateFromLevelParagraphStyles', 'CreateFromChapter']) {
+        try { kept.push(name + '=' + list.getPropertyValue(name)); } catch (e) {} // not every kind of list has it
+      }
+      settings.set(list.getName(), { kept: kept.join(), list: list });
+    }
+  } catch (e) { log('lists not read: ' + errStr(e)); return null; }
+  return settings;
+}
+// True or false when that is known, undefined when it is not: a list is gone. A new one is the user's, and may look like an opened one.
+function listsUpdated() {
+  const opened = isWriterDoc() && openedLists.get(xModel);
+  if (!opened || opened.updated) return opened ? true : undefined;
+  const now = listSettings(xModel);
+  if (!now || !opened.settings) return undefined;
+  if (Array.from(opened.settings).some(function ([name, was]) { return now.has(name) && now.get(name).kept !== was.kept; }) || Array.from(now.keys()).some(function (name) { return !opened.settings.has(name); })) return true;
+  // A list pasted after the opened one was deleted takes over its name.
+  return now.size === opened.settings.size && Array.from(opened.settings).every(function ([name, was]) { return zetajs.sameUnoObject(now.get(name).list, was.list); }) ? false : undefined;
+}
+
 // On the frame of every loaded document. A provider of its own: the one for comments keeps its fixed list of commands.
-const FIELD_UPDATES = ['.uno:UpdateFields', '.uno:UpdateAll', '.uno:UpdateAllIndexes', '.uno:UpdateCurIndex'];
+const LIST_DIALOGS = ['.uno:EditCurIndex', '.uno:InsertMultiIndex'];
+const FIELD_UPDATES = ['.uno:UpdateFields', '.uno:UpdateAll', '.uno:UpdateAllIndexes', '.uno:UpdateCurIndex'].concat(LIST_DIALOGS);
 let fieldUpdateWatch = null;
 function watchFieldUpdates(model) {
   try {
     if (!model.supportsService('com.sun.star.text.TextDocument')) return;
+    openedLists.set(model, { settings: listSettings(model), updated: false });
     const frame = model.getCurrentController().getFrame();
     let slave = null, master = null;
     const query = function (url, target, flags) {
@@ -8026,8 +8076,9 @@ function withViewOnlyChange(fn) {
 // margin views therefore run in the inline view (runRevisionResolution), and so
 // does every command there that edits (recordInline, dev-board#2212: a tracked
 // deletion recorded in the margin view hangs the engine on redo).
-// Undo/redo take the same inline detour only while such an entry is on top;
-// every other entry undoes where it is. Such an entry is known by its title: it
+// Undo/redo take the same inline detour while such an entry is on top. Every
+// other entry is undone and redone in the kind of view it was recorded in
+// (undoPlace). Such an entry is known by its title: it
 // ends with a character that shows nothing (word joiner). A position in the
 // stack cannot tell it: the stack stops at 100 entries and drops the oldest.
 const INLINE_UNDO_MARK = '\u2060';
@@ -8039,9 +8090,83 @@ function sameUndoEntry(a, b) { return !!a && !!b && a.model === b.model && a.dep
 let inlineRecording = 0;   // > 0 while recordInline runs a command from a margin view
 let inlineDetour = 0;      // > 0 while recordInline or undoStep has a margin view switched to the inline one
 function inlineUndoTitle(title) { return String(title) + INLINE_UNDO_MARK; }
-function topEntryIsInline(um, kind) {
-  try { return String(kind === 'undo' ? um.getCurrentUndoActionTitle() : um.getCurrentRedoActionTitle()).endsWith(INLINE_UNDO_MARK); }
-  catch (e) { return false; }   // an empty stack
+// Where each entry WITHOUT the mark was recorded. Undone in another kind of view than that, an entry takes characters out of
+// other reviewers' deletions, types into them, or hangs the engine. Those recorded before a margin view was turned on
+// belong in the inline view; Writer's own commands (menu Cut, Paste, Bold...) record in the margin view itself. Their number
+// cannot tell them apart (the stack stops growing at 100 and views come and go), so the engine reports each entry as it is
+// made. Listening starts when the user turns a margin view on and ends when they leave it with no entry of its own kind.
+let undoPlaces = null;   // { model, um, listener, on, depth, list, undone }: list = oldest first, '' inline or the margin view; its last `undone` ones are on the redo stack
+const UNKNOWN_PLACE = '?';
+function isMarginView(mode) { return mode === 'margin' || mode === 'balloons'; }
+function marked(title) { return String(title).endsWith(INLINE_UNDO_MARK); }
+function unmarkedCount(titles) { return titles.filter(function (t) { return !marked(t); }).length; }
+function listenForEntries(t, on) {
+  if (!t || t.on === on) return;
+  if (on) { t.depth = 0; t.um.addUndoManagerListener(t.listener); } else t.um.removeUndoManagerListener(t.listener);
+  t.on = on;
+}
+function forgetUndone(t) { if (t.undone) { t.list.length -= t.undone; t.undone = 0; } }
+function stopUndoPlaces() {
+  const t = undoPlaces;
+  undoPlaces = null;
+  try { listenForEntries(t, false); } catch (e) {}   // the document may be gone
+}
+function startUndoPlaces(known) {
+  stopUndoPlaces();
+  const um = xModel.getUndoManager(), undone = unmarkedCount(um.getAllRedoActionTitles());
+  const list = new Array(unmarkedCount(um.getAllUndoActionTitles()) + undone).fill(known ? '' : UNKNOWN_PLACE);
+  const t = { model: xModel, um: um, listener: null, on: false, depth: 0, list: list, undone: undone };
+  const added = function () {
+    if (t.depth) return;   // part of a group, which is one entry
+    forgetUndone(t);
+    try {
+      if (marked(um.getCurrentUndoActionTitle())) return;
+      t.list.push(readShowChangesInMargin() === true ? revisionViewState().mode : '');
+    } catch (e) { t.list.push(UNKNOWN_PLACE); }
+    if (t.list.length > 400) t.list.splice(0, 200);   // the stack keeps 100
+  };
+  const left = function () { t.depth = Math.max(0, t.depth - 1); }, entered = function () { t.depth++; };
+  t.listener = zetajs.unoObject([css.document.XUndoManagerListener], {
+    undoActionAdded: added, leftContext() { left(); added(); }, enteredContext: entered, enteredHiddenContext: entered,
+    leftHiddenContext: left, cancelledContext: left,
+    actionUndone(e) { if (!marked(e.UndoActionTitle)) t.undone++; }, actionRedone(e) { if (!marked(e.UndoActionTitle)) t.undone--; },
+    redoActionsCleared() { forgetUndone(t); }, allActionsCleared() { t.list = []; t.undone = 0; }, resetAll() { t.list = []; t.undone = t.depth = 0; },
+    disposing() {},
+  });
+  listenForEntries(t, true);
+  undoPlaces = t;
+}
+// The user chose a view. wasInMargin: the one before was a margin view too.
+function noteUndoPlaces(wasInMargin) {
+  const t = undoPlaces && undoPlaces.model === xModel ? undoPlaces : null;
+  try {
+    if (readShowChangesInMargin() === true) { if (!t) startUndoPlaces(!wasInMargin); }
+    else if (undoPlaces && !(t && t.list.some(Boolean))) stopUndoPlaces();
+  } catch (e) { stopUndoPlaces(); log('undo entries are not followed: ' + errStr(e)); }
+}
+// A command that records one marked entry runs without the listener: a long replace would call it thousands of times.
+function pauseUndoPlaces() {
+  const t = undoPlaces;
+  if (!t || !t.on || t.model !== xModel) return function () {};
+  listenForEntries(t, false);
+  return function () {
+    if (undoPlaces !== t) return;
+    try {
+      if (t.model === xModel && unmarkedCount(t.um.getAllRedoActionTitles()) < t.undone) forgetUndone(t);   // the new entry replaced them
+      listenForEntries(t, true);
+    } catch (e) { stopUndoPlaces(); log('undo entries are not followed: ' + errStr(e)); }
+  };
+}
+// The kind of view the next step to undo or redo belongs in: 'all', 'margin' or 'balloons'. '' = where it is, UNKNOWN_PLACE = not known.
+function undoPlace(um, kind) {
+  const t = undoPlaces && undoPlaces.model === xModel ? undoPlaces : null, inMargin = readShowChangesInMargin() === true;
+  if (!t && !inMargin) return '';
+  const undoing = kind === 'undo', done = um.getAllUndoActionTitles(), undone = um.getAllRedoActionTitles();
+  const title = (undoing ? done : undone)[0];
+  if (title === undefined) return '';
+  if (marked(title)) return 'all';
+  if (!t || t.undone !== unmarkedCount(undone) || t.list.length - t.undone < unmarkedCount(done)) return UNKNOWN_PLACE;
+  return t.list[t.list.length - t.undone - (undoing ? 1 : 0)] || 'all';
 }
 // A command's own undo group, for the commands recordInline must not wrap (SELF_GROUPED). Returns the title it opened.
 function enterUndoGroup(um, title) {
@@ -8079,24 +8204,31 @@ function paintNow() {
   paintWaiting = null; clearTimeout(w.timer);
   try { w.model.unlockControllers(); } catch (e) {}
 }
-// One undo or redo step through `run` (the UndoManager, or Writer's own command).
+// One undo or redo step through `run` (the UndoManager, or Writer's own command). false: nothing was done, because it is
+// not known where the step was recorded; the host tells the user.
 function undoStep(um, kind, run) {
+  const place = isWriterDoc() ? undoPlace(um, kind) : '';
+  if (place === UNKNOWN_PLACE) { log(kind + ' refused: not known where the step was recorded'); post('undo-refused'); return false; }
   noteRedlinesMayHaveBeenRemoved();
-  const detour = isWriterDoc() && readShowChangesInMargin() === true && topEntryIsInline(um, kind);
   // dev-board#2173: one undo step can replay many document writes (a tracked edit in Final view
   // brings back each redline it touched), and each write calls back into the JS modify listener.
   // Take it off for the step and report one `modified` afterwards (resumeModifyListener), as the
   // batch commands do. Measured on tracked-1000 in Final view: undo 1.8 s -> 90 ms, heap +29 -> +14 MB.
   const step = function () { suspendModifyListener(); try { run(); } finally { resumeModifyListener(); } };
-  if (!detour) { step(); return; }
-  const before = revisionViewState().mode, release = holdPainting();
+  const inMargin = readShowChangesInMargin() === true;
+  if (!place || isMarginView(place) === inMargin) { step(); return true; }
+  // Into the view it was recorded in and back. To a margin view: recorded there by Writer's own command, and the user has left
+  // since. Nothing may be laid out in between: hiding the changes in the layout after a redone Cut hangs the engine.
+  const before = (inMargin ? revisionViewState() : userRevisionViewState()).mode, show = inMargin ? applyRevisionView : applyUserRevisionView;
+  const release = holdPainting();
   inlineDetour++;
   try {
-    applyRevisionView('all');
+    show(place);
     step();
   } finally {
-    try { applyRevisionView(before); } finally { inlineDetour--; release(); }
+    try { show(before); } finally { inlineDetour--; release(); }
   }
+  return true;
 }
 
 // ---- What hiding the changes would lose (dev-board#3162) -------------------
@@ -8506,7 +8638,9 @@ function applyUserRevisionView(mode, reserveGutter) {
       const e = setLayoutShowChanges(true);
       if (e) warnings.push('ShowTrackedChanges: ' + e);
     }
+    const wasInMargin = readShowChangesInMargin() === true;
     const st = applyRevisionView(want === 'final' ? 'all' : want, reserveGutter);
+    noteUndoPlaces(wasInMargin);
     if (st.warnings) warnings.push.apply(warnings, st.warnings);
     if (want === 'final' && st.mode === 'all' && !layoutHidesChanges()) {
       const e = setLayoutShowChanges(false);
@@ -8797,7 +8931,7 @@ function installReviewCommentInterceptor(controller) {
               const um = xModel.getUndoManager();
               let undone = url.Complete === '.uno:Undo';
               try { undone = undone && um.isUndoPossible(); } catch (e) {} // nothing to undo: nothing was taken back
-              undoStep(um, url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); });
+              if (!undoStep(um, url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); })) return;
               if (undone) post('undone');
             };
             const waiting = afterSlicedEdit(step);   // the engine refuses an undo while a long replace has its group open
@@ -12637,7 +12771,7 @@ const EXEC = {
     const done = function (bytes) { return Object.assign(written(bytes), revisionMarks ? { revisionMarks: revisionMarks.marks } : {}); };
     const written = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, officeFeatures === undefined ? {} : { officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, officeFeatures === undefined ? {} : { officeFeatures: officeFeatures }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, typeof edit.listsUpdated === 'boolean' ? { listsUpdated: edit.listsUpdated } : {}, drained ? {} : { inputNotApplied: true });
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
@@ -13951,22 +14085,22 @@ const EXEC = {
   undo(p) {
     const um = xModel.getUndoManager();
     const want = Math.max(1, Math.min(Number(p && p.steps) || 1, 20));
-    let done = 0;
+    let done = 0, refused = false;
     for (; done < want; done++) {
-      try { undoStep(um, 'undo', function () { um.undo(); }); } catch (e) { break; } // empty stack ends the loop
+      try { refused = !undoStep(um, 'undo', function () { um.undo(); }); if (refused) break; } catch (e) { break; } // empty stack ends the loop
     }
     invalidateParaIndex();
-    return Object.assign({ success: done > 0, undone: done }, done > 0 ? verifySnapshot() : { message: 'nothing to undo' });
+    return Object.assign({ success: done > 0, undone: done }, done > 0 ? verifySnapshot() : { message: refused ? 'it is not known in which revision view this step was made; nothing was changed' : 'nothing to undo' });
   },
   redo(p) {
     const um = xModel.getUndoManager();
     const want = Math.max(1, Math.min(Number(p && p.steps) || 1, 20));
-    let done = 0;
+    let done = 0, refused = false;
     for (; done < want; done++) {
-      try { undoStep(um, 'redo', function () { um.redo(); }); } catch (e) { break; }
+      try { refused = !undoStep(um, 'redo', function () { um.redo(); }); if (refused) break; } catch (e) { break; }
     }
     invalidateParaIndex();
-    return Object.assign({ success: done > 0, redone: done }, done > 0 ? verifySnapshot() : { message: 'nothing to redo' });
+    return Object.assign({ success: done > 0, redone: done }, done > 0 ? verifySnapshot() : { message: refused ? 'it is not known in which revision view this step was made; nothing was changed' : 'nothing to redo' });
   },
   // ---- #104 文档变量域原语（VariablePanel via the getEditor adapter) ------------
   // list every variable field in the document: {fields: [{id, scope, varName, text}]}
@@ -14688,6 +14822,7 @@ const EXEC = {
       index.setPropertyValue('Level', shortAny(levels));
       index.setPropertyValue('Title', title);
       xText.insertTextContent(vc, index, false);
+      if (openedLists.has(xModel)) openedLists.get(xModel).updated = true;
       index.update();
       restoreFieldTexts();
     } catch (e) { return tableFail('insert_toc failed: ' + errStr(e)); }
@@ -18969,7 +19104,7 @@ function inlineTitle(action, p) {
 function recordInline(action, p, fn) {
   const model = xModel;
   const back = revisionViewState().mode;
-  let held = holdSelection(), um = null, release = null;
+  let held = holdSelection(), um = null, release = null, follow = null;
   // Typing at a caret deletes nothing, so it does not matter that the inline view shows the deletions: no layout change
   // and no reflow, which are most of the cost of a key.
   const atCaret = !held && (action === 'insert_at_cursor' || action === 'insert_paragraph');
@@ -18979,6 +19114,7 @@ function recordInline(action, p, fn) {
     let failed = null;
     const step = function (fn) { try { fn(); } catch (e) { failed = failed || e; } };
     if (um) leaveUndoGroup(um);
+    if (follow) follow();
     inlineRecording--;
     releasePlace(held);
     if (model === xModel) {
@@ -18993,6 +19129,7 @@ function recordInline(action, p, fn) {
   inlineRecording++; inlineDetour++;
   let out;
   try {
+    follow = pauseUndoPlaces();
     release = holdPainting();
     applyRevisionView('all');
     if (!atCaret) withViewOnlyChange(function () { setLayoutShowChanges(false); });
@@ -19121,6 +19258,7 @@ function formatReadOnlyAllows(action, params) {
 // dev-board#3142: a Word save counts only when the host asks: the server found revisions or comments missing, and the
 // document moved on after the sliced count the host already has (officeCountedAt). Excel and PPT are counted as before.
 function exportFeatures(p, edit) {
+  if (typeof listsUpdated === 'function') edit.listsUpdated = listsUpdated(); // told with the bytes
   const at = p && p.officeCountedAt;
   if (isWriterDoc() && (!at || (at.editSession === edit.editSession && at.editGen === edit.editGen))) return undefined;
   return officeModelFeatures();
@@ -19160,8 +19298,10 @@ function runSteps(steps) {
   return step.value;
 }
 // dev-board#3142: Word evidence, one revision or text field per step, so get_office_features can let typing in between.
-// Reading a revision costs several ms here, so only what the grouping needs is read: type and author, and the position
-// only where the previous revision has the same type and author. Neighbours that touch count as one, as in list_revisions.
+// Counted are the marks the file holds, as the server counts them (OfficePackageLoss): one for the words of a change in a
+// paragraph, one for the paragraph's end, so a deleted paragraph is two. Words of one person that touch are one. An
+// insertion with a deletion by another over it is both; that such a paragraph's end was inserted too is told by the export
+// (utils/docxEngineShape.js), like the marks of rows and of ends before a table, which are in no revision here.
 function* writerFeatureSteps() {
   let redlines = null, redline = null, previous = null, fields = null, enumeration = null, field = null;
   const release = function (item) { if (item) releaseUno(item.start, item.end); };
@@ -19181,25 +19321,71 @@ function* writerFeatureSteps() {
     } catch (e) {}
     return item;
   };
+  // The character put in for the engine into an empty paragraph, and the joiner it puts in itself: neither is in the file.
+  const said = function (words) { return !words || /[^\u2063\u200D]/.test(words); };
+  /** Sets the marks of words and of ends, and whether it starts and stops with words. */
+  const readMarks = function* (item) {
+    let hidden = null, text = null, cursor = null;
+    try {
+      hidden = item.redline.getPropertyValue('RedlineText');   // only while the view hides the words
+      if (hidden) { cursor = hidden.createTextCursor(); cursor.gotoStart(false); cursor.gotoEnd(true); }
+      else {
+        locate(item);
+        text = item.start.getText(); cursor = text.createTextCursorByRange(item.start); cursor.gotoRange(item.end, true);
+      }
+      const all = String(cursor.getString() || '');
+      if (!all.includes('\n')) {
+        if (!said(all)) { item.words = 0; item.opens = item.closes = false; }
+        return;
+      }
+      // A line break reads like the end of a paragraph, so go from one to the next.
+      let words = 0, ends = 0, opens = false, closes = false;
+      cursor.collapseToStart();
+      for (;;) {
+        cursor.gotoEndOfParagraph(true);
+        const last = !hidden && text.compareRegionEnds(cursor, item.end) <= 0;
+        if (last) { cursor.collapseToStart(); cursor.gotoRange(item.end, true); }
+        closes = !cursor.isCollapsed() && said(String(cursor.getString() || ''));
+        if (closes) words++;
+        if (!ends) opens = closes;
+        cursor.collapseToEnd();
+        if (last || !cursor.gotoNextParagraph(false)) break;
+        ends++;
+        yield;
+      }
+      item.words = words; item.ends = ends; item.opens = opens; item.closes = closes;
+    } catch (e) { /* counted as one */ } finally { releaseUno(cursor, text, hidden); }
+  };
   try {
     redlines = xModel.getRedlines();
     const count = redlines.getCount();
     if (count > 500) return null;
-    let revisions = 0;
+    let ins = 0, del = 0;
     for (let i = 0; i < count; i++) {
       redline = redlines.getByIndex(i);
-      const item = { redline: redline, start: null, end: null, located: false, type: '', author: '' };
+      const item = { redline: redline, start: null, end: null, located: false, type: '', author: '', under: null, words: 1, ends: 0, opens: true, closes: true };
       try { item.type = String(redline.getPropertyValue('RedlineType')); } catch (e) {}
       const counted = item.type === 'Insert' || item.type === 'Delete';
       if (counted) {
-        try { item.author = redline.getPropertyValue('RedlineAuthor'); } catch (e) {}
-        const joins = previous && previous.type === item.type && previous.author === item.author
-          && rangeStartsEqual(locate(previous).end, locate(item).start);
-        if (!joins) revisions++;
-      }
-      if (previous) { release(previous); releaseUno(previous.redline); }
-      previous = counted ? item : null;
-      if (!counted) releaseUno(redline);
+        try { item.author = shownAuthor(redline.getPropertyValue('RedlineAuthor')); } catch (e) {}
+        if (item.type === 'Delete') {
+          try {
+            const inner = redline.getPropertyValue('RedlineSuccessorData');
+            if (String(propOf(inner, 'RedlineType') || '') === 'Insert') item.under = shownAuthor(propOf(inner, 'RedlineAuthor'));
+          } catch (e) {}
+        }
+        yield* readMarks(item);
+        const inserted = function (one) { return one.type === 'Insert' ? one.author : one.under; };
+        const same = function (a, b) { return a !== null && a === b; };
+        const sameIns = !!previous && same(inserted(previous), inserted(item));
+        const sameDel = !!previous && previous.type === 'Delete' && item.type === 'Delete' && previous.author === item.author && previous.under === item.under;
+        const joins = (sameIns || sameDel) && previous.closes && item.opens && rangeStartsEqual(locate(previous).end, locate(item).start);
+        if (inserted(item) !== null) ins += item.words + (item.type === 'Insert' ? item.ends : 0) - (joins && sameIns ? 1 : 0);
+        if (item.type === 'Delete') del += item.words + item.ends - (joins && sameDel ? 1 : 0);
+        // Formatting between two changes does not part them.
+        if (previous) { release(previous); releaseUno(previous.redline); }
+        previous = item;
+      } else releaseUno(redline);
       redline = null;
       yield;
     }
@@ -19211,7 +19397,7 @@ function* writerFeatureSteps() {
       releaseUno(field); field = null;
       yield;
     }
-    return { revisions: revisions, comments: comments };
+    return { revisions: ins + del, comments: comments, ins: ins, del: del };
   } catch (_) { return null; }
   finally {
     if (previous) { release(previous); releaseUno(previous.redline); }

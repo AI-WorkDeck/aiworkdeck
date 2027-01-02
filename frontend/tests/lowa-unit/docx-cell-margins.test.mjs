@@ -139,7 +139,7 @@ test('a save reads the document once to put margins back, and no other part', as
   const file = Object.getPrototypeOf(Object.values((await JSZip.loadAsync(opened)).files)[0]), own = file.async
   file.async = function (...rest) { read.push(this.name); return own.apply(this, rest) }
   try { await guardDocxExport({ success: true, bytes: exported }, { baseline, log() {} }) } finally { file.async = own }
-  // The styles are read first to put margins back; what comes before looks for field codes.
+  // The styles are read first to put margins back; what comes before looks for empty pictures and field codes.
   assert.deepEqual(read.slice(read.indexOf('word/styles.xml')), ['word/styles.xml', 'word/document.xml'])
 })
 test('a table inside a cell is one of its own', async () => {

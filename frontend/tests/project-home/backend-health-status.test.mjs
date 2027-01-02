@@ -3,11 +3,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { databaseMessage } from '../../src/utils/databaseNote.js'
 
 const source = readFileSync(new URL('../../src/components/BackendHealthStatus.vue', import.meta.url), 'utf8')
 const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>')).replace(/^import .*$/gm, '').replace('export default {', 'return {')
 function makeVm(backend) {
-  const options = new Function('host', body)({ backend })
+  const options = new Function('host', 'databaseMessage', body)({ backend }, databaseMessage)
   const vm = { ...options.data(), $t: key => key }
   for (const [name, fn] of Object.entries(options.methods)) vm[name] = fn.bind(vm)
   for (const [name, get] of Object.entries(options.computed)) Object.defineProperty(vm, name, { get: () => get.call(vm) })
@@ -128,5 +129,21 @@ test('dev-board#3130: 本机数据库打不开时说清楚，悬停给出库和�
   assert.match(vm.title, /databaseNoBackup$/)
   vm.applyHealth(health('healthy', { updatedAt: 300 }))
   assert.equal(vm.title, vm.message)
+  destroy()
+})
+
+test('dev-board#3130: 没能先备份时说明原因，重启又失败也不盖掉；重启中正在备份时说正在备份', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const database = { file: '/data/local.mv.db', backupDir: '', stopped: 'copy', missingBytes: 0 }
+  let now = health('failed', { database })
+  const { vm, mount, destroy } = makeVm({ getHealth: async () => now, onHealthChanged: () => () => {}, restart: async () => ({ ok: false }) })
+  await mount()
+  await vm.restart()
+  assert.equal(vm.message, 'onboarding.launch.databaseCopyFailed')
+  vm.applyHealth(health('restarting', { updatedAt: 200 }))
+  assert.equal(vm.message, 'workbench.backendHealth.restarting')
+  now = health('restarting', { updatedAt: 200, copying: true })
+  t.mock.timers.tick(2000); await null; await null
+  assert.equal(vm.message, 'onboarding.launch.databaseCopying')
   destroy()
 })

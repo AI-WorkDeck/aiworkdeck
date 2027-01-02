@@ -32,7 +32,7 @@ function environment({ width = 280, fails = false, canUndo = null, pending = nul
     css: { frame: { XDispatch: 'dispatch', XDispatchProviderInterceptor: 'interceptor', XInterceptorInfo: 'info' } },
     post: (cmd, payload) => events.push({ cmd, ...payload }), log() {}, errStr: e => e.message,
     xModel: { getUndoManager: () => (canUndo == null ? {} : { isUndoPossible: () => canUndo }) },
-    undoStep: (_um, kind, run) => { inline.push('step ' + kind); run() },
+    undoStep: (_um, kind, run) => { inline.push('step ' + kind); run(); return true },
     afterSlicedEdit: fn => (pending ? pending.then(fn) : fn()),
   })
   assert.ok(begin >= 0 && end > begin, 'worker contains the native comment interception seam')
